@@ -4679,6 +4679,32 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '') -> dic
 
 
 @tool_effect(WRITE)
+def set_rag_document_level(user, source_id: str, level: str) -> dict:
+    """
+    Change the level of one document already in the user's RAG — private ('user') or shared with
+    the lab ('unit', the user's main unit) — without reading it again. Only the user's own
+    documents can change.
+
+    Call it only when the user asks to move a document to another level. `source_id` is the one
+    `list_my_rag` returns.
+
+    Args:
+        source_id: the document, as `list_my_rag` names it.
+        level:     'user' (private) or 'unit' (shared with the lab).
+
+    Returns:
+        {"source_id", "fragments", "niveau"} or {"error"}
+    """
+    # MÊME geste que la portée d'une ligne de « Mon RAG » (`/common/api/rag/niveau/`).
+    from wama.common.memory import index as rag_index
+    res = dict(rag_index.set_rag_level(user, source_id, level=level))
+    res.pop('status', None)
+    if res.get('erreur'):
+        return {'error': res.pop('erreur')}
+    return res
+
+
+@tool_effect(WRITE)
 def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '') -> dict:
     """
     Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
@@ -5303,6 +5329,8 @@ TOOL_REGISTRY = {
     # …et une PAGE WEB par son adresse (2026-11-26), lue par la même brique gardée que
     # `read_web_page`.
     'add_url_to_rag': add_url_to_rag,
+    # …et le NIVEAU d'un document déjà au RAG (2026-11-26), privé ↔ labo.
+    'set_rag_document_level': set_rag_document_level,
     # La doc de WAMA elle-même (corpus SYSTÈME, WAMA_MEMORY §7quinquies) — LECTURE SEULE,
     # gardée par le prédicat du lecteur de docs. Jamais les fichiers de l'utilisateur.
     'search_docs':    search_docs,
@@ -7218,6 +7246,7 @@ ROUTE_TOOLS = {
     'common:api_notifications_list': 'list_my_notifications',     # `notification_list`
     'common:api_notifications_recent': 'list_my_notifications',   # the bell's poller of that list
     'common:rag_ajouter': 'add_item_to_rag',     # `memory.index` ; by path : `add_file_to_rag`
+    'common:rag_level': 'set_rag_document_level',               # `memory.index.set_rag_level`
     'common:registres_etat': 'list_registries',                   # `registries.overview`
     'common:conformity_refresh': 'dev_run_operation',   # `conformity` : `measure_and_write_conformity`
     'filemanager:api_search': 'find_user_files',  # the tool reads the tree's declared scope

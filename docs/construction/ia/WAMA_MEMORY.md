@@ -934,6 +934,25 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > (adresse finale citée, relecture, refus dits, vraie garde sur une adresse interne, outil).
 > ⏳ Ensuite : plusieurs pages, ou un site borné (profondeur, nombre de pages, règles des robots).
 
+> ✅ **Le NIVEAU d'un document se change après coup — livré le 2026-11-26** (Fabien : *« j'ai ajouté
+> la 1ère page du site de mon labo à mon RAG privé, mais je ne peux pas le remonter au niveau du
+> labo »*). Mesuré avant : `add_to_rag` savait déjà changer la portée sans toucher aux vecteurs,
+> mais seulement si l'on redonnait le texte entier ; aucune route ni aucun geste ne l'offrait.
+> - **la brique** `memory.index.set_rag_level` : les règles d'un ajout (`_scope_of` — privé, ou
+>   l'unité principale seule) et la MÊME écriture que le ré-ajout (`_apply_scope`, sortie
+>   d'`add_to_rag`) ; seuls les documents que l'utilisateur possède changent ;
+> - **le geste** : la brique de portée commune des lignes possédées (`_owned_row_gestures.html`,
+>   celle des skills, des prononciations, des thèmes) sur chaque ligne de « Mon RAG », bornée aux
+>   niveaux du RAG ; route `common:rag_level` ; outil `set_rag_document_level` ;
+> - **le volet** lit enfin les faits du document (`data-f-*` : niveau et unité, origine, source,
+>   fragments et vectorisés, date) au lieu du texte brut de la ligne.
+> **Attesté** : `tests_memory.RagLevelTest` ; contre-épreuve (écriture neutralisée) rouge sur lui
+> ET sur le test plus ancien du ré-ajout à un autre niveau.
+> ⏳ **Partager un document avec une PERSONNE** : manque une ancre — un document est un groupe de
+> fragments sous un `source_id` texte (`ObjectGrant` vise un modèle et un entier), ses fragments
+> sont recréés quand le contenu change, et le rappel ne lit que la portée (`store._visible_rag`).
+> Décision de Fabien à prendre (proposition : une ligne par document, porteuse de la portée).
+
 > ⏳ **4ᵉ SURFACE décidée le 2026-09-30 (Fabien) : le fichier de CONTEXTE d'une card ou d'une
 > conversation.** Le contexte « jetable » (`WAMA_LLM.md`, « CONTEXTE JETABLE ») n'entre PAS dans
 > le RAG : il est lu pour l'appel, puis suit sa card ou sa conversation. L'utilisateur peut

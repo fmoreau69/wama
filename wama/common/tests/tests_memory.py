@@ -777,3 +777,66 @@ class UrlToRagTest(TestCase):
         self.assertTrue(RagChunk.objects.filter(user=self.u, source_ref='https://lab.example/equipe/').exists())
         self.assertEqual({'error'}, set(tool_api.add_url_to_rag(self.u, 'pas une adresse')))
         self.assertIsNone(tool_api.app_id_for_tool('add_url_to_rag'))
+
+
+class RagLevelTest(TestCase):
+    """Le NIVEAU d'un document déjà au RAG se change — privé ↔ labo (2026-11-26, demande de
+    Fabien) : le geste de portée commun de la ligne de « Mon RAG », la brique
+    `memory.index.set_rag_level`, l'outil `set_rag_document_level`. Les mêmes règles qu'un ajout
+    (l'unité principale seule), les mêmes fragments (rien n'est relu ni redécoupé)."""
+
+    def setUp(self):
+        self.lab = OrgUnit.objects.create(code='LAB-LVL', name='Labo L', unit_type='labo')
+        self.u = User.objects.create_user('rag_level_a', password='x')
+        _affilier(self.u, 'LAB-LVL')
+        self.other = User.objects.create_user('rag_level_b', password='x')
+        add_to_rag(self.u, 'le protocole des essais', source_ref='notes.md', source_id='doc:lvl:1')
+        self.client.force_login(self.u)
+
+    def _set(self, level, source_id='doc:lvl:1'):
+        return self.client.post('/common/api/rag/niveau/', {'source_id': source_id, 'niveau': level})
+
+    def test_a_private_document_moves_to_the_lab_and_back_with_the_same_fragments(self):
+        before = list(RagChunk.objects.filter(source_id='doc:lvl:1').values_list('pk', 'content_hash'))
+        r = self._set('unit')
+        self.assertEqual(200, r.status_code, r.content)
+        self.assertEqual('unit', r.json()['niveau'])
+        chunks = RagChunk.objects.filter(source_id='doc:lvl:1')
+        self.assertEqual({(ScopedVisibility.VIS_UNIT, self.lab.pk)},
+                         set(chunks.values_list('visibility', 'scope_org_unit_id')))
+        self.assertEqual(before, list(chunks.values_list('pk', 'content_hash')),
+                         "les mêmes fragments : rien n'est redécoupé, les vecteurs restent")
+        self.assertEqual(200, self._set('user').status_code)
+        self.assertEqual({(ScopedVisibility.VIS_PRIVATE, None)},
+                         set(chunks.values_list('visibility', 'scope_org_unit_id')))
+
+    def test_what_cannot_change_is_refused_and_said(self):
+        self.assertEqual(400, self._set('public').status_code, "le RAG n'écrit que privé et labo")
+        self.assertEqual(404, self._set('unit', source_id='doc:absent').status_code)
+        add_to_rag(self.other, 'le document d un collègue', source_ref='x', source_id='doc:lvl:2')
+        self.assertEqual(404, self._set('unit', source_id='doc:lvl:2').status_code)
+        self.assertEqual(ScopedVisibility.VIS_PRIVATE,
+                         RagChunk.objects.get(source_id='doc:lvl:2').visibility)
+        lone = User.objects.create_user('rag_level_c', password='x')
+        add_to_rag(lone, 'sans unité', source_ref='y', source_id='doc:lvl:3')
+        self.client.force_login(lone)
+        self.assertEqual(400, self._set('unit', source_id='doc:lvl:3').status_code)
+
+    def test_the_page_offers_the_level_gesture_and_the_panel_reads_the_document_facts(self):
+        self._set('unit')
+        page = self.client.get('/common/rag/').content.decode()
+        self.assertIn('data-role="scope"', page)
+        self.assertIn('value="unit" selected', page)
+        self.assertIn('RAG du labo — Labo L', page)
+        self.assertIn('data-f-niveau="RAG du labo — Labo L"', page)
+        self.assertIn('data-f-source="notes.md"', page)
+        self.assertIn('data-f-fragments="1 (0 vectorisé)"', page)
+        self.assertIn('data-level-url="/common/api/rag/niveau/"', page)
+
+    def test_the_assistant_tool_is_the_same_gesture(self):
+        from wama import tool_api
+        out = tool_api.execute_tool('set_rag_document_level',
+                                    {'source_id': 'doc:lvl:1', 'level': 'unit'}, user=self.u)
+        self.assertEqual('unit', out.get('niveau'), out)
+        self.assertEqual({'error'}, set(tool_api.set_rag_document_level(self.other, 'doc:lvl:1', 'user')))
+        self.assertEqual(ScopedVisibility.VIS_UNIT, RagChunk.objects.get(source_id='doc:lvl:1').visibility)

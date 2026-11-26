@@ -280,6 +280,8 @@ urlpatterns = [
     path('api/memories/approve/', views.memories_approve, name='memories_approve'),
     path('api/rag/ajouter/', views.rag_ajouter, name='rag_ajouter'),
     path('api/rag/retirer/', views.rag_retirer, name='rag_retirer'),
+    # Le NIVEAU d'un document déjà au RAG (2026-11-26) : privé ↔ labo, sans relire ni réindexer.
+    path('api/rag/niveau/', views.rag_level, name='rag_level'),
     path('rag/reindex/', views.rag_reindex, name='rag_reindex'),
     path('api/rag/preference/', views.rag_preference, name='rag_preference'),
 

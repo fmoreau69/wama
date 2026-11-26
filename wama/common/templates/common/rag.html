@@ -154,9 +154,18 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
   {% if docs %}
     {% comment %}Inspecteur auto-monté : le détail se dérive de la ligne elle-même.
     {% endcomment %}
-    <div id="ragListe" data-wama-inspecte=".rag-doc">
+    {% comment %}L'adresse du geste de niveau en forme `as` : un gabarit relu avant le code qui
+    déclare la route ne rend rien au lieu d'échouer (le geste dit alors qu'il n'est pas prêt).{% endcomment %}
+    {% url 'common:rag_level' as rag_level_url %}
+    <div id="ragListe" data-wama-inspecte=".rag-doc" data-level-url="{{ rag_level_url }}">
       {% for d in docs %}
-      <div class="rag-doc" data-id="{{ d.source_id }}" data-source-id="{{ d.source_id }}">
+      {% comment %}Les FAITS du document en facettes (`data-f-*`), que le volet lit (2026-11-26 :
+      il n'avait que le texte brut de la ligne).{% endcomment %}
+      <div class="rag-doc" data-id="{{ d.source_id }}" data-source-id="{{ d.source_id }}"
+           data-f-niveau="{{ d.niveau_libelle }}{% if d.unite %} — {{ d.unite }}{% endif %}"
+           data-f-origine="{{ d.origine }}" data-f-source="{{ d.source_ref }}"
+           data-f-fragments="{{ d.fragments }} ({{ d.vectorises }} vectorisé{% if d.vectorises > 1 %}s{% endif %})"
+           data-f-date="{{ d.ajoute_le|date:'d/m/Y H:i' }}">
         <span class="rag-niveau {{ d.niveau }}">{{ d.niveau_libelle }}</span>
         <span class="ref">
           {% if d.app %}{{ d.app_libelle }} · #{{ d.pk }}{% else %}{{ d.source_ref }}{% endif %}
@@ -166,7 +175,10 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
           {% if d.en_attente %}<span class="rag-attente">· non vectorisé</span>{% endif %}
           · ajouté le {{ d.ajoute_le|date:"d/m/Y H:i" }}
         </span>
-        <span class="ms-auto d-flex gap-2">
+        <span class="ms-auto d-flex gap-2 align-items-center">
+          {% comment %}Changer le NIVEAU : le geste de portée commun des lignes possédées
+          (`_owned_row_gestures.html`), limité aux niveaux du RAG.{% endcomment %}
+          {% include 'common/_owned_row_gestures.html' with row=d.row scopes=rag_scopes %}
           {% if d.url_item %}
           <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}"
              title="Voir l'élément d'origine dans son application">→</a>
@@ -217,6 +229,25 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
         method: 'POST', body: fd, headers: { 'X-CSRFToken': cookie('csrftoken') },
       }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (j && j.retires) { ligne.remove(); } else { btn.disabled = false; }
+      }).catch(function () { btn.disabled = false; });
+    });
+  });
+
+  // Changer le niveau d'un document : le bouton « Partager » du geste de portée de la ligne.
+  document.querySelectorAll('.rag-doc [data-action="share"]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var ligne = btn.closest('.rag-doc');
+      var levelUrl = document.getElementById('ragListe').dataset.levelUrl;
+      if (!levelUrl) { window.alert('Ce geste sera disponible après la relance de WAMA.'); return; }
+      var fd = new FormData();
+      fd.append('source_id', ligne.dataset.sourceId);
+      fd.append('niveau', ligne.querySelector('[data-role="scope"]').value);
+      btn.disabled = true;
+      fetch(levelUrl, {
+        method: 'POST', body: fd, headers: { 'X-CSRFToken': cookie('csrftoken') },
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j.erreur) { window.alert(j.erreur); btn.disabled = false; return; }
+        window.location.reload();
       }).catch(function () { btn.disabled = false; });
     });
   });

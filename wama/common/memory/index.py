@@ -50,9 +50,33 @@ CHUNK_SIZE = 800
 #: introuvable : ni l'un ni l'autre des deux fragments ne la contient en entier.
 CHUNK_OVERLAP = 120
 
-#: Niveaux d'ÉCRITURE ouverts aujourd'hui. Étendre = ajouter ici + le mapping de
-#: `_VISIBILITE_PAR_NIVEAU` — le rappel (`store.NIVEAUX_RAG`) sait déjà les filtrer tous.
+#: Niveaux d'ÉCRITURE ouverts aujourd'hui. Étendre = ajouter ici + une branche à `_scope_of` —
+#: le rappel (`store.NIVEAUX_RAG`) sait déjà les filtrer tous.
 WRITE_LEVELS = ('user', 'unit')
+
+#: D'où vient un document, lu au préfixe de son `source_id` (posé par le geste qui l'a ajouté) —
+#: ce que « Mon RAG » et son volet disent. Un préfixe absent d'ici est une clé d'APP (`<app>:<pk>`).
+SOURCE_ORIGINS = {'url': 'Page web', 'file': 'Fichier', 'adhoc': 'Texte'}
+
+
+def _scope_of(user, level, org_unit=None):
+    """`(visibilité, unité, '')` d'un niveau d'écriture, ou `(None, None, raison)` — LA traduction
+    d'un niveau du RAG en portée, pour un ajout comme pour un changement de niveau."""
+    from ..models import ScopedVisibility
+    if level not in WRITE_LEVELS:
+        return None, None, f"niveau inconnu {level!r} — ouverts : {', '.join(WRITE_LEVELS)}"
+    if level == 'unit':
+        unit, reason = _resolve_unit(user, org_unit)
+        if unit is None:
+            return None, None, reason
+        return ScopedVisibility.VIS_UNIT, unit, ''
+    return ScopedVisibility.VIS_PRIVATE, None, ''
+
+
+def _apply_scope(queryset, visibility, unit):
+    """Pose la portée sur les fragments d'UN document — sans toucher aux vecteurs : changer la
+    portée d'un document ne doit pas coûter un réindex."""
+    return queryset.update(visibility=visibility, scope_org_unit=unit, scope_project=None)
 
 
 def split_text(texte, taille=CHUNK_SIZE, recouvrement=CHUNK_OVERLAP):
@@ -103,7 +127,7 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     document ne doit pas coûter un réindex) ; un contenu modifié est redécoupé (vecteurs à
     refaire par `store.reindex()`).
     """
-    from ..models import RagChunk, ScopedVisibility
+    from ..models import RagChunk
     from .store import content_hash
 
     texte = (texte or '').strip()
@@ -111,16 +135,9 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
         return {'erreur': 'utilisateur requis', 'fragments': 0}
     if not texte:
         return {'erreur': 'texte vide', 'fragments': 0}
-    if niveau not in WRITE_LEVELS:
-        return {'erreur': f"niveau inconnu {niveau!r} — ouverts : {', '.join(WRITE_LEVELS)}",
-                'fragments': 0}
-
-    visibilite, unite = ScopedVisibility.VIS_PRIVATE, None
-    if niveau == 'unit':
-        unite, pourquoi = _resolve_unit(user, org_unit)
-        if unite is None:
-            return {'erreur': pourquoi, 'fragments': 0}
-        visibilite = ScopedVisibility.VIS_UNIT
+    visibility, unit, reason = _scope_of(user, niveau, org_unit)
+    if visibility is None:
+        return {'erreur': reason, 'fragments': 0}
 
     # `adhoc:` inclut l'utilisateur : la contrainte d'unicité porte sur (source_kind, source_id,
     # ordinal) GLOBALEMENT — deux utilisateurs ajoutant le même texte collisionneraient sinon.
@@ -134,7 +151,7 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     if existants == empreintes:
         # Contenu identique : seul le NIVEAU peut avoir changé — mise à jour sans réécriture,
         # les embeddings existants survivent.
-        qs.update(visibility=visibilite, scope_org_unit=unite)
+        _apply_scope(qs, visibility, unit)
         return {'source_id': source_id, 'fragments': len(fragments), 'etat': 'inchangé',
                 'niveau': niveau}
 
@@ -147,7 +164,7 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
             # libre (incident GPU du 2026-08-20, §5bis).
             embedding=None, embedding_model='',
             source_kind=source_kind, source_id=source_id, source_ref=source_ref,
-            ordinal=i, user=user, visibility=visibilite, scope_org_unit=unite)
+            ordinal=i, user=user, visibility=visibility, scope_org_unit=unit)
         for i, (frag, emp) in enumerate(zip(fragments, empreintes))
     ])
     logger.info('[memory.index] %s : %s fragments au niveau %s (%s)',
@@ -368,12 +385,34 @@ def remove_from_rag(user, source_id):
     return n
 
 
+def set_rag_level(user, source_id, *, level, org_unit=''):
+    """Change le NIVEAU d'un document déjà au RAG — privé ↔ labo (2026-11-26, demande de Fabien :
+    « je ne peux pas le remonter au niveau du labo »). Les mêmes règles qu'un ajout (`_scope_of` :
+    l'unité principale seule) et la même écriture (`_apply_scope`) : les vecteurs restent, rien
+    n'est relu. Seuls les documents que `user` POSSÈDE changent, comme pour le retrait.
+    Rend `{'source_id', 'fragments', 'niveau'}` ou un refus (`erreur`, `status`)."""
+    from ..models import RagChunk
+
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return _refusal('utilisateur requis', 403)
+    chunks = RagChunk.objects.filter(user=user, source_id=(source_id or '').strip())
+    if not chunks.exists():
+        return _refusal("document introuvable dans votre RAG", 404)
+    visibility, unit, reason = _scope_of(user, level, org_unit or None)
+    if visibility is None:
+        return _refusal(reason)
+    n = _apply_scope(chunks, visibility, unit)
+    logger.info('[memory.index] %s passé au niveau %s (%s fragments)', source_id, level, n)
+    return {'source_id': source_id, 'fragments': n, 'niveau': level}
+
+
 def list_rag(user, level: str = '', query: str = ''):
     """
     Les documents de `user` au RAG — ce que montre la page « Mon RAG », et ce que lit
     l'assistant (`tool_api.list_my_rag`, 2026-10-14).
 
-    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'ajoute_le'}].
+    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'unite', 'ajoute_le'}]
+    — `unite` : le nom de l'unité d'un document partagé au labo, sinon ''.
     `vectorises < fragments` signale qu'un `reindex` est à faire — la page l'affiche.
     `level` (`user`, `unit`, `project`, `public` ; vide ou `all` = tous) et `query` (dans la
     référence de la source, casse ignorée) sont les deux filtres de la page.
@@ -386,14 +425,15 @@ def list_rag(user, level: str = '', query: str = ''):
     niveau_de = {ScopedVisibility.VIS_PRIVATE: 'user', ScopedVisibility.VIS_UNIT: 'unit',
                  ScopedVisibility.VIS_PROJECT: 'project', ScopedVisibility.VIS_PUBLIC: 'public'}
     lignes = (RagChunk.objects.filter(user=user)
-              .values('source_id', 'source_ref', 'visibility')
+              .values('source_id', 'source_ref', 'visibility', 'scope_org_unit__name')
               .annotate(fragments=Count('id'),
                         vectorises=Count('id', filter=vectorized_q()),
                         ajoute_le=Min('created_at'))
               .order_by('-ajoute_le'))
     docs = [{'source_id': l['source_id'], 'source_ref': l['source_ref'],
              'fragments': l['fragments'], 'vectorises': l['vectorises'],
-             'niveau': niveau_de.get(l['visibility'], '?'), 'ajoute_le': l['ajoute_le']}
+             'niveau': niveau_de.get(l['visibility'], '?'),
+             'unite': l['scope_org_unit__name'] or '', 'ajoute_le': l['ajoute_le']}
             for l in lignes]
     if level and level != 'all':
         docs = [d for d in docs if d['niveau'] == level]

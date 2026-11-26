@@ -1747,6 +1747,20 @@ def rag_ajouter(request):
 
 @login_required
 @require_POST
+def rag_level(request):
+    """Change le NIVEAU d'un document du RAG (`source_id`, `niveau`) — le geste de portée de la
+    ligne de « Mon RAG ». Le geste vit dans la brique (`memory.index.set_rag_level`), que l'outil
+    de l'assistant appelle aussi."""
+    from .memory.index import set_rag_level
+
+    res = set_rag_level(request.user, request.POST.get('source_id') or '',
+                        level=(request.POST.get('niveau') or '').strip())
+    status = res.pop('status', 200)
+    return JsonResponse(res, status=status)
+
+
+@login_required
+@require_POST
 def rag_retirer(request):
     """Retire un document du RAG. Le pendant du geste d'ajout — condition posée dès l'objection :
     ce qui entre par un geste doit pouvoir sortir par un geste."""
@@ -1826,7 +1840,7 @@ def rag_view(request):
     from django.urls import reverse
 
     from .app_registry import app_identity
-    from .memory.index import WRITE_LEVELS, list_rag
+    from .memory.index import SOURCE_ORIGINS, WRITE_LEVELS, list_rag
     from .memory.store import NIVEAUX_RAG
     from .services.calendar import next_occurrence
     from .services.journal import app_queue_url
@@ -1853,8 +1867,18 @@ def rag_view(request):
         d['en_attente'] = d['vectorises'] < d['fragments']
         d['url_item'] = app_queue_url(app_id) if identity['declared'] else ''
         d['pk'] = pk
+        # D'où vient le document — ce que le volet en dit (2026-11-26).
+        d['origine'] = SOURCE_ORIGINS.get(app_id) or (identity['label'] if identity['declared'] else '')
+        # Le geste de PORTÉE commun (`_owned_row_gestures.html`) : ses faits de ligne.
+        d['row'] = {'can_share': True, 'scope': d['niveau']}
 
     prof = getattr(request.user, 'profile', None)
+    # Les niveaux qu'un document peut prendre, dans la forme du geste de portée : ceux du RAG
+    # (`WRITE_LEVELS`), le labo nommé par l'unité principale — et seulement si elle existe.
+    unites = unites_partageables(prof)
+    rag_scopes = [{'value': 'user', 'label': LIBELLE['user']}]
+    if unites:
+        rag_scopes.append({'value': 'unit', 'label': f"{LIBELLE['unit']} — {unites[0]['nom']}"})
     # NULL = jamais choisi ⇒ on présente TOUS les niveaux cochés, ce qui est le comportement
     # réel (rien n'est filtré). Cocher/décocher devient alors un choix explicite, et la liste
     # vide — « ne rien rappeler » — reste atteignable en décochant tout.
@@ -1882,7 +1906,8 @@ def rag_view(request):
         # page plutôt que de laisser le geste échouer au clic avec un message d'erreur. Et on
         # ne liste que les unités RÉSOLUES (une `OrgUnit` existe) : proposer un code que
         # l'annuaire ignore offrirait un choix qui échouerait ensuite.
-        'unites': unites_partageables(prof),
+        'unites': unites,
+        'rag_scopes': rag_scopes,
         # « Mon RAG » : liste de documents, tout est dans le corps (WAMA_VOLETS §2).
         'volet': volet(medias=False, actions=False),
     })
