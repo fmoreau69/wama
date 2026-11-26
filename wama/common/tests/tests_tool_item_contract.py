@@ -306,3 +306,56 @@ class ResultPortsAreLaidByTheCardGestureTest(TestCase):
         self.assertTrue(gesture.called, 'the result port is laid by the card gesture')
         self.assertEqual((user, 'transcriber', 5, 'work_result', 'users/1/r.txt'),
                          gesture.call_args.args)
+
+
+class ATextPortThatTakesAFileTest(TestCase):
+    """A TEXT port that also takes a FILE (its token declares an `accept` : `work_text`, the content,
+    typed or as a document) — the rule agreed with the session of the input table (2026-11-26,
+    `INPUT_MODEL_MATCHING §6.13`) : an http(s) address is downloaded then posted as a file, a path
+    that passes the designation guards is posted as a file, anything else is text. Never a library
+    asset by NAME : a typed sentence could match the name of a document."""
+
+    PORTS = {'inputs': [{'id': 'work_text', 'group': 'travail', 'types': ['prompt', 'document'],
+                         'multi': False}]}
+
+    def _post(self, value):
+        from unittest import mock
+        from django.contrib.auth import get_user_model
+        from wama.common.utils.media_paths import InputRefused
+        user = get_user_model().objects.create_user(f'text_port_{abs(hash(value))}', password='x')
+        with mock.patch('wama.common.app_registry.studio_node_ports', return_value=self.PORTS):
+            creator = tool_api._card_creator('synthesizer')
+
+        def designation(path, _user):
+            if path.startswith('users/'):
+                return path
+            raise InputRefused(f'Fichier introuvable : {path}')
+
+        with mock.patch.object(tool_api, '_refus_app', return_value=None), \
+                mock.patch('wama.common.manifests.codegen.urls_gen.served_route', return_value='upload'), \
+                mock.patch('wama.common.utils.media_paths.check_designation', side_effect=designation), \
+                mock.patch('wama.common.utils.media_paths.designated_file',
+                           side_effect=lambda p, u: f'/m/{p}'), \
+                mock.patch('wama.common.app_registry.port_takes', return_value=True), \
+                mock.patch('wama.media_library.services.resolve_visible_asset',
+                           side_effect=AssertionError('no asset by name on a text port')), \
+                mock.patch.object(tool_api, '_local_input', return_value='users/1/temp/dl.txt'), \
+                mock.patch.object(tool_api, '_poster_vue',
+                                  return_value=(200, {'id': 5, 'status': 'PENDING'})) as post:
+            out = creator(user, work_text=value)
+        self.assertNotIn('error', out, out)
+        return post.call_args.args[4]
+
+    def test_a_sentence_is_text(self):
+        self.assertEqual({'work_text': 'Bonjour à tous.'}, self._post('Bonjour à tous.'))
+
+    def test_a_readable_path_is_a_file(self):
+        self.assertEqual({'work_text__designated': ['users/1/temp/brief.txt']},
+                         self._post('users/1/temp/brief.txt'))
+
+    def test_an_address_is_downloaded_then_a_file(self):
+        self.assertEqual({'work_text__designated': ['users/1/temp/dl.txt']},
+                         self._post('https://example.org/brief.txt'))
+
+    def test_a_name_that_matches_nothing_is_text_never_an_asset(self):
+        self.assertEqual({'work_text': 'Discours du jeudi'}, self._post('Discours du jeudi'))

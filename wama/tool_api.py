@@ -6211,6 +6211,30 @@ def _result_gesture(user, surface: str, item_id, port: str, path: str) -> dict |
     return None
 
 
+def _text_as_file(user, app: str, domain: str, port: dict, value: str) -> str:
+    """Le chemin DÉSIGNÉ d'une valeur donnée à un port TEXTE qui prend aussi un FICHIER (son jeton
+    déclare un `accept` : `work_text`, le contenu, en texte saisi ou en document), '' quand la valeur
+    est un texte. Règle accordée avec la session de la table des entrées (2026-11-26,
+    `INPUT_MODEL_MATCHING §6.13`) : une adresse http(s) est téléchargée dans le mode du port puis
+    part en fichier ; un chemin qui passe les gardes de la désignation (`check_designation` : existe,
+    lisible par ce compte) part en fichier ; tout le reste est du texte. JAMAIS de résolution par
+    NOM d'asset ici — un texte saisi pourrait tomber sur le nom d'un document de la médiathèque.
+    Lève `InputRefused` sur une adresse qui ne se télécharge pas."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.media_paths import InputRefused, check_designation
+    from wama.common.utils.source_ingest import is_remote, port_mode
+    if not (INPUT_TYPES.get(port.get('id')) or {}).get('accept'):
+        return ''
+    if is_remote(value):
+        return _local_input(value, user, app, port_mode(app, domain, port.get('types')))
+    if '\n' in value or len(value) > 1024:     # un texte de plusieurs lignes n'est pas un chemin
+        return ''
+    try:
+        return check_designation(value, user)
+    except (InputRefused, OSError, ValueError):   # un nom trop long, un caractère nul : du texte
+        return ''
+
+
 def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     """Le corps du créateur dérivé (`_card_creator`) : le dépôt de la card de `app`, rejoué."""
     from wama.common.app_registry import (category_of_path, port_takes, ports_for_domain)
@@ -6241,6 +6265,14 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     files, results = {}, {}
     for pid, value in given.items():
         if _is_text_port(by_id[pid]):
+            # Un port TEXTE qui prend AUSSI un fichier (`work_text`, accept `document`) : une
+            # adresse ou un chemin désignable part en fichier, le reste en texte (`_text_as_file`).
+            try:
+                as_file = _text_as_file(user, app, domain, by_id[pid], value)
+            except InputRefused as e:
+                return {'error': f"{by_id[pid].get('label') or pid} : {e}"}
+            if as_file:
+                files[pid] = as_file
             continue
         try:
             (results if pid in result_ports else files)[pid] = _port_file(
@@ -6268,9 +6300,9 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
             return {'error': f"{port.get('label') or target} : format non accepté par ce port "
                              f"({Path(found).suffix or 'sans extension'})."}
         posted.setdefault(designation_field(target), []).append(path)
-    # 3. Les textes, sous l'id de leur port.
+    # 3. Les textes, sous l'id de leur port (sauf un texte parti en fichier, ci-dessus).
     for pid, value in given.items():
-        if _is_text_port(by_id[pid]):
+        if _is_text_port(by_id[pid]) and pid not in files:
             posted[pid] = value
 
     # 4. Les réglages, jugés sur le schéma du domaine qui reçoit. Un argument qui n'est ni un port
