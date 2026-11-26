@@ -944,7 +944,9 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
 - **Plan, dans l'ordre** (confirmé le 2026-11-26) : 1. jeton `work_text` ; 2. section Entrée générée de la
   modale ⚙ et du volet (prompt, texte) ; 3. remplacement des fichiers dans cette section (rangée de
   port de la v4, lecteur commun, péremption) ; 4. description de l'anonymizer dans la v4 (transmise à
-  la session de l'anonymizer).
+  la session de l'anonymizer). L'étape 1 porte la FORME décidée ci-dessous (contenu en fichier) :
+  le jeton, le filtre `role=` de `posted_text`, puis synthesizer, avatarizer, translator et paroles
+  du composer ; l'option « résultat + entrées » du bouton ⬇ vient après.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle
@@ -955,6 +957,64 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   dire en `role='travail'`) ; imager et anonymizer gardent la consigne. Une vue ne nomme jamais
   l'id d'un port (règle de `received_work`). `_deposit_on_card` poste chaque port texte sous son id
   et ne dépend pas de `posted_text`.
+- **Le texte saisi : la CONSIGNE en base, le CONTENU en fichier** (décision de Fabien, 2026-11-26,
+  après cartographie mesurée et avis du concile). ⚠ RÉVISE le point 3 du recadrage universel du
+  2026-08-30 (`WAMA_APP_GENERATION_ROUTE.md` « le texte saisi DEVIENT un document textuel brut quand
+  il entre en file ») : seul le CONTENU le devient ; la consigne reste une valeur.
+  - **Le critère est le RÔLE que DÉCLARE LE PORT**, jamais la longueur ni l'app : une consigne est un
+    PARAMÈTRE de ce que le modèle exécute (port `prompt`, rôle `port: 'prompt'`) ; un contenu est une
+    DONNÉE que l'app traite (jeton `work_text`, rôle `port: 'travail'`, nature document). Un texte
+    « à la fois consigne et contenu » se tranche par le port qu'il remplit : une app qui a les deux
+    déclare deux ports, comme le writer a déjà sa consigne et son `reference_document`.
+  - **Mesuré sur la base réelle** (lecture seule) — consignes : imager `prompt` (n 36, max 2083,
+    p95 515) et `negative_prompt`, composer `prompt` (max 409), anonymizer `sam3_prompt` (max 63),
+    writer `prompt` et `style_instruction` ; contenus : synthesizer (`text_content` 97 + `text_file`
+    98, déjà matérialisé en `.txt`, `synthesizer/services.py:83-85`), avatarizer `text_content`
+    (max 133), composer `lyrics` (max 2428 ; réglage `params.py:75` ET sortie des process
+    `write_lyrics` / `extract_lyrics`), translator « Texte à traduire » (`prompt` de l'app générée).
+    L'imager porte un `prompt_file` jamais rempli (`imager/views.py:347-351` : le lot vit sur le BATCH).
+  - **Une consigne reste en base** (avec sa version envoyée, `prompt_processed`, et le pipeline de
+    prompts) ; elle s'exporte en `.txt` AU MOMENT de l'export, motif `output_text` existant
+    (`common/utils/batch_views.py:398-407`) — aucun fichier stocké.
+  - **Un contenu devient un `.txt` à « Ajouter à la file »**, rangé dans la table commune des entrées
+    sous `work_text`, traité EXACTEMENT comme un document déposé : extraction, « Envoyer vers… »,
+    chaînage des pipelines (le process du synthesizer lit déjà un port `work_text` de nature
+    document), remplacement après arrêt, `STALE`. Le résultat instantané du translator ne s'y oppose
+    pas : il joue sur un élément NON enregistré, rien en file ni en base
+    (`codegen/views_gen.py:1010-1036`) — le fichier ne naît qu'à l'ajout.
+  - **Un fichier de contenu VERSÉ (sans passer par la saisie) se garde TEL QU'IL EST** (question de
+    Fabien, même jour) : `.docx`, `.pdf`, `.md`… restent l'original, sous le même port `work_text` —
+    c'est ce que fait le synthesizer (`services.py:76-81` : l'un OU l'autre, l'original rangé tel
+    quel) ; seul le texte TAPÉ devient un `.txt`, faute d'original. Le texte se lit par l'extracteur
+    commun (le synthesizer : `extract_text_from_file`) ; la forme d'origine sert à qui la garde (le
+    translator rend le document traduit dans son format). Un `.txt` déposé peut aussi être un LOT
+    (une ligne = un élément) : c'est la ZONE où on le dépose qui départage (rôle lot ou travail),
+    jamais son extension — la règle du 30/08 (« c'est le GESTE qui départage, pas le jeton »).
+  - **La copie en base d'un contenu n'est qu'un CACHE dérivé** (affichage, recherche, RAG) — le texte
+    nettoyé du synthesizer, l'équivalent du « envoyé » d'une consigne : jamais éditée directement ;
+    l'édition passe par le fichier (`Surface.text_value`, révision « corrigé à la main », aval `STALE`).
+  - **Composer** : les paroles tapées ou écrites par `write_lyrics` deviennent un fichier, comme
+    l'étaient déjà les paroles horodatées d'entrée et de sortie (`input_lyrics_timed`,
+    `rendered_lyrics_timed`, JSON `nature='lyrics'`, `composer/tasks.py:905` ; éditées comme texte,
+    `composer/surfaces.py:149-150`). Effet voulu (Fabien) : on peut FOURNIR un fichier de paroles en
+    entrée, horodatées comprises.
+  - **Writer** (app inachevée) : deux CONSIGNES, le fond (`prompt`, « Ce que le document doit dire
+    et pour qui », `stales: write`) et la forme (`style_instruction`, « Consigne de forme »), toutes
+    deux `kind: intent` du pipeline de prompts (`manifests/app_drafts/writer.json:70-118,246-260`) ;
+    le matériau passe par `reference_document`. Il reste donc en base — à revoir quand l'app sera
+    terminée (Fabien : « faire au mieux avec l'existant »).
+  - **Le ZIP « résultat + entrées »** est une OPTION du menu du bouton ⬇, pas le défaut (Fabien) :
+    l'utilisateur prend le seul média de sortie, ou l'ensemble pour la reproductibilité. Le menu
+    porte déjà des entrées à adresse et à titre de section (`_download_button.html:61-71,99-109`,
+    sorties d'étape `?output=` depuis le 2026-11-19) ; l'ensemble = les résultats, les fichiers
+    d'entrée de la table commune et les consignes rendues en `.txt` à l'export.
+  - **Le générateur** émet `work_text` pour les apps générées qui ont un contenu (translator), pas
+    pour celles qui n'ont qu'une consigne (writer) ; les jumelles suivent à leur régénération.
+  - **Avis du concile** (5 avis, relecture de rang 1,3 et 1,7 pour la séparation) : majorité pour
+    la séparation, reformulée « paramètre / donnée d'entrée » ; un avis pour tout en base, un pour
+    tout en fichier, un pour le 30/08 tel quel. Deux de ses objections se sont révélées fausses à la
+    lecture du code : le fichier « à chaque frappe » du translator (rien n'est enregistré avant
+    l'ajout) et une surface qui éditerait déjà `lyrics` (elle édite les paroles HORODATÉES).
 
 Gardes : `wama/common/tests/tests_port_fields.py` — tout port d'une card a le champ qui garde sa
 valeur (ports lus dans le corpus versionné des modèles ; écarts `GAPS` et jumelles en attente de

@@ -4237,6 +4237,11 @@ ci-dessous, jugé « trop étroit » car raisonné sur le cas .txt/.md/.csv) :**
    ambiguïté** : le texte saisi (rôle saisie) DEVIENT un document textuel brut quand il entre
    en file (pour être exporté avec le résultat). Rôle à l'entrée, nature au stockage : les
    deux axes se relaient, ils ne se contredisent plus.
+   🔄 **Révisé par décision de Fabien le 2026-11-26** (cartographie mesurée, avis du concile) :
+   seul le CONTENU saisi (jeton `work_text`, rôle travail : texte à dire, à traduire, paroles)
+   devient un document `.txt` à l'entrée en file ; la CONSIGNE (port `prompt`) reste une valeur en
+   base et s'exporte en `.txt` au moment de l'export. Un contenu VERSÉ garde son fichier d'origine.
+   Domicile : `INPUT_MODEL_MATCHING.md §6.13`.
 4. **Conséquence dérivée (et non plus « à arbitrer » cas par cas)** : dans le vocabulaire des
    NATURES, `text` disparaît (les fichiers texte sont des documents, éventuellement
    sous-typés bruts/formés) ; dans le vocabulaire des RÔLES, la saisie garde son jeton
