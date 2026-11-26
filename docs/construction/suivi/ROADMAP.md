@@ -5010,9 +5010,35 @@ sont souvent les mêmes »*) ; puis B.
     copier ni la déplacer (le rangement sous `sources/` attend la réorganisation) ; le format YOLO
     entre au lecteur commun (`dataset_formats.read_yolo`, `READERS['yolo']`, empreinte d'un dossier
     d'étiquettes `annotations_digest`). ⚠ Jeu d'entraînement courant des détecteurs de plaques
-    publiés : biais à dire. ⏳ Sa mesure (`bench --task detect-boxes --benchmark
-    plates_lpr_v11_val_v1 --sweep --limit 500`) a été ARRÊTÉE par le poste (mémoire pleine) avant
-    tout résultat : à relancer sur demande.
+    publiés : biais à dire. Première passe arrêtée par le poste (mémoire pleine) ; ✅ **mesurée le
+    2026-11-26 soir** (`bench --task detect-boxes --benchmark plates_lpr_v11_val_v1 --sweep
+    --limit 500`, un processus par modèle, 8 détecteurs représentatifs, 543 plaques ; rien rangé) —
+    rappel / précision / détections :
+
+    | seuil | egoblur-lp | rtdetr-v2 | finetune-v1x (onnx) | finetune-v1s (onnx) | yolo11l_panoramax | yolov8m_face_plate_1080p | yolov8s_face_plate_720p | sam3 |
+    |---|---|---|---|---|---|---|---|---|
+    | 0,02 | 0,972 / 0,73 / 726 | 0,971 / 0,60 / 873 | 0,961 / 0,71 / 737 | 0,963 / 0,76 / 692 | 0,696 / 0,59 / 640 | 0,750 / 0,77 / 529 | 0,794 / 0,63 / 683 | — |
+    | 0,05 | (idem) | 0,958 / 0,88 / 590 | 0,960 / 0,78 / 664 | 0,960 / 0,82 / 638 | 0,676 / 0,65 / 567 | 0,737 / 0,83 / 483 | 0,783 / 0,70 / 607 | — |
+    | 0,10 | (idem) | 0,952 / 0,93 / 554 | 0,956 / 0,83 / 628 | 0,956 / 0,87 / 600 | 0,650 / 0,68 / 519 | 0,722 / 0,87 / 452 | 0,777 / 0,75 / 560 | — |
+    | 0,15 | 0,971 / 0,76 / 695 | 0,941 / 0,95 / 539 | 0,956 / 0,86 / 604 | 0,952 / 0,88 / 586 | 0,641 / 0,72 / 483 | 0,711 / 0,88 / 437 | 0,762 / 0,78 / 533 | — |
+    | 0,25 | 0,967 / 0,83 / 634 | 0,934 / 0,96 / 529 | 0,956 / 0,90 / 579 | 0,952 / 0,90 / 573 | 0,617 / 0,74 / 451 | 0,692 / 0,90 / 416 | 0,748 / 0,80 / 506 | — |
+    | 0,30 | 0,965 / 0,87 / 599 | 0,934 / 0,97 / 525 | 0,952 / 0,91 / 570 | 0,950 / 0,91 / 570 | 0,610 / 0,75 / 441 | 0,676 / 0,91 / 404 | 0,737 / 0,82 / 486 | 0,950 / 0,87 / 596 |
+    | 0,50 | 0,941 / 0,96 / 531 | 0,917 / 0,98 / 508 | 0,943 / 0,94 / 544 | 0,939 / 0,93 / 547 | 0,545 / 0,81 / 365 | 0,623 / 0,93 / 362 | 0,663 / 0,89 / 406 | 0,941 / 0,92 / 556 |
+
+    Lecture : (a) sur ce jeu la courbe des plaques est PLATE sous 0,25 — EgoBlur gagne 0,5 point
+    de rappel de 0,25 au plancher, RT-DETR 1,8 point à 0,10 —, le seuil y règle surtout la
+    précision : **aucun seuil mesuré n'est posé pour les plaques**, le seuil commun (0,25) garde
+    leur rappel ; (b) ce jeu est FACILE (plaques grandes et nettes) : EgoBlur y trouve 97 % des
+    plaques contre 60 % sur les caméras embarquées basse résolution du banc par contenants
+    (2026-10-10) — il ne remplace pas un jeu de caméras du labo ; (c) la précision LOCALE d'EgoBlur
+    par tranche, recalé sur l'échelle commune, vaut 0 à 6 % sur [0,10-0,30) ici, 20 à 24 % sur les
+    visages de WIDER : l'étalonnage dépend du modèle, de la CLASSE et du JEU — d'où un étalonnage
+    par (modèle, classe), agrégé sur plusieurs jeux ; (d) SAM3 garde son seuil propre (0,3) : le
+    balayage ne rend rien dessous, comme voulu ; (e) ⚠ les deux `license-plate-finetune` ONNX
+    coûtent 0,7 à 1,3 s par image contre ~60 ms pour les autres — probablement le PROCESSEUR
+    (leçon (1) de `PROSPECTION_PIPELINE` 2026-10-10, `onnx_utils.onnx_providers()`), à vérifier.
+    Non mesurés : les autres variantes `yolov8*_face_plate_*`, `finetune` n/m/l, LocateAnything 3B
+    (trop lent pour 500 images).
   - ✅ **Décisions de Fabien (2026-11-26), appliquées** : (1) plancher **0,05** par défaut
     (`DETECTION_FLOOR`) ET un réglage EXPLICITE de la card, « Plancher de détection (a priori) »
     (`Media.detection_floor`, migration locale `anonymizer/0048`, groupe Modèle, périme la
