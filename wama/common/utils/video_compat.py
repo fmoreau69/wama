@@ -536,10 +536,15 @@ def _on_saved(sender, instance, created, update_fields=None, **kwargs):
     fields = _FILE_FIELDS.get(sender) or ()
     if update_fields is not None and not (set(update_fields) & {f.name for f in fields}):
         return
+    from .media_marks import schedule_on_arrival
     for field in fields:
         name = getattr(getattr(instance, field.name, None), 'name', '') or ''
         if name:
             schedule_playback_copy(name)
+            # Et ses PISTES AUTOMATIQUES (2026-11-26, Fabien : « on analyse à l'ajout de la card »,
+            # un média généré « dès qu'il est généré ») : le même récepteur, la même voie
+            # d'arrivée — une entrée déposée comme un résultat rendu.
+            schedule_on_arrival(name, sender._meta.app_label)
 
 
 _FILE_FIELDS: dict = {}

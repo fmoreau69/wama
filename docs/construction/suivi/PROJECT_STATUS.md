@@ -33333,3 +33333,33 @@ déclarées (tous les mots lus) — à alléger avant une zone temporelle sur ch
 outil : une route `common:rag_level` d'une autre session ; budget de langue ; `data-key` ;
 mécanismes de l'annuaire). 6 contre-épreuves rouges sur 6. `check_docs` : 0 cassée.
 **Non vérifié** : relance des services ; une conversation réelle.
+
+---
+
+## §PALIER — 2026-11-26 (suite), LECTURE EN BOUCLE au transport ; la piste suit le média de l'aperçu ; analyse à l'arrivée d'un fichier
+
+> Décisions de Fabien du 26/11 (la boucle « servira partout » ; « la piste doit suivre le média
+> concerné par la preview » ; l'entrée s'analyse « à l'ajout de la card », un média généré « dès
+> qu'il est généré »). Détail : `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑`.
+
+**Livré.**
+- **Boucle, à l'axe** (`wama-axis.js`) : une SÉLECTION de plages posée par une vue (`setSelection`)
+  et la lecture en boucle qui la parcourt (dans l'ordre, retour à la première, à l'envers en
+  arrière), sinon tout l'axe (`setLoop`, `toggleLoop`, Maj+L déclaré au registre des briques).
+  Bouton sur TOUT transport (`loop: false` le retire). La liste des segments pose le segment
+  choisi. ⏳ sélection multiple (Ctrl/Maj+clic, petit sélecteur) avec la zone temporelle.
+- **Piste principale d'un fichier** (`Track.main` d'un producteur, une par nature : plans d'une
+  vidéo, parties d'un morceau) ; la face de l'aperçu qui montre un média porte ses pistes
+  (`media_marks.face_marks`, clé `marks` de la réponse de l'aperçu).
+- **Analyse à l'arrivée** (`schedule_on_arrival`, appelée par le récepteur commun des fichiers
+  d'une card, `video_compat._on_saved`) : toute règle ; une analyse à modèle pour les apps qui la
+  demandent (`Producer.apps` — la structure musicale pour le Composer).
+
+**Coordination.** Où ranger les gestes : proposition (a') convenue avec la session de la table des
+entrées — `edits` sur la ligne d'`ElementInput` devenue l'EMPLOI d'un port, ligne sans fichier
+pour un port à colonne. **À valider par Fabien** ; aucune migration posée.
+
+**Vérifié.** 785 tests du périmètre, 2 rouges qui ne sont pas d'ici (mécanismes de l'annuaire,
+`data-key` de `wama-params.js`) ; 16 contre-épreuves rouges sur 16 (boucle 8, arrivée et aperçu 8).
+`staticfiles/` resynchronisé. **Non vérifié** : au navigateur (bouton, Maj+L, boucle audible) ;
+relance des services ; une vraie analyse à l'arrivée par un worker.

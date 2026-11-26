@@ -1095,6 +1095,15 @@ def unified_preview(request, app_name: str, pk: int):
                                preview_data if has_input else None, output_data)
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : partition indisponible : {exc}")
+        # Les PISTES du média que montre cette face (2026-11-26, Fabien : « la piste doit suivre le
+        # média concerné par la preview ») : les plans d'une vidéo, les parties d'un morceau —
+        # lues sur l'ORIGINAL, avant qu'une copie de lecture ne prenne sa place.
+        shown = _media_rel(data.get('url')) if data.get('url') else None
+        if shown:
+            from wama.common.utils.media_marks import face_marks
+            marks = face_marks(shown)
+            if marks:
+                data['marks'] = marks
         _add_server_peaks(data)
         with_playback_copy(data, request)
         data['sides'] = sides

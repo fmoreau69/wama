@@ -2846,7 +2846,10 @@ MECHANISMS = (
               "audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles "
               "arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas suit la cadence la plus "
               "fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE "
-              "distincte du cran de shuttle ; clavier du "
+              "distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une "
+              "vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout "
+              "l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, "
+              "Maj+L) ; clavier du "
               "magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y "
               "est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), "
               "les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une "
@@ -3804,7 +3807,12 @@ MECHANISMS = (
               "`<place>.<piste>`, la place étant le PORT qui garde le fichier (`port_fields`, "
               "colonne ou table commune des entrées), sinon le champ d'un résultat "
               "(`audio_output`) : deux audios d'une card ne se confondent pas ; rien n'est copié "
-              "sur la card. Outils de l'assistant : `get_file_marks`, `get_item_marks`",
+              "sur la card. L'ARRIVÉE (2026-11-26) : un fichier qu'une card range (entrée ou "
+              "résultat) met ses analyses en file par le récepteur des copies de lecture "
+              "(`schedule_on_arrival`) — toute règle, et les analyses à modèle que l'app demande "
+              "(`Producer.apps`). La PRINCIPALE d'un fichier (`Track.main`, une par nature) : la "
+              "face de l'aperçu qui le montre porte ses pistes (`face_marks`). Outils de "
+              "l'assistant : `get_file_marks`, `get_item_marks`",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),

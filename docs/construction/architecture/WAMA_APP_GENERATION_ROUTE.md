@@ -9625,6 +9625,49 @@ logique »*).
   (`file_references.relative_to_media`) ; ~200 ms pour une transcription, par ses pistes
   DÉCLARÉES (tous les mots lus et recopiés : `transcriber/views._editor_segments`) ; le
   premier appel d'un processus paie le chargement des fonctions (`load_all`, ~15 s).
+- **✅ 2026-11-26 — décisions de Fabien du même jour, et ce qu'elles ont donné** (📜 *« Peut-on
+  ajouter la lecture en boucle au Transport […] ça servira partout »* ; *« la piste doit suivre le
+  médias concerné par la preview »* ; *« Pour les fichiers d'entrée, on analyse à l'ajout de la
+  card. Pour un média généré, dès que le média est généré »*) :
+  - **La lecture EN BOUCLE, à l'axe** (`wama-axis.js`) : il porte une SÉLECTION — des plages de
+    son temps posées par une vue (`setSelection`, triées, fusionnées quand elles se touchent) — et
+    la boucle la parcourt dans l'ordre, revient à la première, à l'envers en lecture arrière ;
+    sans sélection, tout l'axe (`setLoop`, `toggleLoop`, Maj+L, déclaré au registre des
+    briques). Le bouton est sur TOUT transport (`loop: false` le retire) : surface, visionneuse,
+    magnéto du monde Data. La liste des segments dit à l'axe le segment choisi. ⏳ la sélection
+    MULTIPLE (Ctrl+clic, Maj+clic, petit sélecteur sans clavier, comme sur les cards) se fera sur
+    la zone temporelle : l'axe la prend déjà (plusieurs plages).
+  - **La piste principale d'un FICHIER** : un producteur la déclare (`Track.main`, une par nature
+    — les plans d'une vidéo, les parties d'un morceau) ; la face de l'aperçu qui montre un média
+    porte ses pistes et sa principale (`media_marks.face_marks`, `marks` de la réponse de
+    l'aperçu) : la ligne segmentée suit le média montré — l'entrée, la refusion, le rendu du
+    Composer ont chacun les leurs. La principale qu'une app DÉCLARE pour ses données (une
+    transcription) reste celle de sa face.
+  - **L'analyse à l'ARRIVÉE d'un fichier sur une card** (`media_marks.schedule_on_arrival`) : le
+    récepteur commun des fichiers d'une card (celui des copies de lecture, `video_compat`) la
+    déclenche, quelle que soit la voie — une entrée déposée, un résultat rendu. Toute RÈGLE part
+    pour tout fichier de sa nature ; une analyse à MODÈLE pour les apps qui la demandent
+    (`Producer.apps` : la structure musicale pour le Composer, pas pour la parole du
+    Transcriber), une fois par version et par passe. ⏳ pendant la génération (`during_preview`) :
+    un média partiel change à chaque instant, son analyse serait refaite d'autant — après.
+    ⏳ désactivable (la décision « emploi optionnel activé par défaut ») : le réglage reste à poser.
+  - **Un texte sans temps** : ses pages et paragraphes sont une piste sur l'axe `page` ou `text`
+    (déjà nommés, `catalog/marks.AXES`) — un producteur de la nature `document` ; et sa lecture
+    audio (le bouton de lecture de tout texte) lui donnerait un temps. ⏳ les deux.
+  - **Les GESTES** (masquer, scinder, étiqueter : rejoués par `read_derived`) attendent leur
+    rangement : la coupe se range dans la table commune des entrées (décision du 25/11), qu'un
+    port gardé par une COLONNE n'atteint pas encore (mesuré le 26/11 : seul l'avatar de
+    l'avatarizer y vit). ⏳ **Proposition (a'), d'accord avec la session qui porte la table, à
+    valider par Fabien** : la ligne d'`ElementInput` devient l'EMPLOI d'un port par une card et
+    gagne `edits` (JSON, défaut `{}` en base : le code en service crée des lignes sans le
+    connaître) ; un port gardé par une colonne a une ligne d'emploi SANS fichier, qui ne porte que
+    ses gestes, le fichier restant lu dans sa colonne ; au portage de l'app, le fichier entre dans
+    CETTE ligne — rien à rapatrier. Écarté : une table à côté (un second chemin, à rapatrier
+    ensuite). À tenir avant : les lecteurs d'un fichier (`port_files`, `port_value`), le retrait,
+    la copie et le balayage des orphelins ignorent une ligne sans fichier pour le fichier et la
+    gardent pour ses gestes ; un test générique (une coupe sur un port à colonne et sur un port
+    de la table, relue, dupliquée, libérée avec la card). Hors de (a') : les gestes sur la piste
+    d'un RÉSULTAT (`audio_output` n'est pas un port) — question ouverte.
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

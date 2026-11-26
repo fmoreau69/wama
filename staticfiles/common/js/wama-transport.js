@@ -34,6 +34,9 @@
  *             sous la clé que donne qui monte le transport (`cfg.key` : la page et son élément)
  *   strip     la BANDE FINE : une ligne étroite sans retour à la ligne, sans bouton de début ni
  *             de saut (leurs touches restent) — celle qu'on glisse sous un média
+ *   loop      ⚠ PRÉSENTE PAR DÉFAUT (2026-11-26, Fabien : « ça servira partout ») — la lecture en
+ *             boucle de la SÉLECTION de l'axe (les segments choisis sur une vue), sinon de tout
+ *             l'axe (`axis.toggleLoop`, Maj+L) ; `loop: false` la retire
  * Et dans `cfg` (qui monte, pas ce qu'on montre) : `keys: false` — le transport n'inscrit pas ses
  * touches au clavier de la page, parce que son hôte les donne déjà à l'axe (une COUCHE du clavier
  * comme la visionneuse, `WamaAxis.keys`) ; sans lui, une bande par média montré inscrirait autant
@@ -114,11 +117,18 @@
         var stepFwd = o.step ? button('step-fwd', 'fa-caret-right', 'Pas suivant') : null;
         var reverse = (o.reverse && shuttle) ? button('reverse', 'fa-play fa-flip-horizontal', 'Lecture arrière') : null;
         var stop = o.stop ? button('stop', 'fa-stop', 'Arrêt : pause et retour au début') : null;
+        // La lecture EN BOUCLE (2026-11-26, demande de Fabien : « ça servira partout ») : sur TOUT
+        // transport, sauf `loop: false` — elle parcourt la sélection de l'axe (les segments choisis
+        // sur une vue), sinon tout l'axe.
+        var LOOP_TITLE = 'Lecture en boucle (Maj+L) : ';
+        var loopBtn = o.loop === false ? null
+            : button('loop', 'fa-repeat', LOOP_TITLE + 'toute la ligne de temps');
+        if (loopBtn) loopBtn.setAttribute('aria-pressed', 'false');
         // La BANDE FINE (`strip`) : une ligne étroite, celle qu'on glisse sous un média. Début et
         // sauts n'y ont pas de bouton (leurs touches restent) ; le reste suit les options tirées.
         if (o.strip) host.classList.add('wama-transport-strip');
-        (o.strip ? [stepBack, reverse, stop, play, stepFwd]
-                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd]).forEach(function (b) {
+        (o.strip ? [stepBack, reverse, stop, play, stepFwd, loopBtn]
+                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd, loopBtn]).forEach(function (b) {
             if (b) bar.appendChild(b);
         });
 
@@ -212,6 +222,7 @@
         if (reverse) reverse.addEventListener('click', function () { shuttle.reverse(); });
         // L'arrêt REND le shuttle d'abord (son K) : sinon l'axe gardait la vitesse arrière.
         if (stop) stop.addEventListener('click', function () { if (shuttle) shuttle.stop(); axis.stop(); });
+        if (loopBtn) loopBtn.addEventListener('click', function () { axis.toggleLoop(); });
 
         // La position GARDÉE : reprise une fois, quand la durée est connue ; gardée toutes les 2 s.
         var remember = (o.remember && cfg.key) ? 'wama.transport.position.' + cfg.key : null;
@@ -260,10 +271,21 @@
         // relâché, et le navigateur ne reconnaissait plus un clic.
         var playIcon = play.querySelector('i'), shownPlaying = null;
         var muteIcon = mute ? mute.querySelector('i') : null, shownSound = null;
+        var shownLoop = null;
         if (axis) axis.subscribe(function (st) {
             if (st.playing !== shownPlaying) {
                 shownPlaying = st.playing;
                 playIcon.className = 'fas ' + (st.playing ? 'fa-pause' : 'fa-play');
+            }
+            // Le bouton boucle dit s'il est engagé et ce qu'il parcourt — réécrit quand cela change.
+            var loopShown = loopBtn ? [!!st.looping, st.selected || 0].join(':') : null;
+            if (loopBtn && loopShown !== shownLoop) {
+                shownLoop = loopShown;
+                loopBtn.classList.toggle('active', !!st.looping);
+                loopBtn.setAttribute('aria-pressed', st.looping ? 'true' : 'false');
+                loopBtn.title = LOOP_TITLE + (st.selected
+                    ? st.selected + (st.selected > 1 ? ' plages sélectionnées' : ' plage sélectionnée')
+                    : 'toute la ligne de temps');
             }
             clock.textContent = Axis.formatTime(st.time, true) + ' / ' + (st.duration ? Axis.formatTime(st.duration) : '--:--')
                 + (o.remaining && st.duration ? ' · −' + Axis.formatTime(Math.max(0, st.duration - st.time)) : '');

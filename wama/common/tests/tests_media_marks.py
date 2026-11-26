@@ -471,6 +471,107 @@ class SharedAnalysisTest(TestCase):
 
 
 @override_settings(CACHES=LOCMEM)
+class ArrivalAndFaceTest(TestCase):
+    """2026-11-26 (Fabien : « on analyse à l'ajout de la card », un média généré « dès qu'il est
+    généré », et « la piste doit suivre le média concerné par la preview ») : a file a card STORES
+    queues its rules — and the model analyses its app asks for —, whatever the way it came ; the
+    face of the preview that shows a file carries that file's tracks and its main one."""
+
+    RULE = 'witness_cuts'
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        media = override_settings(MEDIA_ROOT=self.root)
+        media.enable()
+        self.addCleanup(media.disable)
+        rule = mm.Producer(track=Track(self.RULE, 'Cuts', kind=DataType.SEGMENTS, origin=self.RULE,
+                                       main=True),
+                           natures=('video',), detect=f'{__name__}:witness_rows')
+        _only(self, rule, *_witness_pass(apps=('imager',)))
+        _WitnessTask.sent = []
+        self.user = get_user_model().objects.create_user('arrival_owner', password='x')
+
+    def _file(self, rel, content=b'not really a media'):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as out:
+            out.write(content)
+        return rel
+
+    def test_a_rule_runs_at_arrival_and_a_model_only_for_the_apps_that_ask_it(self):
+        video = self._file('users/7/imager/output/clip.mp4')
+        song = self._file('users/7/imager/input/song.wav')
+        with mock.patch(TASK) as delay, self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual([self.RULE], mm.schedule_on_arrival(video, 'converter'))
+            self.assertEqual([], mm.schedule_on_arrival(song, 'transcriber'),
+                             'a model analysis is not run for an app that does not ask it')
+            self.assertEqual([BARS], mm.schedule_on_arrival(song, 'imager'),
+                             'one pass for its two tracks, queued under the first')
+            self.assertEqual([], mm.schedule_on_arrival(video, 'converter'), 'once per version')
+        delay.assert_called_once_with(video, self.RULE)
+        self.assertEqual([(song, BARS)], _WitnessTask.sent, 'one pass, on the queue of its app')
+        self.assertEqual([], mm.schedule_on_arrival('users/7/notes.txt', 'imager'))
+        self.assertEqual([], mm.schedule_on_arrival('../outside/clip.mp4', 'imager'))
+
+    def test_a_card_that_stores_a_media_file_queues_its_analysis_whatever_the_way(self):
+        from wama.imager.models import ImageGeneration
+        card = ImageGeneration.objects.create(user=self.user, prompt='x')
+        video = self._file(f'users/{self.user.pk}/imager/output/clip.mp4')
+        with mock.patch(TASK) as delay, \
+                mock.patch('wama.common.tasks.make_playback_copy_task.delay'), \
+                self.captureOnCommitCallbacks(execute=True):
+            card.output_video.name = video
+            card.save()                                  # a result rendered
+            card.save(update_fields=['prompt'])          # a progress : nothing more
+        delay.assert_called_once_with(video, self.RULE)
+
+    def test_the_face_of_a_file_carries_its_tracks_and_its_main_one(self):
+        video = self._file('users/7/imager/output/clip.mp4')
+        with mock.patch(TASK), self.captureOnCommitCallbacks(execute=True):
+            said = mm.face_marks(video)
+        self.assertEqual((video, self.RULE), (said['file'], said['main']))
+        self.assertEqual([(self.RULE, 'pending', True)],
+                         [(t['key'], t['status'], t['main']) for t in said['tracks']])
+        mm.make_media_marks(video, self.RULE)
+        said = mm.face_marks(video)
+        self.assertEqual([('ready', 2)], [(t['status'], t['count']) for t in said['tracks']])
+        song = self._file('users/7/imager/input/song.wav')
+        said = mm.face_marks(song)
+        self.assertEqual('', said['main'], 'no main track stated for this nature')
+        self.assertEqual({True}, {t.get('on_demand') for t in said['tracks']})
+        self.assertEqual([], _WitnessTask.sent, 'a face that opens does not run a model')
+        self.assertEqual({}, mm.face_marks('users/7/notes.txt'))
+
+    def test_one_main_track_per_nature_and_apps_only_for_a_model(self):
+        rival = mm.Producer(track=Track('witness_other', 'Other', kind=DataType.SEGMENTS,
+                                        origin='o', main=True),
+                            natures=('video',), detect=f'{__name__}:witness_rows')
+        with self.assertRaisesRegex(InvalidTracks, self.RULE):
+            mm.register_producer(rival)
+        asking = mm.Producer(track=Track('witness_asked', 'Asked', kind=DataType.SEGMENTS,
+                                         origin='a'),
+                             natures=('video',), detect=f'{__name__}:witness_rows', apps=('x',))
+        with self.assertRaisesRegex(InvalidTracks, 'apps'):
+            mm.register_producer(asking)
+
+
+class TheAppsStateTheMainTrackOfTheirMediaTest(SimpleTestCase):
+    """Generic, on the real registry : a video and an audio have their main track (the line the
+    preview shows) — one per nature."""
+
+    def test_one_main_track_per_nature_at_most(self):
+        mains = {}
+        for key, producer in mm.producers().items():
+            for nature in producer.natures if producer.track.main else ():
+                mains.setdefault(nature, []).append(key)
+        self.assertEqual({}, {n: keys for n, keys in mains.items() if len(keys) > 1})
+        self.assertLessEqual({'video', 'audio'}, set(mains), 'the natures analysed today')
+
+
+@override_settings(CACHES=LOCMEM)
 class GetFileMarksTest(TestCase):
     """The assistant's door : its own files, the analysis queued by the first ask."""
 

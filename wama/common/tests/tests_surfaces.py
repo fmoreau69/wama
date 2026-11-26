@@ -1495,6 +1495,44 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(1, out['rate'], 'the shuttle stop resets the speed')
         self.assertEqual('subscribe', out['first'], 'an observer gets the present state at once')
 
+    def test_the_loop_plays_the_selection_else_the_whole_axis(self):
+        """2026-11-26 (Fabien : « la lecture en boucle […] ça servira partout ») : looping, the
+        axis walks the SELECTION a view set on it — several ranges in order, back to the first —,
+        else the whole axis ; backward it walks them the other way. Ranges that touch are one."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 10}, opts)), seen = [];
+            axis.subscribe(function (s) { seen.push([s.reason, s.looping, s.selected]); });
+            axis.setLoop(true);
+            axis.seek(9.5); axis.play(); step(1000);
+            var whole = [axis.time(), axis.playing()];
+            axis.setSelection([[6, 7], [2, 3], [3, 3.5], [8, 8]]);
+            var ranges = axis.selection();
+            step(16); var into = axis.time();
+            step(1500); var next = axis.time();
+            step(1000); var wrapped = axis.time();
+            axis.pause(); axis.seek(5); axis.play(); var resumed = axis.time();
+            axis.setRate(-1); axis.seek(6.2); step(400); var back = axis.time();
+            axis.setLoop(false); axis.setRate(1); axis.seek(9.5); step(1000);
+            var off = [axis.time(), axis.playing()];
+            axis.setSelection([]);
+            return {whole: whole, ranges: ranges, into: into, next: next, wrapped: wrapped,
+                    resumed: resumed, back: back, off: off, cleared: axis.selection(),
+                    said: seen.filter(function (x) { return x[0] === 'loop' || x[0] === 'selection'; })};
+        ''')
+        self.assertAlmostEqual(0.0, out['whole'][0], places=3,
+                               msg='at its end the whole axis starts again from its beginning')
+        self.assertTrue(out['whole'][1], 'without selection the whole axis loops : no stop at its end')
+        self.assertEqual([[2, 3.5], [6, 7]], out['ranges'], 'sorted, touching ranges merged, empty ones dropped')
+        self.assertAlmostEqual(2.0, out['into'], places=3, msg='outside the selection, it goes to the next range')
+        self.assertAlmostEqual(6.0, out['next'], places=3, msg='at the end of a range, the next one')
+        self.assertAlmostEqual(2.0, out['wrapped'], places=1, msg='after the last range, back to the first')
+        self.assertEqual(6, out['resumed'], 'played from outside, it starts at the range that comes')
+        self.assertAlmostEqual(3.5, out['back'], places=1, msg='backward, the end of the previous range')
+        self.assertEqual([10, False], out['off'], 'the loop off : the axis stops at its end again')
+        self.assertEqual([], out['cleared'])
+        self.assertEqual([['loop', True, 0], ['selection', True, 2], ['loop', False, 2],
+                          ['selection', False, 0]], out['said'])
+
     def test_the_axis_is_the_only_clock_and_a_medium_follows_it(self):
         """Until 2026-11-02 a medium playing forward WAS the clock (`s.time = media.currentTime`).
         Now the axis walks on its own and the medium is set back on it."""
@@ -2118,7 +2156,14 @@ class AxisTest(SimpleTestCase):
                 var e = {tag: tag, children: [], attrs: {}, listeners: {}, className: '', textContent: '',
                     value: '', html: '',
                     classList: {add: function (c) { e.className += ' ' + c; }, remove: function () {},
-                                toggle: function () {}, contains: function () { return false; }},
+                                // Tenus pour de vrai (2026-11-26) : le bouton boucle dit son état par une classe.
+                                toggle: function (c, on) {
+                                    var has = e.classList.contains(c);
+                                    if (on === undefined) on = !has;
+                                    if (on && !has) e.className += ' ' + c;
+                                    if (!on && has) e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').trim();
+                                    return on; },
+                                contains: function (c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') >= 0; }},
                     setAttribute: function (k, v) { e.attrs[k] = String(v); if (k === 'value' || k === 'max') e[k] = String(v); },
                     getAttribute: function (k) { return k in e.attrs ? e.attrs[k] : null; },
                     appendChild: function (c) { e.children.push(c); return c; },
@@ -2127,6 +2172,8 @@ class AxisTest(SimpleTestCase):
                     fire: function (k) { (e.listeners[k] || []).forEach(function (fn) {
                         fn({target: e, key: '', preventDefault: function () {}}); }); }};
                 Object.defineProperty(e, 'innerHTML', {set: function (v) { e.html = v; }, get: function () { return e.html; }});
+                Object.defineProperty(e, 'title', {set: function (v) { e.attrs.title = String(v); },
+                                                   get: function () { return e.attrs.title || ''; }});
                 return e;
             }
             function find(root, name) {
@@ -2191,6 +2238,20 @@ class AxisTest(SimpleTestCase):
             quick.setRate(2); r.followed = T.rateAt(Number(knob.value));
             knob.fire('dblclick'); r.reset = quick.rate();
             r.fastNames = names(fast);
+            // La lecture EN BOUCLE (2026-11-26) : le bouton engage celle de l'axe et le dit.
+            var cyc = window.WamaAxis.create(Object.assign({duration: 60}, opts)), ring = element('div');
+            T.mount(ring, {axis: cyc, options: {}});
+            var lb = find(ring, 'loop');
+            r.loopButton = [[cyc.looping(), lb.getAttribute('aria-pressed')]];
+            lb.fire('click');
+            r.loopButton.push([cyc.looping(), lb.getAttribute('aria-pressed'), lb.classList.contains('active')]);
+            cyc.setSelection([[1, 2], [5, 9]]); r.loopTitle = lb.title;
+            lb.fire('click'); r.loopButton.push([cyc.looping(), lb.getAttribute('aria-pressed')]);
+            r.loopButton.push(lb.classList.contains('active'));
+            var bare = element('div');
+            T.mount(bare, {axis: window.WamaAxis.create(Object.assign({duration: 60}, opts)),
+                           options: {loop: false}});
+            r.noLoop = names(bare);
             // `keys: false` (2026-11-16) : a host that gives the keys itself (the viewer, a layer)
             // mounts a transport that does not register a magneto on the page.
             var scopes = [], register = window.WamaKeys.register;
@@ -2206,10 +2267,11 @@ class AxisTest(SimpleTestCase):
         ''')
         self.assertEqual(['brick'], out['quiet'], 'keys: false — no magneto registered on the page')
         self.assertEqual(['page', 'brick'], out['loud'], 'by default the transport registers its keys')
-        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'rate', 'clock'], out['plain'],
-                         'no option : the bar of today, nothing more')
+        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'rate', 'clock'],
+                         out['plain'], 'no option : the bar of today, and the loop on every '
+                                       'transport (Fabien, 2026-11-26 : « ça servira partout »)')
         self.assertEqual(['start', 'skip-back', 'step-back', 'reverse', 'stop', 'play', 'step-fwd',
-                          'skip-fwd', 'rate', 'position', 'clock', 'mute', 'volume'], out['full'])
+                          'skip-fwd', 'loop', 'rate', 'position', 'clock', 'mute', 'volume'], out['full'])
         self.assertEqual(12.5, out['restored'], 'the position kept for this element is taken back')
         self.assertIn('−0:47', out['clock'], 'the time left')
         self.assertEqual(0.033, out['step'])
@@ -2222,7 +2284,7 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([True, True, 'fas fa-volume-xmark'], out['muted'])
         self.assertEqual([False, 'fas fa-volume-high'], out['unmuted'])
         self.assertEqual('12.5', out['kept'], 'kept at most every two seconds')
-        self.assertEqual([['play', 'rate', 'position', 'clock'], True, False], out['strip'],
+        self.assertEqual([['play', 'loop', 'rate', 'position', 'clock'], True, False], out['strip'],
                          'the thin strip : one narrow line, no start nor jump button')
         # Continuous speed (2026-11-16) : a signed logarithmic slider, the SAME maximum both ways,
         # and the one of the shuttle notches.
@@ -2232,8 +2294,12 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([-32, 32, '◀◀ 32×'], out['backward'], 'backward : a rate, said as such')
         self.assertEqual(2, out['followed'], 'the slider follows a rate set elsewhere')
         self.assertEqual(1, out['reset'])
-        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'speed-slider', 'speed-label', 'clock'],
-                         out['fastNames'])
+        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'speed-slider',
+                          'speed-label', 'clock'], out['fastNames'])
+        self.assertEqual([[False, 'false'], [True, 'true', True], [False, 'false'], False],
+                         out['loopButton'], 'the button drives the loop of the axis and says it')
+        self.assertIn('2 plages', out['loopTitle'], 'and what it walks : the selection')
+        self.assertNotIn('loop', out['noLoop'], '`loop: false` takes it away')
 
 
 class TransportKeysOwnershipTest(SimpleTestCase):

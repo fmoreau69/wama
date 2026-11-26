@@ -1163,7 +1163,9 @@ register_brick(UIBrick(
                 "que d'autres lecteurs avaient) : pas précédent / suivant (`step`), arrêt (`stop`), "
                 "lecture arrière (`reverse`), curseur de position (`position`), temps restant "
                 "(`remaining`), volume et muet (`volume`), position gardée par élément "
-                "(`remember`), bande fine sur une ligne (`strip`). Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
+                "(`remember`), bande fine sur une ligne (`strip`) ; et sur TOUT transport la "
+                "lecture en boucle (2026-11-26, `loop: false` la retire) — de la SÉLECTION de "
+                "l'axe (les segments choisis sur une vue), sinon de tout l'axe. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
                 "§5bis`) ; il dit si le média est périmé par une modification et le recharge quand "
                 "le process qui le produit a été rejoué.",
     script='common/js/surfaces/brick-media-transport.js',
@@ -1196,6 +1198,10 @@ register_brick(UIBrick(
                         names=('step_back', 'step_forward')),
                Shortcut(('Home', 'End'), 'aller au début / à la fin', 'page',
                         targets=('[data-transport="start"]', ''), names=('start', 'end')),
+               # La lecture EN BOUCLE (2026-11-26) : la sélection de l'axe, sinon tout l'axe.
+               Shortcut(('Shift+KeyL',), 'lecture en boucle : les segments choisis, sinon toute la '
+                        'ligne de temps', 'page', targets=('[data-transport="loop"]',),
+                        names=('loop',)),
                Shortcut(('Enter',), 'aller au temps tapé', 'field', option='goto'),
                Shortcut(('Escape',), 'rendre le clavier au transport', 'field', option='goto'))))
 

@@ -195,12 +195,27 @@ class ExtractThenRenderTest(TestCase):
         self.assertEqual({'ready'}, {state['status'] for state in states.values()},
                          'a track the pass left empty is ready and empty')
 
+    def test_the_audio_arriving_on_a_composer_card_queues_its_structure(self):
+        """2026-11-26 (Fabien : l'entrée s'analyse « à l'ajout de la card ») : the Composer asks
+        for the structure of the audios its cards store — one pass for the four tracks."""
+        from wama.common.utils import media_marks
+        with mock.patch('wama.composer.tasks.music_marks_task.delay') as delay, \
+                self.captureOnCommitCallbacks(execute=True):
+            gen = self._cover()
+        rel = gen.melody_reference.name
+        delay.assert_called_once_with(rel, 'structure')
+        states = media_marks.marks_state(rel, schedule=False)
+        self.assertEqual({'pending'}, {state['status'] for state in states.values()})
+
     def test_an_engine_that_decodes_nothing_more_leaves_the_tracks_of_the_audio_alone(self):
         from wama.common.utils import media_marks
         gen = self._run(self._cover())
         self.assertEqual('SUCCESS', gen.status, gen.error_message)
         states = media_marks.marks_state(gen.melody_reference.name, schedule=False)
-        self.assertEqual({'none'}, {state['status'] for state in states.values()})
+        # L'arrivée de l'audio sur la card a mis son analyse en file (2026-11-26) ; le process,
+        # lui, n'a rien déposé.
+        self.assertNotIn('ready', {state['status'] for state in states.values()})
+        self.assertFalse(any(media_marks.read_media_tracks(gen.melody_reference.name).values()))
 
     def _structure(self, rel, key='', install_error=None):
         with mock.patch('wama.common.backends.manager.backend_for_key',

@@ -124,6 +124,15 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertIn('WamaApp.escapeHtml(', _read(WRITING_BRICK))
         self.assertNotIn('function esc(', _read(WRITING_BRICK))
 
+    def test_the_chosen_segment_is_the_selection_the_loop_walks(self):
+        # 2026-11-26 (Fabien : la lecture en boucle « ça servira partout ») : la LISTE dit à l'axe
+        # le temps du segment choisi ; le transport, qui ne connaît aucun segment, en fait sa boucle.
+        segment_list = _read(COMMON_JS / 'surfaces' / 'brick-segment-list.js')
+        self.assertIn('axis.setSelection([[seg.start, seg.end]])', segment_list)
+        transport = _read(TRANSPORT)
+        self.assertIn('axis.toggleLoop()', transport)
+        self.assertNotIn('setSelection', transport, 'the transport does not choose : a view does')
+
     def test_a_tool_marks_its_spans_on_the_views_through_the_bus(self):
         # L'écriture à la lecture ne connaît aucune vue : elle MARQUE ses plages (`bands`), la
         # ligne de temps les dessine. Une brique ne parle jamais à une autre (§5bis).

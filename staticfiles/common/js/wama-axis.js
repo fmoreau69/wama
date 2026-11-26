@@ -55,6 +55,8 @@
  *   axis.setSpeed(1.5);                            // la vitesse CHOISIE (avant), celle de la lecture
  *   axis.shuttle(-2);                              // un cran de shuttle : 0 = arrêt, < 0 = arrière
  *   var gone = axis.cadence(2000); axis.step(1);   // un échantillon plus loin (0,5 ms)
+ *   axis.setSelection([[12, 18], [40, 52]]);       // les plages choisies sur une vue (des segments)
+ *   axis.setLoop(true); axis.toggleLoop();         // EN BOUCLE : la sélection, sinon tout l'axe (Maj+L)
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -114,6 +116,8 @@
         'Home': 'start', 'End': 'end',
         'KeyJ': 'reverse', 'KeyK': 'stop', 'KeyL': 'forward',
         ',': 'step_back', '.': 'step_forward',
+        // La lecture EN BOUCLE (2026-11-26) : Maj+L, à côté du L de la lecture avant.
+        'Shift+KeyL': 'loop',
     };
     /** Le temps d'une image (ms) : le budget d'un avis. Pas l'écart mesuré entre deux battements,
      *  qui contient déjà le temps passé chez les abonnés — un abonné lent n'y paraîtrait jamais lent. */
@@ -161,11 +165,55 @@
         var cadences = [];
         var loop = null, last = 0;
         var skip = 1, skipped = 0;
+        /** La SÉLECTION de l'axe : des plages `[début, fin]` de SON temps, triées et sans
+         *  chevauchement — posées par une vue (les segments choisis d'une piste), jamais lues dans
+         *  une donnée. Et la lecture EN BOUCLE : elle parcourt la sélection, sinon tout l'axe. */
+        var selection = [], looping = false;
 
         function snapshot(reason) {
             return { time: s.time, duration: s.duration, playing: s.playing, rate: s.rate,
                      speed: s.speed, shuttling: s.shuttling, volume: s.volume, muted: s.muted,
-                     reason: reason };
+                     looping: looping, selected: selection.length, reason: reason };
+        }
+        /** Les plages que la boucle parcourt : la sélection, sinon l'axe entier (s'il a une durée). */
+        function loopRanges() {
+            if (selection.length) return selection;
+            return s.duration > 0 ? [[0, s.duration]] : [];
+        }
+        /** Où la boucle amène le temps `t` dans le SENS de la lecture — null s'il est déjà dans une
+         *  plage. En avant : au début de la plage suivante, et après la dernière, au début de la
+         *  première ; en arrière : à la fin de la précédente, et avant la première, à la fin de la
+         *  dernière. Une borne de fin n'appartient pas à sa plage en avant, ni un début en arrière :
+         *  arrivée au bout, la lecture repart (le pas d'un battement ne la fait pas déborder). */
+        function looped(t, forward) {
+            var ranges = loopRanges(), eps = 1e-3, i;
+            if (!ranges.length) return null;
+            if (forward) {
+                for (i = 0; i < ranges.length; i++) {
+                    if (t >= ranges[i][0] - eps && t < ranges[i][1] - eps) return null;
+                    if (t < ranges[i][0]) return ranges[i][0];
+                }
+                return ranges[0][0];
+            }
+            for (i = ranges.length - 1; i >= 0; i--) {
+                if (t > ranges[i][0] + eps && t <= ranges[i][1] + eps) return null;
+                if (t > ranges[i][1]) return ranges[i][1];
+            }
+            return ranges[ranges.length - 1][1];
+        }
+        /** Des plages reçues → triées, valides (début < fin, nombres finis), fusionnées quand elles
+         *  se touchent ou se chevauchent : deux segments voisins choisis font une seule plage. */
+        function normalized(ranges) {
+            var out = [];
+            (ranges || []).map(function (r) { return [Number(r && r[0]), Number(r && r[1])]; })
+                .filter(function (r) { return isFinite(r[0]) && isFinite(r[1]) && r[1] > r[0]; })
+                .sort(function (a, b) { return a[0] - b[0]; })
+                .forEach(function (r) {
+                    var prev = out[out.length - 1];
+                    if (prev && r[0] <= prev[1] + 1e-3) prev[1] = Math.max(prev[1], r[1]);
+                    else out.push([Math.max(0, r[0]), r[1]]);
+                });
+            return out;
         }
         /** Le SON d'un suiveur (2026-11-15) : le volume de l'axe, multiplié par celui que le média
          *  avait en arrivant ; muet si l'axe l'est, ou si le média l'était (la seconde vidéo de
@@ -345,6 +393,12 @@
                 return;
             }
             s.time += dt * s.rate;
+            // EN BOUCLE : sorti d'une plage dans le sens de la lecture, le temps va à la suivante
+            // (ou revient à la première) — les médias se recalent au battement, comme après un saut.
+            if (looping) {
+                var to = looped(s.time, s.rate > 0);
+                if (to != null) s.time = to;
+            }
             // Le bord se juge dans le SENS de la lecture : le premier battement peut arriver avec un
             // écart nul (l'instant d'une image précède parfois celui du lancement), et une lecture
             // partie de 0 s'arrêtait — tant qu'un média jouait, il le cachait en donnant son temps.
@@ -431,6 +485,9 @@
 
             play: function () {
                 if (s.playing) return;
+                // En boucle hors de la sélection : la lecture part de la plage qui vient.
+                var into = looping ? looped(s.time, s.rate > 0) : null;
+                if (into != null) axis.seek(into);
                 if (s.rate > 0 && s.duration > 0 && s.time >= s.duration) axis.seek(0);
                 if (s.rate < 0 && s.time <= 0) return;
                 s.playing = true;
@@ -460,6 +517,24 @@
                 if (s.playing) axis.pause(); else axis.play();
             },
             stop: function () { axis.pause(); axis.seek(0); },
+
+            /** La SÉLECTION de l'axe (2026-11-26) : les plages `[début, fin]` choisies sur une vue —
+             *  un ou plusieurs segments d'une piste. Vide = rien de choisi. L'axe ne sait pas ce
+             *  qu'elles sont (des segments, des mesures, des plans) : il en connaît le temps. */
+            selection: function () { return selection.map(function (r) { return [r[0], r[1]]; }); },
+            setSelection: function (ranges) {
+                selection = normalized(ranges);
+                notify('selection');
+            },
+            /** La lecture EN BOUCLE : la sélection, sinon tout l'axe ; la lecture qui tourne
+             *  rejoint la boucle au battement suivant. */
+            looping: function () { return looping; },
+            setLoop: function (on) {
+                if (looping === !!on) return;
+                looping = !!on;
+                notify('loop');
+            },
+            toggleLoop: function () { axis.setLoop(!looping); },
 
             /** Le SON de l'axe (2026-11-15, le curseur de volume du transport) : il vaut pour TOUS
              *  les médias suivis — chacun garde sa part (`soundOf`). Un réglage fait sur le média
@@ -738,6 +813,7 @@
                         case 'forward': if (o.shuttle) { o.shuttle.forward(); return true; } return false;
                         case 'reverse': if (o.shuttle) { o.shuttle.reverse(); return true; } return false;
                         case 'stop': if (o.shuttle) { o.shuttle.stop(); return true; } return false;
+                        case 'loop': axis.toggleLoop(); return true;
                         default: return false;
                     }
                 }

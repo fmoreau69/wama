@@ -26,9 +26,11 @@ MUSIC_MARKS_FUNCTION = 'composer.music_marks'
 #: corrige (renommer, scinder, fusionner, retailler), on en masque, on en tire une card — dans une
 #: piste dérivée, la détection reste intacte. Mesures, tonalité et accords se regardent.
 MUSIC_TRACKS = (
+    # La piste PRINCIPALE d'un audio (2026-11-26) : la ligne segmentée quand l'aperçu le montre.
     Track(STRUCTURE, 'Parties', kind=DataType.SEGMENTS, origin=STRUCTURE, attributes=('label',),
           color_by='label', scale=CATEGORY,
-          gestures=('extract', 'label', 'mask', 'merge', 'retime', 'split'), edits=DERIVED),
+          gestures=('extract', 'label', 'mask', 'merge', 'retime', 'split'), edits=DERIVED,
+          main=True),
     Track(MEASURES, 'Mesures', kind=DataType.SEGMENTS, origin=MEASURES,
           attributes=('number', 'meter', 'tempo'), color_by='meter', scale=CATEGORY),
     Track(TONALITY, 'Tonalité', kind=DataType.SEGMENTS, origin=TONALITY, attributes=('key',),
@@ -63,4 +65,7 @@ for _track in MUSIC_TRACKS:
         analysis=ANALYSIS,
         task='wama.composer.tasks:music_marks_task',
         on_demand=True,
+        # Demandée à l'arrivée d'un audio sur une card du Composer (2026-11-26, Fabien : l'entrée
+        # « à l'ajout de la card », le rendu « dès qu'il est généré ») ; ailleurs, sur demande.
+        apps=('composer',),
     ))

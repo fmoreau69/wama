@@ -58,7 +58,14 @@ class Producer:
         tâche commune, `(chemin du média, clé)` ;
       • `on_demand` — l'analyse ne part que si SA piste est demandée (`marks_state(asked=…)`, le
         process d'une card), jamais parce qu'on liste les pistes du fichier : une règle ne coûte
-        rien, un modèle occupe la carte graphique.
+        rien, un modèle occupe la carte graphique ;
+      • `apps` — les apps dont les cards la DEMANDENT à l'arrivée d'un fichier (2026-11-26) : un
+        modèle de structure musicale pour les morceaux du Composer, pas pour la parole du
+        Transcriber. Une règle, elle, part à l'arrivée de tout fichier de sa nature.
+
+    `track.main` dit la piste PRINCIPALE du fichier (2026-11-26, Fabien : « la piste doit suivre
+    le média concerné par la preview ») — les plans d'une vidéo, les parties d'un morceau : celle
+    que montre la ligne segmentée quand l'aperçu montre ce fichier. Une seule par nature.
     """
     track: Track
     natures: Tuple[str, ...]
@@ -67,6 +74,7 @@ class Producer:
     analysis: str = ''
     task: str = ''
     on_demand: bool = False
+    apps: Tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -114,13 +122,19 @@ def register_producer(producer: Producer) -> Producer:
         problems.append("son analyse nomme sa marque de file : un identifiant est attendu")
     shared = [p for p in _PRODUCERS.values()
               if producer.analysis and p.analysis == producer.analysis and p.key != producer.key]
-    if any((p.detect, p.task, p.natures, p.function, p.on_demand) !=
+    if any((p.detect, p.task, p.natures, p.function, p.on_demand, p.apps) !=
            (producer.detect, producer.task, producer.natures, producer.function,
-            producer.on_demand) for p in shared):
+            producer.on_demand, producer.apps) for p in shared):
         problems.append(f"l'analyse « {producer.analysis} » est UNE passe : mêmes `detect`, "
-                        "`task`, natures, fonction et `on_demand` pour toutes ses pistes")
+                        "`task`, natures, fonction, `on_demand` et `apps` pour toutes ses pistes")
     if not producer.key.isidentifier():
         problems.append("sa clé nomme son fichier dérivé : un identifiant est attendu")
+    if producer.apps and not producer.on_demand:
+        problems.append("`apps` dit qui DEMANDE une analyse à modèle : une règle part pour tous")
+    rival = next((p.key for p in _PRODUCERS.values() if producer.track.main and p.track.main
+                  and p.key != producer.key and set(p.natures) & set(producer.natures)), None)
+    if rival:
+        problems.append(f"une seule piste principale par nature : « {rival} » l'est déjà")
     if problems:
         raise InvalidTracks(f"producteur « {producer.key} » : " + ' ; '.join(problems))
     _PRODUCERS[producer.key] = producer
@@ -204,6 +218,23 @@ def marks_state(rel: str, *, schedule: bool = True, retry_failed: bool = False,
 PLACE_SEP = '.'
 
 
+def stored_rel(name) -> str:
+    """Le chemin relatif d'un fichier RANGÉ par une card (le nom d'un champ fichier, une ligne de la
+    table des entrées), ou '' s'il sort des médias — par la règle PURE des chemins rangés
+    (`file_references.relative_to_media`, rendu absolu d'abord : `..` se résout sans lire le
+    disque). La garde qui résout les liens (`media_rel`) reste celle des chemins REÇUS."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.utils.file_references import relative_to_media
+    name = str(name or '').replace('\\', '/')
+    if not name:
+        return ''
+    rel = relative_to_media(os.path.join(str(settings.MEDIA_ROOT), name))
+    return '' if rel in ('', '.') else rel
+
+
 def card_media(card) -> List[Tuple[str, str]]:
     """`[(place, chemin relatif)]` des fichiers MÉDIA d'une card qu'un producteur sait analyser :
     ce qu'elle porte (`file_references.card_files` — ses champs fichier et ses listes déclarées),
@@ -216,11 +247,7 @@ def card_media(card) -> List[Tuple[str, str]]:
     et le confinement par la règle pure des chemins rangés (`file_references.relative_to_media`) —
     la garde qui résout les liens (`media_rel`) coûte une lecture du disque par dossier du chemin,
     mesuré 7 à 15 ms par fichier sur le disque des médias, et la première fois jusqu'à 15 s."""
-    import os
-
-    from django.conf import settings
-
-    from wama.common.utils.file_references import card_files, relative_to_media
+    from wama.common.utils.file_references import card_files
     from wama.common.utils.port_fields import input_rows, port_field_map
     try:
         named = {field: port for port, field in reversed(list(port_field_map(card).items()))}
@@ -232,8 +259,7 @@ def card_media(card) -> List[Tuple[str, str]]:
     for place, rel in found:
         if not rel or not producers_for(rel):
             continue
-        # Rendu absolu d'abord : `..` se résout alors sans lire le disque, et sort des médias.
-        rel = relative_to_media(os.path.join(str(settings.MEDIA_ROOT), str(rel)))
+        rel = stored_rel(rel)
         if not rel or rel in seen:
             continue
         seen.add(rel)
@@ -294,6 +320,51 @@ def card_marks_state(card, *, schedule: bool = True, retry_failed: bool = False,
                                       asked=wanted).items():
             out[prefix + key] = state
     return out
+
+
+def schedule_on_arrival(rel, app: str = '') -> List[str]:
+    """Un fichier ARRIVE sur une card de l'app `app` (une entrée déposée, un résultat rendu) : ses
+    analyses partent — toute RÈGLE de sa nature, et les analyses à modèle que cette app demande
+    (`Producer.apps`) — une fois par version du fichier et par analyse (le cycle des faits dérivés :
+    ce qui est rangé et à jour ne repart pas). Rend les clés des pistes mises en file. Appelé par
+    le récepteur commun des fichiers d'une card (`video_compat`, celui des copies de lecture), donc
+    quelle que soit la voie d'arrivée. Ne lève jamais : un enregistrement ne casse pas pour lui."""
+    try:
+        # Pur d'abord (la nature, ce que l'app demande) : un enregistrement de card sans média à
+        # analyser — la plupart, une progression — ne lit rien du disque.
+        wanted = [p for p in producers_for(rel) if not p.on_demand or app in p.apps]
+        rel = stored_rel(rel) if wanted else ''
+        # Prête, ou en échec (un échec se retente quand une page s'ouvre) : rien ne repart. Une
+        # analyse partagée ne part qu'une fois — sous la clé de sa première piste.
+        return [p.key for p in wanted
+                if rel and p.derived.state(rel, schedule=False)['status'] in ('none', 'pending')
+                and p.derived.schedule(rel)]
+    except Exception:
+        return []
+
+
+def face_marks(rel) -> dict:
+    """Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
+    `{'file', 'main', 'tracks': [{key, label, kind, count, start, end, status, on_demand?…}]}`, ou
+    {} pour un fichier qu'aucun producteur n'analyse (2026-11-26, Fabien : « la piste doit suivre
+    le média concerné par la preview »). `main` : la piste principale du FICHIER, que montre la
+    ligne segmentée. Une face qui s'ouvre est une page qui s'ouvre : une règle se met en file, un
+    échec se retente ; une analyse à modèle ne part pas (elle se demande). Ne lève jamais."""
+    from wama.common.catalog.marks import outline
+    try:
+        rel = stored_rel(rel) if producers_for(rel) else ''
+        tracks = media_tracks(rel) if rel else ()
+        if not tracks:
+            return {}
+        states = marks_state(rel, retry_failed=True)
+        index = outline(rel, tracks)
+        return {'file': rel, 'main': next((t.key for t in tracks if t.main), ''),
+                'tracks': [{'key': key, **said,
+                            **{name: states.get(key, {})[name] for name in ('status', 'on_demand')
+                               if name in states.get(key, {})}}
+                           for key, said in index.items()]}
+    except Exception:
+        return {}
 
 
 def _checked_params(producer: Producer, params: Optional[dict]) -> dict:

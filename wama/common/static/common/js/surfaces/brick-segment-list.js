@@ -249,9 +249,13 @@
             if (row) { row.classList.add('seg-selected'); scrollIntoBody(row); }
         }
         function selectSeg(idx) {
-            var n = segsOf().length; if (!n) return;
+            var segs = segsOf(), n = segs.length; if (!n) return;
             selIndex = Math.max(0, Math.min(n - 1, idx));
             markSelected(selIndex);
+            // Le segment choisi est la SÉLECTION de l'axe (2026-11-26) : la lecture en boucle du
+            // transport le parcourt. L'axe n'en connaît que le temps.
+            var seg = segs[selIndex];
+            if (axis && axis.setSelection && seg) axis.setSelection([[seg.start, seg.end]]);
         }
         function caretAt(el, offset) {
             try {

@@ -44,10 +44,12 @@ register(FunctionSpec(
 
 #: La piste « Plans » d'une vidéo. Les plans sont DÉTECTÉS, pas mesurés à la main : on les corrige
 #: (scinder, fusionner), on les nomme, on les masque et on les réordonne — c'est la coupe — et on
-#: en tire une card ; toujours dans une piste dérivée, la détection reste intacte.
+#: en tire une card ; toujours dans une piste dérivée, la détection reste intacte. C'est la piste
+#: PRINCIPALE d'une vidéo (2026-11-26) : la ligne segmentée quand l'aperçu la montre.
 register_producer(Producer(
     track=Track(SHOTS, 'Plans', kind=DataType.SEGMENTS, origin=SHOTS, attributes=('score',),
-                gestures=('extract', 'label', 'mask', 'merge', 'reorder', 'split'), edits=DERIVED),
+                gestures=('extract', 'label', 'mask', 'merge', 'reorder', 'split'), edits=DERIVED,
+                main=True),
     natures=('video',),
     detect='wama.converter.utils.shots:detect_shots',
     function=SHOTS_FUNCTION,
