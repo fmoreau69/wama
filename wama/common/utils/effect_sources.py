@@ -31,7 +31,7 @@ def register_effect_source(key: str, resolve) -> None:
     _SOURCES[key] = resolve
 
 
-def effect_of(key: str, carriers: dict, position) -> dict:
+def source_effect(key: str, carriers: dict, position) -> dict:
     """Les réglages qu'écrit la position `position` d'un curseur de source `key` — `{}` pour une
     source inconnue, une position vide, ou des porteurs pour qui le curseur n'écrit rien. Une
     déclinaison en échec ne casse jamais une naissance : elle n'écrit rien, et le journal le dit."""
@@ -55,5 +55,5 @@ def schema_effects(params, values: dict, carriers: dict = None) -> dict:
     for p in params or ():
         source = _pget(p, 'effect_source')
         if source and _pget(p, 'type') == 'intent':
-            out.update(effect_of(source, seen, (values or {}).get(_pget(p, 'name'))))
+            out.update(source_effect(source, seen, (values or {}).get(_pget(p, 'name'))))
     return out

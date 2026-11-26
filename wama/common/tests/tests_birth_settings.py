@@ -150,8 +150,10 @@ class ASliderThatWritesSettingsTest(TestCase):
         saved = dict(effect_sources._SOURCES)
         self.addCleanup(lambda: (effect_sources._SOURCES.clear(), effect_sources._SOURCES.update(saved)))
         # Only an « image » is written to : the effect depends on what the element carries.
+        # From 60 up it also turns a switch on : a form posts it as the TEXT 'true'.
         effect_sources.register_effect_source(self.SOURCE, lambda carriers, position: (
-            {'quality': int(position)} if carriers.get('nature') == 'image' else {}))
+            {'quality': int(position), 'flip': int(position) >= 60}
+            if carriers.get('nature') == 'image' else {}))
 
     def _born(self, **kw):
         return user_settings.new_element_settings(self.user, self.app, self.schema, self.model,
@@ -175,7 +177,8 @@ class ASliderThatWritesSettingsTest(TestCase):
                                           {'speed': '60', 'quality': '60', 'flip': 'true'},
                                           context={'nature': 'image'})
         kept = user_settings.read_panel_settings(self.user, self.app, self.schema)
-        self.assertEqual((60, 85, True), (kept['speed'], kept['quality'], kept['flip']))
+        self.assertEqual((60, 85, False), (kept['speed'], kept['quality'], kept['flip']),
+                         'the switch it wrote, posted as text, is not kept either')
         self.assertEqual(60, self._born()['quality'])
         # Counter-proof : a value the slider did NOT write is a gesture, kept.
         user_settings.save_panel_settings(self.user, self.app, self.schema,
@@ -185,7 +188,8 @@ class ASliderThatWritesSettingsTest(TestCase):
     def test_the_note_reads_the_common_route_of_the_source(self):
         from django.urls import reverse
         url = reverse('common:intent_effect', args=[self.SOURCE])
-        self.assertEqual({'quality': 70}, self.client.get(url, {'nature': 'image', 'position': '70'}).json()['effect'])
+        self.assertEqual({'quality': 70, 'flip': True},
+                         self.client.get(url, {'nature': 'image', 'position': '70'}).json()['effect'])
         self.assertEqual({}, self.client.get(url, {'nature': 'text', 'position': '70'}).json()['effect'])
         self.assertEqual({}, self.client.get(reverse('common:intent_effect', args=['unknown']),
                                              {'position': '70'}).json()['effect'])

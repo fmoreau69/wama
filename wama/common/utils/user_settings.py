@@ -209,10 +209,12 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
     from wama.common.utils.effect_sources import schema_effects
     written = schema_effects(params, data, context)
     if written:
+        # Comparé TYPÉ par le schéma (un interrupteur posté `'true'` est `True`), sinon en texte.
         defaults = {_pget(p, 'name'): _pget(p, 'default') for p in params}
+        posted = {**data, **coerce_schema_values(params, data)}
         data = {**data, **{name: ('' if defaults.get(name) is None else defaults[name])
                            for name, value in written.items()
-                           if name in data and str(data[name]) == str(value)}}
+                           if name in data and (posted[name] == value or str(data[name]) == str(value))}}
     emptied = emptied_values(params, data)
     typed = {**data, **coerce_schema_values(params, data), **emptied}
     textual = set(emptied)

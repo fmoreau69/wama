@@ -37,9 +37,9 @@ def api_intent_effect(request, source):
     `{effect}`, lu par la note sous le curseur (`WamaParams`). `position` : la position ; les autres
     paramètres sont les PORTEURS de l'élément (sa nature). La déclinaison est celle de l'app qui
     possède la source (`effect_sources`, 2026-11-26) ; une source inconnue rend `{}`."""
-    from wama.common.utils.effect_sources import effect_of
+    from wama.common.utils.effect_sources import source_effect
     carriers = {k: v for k, v in request.GET.items() if k != 'position'}
-    return JsonResponse({'effect': effect_of(source, carriers, request.GET.get('position'))})
+    return JsonResponse({'effect': source_effect(source, carriers, request.GET.get('position'))})
 
 
 @require_POST
