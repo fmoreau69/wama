@@ -1655,12 +1655,16 @@ class PreviewOverlayTest(SimpleTestCase):
         payload = json.dumps(dets.threshold_payload(common, own))
         cases = [{'label': 'License_Plate', 'conf': 0.4}, {'label': 'license-plate', 'conf': 0.55},
                  {'label': 'face', 'conf': 0.2}, {'label': 'Face', 'conf': 0.1},
-                 {'label': 'person', 'conf': 0.24}, {'label': 'person', 'conf': 0.25}]
+                 {'label': 'person', 'conf': 0.24}, {'label': 'person', 'conf': 0.25},
+                 # 2026-11-26 : a TRACKED object is judged at its best confidence (`object_conf`)
+                 {'label': 'face', 'conf': 0.05, 'object_conf': 0.9},
+                 {'label': 'plate', 'conf': 0.9, 'object_conf': 0.3}]
         for case in cases:
             with self.subTest(case):
                 browser = self.v8.eval('window.WamaPreviewOverlay.belowThreshold(%s, %s)'
                                        % (json.dumps(case), payload))
-                self.assertEqual(case['conf'] < dets.threshold_of(case, common, own), browser)
+                server = dets.count(dets.confident({'frames': [{'i': 0, 'd': [case]}]}, common, own)) == 0
+                self.assertEqual(server, browser)
         self.assertFalse(self.v8.eval("window.WamaPreviewOverlay.belowThreshold({label: 'face'}, %s)" % payload),
                          'a detection with no confidence is never under it')
         self.assertFalse(self.v8.eval("window.WamaPreviewOverlay.belowThreshold({label: 'face', conf: 0.01}, null)"),

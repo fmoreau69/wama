@@ -199,6 +199,10 @@ class CommonTrackingTest(SimpleTestCase):
         self.assertEqual(1, len(face), 'the face is ONE object, its first frame included')
         self.assertNotIn(None, face)
         self.assertEqual({None}, weak, 'a weak box founds no track — it stays, untracked')
+        self.assertEqual({0.9}, {d.get('object_conf') for f in tracked['frames'] for d in f['d']
+                                 if d['label'] == 'face' and d['conf'] == 0.9},
+                         'a followed box carries the confidence of its OBJECT')
+        self.assertNotIn('object_conf', next(d for d in tracked['frames'][0]['d'] if d['conf'] == 0.15))
         self.assertEqual(1, len(plate), "the detector's own tracks give way to the common one")
         self.assertNotEqual(face, plate, 'a face never shares a track with a plate')
         self.assertEqual(['m1:0'], [d['track'] for d in doc['frames'][0]['d'] if d.get('track')],

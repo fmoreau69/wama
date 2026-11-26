@@ -362,7 +362,9 @@ def threshold_payload(threshold: float, floors: dict | None = None) -> dict:
 def confident(doc: dict, threshold: float, floors: dict | None = None) -> dict:
     """Le document sans les détections sous le seuil de LEUR classe (`floors`, au nom commun),
     sinon sous `threshold` — une copie, l'original intact ; une détection sans confiance est
-    gardée. LA règle du seuil de floutage (2026-11-25, `ROADMAP §17quater`, décision de Fabien :
+    gardée. Une détection d'un objet SUIVI se juge à la confiance de l'objet (`object_conf`, la
+    meilleure de sa piste, `detection_tracking.track_document`, 2026-11-26) : un objet sûr reste
+    flouté là où sa confiance faiblit. LA règle du seuil de floutage (2026-11-25, `ROADMAP §17quater`, décision de Fabien :
     « un seuil par classe, réglé à côté de ce qu'on floute ») : portée du cam_analyzer
     (`display_anonymization.confident`, 2026-10-28), qui y délègue. Filtrée AVANT l'interpolation :
     une fausse détection écartée n'est pas prolongée en bande floutée."""
@@ -371,7 +373,8 @@ def confident(doc: dict, threshold: float, floors: dict | None = None) -> dict:
     frames = []
     for frame in doc.get('frames') or []:
         kept = [d for d in frame.get('d') or []
-                if float(d.get('conf', 1.0)) >= by_label.get(common_label(d.get('label') or ''), default)]
+                if float(d.get('object_conf', d.get('conf', 1.0)))
+                >= by_label.get(common_label(d.get('label') or ''), default)]
         if kept:
             frames.append(dict(frame, d=kept))
     return dict(doc, frames=frames)

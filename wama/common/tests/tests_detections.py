@@ -732,6 +732,17 @@ class BlurThresholdTest(SimpleTestCase):
                          'a detection with no confidence is kept')
         self.assertEqual(len(doc['frames']), 3, 'the document read is left untouched')
 
+    def test_a_tracked_object_is_judged_at_its_best_confidence(self):
+        """2026-11-26 (`ROADMAP §17quater` 2c) : a sure object stays blurred where its confidence
+        drops — the weak box of a followed object carries the object's (`object_conf`) ; an
+        untracked weak box is still judged alone."""
+        doc = {'frames': [{'i': 1, 'd': [{'label': 'face', 'conf': 0.9, 'track': 'o1', 'object_conf': 0.9}]},
+                          {'i': 2, 'd': [{'label': 'face', 'conf': 0.08, 'track': 'o1', 'object_conf': 0.9},
+                                         {'label': 'face', 'conf': 0.08}]}]}
+        kept = dets.confident(doc, 0.25)
+        self.assertEqual([[0.9], [0.08]], [[d['conf'] for d in f['d']] for f in kept['frames']])
+        self.assertEqual(['o1'], [d.get('track') for d in kept['frames'][1]['d']])
+
     def test_a_threshold_of_zero_keeps_everything(self):
         doc = {'frames': [{'i': 1, 'd': [{'conf': 0.0}, {'conf': 0.10}]}]}
         self.assertEqual(dets.confident(doc, 0.0), doc)

@@ -89,7 +89,7 @@
         var removed = c.removed.filter(function (r) { return r.i === frame; });
         var list = (framesOf(doc)[frame] || []).map(function (d, k) {
             return { id: 'd' + k, box: d.box, label: d.label || '', conf: d.conf,
-                     origin: 'detected',
+                     object_conf: d.object_conf, origin: 'detected',
                      removed: removed.some(function (r) { return iou(d.box, r.box) >= MIN_IOU; }) };
         });
         c.added.forEach(function (a, k) {

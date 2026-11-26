@@ -76,11 +76,15 @@
     var n = String(label || '').trim().toLowerCase().replace(/[_\-]+/g, ' ');
     return (names && names[n]) || n;
   }
+  // Un objet SUIVI se juge à sa confiance d'objet (`object_conf`, 2026-11-26) — la jumelle de
+  // `detections.confident`.
   function belowThreshold(d, thresholds) {
-    if (!thresholds || !d || d.conf == null) return false;
+    if (!thresholds || !d) return false;
+    var conf = d.object_conf != null ? d.object_conf : d.conf;
+    if (conf == null) return false;
     var own = (thresholds.classes || {})[commonLabel(d.label, thresholds.names)];
     var limit = own != null ? own : (thresholds.threshold || 0);
-    return Number(d.conf) < limit - 1e-9;
+    return Number(conf) < limit - 1e-9;
   }
 
   function draw(ctx, found, rect, opts) {

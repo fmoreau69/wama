@@ -4961,9 +4961,16 @@ sont souvent les mêmes »*) ; puis B.
     #182 (visages) floutées 1 188 → 1 350, objets 40 → 50 ; #178 (visages + plaques) 6 261 → 7 085,
     343 → 412 ; **aucune boîte floutée avant n'est absente après** (IoU 0,5, même image, même
     classe). Les boîtes ne sont plus les boîtes LISSÉES du traceur, mais celles du détecteur. SAM3
-    (description) garde son propre suivi par propagation. ⏳ Marche 3 : le seuil jugé par OBJET (la
-    meilleure confiance de sa piste ou de sa chaîne, `found_objects`), floutage ET jumelle du
-    navigateur.
+    (description) garde son propre suivi par propagation.
+  - ✅ **Marche 3 (2026-11-26)** — le seuil jugé par OBJET : le suivi commun pose sur chaque boîte
+    suivie la meilleure confiance de sa piste (`object_conf`) ; `detections.confident` la lit avant
+    celle de la boîte (un objet sûr reste flouté là où sa confiance faiblit, une boîte non suivie
+    se juge seule), et sa jumelle du navigateur aussi (`WamaPreviewOverlay.belowThreshold`, la page
+    d'édition la porte par `WamaDetections.objects`) — confrontées en V8 (`tests_cap_from_js`). Le
+    cam_analyzer, qui délègue sa règle : INCHANGÉ — `confident` de HEAD contre le nouveau sur ses 4
+    documents réels (117 182 boîtes, seuils de ses 4 profils, 3 132 comparaisons), 0 différence ;
+    aucun de ses documents ne porte `object_conf`. ⏳ Un objet relié par la seule CHAÎNE
+    (`_links`, sans piste du traceur) se juge encore boîte par boîte.
 - ✅ **Étape 2a livrée (2026-11-25, soir)** — le seuil de floutage PAR CLASSE :
   `detections.confident` / `threshold_of` (portés du cam_analyzer, `display_anonymization.confident`
   y DÉLÈGUE : mesuré avant le déport, 4 documents réels du cam_analyzer, 117 182 boîtes, les seuils
