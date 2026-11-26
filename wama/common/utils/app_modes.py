@@ -164,6 +164,16 @@ INPUT_TYPES = {
                         'description': "Le document que l'app TRAITE : c'est de lui que part le résultat (lu, décrit, converti…)."},
     'work_archive':    {'label': 'Archive de travail', 'kind': 'file', 'accept': 'archive', 'multi': True, 'port': 'travail',
                         'description': "L'archive que l'app TRAITE : c'est d'elle que part le résultat (dépliée, convertie…)."},
+    # Le TEXTE de travail (2026-11-26, décision de Fabien, `INPUT_MODEL_MATCHING §6.13`) : le CONTENU
+    # que l'app traite (texte à dire, à traduire, paroles) — rôle `travail`, l'autre sorte de texte
+    # saisi que la CONSIGNE (`prompt`, rôle `prompt`, qui reste en base). Saisi dans la card, il
+    # devient un document `.txt` à l'ajout ; versé, le document est gardé tel quel. `kind: 'text'` :
+    # il se SAISIT (`media_paths.posted_text(role='travail')` le lit) ; `accept: 'document'` : il se
+    # VERSE aussi. Placé APRÈS `work_document`, qui reste le jeton qu'un document déposé désigne
+    # (`input_match.work_token_for` rend le premier jeton de travail de sa nature).
+    'work_text':       {'label': 'Texte de travail', 'kind': 'text', 'accept': 'document', 'multi': False, 'port': 'travail',
+                        'description': "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, "
+                                       "il devient un document `.txt` ; versé, le document est gardé tel quel."},
     'reference_image': {'label': 'Image de référence (style)', 'kind': 'file', 'accept': 'image', 'multi': False, 'port': 'reference',
                         'description': "Une image qui GUIDE le rendu (style, apparence) sans être transformée."},
     'reference_file':  {'label': 'Fichier de référence', 'kind': 'file', 'multi': False, 'port': 'reference',

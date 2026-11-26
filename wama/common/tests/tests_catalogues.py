@@ -1263,8 +1263,11 @@ class FunctionCatalogConformiteTest(TestCase):
         # A port named after a ROLE (`work_*`, `reference_*`, `prompt`) is a card entry ; an internal
         # link (`native`, `animated`…) names what flows between two steps and is not judged.
         role_named = ('work_', 'reference_', 'prompt')
-        # Not settled : the form of `work_text` waits for Fabien's decision (2026-11-26). Only lowers.
-        declared_gaps = {'synthesizer.generate.work_text'}
+        # An entry not settled yet goes here, and the list only lowers ; a gap that is no longer one
+        # is itself a failure (`work_text` entered the vocabulary on 2026-11-26).
+        declared_gaps = set()
+        self.assertEqual(set(), {g for g in declared_gaps if g.rsplit('.', 1)[1] in INPUT_TYPES},
+                         'a declared gap is now a token of the vocabulary : remove it from the list')
         judged, wrong = 0, []
         for key, spec in self.catalogue.items():
             app = spec_app(spec)

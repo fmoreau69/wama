@@ -520,3 +520,46 @@ class FixedUploadToOnOwnedModelsTest(SimpleTestCase):
     def test_the_fixed_location_budget_has_no_slack(self):
         self.assertEqual(self.BUDGET, len(self._offenders()),
                          'budget à recaler : une correction a été faite, le baisser ici')
+
+
+class PostedTextReadsTheRoleItIsAskedForTest(SimpleTestCase):
+    """`media_paths.posted_text(role=…)` (2026-11-26, `INPUT_MODEL_MATCHING §6.13`) : a card that
+    carries a CONSIGNE (`prompt`, role `prompt`) and a CONTENT (`work_text`, role `travail`) reads
+    each by its role — the role is read from the vocabulary, never written in a view. Without a
+    role, the first text posted (the form of a card with a single text port, unchanged)."""
+
+    CARD_PORTS = [{'id': 'prompt', 'group': 'prompt'}, {'id': 'work_text', 'group': 'travail'}]
+
+    def _read(self, data, *legacy, role=None, ports=None):
+        from unittest import mock
+
+        from django.test import RequestFactory
+
+        from wama.common.utils.media_paths import posted_text
+        request = RequestFactory().post('/', data)
+        ports = self.CARD_PORTS if ports is None else ports
+        with mock.patch('wama.common.app_registry.studio_node_ports', return_value={'inputs': ports}), \
+                mock.patch('wama.common.app_registry.ports_for_domain', side_effect=lambda a, d, p: p):
+            return posted_text(request, 'any_app', *legacy, role=role)
+
+    def test_each_role_reads_its_own_text_when_both_are_posted(self):
+        data = {'prompt': 'une voix grave', 'work_text': 'Bonjour à tous.'}
+        self.assertEqual('une voix grave', self._read(data, role='prompt'))
+        self.assertEqual('Bonjour à tous.', self._read(data, role='travail'))
+
+    def test_the_content_is_never_taken_from_the_consigne(self):
+        self.assertEqual('', self._read({'prompt': 'une voix grave'}, role='travail'))
+        self.assertEqual('', self._read({'work_text': 'Bonjour.'}, role='prompt'))
+
+    def test_without_a_role_the_first_text_posted_is_read_as_before(self):
+        self.assertEqual('une voix grave',
+                         self._read({'prompt': 'une voix grave', 'work_text': 'Bonjour.'}))
+        self.assertEqual('Bonjour.', self._read({'work_text': 'Bonjour.'}))
+
+    def test_a_historical_name_answers_for_the_role_asked(self):
+        self.assertEqual('Bonjour.', self._read({'text_content': 'Bonjour.'}, 'text_content',
+                                                role='travail'))
+
+    def test_the_vocabulary_answers_when_the_card_names_no_text_port(self):
+        self.assertEqual('Bonjour.', self._read({'work_text': 'Bonjour.'}, role='travail', ports=[]))
+        self.assertEqual('', self._read({'work_text': 'Bonjour.'}, role='prompt', ports=[]))

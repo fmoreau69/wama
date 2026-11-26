@@ -3705,7 +3705,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `received_port(request, user, app_name: str, port: str, *legacy: str, subfolder: str='input') -> ReceivedInputs` — Ce qu'une vue de dépôt reçoit sur le PORT `port` : posté sous l'id du port (le contrat de
   - `received_work(request, user, app_name: str, *legacy: str, domain: str=None, subfolder: str='input') -> ReceivedInputs` — Le fichier de TRAVAIL d'un dépôt : reçu sous l'id de l'un des ports de travail que la card
   - `work_posted(request, app_name: str, *legacy: str, domain: str=None) -> bool` — Un fichier de travail est-il POSTÉ (téléversé ou désigné) sur l'un des ports de travail de la
-  - `posted_text(request, app_name: str, *legacy: str, domain: str=None) -> str` — Le TEXTE d'un dépôt (consigne, contenu à dire…) : posté sous l'id de l'un des ports texte que
+  - `posted_text(request, app_name: str, *legacy: str, domain: str=None, role: str=None) -> str` — Le TEXTE d'un dépôt (consigne, contenu à dire…) : posté sous l'id de l'un des ports texte que
   - `posted_port(request, port: str, *legacy: str) -> str` — Le TEXTE posté sur un port de consigne ou de contenu : sous l'id du port, sinon sous l'un de
   - `class UploadToUserPath` — Callable class for Django FileField upload_to that generates user-specific paths.
   - `system_asset_relpath(asset_type: str, filename: str) -> str` — Chemin relatif (sous `MEDIA_ROOT`) d'un asset système : un sous-dossier par NATURE.

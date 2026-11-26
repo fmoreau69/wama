@@ -697,18 +697,28 @@ def work_posted(request, app_name: str, *legacy: str, domain: str = None) -> boo
                for name in (*_work_ports(app_name, domain), *legacy))
 
 
-def posted_text(request, app_name: str, *legacy: str, domain: str = None) -> str:
+def posted_text(request, app_name: str, *legacy: str, domain: str = None, role: str = None) -> str:
     """Le TEXTE d'un dépôt (consigne, contenu à dire…) : posté sous l'id de l'un des ports texte que
     la card DÉCLARE pour ce domaine (groupe `prompt`, ou jeton de nature `text` d'`INPUT_TYPES`),
     sinon sous un nom historique (`legacy`, `text_content`). La règle de `received_work` pour un
-    port texte : une vue ne nomme jamais l'id d'un port, un jeton texte neuf y entre sans retouche."""
+    port texte : une vue ne nomme jamais l'id d'un port, un jeton texte neuf y entre sans retouche.
+
+    `role` (2026-11-26, `INPUT_MODEL_MATCHING §6.13`) : le RÔLE du texte voulu, lu au champ `port`
+    du vocabulaire — `'prompt'` la CONSIGNE, `'travail'` le CONTENU (`work_text`). Une card qui
+    porte les deux les lit chacun par son rôle : sans lui, c'est le premier texte posté, quel qu'il
+    soit (juste pour une card à un seul port texte). Les noms historiques sont ceux du rôle demandé."""
     from wama.common.app_registry import ports_for_domain, studio_node_ports
     from wama.common.utils.app_modes import INPUT_TYPES
+
+    def of_role(token: str, group: str = None) -> bool:
+        return role is None or ((INPUT_TYPES.get(token) or {}).get('port') or group) == role
+
     ports = ports_for_domain(app_name, domain, (studio_node_ports(app_name) or {}).get('inputs') or [])
     texts = [p['id'] for p in ports if p.get('id') and (
-        p.get('group') == 'prompt' or (INPUT_TYPES.get(p['id']) or {}).get('kind') == 'text')]
+        p.get('group') == 'prompt' or (INPUT_TYPES.get(p['id']) or {}).get('kind') == 'text')
+        and of_role(p['id'], p.get('group'))]
     # Puis les jetons texte du VOCABULAIRE (la règle de `_work_ports`).
-    texts += [t for t, d in INPUT_TYPES.items() if d.get('kind') == 'text']
+    texts += [t for t, d in INPUT_TYPES.items() if d.get('kind') == 'text' and of_role(t)]
     texts = list(dict.fromkeys(texts))
     return posted_port(request, *texts, *legacy) if (texts or legacy) else ''
 

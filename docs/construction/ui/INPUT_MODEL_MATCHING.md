@@ -947,6 +947,14 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   la session de l'anonymizer). L'étape 1 porte la FORME décidée ci-dessous (contenu en fichier) :
   le jeton, le filtre `role=` de `posted_text`, puis synthesizer, avatarizer, translator et paroles
   du composer ; l'option « résultat + entrées » du bouton ⬇ vient après.
+  ✅ **1ʳᵉ marche (2026-11-26)** : le jeton `work_text` au vocabulaire (`kind: 'text'`, `accept:
+  'document'`, rôle `travail`, après `work_document` : un document déposé garde son jeton) et le
+  filtre `role=` de `media_paths.posted_text` — sans appelant encore. Mesuré : l'arbre avec et sans
+  le jeton (retiré en mémoire) ne diffèrent que par le port `work_text` du process `generate` du
+  synthesizer et de sa jumelle, devenu entrée de la card ; décisions du moteur sur les vraies cards
+  identiques. Gardes : `tests_media_paths.PostedTextReadsTheRoleItIsAskedForTest`, et la garde de
+  nommage des ports de process sans écart déclaré (un écart devenu jeton la fait rougir) ;
+  contre-épreuves rouges.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle
