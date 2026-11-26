@@ -64,8 +64,9 @@ class OneCreationPathTest(TestCase):
         from wama.tool_api import execute_tool
         doc = _file_in_home(self.user, 'synthesizer/input/brief.txt', 'Consigne du Studio'.encode())
         voice = _file_in_home(self.user, 'media_library/assets/me.wav', b'RIFF0000WAVE')
+        # The text to say is a CONTENT (`work_text`, 2026-11-26) : a document given on its port.
         result = execute_tool('add_to_synthesizer',
-                              {'work_file': doc, 'reference_voice': voice}, self.user)
+                              {'work_text': doc, 'reference_voice': voice}, self.user)
         self.assertNotIn('error', result, result)
         synthesis = VoiceSynthesis.objects.get(pk=result['item_id'])
         self._check_ready(synthesis, 'Consigne du Studio')
@@ -73,13 +74,13 @@ class OneCreationPathTest(TestCase):
 
     def test_the_tool_without_any_input_is_refused(self):
         from wama.tool_api import execute_tool
-        self.assertIn('error', execute_tool('add_to_synthesizer', {'prompt': '  '}, self.user))
+        self.assertIn('error', execute_tool('add_to_synthesizer', {'work_text': '  '}, self.user))
 
     def test_an_other_users_file_is_refused_by_the_tool_and_the_import(self):
         other = User.objects.create_user('synth_other', password='x')
         foreign = _file_in_home(other, 'synthesizer/input/private.txt', b'secret')
         from wama.tool_api import execute_tool
-        self.assertIn('error', execute_tool('add_to_synthesizer', {'work_file': foreign}, self.user))
+        self.assertIn('error', execute_tool('add_to_synthesizer', {'work_text': foreign}, self.user))
         response = self.client.post(reverse('synthesizer:import_individual_from_path'),
                                     {'server_path': foreign})
         self.assertEqual(403, response.status_code)

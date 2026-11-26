@@ -93,7 +93,9 @@ class NodePortsReachTheAppTest(TestCase):
         runner = generic_runner.build_generic_runner('synthesizer')
         with patch('wama.tool_api.execute_tool', return_value={'item_id': 7}) as call:
             runner['create'](None, {'prompt': 'Bonjour'}, {})
-        self.assertEqual('Bonjour', call.call_args[0][1]['prompt'])
+        # A link saved on `prompt` reaches the tool's text argument, whatever its name (`work_text`
+        # since the synthesizer says its text as a content, 2026-11-26).
+        self.assertEqual('Bonjour', call.call_args[0][1][generic_runner.primary_argument('synthesizer')])
 
     @staticmethod
     def _model(key, task, optional):

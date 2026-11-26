@@ -340,23 +340,13 @@ def studio_node_ports(app_id):
     # littéral écrit au généré) et `conformity_checker` (mesure la DÉCLARATION ; les jumelles
     # sont hors grille). La frontière : un COMPORTEMENT dérivé suit la source, une
     # DÉCLARATION lue reste littérale.
-    try:
-        from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
-    except Exception:
-        INPUT_TYPES, get_app_modes = {}, lambda _a: {}
-    schema = get_app_modes(app_id) or {}
-    seen = set()
-    for dom in schema.get('domains', []):
-        for porteur in (dom, *dom.get('modes', [])):
-            for kind in porteur.get('inputs', []):
-                spec = INPUT_TYPES.get(kind) or {}
-                if spec.get('port') != 'reference' or kind in seen:
-                    continue
-                seen.add(kind)
-                acc = spec.get('accept')
-                types = normalize_types([acc]) if acc else (media_in or ['image'])
-                inputs.append({'id': kind, 'label': spec.get('label', kind),
-                               'group': 'reference', 'types': types or ['image'], 'multi': bool(spec.get('multi'))})
+    for kind, spec in _domain_tokens(app_id):
+        if spec.get('port') != 'reference':
+            continue
+        acc = spec.get('accept')
+        types = normalize_types([acc]) if acc else (media_in or ['image'])
+        inputs.append({'id': kind, 'label': spec.get('label', kind),
+                       'group': 'reference', 'types': types or ['image'], 'multi': bool(spec.get('multi'))})
 
     # `id` sur la sortie comme sur les entrées : un port sans identifiant n'est pas câblable
     # (le schéma de manifeste l'exige, et la génération d'un nœud studio en aura besoin pour
@@ -375,20 +365,10 @@ def _domain_work_ports(app_id) -> list:
     `-r` (« le port « work » n'a pas de champ »), vu par `tests_batch_line_files`. Le repli n'en
     retient qu'un jeton qui couvre seul toute l'entrée (voir l'appelant) : alors le port générique
     `work` lui cède — la forme que les modèles donnent à la card."""
-    from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
-    ports, seen = [], set()
-    for dom in (get_app_modes(app_id) or {}).get('domains', []):
-        for porteur in (dom, *dom.get('modes', [])):
-            for token in porteur.get('inputs', []):
-                spec = INPUT_TYPES.get(token) or {}
-                if (spec.get('port') != 'travail' or spec.get('kind') == 'text'
-                        or not spec.get('accept') or token in seen):
-                    continue
-                seen.add(token)
-                ports.append({'id': token, 'label': spec.get('label', token), 'group': 'travail',
-                              'types': normalize_types([spec['accept']]),
-                              'multi': bool(spec.get('multi'))})
-    return ports
+    return [{'id': token, 'label': spec.get('label', token), 'group': 'travail',
+             'types': normalize_types([spec['accept']]), 'multi': bool(spec.get('multi'))}
+            for token, spec in _domain_tokens(app_id)
+            if spec.get('port') == 'travail' and spec.get('kind') != 'text' and spec.get('accept')]
 
 
 def _domain_text_port(app_id):
@@ -397,18 +377,37 @@ def _domain_text_port(app_id):
     saisit (le type texte du Studio) et se verse (la nature de son jeton). Lu par le REPLI de
     `studio_node_ports`, où il remplace la consigne générique et porte le fichier texte de l'app
     (`app_own_input_ports` lui cède)."""
-    from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
+    return next(({'id': token, 'label': spec.get('label', token), 'group': 'travail',
+                  'types': content_types(spec.get('accept')), 'multi': bool(spec.get('multi')),
+                  'description': spec.get('description', '')}
+                 for token, spec in _domain_tokens(app_id)
+                 if spec.get('port') == 'travail' and spec.get('kind') == 'text'), None)
+
+
+def _domain_tokens(app_id) -> list:
+    """`[(jeton, spec d'INPUT_TYPES)]` que DÉCLARENT les domaines de l'app et leurs modes (`inputs`
+    d'`app_modes`), chacun une fois, dans l'ordre de déclaration — la lecture commune du repli de
+    `studio_node_ports` (références, travail, contenu texte). ⚠ Par l'ACCESSEUR `get_app_modes`
+    (repli jumelle), jamais par le dict."""
+    try:
+        from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
+    except Exception:
+        return []
+    out, seen = [], set()
     for dom in (get_app_modes(app_id) or {}).get('domains', []):
         for porteur in (dom, *dom.get('modes', [])):
             for token in porteur.get('inputs', []):
-                spec = INPUT_TYPES.get(token) or {}
-                if spec.get('port') == 'travail' and spec.get('kind') == 'text':
-                    acc = spec.get('accept')
-                    return {'id': token, 'label': spec.get('label', token), 'group': 'travail',
-                            'types': ['prompt'] + [t for t in (normalize_types([acc]) if acc else [])
-                                                   if t != 'prompt'],
-                            'multi': bool(spec.get('multi')), 'description': spec.get('description', '')}
-    return None
+                if token not in seen:
+                    seen.add(token)
+                    out.append((token, INPUT_TYPES.get(token) or {}))
+    return out
+
+
+def content_types(accept) -> list:
+    """Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
+    se saisit, un nœud « Texte » s'y branche — puis la nature de son jeton — il se verse. La règle
+    que partagent l'union des modèles (`app_input_ports`) et le repli (`_domain_text_port`)."""
+    return ['prompt'] + [t for t in (normalize_types([accept]) if accept else []) if t != 'prompt']
 
 
 def file_ports_for(app_id, category) -> list:
@@ -622,7 +621,7 @@ def app_input_ports(app_id, domain=None):
         elif spec.get('kind') == 'text':
             # Un CONTENU texte (`work_text`, 2026-11-26) : il se SAISIT — le type texte du Studio,
             # qu'un nœud « Texte » présente à l'autre bout — et se VERSE, dans la nature de son jeton.
-            types = ['prompt'] + [t for t in (normalize_types([acc]) if acc else []) if t != 'prompt']
+            types = content_types(acc)
         elif jeton in resultats:
             types = _result_natures(app_id)
         elif groupe == 'reference':
