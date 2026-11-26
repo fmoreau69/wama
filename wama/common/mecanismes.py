@@ -2101,11 +2101,18 @@ MECHANISMS = (
               "haut de ses détecteurs) ; les objets trouvés comptés à leur meilleure confiance "
               "(`found_objects`, `found_confidences`, `found_above` : la bande et « Ce qu'on "
               "floute » ne comptent que ce qui sera flouté) ; les seuils servis au dessin "
-              "(`threshold_payload`, jumeau navigateur `WamaPreviewOverlay.belowThreshold`)",
+              "(`threshold_payload`, jumeau navigateur `WamaPreviewOverlay.belowThreshold`). "
+              "2026-11-26 (étapes 2b et 2c) : le plancher RÉGLABLE (0,05 par défaut) et les seuils "
+              "MESURÉS d'une classe (`MEASURED_CLASS_THRESHOLDS`, lus par `Param.key_defaults`) ; "
+              "le SUIVI COMMUN après détection, sur l'union des détecteurs, sans rien retirer "
+              "(`detection_tracking.track_document`, le traceur et le réglage du cam_analyzer, "
+              "ses pièces d'association au monde Data, `kinematics.track_association`) ; le seuil "
+              "jugé par OBJET (`object_conf`, la meilleure confiance de sa piste)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',
-                       'wama/common/utils/detection_attributes.py'),
+                       'wama/common/utils/detection_attributes.py',
+                       'wama/common/utils/detection_tracking.py'),
               depends_on=('video_render',)),
     Mechanism('video_render', "Rendu vidéo image par image, à horodatages d'origine",
               "Réécrit une vidéo en passant chaque image par une transformation de l'app, en UN "
