@@ -2,7 +2,7 @@
   "body": {
     "capabilities": {
       "inputs_required": [
-        "prompt"
+        "work_text"
       ],
       "languages": [
         "en",

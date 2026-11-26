@@ -12,7 +12,7 @@
         "tr"
       ],
       "inputs_required": [
-        "prompt"
+        "work_text"
       ],
       "languages": [
         "fr",

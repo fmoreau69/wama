@@ -847,11 +847,16 @@
           ]
         }
       },
+      "port_aliases": {
+        "VoiceSynthesis": {
+          "work_file": "work_text"
+        }
+      },
       "port_fields": {
         "VoiceSynthesis": {
           "prompt": "text_content",
           "reference_voice": "voice_reference",
-          "work_file": "text_file"
+          "work_text": "text_file"
         }
       },
       "preview": {
@@ -882,7 +887,7 @@
           "icon": "fa-volume-high",
           "id": "audio",
           "inputs": [
-            "prompt",
+            "work_text",
             "reference_voice"
           ],
           "label": "Audio",
@@ -1811,32 +1816,6 @@
     "ports": {
       "inputs": [
         {
-          "description": "Un fichier texte (TXT, MD, PDF, DOCX…) lu en entier — ou le texte saisi ci-dessus : l'un ou l'autre.",
-          "group": "travail",
-          "id": "work_file",
-          "label": "Fichier de travail",
-          "multi": true,
-          "one_of": [
-            "prompt"
-          ],
-          "required": false,
-          "types": [
-            "document"
-          ]
-        },
-        {
-          "description": "La consigne écrite. C'est elle que le modèle exécute.",
-          "group": "prompt",
-          "id": "prompt",
-          "label": "Prompt",
-          "multi": false,
-          "one_of": [],
-          "required": true,
-          "types": [
-            "prompt"
-          ]
-        },
-        {
           "description": "Un extrait de voix à IMITER. La voix produite lui ressemblera ; l'extrait n'est pas modifié.",
           "group": "reference",
           "id": "reference_voice",
@@ -1846,6 +1825,19 @@
           "required": false,
           "types": [
             "audio"
+          ]
+        },
+        {
+          "description": "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, il devient un document `.txt` ; versé, le document est gardé tel quel.",
+          "group": "travail",
+          "id": "work_text",
+          "label": "Texte de travail",
+          "multi": true,
+          "one_of": [],
+          "required": true,
+          "types": [
+            "prompt",
+            "document"
           ]
         }
       ],
@@ -2067,7 +2059,7 @@
             "top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]",
             "tts_model": "select — Clé catalogue du moteur TTS (AIModel.model_key) (défaut : 'synthesizer:coqui-xtts')",
             "voice_preset": "select — Voix de référence (sa_…), voix clonée (ua_…) ou voix propre du moteur (défaut : 'default')",
-            "work_file": "str"
+            "work_text": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
           "description": "Ajoute un élément à la file d'attente de Synthesizer (Synthèse vocale : un texte dit par une voix de synthèse ou clonée) et renvoie son item_id."
         },
