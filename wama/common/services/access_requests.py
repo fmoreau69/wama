@@ -354,7 +354,7 @@ def answer_promotion(admin, grant: ObjectGrant, accept: bool) -> dict:
         promote_element(admin, row)            # ferme la demande (`close_promotion`)
         grant.refresh_from_db()
     else:
-        _close(grant, admin, ObjectGrant.STATE_REFUSED)
+        close_request(grant, admin, ObjectGrant.STATE_REFUSED)
         notify_in_app([grant.beneficiary], 'promotion_refused',
                       f"{admin.get_username()} a refusé la promotion de « {_label(row)} »",
                       body="L'élément reste à vous, avec sa portée.",
@@ -369,15 +369,20 @@ def close_promotion(row, admin) -> None:
     grant = pending_promotion(row)
     if grant is None:
         return
-    _close(grant, admin, ObjectGrant.STATE_GRANTED)
+    close_request(grant, admin, ObjectGrant.STATE_GRANTED)
     notify_in_app([grant.beneficiary], 'promotion_granted',
                   f"« {_label(row)} » est devenu système",
                   body=f"Validé par {admin.get_username()} ; vous restez cité comme auteur.",
                   url=request_page_url(grant))
 
 
-def _close(grant, admin, state) -> None:
-    grant.state, grant.granted_by, grant.answered_at = state, admin, timezone.now()
+def close_request(grant, by, state) -> None:
+    """RÉPONDRE à une demande : son état, qui a répondu, quand — l'écriture de toute ligne de
+    demande, qu'elle porte sur une card (`common.ObjectGrant`) ou sur un élément du catalogue (une
+    app du bac à sable, un rôle métier : `accounts.AccessGrant`) ; les deux modèles partagent ce
+    vocabulaire pour que la demande et sa réponse soient le même geste (2026-11-26 : `role_requests`
+    et `app_access` la recopiaient)."""
+    grant.state, grant.granted_by, grant.answered_at = state, by, timezone.now()
     grant.save(update_fields=['state', 'granted_by', 'answered_at'])
 
 

@@ -119,8 +119,14 @@ class RequestGrantRevokeTest(_Sandbox):
         grant = app_access.request_access(self.dev, APP)
         app_access.answer(self.admin, grant, False)
         self.assertFalse(accessible(self.dev, 'app', APP))
+        # La réponse est ÉCRITE (`access_requests.close_request`, l'écriture commune des demandes) :
+        # relue de la base, pas seulement de l'objet en mémoire.
+        stored = AccessGrant.objects.get(pk=grant.pk)
+        self.assertEqual((AccessGrant.STATE_REFUSED, self.admin),
+                         (stored.state, stored.granted_by))
+        self.assertIsNotNone(stored.answered_at)
         with self.assertRaises(app_access.AppAccessRefused):
-            app_access.answer(self.admin, grant, True)
+            app_access.answer(self.admin, stored, True)
 
     def test_only_the_creator_and_admins_grant_and_only_to_developers(self):
         other = _account('access_other', 'developpeur')

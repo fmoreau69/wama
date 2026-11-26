@@ -123,7 +123,7 @@ def offer(user) -> dict:
         return {}
 
 
-def _display(field: str, value) -> str:
+def _shown_directory_value(field: str, value) -> str:
     """Une valeur d'annuaire telle qu'on la MONTRE : le nom d'une unité plutôt que son code."""
     if not value:
         return ''
@@ -150,8 +150,8 @@ def state(user, proposed: dict = None) -> list:
             'key': key, 'label': datum['label'], 'opens': datum['opens'],
             'choice': choice(profile, key), 'choice_label': CHOICE_LABELS[choice(profile, key)],
             'stored': _stored(profile, datum),
-            'value': _display(field, getattr(profile, field, None)),
-            'offer': _display(field, proposed.get(field)),
+            'value': _shown_directory_value(field, getattr(profile, field, None)),
+            'offer': _shown_directory_value(field, proposed.get(field)),
         })
     return rows
 

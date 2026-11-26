@@ -209,9 +209,8 @@ def answer(granter, grant: AccessGrant, accept: bool) -> dict:
         raise AppAccessRefused("le compte demandeur n'existe plus")
     if accept:
         return {'state': grant_access(granter, grant.element_id, beneficiary).state}
-    grant.state, grant.granted_by, grant.answered_at = (AccessGrant.STATE_REFUSED, granter,
-                                                        timezone.now())
-    grant.save(update_fields=['state', 'granted_by', 'answered_at'])
+    from wama.common.services.access_requests import close_request
+    close_request(grant, granter, AccessGrant.STATE_REFUSED)
     notify_in_app([beneficiary], 'access_request_refused',
                   f"{granter.get_username()} a refusé votre demande",
                   body=f"« {app_title(grant.element_id)} » (bac à sable) reste fermée.",

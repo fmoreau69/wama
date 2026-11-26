@@ -12,7 +12,8 @@ réponse ; elle ne décide de rien. Un administrateur qui pose le rôle à la ma
 utilisateurs répond du même coup à la demande en attente (`give`, le seul geste qui pose un rôle).
 """
 from django.contrib.auth.models import Group
-from django.utils import timezone
+
+from wama.common.services.access_requests import close_request
 
 from .app_access import AccessRefused, request_url     # la page d'une demande : la même adresse
 from .models import AccessGrant
@@ -103,11 +104,6 @@ def request_role(user, role, reason: str = '') -> AccessGrant:
     return grant
 
 
-def _close(grant, state, granter):
-    grant.state, grant.granted_by, grant.answered_at = state, granter, timezone.now()
-    grant.save(update_fields=['state', 'granted_by', 'answered_at'])
-
-
 def answer(granter, grant: AccessGrant, accept: bool) -> dict:
     """Un administrateur accepte (le rôle est posé) ou refuse une demande en attente ; la personne
     en est prévenue."""
@@ -123,7 +119,7 @@ def answer(granter, grant: AccessGrant, accept: bool) -> dict:
         give(beneficiary, grant.element_id, granter)
         grant.refresh_from_db()
     else:
-        _close(grant, AccessGrant.STATE_REFUSED, granter)
+        close_request(grant, granter, AccessGrant.STATE_REFUSED)
         notify_in_app([beneficiary], 'access_request_refused',
                       f"{granter.get_username()} a refusé votre demande",
                       body=f"Le rôle « {role_label(grant.element_id)} » ne vous est pas donné.",
@@ -142,7 +138,7 @@ def give(user, role, granter) -> bool:
     waiting = _waiting(user, role)
     if waiting is None:
         return False
-    _close(waiting, AccessGrant.STATE_GRANTED, granter)
+    close_request(waiting, granter, AccessGrant.STATE_GRANTED)
     notify_in_app([user], 'access_granted',
                   f"{granter.get_username()} vous a donné le rôle « {role_label(role)} »",
                   body="Les applications de ce métier vous sont ouvertes.",
