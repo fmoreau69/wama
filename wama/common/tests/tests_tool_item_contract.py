@@ -359,3 +359,43 @@ class ATextPortThatTakesAFileTest(TestCase):
 
     def test_a_name_that_matches_nothing_is_text_never_an_asset(self):
         self.assertEqual({'work_text': 'Discours du jeudi'}, self._post('Discours du jeudi'))
+
+
+class ATextThatNamesARefusedFileIsRefusedTest(TestCase):
+    """A value that names an EXISTING file this account may not receive (another account's, outside
+    the media) is turned down with its reason, as on a file port — fallen back to text, a card was
+    born with the path as its content (found by the session of the input table, 2026-11-26). A
+    value that names no file stays text."""
+
+    def test_an_existing_file_refused_by_the_guards_stops_the_call(self):
+        from unittest import mock
+        from django.contrib.auth import get_user_model
+        from wama.common.utils.media_paths import InputRefused
+        user = get_user_model().objects.create_user('text_port_theirs', password='x')
+        with mock.patch('wama.common.app_registry.studio_node_ports',
+                        return_value=ATextPortThatTakesAFileTest.PORTS):
+            creator = tool_api._card_creator('synthesizer')
+        with mock.patch.object(tool_api, '_refus_app', return_value=None), \
+                mock.patch('wama.common.utils.media_paths.check_designation',
+                           side_effect=InputRefused('Fichier non accessible : private.txt')), \
+                mock.patch.object(tool_api, '_names_an_existing_file', return_value=True), \
+                mock.patch.object(tool_api, '_poster_vue') as post:
+            out = creator(user, work_text='users/9/synthesizer/input/private.txt')
+        self.assertIn('non accessible', out.get('error', ''), out)
+        post.assert_not_called()
+
+    def test_what_names_an_existing_file(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        (Path(root) / 'users' / '9').mkdir(parents=True)
+        (Path(root) / 'users' / '9' / 'a.txt').write_text('x')
+        with override_settings(MEDIA_ROOT=root):
+            self.assertTrue(tool_api._names_an_existing_file('users/9/a.txt'))
+            self.assertTrue(tool_api._names_an_existing_file('mounts/3/b.txt'), 'a mount path form')
+            self.assertFalse(tool_api._names_an_existing_file('users'), 'a folder, a typed word')
+            self.assertFalse(tool_api._names_an_existing_file('Bonjour à tous'))
+            self.assertFalse(tool_api._names_an_existing_file('users/9/missing.txt'))

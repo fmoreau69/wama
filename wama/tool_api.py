@@ -6231,8 +6231,39 @@ def _text_as_file(user, app: str, domain: str, port: dict, value: str) -> str:
         return ''
     try:
         return check_designation(value, user)
-    except (InputRefused, OSError, ValueError):   # un nom trop long, un caractère nul : du texte
+    except InputRefused:
+        # Une valeur qui désigne un fichier EXISTANT que ce compte ne peut pas recevoir (celui d'un
+        # autre, hors des médias, un dossier connecté qui n'est pas le sien) : le refus se DIT,
+        # comme sur un port fichier — retombé en texte, il naissait une card avec le chemin pour
+        # contenu (relevé par la session de la table des entrées, 2026-11-26). Une valeur qui ne
+        # désigne aucun fichier est du texte.
+        if _names_an_existing_file(value):
+            raise
         return ''
+    except (OSError, ValueError):                 # un nom trop long, un caractère nul : du texte
+        return ''
+
+
+def _names_an_existing_file(value: str) -> bool:
+    """La valeur désigne-t-elle un FICHIER qui existe — sous les médias, ailleurs sur le disque par un
+    chemin absolu, ou dans un dossier connecté (`mounts/<id>/…`, une forme qui n'est jamais du
+    texte) ?"""
+    from pathlib import Path as _Path
+
+    from wama.common.services.user_files import is_mount_path
+    from wama.common.utils.media_paths import OutsideMediaRoot, resolve_under_media_root
+    if is_mount_path(value):
+        return True
+    try:
+        # Un FICHIER, pas un dossier : « users », un mot saisi, se résout en dossier des médias.
+        return resolve_under_media_root(value)[0].is_file()
+    except OutsideMediaRoot:
+        try:
+            return _Path(value).is_absolute() and _Path(value).is_file()
+        except (OSError, ValueError):
+            return False
+    except (FileNotFoundError, OSError, ValueError):
+        return False
 
 
 def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
