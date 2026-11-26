@@ -326,12 +326,14 @@
 
     /** Le port `id` de la card est-il REMPLI ? Un port fichier : un fichier joint ou désigné, ou
      *  l'URL que son onglet poste à l'ajout (`[data-port-url]`) ; la consigne : du texte. `null` :
-     *  le port n'est pas rendu sur cette card (domaine restreint, porté par un réglage). */
+     *  le port n'est pas rendu sur cette card (domaine restreint, porté par un réglage).
+     *  Un CONTENU texte (`work_text`, 2026-11-26) a les deux : la saisie ET son onglet de fichiers —
+     *  l'un OU l'autre le remplit. */
     function portFilled(card, id) {
         var prompt = card.querySelector('[data-port-prompt="' + id + '"]');
-        if (prompt) return !!(prompt.value || '').trim();
+        if (prompt && (prompt.value || '').trim()) return true;
         var pane = card.querySelector('[data-port-pane="' + id + '"][data-port-kind="file"]');
-        if (!pane) return null;
+        if (!pane) return prompt ? false : null;
         var input = inputOf(pane);
         var held = (global.WamaApp && WamaApp.inputEntries) ? WamaApp.inputEntries(input)
             : ((input && input.files) ? Array.prototype.slice.call(input.files) : []);

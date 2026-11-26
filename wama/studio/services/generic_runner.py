@@ -223,7 +223,12 @@ def primary_ports(app_id, ports=None) -> set:
     conf = GENERIC_APPS[app_id]
     ports = _node_ports(app_id) if ports is None else ports
     if conf.get('primary_input') == 'prompt':
-        return {'prompt'} | {p['id'] for p in ports if p.get('group') == 'prompt'}
+        # Le port TEXTE principal en est aussi quand il n'est pas une consigne (le contenu texte,
+        # `work_text`, 2026-11-26) ; un lien enregistré sur `prompt` reste lu (`create`).
+        from wama.common.app_registry import principal_text_port
+        text = principal_text_port(ports)
+        return ({'prompt'} | {p['id'] for p in ports if p.get('group') == 'prompt'}
+                | ({text} if text else set()))
     kinds = set(conf.get('input_kinds') or ())
     return {p['id'] for p in ports
             if p.get('group') == 'travail' and kinds & set(p.get('types') or [])}
@@ -391,7 +396,11 @@ def build_generic_runner(app_id):
         # principale était transmise : un port branché était IGNORÉ en silence.
         extra = port_arguments(app_id, inputs)
         if conf.get('primary_input') == 'prompt':
-            primary = (inputs.get('prompt') or inputs.get('text')
+            # Sous `prompt` (le nom historique, celui des liens enregistrés), ou sous l'id du port
+            # texte principal du nœud (`primary_ports` : `work_text` d'un contenu, 2026-11-26).
+            linked_text = next((inputs[p] for p in sorted(primary_ports(app_id))
+                                if isinstance(inputs.get(p), str) and inputs[p].strip()), '')
+            primary = (inputs.get('prompt') or inputs.get('text') or linked_text
                        or (params or {}).get('prompt') or (params or {}).get('text')
                        or (params or {}).get('text_content') or '').strip()
             # « L'un OU l'autre » (ex. synthesizer : le texte OU un fichier de travail) : un

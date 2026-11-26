@@ -133,7 +133,13 @@ def _app_carriers(app_id, inputs, values, provided):
     # Le champ qui garde la valeur du port de consigne — le lecteur commun (2026-11-24 ; c'était
     # `source_text` de la spec de détail, une copie de la même liaison).
     model = (DetailRegistry.get(app_id) or {}).get('model')
-    source_text = (port_field(model, 'prompt') or None) if model is not None else None
+    # Le port TEXTE principal du nœud (consigne, sinon contenu — `principal_text_port`, 2026-11-26) ;
+    # un lien enregistré sur `prompt` reste reçu sous ce nom.
+    from wama.common.app_registry import principal_text_port, studio_node_ports
+    text_port = principal_text_port((studio_node_ports(app_id) or {}).get('inputs') or []) or 'prompt'
+    source_text = ((port_field(model, text_port) or port_field(model, 'prompt') or None)
+                   if model is not None else None)
+    text_link = 'prompt' if 'prompt' in inputs else (text_port if text_port in inputs else '')
 
     if isinstance(source_type, str) and app_id in GENERIC_APPS:
         primary = primary_ports(app_id)
@@ -145,8 +151,8 @@ def _app_carriers(app_id, inputs, values, provided):
             provided[source_type] = {'node': received['from']}
         _put_nature(values, source_type, possible)
 
-    if isinstance(source_text, str) and 'prompt' in inputs:
-        received = inputs['prompt']
+    if isinstance(source_text, str) and text_link:
+        received = inputs[text_link]
         # Connu (une saisie) : le texte. Produit à l'exécution par l'amont : le champ est quand
         # même FOURNI — sa valeur ne se saisit pas au nœud, le lien prime (`generic_runner.create`).
         values[source_text] = received['text'] or ''

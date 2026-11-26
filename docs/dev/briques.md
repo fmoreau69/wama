@@ -3680,7 +3680,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 - **Domicile** : `wama/common/utils/media_paths.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : WAMA Common - Media Path Utilities
-- **API publique** (33) :
+- **API publique** (34) :
   - `get_app_media_path(app_name: str, user_id: Union[int, str], subfolder: str='input') -> Path` — Get the absolute path for an app's user-specific media folder.
   - `class OutsideMediaRoot(ValueError)` — Le chemin demandé sort de MEDIA_ROOT (traversée `..`, dossier frère, absolu étranger).
   - `resolve_under_media_root(candidate, *, must_exist: bool=True)` — Résout un chemin — absolu, ou RELATIF à MEDIA_ROOT — et GARANTIT qu'il y reste.
@@ -3705,6 +3705,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `received_inputs(request, user, app_name: str, field: str='file', subfolder: str='input') -> ReceivedInputs` — Ce qu'une vue d'upload reçoit : les fichiers TÉLÉVERSÉS sous `field`, puis les fichiers
   - `received_port(request, user, app_name: str, port: str, *legacy: str, subfolder: str='input') -> ReceivedInputs` — Ce qu'une vue de dépôt reçoit sur le PORT `port` : posté sous l'id du port (le contrat de
   - `received_work(request, user, app_name: str, *legacy: str, domain: str=None, subfolder: str='input') -> ReceivedInputs` — Le fichier de TRAVAIL d'un dépôt : reçu sous l'id de l'un des ports de travail que la card
+  - `received_content(request, user, app_name: str, *legacy: str, domain: str=None, subfolder: str='input') -> ReceivedInputs` — Le DOCUMENT versé sur le port de CONTENU texte d'un dépôt (`work_text`, 2026-11-26,
   - `work_posted(request, app_name: str, *legacy: str, domain: str=None) -> bool` — Un fichier de travail est-il POSTÉ (téléversé ou désigné) sur l'un des ports de travail de la
   - `posted_text(request, app_name: str, *legacy: str, domain: str=None, role: str=None) -> str` — Le TEXTE d'un dépôt (consigne, contenu à dire…) : posté sous l'id de l'un des ports texte que
   - `posted_port(request, port: str, *legacy: str) -> str` — Le TEXTE posté sur un port de consigne ou de contenu : sous l'id du port, sinon sous l'un de
@@ -3849,7 +3850,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (47) :
+- **API publique** (49) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -3866,6 +3867,8 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
+  - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
+  - `principal_text_port(ports) -> str` — L'id du port TEXTE principal d'une card : la cellule de saisie, l'entrée « texte » d'un nœud
   - `entry_form(ports) -> dict` — La FORME D'ENTRÉE d'une card, DÉDUITE de l'obligation que chaque port porte (2026-10-19).
   - `principal_entry(ports) -> dict` — L'ENTRÉE PRINCIPALE d'un nœud du Studio, tirée de la forme d'entrée (`entry_form`) :
   - `app_result_ports(app_id)` — Entrées que l'APP consomme elle-même autour du résultat — jamais un modèle.
@@ -4378,7 +4381,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (47) :
+- **API publique** (49) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -4395,6 +4398,8 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
+  - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
+  - `principal_text_port(ports) -> str` — L'id du port TEXTE principal d'une card : la cellule de saisie, l'entrée « texte » d'un nœud
   - `entry_form(ports) -> dict` — La FORME D'ENTRÉE d'une card, DÉDUITE de l'obligation que chaque port porte (2026-10-19).
   - `principal_entry(ports) -> dict` — L'ENTRÉE PRINCIPALE d'un nœud du Studio, tirée de la forme d'entrée (`entry_form`) :
   - `app_result_ports(app_id)` — Entrées que l'APP consomme elle-même autour du résultat — jamais un modèle.

@@ -964,6 +964,21 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   identiques. Gardes : `tests_media_paths.PostedTextReadsTheRoleItIsAskedForTest`, et la garde de
   nommage des ports de process sans écart déclaré (un écart devenu jeton la fait rougir) ;
   contre-épreuves rouges.
+  ✅ **2ᵉ marche, temps A (2026-11-26) — les LECTEURS reconnaissent un contenu texte, sans effet
+  tant qu'aucun modèle ne le déclare** : la règle « port texte » au commun
+  (`app_registry.is_text_port`, que `tool_api._is_text_port` délègue) et le port texte PRINCIPAL
+  (`principal_text_port` : la consigne, sinon le contenu — la cellule de saisie de la card, l'entrée
+  « texte » d'un nœud du Studio ; le composer gardera sa description dans la cellule) ;
+  `entry_form` / `principal_entry` le lisent ; un contenu texte prend le type texte du Studio plus
+  la nature de son jeton (`app_input_ports`), passe le filtre de domaine comme la consigne
+  (`ports_for_domain`) ; le Studio lit l'entrée texte sur ce port et garde les liens enregistrés
+  sur `prompt` (`generic_runner.primary_ports` / `create`, `graph_flow._app_carriers` — mesuré :
+  2 pipelines et 13 exécutions relient un synthesizer par `prompt`, sans migration) ; la card tient
+  un contenu rempli par sa saisie OU ses fichiers (`wama-input-slots.portFilled`) ; un document
+  versé sur un port de contenu se reçoit par `media_paths.received_content` (le synthesizer l'essaie
+  avant son fichier de travail). Mesuré : photos avec et sans catalogue et décisions du moteur, 0
+  écart. Garde : `tests_designation_js` (un contenu rempli par la saisie ou le fichier, V8 sur le
+  fichier servi ; rouge avec celui de HEAD).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

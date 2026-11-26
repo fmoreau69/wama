@@ -6082,10 +6082,10 @@ def creator_derivable(label: str) -> bool:
 def _is_text_port(port: dict) -> bool:
     """Le port porte un TEXTE (une consigne, un contenu à dire…), pas un fichier — lu au
     vocabulaire des entrées (`app_modes.INPUT_TYPES`, `kind`) et au groupe du port, jamais à un
-    identifiant écrit ici : un jeton texte neuf y entre sans retouche."""
-    from wama.common.utils.app_modes import INPUT_TYPES
-    return (port.get('group') == 'prompt'
-            or (INPUT_TYPES.get(port.get('id')) or {}).get('kind') == 'text')
+    identifiant écrit ici : un jeton texte neuf y entre sans retouche. La règle vit au commun
+    (`app_registry.is_text_port`, 2026-11-26), que la card et le Studio lisent aussi."""
+    from wama.common.app_registry import is_text_port
+    return is_text_port(port)
 
 
 def _card_creator(label: str):

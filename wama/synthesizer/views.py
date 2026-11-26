@@ -245,7 +245,8 @@ def upload(request):
     """La card reçoit un FICHIER DE TRAVAIL (téléversé, ou désigné : médiathèque, arbre) — et,
     s'il y en a une, la VOIX DE RÉFÉRENCE. La création est LE chemin unique de l'app
     (`services.create_synthesis`), le même que l'outil du Studio et de l'assistant."""
-    from wama.common.utils.media_paths import posted_text, received_port, received_work
+    from wama.common.utils.media_paths import (posted_text, received_content, received_port,
+                                               received_work)
     from .services import SynthesisRefused, create_synthesis
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     # Chaque port sous son id (le contrat du créateur dérivé de la card, 2026-11-26), ou sous le
@@ -253,7 +254,12 @@ def upload(request):
     # Le TEXTE seul crée aussi (« l'un OU l'autre », la forme mixte de la card) : le bouton de la
     # card le poste ici avec le fichier joint (geste explicite, 2026-11-26), l'outil d'ajout aussi ;
     # `upload_text` reste la route de « Envoyer vers » (texte seul).
-    received = received_work(request, user, 'synthesizer', 'file')
+    # Le texte à dire est un CONTENU (`work_text`, 2026-11-26) : un document versé sur son port, puis
+    # le fichier de travail (nom historique `file`) ; saisi, le texte du rôle contenu — sous l'id du
+    # port, ou les noms que la page et les liens enregistrés postent (`text_content`, `prompt`).
+    received = received_content(request, user, 'synthesizer')
+    if not received and not received.refusal:
+        received = received_work(request, user, 'synthesizer', 'file')
     text = '' if received else posted_text(request, 'synthesizer', 'text_content')
     if not received and not text:
         return JsonResponse({'error': received.refusal or 'Aucun fichier fourni'}, status=400)

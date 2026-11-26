@@ -689,6 +689,33 @@ def _work_ports(app_name: str, domain: str = None) -> list:
     return list(dict.fromkeys(declared + vocabulary))
 
 
+def received_content(request, user, app_name: str, *legacy: str, domain: str = None,
+                     subfolder: str = 'input') -> ReceivedInputs:
+    """Le DOCUMENT versé sur le port de CONTENU texte d'un dépôt (`work_text`, 2026-11-26,
+    `INPUT_MODEL_MATCHING §6.13`) : un contenu se saisit OU se verse sous le même port. Versé, il
+    est reçu tel quel (l'original, sa forme gardée) ; saisi, il se lit par
+    `posted_text(role='travail')` et devient un `.txt` à la création. Même règle que
+    `received_work` : les ports de contenu que la card DÉCLARE, puis ceux du vocabulaire, puis les
+    noms historiques — une vue ne nomme jamais l'id d'un port."""
+    received = ReceivedInputs()
+    for name in (*_content_ports(app_name, domain), *legacy):
+        if received or received.refusal:
+            break
+        received = received_inputs(request, user, app_name, field=name, subfolder=subfolder)
+    return received
+
+
+def _content_ports(app_name: str, domain: str = None) -> list:
+    """Les ids des ports de CONTENU texte (rôle `travail`, `kind: 'text'`) : ceux que la card de
+    `app_name` déclare pour ce domaine, puis ceux du vocabulaire (`app_modes.INPUT_TYPES`)."""
+    from wama.common.app_registry import is_text_port, ports_for_domain, studio_node_ports
+    from wama.common.utils.app_modes import INPUT_TYPES
+    ports = ports_for_domain(app_name, domain, (studio_node_ports(app_name) or {}).get('inputs') or [])
+    declared = [p['id'] for p in ports if p.get('id') and p.get('group') == 'travail' and is_text_port(p)]
+    vocabulary = [t for t, d in INPUT_TYPES.items() if d.get('port') == 'travail' and d.get('kind') == 'text']
+    return list(dict.fromkeys(declared + vocabulary))
+
+
 def work_posted(request, app_name: str, *legacy: str, domain: str = None) -> bool:
     """Un fichier de travail est-il POSTÉ (téléversé ou désigné) sur l'un des ports de travail de la
     card, ou sous un nom historique — sans rien recevoir (ni pointer ni copier) : pour la vue qui

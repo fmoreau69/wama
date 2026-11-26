@@ -293,6 +293,24 @@ class DesignationJsTest(SimpleTestCase):
             "elements.fi.files = [{name: 'a.wav'}];"
             "JSON.stringify([WamaInputSlots.checkReady(card), add.disabled, launch.disabled])")))
 
+    def test_a_text_content_is_given_by_its_typing_or_by_its_file(self):
+        """Un CONTENU texte (`work_text`, 2026-11-26) a la saisie ET son onglet de fichiers sous le
+        même port : l'un OU l'autre remplit l'obligation (`portFilled`)."""
+        ctx = self._ready_card()
+        ctx.eval("var typed = {value: ''};"
+                 "var content = {getAttribute: function (k) { return k === 'data-wama-needs' ? '[[\"work_text\"]]' : null; },"
+                 "  querySelector: function (sel) {"
+                 "    if (sel === '[data-entry-add=\"import\"]') return add;"
+                 "    if (sel === '[data-port-prompt=\"work_text\"]') return typed;"
+                 "    if (sel === '[data-port-pane=\"work_text\"][data-port-kind=\"file\"]') return pane;"
+                 "    return null; },"
+                 "  querySelectorAll: function () { return [add, launch]; }};")
+        self.assertFalse(ctx.eval('WamaInputSlots.checkReady(content)'), 'rien saisi, rien versé')
+        self.assertTrue(ctx.eval("typed.value = 'Bonjour à tous.'; WamaInputSlots.checkReady(content)"),
+                        'saisi')
+        self.assertTrue(ctx.eval("typed.value = ''; elements.fi.files = [{name: 'texte.docx'}];"
+                                 "WamaInputSlots.checkReady(content)"), 'versé')
+
     def test_a_page_that_judges_its_own_add_is_left_alone(self):
         """Contre-épreuve : `data-entry-add="page"` (l'appariement de l'imager) — rien n'est touché."""
         ctx = self._ready_card(owner='page')

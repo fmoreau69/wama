@@ -575,7 +575,9 @@ def app_input_ports(app_id, domain=None):
     # Sans cette distinction, le transcriber passait de `['audio', 'video']` à `['audio']` sur
     # son unique jeton `work_audio` — or il accepte une vidéo et en extrait la bande son : le
     # RÔLE du port est bien l'audio, la NATURE reçue reste la vidéo aussi.
-    travaux = [j for j in jetons if INPUT_TYPES[j].get('port') == 'travail' and j not in resultats]
+    # Un CONTENU texte (`work_text`) n'en est pas : il ne se partage pas les natures des fichiers.
+    travaux = [j for j in jetons if INPUT_TYPES[j].get('port') == 'travail' and j not in resultats
+               and INPUT_TYPES[j].get('kind') != 'text']
     partage = len(travaux) > 1
 
     ports = []
@@ -587,6 +589,10 @@ def app_input_ports(app_id, domain=None):
             # `['prompt']` et non `[]` : le studio TYPE ses liens, et c'est ce type qu'un nœud
             # source « Batch de prompts » présente à l'autre bout.
             types = ['prompt']
+        elif spec.get('kind') == 'text':
+            # Un CONTENU texte (`work_text`, 2026-11-26) : il se SAISIT — le type texte du Studio,
+            # qu'un nœud « Texte » présente à l'autre bout — et se VERSE, dans la nature de son jeton.
+            types = ['prompt'] + [t for t in (normalize_types([acc]) if acc else []) if t != 'prompt']
         elif jeton in resultats:
             types = _result_natures(app_id)
         elif groupe == 'reference':
@@ -698,13 +704,19 @@ def ports_for_domain(app_id, domain, ports):
         if p.get('group') == 'prompt':
             kept.append(p)
             continue
+        if is_text_port(p):
+            # Un CONTENU texte (`work_text`) passe toujours, comme la consigne : il se SAISIT ; ses
+            # natures de fichier, elles, suivent celles que le domaine accepte.
+            kept.append(dict(p, types=['prompt'] + [t for t in (p.get('types') or [])
+                                                    if t != 'prompt' and t in natures]))
+            continue
         types = [t for t in (p.get('types') or []) if t in natures]
         if types:
             kept.append(dict(p, types=types))
-    specific = {t for p in kept if p.get('group') != 'prompt'
+    specific = {t for p in kept if not is_text_port(p)
                 and (INPUT_TYPES.get(p.get('id')) or {}).get('accept') for t in p['types']}
     return [p for p in kept
-            if p.get('group') == 'prompt' or (INPUT_TYPES.get(p.get('id')) or {}).get('accept')
+            if is_text_port(p) or (INPUT_TYPES.get(p.get('id')) or {}).get('accept')
             or not set(p['types']) <= specific]
 
 
@@ -724,6 +736,28 @@ def app_ports_carried_elsewhere(app_id) -> dict:
     Le port reste au STUDIO dans les deux cas.
     """
     return dict((APP_CATALOG.get(app_id) or {}).get('ports_carried_elsewhere') or {})
+
+
+def is_text_port(port) -> bool:
+    """Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
+    `kind: 'text'`, `work_text`) —, lu au vocabulaire des entrées et au groupe du port, jamais à un
+    identifiant écrit ici. LA règle, que lisent la card, le Studio et l'outil d'ajout
+    (`tool_api._is_text_port`, 2026-11-26, `INPUT_MODEL_MATCHING §6.13`)."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    return isinstance(port, dict) and (
+        port.get('group') == 'prompt'
+        or (INPUT_TYPES.get(port.get('id')) or {}).get('kind') == 'text')
+
+
+def principal_text_port(ports) -> str:
+    """L'id du port TEXTE principal d'une card : la cellule de saisie, l'entrée « texte » d'un nœud
+    du Studio — la CONSIGNE quand la card en a une, sinon le premier CONTENU texte (`work_text` : le
+    synthesizer n'a pas de consigne, son texte à dire est son contenu). Une card qui porte les deux
+    (le composer : description et paroles) garde la consigne dans la cellule ; son contenu a son
+    onglet. '' sans port texte (2026-11-26, `INPUT_MODEL_MATCHING §6.13`)."""
+    ports = [p for p in ports or [] if isinstance(p, dict) and p.get('id')]
+    return (next((p['id'] for p in ports if p.get('group') == 'prompt'), '')
+            or next((p['id'] for p in ports if is_text_port(p)), ''))
 
 
 def entry_form(ports) -> dict:
@@ -762,7 +796,8 @@ def entry_form(ports) -> dict:
     Studio (`generic_runner`, `projection`) la partagent."""
     by_id = {p['id']: p for p in ports or [] if isinstance(p, dict) and p.get('id')}
     work = next((i for i, p in by_id.items() if p.get('group') == 'travail'), '')
-    prompt = next((i for i, p in by_id.items() if p.get('group') == 'prompt'), '')
+    # La cellule de SAISIE : la consigne, sinon le contenu texte (`principal_text_port`).
+    prompt = principal_text_port(by_id.values())
     if any('required' in p or p.get('one_of') for p in by_id.values()):
         required = [i for i, p in by_id.items() if p.get('required')]
     else:
@@ -809,7 +844,9 @@ def principal_entry(ports) -> dict:
     facette `ports`, et classait ces deux nœuds en `drift` (`INPUT_MODEL_MATCHING §6.10`)."""
     form = entry_form(ports)
     by_id = {p['id']: p for p in ports or [] if isinstance(p, dict) and p.get('id')}
-    prompt = next((i for i, p in by_id.items() if p.get('group') == 'prompt'), '')
+    # L'entrée « texte » du nœud : la consigne, sinon le contenu texte (`principal_text_port`) —
+    # le texte à dire du synthesizer, que le port s'appelle `prompt` ou `work_text`.
+    prompt = principal_text_port(by_id.values())
     if form['work'] and prompt not in form['creating']:
         kinds = tuple(t for t in by_id[form['work']].get('types') or [] if t and t != 'prompt')
         return {'input_kinds': kinds} if kinds else {}
