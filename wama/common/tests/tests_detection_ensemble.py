@@ -172,6 +172,56 @@ class FrameDetectionLoopTest(SimpleTestCase):
         self.assertNotIn('decimation', plain, 'every frame analysed : nothing to say')
 
 
+class CommonTrackingTest(SimpleTestCase):
+    """2026-11-26 (`ROADMAP §17quater` 2c) : ONE tracker, after detection, on the union of the
+    detectors — the cam_analyzer's tracker and settings, without the image. Nothing is dropped : a
+    followed box gets its track, the others stay as they are ; one class at a time."""
+
+    def _doc(self):
+        doc = dets.new_document(media='video', width=640, height=480, fps=10, frame_count=10,
+                                engine='x', models=[])
+        for i in range(10):
+            dets.add(doc, i, [
+                dets.detection(box=[100 + 3 * i, 100, 140 + 3 * i, 150], label='face', conf=0.9),
+                dets.detection(box=[400, 300, 430, 340], label='face', conf=0.15),
+                dets.detection(box=[102 + 3 * i, 102, 142 + 3 * i, 152], label='license_plate',
+                               conf=0.8, track=f'm1:{i}')])
+        return doc
+
+    def test_one_track_per_object_and_nothing_dropped(self):
+        from wama.common.utils.detection_tracking import track_document
+        doc = self._doc()
+        tracked = track_document(doc)
+        self.assertEqual(dets.count(doc), dets.count(tracked), 'no box is dropped')
+        face = {d.get('track') for f in tracked['frames'] for d in f['d'] if d['conf'] == 0.9}
+        weak = {d.get('track') for f in tracked['frames'] for d in f['d'] if d['conf'] == 0.15}
+        plate = {d.get('track') for f in tracked['frames'] for d in f['d'] if d['label'] == 'license_plate'}
+        self.assertEqual(1, len(face), 'the face is ONE object, its first frame included')
+        self.assertNotIn(None, face)
+        self.assertEqual({None}, weak, 'a weak box founds no track — it stays, untracked')
+        self.assertEqual(1, len(plate), "the detector's own tracks give way to the common one")
+        self.assertNotEqual(face, plate, 'a face never shares a track with a plate')
+        self.assertEqual(['m1:0'], [d['track'] for d in doc['frames'][0]['d'] if d.get('track')],
+                         'the document itself is left as it was')
+
+    def test_the_detector_set_tracks_after_detection_and_yolo_does_not_track_while_detecting(self):
+        """Measured 2026-11-26 on two real videos (#182, #178) : the HEAD path (`.track()`) against
+        `.predict()` + the common tracking — 0 blurred box lost, 125 and 659 gained."""
+        import inspect
+
+        from wama.common.backends.anonymize import Anonymize
+        from wama.common.services.detection_ensemble import DetectorSet
+        self.assertNotIn(".track(", inspect.getsource(Anonymize.detect),
+                         'a tracker while detecting drops every box it does not follow')
+        self.assertIn('track_document(dets.merge(docs))', inspect.getsource(DetectorSet.detect))
+
+    def test_an_image_is_returned_as_is(self):
+        from wama.common.utils.detection_tracking import track_document
+        doc = dets.new_document(media='image', width=10, height=10)
+        dets.add(doc, 0, [dets.detection(box=[1, 1, 5, 5], label='face', conf=0.9)])
+        self.assertIs(doc, track_document(doc))
+
+
 class CombinedDetectorsRoutingTest(SimpleTestCase):
     """Ultralytics models go TOGETHER through `Anonymize` ; every other model through ITS
     backend, with its own classes ; the documents are joined."""

@@ -88,7 +88,10 @@ class DetectorSet:
             docs.append(detector.detect(**{**kwargs, 'classes2blur': wanted, **own},
                                         progress=_scaled(progress, rank, self.passes)))
             rank += 1
-        doc = dets.merge(docs)
+        # Le SUIVI COMMUN (2026-11-26, `ROADMAP §17quater` 2c) : un seul traceur sur l'union, après
+        # la détection — aucune boîte retirée, une piste à celles qu'il associe.
+        from wama.common.utils.detection_tracking import track_document
+        doc = track_document(dets.merge(docs))
         logger.debug("[ensemble] %d détecteur(s), %d détection(s)", self.passes, dets.count(doc))
         return doc
 

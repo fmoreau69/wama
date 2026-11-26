@@ -4944,6 +4944,26 @@ sont souvent les mêmes »*) ; puis B.
   GARDÉES — il rend l'indice de chaque boîte, `venv_linux/lib/python3.12/site-packages/ultralytics/trackers/byte_tracker.py:224`), puis ces pièces en pixels ;
   `_links` lit ces pistes. Le cam_analyzer ne change pas de comportement : son adoption est une A/B
   de sa session (n°9 c).
+  - ✅ **Marche 1 (2026-11-26, `82ee46a7d`)** : les quatre pièces sont au monde Data
+    (`wama_data/functions/kinematics/track_association.py`), DÉPLACÉES mot pour mot, le vocabulaire
+    des familles passé par l'appelant (`dominant_family(families=…)`, le cam passe `CLASS_FAMILY`) ;
+    HEAD contre nouvelle version, 20 000 comparaisons, 0 différence ; suites cam + Data vertes (798).
+  - ✅ **Marche 2 (2026-11-26)** — le SUIVI COMMUN : `common/utils/detection_tracking.track_document`,
+    appelé par l'ensemble des détecteurs sur l'UNION (`detection_ensemble.DetectorSet.detect`) ; le
+    traceur et le réglage du cam_analyzer (BoT-SORT, `botsort.yaml` de la librairie), sans image
+    (`gmc_method: none`) ; une classe à la fois ; une boîte suivie reçoit sa piste (`o<n>`), AUCUNE
+    n'est retirée ; la boîte se retrouve par sa classe, qui porte son indice (celui que rend le
+    traceur est le rang dans le sous-ensemble filtré, `byte_tracker.py:405`). Et le chemin YOLO d'une
+    VIDÉO ne suit plus pendant la détection (`anonymize.py`, `.predict()` au lieu de `.track()`) :
+    `.track()` remplaçait les détections par les seules pistes du traceur (`track.py:93-97`) — le
+    plancher 0,05 et le seuil 0,15 des visages ne jouaient pleinement que sur les images. Mesuré en
+    lecture seule sur deux vraies vidéos, chemin de HEAD contre nouveau, aux seuils de la card :
+    #182 (visages) floutées 1 188 → 1 350, objets 40 → 50 ; #178 (visages + plaques) 6 261 → 7 085,
+    343 → 412 ; **aucune boîte floutée avant n'est absente après** (IoU 0,5, même image, même
+    classe). Les boîtes ne sont plus les boîtes LISSÉES du traceur, mais celles du détecteur. SAM3
+    (description) garde son propre suivi par propagation. ⏳ Marche 3 : le seuil jugé par OBJET (la
+    meilleure confiance de sa piste ou de sa chaîne, `found_objects`), floutage ET jumelle du
+    navigateur.
 - ✅ **Étape 2a livrée (2026-11-25, soir)** — le seuil de floutage PAR CLASSE :
   `detections.confident` / `threshold_of` (portés du cam_analyzer, `display_anonymization.confident`
   y DÉLÈGUE : mesuré avant le déport, 4 documents réels du cam_analyzer, 117 182 boîtes, les seuils

@@ -370,7 +370,12 @@ class Anonymize(DetectionBackend):
                                 source=image, task=self.task, device=dev,
                                 retina_masks=self.ret_mask, imgsz=size, conf=threshold,
                                 classes=_idx, max_det=MAX_DETECTIONS, verbose=False)]
-                return _e['yolo'].track(
+                # Une vidéo : chaque image analysée, SANS suivi (2026-11-26, `ROADMAP §17quater` 2c).
+                # `track()` ne rendait que les boîtes associées par son traceur — un objet nouveau
+                # sous 0,25 et toute boîte sous 0,1 disparaissaient (`ultralytics/trackers/
+                # track.py:93-97`) ; le suivi se fait après, sur l'union des détecteurs
+                # (`detection_tracking.track_document`), sans rien retirer.
+                return _e['yolo'].predict(
                     source=source, task=self.task, device=dev, retina_masks=self.ret_mask,
                     imgsz=width, classes=_idx, conf=threshold, max_det=MAX_DETECTIONS,
                     stream=True, verbose=False, vid_stride=step)
