@@ -33308,3 +33308,28 @@ migre — `0039` retire deux colonnes, rien ne casse avant) ; pousser les commit
 correctifs ; `check_docs` 0 cassée, 1 périmée (référence d'un gabarit du converter, hors session) ;
 `doc_facts --check` à jour ; `check_redundancy` aucune trouvaille dans les fichiers de la session.
 Les scripts de sonde et de commit de la session vivent dans son scratchpad, jetables.
+
+---
+
+## §PALIER — 2026-11-26, AUTO-SEGMENTATION : une card lit les pistes des FICHIERS qu'elle emploie
+
+> Suite de la deuxième marche (`WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑`, « L'EMPLOI par une
+> card ») ; préalable d'une zone temporelle sur la card.
+
+**Livré.** `media_marks.card_tracks(card)` : les pistes que l'app déclare, puis celles des fichiers
+médias que la card porte (`card_media` : `file_references.card_files` + table commune des entrées),
+clé `<place>.<piste>` — la place est le PORT qui garde le fichier (`port_fields`), sinon le champ
+d'un résultat ; deux audios d'une card ne se confondent pas. `card_marks_state` dit où en est leur
+analyse. `get_item_marks` les rend (il refusait toute card d'une app qui ne déclare rien) et met en
+file l'analyse d'une piste de fichier qu'on lui nomme. Rien n'est copié sur la card.
+
+**Mesuré** (lecture seule, 569 cards réelles, 16 apps) : 440 portent un média analysable ; aucune
+piste de fichier n'est encore prête (aucune analyse lancée) ; index des pistes d'une card 8 ms en
+médiane (62 ms avec la garde qui résout les liens, remplacée pour les chemins rangés par la règle
+pure `file_references.relative_to_media`) ; ~200 ms pour une transcription, par ses pistes
+déclarées (tous les mots lus) — à alléger avant une zone temporelle sur chaque card d'une file.
+
+**Vérifié.** 292 tests du périmètre : 7 rouges, aucun dans ces fichiers (budget des routes sans
+outil : une route `common:rag_level` d'une autre session ; budget de langue ; `data-key` ;
+mécanismes de l'annuaire). 6 contre-épreuves rouges sur 6. `check_docs` : 0 cassée.
+**Non vérifié** : relance des services ; une conversation réelle.

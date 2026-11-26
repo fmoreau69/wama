@@ -193,6 +193,109 @@ def marks_state(rel: str, *, schedule: bool = True, retry_failed: bool = False,
     return out
 
 
+# ── Les pistes des FICHIERS d'une card (`ROUTE §10.7.14 ㉑`, l'emploi) ──────────────────────────
+#
+# La piste appartient au fichier ; une card qui EMPLOIE ce fichier la lit avec les siennes. Le
+# fichier est nommé par sa place dans la card — le PORT qui le reçoit (`port_fields`, colonne ou
+# table commune des entrées), sinon son champ (un résultat : `audio_output`) : c'est ce nom qui dit
+# sur quel média court la piste, deux audios d'une même card ne se confondent pas.
+
+#: Le séparateur entre le nom du fichier dans la card et la clé de sa piste : `work_audio.structure`.
+PLACE_SEP = '.'
+
+
+def card_media(card) -> List[Tuple[str, str]]:
+    """`[(place, chemin relatif)]` des fichiers MÉDIA d'une card qu'un producteur sait analyser :
+    ce qu'elle porte (`file_references.card_files` — ses champs fichier et ses listes déclarées),
+    puis les lignes de la table commune des entrées (`port_fields.input_rows`). La place est le
+    PORT qui garde le fichier quand la card le dit (`port_fields.port_field_map`, ou le champ
+    homonyme d'un port), sinon le champ ; une place répétée (une liste) prend son rang
+    (`frames.2`). Un fichier une seule fois, à sa première place. Ne lève jamais.
+
+    Ce sont les chemins RANGÉS par la card, pas des chemins reçus : la nature se lit d'abord (pure)
+    et le confinement par la règle pure des chemins rangés (`file_references.relative_to_media`) —
+    la garde qui résout les liens (`media_rel`) coûte une lecture du disque par dossier du chemin,
+    mesuré 7 à 15 ms par fichier sur le disque des médias, et la première fois jusqu'à 15 s."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.utils.file_references import card_files, relative_to_media
+    from wama.common.utils.port_fields import input_rows, port_field_map
+    try:
+        named = {field: port for port, field in reversed(list(port_field_map(card).items()))}
+        found = [(named.get(field, field), rel) for field, rel in card_files(card)]
+        found += [(row.port, getattr(row.file, 'name', '') or '') for row in input_rows(card)]
+    except Exception:
+        return []
+    out, seen, counts = [], set(), {}
+    for place, rel in found:
+        if not rel or not producers_for(rel):
+            continue
+        # Rendu absolu d'abord : `..` se résout alors sans lire le disque, et sort des médias.
+        rel = relative_to_media(os.path.join(str(settings.MEDIA_ROOT), str(rel)))
+        if not rel or rel in seen:
+            continue
+        seen.add(rel)
+        counts[place] = counts.get(place, 0) + 1
+        out.append((place if counts[place] == 1 else f'{place}{PLACE_SEP}{counts[place]}', rel))
+    return out
+
+
+def _place_label(card, place: str) -> str:
+    """Ce qu'on AFFICHE d'une place : le libellé du port (`app_modes.INPUT_TYPES`), sinon celui du
+    champ (`verbose_name`), sinon la place telle quelle."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.port_fields import port_field_map
+    base, _, rank = place.partition(PLACE_SEP)
+    label = (INPUT_TYPES.get(base) or {}).get('label')
+    if not label:
+        # Un port hors du vocabulaire (le port générique `work` du Converter) : son champ le dit.
+        field = port_field_map(card).get(base, base)
+        try:
+            label = str(card._meta.get_field(field).verbose_name)
+        except Exception:
+            label = base
+    return f'{label} {rank}' if rank else label
+
+
+def card_media_tracks(card) -> Tuple[Track, ...]:
+    """Les pistes automatiques des fichiers d'une card, DITES POUR ELLE : clé `<place>.<piste>`,
+    libellé « <piste> — <place> », lignes lues dans le fichier dérivé du média (rien n'est copié
+    sur la card). Aucune n'est la piste principale : celle-là, l'app la déclare."""
+    out = []
+    for place, rel in card_media(card):
+        for producer in producers_for(rel):
+            rows = _rows_of(producer)
+            out.append(replace(
+                producer.track, key=f'{place}{PLACE_SEP}{producer.key}',
+                label=f'{producer.track.label} — {_place_label(card, place)}', main=False,
+                source=lambda _card, rows=rows, rel=rel: rows(rel)))
+    return tuple(out)
+
+
+def card_tracks(card) -> Tuple[Track, ...]:
+    """TOUTES les pistes qu'une card montre : celles que son app déclare (`marks.tracks_of`), puis
+    celles des fichiers qu'elle emploie (`card_media_tracks`) — à passer au lecteur commun avec
+    elle (`read_tracks(card, card_tracks(card))`, `outline`, `read_span`)."""
+    from wama.common.catalog.marks import tracks_of
+    return tuple(tracks_of(card)) + card_media_tracks(card)
+
+
+def card_marks_state(card, *, schedule: bool = True, retry_failed: bool = False,
+                     asked: Tuple[str, ...] = ()) -> Dict[str, dict]:
+    """Où en est l'analyse des pistes des fichiers d'une card, sous leurs clés de card
+    (`<place>.<piste>`) — `marks_state` de chaque fichier ; `asked` nomme des pistes de card."""
+    out = {}
+    for place, rel in card_media(card):
+        prefix = f'{place}{PLACE_SEP}'
+        wanted = tuple(key[len(prefix):] for key in asked if key.startswith(prefix))
+        for key, state in marks_state(rel, schedule=schedule, retry_failed=retry_failed,
+                                      asked=wanted).items():
+            out[prefix + key] = state
+    return out
+
+
 def _checked_params(producer: Producer, params: Optional[dict]) -> dict:
     """Les réglages d'une analyse, par LA porte de la fonction déclarée (types, bornes, refus
     nommés) ; sans fonction au catalogue, tels quels."""

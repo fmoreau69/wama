@@ -9607,10 +9607,25 @@ logique »*).
   (190 → 150), moins de 4 s après le début de sa dernière partie. Non jugé à l'oreille ; ⚠ les deux tombent vers 285 s
   et le moteur travaille par fenêtres de 300 s — un artefact de raccord n'est pas écarté. La
   piste « changements de tempo » (une règle sur `measures`) n'est pas construite.
-- **⏳ Restes** : l'EMPLOI par une card — ses pistes comprennent celles des fichiers de ses ports
-  (le lecteur des entrées rend déjà le fichier d'un port, colonne ou table commune :
-  `port_fields.port_files`), le port NOMMANT l'axe, ce qui répond à « quelle entrée pose l'axe »
-  sans colonne de plus ; les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
+- **✅ L'EMPLOI par une card (2026-11-26, lecture)** : une card lit, avec les pistes que son app
+  déclare, celles des fichiers médias qu'elle porte (`media_marks.card_tracks`) — clé
+  `<place>.<piste>`, la place étant le PORT qui garde le fichier (`port_fields` : colonne
+  déclarée, homonyme, ou table commune des entrées), sinon le champ d'un résultat
+  (`audio_output`, `output_video`) ; deux audios d'une même card ne se confondent donc pas
+  (`work_audio.structure`, `audio_output.structure`), ce qui répond à « quelle entrée pose
+  l'axe » sans colonne de plus. Rien n'est copié sur la card ; aucune piste d'un fichier n'est
+  la piste principale (celle-là, l'app la déclare). `get_item_marks` les rend, et met en file
+  l'analyse d'une piste de fichier qu'on lui NOMME (la règle de `get_file_marks`). Mesuré en
+  lecture seule sur 569 cards réelles de 16 apps : 440 portent un média qu'un producteur sait
+  analyser (places : `work_audio`, `work_file`, `work`, `output_file`, `audio_output`,
+  `output_video`, `native_outputs`…) ; AUCUNE piste de fichier n'est encore prête (aucune
+  analyse n'a tourné : services pas relancés) ; l'index des pistes d'une card coûte 8 ms en
+  médiane — 62 ms avant d'avoir remplacé, pour les chemins RANGÉS par la card, la garde qui
+  résout les liens (une lecture du disque par dossier) par la règle pure des chemins rangés
+  (`file_references.relative_to_media`) ; ~200 ms pour une transcription, par ses pistes
+  DÉCLARÉES (tous les mots lus et recopiés : `transcriber/views._editor_segments`) ; le
+  premier appel d'un processus paie le chargement des fonctions (`load_all`, ~15 s).
+- **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage
   réel par un worker ; la suite « charger le modèle d'une tâche pour une passe, le décharger » est

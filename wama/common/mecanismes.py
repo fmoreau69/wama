@@ -3797,7 +3797,12 @@ MECHANISMS = (
               "amène le modèle par la route) et `on_demand` (l'analyse ne part que si sa piste est "
               "demandée par son nom, jamais en listant les pistes d'un fichier) ; et ce qu'un "
               "process de card a déjà calculé sur ce fichier s'y DÉPOSE (`deposit`) au lieu "
-              "d'être jeté. Outil de l'assistant : `get_file_marks`",
+              "d'être jeté. L'EMPLOI (2026-11-26) : une card lit, avec les pistes que son app "
+              "déclare, celles des fichiers médias qu'elle porte (`card_tracks`) — clé "
+              "`<place>.<piste>`, la place étant le PORT qui garde le fichier (`port_fields`, "
+              "colonne ou table commune des entrées), sinon le champ d'un résultat "
+              "(`audio_output`) : deux audios d'une card ne se confondent pas ; rien n'est copié "
+              "sur la card. Outils de l'assistant : `get_file_marks`, `get_item_marks`",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),

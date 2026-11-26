@@ -319,10 +319,13 @@ class GetItemMarksTest(TestCase):
         self.assertIn('invers', self._marks(track='lines', start=9, end=2)['error'])
         gone = T.get_item_marks(self.moi, 'imager', 10 ** 9)
         self.assertIn('introuvable', gone['error'])
-        bare = next(s.app for s in sources() if not marks.tracks_of(s.model))
-        said = T.get_item_marks(self.moi, bare, 1)['error']
+        # Une card dont l'app ne déclare rien et qui ne porte aucun média analysé : rien à lire.
+        stating = next(s.app for s in sources() if marks.tracks_of(s.model)
+                       and s.model._meta.label_lower != self.LABEL)
+        marks._REGISTRY.pop(self.LABEL, None)
+        said = self._marks()['error']
         self.assertIn('aucune piste', said)
-        self.assertIn('imager', said, 'and the apps whose items carry tracks are named')
+        self.assertIn(stating, said, 'and the apps whose items carry tracks are named')
 
     def test_it_answers_through_the_real_door_with_plain_data(self):
         out = T.execute_tool('get_item_marks', {'app': 'imager', 'pk': self.item.pk,
@@ -339,6 +342,105 @@ class GetItemMarksTest(TestCase):
         stated = set(marks.registered())
         self.assertGreaterEqual(len(stated), 3, 'two worlds state tracks, and this test')
         self.assertEqual(set(), stated - known)
+
+
+def witness_frames(path):
+    """The analysis of a witness producer of IMAGES and VIDEOS (no real analysis, no ffmpeg)."""
+    return [{'start': 0.0, 'end': 3.0}, {'start': 3.0, 'end': 7.0}]
+
+
+class CardFileTracksTest(TestCase):
+    """`ROUTE §10.7.14 ㉑` — the use : an item reads, with its own tracks, those of the media files
+    it carries, keyed by their PLACE in the item (the port that holds the file, else the field of
+    a result) — what WAMA detects in a file belongs to the file, every item that uses it sees it."""
+
+    KEY = 'witness_cuts'
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from unittest import mock
+
+        from django.test import override_settings
+
+        from wama.common.catalog import marks
+        from wama.common.catalog.data_types import DataType
+        from wama.common.utils import media_marks as mm
+        self.mm, self.marks = mm, marks
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for patch in (override_settings(MEDIA_ROOT=self.root, CACHES={'default': {
+                'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+                'LOCATION': 'card-file-tracks'}}),):
+            patch.enable()
+            self.addCleanup(patch.disable)
+        from django.core.cache import cache
+        cache.clear()
+        mm.producers()                      # the apps have registered : restored after the test
+        registry = mock.patch.dict(mm._PRODUCERS, clear=True)
+        registry.start()
+        self.addCleanup(registry.stop)
+        mm.register_producer(mm.Producer(
+            track=marks.Track(self.KEY, 'Cuts', kind=DataType.SEGMENTS, origin=self.KEY),
+            natures=('image', 'video'), detect=f'{__name__}:witness_frames'))
+        self.moi = _utilisateur('moi_card_tracks')
+        self.item = _item(self.moi)
+
+    def _put(self, field, rel):
+        import os
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as out:
+            out.write(b'not really a media')
+        type(self.item).objects.filter(pk=self.item.pk).update(**{field: rel})
+        self.item.refresh_from_db()
+        return rel
+
+    def test_an_item_reads_the_tracks_of_its_files_under_their_place(self):
+        from wama.common.utils.port_fields import port_field_map
+        port = next((p for p, f in port_field_map(self.item).items() if f == 'reference_image'),
+                    'reference_image')
+        image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        self.assertEqual([(port, image), ('output_video', video)], self.mm.card_media(self.item))
+        listed = T.get_item_marks(self.moi, 'imager', self.item.pk)
+        keys = [t['key'] for t in listed['tracks']]
+        self.assertEqual([f'{port}.{self.KEY}', f'output_video.{self.KEY}'], keys,
+                         'the place names the media : two files, two tracks, never mixed')
+        self.assertEqual({'pending'}, {t['status'] for t in listed['tracks']},
+                         'a page that opens queues the analysis of each file')
+        self.assertFalse(any(t['main'] for t in listed['tracks']), 'the main track is stated')
+        self.assertIn(' — ', listed['tracks'][1]['label'])
+        self.assertTrue(self.mm.make_media_marks(video, self.KEY))
+        read = T.get_item_marks(self.moi, 'imager', self.item.pk, track=f'output_video.{self.KEY}')
+        self.assertEqual([(0.0, 3.0), (3.0, 7.0)],
+                         [(m['mark']['start'], m['mark']['end']) for m in read['marks']])
+        waiting = T.get_item_marks(self.moi, 'imager', self.item.pk, track=f'{port}.{self.KEY}')
+        self.assertEqual(('pending', f'{port}.{self.KEY}'), (waiting['status'], waiting['track']))
+        self.assertNotIn('marks', waiting)
+
+    def test_the_tracks_the_app_states_come_first_and_keep_the_main_one(self):
+        from wama.common.catalog.data_types import DataType
+        previous = self.marks._REGISTRY.get(GetItemMarksTest.LABEL)
+        self.marks.register_tracks(GetItemMarksTest.LABEL, (self.marks.Track(
+            'lines', 'Lines', source=lambda card: GetItemMarksTest.LINES, kind=DataType.SEGMENTS,
+            main=True),))
+        self.addCleanup(lambda: self.marks._REGISTRY.__setitem__(GetItemMarksTest.LABEL, previous)
+                        if previous is not None else self.marks._REGISTRY.pop(
+                            GetItemMarksTest.LABEL, None))
+        self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        tracks = self.mm.card_tracks(self.item)
+        self.assertEqual(['lines', f'output_video.{self.KEY}'], [t.key for t in tracks])
+        self.assertEqual(['lines'], [t.key for t in tracks if t.main])
+        self.assertEqual([], self.marks.validate(tracks), 'one statement, the common control')
+
+    def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
+        self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')
+        self.assertEqual([], self.mm.card_media(self.item))
+        type(self.item).objects.filter(pk=self.item.pk).update(output_video='../elsewhere/clip.mp4')
+        self.item.refresh_from_db()
+        self.assertEqual([], self.mm.card_media(self.item))
+        self.assertIn('aucune piste', T.get_item_marks(self.moi, 'imager', self.item.pk)['error'])
 
 
 class ListRegistriesTest(TestCase):

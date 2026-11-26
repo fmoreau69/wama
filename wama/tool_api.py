@@ -3378,9 +3378,16 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
                    limit: int = MARKS_LIMIT, offset: int = 0) -> dict:
     """
     Read the time marks an item carries on its timeline — the speaker turns, sentences and words
-    of a transcript, the windows, conflicts and situations of a video analysis — all under the
-    same names. Without `track` it lists the item's tracks; with `track` it returns that track's
-    marks, optionally restricted to a time range.
+    of a transcript, the windows, conflicts and situations of a video analysis, and the marks
+    WAMA detects in the item's media files (the shots of its video, the structure of its audio)
+    — all under the same names. Without `track` it lists the item's tracks; with `track` it
+    returns that track's marks, optionally restricted to a time range.
+
+    The track of a file is keyed `<place>.<track>` — the place being the input port that holds
+    the file (`work_audio`) or the field of a result (`audio_output`): two audios of one item are
+    never mixed. Such a track is analysed once per file, in the background: asked by name, it
+    may answer `status` "pending" — call again a little later; one listed with `on_demand` true
+    is made by an AI model and only analysed when asked by name.
 
     A mark is a segment (`start`, `end` in seconds — `end` null = still open) or an event
     (`time`); it carries its `origin`, the attributes its track declares (text, speaker, type…)
@@ -3424,11 +3431,10 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
     if not holders:
         return {'error': f"App inconnue : '{app}'. Apps dont les éléments portent des pistes : "
                          f"{stating}."}
-    # Les pistes se déclarent par MODÈLE : on sait sans lire un élément si l'app en porte.
-    holders = [s for s in holders if marks.tracks_of(s.model)]
-    if not holders:
-        return {'error': f"Les éléments de '{app}' ne déclarent aucune piste de marques. Apps "
-                         f"dont les éléments en portent : {stating}."}
+    # Les pistes DÉCLARÉES le sont par modèle ; celles des FICHIERS qu'une card emploie (les plans
+    # de sa vidéo, la structure de son audio — `media_marks.card_tracks`) se lisent sur la card :
+    # les modèles qui déclarent passent d'abord, aucun n'est écarté.
+    holders.sort(key=lambda s: not marks.tracks_of(s.model))
     holder = instance = None
     for holder in holders:
         instance = holder.model.objects.filter(pk=pk).first()
@@ -3439,8 +3445,27 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
     if refusal := _foreign_item(user, instance, holder.champ_user):
         return refusal
 
-    return _marks_answer({'app': app, 'id': pk}, instance, f'{app}#{pk}', track, start, end,
-                         within_track, within_mark, limit, offset)
+    from wama.common.utils import media_marks
+    tracks = media_marks.card_tracks(instance)
+    if not tracks:
+        return {'error': f"{app}#{pk} ne porte aucune piste de marques : son app n'en déclare pas "
+                         f"et aucun de ses fichiers n'est un média analysé. Apps qui en déclarent : "
+                         f"{stating}."}
+    # Une demande de l'assistant est une page qui S'OUVRE (la règle de `get_file_marks`) : la
+    # piste d'un fichier se met en file, un échec se retente, une piste à modèle ne part que si
+    # elle est NOMMÉE.
+    states = media_marks.card_marks_state(instance, retry_failed=True,
+                                          asked=(track,) if track else ())
+    result = {'app': app, 'id': pk}
+    if track in states and states[track]['status'] != 'ready':
+        return {**result, 'track': track, 'status': states[track]['status'],
+                'hint': "Analyse en file : redemander dans quelques instants."
+                        if states[track]['status'] == 'pending' else
+                        "L'analyse de ce fichier n'a pas abouti."}
+    return _marks_answer(result, instance, f'{app}#{pk}', track, start, end, within_track,
+                         within_mark, limit, offset, tracks=tracks,
+                         facts={key: {name: state[name] for name in ('status', 'on_demand')
+                                      if name in state} for key, state in states.items()})
 
 
 def _marks_answer(result: dict, holder, name: str, track, start, end, within_track, within_mark,
