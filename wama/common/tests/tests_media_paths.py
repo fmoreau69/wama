@@ -232,9 +232,18 @@ class FormeDuCheminEnUnSeulEndroitTest(SimpleTestCase):
 
     def test_le_temp_utilisateur_n_est_PAS_touche(self):
         """Il est déjà à sa place cible : le porter le ferait passer par une brique d'APP,
-        ce qu'il n'est pas."""
-        src = self._src('wama/tool_api.py')
-        self.assertIn("'temp':               'users/{user_id}/temp'", src)
+        ce qu'il n'est pas. Lu là où il se DÉCLARE depuis le 2026-11-16 — la première racine de
+        l'arbre du gestionnaire (`user_files.search_roots`, que lisent les outils de l'assistant) ;
+        ce test cherchait un littéral de `tool_api.py` retiré le 2026-11-16 (`6857eca19`), et
+        rougissait depuis (relevé le 2026-11-26)."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.services import user_files
+        with mock.patch('wama.filemanager.models.MountedFolder.objects') as mounts:
+            mounts.filter.return_value.order_by.return_value = []
+            first = user_files.search_roots(SimpleNamespace(id=7))[0]
+        self.assertEqual(f'users/7/{user_files.TEMP_FOLDER}', first['path'])
+        self.assertEqual('temp', user_files.TEMP_FOLDER)
 
 
 class ChaqueChampFichierEcritAuDomicileTest(TestCase):
