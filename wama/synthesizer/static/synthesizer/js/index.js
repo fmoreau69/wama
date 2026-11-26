@@ -349,23 +349,33 @@ document.addEventListener('DOMContentLoaded', function() {
     // à synthétiser est la consigne de la card ; les réglages du volet (`appendPanelSettings`,
     // Higgs compris) partent avec lui, le titre aussi. La card est rendue côté serveur :
     // rechargement.
+    // GESTE EXPLICITE (2026-11-25, décision de Fabien) : un dépôt REMPLIT la card, il ne crée plus
+    // rien — ce bouton crée donc AUSSI depuis le fichier joint (« l'un OU l'autre », la forme
+    // mixte) : la vue `upload` reçoit le texte OU le fichier de travail (`received_work`, puis
+    // `posted_text`), les ports de la card partent sous leur nom (`ports: 'card'`, le fichier sous
+    // `file`), plusieurs fichiers font un lot (`consolidateUrl`). « Lancer » de la card suit.
     const submitTextBtn = document.getElementById('submitTextBtn');
     if (submitTextBtn && window.WamaApp && WamaApp.addToQueue) {
         WamaApp.addToQueue({
-            url:       URLS.uploadText,
+            url:       URLS.upload,
             csrfToken: csrfToken,
             button:    submitTextBtn,
             prompt:    { inputId: 'textContent', field: 'text_content' },
+            ports:     'card',
+            portOptions: { fileInput: { field: 'file' } },
+            consolidateUrl: URLS.consolidate,
             extraFields: function (fd) {
                 const titleEl = document.getElementById('textTitle');
                 fd.append('title', titleEl ? titleEl.value.trim() : '');
                 appendPanelSettings(fd);
             },
             validate: function (fd) {
-                return fd.get('text_content') ? '' : 'Veuillez entrer du texte à synthétiser.';
+                return (fd.get('text_content') || fd.get('file') || fd.get('file__designated')) ? ''
+                    : 'Saisissez un texte ou joignez un fichier à synthétiser.';
             },
             successMessage: function (data) {
-                return "Texte ajouté à la file d'attente — " + (data.word_count || 0) + ' mots.';
+                return data.word_count ? "Ajouté à la file d'attente — " + data.word_count + ' mots.'
+                                       : "Ajouté à la file d'attente — réglez-le si besoin, puis ▶ pour lancer.";
             },
             onAdded: function () {
                 const titleEl = document.getElementById('textTitle');

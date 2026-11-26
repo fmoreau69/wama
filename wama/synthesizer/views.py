@@ -250,8 +250,9 @@ def upload(request):
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     # Chaque port sous son id (le contrat du créateur dérivé de la card, 2026-11-26), ou sous le
     # nom que la page poste : `file` pour le fichier de travail, `voice_reference` pour la voix.
-    # Le TEXTE seul crée aussi (« l'un OU l'autre », la forme mixte de la card) : la page le poste
-    # encore à `upload_text`, l'outil d'ajout ici.
+    # Le TEXTE seul crée aussi (« l'un OU l'autre », la forme mixte de la card) : le bouton de la
+    # card le poste ici avec le fichier joint (geste explicite, 2026-11-26), l'outil d'ajout aussi ;
+    # `upload_text` reste la route de « Envoyer vers » (texte seul).
     received = received_work(request, user, 'synthesizer', 'file')
     text = '' if received else posted_text(request, 'synthesizer', 'text_content')
     if not received and not text:

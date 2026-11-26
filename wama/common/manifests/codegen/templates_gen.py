@@ -589,8 +589,12 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
     }});
 '''
 
-    # Voie d'IMPORT — la brique `WamaImport`, selon ce que fait un dépôt (`card_entry`) :
-    #   • il CRÉE (formes dépôt et mixte) : envoi à la vue d'ajout, dossier compris ;
+    # Voie d'IMPORT — la brique `WamaImport`, selon la forme d'entrée (`card_entry`). ⚠ Depuis le
+    # 2026-11-25 (geste explicite, décision de Fabien), un dépôt ne CRÉE plus rien sur la card v4 :
+    # il joint toujours, et c'est la brique qui décide — sans `attach` déclaré, elle joint aux ports
+    # de la card et câble « Ajouter » / « Lancer » sur sa vue d'ajout (`data-entry-add="import"`).
+    # Les deux branches ci-dessous restent ce qu'elles DÉCLARENT, pas ce qu'elles faisaient :
+    #   • le port de travail suffit (formes dépôt et mixte) : la vue d'ajout, dossier compris ;
     #   • il JOINT (forme attache) : `attach: 'card'` — le fichier entre dans le port de la card dont
     #     l'`accept` l'admet, ce qui n'est ni lot ni joignable est REFUSÉ ; pas d'URL d'envoi, pas de
     #     dossier (un dossier de N fichiers n'a pas d'objet sur un port qui se joint). C'est la forme

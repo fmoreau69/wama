@@ -1236,7 +1236,20 @@ def check_app_import(app: str, url_path: str):
                 || root.querySelector('[data-wama-depot]');
         // « Ajouter à la file » câblé par la voie d'import de la card (geste explicite, 2026-11-25) :
         // c'est LUI qui crée ce que le dépôt créait.
-        const ajout = carteDepot && carteDepot.querySelector('[data-entry-add="import"]');
+        // Sinon celui que la PAGE câble, quand le port déposé suffit SEUL à l'obligation de la card
+        // (`data-wama-needs` : il est dans chaque groupe) — la forme mixte du synthesizer, dont le
+        // dépôt créait (2026-11-26). Un port qui ne suffit pas (l'audio du composer, l'avatarizer)
+        // garde le saut : `.add` remplit la card entière.
+        let ajout = carteDepot && carteDepot.querySelector('[data-entry-add="import"]');
+        if (!ajout && carteDepot && fi) {
+            const pane = fi.closest('[data-port-pane]');
+            let needs = [];
+            try { needs = JSON.parse(carteDepot.getAttribute('data-wama-needs') || '[]'); } catch (e) { needs = []; }
+            const port = pane && pane.getAttribute('data-port-pane');
+            if (port && needs.length && needs.every(g => g.indexOf(port) >= 0)) {
+                ajout = carteDepot.querySelector('[data-entry-add="page"]');
+            }
+        }
         return {cable: !!window._import || typeof window.WamaImport === 'function',
                 instancie: !!window._import,
                 depot: (carteDepot && carteDepot.getAttribute('data-wama-depot')) || 'cree',
@@ -1334,9 +1347,9 @@ def check_app_import(app: str, url_path: str):
                     # apps échouaient pour cette seule raison (2026-08-22). Couvrir CE geste
                     # demande de remplir la card puis de cliquer : un autre scénario.
                     raise SkipScenario(
-                        "la card DÉCLARE `data-wama-depot=attache` : le dépôt joint le "
-                        "fichier, l'élément est créé par le bouton primaire — ce scénario "
-                        "mesure le dépôt-qui-crée, il ne s'applique pas")
+                        "le port déposé ne suffit pas seul à créer l'élément (`data-wama-needs`) "
+                        "et l'ajout est câblé par la page : il faut remplir la card entière — "
+                        "c'est le geste `<app>.add`")
                 if not etat['champ']:
                     # PAS un échec : une app PROMPT-PRIMAIRE (composer, imager, avatarizer en
                     # mode pipeline) n'importe pas de fichier de travail — on y saisit un texte.

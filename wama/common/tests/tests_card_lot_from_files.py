@@ -356,7 +356,11 @@ class WiringTest(SimpleTestCase):
 
     ADOPTERS = {'composer': 'wama/composer/static/composer/js/index.js',
                 'avatarizer': 'wama/avatarizer/static/avatarizer/js/index.js',
-                'imager': 'wama/imager/static/imager/js/input_card.js'}
+                'imager': 'wama/imager/static/imager/js/input_card.js',
+                # Forme MIXTE : son dépôt créait, il JOINT depuis le geste explicite (2026-11-25) —
+                # le bouton de la page envoie donc aussi le fichier (relevé à la revérification du
+                # 2026-11-26 : il ne postait que le texte, un fichier déposé ne créait plus rien).
+                'synthesizer': 'wama/synthesizer/static/synthesizer/js/index.js'}
 
     def test_each_app_passes_its_consolidate_route(self):
         for app, rel in self.ADOPTERS.items():
@@ -365,6 +369,15 @@ class WiringTest(SimpleTestCase):
                 call = src[src.index('WamaApp.addToQueue({'):]
                 self.assertRegex(call[:call.index('onAdded') if 'onAdded' in call else 1500], r'consolidateUrl:')
                 self.assertTrue(reverse(f'{app}:consolidate'))
+
+    def test_each_page_add_sends_the_ports_its_card_holds(self):
+        """Un dépôt JOINT partout (geste explicite) : le bouton qu'une page câble envoie les ports de
+        la card (`ports: 'card'` ou leur liste) — sinon le fichier déposé n'arrive jamais."""
+        for app, rel in self.ADOPTERS.items():
+            with self.subTest(app=app):
+                src = (ROOT / rel).read_text(encoding='utf-8')
+                call = src[src.index('WamaApp.addToQueue({'):]
+                self.assertRegex(call[:call.index('onAdded') if 'onAdded' in call else 1500], r'\bports:')
 
     def test_every_success_of_the_imager_add_view_returns_the_common_id(self):
         """Ses cinq branches répondent chacune à la main : une seule sans `id` et son mode ne
@@ -382,7 +395,8 @@ class WiringTest(SimpleTestCase):
 
     TOUCHED = ('common/js/wama-import.js', 'common/js/wama-app-base.js', 'common/js/wama-input-slots.js',
                'common/js/wama-params.js', 'composer/js/index.js', 'avatarizer/js/index.js',
-               'imager/js/input_card.js', 'studio/js/wama-studio-entry.js', 'filemanager/js/filemanager.js')
+               'imager/js/input_card.js', 'studio/js/wama-studio-entry.js', 'filemanager/js/filemanager.js',
+               'synthesizer/js/index.js')
 
     def test_the_served_copies_match_their_sources(self):
         for rel in self.TOUCHED:

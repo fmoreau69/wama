@@ -2109,13 +2109,20 @@ dépôt en masse n'y coûte qu'un clic. La règle « par port » ne disparaît p
   `uploadProgress`, `responseIds`) ;
 - `WamaInputSlots.checkReady` active ou grise les deux boutons selon l'obligation (le motif dans
   leur titre) ; une page qui juge son ajout (`page`) le garde, « Lancer » suit son état ;
+- la forme MIXTE du synthesizer (le texte OU le fichier suffit) : son bouton de page postait le seul
+  texte (`upload_text`) et son dépôt créait le fichier — joint désormais, le fichier n'arrivait plus
+  nulle part (relevé à la revérification du 2026-11-26). Le bouton poste à `upload`, qui reçoit l'un
+  OU l'autre, avec les ports de la card et le regroupement en lot ; garde
+  `WiringTest.test_each_page_add_sends_the_ports_its_card_holds` (toute page qui câble son ajout) ;
 - ce qu'aucun port n'admet est refusé et dit, jamais envoyé ; l'URL du port principal d'une card
   dont le port suffit garde son bouton propre (un lot d'une ligne, déjà un geste explicite).
 Gardes : `tests_designation_js` (dépôt sans envoi, câblage, `multiple`, activation, contre-épreuve
 `page`), `tests_card_lot_from_files.AddToQueueTest` (« Lancer » seul et en lot, `together`,
 `afterAdded`, « Ajouter » ne lance rien), `tests_catalogues.EntryFormComesFromThePortsTest`
 (`needs`, rendu de la card) ; contre-épreuve : cinq neutralisations, cinq rouges. Scénarios
-nocturnes : `<app>.import` dépose PUIS clique « Ajouter » (un envoi au dépôt est rouge), `.add` et
+nocturnes : `<app>.import` dépose PUIS clique « Ajouter » — celui de la voie d'import, ou celui de
+la page quand le port déposé suffit seul (`data-wama-needs`) ; une card née au dépôt est rouge, une
+requête de détection (`media-probe/`) ne l'est pas —, `.add` et
 `.attach_lot` visent `[data-entry-add]`, les montages par dépôt cliquent après (`_add_after_deposit`).
 ⏳ Reste : la page « Direct » (§11.8 exigence 6), le Speak ramené à ce bouton, la jauge « dossier »
 de `recursive_import` à remesurer (non applicable aux cards qui joignaient).
