@@ -1000,10 +1000,20 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   arrivées de lot de l'assistant sous le même nom. Gardes : `tests_port_fields` (un alias nomme
   deux jetons, son port a sa colonne, l'ancien nom lit la même valeur), `tests_node_ports` (le texte
   est l'entrée principale, un document relié arrive sous les deux noms), `tests_catalogues`
-  (la card réelle) ; contre-épreuves rouges. ⏳ Restent : la règle texte / chemin / URL de l'outil
-  d'ajout (session du créateur dérivé), la synchro puis l'export des manifestes, la jumelle
-  régénérée, les gestes nocturnes ; les 10 manifestes TTS du Hub disent encore `prompt` (aucun
-  n'ouvre de port de card : marche à part).
+  (la card réelle) ; contre-épreuves rouges.
+  ⚠ **La bascule a eu lieu AVANT la relance** : la synchro périodique (19h12 UTC), dans un enfant de
+  worker prefork qui a importé le code commité, a écrit `work_text` en base pendant que gunicorn
+  servait l'ancien code — la card du synthesizer a perdu sa cellule de saisie jusqu'à la relance
+  (21h15). Une déclaration que la DÉCOUVERTE écrit en base n'attend pas la relance.
+  ✅ Après la relance : manifestes réexportés (`fc2fc5c76` : les quatre moteurs et l'app, mes faits
+  seuls), jumelle `synthesizer_01` régénérée (son `ready()` rejoue l'alias), règle texte / chemin /
+  URL de l'outil d'ajout posée par la session du créateur dérivé (`7c2802016`) — ⚠ elle fait d'un
+  chemin REFUSÉ (fichier d'un autre compte) un texte au lieu d'un refus : rouge de
+  `synthesizer.tests_creation…test_an_other_users_file_is_refused…`, signalé, à corriger dans
+  `tool_api._text_as_file`. ⏳ Restent : cette correction ; le retrait de l'alias `work_file` et de
+  la colonne de `prompt` (les liens enregistrés du Studio et deux gardes les lisent encore) ; les 10
+  manifestes TTS du Hub qui disent encore `prompt` (aucun n'ouvre de port de card) ; puis
+  avatarizer, translator, paroles du composer.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle
