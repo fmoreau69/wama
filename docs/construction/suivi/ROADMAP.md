@@ -5034,9 +5034,20 @@ sont souvent les mêmes »*) ; puis B.
     par tranche, recalé sur l'échelle commune, vaut 0 à 6 % sur [0,10-0,30) ici, 20 à 24 % sur les
     visages de WIDER : l'étalonnage dépend du modèle, de la CLASSE et du JEU — d'où un étalonnage
     par (modèle, classe), agrégé sur plusieurs jeux ; (d) SAM3 garde son seuil propre (0,3) : le
-    balayage ne rend rien dessous, comme voulu ; (e) ⚠ les deux `license-plate-finetune` ONNX
-    coûtent 0,7 à 1,3 s par image contre ~60 ms pour les autres — probablement le PROCESSEUR
-    (leçon (1) de `PROSPECTION_PIPELINE` 2026-10-10, `onnx_utils.onnx_providers()`), à vérifier.
+    balayage ne rend rien dessous, comme voulu ; (e) les deux `license-plate-finetune` ONNX
+    coûtaient 0,7 à 1,3 s par image contre ~60 ms pour les autres : ✅ **vérifié et corrigé le
+    2026-11-26** — ultralytics crée SA session onnxruntime, dont le fournisseur CUDA échouait
+    (`libcudnn.so.9: cannot open shared object file`) : la session tournait sur le PROCESSEUR, en
+    silence. Le préchargement des bibliothèques CUDA des paquets `nvidia-*`, qui ne vivait que dans
+    `onnx_providers`, en sort (`onnx_utils.preload_cuda_libraries`) et `backends/anonymize.py`
+    l'appelle avant un YOLO `.onnx` : session sur CUDA, 8 ms par image à 640 px. ⚠ Reste mesuré :
+    chaque NOUVELLE forme d'entrée coûte 70 à 300 ms au premier passage (le mode de recherche
+    cuDNN n'y change rien d'utile : `DEFAULT` 70-95 ms mais 40-65 ms ensuite, contre 10-25) ;
+    l'Anonymizer choisissant la taille d'inférence par image, un LOT d'images de tailles toutes
+    différentes le paie à chaque image (banc : encore 750 ms par image), une vidéo une seule fois.
+    ⏳ Si un lot d'images doit aller vite : regrouper les tailles d'inférence ONNX par paliers.
+    Garde : `tests_onnx_runtime` (une session créée par une librairie, dans un processus NEUF,
+    atteint la carte une fois préchargée ; contre-épreuve sans préchargement : le processeur).
     Non mesurés : les autres variantes `yolov8*_face_plate_*`, `finetune` n/m/l, LocateAnything 3B
     (trop lent pour 500 images).
   - ✅ **Décisions de Fabien (2026-11-26), appliquées** : (1) plancher **0,05** par défaut

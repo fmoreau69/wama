@@ -146,6 +146,11 @@ class Anonymize(DetectionBackend):
             if not chemin:
                 continue
             print(f'Model used: {chemin}')
+            if str(chemin).lower().endswith('.onnx'):
+                # ultralytics crée SA session onnxruntime : sans le préchargement des
+                # bibliothèques CUDA, elle tourne sur le processeur (2026-11-26, banc des plaques).
+                from wama.common.utils.onnx_utils import preload_cuda_libraries
+                preload_cuda_libraries()
             y = YOLO(chemin)
             classes_modele = list(y.model.names.values()) if hasattr(y.model, 'names') \
                 else list((getattr(y, 'names', {}) or {}).values())

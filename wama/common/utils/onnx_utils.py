@@ -18,6 +18,26 @@ from typing import Optional, Dict, Any, Tuple, List
 logger = logging.getLogger(__name__)
 
 
+def preload_cuda_libraries() -> bool:
+    """Précharge les bibliothèques CUDA / cuDNN des paquets pip `nvidia-*` (ceux de torch), hors
+    du chemin du chargeur — sans quoi le fournisseur CUDA d'onnxruntime ne se crée pas
+    (`libcudnn.so.9: cannot open shared object file`) et la session retombe sur le PROCESSEUR, en
+    silence. Extrait d'`onnx_providers` le 2026-11-26 : une librairie qui crée SA session
+    (ultralytics pour un YOLO `.onnx`, `backends/anonymize.py`) en a besoin sans passer par la
+    liste — mesuré au banc des plaques, `license-plate-finetune-v1s.onnx` : 713 ms par image.
+    Rend True quand le préchargement a eu lieu."""
+    import onnxruntime as ort
+    preload = getattr(ort, 'preload_dlls', None)
+    if preload is None or 'CUDAExecutionProvider' not in ort.get_available_providers():
+        return False
+    try:
+        preload()
+        return True
+    except Exception as e:
+        logger.warning("[onnx] préchargement des bibliothèques CUDA impossible : %s", e)
+        return False
+
+
 def onnx_providers(device_id: int = 0, cpu_only: bool = False) -> list:
     """Fournisseurs d'exécution onnxruntime, par ordre de préférence — CPU toujours en repli.
 
@@ -34,14 +54,9 @@ def onnx_providers(device_id: int = 0, cpu_only: bool = False) -> list:
     providers = []
     if 'CUDAExecutionProvider' in available:
         # Les bibliothèques CUDA/cuDNN viennent des paquets pip `nvidia-*` (ceux de torch), hors
-        # du chemin du chargeur : sans ce préchargement, un processus qui n'a pas importé torch
-        # (le service de voix) crée la session… sur le CPU, EN SILENCE.
-        preload = getattr(ort, 'preload_dlls', None)
-        if preload is not None:
-            try:
-                preload()
-            except Exception as e:
-                logger.warning("[onnx] préchargement des bibliothèques CUDA impossible : %s", e)
+        # du chemin du chargeur : sans ce préchargement, la session est créée… sur le CPU, EN
+        # SILENCE (`preload_cuda_libraries`).
+        preload_cuda_libraries()
         providers.append(('CUDAExecutionProvider', {'device_id': device_id}))
     if 'DmlExecutionProvider' in available:
         providers.append(('DmlExecutionProvider', {'device_id': device_id}))

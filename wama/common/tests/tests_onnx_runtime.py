@@ -43,6 +43,35 @@ class GpuRuntimeNotShadowedTest(SimpleTestCase):
         import onnxruntime
         self.assertIn('CUDAExecutionProvider', onnxruntime.get_available_providers())
 
+    def test_a_session_created_by_a_library_reaches_the_card_once_preloaded(self):
+        """2026-11-26 (banc des plaques : `license-plate-finetune-v1s.onnx` à 713 ms par image) :
+        ultralytics crée SA session ; sans le préchargement des bibliothèques CUDA des paquets
+        `nvidia-*`, le fournisseur CUDA échoue (`libcudnn.so.9`) et la session tourne sur le
+        processeur. Mesuré dans un processus NEUF : celui des tests a déjà tout chargé."""
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        script = (
+            "import importlib.util, onnx, onnxruntime as ort\n"
+            "from onnx import helper, TensorProto\n"
+            "spec = importlib.util.spec_from_file_location('onnx_utils', %r)\n"
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+            "x = helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])\n"
+            "y = helper.make_tensor_value_info('y', TensorProto.FLOAT, [1])\n"
+            "model = helper.make_model(helper.make_graph([helper.make_node('Identity', ['x'], ['y'])],"
+            " 'g', [x], [y]), opset_imports=[helper.make_opsetid('', 13)], ir_version=9)\n"
+            "onnx.save(model, %r)\n"
+            "module.preload_cuda_libraries()\n"
+            "print(ort.InferenceSession(%r, providers=['CUDAExecutionProvider',"
+            " 'CPUExecutionProvider']).get_providers()[0])\n")
+        source = str(Path(__file__).resolve().parents[1] / 'utils' / 'onnx_utils.py')
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'identity.onnx')
+            done = subprocess.run([sys.executable, '-c', script % (source, path, path)],
+                                  capture_output=True, text=True, timeout=120)
+        self.assertEqual('CUDAExecutionProvider', done.stdout.strip().splitlines()[-1:][0]
+                         if done.stdout.strip() else done.stderr[-400:])
+
     def test_the_common_provider_list_asks_for_the_card_first_and_keeps_the_cpu_last(self):
         from wama.common.utils.onnx_utils import onnx_providers
         providers = onnx_providers()
