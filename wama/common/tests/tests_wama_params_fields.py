@@ -82,6 +82,21 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertIn(json.dumps({'face': 0.4, 'logo': 0.3}, separators=(',', ':')).replace('"', '&quot;'),
                       html, 'the hidden field posts the own values')
 
+    def test_a_measured_key_default_shows_before_the_common_setting(self):
+        """2026-11-26 : the MEASURED threshold of a class (`key_defaults`) is what its slider shows
+        while the card has no value of its own ; ↺ comes back to it ; it is never posted."""
+        param = {'name': 'blur_class_thresholds', 'type': 'mapping', 'numeric_values': True,
+                 'min': 0.05, 'max': 1, 'step': 0.05, 'default_field': 'detection_threshold',
+                 'key_defaults': {'face': 0.15},
+                 'choices': [['face', 'face'], ['license plate', 'license plate']]}
+        html = self._render(param, {'blur_class_thresholds': {}})
+        self.assertIn('data-mapping-row="face" data-own="0" data-key-default="0.15"', html)
+        self.assertIn('value="0.15"', html)
+        self.assertIn('title="Revenir au seuil mesuré"', html)
+        self.assertIn('data-mapping-row="license plate" data-own="0">', html,
+                      'a class without a measure follows the common setting')
+        self.assertIn('value="{}"', html, 'nothing own, nothing posted')
+
     def test_a_text_mapping_keeps_its_text_rows(self):
         """Counter-proof : a mapping without `numeric_values` (the transcriber's speakers) is
         unchanged — text inputs, no slider."""

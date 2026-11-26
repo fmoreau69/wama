@@ -41,6 +41,39 @@ class WiderReaderTest(SimpleTestCase):
                          'an image with no face carries one line of zeros, read as nothing')
 
 
+class YoloReaderTest(SimpleTestCase):
+    """2026-11-26 : a dataset published in YOLO (the plates of « License Plate Recognition v11 »)
+    is read as published — labels next to their images, normalised boxes turned into pixels."""
+
+    def test_the_labels_are_read_in_pixels_by_the_size_of_their_image(self):
+        from PIL import Image
+
+        from wama.common.utils.dataset_formats import annotations_digest, read_yolo
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        for name in ('images', 'labels'):
+            os.makedirs(os.path.join(root, 'valid', name))
+        Image.new('RGB', (200, 100)).save(os.path.join(root, 'valid', 'images', 'a.jpg'))
+        Image.new('RGB', (50, 50)).save(os.path.join(root, 'valid', 'images', 'b.png'))
+        with open(os.path.join(root, 'valid', 'labels', 'a.txt'), 'w') as f:
+            f.write('0 0.5 0.5 0.2 0.4\n1 0.1 0.1 0.1 0.1\n')
+        with open(os.path.join(root, 'valid', 'labels', 'b.txt'), 'w') as f:
+            f.write('')
+        with open(os.path.join(root, 'valid', 'labels', 'orphan.txt'), 'w') as f:
+            f.write('0 0.5 0.5 0.2 0.2\n')
+        labels = os.path.join(root, 'valid', 'labels')
+        entries = read_yolo(labels)
+        self.assertEqual(['a.jpg', 'b.png'], [e['path'] for e in entries],
+                         'a label without its image is not an entry')
+        self.assertEqual([[80, 30, 120, 70], [10, 5, 30, 15]], entries[0]['boxes'])
+        self.assertEqual([[80, 30, 120, 70]], read_yolo(labels, class_ids=[0])[0]['boxes'])
+        self.assertEqual(([], []), (entries[1]['boxes'], entries[1]['ignore']))
+        before = annotations_digest(labels)
+        with open(os.path.join(labels, 'b.txt'), 'w') as f:
+            f.write('0 0.5 0.5 0.1 0.1\n')
+        self.assertNotEqual(before, annotations_digest(labels), 'an edited label changes the digest')
+
+
 class MatchTest(SimpleTestCase):
 
     def test_greedy_matching_by_confidence_with_ignored_objects(self):

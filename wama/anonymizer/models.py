@@ -7,7 +7,7 @@ from wama.settings import BASE_DIR, AI_MODELS_DIR
 from wama.common.models import (JOB_STATUS_CHOICES, NativeOutputsMixin, ProcessingTimeMixin,
                                 ScopedManager, ScopedVisibility)
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
-from wama.common.utils.detections import render_mode_choices
+from wama.common.utils.detections import DETECTION_FLOOR, render_mode_choices
 import os
 
 # Model path - now points to centralized AI-models directory
@@ -94,6 +94,11 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     # `detection_threshold`. La détection descend au plancher commun
     # (`detections.DETECTION_FLOOR`) : changer un seuil ne refait que le floutage.
     blur_class_thresholds = models.JSONField(blank=True, default=dict, db_default={})
+    # Le PLANCHER de détection (2026-11-26, `ROADMAP §17quater` 2b, décision de Fabien : 0,05 par
+    # défaut, « un réglage explicite pour que l'utilisateur sache que c'est un réglage a priori et
+    # non le seuil de sortie ») — la confiance la plus basse DEMANDÉE au détecteur ; les seuils de
+    # floutage choisissent ensuite parmi ce qui est trouvé. Le changer refait la détection.
+    detection_floor = models.FloatField(default=DETECTION_FLOOR, db_default=DETECTION_FLOOR)
     # La QUALIFICATION des objets détectés (2026-11-24, `ROADMAP §17quater` B, décision de Fabien :
     # « couleur et profondeur d'abord ») — une étape OPTIONNELLE entre la détection et le
     # floutage (`function_specs`, process `qualify`) : couleur majoritaire et taille de chaque

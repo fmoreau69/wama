@@ -404,13 +404,18 @@ def blur_thresholds(media) -> tuple:
 
 
 def detection_floor(media) -> float:
-    """La confiance DEMANDÉE au détecteur (2026-11-25) : le plancher commun
-    (`detections.DETECTION_FLOOR`), plus bas seulement quand un seuil de floutage de la card l'est
-    — une card réglée avant le plancher. Un détecteur qui garde son seuil propre (SAM3) le dit
-    dans son document (`conf_floor`)."""
+    """La confiance DEMANDÉE au détecteur : le plancher de la card (`Media.detection_floor`,
+    2026-11-26, décision de Fabien : un réglage a priori, explicite ; `detections.DETECTION_FLOOR`
+    par défaut). Jusque-là, sans réglage, le plancher descendait au plus bas seuil de floutage de la
+    card ; un seuil sous le plancher réglé ne voit plus que ce qui est trouvé, et le floutage le dit
+    à la console (`_blur`). Un détecteur qui garde son seuil propre (SAM3) le dit dans son document
+    (`conf_floor`)."""
     from wama.common.utils.detections import DETECTION_FLOOR
-    common, own = blur_thresholds(media)
-    return round(min([DETECTION_FLOOR, common, *own.values()]), 3)
+    try:
+        floor = float(getattr(media, 'detection_floor', None) or DETECTION_FLOOR)
+    except (TypeError, ValueError):
+        floor = DETECTION_FLOOR
+    return round(floor, 3)
 
 
 def _detection_kwargs(media, user, ensure_model=None):
@@ -891,7 +896,7 @@ def _blur(media, ctx):
     if lowest < reached:
         _console(media.user_id, f"Floutage : seuil {lowest:g} sous celui de cette détection "
                  f"({reached:g}{'' if floor is not None else ', détectée avant le plancher commun'})"
-                 " — relancer la détection pour voir en dessous.", 'warning')
+                 " — baisser le plancher de détection pour voir en dessous.", 'warning')
     doc = detections.confident(doc, common, own)
     doc = detections.within_request(doc)
     # « Ce qu'on floute » (2026-11-19) : les libellés décochés restent nets — choisis parmi ce que

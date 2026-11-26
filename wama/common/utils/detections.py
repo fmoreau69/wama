@@ -45,11 +45,18 @@ RENDER_MODES = {'blur': 'Flou', 'pixelate': 'Pixellisation', 'mask': 'Masque ple
 #: Le PLANCHER d'une détection d'anonymisation (2026-11-25, `ROADMAP §17quater`, décision de
 #: Fabien : « tout détecter et filtrer à l'affichage ») : la confiance la plus basse qu'on DEMANDE
 #: au détecteur, puis le seuil de floutage de chaque classe choisit, sans redétecter (`confident`).
-#: Le document le garde (`conf_floor`) : c'est aussi le bas du curseur. 0,10 = la confiance de
-#: STOCKAGE du cam_analyzer (`cam_analyzer/tasks.py`, `_STORAGE_CONF`, ROADMAP §9.2.bis décision A)
-#: — PROVISOIRE : le plancher se MESURE (la courbe rappel / fausses alertes qui s'aplatit, sur les
-#: bancs des plaques et des visages, étape 2b).
-DETECTION_FLOOR = 0.10
+#: Le document le garde (`conf_floor`) : c'est aussi le bas du curseur. 0,10 jusqu'au 2026-11-26
+#: (la confiance de stockage du cam_analyzer, `_STORAGE_CONF`, qui garde la sienne) ; 0,05 depuis,
+#: après MESURE (étape 2b, WIDER FACE : la courbe ne s'aplatit pas à 0,10, +2 points de rappel des
+#: visages à 0,05 pour +24 % d'objets) — décision de Fabien, et un réglage de la card (le défaut).
+DETECTION_FLOOR = 0.05
+
+#: Les seuils de floutage MESURÉS d'une classe, au nom commun (2026-11-26, `ROADMAP §17quater`
+#: étape 2b) : le défaut d'une classe qui n'a pas de seuil propre sur la card, AVANT le seuil
+#: commun — déclaré au réglage (`Param.key_defaults`), lu par `process_pipeline.item_thresholds`
+#: et par le formulaire. Visages 0,15 (WIDER FACE val, 400 images : ~81 % de rappel, ~73 % de
+#: précision pour yolov9e / yolov12l ; décision de Fabien). Plaques : leur banc d'abord.
+MEASURED_CLASS_THRESHOLDS = {'face': 0.15}
 
 
 def floor_of(doc: dict):

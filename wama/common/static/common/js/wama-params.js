@@ -757,17 +757,23 @@
     }
     var bounds = ' min="' + esc(p.min != null ? p.min : 0) + '" max="' + esc(p.max != null ? p.max : 1) +
       '" step="' + esc(p.step || 0.05) + '"';
+    // La valeur MESURÉE d'une clé (`key_defaults`, 2026-11-26 : le seuil mesuré d'une classe) vaut
+    // pour elle tant qu'elle n'a pas la sienne, avant `default_field` ; ↺ y revient.
+    var measured = (p.key_defaults && typeof p.key_defaults === 'object') ? p.key_defaults : {};
     var rows = keys.map(function (o) {
       var own = Object.prototype.hasOwnProperty.call(v, o.value);
-      var value = own ? v[o.value] : (p.min != null ? p.min : 0);
+      var known = Object.prototype.hasOwnProperty.call(measured, o.value);
+      var value = own ? v[o.value] : (known ? measured[o.value] : (p.min != null ? p.min : 0));
       return '<div class="wama-param-mapping-row d-flex align-items-center gap-2" data-mapping-row="' +
-        esc(o.value) + '" data-own="' + (own ? '1' : '0') + '">' +
+        esc(o.value) + '" data-own="' + (own ? '1' : '0') + '"' +
+        (known ? ' data-key-default="' + esc(measured[o.value]) + '"' : '') + '>' +
         '<span class="wama-param-mapping-key">' + esc(o.label) + '</span>' +
         '<input type="range" class="form-range"' + bounds + ' data-mapping-key="' + esc(o.value) +
         '" value="' + esc(value) + '" style="flex: 1 1 auto;">' +
         '<output class="small" style="min-width: 2.5rem;">' + esc(own ? value : '') + '</output>' +
         '<button type="button" class="btn btn-link btn-sm p-0" data-mapping-reset' +
-        ' title="Suivre le seuil commun"' + (own ? '' : ' hidden') + '>↺</button></div>';
+        ' title="' + (known ? 'Revenir au seuil mesuré' : 'Suivre le seuil commun') + '"' +
+        (own ? '' : ' hidden') + '>↺</button></div>';
     }).join('');
     return '<div class="wama-param-mapping" data-mapping-for="' + api.id + '" data-numeric="1"' +
       (p.default_field ? ' data-default-field="' + esc(p.default_field) + '"' : '') + '>' + rows +
@@ -803,8 +809,15 @@
       hidden.value = JSON.stringify(out);
     }
     function follow() {
-      if (!common) return;
       box.querySelectorAll('[data-mapping-row][data-own="0"]').forEach(function (row) {
+        var measured = row.getAttribute('data-key-default');
+        if (measured != null) {               // la valeur mesurée de la clé, avant le commun
+          row.querySelector('input').value = measured;
+          row.querySelector('output').textContent = '';
+          row.querySelector('input').title = 'Seuil mesuré pour cette classe : ' + measured;
+          return;
+        }
+        if (!common) return;
         row.querySelector('input').value = common.value;
         row.querySelector('output').textContent = '';
         row.querySelector('input').title = 'Seuil commun : ' + common.value;

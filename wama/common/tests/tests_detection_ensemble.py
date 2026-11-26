@@ -127,8 +127,8 @@ class FrameDetectionLoopTest(SimpleTestCase):
         original = type(detector).detect_frames
         type(detector).detect_frames = lambda self, images, t: seen.append(t) or original(self, images, t)
         doc = detector.detect(media_path=self.video, classes2blur=['plate'],
-                              detection_threshold=dets.DETECTION_FLOOR)
-        self.assertAlmostEqual(0.04, seen[0], 6, 'the floor 0.10 reaches the model at its scale')
+                              detection_threshold=0.10)
+        self.assertAlmostEqual(0.04, seen[0], 6, 'a floor 0.10 reaches the model at its scale')
         self.assertEqual({0.25, 0.125}, {d['conf'] for f in doc['frames'] for d in f['d']})
         self.assertEqual(5, dets.count(dets.confident(doc, 0.25)),
                          'the measured threshold blurs at the default threshold')

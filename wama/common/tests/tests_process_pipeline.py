@@ -1597,7 +1597,7 @@ class WhatTheCardShowsTest(TestCase):
         with mock.patch.object(AppPipeline, '_ports', return_value=([], [PortSpec('detections', 'detections')])):
             self.assertEqual([{'label': 'face', 'count': 2}, {'label': 'logo', 'count': 1}],
                              pipeline.card_rows(item)[0]['found'], 'nothing declared : all is counted')
-            with mock.patch.object(pp, 'declared_thresholds', return_value=('own', 'threshold')):
+            with mock.patch.object(pp, 'declared_thresholds', return_value=('own', 'threshold', {})):
                 self.assertEqual([{'label': 'face', 'count': 1}, {'label': 'logo', 'count': 1}],
                                  pipeline.card_rows(item)[0]['found'])
                 self.assertEqual([['face', 'face · 1'], ['logo', 'logo · 1']],
@@ -1609,6 +1609,16 @@ class WhatTheCardShowsTest(TestCase):
                 item.own = {'face': 'beaucoup', 'logo': 0.95}
                 self.assertEqual((0.5, {'logo': 0.95}), pp.item_thresholds('demo_pipeline', item),
                                  'an unreadable value follows the common threshold, the others stay')
+            # 2026-11-26 : a MEASURED threshold of a class (`key_defaults`) holds where the card
+            # has no value of its own — under it, the own value wins.
+            with mock.patch.object(pp, 'declared_thresholds',
+                                   return_value=('own', 'threshold', {'face': 0.25, 'logo': 0.9})):
+                item.own = {'logo': 0.15}
+                self.assertEqual((0.5, {'face': 0.25, 'logo': 0.15}),
+                                 pp.item_thresholds('demo_pipeline', item))
+                self.assertEqual([{'label': 'face', 'count': 2}, {'label': 'logo', 'count': 1}],
+                                 pipeline.card_rows(item)[0]['found'],
+                                 'the measured face threshold, not the common one, counts the faces')
 
     def test_the_requested_model_is_declared_once_and_read_by_the_card(self):
         """Each app told the strip, the progress view and the ▶ of a process which model the

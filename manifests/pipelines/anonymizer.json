@@ -57,6 +57,7 @@
             "sam3_prompt",
             "model_to_use",
             "precision_level",
+            "detection_floor",
             "detection_decimation",
             "use_segmentation",
             "file",

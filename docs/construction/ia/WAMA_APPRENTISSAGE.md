@@ -394,7 +394,9 @@ VGGFace2) ; noms avec `&`, `~`, statuts (`_OK`, `_NOK`, ` - Copie`).
    ✅ *Fait pour les visages le 2026-10-10* (`bae0f1c8`) : `bench --task detect-boxes --benchmark
    faces_wider_val_v1` — rappel ET précision sur les vraies boîtes (`bench._bench_boxes`,
    `bench.py:552`), 19 détecteurs mesurés le 2026-10-11 (`WAMA_QUALITE §5` ⑥). Plaques (LPR v11
-   val) ⏳. *(Ajouté le 2026-10-31.)*
+   val) ⏳. *(Ajouté le 2026-10-31.)* → 🔄 *2026-11-26* : la référence est posée
+   (`benchmarks/plates_lpr_v11_val_v1`, format YOLO lu par `dataset_formats.read_yolo`, le jeu
+   laissé où il est) ; sa première mesure reste à faire (`ROADMAP §17quater` étape 2b).
 5. Nommage : anglais, minuscules, sans `&` ni `~` ; l'état d'un jeu (validé, rejeté) vit dans son
    manifeste, pas dans son nom.
 

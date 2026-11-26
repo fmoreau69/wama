@@ -297,6 +297,15 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         outcome, detected = self._run(blur_class_thresholds={'plate': 0.95})
         self.assertGreater(np.abs(original[inside].astype(int) - self._output_pixels()[inside]).mean(), 20,
                            "counter-proof : another class's threshold does not touch the face")
+        # 2026-11-26 (étape 2b) : the floor is a setting of the card — changing it detects again ;
+        # a class without an own threshold takes its MEASURED one (faces 0.15), not the common.
+        from wama.anonymizer.tasks import blur_thresholds
+        from wama.common.utils.detections import MEASURED_CLASS_THRESHOLDS
+        outcome, detected = self._run(detection_floor=0.2)
+        self.assertEqual(0.2, detected.call_args.kwargs['detection_threshold'])
+        self.media.refresh_from_db()
+        self.media.blur_class_thresholds = {}
+        self.assertEqual(MEASURED_CLASS_THRESHOLDS['face'], blur_thresholds(self.media)[1].get('face'))
 
     def test_a_display_setting_makes_nothing_stale(self):
         """What the preview shows (`show_*`) changes no file : no process goes stale — a launch

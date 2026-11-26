@@ -28,7 +28,7 @@ voir le commentaire au-dessus de GROUPS.
 from wama.common.utils.app_metadata import keywords_palette
 from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
-from wama.common.utils.detections import DETECTION_FLOOR
+from wama.common.utils.detections import DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
@@ -60,7 +60,7 @@ PARAMS = derive_from_model(
         # ── Quoi détecter ──
         "target_mode", "sam3_prompt", "model_to_use",
         # ── Réglage de détection ──
-        "precision_level", "detection_decimation",
+        "precision_level", "detection_floor", "detection_decimation",
         # ── Qualification des objets (couleur, taille, profondeur — 2026-11-24) ──
         "qualify_objects", "qualify_depth",
         # ── Ce qu'on floute parmi ce qui est détecté, et à partir de quelle confiance ──
@@ -221,12 +221,26 @@ PARAMS = derive_from_model(
             type="mapping", label="Seuil par classe", icon="fa-sliders", group="mode",
             contexts=("item",), default={}, numeric_values=True,
             min=DETECTION_FLOOR, max=1, step=0.05, default_field="detection_threshold",
+            # Les seuils MESURÉS d'une classe (2026-11-26, étape 2b) : le défaut d'une classe sans
+            # valeur propre, avant le seuil commun ; ↺ y revient.
+            key_defaults=dict(MEASURED_CLASS_THRESHOLDS),
             # `role` : ce sont les SEUILS de ce port — la bande « trouvé » et les choix de « Ce
             # qu'on floute » ne comptent que ce qui les dépasse (`declared_thresholds`).
             options_from={"port": "detections", "property": "labels", "role": "threshold"},
             help="Une plaque et un visage n'ont pas la même confiance : un seuil propre à une "
                  "classe remplace le seuil commun pour elle.",
             stales=("blur",),
+        ),
+        # Le PLANCHER de détection (2026-11-26, `ROADMAP §17quater` 2b, décision de Fabien : un
+        # réglage EXPLICITE, pour qu'on sache que c'est un réglage a priori et non le seuil de ce
+        # qui sera flouté) : la confiance la plus basse demandée au détecteur.
+        "detection_floor": dict(
+            type="range", label="Plancher de détection (a priori)", icon="fa-arrow-down-short-wide",
+            min=0.01, max=0.5, step=0.01, group="model", stales=("detect",),
+            help="La confiance la plus basse demandée au détecteur : en dessous, rien n'est "
+                 "trouvé. Ce n'est PAS le seuil de floutage, qui choisit ensuite parmi ce qui est "
+                 "trouvé. Plus bas : plus d'objets trouvés, une détection et un suivi plus longs. "
+                 "Le changer refait la détection.",
         ),
         # La DÉCIMATION de l'analyse d'une vidéo (2026-11-19, décision de Fabien : « un réglage
         # atteignable et modifiable par l'utilisateur », adapté par modèle) : la forme du monde

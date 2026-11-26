@@ -397,32 +397,35 @@ def declared_stales(app: str) -> dict:
 
 @lru_cache(maxsize=None)
 def declared_thresholds(app: str):
-    """`(réglage des seuils par classe, réglage du seuil commun)` que le schéma de `app` DÉCLARE
-    (2026-11-25) — une correspondance de nombres (`numeric_values`) dont `options_from` porte
-    `role: threshold`, son seuil commun étant son `default_field` ; None sans elle. Lu une fois
-    par app : le schéma ne change pas pendant la vie du processus."""
+    """`(réglage des seuils par classe, réglage du seuil commun, seuils mesurés)` que le schéma de
+    `app` DÉCLARE (2026-11-25) — une correspondance de nombres (`numeric_values`) dont
+    `options_from` porte `role: threshold`, son seuil commun étant son `default_field`, ses seuils
+    MESURÉS par classe ses `key_defaults` (2026-11-26) ; None sans elle. Lu une fois par app : le
+    schéma ne change pas pendant la vie du processus."""
     from wama.common.utils.param_schema import _pget, declared_param_schemas
     for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
         for param in schema:
             source = _pget(param, 'options_from') or {}
             if _pget(param, 'numeric_values') and source.get('role') == 'threshold':
-                return _pget(param, 'name'), _pget(param, 'default_field') or ''
+                return (_pget(param, 'name'), _pget(param, 'default_field') or '',
+                        dict(_pget(param, 'key_defaults') or {}))
     return None
 
 
 def item_thresholds(app: str, item):
-    """`(seuil commun, {classe: seuil})` de l'élément, d'après `declared_thresholds` ; None."""
+    """`(seuil commun, {classe: seuil})` de l'élément, d'après `declared_thresholds` : ses seuils
+    PROPRES par-dessus les seuils MESURÉS d'une classe (`key_defaults`) ; None sans déclaration."""
     declared = declared_thresholds(app)
     if declared is None:
         return None
-    own_name, common_name = declared
+    own_name, common_name, measured = declared
     try:
         common = float(getattr(item, common_name, None) or 0.0) if common_name else 0.0
     except (TypeError, ValueError):
         common = 0.0
     own = {}
     raw = getattr(item, own_name, None)
-    for key, value in (raw.items() if isinstance(raw, dict) else ()):
+    for key, value in [*measured.items(), *(raw.items() if isinstance(raw, dict) else ())]:
         try:
             own[str(key)] = float(value)
         except (TypeError, ValueError):

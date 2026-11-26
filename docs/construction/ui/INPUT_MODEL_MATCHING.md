@@ -1466,7 +1466,10 @@ classes et les descriptions (SAM3, LocateAnything).
   l'aperçu et la page d'édition montrent tout, le reste en pointillé
   (`WamaPreviewOverlay.belowThreshold`). Pilote : `blur_class_thresholds` de l'anonymizer, à côté de
   `detection_threshold` devenu le seuil de FLOUTAGE commun (la détection descend au plancher,
-  `detections.DETECTION_FLOOR`). Tenu par `tests_wama_params_fields`, `tests_item_settings_contract`
+  `detections.DETECTION_FLOOR`). **`key_defaults`** (2026-11-26, étape 2b) : la valeur MESURÉE d'une
+  clé, entre sa valeur propre et `default_field` — les seuils mesurés d'une classe
+  (`detections.MEASURED_CLASS_THRESHOLDS`, visages 0,15), lus par `item_thresholds` et par le
+  formulaire (↺ y revient) ; jamais postée. Tenu par `tests_wama_params_fields`, `tests_item_settings_contract`
   (`NumericMappingCoercionTest` et le contrat d'écriture), `tests_process_pipeline`
   (`test_a_declared_blur_threshold_counts_only_what_will_be_blurred`) et la jumelle navigateur ↔
   serveur de `tests_cap_from_js.PreviewOverlayTest`. ⏳ Le cam_analyzer garde sa forme propre

@@ -5001,14 +5001,48 @@ sont souvent les mêmes »*) ; puis B.
     au-delà de ceux floutés à 0,25 (+55 à +60 % à 0,05) ; la passe à 0,02 coûte aussi du temps de
     détection (130 contre 88 ms/image pour `yolov9s`, NMS sur plus de candidats). Rien rangé
     (`--record` aurait remplacé les mesures du jeu complet, 3 226 images, par un échantillon).
-  - ⏳ **Plaques non mesurées** : la référence de contenants du banc des plaques (320 images, 4
-    caméras, `containment_v1`, empreinte `9170b4b5…`) n'est plus nulle part — ni sous
-    `benchmarks/` du partage des jeux, ni dans les dossiers de session ; seules ses 16 mesures à
-    0,25 restent en base. La reconstruire (boîtes des véhicules suivis par le cam_analyzer) et la
-    poser en banc déclaré sous `benchmarks/` est le préalable — décision attendue.
-  - ⏳ **Décisions attendues** : le plancher (0,10 garde ; 0,05 gagne 2 points de rappel des
-    visages pour +24 % d'objets à qualifier) ; le seuil de floutage par défaut des visages (0,25 :
-    78 % / 81 % ; 0,15 : 81 % / 73 %).
+  - **Le banc des plaques** : la référence de contenants du 2026-10-10 (320 images, 4 caméras,
+    `containment_v1`, empreinte `9170b4b5…`) n'a jamais été rangée sous `benchmarks/` — faite à la
+    main dans une session, sans recette ; seules ses 16 mesures à 0,25 restent en base.
+    ✅ Le banc PRÉVU par `WAMA_APPRENTISSAGE §8bis` point 4 est posé (2026-11-26) :
+    `benchmarks/plates_lpr_v11_val_v1/reference.json` désigne la validation de « License Plate
+    Recognition v11 » (Roboflow, CC BY 4.0, 2 048 images, vraies boîtes) là où elle est, sans la
+    copier ni la déplacer (le rangement sous `sources/` attend la réorganisation) ; le format YOLO
+    entre au lecteur commun (`dataset_formats.read_yolo`, `READERS['yolo']`, empreinte d'un dossier
+    d'étiquettes `annotations_digest`). ⚠ Jeu d'entraînement courant des détecteurs de plaques
+    publiés : biais à dire. ⏳ Sa mesure (`bench --task detect-boxes --benchmark
+    plates_lpr_v11_val_v1 --sweep --limit 500`) a été ARRÊTÉE par le poste (mémoire pleine) avant
+    tout résultat : à relancer sur demande.
+  - ✅ **Décisions de Fabien (2026-11-26), appliquées** : (1) plancher **0,05** par défaut
+    (`DETECTION_FLOOR`) ET un réglage EXPLICITE de la card, « Plancher de détection (a priori) »
+    (`Media.detection_floor`, migration locale `anonymizer/0048`, groupe Modèle, périme la
+    détection) : la confiance demandée au détecteur, distincte du seuil de floutage — il fait foi
+    (`tasks.detection_floor` ne descend plus au plus bas seuil ; un seuil sous lui le dit à la
+    console) ; (2) seuil de floutage des **visages 0,15** par défaut, comme seuil MESURÉ d'une
+    classe : `detections.MEASURED_CLASS_THRESHOLDS`, déclaré au réglage (`Param.key_defaults`,
+    forme commune de la correspondance à nombres), lu sous les valeurs propres de la card par
+    `process_pipeline.item_thresholds` (tâche, bande « trouvé », choix, aperçu) et par le
+    formulaire (curseur à 0,15, ↺ « revenir au seuil mesuré »). Le cam_analyzer n'est pas touché :
+    sa règle reçoit ses propres seuils de profil.
+  - ⏳ **L'ÉTALONNAGE par modèle — proposition (question de Fabien : un seuil par classe ne suffit
+    pas si l'échelle des scores varie d'un modèle à l'autre)**. L'utilisateur garde UN curseur par
+    classe ; c'est le score de chaque modèle qui se ramène à une échelle COMMUNE, mesurée :
+    *la précision locale* — la part des détections justes autour d'un score, « la chance que la
+    boîte soit vraiment un visage ». Le balayage la donne déjà, tranche par tranche (WIDER,
+    400 images) : `yolov9e` 3 % sur [0,02-0,05), 8 %, 15 %, 17 %, 24 % sur [0,20-0,25), 29 %, 38 %,
+    51 % sur [0,40-0,50) — les scores YOLO sont déjà proches de cette échelle, donc l'adopter ne
+    bouleverse pas les seuils actuels ; `yolov9s` un peu sous-confiant (42 % sur [0,20-0,25)) ;
+    EgoBlur visages après son ancre (`own_scale_threshold`) 24 % sur [0,20-0,25) : l'ancre unique
+    tient. Marches : ① le balayage rangé (`--record --sweep`) garde ces tranches par (modèle,
+    classe, jeu) ; ② une courbe monotone score → précision locale en est tirée (régression
+    isotone) et appliquée à la détection pour TOUS les moteurs (le chemin YOLO compris,
+    `backends/anonymize.py`), l'ancre déclarée restant le repli et un modèle non mesuré disant
+    « non étalonné » ; ③ les seuils mesurés d'une classe se lisent alors sur cette échelle.
+    **Plusieurs jeux** : chaque mesure porte l'identité de son jeu (`reference_sha256`) ;
+    l'étalonnage agrège les jeux déclarés d'évaluation, et un jeu sur lequel le modèle a été
+    entraîné (`lindevs` ↔ WIDER, les YOLO plaques ↔ Roboflow probablement) est écarté ou signalé
+    pour lui — d'où, plus tard, le corpus d'évaluation agrégé (`WAMA_APPRENTISSAGE §8bis`). D'ici
+    là : une évaluation approximative, dite comme telle. Décision attendue avant ①-③.
 
 **Restes nommés (2026-11-25)** : ✅ B : attributs tirés de la DESCRIPTION, relations et rang
 (ci-dessus) ; ✅ le rang par objet sur une vidéo (sans attendre D : piste ou chaîne) ; ✅ un texte

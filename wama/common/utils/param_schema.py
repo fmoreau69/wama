@@ -255,6 +255,10 @@ class Param:
                                                 # sans valeur propre montrant celle de `default_field`.
     default_field: str = ""                     # `mapping` à nombres : le réglage dont la valeur vaut
                                                 # pour une clé qui n'a pas la sienne.
+    key_defaults: Optional[dict] = None         # `mapping` à nombres (2026-11-26) : la valeur MESURÉE
+                                                # d'une clé sans valeur propre, avant `default_field`
+                                                # (les seuils de floutage mesurés d'une classe,
+                                                # `detections.MEASURED_CLASS_THRESHOLDS`) ; ↺ y revient.
     write_from: Optional[dict] = None           # Un champ texte que le LLM sait ÉCRIRE à la demande
                                                 # (2026-11-08, Fabien : « demander à générer les paroles dans
                                                 # le champ depuis la modale ») : `{"app", "target": "<champ de

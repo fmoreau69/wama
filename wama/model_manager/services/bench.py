@@ -486,7 +486,8 @@ def benchmark_reference(name: str) -> str:
 
 def read_boxes_reference(sample: str) -> dict:
     """Une reference « vraies boites » : `class`, `format`, `images` (dossier), `annotations`
-    (fichier), `iou` — chemins relatifs au fichier de reference ou absolus."""
+    (fichier, ou dossier d'étiquettes pour YOLO), `iou`, `reader_options` (ex. `class_ids`) —
+    chemins relatifs au fichier de reference ou absolus."""
     import json
     from wama.common.utils.dataset_formats import READERS
     with open(sample, encoding='utf-8') as f:
@@ -498,10 +499,10 @@ def read_boxes_reference(sample: str) -> dict:
     if ref.get('format') not in READERS:
         raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} ({', '.join(READERS)})")
     if not (ref.get('class') and os.path.isdir(ref.get('images') or '')
-            and os.path.isfile(ref.get('annotations') or '')):
+            and os.path.exists(ref.get('annotations') or '')):
         raise ValueError(f"{sample} : reference incomplete (class, images, annotations)")
     ref.setdefault('iou', 0.5)
-    ref['entries'] = READERS[ref['format']](ref['annotations'])
+    ref['entries'] = READERS[ref['format']](ref['annotations'], **(ref.get('reader_options') or {}))
     return ref
 
 
@@ -611,8 +612,6 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
                  limit: int = 0, sweep: bool = False, **_) -> dict:
     """Rappel et precision d'UN modele sur un jeu annote (par le chemin de l'anonymizer) ;
     `sweep` les lit aussi à chaque cran de `SWEEP_THRESHOLDS` (une seule passe du modèle)."""
-    import hashlib
-
     from wama.common.services.detection_ensemble import DetectorSet
     from wama.common.services.model_coverage import miss_metric
     from wama.common.utils.detections import floor_of
@@ -660,8 +659,8 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
                for name, (f, t) in buckets.items()}
     if record and miss is not None:
         from wama.common.models import ResultEvaluation
-        with open(ref['annotations'], 'rb') as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
+        from wama.common.utils.dataset_formats import annotations_digest
+        digest = annotations_digest(ref['annotations'])
         ResultEvaluation.objects.update_or_create(
             app=RECALL_APP, object_type=BOXES_OBJECT, object_id=entry.pk,
             metric=miss_metric(ref['class']),
