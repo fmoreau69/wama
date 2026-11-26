@@ -534,13 +534,26 @@ section qui la concerne et dans le CHANGELOG.
    (ii) son profil garde sa forme (`anonymize_min_confidence` + `anonymize_class_min_confidence`,
    bornés par `clean_class_floors`) quand l'anonymizer a la forme commune `mapping` à
    `numeric_values` (`INPUT_MODEL_MATCHING §7ter`, bornes au serveur `param_schema._coerce_mapping`) ;
-   (iii) sa confiance de stockage `_STORAGE_CONF` (`tasks.py:1043`) vaut le plancher commun
-   `detections.DETECTION_FLOOR` (0,10) mais reste déclarée à part, pour qu'une mesure du plancher
-   (anonymizer, étape 2b) ne change pas le cam sans A/B.
+   (iii) sa confiance de stockage `_STORAGE_CONF` (`tasks.py:1043`) valait le plancher commun
+   `detections.DETECTION_FLOOR` (0,10) et reste déclarée à part — à raison : le plancher MESURÉ de
+   l'anonymizer est passé à **0,05** le 2026-11-26 (étape 2b, WIDER FACE : +2 points de rappel des
+   visages) sans rien changer ici ; l'adopter est une A/B de la session du cam.
    (c) **Suivi** — un suivi commun a posteriori sur le document de détections (tout détecteur, pas
-   seulement YOLO) est en conception au même chantier ; les pièces du tracker [7] qui valent en
-   espace IMAGE (recollage de pistes coupées, fusion des doublons `duplicate_chain_merges`, vote de
-   classe `dominant_family`) sont candidates au commun, le MONDE (GPS, sol, navette) reste ici.
+   seulement YOLO) est en conception au même chantier ; le MONDE (GPS, sol, navette) reste ici.
+   ✅ **Les quatre pièces d'association sont au monde Data depuis le 2026-11-26**
+   (`wama_data/functions/kinematics/track_association.py` : `claims_distinct_box`,
+   `dominant_family` — les familles de véhicules passées par le cam, `CLASS_FAMILY` —,
+   `one_to_one_stitches`, `duplicate_chain_merges` et leurs constantes), DÉPLACÉES mot pour mot ;
+   `multicam_tracker` les importe, noms inchangés. Preuve : ancienne version (HEAD) contre
+   nouvelle, 20 000 comparaisons sur des entrées tirées de la forme réelle, 0 différence ; suite
+   du cam et de `wama_data/functions` verte (798 tests) ; garde `MovedAssociationPiecesTest`.
+   ⚠ **Relevé en lisant la librairie (à vérifier en A/B par le cam, rien changé ici)** : en
+   `.track()`, l'indice que rend le traceur est le rang de la boîte dans le sous-ensemble FILTRÉ
+   (fortes ou faibles, `venv_linux/lib/python3.12/site-packages/ultralytics/trackers/byte_tracker.py:292-298`, puis `:405`),
+   appliqué au résultat COMPLET (`venv_linux/lib/python3.12/site-packages/ultralytics/trackers/track.py:96-97`) ; les boîtes
+   de YOLO venant par confiance décroissante, une piste prolongée au SECOND appariement (0,1-0,25)
+   reçoit les attributs d'une autre boîte — en segmentation, son MASQUE ; ses coordonnées, sa
+   confiance et sa classe, elles, sont celles de la piste.
    ⚠ Mesuré dans `venv_linux/lib/python3.12/site-packages/ultralytics/trackers/track.py:96-97` : en `.track()`, une boîte que le BoT-SORT
    n'associe pas est JETÉE (nouvelle piste ≥ `new_track_thresh` 0,25, second appariement ≥ 0,1,
    `venv_linux/lib/python3.12/site-packages/ultralytics/cfg/trackers/botsort.yaml:7-9`) — un seuil de détection plus bas que 0,25 n'agit qu'à moitié.

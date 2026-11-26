@@ -451,3 +451,17 @@ class ParkedAndTwinsReportTest(SimpleTestCase):
         for key in ("rs['parked_twins']", "rs['parked_twin_kinds']", "rs['parked_twin_merge']",
                     "rs['parked_long_exposure']", "rs['trajectory_twins']"):
             self.assertIn(key, src)
+
+
+class MovedAssociationPiecesTest(SimpleTestCase):
+    """2026-11-26 (`ROADMAP §17quater` 2c) : the four association pieces live in the Data world
+    (`wama_data.functions.kinematics.track_association`), moved word for word ; the global tracker
+    reads them from there, its families of vehicles passed to the common vote."""
+
+    def test_the_global_tracker_reads_the_moved_pieces(self):
+        from wama_data.functions.kinematics import track_association as moved
+        for name in ('claims_distinct_box', 'one_to_one_stitches', 'duplicate_chain_merges'):
+            self.assertIs(getattr(moved, name), getattr(mt, name), name)
+        self.assertEqual('four_wheel', mt.dominant_family({'car': 5.0, 'truck': 2.0}),
+                         'its own families, through the common piece')
+
