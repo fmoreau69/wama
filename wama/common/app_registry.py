@@ -296,6 +296,15 @@ def studio_node_ports(app_id):
     own = app_own_input_ports(app_id)
     covered = {t for p in own for t in p.get('types') or []}
     rest = [c for c in media_in if c not in covered]
+    # Un jeton de TRAVAIL qu'un domaine déclare et qui couvre À LUI SEUL ce qui reste au port
+    # générique EST le port de travail de l'app (l'imager : `work_image`, la forme que ses modèles
+    # donnent à la card) — `_domain_work_ports`. Un jeton qui n'en couvre qu'une partie (l'audio
+    # de l'enhancer, de l'avatarizer) ne change rien au repli : le port générique garde tout.
+    whole = next((p for p in _domain_work_ports(app_id)
+                  if rest and set(rest) <= set(p['types']) and p['id'] not in {o['id'] for o in own}),
+                 None)
+    if whole is not None:
+        own, rest = own + [whole], []
     inputs = []
     if rest:
         inputs.append({'id': 'work', 'label': 'Entrée', 'group': 'travail',
@@ -344,6 +353,32 @@ def studio_node_ports(app_id):
     # (le schéma de manifeste l'exige, et la génération d'un nœud studio en aura besoin pour
     # relier les liens). Ajout ADDITIF — les consommateurs existants lisent label/types.
     return {'inputs': inputs + _app_result_port_shapes(app_id, inputs), 'output': output}
+
+
+def _domain_work_ports(app_id) -> list:
+    """Les ports de TRAVAIL qu'un DOMAINE de l'app déclare par un jeton de nature (`inputs` de
+    domaine d'`app_modes` : l'imager `work_image`) — pour le REPLI de `studio_node_ports`, quand
+    aucun modèle ne déclare de ports (base de test, installation sans catalogue).
+
+    2026-11-26 : le jeton de l'image d'où part le rendu de l'imager est passé de `reference_image`
+    à `work_image` (`33fc383a4`, un seul vocabulaire). Le repli ne lisait des domaines que les
+    jetons de RÉFÉRENCE : sans catalogue, l'imager perdait son port image et la ligne de lot son
+    `-r` (« le port « work » n'a pas de champ »), vu par `tests_batch_line_files`. Le repli n'en
+    retient qu'un jeton qui couvre seul toute l'entrée (voir l'appelant) : alors le port générique
+    `work` lui cède — la forme que les modèles donnent à la card."""
+    from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
+    ports, seen = [], set()
+    for dom in (get_app_modes(app_id) or {}).get('domains', []):
+        for porteur in (dom, *dom.get('modes', [])):
+            for token in porteur.get('inputs', []):
+                spec = INPUT_TYPES.get(token) or {}
+                if spec.get('port') != 'travail' or not spec.get('accept') or token in seen:
+                    continue
+                seen.add(token)
+                ports.append({'id': token, 'label': spec.get('label', token), 'group': 'travail',
+                              'types': normalize_types([spec['accept']]),
+                              'multi': bool(spec.get('multi'))})
+    return ports
 
 
 def file_ports_for(app_id, category) -> list:

@@ -933,6 +933,15 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
     moteur sur les vraies cards (225), HEAD rejoué en mémoire contre l'arbre — 0 écart hors les ports
     visés. Garde : `tests_catalogues.FunctionCatalogConformiteTest` (un port qui nomme un rôle est
     un jeton ; écart listé : `work_text` du synthesizer).
+    ⚠ **Régression rattrapée le même jour** (vue par la session du créateur dérivé) : les `inputs`
+    des domaines de l'imager, dits « que rien ne lit », ont un lecteur — le REPLI de
+    `studio_node_ports`, quand aucun modèle ne déclare de ports (base de test, installation sans
+    catalogue), qui n'en retenait que les jetons de RÉFÉRENCE. Passé à `work_image`, l'imager y
+    perdait son port image, et une ligne de lot son `-r` (`tests_batch_line_files`). La preuve de
+    non-régression n'avait photographié que la base réelle, avec catalogue. Corrigé : le repli prend
+    le jeton de travail d'un domaine qui couvre SEUL l'entrée (`app_registry._domain_work_ports`) ;
+    mesuré sans catalogue sur 22 apps, seuls l'imager et sa jumelle bougent, vers la forme que leurs
+    modèles donnent (`prompt` + `work_image`) ; avec catalogue, 0 écart.
 - **Décisions de Fabien (2026-11-26)** : Q1 — on remplace une entrée seulement une fois le process
   ARRÊTÉ (le résultat existant devient périmé) ; Q4 — l'exclusivité « un seul à la fois » (l'avatar)
   devient une DÉCLARATION commune, lue par le rangement et la card ; Q5 — le composer SÉPARE paroles
