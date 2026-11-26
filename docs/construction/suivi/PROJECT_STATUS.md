@@ -33261,3 +33261,50 @@ main) était faux de méthode, comme les neuf autres créateurs.
   (copie non versionnée) ; `studio.tests_entries.test_an_app_page_is_unchanged` rouge depuis
   `46155239a` (geste explicite, autre session) ; `tests_turn_bounds` (deux tests) rouges depuis
   `0b3295118` (le tour n'annonce que les outils du compte).
+
+## §CLÔTURE — 2026-11-26, « COMPTES PRÉPARÉS DEPUIS L'ANNUAIRE, DONNÉES AVEC LA PERSONNE, PAGE WEB AU RAG » — livré, commité en local — 🔚 relancer WAMA entier, puis jouer le parcours à l'écran
+
+**🔚 POINT D'ENTRÉE SESSION SUIVANTE** : après la relance de WAMA ENTIER (elle joue
+`accounts/0039`), jouer à l'écran le panneau d'accueil d'un compte d'annuaire, la fiche d'un compte
+dans le volet de la page des utilisateurs et « Ajouter une page web » de « Mon RAG ».
+
+**Livré** (domiciles : `PROFILES_PERMISSIONS §1.12` marches 1 à 8, `WAMA_MEMORY` 5ᵉ surface,
+`REMOVAL_LEDGER R247` et `R251`) — commits `4898686e7`, `0ccb14f26`, `586ba0d56`, `a049b0a58`,
+`42c5962da`, `413c9c8f2`, `08aa0848a`, `fef191916` :
+- lecture de l'annuaire par unité et pré-inscription (`accounts/directory.py`, commande
+  `preregister_accounts`), états d'un compte (`moderation.account_states`), page des utilisateurs
+  (unité, état, activation d'une sélection, import depuis l'annuaire, fiche du compte dans le volet),
+  constellation (couche des pré-inscrits) ;
+- données d'annuaire choisies par la personne (`accounts/directory_consent.py` : minimum d'office —
+  unité, site, bâtiment, bureau — sauf masquage, le reste ajouté avec elle ; panneau d'accueil et
+  carte du profil), demande de rôle modérée (`accounts/role_requests.py`, lignes `AccessGrant`),
+  UNE appartenance par personne, la principale (`profile_org_codes`) ;
+- rapprochement quotidien (`common.reconcile_directory_accounts`) et remise à jour des profils
+  (`refresh_directory_profiles`) ; chiffrement au repos de l'établissement, de la qualité et du lieu
+  de travail par la clé tournante (`secret_crypto.EncryptedPersonalField`) ;
+- une page web au RAG par son adresse (`memory.index.add_url_to_rag`) ; douze outils d'assistant ;
+  écriture commune de la réponse à une demande (`access_requests.close_request`).
+
+**Écrit sur la base vivante** (go de Fabien) : 24 comptes pré-inscrits inactifs (25/11) ; profils des
+29 comptes d'annuaire remis à jour (unité, lieu de travail) ; `sync_org_units` (6 unités créées) ;
+migrations `accounts/0034` à `0038` appliquées à la main AVANT l'édition du modèle (toutes
+additives ; `0036` chiffre les valeurs en place). Le réglage des unités suivies est posé dans
+l'environnement de l'instance.
+
+**Pendings système** : 🔴 relancer WAMA ENTIER (serveur web ET workers ; le script arrête tout puis
+migre — `0039` retire deux colonnes, rien ne casse avant) ; pousser les commits de la session.
+
+**Restes, avec leur domicile** :
+- RAG par adresse : plusieurs pages, puis un site borné (profondeur, nombre de pages, règles des
+  robots) — `WAMA_MEMORY` 5ᵉ surface ;
+- chiffrement des SAUVEGARDES de la base : plus tard, décision de Fabien (clé gardée dans son outil
+  de suivi privé, ou accès chiffré au dossier des sauvegardes) — `PROFILES_PERMISSIONS §1.12` ;
+- constats remontés à Fabien, à lui de décider : liaison à l'annuaire non chiffrée (à voir avec la
+  DSI), informations d'annuaire anciennes dans le dépôt public, tests de connexion anciens qui
+  interrogent le vrai annuaire.
+
+**Contrôles attendus au prochain /reprise** (mesurés le 2026-11-26) : tests du périmètre verts —
+534 (comptes, RAG, partage, chiffrement, gardes transverses), puis 242, 181 et 88 après les derniers
+correctifs ; `check_docs` 0 cassée, 1 périmée (référence d'un gabarit du converter, hors session) ;
+`doc_facts --check` à jour ; `check_redundancy` aucune trouvaille dans les fichiers de la session.
+Les scripts de sonde et de commit de la session vivent dans son scratchpad, jetables.
