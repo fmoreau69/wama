@@ -8844,6 +8844,17 @@ Les questions posées, telles quelles :
   cascade commune (`new_element_settings`), par la mémoire du volet (`save_panel_settings` : ce que
   le curseur a écrit n'est pas un geste), par le geste sur un élément, et servie par une route
   commune, que le JS interroge par la clé seule.
+  🔄 *Le même jour :* le registre serveur existe (`common/utils/effect_sources.py` :
+  `register_effect_source`, inscrite par le converter dans son `AppConfig.ready()`) ; la naissance
+  commune (`new_element_settings`) et la mémoire du volet (`save_panel_settings(context=…)`) le
+  lisent, le générateur passe la nature à la mémoire du volet (`views_gen`), et la note sous le
+  curseur lit la route commune `common:intent_effect` — `EFFECT_SOURCES` et `_remembered_drop`
+  retirés, `api_presets` ne sert plus d'effet. Garde au commun, sur une source de test :
+  `tests_birth_settings.ASliderThatWritesSettingsTest`. ⏳ Restent propres au converter, donc pas
+  hérités par la jumelle : le geste sur un élément EXISTANT (`_apply_quality_gesture`,
+  `_quality_spread` — un outil qui ne poste que la position ; l'interface, elle, poste les champs
+  que le curseur a écrits), la trace `quality_preset`, et l'arrivée de la nature d'une ligne d'URL
+  (`tasks._derive_media_type`).
 - **Les profils de réglages de l'utilisateur, et leur ÉDITION** : l'alignement n'est peut-être pas
   terminé. *Mesuré :* la table commune `common.UserAppSetting` (avec `ElementPreference`) cohabite
   avec TROIS modèles propres à une app — `converter.ConversionProfile`, `cam_analyzer.AnalysisProfile`,

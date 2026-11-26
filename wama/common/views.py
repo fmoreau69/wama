@@ -31,6 +31,17 @@ def api_voices(request):
     return JsonResponse({'groups': get_voice_groups(user)})
 
 
+@require_GET
+def api_intent_effect(request, source):
+    """Ce qu'écrit la position d'un curseur de source `source` (`Param.effect_source`) —
+    `{effect}`, lu par la note sous le curseur (`WamaParams`). `position` : la position ; les autres
+    paramètres sont les PORTEURS de l'élément (sa nature). La déclinaison est celle de l'app qui
+    possède la source (`effect_sources`, 2026-11-26) ; une source inconnue rend `{}`."""
+    from wama.common.utils.effect_sources import effect_of
+    carriers = {k: v for k, v in request.GET.items() if k != 'position'}
+    return JsonResponse({'effect': effect_of(source, carriers, request.GET.get('position'))})
+
+
 @require_POST
 def api_enrich_prompt(request):
     """Enrichissement de prompt À LA DEMANDE (bouton ✨ des apps, éditeur de nœud du studio) —

@@ -130,6 +130,67 @@ class NewElementSettingsTest(TestCase):
         # Counter-proof: without the declaration nothing is invented, even if the column exists.
         self.assertNotIn('options', self._born(_model('quality', 'flip', 'options')))
 
+class ASliderThatWritesSettingsTest(TestCase):
+    """A slider that WRITES settings (`Param.effect_source`, 2026-11-26) : the birth applies what
+    its position writes, under what the author sets or keeps ; the panel memory does not keep it as
+    a gesture ; the note under it reads the common route. Declared here on a source of the test's
+    own — the contract is the common brick's, whichever app registers a source."""
+
+    SOURCE = 'birth_settings_case_source'
+
+    def setUp(self):
+        from wama.common.utils import effect_sources
+        self.user = get_user_model().objects.create_user('slider_effect_case', password='x')
+        self.app = 'slider_effect_case'
+        self.schema = SCHEMA + [
+            {'name': 'nature', 'type': 'hidden', 'default': None, 'contexts': ['panel', 'item']},
+            {'name': 'speed', 'type': 'intent', 'default': 50, 'min': 0, 'max': 100,
+             'effect_source': self.SOURCE, 'dom_id': 'i', 'contexts': ['panel', 'item']}]
+        self.model = _model('quality', 'flip', 'speed')
+        saved = dict(effect_sources._SOURCES)
+        self.addCleanup(lambda: (effect_sources._SOURCES.clear(), effect_sources._SOURCES.update(saved)))
+        # Only an « image » is written to : the effect depends on what the element carries.
+        effect_sources.register_effect_source(self.SOURCE, lambda carriers, position: (
+            {'quality': int(position)} if carriers.get('nature') == 'image' else {}))
+
+    def _born(self, **kw):
+        return user_settings.new_element_settings(self.user, self.app, self.schema, self.model,
+                                                  context={'nature': 'image'}, **kw)
+
+    def test_the_birth_applies_what_the_position_writes_under_what_the_author_sets(self):
+        self.assertEqual(50, self._born()['quality'], 'the schema position spreads')
+        self.assertEqual(80, self._born(post={'speed': '80'})['quality'], 'a posted position')
+        self.assertEqual(31, self._born(post={'speed': '80', 'quality': '31'})['quality'],
+                         'the fine setting wins')
+        self.assertEqual(85, user_settings.new_element_settings(
+            self.user, self.app, self.schema, self.model, context={'nature': 'text'})['quality'],
+            'counter-proof : nothing written for what the source does not cover — the schema default')
+
+    def test_what_the_slider_wrote_is_not_kept_as_a_gesture(self):
+        user_settings.save_panel_settings(self.user, self.app, self.schema, {'quality': '70'})
+        self.assertEqual(70, self._born()['quality'], "the author's kept setting wins")
+        # The panel posts what it shows : the position's effect is not a gesture — the kept
+        # setting is withdrawn, so the slider writes again.
+        user_settings.save_panel_settings(self.user, self.app, self.schema,
+                                          {'speed': '60', 'quality': '60', 'flip': 'true'},
+                                          context={'nature': 'image'})
+        kept = user_settings.read_panel_settings(self.user, self.app, self.schema)
+        self.assertEqual((60, 85, True), (kept['speed'], kept['quality'], kept['flip']))
+        self.assertEqual(60, self._born()['quality'])
+        # Counter-proof : a value the slider did NOT write is a gesture, kept.
+        user_settings.save_panel_settings(self.user, self.app, self.schema,
+                                          {'speed': '60', 'quality': '42'}, context={'nature': 'image'})
+        self.assertEqual(42, self._born()['quality'])
+
+    def test_the_note_reads_the_common_route_of_the_source(self):
+        from django.urls import reverse
+        url = reverse('common:intent_effect', args=[self.SOURCE])
+        self.assertEqual({'quality': 70}, self.client.get(url, {'nature': 'image', 'position': '70'}).json()['effect'])
+        self.assertEqual({}, self.client.get(url, {'nature': 'text', 'position': '70'}).json()['effect'])
+        self.assertEqual({}, self.client.get(reverse('common:intent_effect', args=['unknown']),
+                                             {'position': '70'}).json()['effect'])
+
+
 REAL_APPS = ('anonymizer', 'avatarizer', 'composer', 'converter', 'describer', 'enhancer',
              'imager', 'reader', 'synthesizer', 'transcriber')
 

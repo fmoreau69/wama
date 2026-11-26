@@ -245,7 +245,10 @@ class CheminDeLotTest(SimpleTestCase):
         # Un DÉPÔT garde ce qu'il poste comme mémoire du volet — le geste du transcriber.
         dep = _fonction(self.src, '_deposit_settings')
         self.assertIsNotNone(dep, '_deposit_settings manque')
-        self.assertIn("save_panel_settings(user, 'converter', _SCHEMA, post)", dep)
+        # … sauf ce qu'un curseur y a écrit (`Param.effect_source`), lu d'après la nature : la
+        # jumelle suit l'app réelle par la brique commune (2026-11-26).
+        self.assertIn("save_panel_settings(user, 'converter', _SCHEMA, post, "
+                      "context={'media_type': nature})", dep)
         self.assertIn('return _element_settings(user, nature, post, inputs)', dep)
         corps = _fonction(self.src, 'upload')
         # Le fichier reçu passe à la cascade sous son PORT : il PROPOSE ses réglages

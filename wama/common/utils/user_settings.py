@@ -179,10 +179,16 @@ class replayed_gesture:
 
 
 def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=None,
-                        domain=None) -> dict:
+                        domain=None, context=None) -> dict:
     """Garde comme préférences les réglages du volet présents dans `data` (par NOM), coercés par
     le schéma. Une clé absente n'écrase rien ; un nombre ou un interrupteur vide non plus.
     Rien n'est gardé pendant un geste REJOUÉ par un outil (`replayed_gesture`).
+
+    Ce qu'un CURSEUR a écrit n'est pas un geste (`Param.effect_source`, 2026-11-26) : un réglage
+    égal à ce que pose la position postée compte comme reposté à son défaut — sa préférence est
+    RETIRÉE, sinon une naissance sans volet (outil, import) la reprendrait au-dessus du curseur à
+    une autre position. `context` : les porteurs de l'élément dont l'effet dépend (sa nature),
+    comme pour `new_element_settings`.
 
     Une valeur ÉGALE au défaut déclaré n'est pas gardée : sa préférence est RETIRÉE. Le volet
     poste toutes ses valeurs à chaque geste ; garder les défauts les figerait, et un défaut
@@ -200,6 +206,13 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
     if hasattr(data, 'getlist'):
         data = {name: (values[0] if len(values) == 1 else values)
                 for name in data if (values := data.getlist(name)) is not None}
+    from wama.common.utils.effect_sources import schema_effects
+    written = schema_effects(params, data, context)
+    if written:
+        defaults = {_pget(p, 'name'): _pget(p, 'default') for p in params}
+        data = {**data, **{name: ('' if defaults.get(name) is None else defaults[name])
+                           for name, value in written.items()
+                           if name in data and str(data[name]) == str(value)}}
     emptied = emptied_values(params, data)
     typed = {**data, **coerce_schema_values(params, data), **emptied}
     textual = set(emptied)
@@ -314,7 +327,8 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
 
     `preset` : la couche PRÉRÉGLAGE de la cascade (`effective_settings` : défauts ← préréglage ←
     posé) — p. ex. les défauts DÉCLARÉS du modèle choisi (imager), qui priment sur ceux du schéma
-    sans écraser un choix de l'auteur.
+    sans écraser un choix de l'auteur. Un curseur qui ÉCRIT des réglages (`Param.effect_source`)
+    y verse ce que pose sa position de naissance (`effect_sources`, 2026-11-26).
     Une valeur postée VIDE que le TYPE du réglage fait valeur (`param_schema.emptied_values` : un
     texte vidé, un nombre sans défaut, une graine rendue au hasard) l'emporte sur la
     préférence retenue, comme tout choix posté — la règle de la ⚙ (2026-11-25 ; une liste par app,
@@ -343,6 +357,14 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
     for name in invalid_choice_values(params, given):
         given.pop(name)
     values = effective_settings(params, posees=given, preset=preset, contexte=context)
+    # Un CURSEUR qui ÉCRIT des réglages (`Param.effect_source`, 2026-11-26) : sa position de
+    # naissance s'étale dans la couche préréglage — sous ce que l'auteur pose ou retient (le geste
+    # fin prime), sous un préréglage passé par l'appelant.
+    from wama.common.utils.effect_sources import schema_effects
+    spread = schema_effects(params, values, context)
+    if spread:
+        values = effective_settings(params, posees=given, preset={**spread, **(preset or {})},
+                                    contexte=context)
     # Réglages HORS schéma : ceux de l'auteur, leur défaut déclaré sinon (aucun dépôt ne les poste).
     values.update({name: posed.get(stored_as[name], default)
                    for name, default in (extra or {}).items()})

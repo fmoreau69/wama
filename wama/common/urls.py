@@ -62,6 +62,8 @@ urlpatterns = [
 
     # Options de voix communes (optgroups) — consommé par WamaParams options_source='voices'
     path('api/voices/', views.api_voices, name='api_voices'),
+    # Ce qu'écrit un curseur (`Param.effect_source`) — la note sous lui (`WamaParams`).
+    path('api/intent-effect/<str:source>/', views.api_intent_effect, name='intent_effect'),
 
     # App registry
     path('api/apps/', views.api_apps, name='api_apps'),

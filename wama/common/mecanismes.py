@@ -2539,11 +2539,14 @@ MECHANISMS = (
               "(`neutral_choices`, `is_neutral`, `without_neutral` pour un moteur à options). Plus "
               "aucune liste par app (`empty_is_value`, R248). Un curseur qui ÉCRIT des réglages "
               "(`effect_source`, même jour — le converter) DIT ce que sa position pose, l'écrit "
-              "dans les champs que l'« Avancé » surcharge, et la naissance applique la même "
-              "déclinaison (`WamaParams.effectText`, registre `EFFECT_SOURCES`)",
+              "dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du "
+              "volet lisent la même déclinaison, que l'app inscrit au registre serveur "
+              "(`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route "
+              "`common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
-                       'wama/common/templates/common/_settings_modal_footer.html')),
+                       'wama/common/templates/common/_settings_modal_footer.html',
+                       'wama/common/utils/effect_sources.py')),
     Mechanism('model_capabilities', 'Vocabulaire des capacités',
               "Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; "
               "`category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en "

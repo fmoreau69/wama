@@ -1991,12 +1991,12 @@
   // dit ce que sa position pose ; un GESTE du curseur l'écrit dans les champs, qui se retouchent dans
   // l'« Avancé ». Sur la surface de CRÉATION (`panel`, rendu), l'effet est écrit dès le rendu : ce que
   // le volet montre est ce qu'il postera, et la naissance applique la même déclinaison
-  // (`apply_birth_settings`). La déclinaison ne vit qu'au serveur — la source rend `{effect}` pour une
-  // position et les porteurs de l'élément (`hidden` : sa nature) ; rien n'est recopié ici. Les
-  // valeurs s'écrivent par `apply`, sans événement : aucun enregistrement au geste (`isGesture`).
-  var EFFECT_SOURCES = global.WAMA_EFFECT_SOURCES || {
-    converter: '/converter/api/presets/',
-  };
+  // (`user_settings.new_element_settings`). La déclinaison ne vit qu'au serveur, inscrite par l'app
+  // qui possède la source (`common/utils/effect_sources`, 2026-11-26) — une route COMMUNE rend
+  // `{effect}` pour une position et les porteurs de l'élément (`hidden` : sa nature) ; rien n'est
+  // recopié ici, et aucune app n'est nommée. Les valeurs s'écrivent par `apply`, sans événement :
+  // aucun enregistrement au geste (`isGesture`).
+  var EFFECT_URL = global.WAMA_EFFECT_URL || '/common/api/intent-effect/';
 
   function _effectField(container, name) {
     return container.querySelector('[name="' + name + '"]:not(.wama-intent-slider),' +
@@ -2037,16 +2037,16 @@
     (schema || []).forEach(function (p) {
       if (p.type !== 'intent' || !p.effect_source) return;
       if (p.contexts && p.contexts.indexOf(ctx) === -1) return;
-      var url = EFFECT_SOURCES[p.effect_source];
+      var url = EFFECT_URL + encodeURIComponent(p.effect_source) + '/';
       var slider = container.querySelector('#' + CSS.escape(perCtx(p.dom_id, ctx) || ('wp-' + ctx + '-' + p.name)));
-      if (!url || !slider || !global.fetch) return;
+      if (!slider || !global.fetch) return;
       var carriers = (schema || []).filter(function (q) { return q.type === 'hidden' && q.name; });
       function tell(write, atRender) {
         var asked = String(slider.value);
         var query = carriers.map(function (q) {
           return encodeURIComponent(q.name) + '=' + encodeURIComponent(_siblingValue(container, q.name));
-        }).concat([encodeURIComponent(p.name) + '=' + encodeURIComponent(asked)]);
-        return global.fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + query.join('&'),
+        }).concat(['position=' + encodeURIComponent(asked)]);
+        return global.fetch(url + '?' + query.join('&'),
                             { credentials: 'same-origin' })
           .then(function (r) { return r.ok ? r.json() : null; })
           .catch(function () { return null; })

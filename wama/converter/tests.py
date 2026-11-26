@@ -447,16 +447,19 @@ class QuickConvertTakesTheCommonSliderTest(TestCase):
 
     def test_the_window_reads_its_slider_and_the_real_effect_from_the_server(self):
         url = reverse('converter:api_presets')
-        data = self.client.get(url, {'media_type': 'image', 'quality_intent': '85'}).json()
+        data = self.client.get(url, {'media_type': 'image'}).json()
         self.assertEqual({'media_type', 'quality_intent'}, {p['name'] for p in data['schema']})
         self.assertEqual('intent', next(p for p in data['schema'] if p['name'] == 'quality_intent')['type'])
         self.assertEqual(50, data['values']['quality_intent'], 'the birth position of this account')
-        self.assertEqual({'quality': 98}, data['effect'], 'the « max » position')
-        # The slider it serves says its effect itself (`effect_source`), with the schema's labels.
+        # The slider it serves says its effect itself (`effect_source`), read at the COMMON route of
+        # its source (2026-11-26) — this view no longer serves an effect of its own.
         slider = next(p for p in data['schema'] if p['name'] == 'quality_intent')
         self.assertEqual('converter', slider['effect_source'])
-        self.assertNotIn('effect_labels', data)
-        self.assertEqual({'quality': 90}, self.client.get(url, {'media_type': 'image'}).json()['effect'])
+        self.assertNotIn('effect', data)
+        effect = reverse('common:intent_effect', args=[slider['effect_source']])
+        self.assertEqual({'quality': 98}, self.client.get(
+            effect, {'media_type': 'image', 'position': '85'}).json()['effect'], 'the « max » position')
+        self.assertEqual({}, self.client.get(effect, {'media_type': 'document', 'position': '85'}).json()['effect'])
         self.assertEqual({'presets'}, set(self.client.get(url).json()), 'the table alone, as the tool reads it')
 
     def test_the_window_writes_no_quality_choice_of_its_own_and_follows_the_common_id(self):

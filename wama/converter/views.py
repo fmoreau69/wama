@@ -193,21 +193,22 @@ def apply_birth_settings(job, media_type, options=None, inputs=None, *, nature_a
     (`tasks._derive_media_type`) — seuls les réglages qui en DÉPENDENT naissent alors (ceux que
     la naissance sans nature n'a pas écrits), et seulement là où la colonne est encore à son défaut
     de modèle : un réglage posé entre-temps (l'outil, la ⚙) reste, on ne perd rien."""
+    from wama.common.utils.effect_sources import schema_effects
     from wama.common.utils.user_settings import new_element_settings
     from wama.converter.params import PARAMS_JSON as _SCH
-    from .utils.quality_presets import values_for_intent
 
-    def _cascade(nature, preset=None):
+    if nature_arrived and job.quality_intent is not None:
+        # Une position déjà posée sur l'élément est la sienne : c'est elle qui s'étale.
+        options = {**(options or {}), 'quality_intent': job.quality_intent}
+
+    def _cascade(nature):
+        # La déclinaison du curseur est dans la cascade commune (`effect_sources`, 2026-11-26).
         return new_element_settings(job.user, job._meta.app_label, _SCH, type(job), post=options,
-                                    inputs=inputs, context={'media_type': nature}, preset=preset)
+                                    inputs=inputs, context={'media_type': nature})
 
     birth = _cascade(media_type)
     intent = birth.get('quality_intent')
-    if nature_arrived and job.quality_intent is not None:
-        intent = job.quality_intent          # une position déjà posée sur l'élément est la sienne
-    spread = values_for_intent(media_type, intent) if media_type and intent is not None else {}
-    if spread:
-        birth = _cascade(media_type, preset=spread)
+    spread = schema_effects(_SCH, birth, {'media_type': media_type})
     if nature_arrived:
         without_nature = _cascade('')
         birth = {k: v for k, v in birth.items() if k not in without_nature
@@ -219,23 +220,6 @@ def apply_birth_settings(job, media_type, options=None, inputs=None, *, nature_a
         touched += [f for f in _apply_quality_gesture(job, {'quality_intent': intent})
                     if f not in touched]
     return touched
-
-
-def _remembered_drop(data, media_type) -> dict:
-    """Ce qu'un DÉPÔT laisse au volet (`save_panel_settings`) : ce qu'il poste, sauf ce que le
-    curseur a écrit — un réglage égal à l'étalement de la position postée n'est pas un geste
-    (2026-11-25). Il est reposté à son défaut, ce qui retire une valeur retenue avant : sinon une
-    naissance sans volet (outil, import) le reprendrait au-dessus du curseur à une autre position."""
-    from wama.converter.params import PARAMS
-    from .utils.quality_presets import values_for_intent
-    posted = {k: data.get(k) for k in data}
-    raw = posted.get('quality_intent')
-    spread = values_for_intent(media_type, raw) if media_type and raw not in (None, '') else {}
-    defaults = {p.name: p.default for p in PARAMS}
-    for name, value in spread.items():
-        if name in posted and str(posted[name]) == str(value):
-            posted[name] = '' if defaults.get(name) is None else defaults[name]
-    return posted
 
 
 @login_required
@@ -275,10 +259,11 @@ def upload(request):
     # Options : la LISTE et le TYPAGE viennent du schéma (`converter/params.py`), lus par la
     # cascade commune (`apply_birth_settings`) — `channels=1` (mono) n'est pas un booléen,
     # `flip_h` est un interrupteur, `resize_w` un nombre borné. Ce que le dépôt poste devient
-    # la mémoire du volet (le geste du transcriber) — sauf ce que le curseur y a écrit.
+    # la mémoire du volet (le geste du transcriber) — sauf ce que le curseur y a écrit, que la
+    # brique commune écarte d'après la nature (`context`).
     from wama.common.utils.user_settings import save_panel_settings
     from wama.converter.params import PARAMS_JSON as _SCH
-    save_panel_settings(user, 'converter', _SCH, _remembered_drop(request.POST, media_type))
+    save_panel_settings(user, 'converter', _SCH, request.POST, context={'media_type': media_type})
 
     job = ConversionJob.objects.create(
         user=user,
@@ -519,14 +504,12 @@ def api_presets(request):
     Avec `media_type` (la nature du fichier, 2026-11-19 — la modale passe au CURSEUR commun) :
     `schema`, les paramètres que la modale rend par `WamaParams` (le curseur du schéma et la
     nature qui pilote son `show_if`, jamais un champ écrit à la main) ; `values`, leur valeur de
-    NAISSANCE pour ce compte (la cascade de toute création, `new_element_settings`) ; `effect`,
-    les réglages d'encodage qu'écrit la position `quality_intent` (sinon celle de naissance) —
-    l'interpolation ne vit que dans `values_for_intent`, jamais recopiée côté client. C'est la
-    source `converter` du curseur (`Param.effect_source`, 2026-11-25) : la note sous le curseur, sur
-    toute surface, dit l'effet avec les libellés du SCHÉMA qu'elle a en main (`effect_labels`, servi
-    à la seule modale rapide, est retiré avec sa ligne d'effet à elle).
+    NAISSANCE pour ce compte (la cascade de toute création, `new_element_settings`). Ce qu'écrit
+    une position n'est plus servi ici (2026-11-26) : la note sous le curseur le lit, sur toute
+    surface, à la route COMMUNE de sa source (`common:intent_effect`, `Param.effect_source`) — la
+    déclinaison ne vit que dans `values_for_intent`, que le converter y inscrit (`apps.py`).
     """
-    from .utils.quality_presets import _PRESETS, values_for_intent
+    from .utils.quality_presets import _PRESETS
     answer = {'presets': _PRESETS}
     media_type = (request.GET.get('media_type') or '').strip().lower()
     if media_type:
@@ -536,12 +519,9 @@ def api_presets(request):
         birth = (new_element_settings(request.user, 'converter', PARAMS_JSON, ConversionJob,
                                       post=None, context={'media_type': media_type})
                  if request.user.is_authenticated else {})
-        position = (request.GET.get('quality_intent') or '').strip() or birth.get('quality_intent')
-        effect = values_for_intent(media_type, position) if position not in (None, '') else {}
         answer.update(
             schema=[p for p in PARAMS_JSON if p.get('name') in ('media_type', 'quality_intent')],
-            values={'media_type': media_type, 'quality_intent': birth.get('quality_intent')},
-            effect=effect)
+            values={'media_type': media_type, 'quality_intent': birth.get('quality_intent')})
     return JsonResponse(answer)
 
 

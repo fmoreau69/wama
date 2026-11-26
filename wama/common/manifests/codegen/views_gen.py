@@ -728,10 +728,10 @@ def _element_settings(user, nature='', post=None, inputs=None):
 
 
 def _deposit_settings(user, nature, post, inputs=None):
-    """Un DÉPÔT : ce qu'il poste devient la mémoire du volet (`save_panel_settings`), puis
-    l'élément naît par la cascade commune."""
+    """Un DÉPÔT : ce qu'il poste devient la mémoire du volet (`save_panel_settings`) — sauf ce
+    qu'un curseur y a écrit, lu d'après la nature —, puis l'élément naît par la cascade commune."""
     from wama.common.utils.user_settings import save_panel_settings{birth}
-    save_panel_settings(user, '{app}', {birth_schema}, post{birth_scope})
+    save_panel_settings(user, '{app}', {birth_schema}, post, context={contexte_nature}{birth_scope})
     return _element_settings(user, nature, post, inputs)
 '''
     # Une app sans champ de nature n'a rien à lire (`kwargs.get('', '')` s'émettait).
