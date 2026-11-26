@@ -188,8 +188,17 @@ def prompt_port_field(body: dict, fields=None) -> str:
     l'ajout à la file (`card_entry`) et le résultat instantané (`instant`)."""
     exists = (lambda n: True) if fields is None else (lambda n: n in fields)
     targets = (body.get('prompts') or {}).get('targets') or []
-    ports = [p['id'] for p in ((body.get('ports') or {}).get('inputs') or [])
-             if p.get('group') == 'prompt' and p.get('id')]
+    inputs = (body.get('ports') or {}).get('inputs') or []
+    ports = [p['id'] for p in inputs if p.get('group') == 'prompt' and p.get('id')]
+    if not ports:
+        # Sans consigne, la saisie est le CONTENU texte (`work_text`, 2026-11-26) : sa colonne est
+        # son DOCUMENT ; le texte saisi va au champ que la spec déclare pour le texte de l'entrée
+        # (`inspector.detail_spec.source_text` — le `text_content` du synthesizer).
+        from wama.common.app_registry import is_text_port
+        if any(is_text_port(p) for p in inputs):
+            text = (((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text') or '')
+            if text and exists(text):
+                return next((t['field'] for t in targets if t.get('field') and exists(t['field'])), text)
     # Le champ que l'app DÉCLARE pour son port de consigne (`inspector.port_fields`, 2026-11-25 —
     # le lecteur commun `port_fields`) : la consigne d'avatarizer_01 et de synthesizer_01 vit dans
     # `text_content`, que rien ici ne nommait — leur ajout répondait « Rien à ajouter ».

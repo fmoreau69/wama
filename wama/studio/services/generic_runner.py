@@ -382,6 +382,22 @@ def port_arguments(app_id, inputs) -> dict:
     return args
 
 
+def _canonical_inputs(app_id, inputs) -> dict:
+    """Les entrées reçues d'un nœud, sous le nom ACTUEL de leur port : un lien sur l'ancien nom
+    d'un port renommé (`port_fields.canonical_port`) arrive au port — le nom actuel prime."""
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.port_fields import canonical_port
+    model = (DetailRegistry.get(app_id) or {}).get('model')
+    if model is None:
+        return dict(inputs or {})
+    out = {}
+    for port, value in (inputs or {}).items():
+        name = canonical_port(model, port)
+        if name not in out or name == port:
+            out[name] = value
+    return out
+
+
 def build_generic_runner(app_id):
     conf = GENERIC_APPS[app_id]
 
@@ -391,6 +407,9 @@ def build_generic_runner(app_id):
         # ce qui relève du GRAPHE : d'où vient l'entrée principale, et les kwargs figés.
         from wama.tool_api import execute_tool
         tool = f'add_to_{app_id}'
+        # Un lien sur l'ANCIEN nom d'un port renommé (`port_fields` `aliases`, 2026-11-26 : le
+        # fichier de travail du synthesizer, `work_file`, devenu `work_text`) arrive au port.
+        inputs = _canonical_inputs(app_id, inputs)
         # Les AUTRES ports branchés (voix de référence, fichier de travail, résultat existant…)
         # arrivent dans l'argument DU MÊME NOM de l'outil (2026-09-30). Avant, seule l'entrée
         # principale était transmise : un port branché était IGNORÉ en silence.

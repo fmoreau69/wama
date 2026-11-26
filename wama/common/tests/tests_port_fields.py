@@ -149,8 +149,38 @@ class TheListingNamesRealFieldsTest(SimpleTestCase):
                 old = (registered_legacy().get(label) or {}).get(port)
                 if old and old not in names:
                     wrong.append(f'{label}: legacy « {old} » of « {port} » is no field of the model')
+        # The OLD NAMES of a renamed port (`aliases`, 2026-11-26) : both are input tokens, and the
+        # port they name is listed (an alias reads that port's column, never a column of its own).
+        from wama.common.utils.port_fields import registered_aliases
+        for label, aliases in registered_aliases().items():
+            model = apps.get_model(label)
+            for old, port in aliases.items():
+                if old not in INPUT_TYPES or port not in INPUT_TYPES:
+                    wrong.append(f'{label}: alias « {old} » → « {port} » names no input token')
+                if not port_field_map(model).get(port):
+                    wrong.append(f'{label}: alias « {old} » names « {port} », a port no column keeps')
+                if port_field_map(model).get(old):
+                    wrong.append(f'{label}: « {old} » is listed in a column AND as an alias')
         self.assertGreater(listed, 10)
         self.assertEqual([], wrong)
+
+    def test_a_renamed_port_is_read_under_its_old_name(self):
+        """`aliases` (2026-11-26) : while the catalogue still says the old name, the same column
+        answers it — the field, and the value (no sharing, no choice by nature)."""
+        from django.apps import apps
+        from wama.common.utils.port_fields import port_field, port_value, registered_aliases
+        checked = 0
+        for label, aliases in registered_aliases().items():
+            model = apps.get_model(label)
+            for old, port in aliases.items():
+                field = port_field(model, port)
+                self.assertEqual(field, port_field(model, old))
+                element = model()
+                setattr(element, field, 'users/1/texte.docx')
+                self.assertEqual(str(port_value(element, port)), str(port_value(element, old)))
+                self.assertTrue(port_value(element, old))
+                checked += 1
+        self.assertGreater(checked, 0, 'a renamed port is declared (the synthesizer : work_file → work_text)')
 
 
 class TheCopiesThatRemainAgreeTest(SimpleTestCase):

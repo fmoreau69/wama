@@ -66,19 +66,27 @@ class NodePortsReachTheAppTest(TestCase):
                 self.assertIn(port, INPUT_TYPES, f'{app}.{port} : jeton de port inconnu')
 
     def test_the_synthesizer_node_is_fully_wired(self):
+        """The text to say is a CONTENT (`work_text`, 2026-11-26) : it is the node's principal text
+        entry — typed or given as a document —, and a link saved on `prompt` stays read."""
+        from wama.common.app_registry import principal_text_port, studio_node_ports
         self.assertEqual([], generic_runner.unwired_ports('synthesizer'))
-        self.assertEqual({'prompt'}, generic_runner.primary_ports('synthesizer'),
-                         'le fichier de travail est « l’un OU l’autre » avec le prompt, pas l’entrée principale')
+        text = principal_text_port((studio_node_ports('synthesizer') or {}).get('inputs') or [])
+        self.assertEqual({'prompt', text}, generic_runner.primary_ports('synthesizer'))
 
     def test_every_link_reaches_the_synthesizer_tool_by_port_name(self):
+        """A document linked to the text port arrives in the tool's text argument (the tool tells a
+        path from a text) — under the port's name, or under its OLD name (`work_file`, an alias)."""
+        from wama.common.app_registry import principal_text_port, studio_node_ports
+        text = principal_text_port((studio_node_ports('synthesizer') or {}).get('inputs') or [])
+        kwarg = generic_runner.primary_argument('synthesizer')
         runner = generic_runner.build_generic_runner('synthesizer')
-        with patch('wama.tool_api.execute_tool', return_value={'item_id': 7}) as call:
-            runner['create'](None, {'work_file': 'users/1/doc.pdf',
-                                    'reference_voice': 'users/1/voice.wav'}, {})
-        args = call.call_args[0][1]
-        self.assertEqual('users/1/doc.pdf', args['work_file'])
-        self.assertEqual('users/1/voice.wav', args['reference_voice'])
-        self.assertNotIn('prompt', args, 'aucun prompt fourni : le fichier de travail suffit')
+        for port in (text, 'work_file'):
+            with self.subTest(port=port), \
+                    patch('wama.tool_api.execute_tool', return_value={'item_id': 7}) as call:
+                runner['create'](None, {port: 'users/1/doc.pdf', 'reference_voice': 'users/1/voice.wav'}, {})
+                args = call.call_args[0][1]
+                self.assertEqual('users/1/doc.pdf', args[kwarg])
+                self.assertEqual('users/1/voice.wav', args['reference_voice'])
 
     def test_a_prompt_still_goes_to_the_text_argument(self):
         """The tool is derived from the card (2026-11-26) : the text arrives in the text port."""

@@ -57,6 +57,9 @@ _LEGACY: dict = {}
 #: `{'app_label.Modèle': (port, …)}` — les ports qu'une app DÉCLARE vivre dans la table commune des
 #: entrées (sans colonne) : la déclaration durable, que `legacy` accompagne le temps d'une transition.
 _TABLE: dict = {}
+#: `{'app_label.Modèle': {ancien nom: port}}` — les ports RENOMMÉS, lus sous leur ancien nom le temps
+#: que le catalogue et le corpus disent le nouveau (`register_port_fields(…, aliases=)`).
+_ALIASES: dict = {}
 
 
 def _label(model) -> str:
@@ -66,7 +69,8 @@ def _label(model) -> str:
     return model._meta.label
 
 
-def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None) -> None:
+def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None,
+                         aliases: dict = None) -> None:
     """Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
     ports qui ne portent pas son nom. Une seconde déclaration du même modèle la remplace (un
     rechargement de `ready()` ne double rien). Rien n'est vérifié ici — un `ready()` qui lève
@@ -75,11 +79,27 @@ def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None)
     `table` (2026-11-25) : les ports qui vivent dans la table commune des entrées — la déclaration
     durable (`_TABLE`). `legacy` : `{port: colonne}` de ceux qui ont QUITTÉ leur colonne, la colonne
     existant encore — lue en repli, vidée à l'écriture (`_LEGACY`) ; un port `legacy` est un port
-    de la table."""
+    de la table.
+
+    `aliases` (2026-11-26) : `{ancien nom: port}` d'un port RENOMMÉ — le même port, lu sous son
+    ancien nom tant que le catalogue ou le corpus le disent encore (le fichier de travail du
+    synthesizer, `work_file`, devenu son contenu texte `work_text`). Un alias n'est pas un second
+    port qui partagerait la colonne : il en lit la valeur, sans départage par nature."""
     legacy = {str(port): str(field) for port, field in dict(legacy or {}).items()}
     _LISTED[_label(model)] = {str(port): str(field) for port, field in dict(mapping or {}).items()}
     _LEGACY[_label(model)] = legacy
     _TABLE[_label(model)] = tuple(dict.fromkeys([str(p) for p in table or ()] + list(legacy)))
+    _ALIASES[_label(model)] = {str(old): str(port) for old, port in dict(aliases or {}).items()}
+
+
+def registered_aliases() -> dict:
+    """Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`)."""
+    return {label: dict(mapping) for label, mapping in _ALIASES.items() if mapping}
+
+
+def canonical_port(model, port: str) -> str:
+    """Le port que désigne `port` — lui-même, ou le port dont il est l'ancien nom (`aliases`)."""
+    return (_ALIASES.get(_label(model)) or {}).get(port) or port
 
 
 def table_ports(model) -> tuple:
@@ -143,6 +163,7 @@ def port_field(model, port: str) -> str:
     (la garde `tests_port_fields` le refuse : on ne lit jamais un champ fantôme)."""
     model = model if isinstance(model, type) else type(model)
     names = _field_names(model)
+    port = canonical_port(model, port)
     listed = port_field_map(model).get(port)
     if listed:
         return listed if listed in names else ''
@@ -160,6 +181,7 @@ def port_value(element, port: str):
     porte — ou, pour un port sans colonne, le fichier de son PREMIER rang dans la table commune des
     entrées (`port_files`) ; None quand rien ne le garde, que le champ est vide, ou que le champ,
     partagé par plusieurs ports, porte un fichier d'une autre nature que celle du port."""
+    port = canonical_port(element, port)
     field = port_field(element, port)
     if not field:
         files = port_files(element, port)

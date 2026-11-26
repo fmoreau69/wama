@@ -979,6 +979,31 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   avant son fichier de travail). Mesuré : photos avec et sans catalogue et décisions du moteur, 0
   écart. Garde : `tests_designation_js` (un contenu rempli par la saisie ou le fichier, V8 sur le
   fichier servi ; rouge avec celui de HEAD).
+  ✅ **2ᵉ marche, temps B (2026-11-26) — le SYNTHESIZER dit son texte comme un contenu** : ses
+  moteurs déclarent `work_text` (`model_registry._tts_caps`), son domaine aussi (`app_modes`) ;
+  le jeton est `multi` (plusieurs documents versés font un lot, comme le fichier de travail
+  d'avant) ; un contenu déclaré par les MODÈLES porte le fichier texte de l'app (le port propre
+  `work_file` lui cède) — dans le repli, celui que déclare le domaine, qui y remplace la consigne
+  générique (`_domain_text_port`). ⚠ **Le catalogue ne bascule qu'à sa synchronisation** (tâche
+  périodique, deux heures ; `sync_models --source synthesizer`) : jusque-là la card garde
+  EXACTEMENT sa forme d'avant (mesuré, 0 écart), et la déclaration des ports couvre les deux
+  formes — `prompt` → `text_content`, et `work_file`, ANCIEN NOM de `work_text`
+  (`register_port_fields(…, aliases=)` : le même port, lu sous son ancien nom, sans partage de
+  colonne ; exporté au manifeste `inspector.port_aliases`, rejoué par `apps_gen`). L'alias et la
+  colonne de `prompt` se retirent quand le catalogue et le corpus des moteurs disent `work_text`.
+  Le Studio lit un lien sur l'ancien nom au port renommé (`generic_runner._canonical_inputs`) ; un
+  contenu gardé dans une colonne FICHIER reçoit le texte d'un lien au champ que la spec déclare
+  pour le texte de l'entrée (`graph_flow`, `source_text`) ; le générateur pose la saisie d'une
+  card sans consigne au même champ (`views_gen.prompt_port_field`). Mesuré : catalogue actuel 0
+  écart ; repli et catalogue synchronisé (en mémoire) : seuls le synthesizer et sa jumelle
+  bougent — un port `work_text`, la cellule de saisie, l'obligation `[["work_text"]]`, les
+  arrivées de lot de l'assistant sous le même nom. Gardes : `tests_port_fields` (un alias nomme
+  deux jetons, son port a sa colonne, l'ancien nom lit la même valeur), `tests_node_ports` (le texte
+  est l'entrée principale, un document relié arrive sous les deux noms), `tests_catalogues`
+  (la card réelle) ; contre-épreuves rouges. ⏳ Restent : la règle texte / chemin / URL de l'outil
+  d'ajout (session du créateur dérivé), la synchro puis l'export des manifestes, la jumelle
+  régénérée, les gestes nocturnes ; les 10 manifestes TTS du Hub disent encore `prompt` (aucun
+  n'ouvre de port de card : marche à part).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

@@ -1834,7 +1834,8 @@ class AppCardPortsTest(TestCase):
     too: the node's tool creates through the card's own path (Fabien: « if the app declares its
     capabilities, the studio inherits them »). And the reference voice is carried by the
     `voice_preset` setting (volet, modal, inspector): a card tab would be a second home for it.
-    ⚠ LOCAL witness entries for the mechanism, the real synthesizer for the adoption.
+    ⚠ LOCAL witness entries for the mechanism, the real synthesizer for the adoption — which
+    since 2026-11-26 says its text as a CONTENT (`work_text`), that carries the text file itself.
     """
 
     APP = 'app_own_input_ports_witness'
@@ -1865,8 +1866,11 @@ class AppCardPortsTest(TestCase):
         with self._catalog(has_text_file_input=True):
             ids = [p['id'] for p in studio_node_ports(self.APP)['inputs']]
         self.assertIn('work_file', ids)
+        # The real synthesizer (2026-11-26) : its text is a CONTENT (`work_text`) that carries the
+        # text file too — the node offers it, and no second « work file » beside it.
         studio = [p['id'] for p in studio_node_ports('synthesizer')['inputs']]
-        self.assertIn('work_file', studio)
+        self.assertIn('work_text', studio)
+        self.assertNotIn('work_file', studio)
 
     def test_a_port_carried_by_a_setting_is_not_a_tab_but_stays_in_the_studio(self):
         from wama.common.app_registry import studio_node_ports
@@ -1877,9 +1881,14 @@ class AppCardPortsTest(TestCase):
         self.assertNotIn('reference_voice', slots, 'the card does not show a second home for the voice')
 
     def test_the_real_synthesizer_card_has_its_file_port_and_keeps_its_lot(self):
+        """Its text CONTENT (`work_text`, 2026-11-26) is typed in the card's cell AND given as a
+        document in its tab — one port, the primary one, several documents making a lot."""
         from wama.common.templatetags import wama_actions
-        slots = {s['id']: s for s in wama_actions.input_slots('synthesizer')}
-        self.assertTrue(slots['work_file']['primary'])
+        slots = wama_actions.input_slots('synthesizer')
+        by_id = {s['id']: s for s in slots}
+        self.assertTrue(by_id['work_text']['primary'])
+        self.assertEqual('work_text', slots.entry['prompt'], 'the typing fills the same port')
+        self.assertIn('.pdf', by_id['work_text']['accept'].split(','))
         self.assertIsNotNone(wama_actions.lot_slot('synthesizer'), 'the lot stays (Fabien: « très important »)')
 
 

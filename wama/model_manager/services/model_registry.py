@@ -2506,7 +2506,9 @@ class ModelRegistry:
                         caps.setdefault('fallback_languages', list(cls.fallback_languages))
                 caps.setdefault('task', 'text-to-speech')
                 caps.setdefault('modalities', ['audio'])
-                caps.setdefault('inputs_required', ['prompt'])
+                # Le texte à DIRE est un CONTENU, pas une consigne (2026-11-26, décision de Fabien,
+                # `INPUT_MODEL_MATCHING §6.13`) : `work_text`, saisi ou versé sous le même port.
+                caps.setdefault('inputs_required', ['work_text'])
                 if cls is not None:
                     # Le moteur fait autorité sur ce qu'il DÉCLARE (règle commune, une seule
                     # pour la découverte ET la synchro des lignes prospectées).

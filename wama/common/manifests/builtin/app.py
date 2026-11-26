@@ -514,6 +514,14 @@ def _inspector(app_id):
                 table[name] = own
         if table:
             info['port_table'] = table
+        # Les ANCIENS NOMS des ports renommés (`register_port_fields(…, aliases=)`, 2026-11-26) : la
+        # jumelle les lit sous ces noms, comme sa source, tant que le catalogue les dit encore.
+        from wama.common.utils.port_fields import registered_aliases
+        aliases = {django_apps.get_model(label).__name__: mapping
+                   for label, mapping in registered_aliases().items()
+                   if label.split('.')[0] == app_id}
+        if aliases:
+            info['port_aliases'] = aliases
     except Exception:
         logger.debug("[manifest app] champs des ports de %s illisibles", app_id, exc_info=True)
     return info

@@ -170,8 +170,10 @@ INPUT_TYPES = {
     # devient un document `.txt` à l'ajout ; versé, le document est gardé tel quel. `kind: 'text'` :
     # il se SAISIT (`media_paths.posted_text(role='travail')` le lit) ; `accept: 'document'` : il se
     # VERSE aussi. Placé APRÈS `work_document`, qui reste le jeton qu'un document déposé désigne
-    # (`input_match.work_token_for` rend le premier jeton de travail de sa nature).
-    'work_text':       {'label': 'Texte de travail', 'kind': 'text', 'accept': 'document', 'multi': False, 'port': 'travail',
+    # (`input_match.work_token_for` rend le premier jeton de travail de sa nature). `multi` : comme
+    # tout fichier de travail, plusieurs documents versés d'un coup font un LOT, un élément chacun
+    # (le fichier de travail du synthesizer le faisait) ; un texte saisi reste un seul élément.
+    'work_text':       {'label': 'Texte de travail', 'kind': 'text', 'accept': 'document', 'multi': True, 'port': 'travail',
                         'description': "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, "
                                        "il devient un document `.txt` ; versé, le document est gardé tel quel."},
     'reference_image': {'label': 'Image de référence (style)', 'kind': 'file', 'accept': 'image', 'multi': False, 'port': 'reference',
@@ -341,7 +343,9 @@ APP_MODES = {
     'synthesizer': {
         'domains': [
             {'id': 'audio', 'label': 'Audio', 'icon': 'fa-volume-high',
-             'accepts': ('prompt',), 'inputs': ['prompt', 'reference_voice'], 'modes': []},
+             # `work_text` (2026-11-26, `INPUT_MODEL_MATCHING §6.13`) : le texte à dire est un
+             # CONTENU, saisi ou versé sous le même port — la forme que ses moteurs déclarent.
+             'accepts': ('prompt',), 'inputs': ['work_text', 'reference_voice'], 'modes': []},
         ],
     },
 

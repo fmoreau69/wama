@@ -284,8 +284,13 @@ def studio_node_ports(app_id):
         # (`projection.derive_io_from_ports`), qui ne lit que la facette, ne pouvait pas l'appliquer.
         # Les ports que l'APP consomme elle-même (`app_own_input_ports`) en sont, comme à la card :
         # UN inventaire, deux surfaces (2026-09-30).
+        # Un CONTENU texte que les modèles déclarent (`work_text`, 2026-11-26) porte aussi le fichier
+        # texte — il se saisit OU se verse sous le même port : le fichier de travail « l'un ou
+        # l'autre » de l'app lui cède. Lu sur les MODÈLES, jamais sur la seule déclaration : tant que
+        # le catalogue dit encore `prompt`, la card garde exactement sa forme d'avant.
+        carried = any(m.get('group') == 'travail' and is_text_port(m) for m in depuis_modeles)
         own = [p for p in app_own_input_ports(app_id)
-               if p['id'] not in {m['id'] for m in depuis_modeles}]
+               if p['id'] not in {m['id'] for m in depuis_modeles} and not carried]
         inputs = own + depuis_modeles
         return {'inputs': inputs + _app_result_port_shapes(app_id, inputs), 'output': output}
 
@@ -293,7 +298,9 @@ def studio_node_ports(app_id):
     # elle-même couvre ses natures : le port générique `work` ne garde que les AUTRES — la règle
     # « un port générique cède au spécifique » de `ports_for_domain`. Sans elle, une app née d'un
     # manifeste qui déclare `has_text_file_input` (le Translator) recevait deux ports « document ».
-    own = app_own_input_ports(app_id)
+    # Un CONTENU texte que le domaine déclare porte aussi le fichier texte (même règle que la branche
+    # des modèles, lue ici sur la déclaration — il n'y a pas de modèle).
+    own = [] if _domain_text_port(app_id) else app_own_input_ports(app_id)
     covered = {t for p in own for t in p.get('types') or []}
     rest = [c for c in media_in if c not in covered]
     # Un jeton de TRAVAIL qu'un domaine déclare et qui couvre À LUI SEUL ce qui reste au port
@@ -313,9 +320,11 @@ def studio_node_ports(app_id):
         # L'ordre d'`input_types` EST la priorité d'entrée (imager : `('prompt', 'image')`) : sans
         # modèle qui déclare d'obligation, c'est lui que suit la forme d'entrée (`entry_form`).
         first = not rest or in_cats.index('prompt') < min(in_cats.index(c) for c in rest)
+        # Le texte de l'app est son CONTENU quand un domaine le déclare (`work_text`, le synthesizer,
+        # 2026-11-26) — la forme que ses modèles donnent à la card —, sinon la consigne.
         inputs.insert(0 if first else len(inputs),
-                      {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
-                       'types': ['prompt'], 'multi': False})
+                      _domain_text_port(app_id) or {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
+                                                    'types': ['prompt'], 'multi': False})
     for p in own:                                      # même règle que la branche des modèles
         if p['id'] not in {i['id'] for i in inputs}:
             inputs.append(p)
@@ -372,13 +381,34 @@ def _domain_work_ports(app_id) -> list:
         for porteur in (dom, *dom.get('modes', [])):
             for token in porteur.get('inputs', []):
                 spec = INPUT_TYPES.get(token) or {}
-                if spec.get('port') != 'travail' or not spec.get('accept') or token in seen:
+                if (spec.get('port') != 'travail' or spec.get('kind') == 'text'
+                        or not spec.get('accept') or token in seen):
                     continue
                 seen.add(token)
                 ports.append({'id': token, 'label': spec.get('label', token), 'group': 'travail',
                               'types': normalize_types([spec['accept']]),
                               'multi': bool(spec.get('multi'))})
     return ports
+
+
+def _domain_text_port(app_id):
+    """Le port de CONTENU texte qu'un DOMAINE de l'app déclare (`inputs` de domaine : `work_text`,
+    2026-11-26, `INPUT_MODEL_MATCHING §6.13`), à la forme d'`app_input_ports` — ou None. Il se
+    saisit (le type texte du Studio) et se verse (la nature de son jeton). Lu par le REPLI de
+    `studio_node_ports`, où il remplace la consigne générique et porte le fichier texte de l'app
+    (`app_own_input_ports` lui cède)."""
+    from wama.common.utils.app_modes import INPUT_TYPES, get_app_modes
+    for dom in (get_app_modes(app_id) or {}).get('domains', []):
+        for porteur in (dom, *dom.get('modes', [])):
+            for token in porteur.get('inputs', []):
+                spec = INPUT_TYPES.get(token) or {}
+                if spec.get('port') == 'travail' and spec.get('kind') == 'text':
+                    acc = spec.get('accept')
+                    return {'id': token, 'label': spec.get('label', token), 'group': 'travail',
+                            'types': ['prompt'] + [t for t in (normalize_types([acc]) if acc else [])
+                                                   if t != 'prompt'],
+                            'multi': bool(spec.get('multi')), 'description': spec.get('description', '')}
+    return None
 
 
 def file_ports_for(app_id, category) -> list:
