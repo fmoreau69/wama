@@ -479,8 +479,34 @@ def _explain(stderr: str, config: dict | None = None) -> str:
     return (lines[-1][:300] if lines else 'Erreur inconnue de rclone')
 
 
+def target_refusal(config: dict) -> str:
+    """Pourquoi le serveur ne doit PAS contacter la cible de ce dossier — '' si elle est admise.
+
+    La garde de sortie commune (`url_guard`), en mode réseau privé admis : un NAS ou le nuage du
+    labo vivent sur le réseau interne, c'est leur place ; le bouclage (le serveur WAMA lui-même et
+    ses services), le lien-local et le réservé ne sont jamais un dossier qu'un membre connecte
+    (2026-11-27, `PROFILES_PERMISSIONS §1.5bis`). Un stockage OAuth (Drive, OneDrive) n'a pas de
+    cible saisie : ses adresses sont celles du fournisseur, déclarées par l'instance."""
+    from wama.common.utils.url_guard import UrlRefusee, check_host, verifier_url
+    kind = (config or {}).get('type')
+    try:
+        if kind == 'webdav':
+            verifier_url(config.get('url', ''), allow_private=True)
+        elif kind == 'smb':
+            check_host(config.get('host') or config.get('server', ''), allow_private=True)
+    except UrlRefusee as e:
+        return str(e)
+    return ''
+
+
 def check_access(config: dict, password: str):
-    """`(ok, erreur)` — les identifiants ouvrent-ils le dossier ? Liste un niveau, sans monter."""
+    """`(ok, erreur)` — les identifiants ouvrent-ils le dossier ? Liste un niveau, sans monter.
+
+    C'est le passage obligé de tout montage (`mount`, donc `ensure_mounted` au redémarrage) : la
+    cible y est jugée AVANT que rclone ne la contacte (`target_refusal`)."""
+    refusal = target_refusal(config)
+    if refusal:
+        return False, refusal
     rclone = rclone_binary()
     if not rclone:
         return False, MISSING_RCLONE
@@ -645,21 +671,28 @@ def server_root(url: str) -> str:
 
 
 def _http(method: str, url: str, source: str = SOURCE_KEY, **kwargs):
-    import requests
+    """Une requête vers le nuage SAISI : sous la garde de sortie commune, chaque saut jugé avant
+    d'être envoyé et les identifiants jamais emportés chez un autre hôte (`guarded_request`), en
+    mode réseau privé admis (`target_refusal`). Lève `UrlRefusee` sur une cible interdite."""
     from wama.common import external_sources
+    from wama.common.utils.url_guard import guarded_request
     kwargs.setdefault('timeout', HTTP_TIMEOUT_S)
     kwargs.setdefault('headers', {}).setdefault('User-Agent', LOGIN_FLOW_CLIENT)
-    return requests.request(method, url, proxies=external_sources.proxies_for(source), **kwargs)
+    return guarded_request(method, url, allow_private=True,
+                           proxies=external_sources.proxies_for(source), **kwargs)
 
 
 def login_flow_start(url: str):
     """`(flux | None, erreur)` — ouvre un flux ; `flux['login']` est la page à ouvrir dans le
     navigateur, `endpoint`/`token` restent côté serveur (session) pour l'interrogation."""
+    from wama.common.utils.url_guard import UrlRefusee
     root = server_root(url)
     try:
         r = _http('POST', root + '/index.php/login/v2')
         data = r.json() if r.status_code == 200 else {}
         login, poll = data.get('login', ''), data.get('poll') or {}
+    except UrlRefusee as e:  # la cible elle-même est refusée : le dire, pas « indisponible »
+        return None, str(e)
     except Exception as e:   # réseau, proxy, réponse qui n'est pas du JSON
         logger.info('[remote_mounts] login flow indisponible sur %s : %s', root, e)
         return None, LOGIN_FLOW_UNAVAILABLE

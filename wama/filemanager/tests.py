@@ -636,7 +636,12 @@ class FakeRcloneMixin:
     un serveur SMB de test (impacket) a déclenché l'EDR du poste le 2026-10-11.
     """
 
-    KNOWN_HOSTS = {'files.lab.example.org', '10.0.0.7'}
+    #: Résolus vers une adresse PRIVÉE, comme un NAS ou le nuage d'un labo : la garde de sortie
+    #: des dossiers distants l'admet (`remote_mounts.target_refusal`).
+    KNOWN_HOSTS = {'files.lab.example.org', '10.0.0.7', 'cloud.example.org', 'dav.example.org',
+                   'elsewhere.example.net'}
+    #: Un nom qui résout vers le serveur WAMA lui-même : la garde le juge à la RÉSOLUTION.
+    LOOPBACK_HOSTS = {'self.example.org'}
 
     def setUp(self):
         import tempfile
@@ -676,6 +681,8 @@ class FakeRcloneMixin:
             return SimpleNamespace(returncode=0, stdout='[]', stderr='')
 
         def lookup(name, *args, **kwargs):
+            if name in self.LOOPBACK_HOSTS:
+                return [(2, 1, 6, '', ('127.0.0.1', 445))]
             if name not in self.KNOWN_HOSTS:
                 raise OSError('unknown host')
             return [(2, 1, 6, '', ('10.0.0.7', 445))]
@@ -796,6 +803,60 @@ class RemoteMountTests(FakeRcloneMixin, TestCase):
             r = self._post(username='jane', password='s3cret')
         self.assertTrue(r.json().get('success'), r.json())
         self.assertFalse(self._commands('mount'))
+
+    def test_a_cloud_on_the_wama_server_itself_is_never_contacted(self):
+        # Garde de sortie (2026-11-27) : le réseau privé est la place d'un NAS, le bouclage et le
+        # lien-local ne sont jamais un dossier — rclone n'est pas lancé, rien n'est enregistré.
+        from wama.filemanager.models import MountedFolder
+        for address in ('https://127.0.0.1:8001/', 'https://[::1]/', 'http://169.254.169.254/',
+                        'https://self.example.org/', 'https://[::ffff:127.0.0.1]/'):
+            with self.subTest(address=address):
+                self.calls.clear()
+                r = self._post_mount({'name': 'Nuage', 'local_path': address,
+                                      'username': 'jane', 'password': 's3cret'})
+                self.assertEqual(r.status_code, 400, r.content)
+                self.assertIn('Cible interdite', r.json()['error'])
+                self.assertFalse(self._commands('lsjson'), 'rclone ne contacte pas la cible')
+                self.assertFalse(self._commands('mount'))
+        self.assertFalse(MountedFolder.objects.exists())
+
+    def test_a_cloud_on_the_private_network_still_connects(self):
+        # Contre-épreuve de la précédente : `cloud.example.org` résout vers 10.0.0.7.
+        self.assertTrue(self._post(username='jane', password='s3cret').json().get('success'))
+        self.assertTrue(self._commands('lsjson'))
+
+    def test_a_remount_after_restart_judges_the_saved_target_again(self):
+        # Un dossier enregistré AVANT la garde se remonte par `ensure_mounted` → `mount` →
+        # `check_access` : la cible y est rejugée, sans lancer rclone.
+        from wama.filemanager import remote_mounts
+        ok, error = remote_mounts.check_access(
+            {'type': 'webdav', 'url': 'https://127.0.0.1/remote.php/dav/files/jane/'}, 'pw')
+        self.assertFalse(ok)
+        self.assertIn('bouclage', error)
+        self.assertFalse(self.calls)
+
+    def test_a_network_share_on_the_wama_server_itself_is_never_mounted(self):
+        from wama.filemanager import remote_mounts
+        for config in (remote_mounts.smb_config('self', 'self.example.org', 'c$'),
+                       remote_mounts.smb_config('lo', '127.0.0.1', 'c$')):
+            with self.subTest(host=config['host']):
+                ok, error = remote_mounts.check_access(config, '')
+                self.assertFalse(ok)
+                self.assertIn('bouclage', error)
+        self.assertFalse(self._commands('lsjson'))
+        ok, _error = remote_mounts.check_access(
+            remote_mounts.smb_config('files', 'files.lab.example.org', 'saves'), '')
+        self.assertTrue(ok, 'un partage du réseau privé reste admis')
+
+    def test_the_browser_login_flow_never_reaches_the_wama_server_itself(self):
+        # `_http` passe par `guarded_request` : la requête vers le bouclage n'est jamais envoyée,
+        # et l'écran dit la vraie raison plutôt que « connexion indisponible ».
+        from wama.filemanager import remote_mounts
+        with patch('requests.request') as sent:
+            flow, error = remote_mounts.login_flow_start('https://127.0.0.1/')
+        self.assertIsNone(flow)
+        self.assertIn('Cible interdite', error)
+        sent.assert_not_called()
 
     def test_the_mount_never_waits_on_output_pipes_the_daemon_keeps_open(self):
         # Mesuré le 2026-10-12 : nuage monté en 2 s, réponse « échec » au bout de 90 s, parce

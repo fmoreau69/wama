@@ -44,9 +44,9 @@ class _Response:
         yield self.content
 
 
-def _refuse_private(url):
+def _refuse_private(url, *, allow_private=False):
     """Garde de test : refuse le réseau interne sans résoudre de DNS (aucune sortie réseau)."""
-    if '://10.' in url or '://127.' in url:
+    if ('://10.' in url and not allow_private) or '://127.' in url:
         raise UrlRefusee(f"Cible interdite (adresse privée (réseau interne)) : {url}")
     return url
 

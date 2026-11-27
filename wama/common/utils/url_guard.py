@@ -26,7 +26,11 @@ CE QUE LA GARDE COUVRE, ET CE QU'ELLE NE COUVRE PAS.
   ✓ **redirections** : une cible publique peut rediriger vers une adresse interne. Un appelant
     qui suit des redirections passe par `guarded_request`, qui juge chaque saut AVANT de
     l'envoyer (2026-11-06 ; `verifier_redirections`, qui relisait l'historique d'une réponse déjà
-    obtenue — la requête interne était partie —, est retiré : `REMOVAL_LEDGER R223`).
+    obtenue — la requête interne était partie —, est retiré : `REMOVAL_LEDGER R223`), et un saut
+    qui change d'hôte n'emporte pas les identifiants (2026-11-27) ;
+  ✓ **une cible interne PAR NATURE** (dossier distant du gestionnaire : NAS, nuage du labo) :
+    `allow_private=True` admet le réseau privé et lui seul — bouclage, lien-local et réservé
+    restent refusés (2026-11-27). `check_host` juge un hôte qui n'est pas une URL (partage réseau).
 
 Un environnement de dev peut avoir besoin de cibles locales : `WAMA_URL_GUARD_ALLOW_PRIVATE=1`
 lève le blocage des adresses privées. Jamais en production.
@@ -49,27 +53,62 @@ def _autorise_prive() -> bool:
     return os.environ.get('WAMA_URL_GUARD_ALLOW_PRIVATE', '') in ('1', 'true', 'True')
 
 
-def _adresse_interdite(ip: str) -> str:
-    """Motif de refus d'une IP, ou '' si elle est acceptable."""
+def _adresse_interdite(ip: str, allow_private: bool = False) -> str:
+    """Motif de refus d'une IP, ou '' si elle est acceptable.
+
+    `allow_private` : le réseau PRIVÉ (RFC 1918, IPv6 locale unique) est admis — c'est le cas
+    d'une cible qu'on vise PAR NATURE sur le réseau interne (un NAS, un nuage du labo : les
+    dossiers distants du gestionnaire, 2026-11-27). Le bouclage (le serveur lui-même et ses
+    services), le lien-local (dont les métadonnées d'instance, 169.254.169.254) et le réservé
+    restent refusés : ce n'est jamais un dossier qu'un membre connecte. D'où l'ordre des tests —
+    `is_private` est VRAI aussi pour le bouclage et le lien-local, il se juge en dernier.
+    """
     try:
         adr = ipaddress.ip_address(ip)
     except ValueError:
         return ''                                   # pas une IP littérale : rien à dire ici
+    # Une IPv4 écrite en IPv6 (`::ffff:127.0.0.1`) se juge sur l'IPv4 qu'elle désigne.
+    adr = getattr(adr, 'ipv4_mapped', None) or adr
     if adr.is_loopback:
         return 'adresse de bouclage'
-    if adr.is_private:
-        return 'adresse privée (réseau interne)'
     if adr.is_link_local:
         return 'adresse lien-local'
     if adr.is_reserved or adr.is_multicast or adr.is_unspecified:
         return 'adresse réservée'
+    if adr.is_private and not allow_private:
+        return 'adresse privée (réseau interne)'
     return ''
 
 
-def verifier_url(url: str) -> str:
+def check_host(host: str, *, allow_private: bool = False) -> None:
+    """Juge un HÔTE sortant (nom ou adresse) ; lève `UrlRefusee`. La moitié « réseau » de
+    `verifier_url`, pour une cible qui n'est pas une URL (un partage réseau : `serveur`)."""
+    host = (host or '').strip().strip('[]')
+    if not host:
+        raise UrlRefusee("Cible sans nom d'hôte.")
+    if _autorise_prive():
+        return
+    # Hôte littéral (10.0.0.5, ::1) : refus immédiat, sans résolution.
+    motif = _adresse_interdite(host, allow_private)
+    if motif:
+        raise UrlRefusee(f"Cible interdite ({motif}) : {host}")
+    # Nom d'hôte : refuser si UNE de ses adresses est interdite. Un nom peut en résoudre
+    # plusieurs (A + AAAA) et il suffit d'une pour que la cible soit atteignable.
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError as e:
+        raise UrlRefusee(f"Hôte introuvable : {host} ({getattr(e, 'strerror', None) or e})")
+    for _famille, *_reste, adresse in infos:
+        motif = _adresse_interdite(adresse[0], allow_private)
+        if motif:
+            raise UrlRefusee(f"Cible interdite ({motif}) : {host} → {adresse[0]}")
+
+
+def verifier_url(url: str, *, allow_private: bool = False) -> str:
     """Valide une URL sortante. Rend l'URL normalisée, ou lève `UrlRefusee`.
 
     À appeler AVANT toute requête réseau déclenchée par une saisie utilisateur.
+    `allow_private` : voir `_adresse_interdite` — le réseau privé admis, jamais le bouclage.
     """
     brut = (url or '').strip()
     if not brut:
@@ -84,26 +123,7 @@ def verifier_url(url: str) -> str:
     hote = decoupe.hostname
     if not hote:
         raise UrlRefusee("URL sans nom d'hôte.")
-
-    if _autorise_prive():
-        return brut
-
-    # Hôte littéral (http://10.0.0.5/, http://[::1]/) : refus immédiat, sans résolution.
-    motif = _adresse_interdite(hote)
-    if motif:
-        raise UrlRefusee(f"Cible interdite ({motif}) : {hote}")
-
-    # Nom d'hôte : refuser si UNE de ses adresses est interne. Un nom peut en résoudre
-    # plusieurs (A + AAAA) et il suffit d'une interne pour que la cible soit atteignable.
-    try:
-        infos = socket.getaddrinfo(hote, None)
-    except socket.gaierror as e:
-        raise UrlRefusee(f"Hôte introuvable : {hote} ({e.strerror or e})")
-    for famille, *_reste, adresse in infos:
-        ip = adresse[0]
-        motif = _adresse_interdite(ip)
-        if motif:
-            raise UrlRefusee(f"Cible interdite ({motif}) : {hote} → {ip}")
+    check_host(hote, allow_private=allow_private)
     return brut
 
 
@@ -111,20 +131,34 @@ def verifier_url(url: str) -> str:
 MAX_REDIRECTS = 5
 
 
-def guarded_request(method: str, url: str, **kwargs):
+def _without_credentials(kwargs: dict) -> dict:
+    """Les arguments d'une requête, sans ce qui identifie l'appelant auprès de l'hôte QUITTÉ :
+    `auth` et l'en-tête `Authorization`. `requests` les retire lui-même quand une redirection
+    change d'hôte (`rebuild_auth`) ; `guarded_request` suivant les sauts à sa place, il doit le
+    faire aussi — sinon un serveur redirige, et le mot de passe d'application part chez un autre."""
+    kwargs = {k: v for k, v in kwargs.items() if k != 'auth'}
+    headers = kwargs.get('headers')
+    if headers:
+        kwargs['headers'] = {k: v for k, v in headers.items() if k.lower() != 'authorization'}
+    return kwargs
+
+
+def guarded_request(method: str, url: str, *, allow_private: bool = False, **kwargs):
     """Une requête `requests` dont CHAQUE saut est jugé AVANT d'être envoyé (2026-11-06, audit de
     sécurité). `verifier_redirections` relisait l'historique d'une réponse déjà obtenue : la
     requête vers l'adresse interne était PARTIE — SSRF aveugle, mais réelle contre tout service
     interne qui agit en GET. Ici les redirections ne sont jamais suivies par `requests`
-    (`allow_redirects=False`) : on lit `Location`, on juge, puis on envoie.
+    (`allow_redirects=False`) : on lit `Location`, on juge, puis on envoie. Un saut qui change
+    d'hôte n'emporte pas les identifiants (`_without_credentials`).
 
     Rend la réponse finale (mêmes arguments que `requests.request`, `stream` compris) ; lève
-    `UrlRefusee` sur un saut interdit ou au-delà de `MAX_REDIRECTS`."""
+    `UrlRefusee` sur un saut interdit ou au-delà de `MAX_REDIRECTS`. `allow_private` : voir
+    `_adresse_interdite`, appliqué à chaque saut."""
     import requests
     from urllib.parse import urljoin
     kwargs.pop('allow_redirects', None)
     method = method.upper()
-    current = verifier_url(url)
+    current = verifier_url(url, allow_private=allow_private)
     for _hop in range(MAX_REDIRECTS + 1):
         send = requests.head if method == 'HEAD' else requests.get if method == 'GET' else (
             lambda u, **kw: requests.request(method, u, **kw))
@@ -133,7 +167,10 @@ def guarded_request(method: str, url: str, **kwargs):
             return response
         target = urljoin(current, response.headers.get('Location', ''))
         response.close()
-        current = verifier_url(target)
+        target = verifier_url(target, allow_private=allow_private)
+        if urlparse(target).hostname != urlparse(current).hostname:
+            kwargs = _without_credentials(kwargs)
+        current = target
         if response.status_code == 303 and method != 'HEAD':
             method = 'GET'
     raise UrlRefusee(f"Trop de redirections (plus de {MAX_REDIRECTS}) : {url}")

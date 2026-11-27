@@ -2158,6 +2158,12 @@ def _try_cifs_mount(server, share, subpath='', username=None, password=None, dom
     host, host_error = _resolve_smb_host(server)
     if host is None:
         return False, None, host_error
+    # La même garde de sortie que le chemin rclone (`remote_mounts.check_access`) : le réseau
+    # privé admis, jamais le serveur WAMA lui-même (2026-11-27).
+    from wama.filemanager.remote_mounts import target_refusal
+    refusal = target_refusal({'type': 'smb', 'host': host})
+    if refusal:
+        return False, None, refusal
 
     # Build CIFS options — identifiants via fichier credentials 0600 (jamais dans la
     # ligne de commande : elle est visible de tous dans `ps`)

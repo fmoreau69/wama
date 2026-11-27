@@ -63,7 +63,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
 
 - **Domicile** : `wama/filemanager/remote_mounts.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : remote_mounts — dossiers DISTANTS montés par rclone sous le « dossier connecté » du filemanager : nuage de fichiers (WebDAV, Nextcloud), partage réseau (SMB), Google Drive, OneDrive.
-- **API publique** (32) :
+- **API publique** (33) :
   - `class Field` — Un champ de la fenêtre « Connecter un dossier ».
   - `class OAuth` — Connexion OAuth 2 (code d'autorisation + PKCE) : l'utilisateur accorde l'accès dans un
   - `class StorageType`
@@ -81,6 +81,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
   - `mount_point_name(config: dict) -> str` — Nom du point de montage : stable pour un même compte sur un même serveur et chemin.
   - `make_mount_point(name: str)` — `(Path | None, erreurs)` — crée le point de montage `name`.
   - `rclone_target(config: dict) -> str` — Le chemin rclone du dossier : un stockage « à la volée » (`:smb:`), configuré par
+  - `target_refusal(config: dict) -> str` — Pourquoi le serveur ne doit PAS contacter la cible de ce dossier — '' si elle est admise.
   - `check_access(config: dict, password: str)` — `(ok, erreur)` — les identifiants ouvrent-ils le dossier ? Liste un niveau, sans monter.
   - `unmount(path) -> bool` — Démonte un montage FUSE (paresseusement s'il est occupé ou mort).
   - `mount(config: dict, password: str)` — `(ok, chemin, erreur)` — monte le dossier distant et rend son chemin local.
@@ -1842,14 +1843,15 @@ La fin d'un traitement (notification `job_done`/`job_failed`, qui DÉSIGNE l'él
 
 ### Garde des URL sortantes
 
-Valide toute cible de téléchargement pilotée par une saisie : schéma, identifiants, et adresses privées/bouclage/lien-local — anti-SSRF
+Valide toute cible de téléchargement pilotée par une saisie : schéma, identifiants, et adresses privées/bouclage/lien-local — anti-SSRF ; chaque redirection jugée avant l'envoi, sans emporter les identifiants chez un autre hôte ; mode réseau privé admis (`allow_private`, `check_host`) pour une cible interne par nature — les dossiers distants du gestionnaire
 
 - **Domicile** : `wama/common/utils/url_guard.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Garde des URL SORTANTES — WAMA ne doit pas devenir une sonde vers son propre réseau.
-- **API publique** (3) :
+- **API publique** (4) :
   - `class UrlRefusee(ValueError)` — URL rejetée par la garde de sortie. Message destiné à l'utilisateur.
-  - `verifier_url(url: str) -> str` — Valide une URL sortante. Rend l'URL normalisée, ou lève `UrlRefusee`.
-  - `guarded_request(method: str, url: str, **kwargs)` — Une requête `requests` dont CHAQUE saut est jugé AVANT d'être envoyé (2026-11-06, audit de
+  - `check_host(host: str, *, allow_private: bool=False) -> None` — Juge un HÔTE sortant (nom ou adresse) ; lève `UrlRefusee`. La moitié « réseau » de
+  - `verifier_url(url: str, *, allow_private: bool=False) -> str` — Valide une URL sortante. Rend l'URL normalisée, ou lève `UrlRefusee`.
+  - `guarded_request(method: str, url: str, *, allow_private: bool=False, **kwargs)` — Une requête `requests` dont CHAQUE saut est jugé AVANT d'être envoyé (2026-11-06, audit de
 
 ### Générateur de QR codes
 

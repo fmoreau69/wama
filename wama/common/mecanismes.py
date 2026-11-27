@@ -1714,7 +1714,10 @@ MECHANISMS = (
     # s'il n'a rien à voir avec WAMA_INGEST.
     Mechanism('url_guard', 'Garde des URL sortantes',
               "Valide toute cible de téléchargement pilotée par une saisie : schéma, "
-              "identifiants, et adresses privées/bouclage/lien-local — anti-SSRF",
+              "identifiants, et adresses privées/bouclage/lien-local — anti-SSRF ; chaque "
+              "redirection jugée avant l'envoi, sans emporter les identifiants chez un autre "
+              "hôte ; mode réseau privé admis (`allow_private`, `check_host`) pour une cible "
+              "interne par nature — les dossiers distants du gestionnaire",
               'wama/common/utils/url_guard.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md'),
     # Distincte d'url_ingest : l'ingest livre un FICHIER aux apps ; celle-ci livre du TEXTE
     # borné à un prompt (recherche sans clé + lecture plafonnée, chaque lecture via url_guard).
