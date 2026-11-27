@@ -4953,9 +4953,9 @@ sont souvent les mêmes »*) ; puis B.
     traceur et le réglage du cam_analyzer (BoT-SORT, `botsort.yaml` de la librairie), sans image
     (`gmc_method: none`) ; une classe à la fois ; une boîte suivie reçoit sa piste (`o<n>`), AUCUNE
     n'est retirée ; la boîte se retrouve par sa classe, qui porte son indice (celui que rend le
-    traceur est le rang dans le sous-ensemble filtré, `byte_tracker.py:405`). Et le chemin YOLO d'une
+    traceur est le rang dans le sous-ensemble filtré, `venv_linux/lib/python3.12/site-packages/ultralytics/trackers/byte_tracker.py:405`). Et le chemin YOLO d'une
     VIDÉO ne suit plus pendant la détection (`anonymize.py`, `.predict()` au lieu de `.track()`) :
-    `.track()` remplaçait les détections par les seules pistes du traceur (`track.py:93-97`) — le
+    `.track()` remplaçait les détections par les seules pistes du traceur (`venv_linux/lib/python3.12/site-packages/ultralytics/trackers/track.py:93-97`) — le
     plancher 0,05 et le seuil 0,15 des visages ne jouaient pleinement que sur les images. Mesuré en
     lecture seule sur deux vraies vidéos, chemin de HEAD contre nouveau, aux seuils de la card :
     #182 (visages) floutées 1 188 → 1 350, objets 40 → 50 ; #178 (visages + plaques) 6 261 → 7 085,
