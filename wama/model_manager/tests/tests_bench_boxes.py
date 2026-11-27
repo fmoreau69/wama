@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 WIDER = """0--Parade/a.jpg
 2
@@ -143,6 +143,45 @@ class ThresholdSweepTest(SimpleTestCase):
         self.assertEqual('0.30', min(measure['sweep']))
         self.assertEqual(0.5, measure['recall'],
                          'the main measure under the floor is the document as it is')
+
+
+class ScoreCalibrationTest(TestCase):
+    """2026-11-27 : the calibration of a detector's scores per (model, class) — the sweeps kept
+    WITHOUT a value (the model selection never reads them), pooled over every measured set and
+    made monotone : local precision, « the chance that the box is right »."""
+
+    def _sweep(self, rows):
+        return {f'{t:.2f}': {'tp': tp, 'detections': n} for t, tp, n in rows}
+
+    def test_a_kept_sweep_never_enters_the_model_selection(self):
+        from types import SimpleNamespace
+
+        from wama.model_manager.services import score_calibration as sc
+        from wama.model_manager.services.internal_quality import internal_scores
+        entry = SimpleNamespace(pk=7, model_key='anonymizer:yolo:x.pt')
+        sc.record_sweep(entry, label='face', sweep=self._sweep([(0.1, 60, 200), (0.5, 50, 60)]),
+                        reference_name='set_a', reference_sha256='a' * 64)
+        self.assertEqual({}, internal_scores(['anonymizer:yolo:x.pt']),
+                         'no value : nothing for the selection to rank')
+        self.assertEqual([(0.3, 0.0714), (0.75, 0.8333)], sc.curve('anonymizer:yolo:x.pt', 'Face'))
+
+    def test_the_curve_pools_the_sets_is_monotone_and_can_leave_a_set_out(self):
+        from types import SimpleNamespace
+
+        from wama.model_manager.services import score_calibration as sc
+        entry = SimpleNamespace(pk=8, model_key='m')
+        sc.record_sweep(entry, label='plate', sweep=self._sweep([(0.1, 30, 100), (0.3, 20, 40), (0.5, 15, 20)]),
+                        reference_name='easy', reference_sha256='b' * 64)
+        sc.record_sweep(entry, label='plate', sweep=self._sweep([(0.1, 10, 100), (0.3, 9, 60), (0.5, 9, 20)]),
+                        reference_name='hard', reference_sha256='c' * 64)
+        pooled = sc.curve('m', 'license_plate')
+        self.assertEqual([0.2, 0.4, 0.75], [s for s, _ in pooled])
+        values = [v for _, v in pooled]
+        self.assertEqual(values, sorted(values), 'a higher score is never worth less')
+        self.assertEqual([(0.2, 0.0125), (0.4, 0.0125), (0.75, 0.45)],
+                         sc.curve('m', 'plate', exclude=('easy',)), 'the hard set alone, merged where it contradicts')
+        self.assertEqual(0.5, sc.calibrated([(0.25, 0.5)], 0.25))
+        self.assertEqual(0.3, sc.calibrated([], 0.3), 'no curve : the score as it is')
 
 
 class ContainmentCountsTest(SimpleTestCase):

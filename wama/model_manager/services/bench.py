@@ -521,7 +521,7 @@ def _iou(a, b) -> float:
 # lui : son document le dit (`conf_floor`), et ces crans-là ne sont pas rendus — on ne mesure pas
 # ce qui n'a pas été gardé.
 #: La grille d'un balayage ; son premier cran est le seuil auquel les détecteurs passent.
-SWEEP_THRESHOLDS = (0.02, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50)
+SWEEP_THRESHOLDS = (0.02, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90)
 
 
 def sweep_grid(conf: float, sweep: bool) -> list:
@@ -555,6 +555,7 @@ def sweep_rows(totals: dict, floor=None) -> dict:
         row = {'recall': round(hits / truth, 4) if truth else None, 'detections': detections}
         if 'tp' in c:
             row['precision'] = round(c['tp'] / detections, 4) if detections else None
+            row['tp'] = c['tp']              # les comptes exacts : l'étalonnage les relit
         elif detections:
             row['inside_rate'] = round(c.get('inside', 0) / detections, 4)
         rows[f'{t:.2f}'] = row
@@ -657,7 +658,9 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
     precision = round(totals['tp'] / detections, 4) if detections else None
     by_size = {name: {'found': f, 'truth': t, 'recall': round(f / t, 3) if t else None}
                for name, (f, t) in buckets.items()}
-    if record and miss is not None:
+    # Un BALAYAGE ne range que son étalonnage : sa mesure principale (souvent sur un échantillon,
+    # `--limit`) ne remplace pas celle qu'emploie le choix des modèles.
+    if record and miss is not None and not sweep:
         from wama.common.models import ResultEvaluation
         from wama.common.utils.dataset_formats import annotations_digest
         digest = annotations_digest(ref['annotations'])
@@ -673,6 +676,14 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
                                  'by_size': by_size, 'threshold': conf,
                                  'ms_per_image': round(1000 * elapsed / max(len(entries), 1), 1),
                                  **({'sweep': swept} if swept else {})}})
+    if record and swept:
+        # L'ÉTALONNAGE (2026-11-27) : le balayage gardé par (modèle, classe, jeu), sans valeur —
+        # il n'entre pas dans le choix des modèles (`score_calibration`, ①).
+        from wama.common.utils.dataset_formats import annotations_digest
+        from wama.model_manager.services.score_calibration import record_sweep
+        record_sweep(entry, label=ref['class'], sweep=swept,
+                     reference_name=ref.get('name') or os.path.basename(os.path.dirname(sample)),
+                     reference_sha256=annotations_digest(ref['annotations']), floor=floor)
     return {
         'outputs': detections, 'mean_confidence': None, 'load_s': None,
         'inference_s': round(elapsed, 2), 'saturated': False,

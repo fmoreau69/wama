@@ -72,7 +72,9 @@ class Command(BaseCommand):
                                  "detect-speed : idem, 0 = SPEED_SAMPLE images.")
         parser.add_argument('--sweep', action='store_true',
                             help="detect-boxes / detect-recall : lit aussi chaque seuil de "
-                                 "SWEEP_THRESHOLDS sur une seule passe des detecteurs.")
+                                 "SWEEP_THRESHOLDS sur une seule passe des detecteurs ; avec "
+                                 "--record (detect-boxes), ne range QUE l'etalonnage "
+                                 "(score_calibration), jamais la mesure principale.")
 
     def handle(self, *args, **options):
         task, media = options['task'], options['media']

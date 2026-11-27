@@ -5117,6 +5117,18 @@ sont souvent les mêmes »*) ; puis B.
     entraîné (`lindevs` ↔ WIDER, les YOLO plaques ↔ Roboflow probablement) est écarté ou signalé
     pour lui — d'où, plus tard, le corpus d'évaluation agrégé (`WAMA_APPRENTISSAGE §8bis`). D'ici
     là : une évaluation approximative, dite comme telle. Décision attendue avant ①-③.
+    → GO de Fabien le 2026-11-26 (« on revient à l'étalonnage par couple ensuite »).
+    ✅ **① et ② (2026-11-27)** — `model_manager/services/score_calibration.py` : `bench --task
+    detect-boxes --sweep --record` garde le balayage par (modèle, classe, jeu) en `ResultEvaluation`
+    à VALEUR NULLE (`internal_quality.internal_scores` écarte toute ligne sans valeur : le choix des
+    modèles ne la lit jamais), et ne range plus, en balayage, la mesure principale (un échantillon
+    ne remplace pas la mesure du jeu complet) ; `curve(model_key, classe, exclude=…)` réunit les
+    jeux, tranche par tranche (comptes exacts `tp` gardés par cran, grille étendue jusqu'à 0,90),
+    et rend la précision locale monotone (ajustement isotone) ; `calibrated(courbe, score)`.
+    ⏳ ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le
+    modèle qui l'a vue, aujourd'hui absente d'une union, `detections.merge`), un score étalonné
+    gardé à côté du score brut, et des seuils mesurés relus sur cette échelle — mesure avant/après
+    et décision d'abord.
 
 **Restes nommés (2026-11-25)** : ✅ B : attributs tirés de la DESCRIPTION, relations et rang
 (ci-dessus) ; ✅ le rang par objet sur une vidéo (sans attendre D : piste ou chaîne) ; ✅ un texte
