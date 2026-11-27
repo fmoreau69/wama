@@ -33261,6 +33261,15 @@ main) était faux de méthode, comme les neuf autres créateurs.
   (copie non versionnée) ; `studio.tests_entries.test_an_app_page_is_unchanged` rouge depuis
   `46155239a` (geste explicite, autre session) ; `tests_turn_bounds` (deux tests) rouges depuis
   `0b3295118` (le tour n'annonce que les outils du compte).
+- ✅ Suite (soir du 26/11), pour la bascule du synthesizer sur `work_text` (session de la table des
+  entrées, `6ea98ba0a` / `4d16597ef`) : un port TEXTE qui prend aussi un FICHIER se juge valeur par
+  valeur (`tool_api._text_as_file`, `7c2802016`, `WAMA_APP_CONVENTIONS §17.2`) — adresse et chemin
+  désignable en fichier, le reste en texte, jamais un asset par son nom. ⚠ Une régression de ce
+  commit, relevée par l'autre session (une garde du synthesizer réécrite sur `work_text`) : le chemin
+  du fichier d'UN AUTRE compte, refusé, retombait en texte — la synthèse naissait avec le chemin pour
+  contenu. Corrigée par `5eac1d671` : un fichier EXISTANT refusé fait refuser l'appel. Gardes
+  `tests_tool_item_contract.ATextPortThatTakesAFileTest` / `ATextThatNamesARefusedFileIsRefusedTest`,
+  contre-épreuves rouges. En service depuis la relance du 27/11, 02 h 06.
 
 ## §CLÔTURE — 2026-11-26, « COMPTES PRÉPARÉS DEPUIS L'ANNUAIRE, DONNÉES AVEC LA PERSONNE, PAGE WEB AU RAG » — livré, commité en local — 🔚 relancer WAMA entier, puis jouer le parcours à l'écran
 

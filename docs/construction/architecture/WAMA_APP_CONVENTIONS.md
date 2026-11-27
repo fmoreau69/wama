@@ -2567,6 +2567,16 @@ via des fonctions Python dans `wama/tool_api.py`, exposées en HTTP via `wama/ur
 > - ce que la page décidait côté navigateur se décide dans la vue (le `generation_mode` de l'imager,
 >   `_derived_mode`).
 > Mesuré à parité avant/après sur les dix apps (`PROJECT_STATUS §PALIER 2026-11-26`).
+>
+> **Un port TEXTE qui prend aussi un FICHIER** (son jeton déclare un `accept` : `work_text`, le
+> contenu, saisi ou en document — `INPUT_MODEL_MATCHING §6.13`) : l'outil juge chaque valeur
+> (`tool_api._text_as_file`, règle accordée avec la session de la table des entrées, 2026-11-26) —
+> une adresse http(s) est téléchargée puis postée en fichier (`<port>__designated`) ; un chemin qui
+> passe la désignation (`check_designation`) part en fichier ; un fichier EXISTANT que le compte ne
+> peut pas recevoir fait REFUSER l'appel avec son motif (`_names_an_existing_file`) ; le reste est du
+> texte. Jamais un asset par son NOM sur un port texte : une phrase saisie pourrait tomber sur le nom
+> d'un document. La vue lit le fichier par `media_paths.received_content` et le texte par
+> `posted_text`.
 
 ~~**Exceptions acceptées :**~~ **RETIRÉES le 2026-11-26** (`REMOVAL_LEDGER R250`) : `create_image`,
 `compose_music`, `synthesize_text`, `convert_file` et leurs façades `add_to_<app>` n'existent plus ;
