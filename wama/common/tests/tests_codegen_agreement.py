@@ -192,6 +192,29 @@ class TheGeneratedUploadReceivesADesignationTest(_Rendered):
         self.assertEqual({}, wrong)
 
 
+class TheBatchTemplateExampleIsAWorkInputTest(_Rendered):
+    """The example line of a generated batch template has the nature of the app's WORK input, never
+    of a reference (2026-11-27) : sorted over ALL natures, the synthesizer's example was an `.mp3` —
+    its reference VOICE, `audio` before `document` — and the nightly gesture filled its lot with a
+    .wav, kept as the text to say ; the twin's viewer opened without its input face."""
+
+    def test_the_example_extension_is_of_a_work_port_nature(self):
+        from wama.common.manifests.codegen.views_gen import _donnees
+        wrong, seen = {}, 0
+        for app, manifest in self.manifests.items():
+            ports = ((manifest.get('body') or {}).get('ports') or {}).get('inputs') or []
+            work = {t for p in ports if (p.get('group') or 'travail') == 'travail'
+                    for t in p.get('types') or []}
+            first = (_donnees(manifest).get('types_entree') or ('',))[0]
+            if not work or not first:
+                continue
+            seen += 1
+            if first not in work:
+                wrong[app] = (first, sorted(work))
+        self.assertGreater(seen, 3, 'the batch templates of the apps are rendered')
+        self.assertEqual({}, wrong)
+
+
 class ARouteNeverCallsAStubOfAGeneratedGestureTest(_Rendered):
     """A route whose name belongs to a gesture the generator WROTE (`urls_gen.ROUTE_ALIASES`, its
     canonical name or an alias) calls that body, never a 501 stub : the imager's `create/` route

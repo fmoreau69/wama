@@ -396,13 +396,20 @@ def _donnees(manifest: dict) -> dict:
     # (`ROUTE §S2bis.6bis`) : la saisie s'appelle `prompt` (jeton de RÔLE, hors
     # MEDIA_CATEGORIES), les fichiers texte sont des `document` — les filtres ci-dessous
     # tiennent désormais par construction, sans exception codée en dur.
-    types = []
+    # Les natures des ports de TRAVAIL d'abord, celles des autres ports (références) ensuite : le
+    # premier type est celui de l'ENTRÉE de l'app (la règle « jamais un port de référence » de
+    # l'aperçu). Mesuré le 2026-11-27 : l'ordre alphabétique de TOUTES les natures faisait de
+    # l'exemple du gabarit de lot du synthesizer un `.mp3` (sa voix de RÉFÉRENCE, `audio` avant
+    # `document`) — le geste nocturne y déposait un .wav, rangé comme texte à dire.
+    work, others = [], []
     for port in ((body.get('ports') or {}).get('inputs') or []):
         if (port.get('group') or 'travail') == 'prompt':
             continue
+        bucket = work if (port.get('group') or 'travail') == 'travail' else others
         for t in (port.get('types') or []):
-            if t not in types and t in MEDIA_CATEGORIES:
-                types.append(t)
+            if t not in bucket and t in MEDIA_CATEGORIES:
+                bucket.append(t)
+    types = sorted(work) + sorted(t for t in others if t not in work)
     if not types:
         for dom in ((body.get('modes') or {}).get('domains') or []):
             for t in (dom.get('accepts') or []):
@@ -410,7 +417,8 @@ def _donnees(manifest: dict) -> dict:
                 # MEDIA_CATEGORIES : le filtre l'écarte par construction, plus d'exception.
                 if t not in types and t in MEDIA_CATEGORIES:
                     types.append(t)
-    d['types_entree'] = tuple(sorted(types))
+        types = sorted(types)
+    d['types_entree'] = tuple(types)
     return d
 
 
