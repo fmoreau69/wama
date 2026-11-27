@@ -199,10 +199,8 @@ class CommonTrackingTest(SimpleTestCase):
         self.assertEqual(1, len(face), 'the face is ONE object, its first frame included')
         self.assertNotIn(None, face)
         self.assertEqual({None}, weak, 'a weak box founds no track — it stays, untracked')
-        self.assertEqual({0.9}, {d.get('object_conf') for f in tracked['frames'] for d in f['d']
-                                 if d['label'] == 'face' and d['conf'] == 0.9},
-                         'a followed box carries the confidence of its OBJECT')
-        self.assertNotIn('object_conf', next(d for d in tracked['frames'][0]['d'] if d['conf'] == 0.15))
+        self.assertNotIn('object_conf', tracked['frames'][0]['d'][0],
+                         'the tracker gives tracks ; the object confidence is the common rule')
         self.assertEqual(1, len(plate), "the detector's own tracks give way to the common one")
         self.assertNotEqual(face, plate, 'a face never shares a track with a plate')
         self.assertEqual(['m1:0'], [d['track'] for d in doc['frames'][0]['d'] if d.get('track')],
@@ -217,7 +215,8 @@ class CommonTrackingTest(SimpleTestCase):
         from wama.common.services.detection_ensemble import DetectorSet
         self.assertNotIn(".track(", inspect.getsource(Anonymize.detect),
                          'a tracker while detecting drops every box it does not follow')
-        self.assertIn('track_document(dets.merge(docs))', inspect.getsource(DetectorSet.detect))
+        self.assertIn('dets.with_object_conf(track_document(dets.merge(docs)))',
+                      inspect.getsource(DetectorSet.detect))
 
     def test_an_image_is_returned_as_is(self):
         from wama.common.utils.detection_tracking import track_document

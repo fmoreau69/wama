@@ -4969,8 +4969,18 @@ sont souvent les mêmes »*) ; puis B.
     d'édition la porte par `WamaDetections.objects`) — confrontées en V8 (`tests_cap_from_js`). Le
     cam_analyzer, qui délègue sa règle : INCHANGÉ — `confident` de HEAD contre le nouveau sur ses 4
     documents réels (117 182 boîtes, seuils de ses 4 profils, 3 132 comparaisons), 0 différence ;
-    aucun de ses documents ne porte `object_conf`. ⏳ Un objet relié par la seule CHAÎNE
-    (`_links`, sans piste du traceur) se juge encore boîte par boîte.
+    aucun de ses documents ne porte `object_conf`.
+    ✅ **Revérification (2026-11-27)** — deux règles « même objet, meilleure confiance » coexistaient
+    (le compte des objets trouvés par la CHAÎNE `_links`, le seuil par la seule piste du traceur) :
+    une seule désormais, `detections._object_chains`, qui sert `found_objects` (sortie identique
+    à HEAD sur 32 documents réels, 105 243 objets, 0 différence) et `with_object_conf` (posée à la
+    fin de la détection, ensemble des détecteurs ET SAM3) ; le suivi ne donne plus que les pistes.
+    Ferme le reste « un objet relié par la seule chaîne se juge boîte par boîte ». Mesuré sur
+    #178 : 0 boîte perdue contre le jugement par piste, 5 828 gagnées — des images FAIBLES
+    (0,05-0,15 pour 5 201) d'objets longs (plus de 5 images pour 5 849 boîtes faibles d'objets
+    sûrs) ; #182 : 0 perdue, 251 gagnées. Et `dataset_formats.annotations_digest` ramené aux
+    lectures communes (`provenance.sha256_of`, `output_process.files_fingerprint`) : l'empreinte
+    de WIDER déjà rangée est la même.
 - ✅ **Étape 2a livrée (2026-11-25, soir)** — le seuil de floutage PAR CLASSE :
   `detections.confident` / `threshold_of` (portés du cam_analyzer, `display_anonymization.confident`
   y DÉLÈGUE : mesuré avant le déport, 4 documents réels du cam_analyzer, 117 182 boîtes, les seuils

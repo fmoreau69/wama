@@ -1129,7 +1129,10 @@ def detect_media(**kwargs):
                     if user_id and (pct - _last_pct[0] >= 10 or pct >= 100):
                         _last_pct[0] = pct
                         _console(user_id, f"SAM3 progress: {pct}%")
-                return processor.detect(progress_callback=_sam3_progress, **kwargs)
+                # SAM3 garde SON suivi (propagation) ; la confiance de chaque OBJET se pose par la
+                # règle commune, comme pour l'ensemble des détecteurs (2026-11-26).
+                from wama.common.utils.detections import with_object_conf
+                return with_object_conf(processor.detect(progress_callback=_sam3_progress, **kwargs))
             except Exception as e:
                 reason = f"SAM3 error: {e}"
         if user_id:

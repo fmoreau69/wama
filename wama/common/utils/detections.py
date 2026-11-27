@@ -362,9 +362,9 @@ def threshold_payload(threshold: float, floors: dict | None = None) -> dict:
 def confident(doc: dict, threshold: float, floors: dict | None = None) -> dict:
     """Le document sans les détections sous le seuil de LEUR classe (`floors`, au nom commun),
     sinon sous `threshold` — une copie, l'original intact ; une détection sans confiance est
-    gardée. Une détection d'un objet SUIVI se juge à la confiance de l'objet (`object_conf`, la
-    meilleure de sa piste, `detection_tracking.track_document`, 2026-11-26) : un objet sûr reste
-    flouté là où sa confiance faiblit. LA règle du seuil de floutage (2026-11-25, `ROADMAP §17quater`, décision de Fabien :
+    gardée. Une détection d'un OBJET vu plus d'une fois se juge à la confiance de l'objet
+    (`object_conf`, `with_object_conf`, 2026-11-26) : un objet sûr reste flouté là où sa
+    confiance faiblit. LA règle du seuil de floutage (2026-11-25, `ROADMAP §17quater`, décision de Fabien :
     « un seuil par classe, réglé à côté de ce qu'on floute ») : portée du cam_analyzer
     (`display_anonymization.confident`, 2026-10-28), qui y délègue. Filtrée AVANT l'interpolation :
     une fausse détection écartée n'est pas prolongée en bande floutée."""
@@ -564,33 +564,62 @@ def objects_by_label(doc: dict, *, window: int = None) -> dict:
     return found
 
 
+def _object_chains(doc: dict, window: int = None) -> list:
+    """Les OBJETS du document, chacun la liste de ses détections dans l'ordre du temps — LA règle
+    « c'est le même objet » (`_links` : la piste quand il y en a une, sinon une position
+    plausible), trous d'au plus `window` images franchis (défaut : une seconde de la cadence du
+    document ; les images qu'une décimation a sautées ne séparent jamais un objet de lui-même).
+    Une image : chaque détection est un objet."""
+    frames = _frames_of(doc)
+    if doc.get('media') == 'video':
+        if window is None:
+            window = int(round(float(doc.get('fps') or 0)))
+        window = max(int(window), decimation_of(doc) - 1)
+        _all, after, before = _links(frames, max(0, min(window, MAX_CHAIN_GAP)), 0.2)
+    else:
+        after, before = {}, {}
+    chains = []
+    for index in frames:
+        for det in frames[index]:
+            if id(det) in before:
+                continue
+            chain, link = [det], after.get(id(det))
+            while link is not None:
+                chain.append(link[3])
+                link = after.get(id(link[3]))
+            chains.append(chain)
+    return chains
+
+
 def found_objects(doc: dict, *, window: int = None) -> list:
     """`[(libellé commun, meilleure confiance)]`, un par OBJET — ce que `objects_by_label` compte
     (même règle, mêmes trous franchis), avec la confiance la plus haute qu'il a eue : un objet sûr
     une fois est un objet trouvé (2026-11-25, seuil de floutage par classe). Un libellé vide n'en
     est pas un."""
-    frames = _frames_of(doc)
-    if doc.get('media') == 'video':
-        if window is None:
-            window = int(round(float(doc.get('fps') or 0)))
-        # Les images qu'une décimation a sautées ne séparent jamais un objet de lui-même.
-        window = max(int(window), decimation_of(doc) - 1)
-        _all, after, before = _links(frames, max(0, min(window, MAX_CHAIN_GAP)), 0.2)
-    else:
-        after, before = {}, {}
     out = []
-    for index in frames:
-        for det in frames[index]:
-            if id(det) in before:
-                continue
-            label = common_label(det.get('label') or '')
-            if not label:
-                continue
-            best, link = float(det.get('conf', 1.0)), after.get(id(det))
-            while link is not None:
-                best = max(best, float(link[3].get('conf', 1.0)))
-                link = after.get(id(link[3]))
-            out.append((label, best))
+    for chain in _object_chains(doc, window):
+        label = common_label(chain[0].get('label') or '')
+        if label:
+            out.append((label, max(float(d.get('conf', 1.0)) for d in chain)))
+    return out
+
+
+def with_object_conf(doc: dict, *, window: int = None) -> dict:
+    """Le document où chaque détection d'un OBJET vu plus d'une fois porte `object_conf`, la
+    meilleure confiance de cet objet (2026-11-26, `ROADMAP §17quater` 2c) — la MÊME règle et le
+    même objet que `found_objects` : le seuil de floutage juge l'objet (`confident`, et sa jumelle
+    du navigateur), un objet sûr reste flouté là où sa confiance faiblit. Une copie ; une image
+    est rendue telle quelle. Posée une fois, à la fin de la détection : le navigateur lit le
+    document tel quel."""
+    if doc.get('media') != 'video':
+        return doc
+    frames = [dict(f, d=[dict(d) for d in f.get('d') or []]) for f in doc.get('frames') or []]
+    out = dict(doc, frames=frames)
+    for chain in _object_chains(out, window):
+        if len(chain) > 1:
+            best = round(max(float(d.get('conf', 1.0)) for d in chain), 3)
+            for det in chain:
+                det['object_conf'] = best
     return out
 
 

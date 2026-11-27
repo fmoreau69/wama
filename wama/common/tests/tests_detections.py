@@ -743,6 +743,26 @@ class BlurThresholdTest(SimpleTestCase):
         self.assertEqual([[0.9], [0.08]], [[d['conf'] for d in f['d']] for f in kept['frames']])
         self.assertEqual(['o1'], [d.get('track') for d in kept['frames'][1]['d']])
 
+    def test_the_object_confidence_follows_the_same_object_rule_as_the_found_count(self):
+        """2026-11-26 : ONE rule for « the same object » — the one that counts what was found
+        (`found_objects`) poses each object's best confidence on its detections, tracked or only
+        chained by position ; an object seen once carries none ; an image is left as it is."""
+        doc = dets.new_document(media='video', width=100, height=100, fps=10, frame_count=4)
+        for i, conf in enumerate((0.08, 0.9, 0.07, 0.06)):
+            dets.add(doc, i, [dets.detection(box=[10 + i, 10, 30 + i, 30], label='face', conf=conf)])
+        dets.add(doc, 2, [dets.detection(box=[70, 70, 80, 80], label='face', conf=0.3)])
+        marked = dets.with_object_conf(doc)
+        self.assertEqual([0.9, 0.9, 0.9, 0.9],
+                         [d['object_conf'] for f in marked['frames'] for d in f['d'] if d['box'][1] == 10])
+        self.assertNotIn('object_conf', marked['frames'][2]['d'][1], 'seen once : judged alone')
+        self.assertEqual([('face', 0.9), ('face', 0.3)],
+                         sorted(dets.found_objects(doc), key=lambda o: -o[1]))
+        self.assertEqual(5, dets.count(dets.confident(marked, 0.25)),
+                         'the weak frames of a sure object are kept')
+        self.assertNotIn('object_conf', doc['frames'][0]['d'][0], 'the document itself is untouched')
+        image = dets.new_document(media='image', width=10, height=10)
+        self.assertIs(image, dets.with_object_conf(image))
+
     def test_a_threshold_of_zero_keeps_everything(self):
         doc = {'frames': [{'i': 1, 'd': [{'conf': 0.0}, {'conf': 0.10}]}]}
         self.assertEqual(dets.confident(doc, 0.0), doc)

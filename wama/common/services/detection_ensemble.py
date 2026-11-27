@@ -89,9 +89,10 @@ class DetectorSet:
                                         progress=_scaled(progress, rank, self.passes)))
             rank += 1
         # Le SUIVI COMMUN (2026-11-26, `ROADMAP §17quater` 2c) : un seul traceur sur l'union, après
-        # la détection — aucune boîte retirée, une piste à celles qu'il associe.
+        # la détection — aucune boîte retirée, une piste à celles qu'il associe ; puis la confiance
+        # de chaque OBJET, par la règle commune « même objet » (`with_object_conf`).
         from wama.common.utils.detection_tracking import track_document
-        doc = track_document(dets.merge(docs))
+        doc = dets.with_object_conf(track_document(dets.merge(docs)))
         logger.debug("[ensemble] %d détecteur(s), %d détection(s)", self.passes, dets.count(doc))
         return doc
 

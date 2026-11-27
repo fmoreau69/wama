@@ -57,8 +57,8 @@ def tracker_settings() -> dict:
 def track_document(doc: dict) -> dict:
     """Le document, ses détections SUIVIES : une copie où chaque boîte que le traceur associe à
     une piste confirmée porte `track` = « o<n> » (numérotée dans l'ordre d'apparition, par
-    document) et `object_conf`, la meilleure confiance de sa piste — l'OBJET se juge à elle au
-    seuil de floutage (`detections.confident`) ; les autres sont gardées telles quelles. Une image, ou un document vide : rendu
+    document) ; les autres sont gardées telles quelles. La confiance de l'OBJET se pose ensuite
+    par la règle commune « même objet » (`detections.with_object_conf`), qui lit ces pistes. Une image, ou un document vide : rendu
     tel quel. Les images sautées par la décimation ne sont pas des images vides : le traceur ne
     voit que les images analysées, à leur cadence."""
     from types import SimpleNamespace
@@ -76,7 +76,7 @@ def track_document(doc: dict) -> dict:
     out = {f['i']: [dict(d) for d in f.get('d') or []] for f in frames}
     labels = sorted({common_label(d.get('label') or '') for f in frames for d in f.get('d') or []})
     settings = SimpleNamespace(**tracker_settings())
-    names, best = {}, {}
+    names = {}
     for label in labels:
         tracker = BOTSORT(settings, frame_rate=rate)
         confirmed, owner = set(), []
@@ -99,10 +99,4 @@ def track_document(doc: dict) -> dict:
                 if key not in names:
                     names[key] = f"o{len(names) + 1}"
                 out[index][k]['track'] = names[key]
-                conf = float(out[index][k].get('conf', 1.0))
-                best[names[key]] = max(best.get(names[key], 0.0), conf)
-    for rows in out.values():
-        for d in rows:
-            if d.get('track') in best:
-                d['object_conf'] = round(best[d['track']], 3)
     return dict(doc, frames=[dict(by_index[i], d=out[i]) for i in sorted(out)])

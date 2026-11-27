@@ -82,19 +82,14 @@ def read_yolo(labels_dir, class_ids=None) -> list:
 
 
 def annotations_digest(path) -> str:
-    """L'empreinte des annotations d'une référence : le fichier, ou un dossier (YOLO) — ses
-    fichiers dans l'ordre de leur nom, chacun précédé de son nom."""
-    import hashlib
-    digest = hashlib.sha256()
+    """L'empreinte des annotations d'une référence : celle du fichier (`provenance.sha256_of`,
+    la même que les mesures déjà rangées), ou pour un dossier (YOLO) celle de ses fichiers dans
+    l'ordre de leur nom (`output_process.files_fingerprint`) — les lectures communes, aucune ici."""
     if os.path.isdir(path):
-        for name in sorted(os.listdir(path)):
-            digest.update(name.encode('utf-8'))
-            with open(os.path.join(path, name), 'rb') as source:
-                digest.update(source.read())
-    else:
-        with open(path, 'rb') as source:
-            digest.update(source.read())
-    return digest.hexdigest()
+        from wama.common.services.output_process import files_fingerprint
+        return files_fingerprint([os.path.join(path, name) for name in sorted(os.listdir(path))])
+    from wama.common.utils.provenance import sha256_of
+    return sha256_of(path)
 
 
 #: Format déclaré par une référence de banc → son lecteur.
