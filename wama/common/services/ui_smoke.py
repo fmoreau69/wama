@@ -636,6 +636,23 @@ IDS_SHOWN_CARDS_JS = ("[...(document.querySelector('.tab-pane[data-domain].activ
 def _fichier_temoin(extensions: str) -> Path:
     """Un fichier minuscule d'une extension que l'app ACCEPTE (déduite de sa zone de dépôt)."""
     import tempfile
+    ext = _witness_extension(extensions)
+    writer = WITNESS_WRITERS.get(ext)
+    contenu = writer(ext) if writer else WITNESS_WRITERS['.txt']('.txt')
+    # ⚠ Préfixe EXPLICITE (28/08) : un témoin doit se reconnaître à son NOM. Avec le `tmp` par
+    # défaut de `tempfile`, un fichier resté dans `media/<app>/<uid>/input/` était indistinguable
+    # de n'importe quel temporaire — donc impossible à balayer sans risque. 146 s'y étaient
+    # accumulés, invisibles du filet ORM (qui ne voit que ce qui a une ligne en base).
+    # Le balayage vit dans `nightly_tests.sweep_test_witnesses`.
+    f = tempfile.NamedTemporaryFile('wb', prefix='wama_temoin_', suffix=ext, delete=False)
+    f.write(contenu); f.close()
+    return Path(f.name)
+
+
+def _witness_extension(extensions: str) -> str:
+    """L'extension d'un témoin parmi `extensions` (l'`accept` d'une zone, ou ce que l'app déclare,
+    `_accept_declare`) : LA règle, que lisent le témoin d'un dépôt (`_fichier_temoin`) et la source
+    d'un lot (`_source_resolvable`, 2026-11-27)."""
     from wama.common.app_registry import media_extensions
     bruts = [e.strip() for e in (extensions or '').split(',') if e.strip()]
     # Les familles MIME (`image/*`, `audio/*`) n'ont pas d'extension : les traduire, sinon on
@@ -653,19 +670,9 @@ def _fichier_temoin(extensions: str) -> Path:
     # `video/*` est une vraie mire, plus du texte nommé `.mp4`. Une extension sans écrivain
     # (`.pdf`, `.docx`, `.mp3` seule) reçoit encore du texte : reste nommé, pas résolu.
     declared = [b.lstrip('*') for b in bruts if b.lstrip('*').startswith('.')]
-    ext = next((e for e in families if e),
-               next((e for e in declared if e in WITNESS_WRITERS),
-                    declared[0] if declared else '.txt'))
-    writer = WITNESS_WRITERS.get(ext)
-    contenu = writer(ext) if writer else WITNESS_WRITERS['.txt']('.txt')
-    # ⚠ Préfixe EXPLICITE (28/08) : un témoin doit se reconnaître à son NOM. Avec le `tmp` par
-    # défaut de `tempfile`, un fichier resté dans `media/<app>/<uid>/input/` était indistinguable
-    # de n'importe quel temporaire — donc impossible à balayer sans risque. 146 s'y étaient
-    # accumulés, invisibles du filet ORM (qui ne voit que ce qui a une ligne en base).
-    # Le balayage vit dans `nightly_tests.sweep_test_witnesses`.
-    f = tempfile.NamedTemporaryFile('wb', prefix='wama_temoin_', suffix=ext, delete=False)
-    f.write(contenu); f.close()
-    return Path(f.name)
+    return next((e for e in families if e),
+                next((e for e in declared if e in WITNESS_WRITERS),
+                     declared[0] if declared else '.txt'))
 
 
 def _witness_unfit(app: str, path: Path) -> str:
@@ -4202,6 +4209,29 @@ def _test_account_id(app: str | None = None):
     return _in_plain_thread(_read, timeout=20)
 
 
+def _lot_source_extension(app: str, domain: str = '') -> str:
+    """L'extension des sources d'un lot monté par `_source_resolvable` — `.wav` de silence par défaut.
+
+    La page d'un DOMAINE monte un lot de CE domaine : une source d'une nature qu'il prend
+    (`accepts`), écrite par l'écrivain de témoin de son extension — un `.wav` monté sur la page
+    document de l'anonymizer partait ailleurs, et la page n'en voyait aucun (2026-11-18).
+    Sans domaine de page, la règle du témoin d'un dépôt (`_witness_extension`) sur les extensions
+    que l'APP déclare, quand elle ne prend pas de `.wav` (2026-11-27) : la jumelle du synthesizer le
+    rangeait comme texte à dire, et sa visionneuse s'ouvrait sans face Entrée."""
+    from wama.common.app_registry import accepts_file
+    if domain:
+        from wama.common.app_registry import media_extensions
+        from wama.common.utils.app_modes import accepts
+        natures = media_extensions()
+        return next((f'.{e}' for nature in accepts(app, domain)
+                     for e in natures.get(nature, ())
+                     if f'.{e}' in WITNESS_WRITERS and accepts_file(app, f'x.{e}')), '.wav')
+    if accepts_file(app, 'x.wav'):
+        return '.wav'
+    chosen = _witness_extension(_accept_declare(app))
+    return chosen if chosen in WITNESS_WRITERS else '.wav'
+
+
 def _source_resolvable(app: str, combien: int = 2):
     """`combien` médias RÉELS du compte de test ; (chemins relatifs à MEDIA_ROOT, Paths).
 
@@ -4231,29 +4261,9 @@ def _source_resolvable(app: str, combien: int = 2):
         dossier = get_app_media_path(app, uid, 'input')
         dossier.mkdir(parents=True, exist_ok=True)
         racine = Path(settings.MEDIA_ROOT).resolve()
-        # La page d'un DOMAINE monte un lot de CE domaine : une source d'une nature qu'il prend
-        # (`accepts`), écrite par l'écrivain de témoin de son extension — un `.wav` monté sur la
-        # page document de l'anonymizer partait ailleurs, et la page n'en voyait aucun (2026-11-18).
-        ext, body = '.wav', None
         from wama.common.services import nightly_tests
-        if nightly_tests.current_page_domain:
-            from wama.common.app_registry import accepts_file, media_extensions
-            from wama.common.utils.app_modes import accepts
-            natures = media_extensions()
-            ext = next((f'.{e}' for nature in accepts(app, nightly_tests.current_page_domain)
-                        for e in natures.get(nature, ())
-                        if f'.{e}' in WITNESS_WRITERS and accepts_file(app, f'x.{e}')), '.wav')
-        else:
-            # Sans domaine de page, la même règle sur les extensions que l'APP déclare : un `.wav`
-            # qu'elle ne prend pas n'est pas un témoin (2026-11-27). La jumelle du synthesizer le
-            # rangeait comme texte à dire, et sa visionneuse s'ouvrait sans face Entrée.
-            from wama.common.app_registry import APP_CATALOG, accepts_file
-            if not accepts_file(app, 'x.wav'):
-                declared = (APP_CATALOG.get(app) or {}).get('input_extensions') or ()
-                ext = next((x for x in (e.lower() if e.startswith('.') else f'.{e.lower()}'
-                                        for e in declared) if x in WITNESS_WRITERS), '.wav')
-        if ext != '.wav':
-            body = WITNESS_WRITERS[ext](ext)
+        ext = _lot_source_extension(app, nightly_tests.current_page_domain)
+        body = WITNESS_WRITERS[ext](ext) if ext != '.wav' else None
         rels, cibles = [], []
         for i in range(1, combien + 1):
             cible = dossier / f'temoin_lot_nocturne_{i}{ext}'

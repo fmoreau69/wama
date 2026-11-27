@@ -375,3 +375,19 @@ class HarnessWitnessIsValidTest(SimpleTestCase):
 
     def test_counter_proof_a_zone_with_no_writable_extension_keeps_its_own(self):
         self.assertEqual(self._witness('.pdf,.docx').suffix, '.pdf')
+
+    def test_a_lot_source_is_of_an_extension_the_app_takes(self):
+        """Hors domaine de page, la source d'un lot monté (`_source_resolvable`) est d'une extension
+        que l'app prend, quand elle en a une dont un témoin s'écrit (2026-11-27 : un `.wav` partait
+        chez la jumelle du synthesizer comme texte à dire). Sur TOUT le catalogue."""
+        from wama.common.app_registry import APP_CATALOG, accepts_file
+        from wama.common.services.ui_smoke import (WITNESS_WRITERS, _accept_declare,
+                                                   _lot_source_extension)
+        for app in sorted(APP_CATALOG):
+            writable = [e for e in _accept_declare(app).split(',') if e in WITNESS_WRITERS]
+            if not writable:
+                continue
+            with self.subTest(app=app):
+                ext = _lot_source_extension(app)
+                self.assertIn(ext, WITNESS_WRITERS)
+                self.assertTrue(accepts_file(app, f'x{ext}'), f'{app} : {ext} non pris')

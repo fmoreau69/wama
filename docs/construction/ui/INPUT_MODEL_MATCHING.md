@@ -1019,7 +1019,11 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   de RÉFÉRENCE ; c'est désormais la nature de son entrée (`views_gen`, `a97942f42`) ; (b) les gestes
   nocturnes ne cliquaient pas l'« Ajouter » qu'une PAGE câble, et déposaient un `.wav` qu'une app hors
   domaine ne prend pas (`ui_smoke`, `2a1e42fa6`) : import de dossier du synthesizer et de sa jumelle,
-  aperçu de la jumelle au vert, gestes sautés enfin mesurés ; (c) les tests copiés d'une jumelle
+  aperçu de la jumelle au vert, gestes sautés enfin mesurés — à la revérification, le choix de
+  l'extension n'a plus qu'une règle (`_witness_extension`, lue par le témoin d'un dépôt et par la
+  source d'un lot, `_lot_source_extension`), gardée sur tout le catalogue
+  (`HarnessWitnessIsValidTest.test_a_lot_source_is_of_an_extension_the_app_takes`, contre-épreuve
+  rouge sur 10 apps) ; (c) les tests copiés d'une jumelle
   suivent leur source (`app_sandbox substitute <jumelle> tests`, `da63f7e7f`). Révélés et laissés à
   leur domaine : `composer.settings` (la modale montre `remix_stems` vrai, la base faux — refusion des
   pistes), `synthesizer.voice_library_pick` (le bouton de voix recouvert par `.right-panel-content`
