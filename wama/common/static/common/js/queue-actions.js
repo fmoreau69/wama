@@ -475,8 +475,9 @@
         // Le ZIP du lot suit les sorties : masqué sans sortie, montré dès la première (le gabarit
         // le rend toujours quand l'app le déclare — 2026-09-24 ; il était RETIRÉ ici, donc
         // jamais montré sans rechargement).
+        // Un lot de cards dérivées (`data-batch-derived`, 2026-11-27) offre ses pistes sans attendre.
         header.querySelectorAll('[data-batch-zip]').forEach(function (el) {
-            el.hidden = !batch.has_success;
+            el.hidden = !batch.has_success && !('batchDerived' in (el.dataset || {}));
         });
         // Le fichier COMBINÉ du lot (2026-11-10) : seulement quand TOUS ses éléments ont réussi —
         // la vue ne combine qu'un lot entier (`batch_download?combine=1`).

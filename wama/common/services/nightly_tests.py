@@ -727,6 +727,11 @@ def _register_builtin() -> None:
         # Fabien le 14/09 (lot réduit à une card resté affiché en lot) et corrigé AU COMMUN : ni un
         # rechargement ni un lot figé ne lèvent d'erreur, seul le navigateur les voit.
         register_delete_from_batch_scenarios()
+        # 2026-11-27 — les gestes d'un lot RANGÉ sous sa source, et d'un lot rangé sous une de ses
+        # cards (demande de Fabien, « imbrication multiple ») : aucun des gestes de lot ci-dessus
+        # ne jouait sur un lot rangé (`.wama-derived`).
+        from wama.common.services.ui_smoke_family import register_family_scenarios
+        register_family_scenarios()
         # Le VOLET DROIT est une troisième surface : ni la santé de la page ni la création d'un
         # élément ne voient un ✕ qui ne désélectionne pas (aucune erreur console — cf. WAMA_VOLETS §4).
         register_volet_scenarios()

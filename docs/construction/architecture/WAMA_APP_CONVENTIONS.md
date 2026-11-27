@@ -1904,6 +1904,28 @@ contient les sorties telles quelles).
   — chaque app ENREGISTRE son rendu `build_<obj>_bytes(obj, fmt)` (`register_export_builder`) ;
   le ZIP de lot l'appelle par la fabrique, `batch_download?format=<ext>` (GET).
 
+**Variante « contenu au choix » — ✅ 2026-11-27 (demandes de Fabien : « la card de lot qui porte
+les pistes séparées ne propose pas le zip […] c'est indispensable », puis « laisser le choix à
+l'utilisateur de ce qu'il veut dans le zip avec un menu déroulant comme pour les téléchargements
+multiples »).** Le même ⬇ unique offre, sous « Choisir le contenu » (`export_formats.lot_content_entries`,
+lu par `lot_menu`) : **Tout** — un dossier par card, à son nom de file (`batch_common.card_label_of` :
+« Batterie », « Piano » pour des pistes), son entrée, ses résultats et ses fichiers d'étapes, chacun
+une fois (`batch_download?content=all`) ; **Les entrées** — l'entrée DÉCLARÉE de chaque card
+(`source_file` de sa spec de détail, lu par `batch_identity.entry_file`), quel que soit son état
+(`?content=inputs`) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
+le ⬇ d'une card offre déjà (`export_formats.step_outputs`, `?output=<champ>`). Servi par
+`ResultArchive.add_contents`, nom d'archive suffixé du contenu. L'entrée « Archive ZIP des
+résultats » n'est offerte que si une card réussie a un résultat déclaré (une archive vide ne se
+propose pas). Un lot de cards DÉRIVÉES (`holds_derived`, `data-batch-derived`) montre son ⬇ dès
+leur naissance : ses cards portent leurs pistes. Mesuré sur la base réelle (lecture seule) : le lot
+#1077 (6 pistes en attente) offre ses 6 pistes ; le lot #1078 (9 pistes, 6 transcrites) ses pistes
+et leurs partitions, réduites et complètes. ⚠ Cause du manque : le composer comptait « a une
+sortie » sur son seul audio rendu (`has_output`, retiré), et ses partitions ne sont pas des
+résultats DÉCLARÉS — le ZIP des résultats d'un lot de pistes était vide. Reste ouvert : le même
+`has_output` chez l'avatarizer (sortie vidéo), seconde règle « a une sortie » à côté de celle du
+suivi (`status_counts`) ; les partitions servies en ABC (MusicXML / MIDI au téléchargement : à
+décider).
+
 **Variante « un seul fichier » — ✅ 2026-11-10 (décision de Fabien, après l'inventaire mesuré des
 files et le concile du 2026-11-09).** Le lot garde sa règle : N éléments, le même traitement une
 fois par élément (`CARD_DESIGN.md §Le LOT n'a PAS de port`). Ce qui manquait, mesuré dans les dix

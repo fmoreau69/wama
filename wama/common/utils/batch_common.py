@@ -511,6 +511,10 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
         if has_output is not None:
             row['has_success'] = any(s == 'SUCCESS' and has_output(w)
                                      for s, w in zip(statuses, works))
+        # Un lot de cards DÉRIVÉES (2026-11-27, Fabien : le lot des pistes séparées doit offrir son
+        # ZIP) porte ce qu'elles ont reçu dès leur naissance — ses pistes : son ⬇ est montré sans
+        # attendre qu'une card ait réussi (le menu offre alors « les entrées »).
+        row['holds_derived'] = any(getattr(w, 'derived_from_id', None) for w in works)
         if extra is not None:
             row.update(extra(batch, items, works) or {})
         row.update(arrangement)

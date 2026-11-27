@@ -195,7 +195,9 @@ lot… » du menu de la card.{% endcomment %}
                 ne combine qu'un lot entier.{% endcomment %}
                 {% if zip_url %}
                 {% lot_combined app zip_url batch_info as combined %}
-                <span data-batch-zip{% if not batch_info.has_success %} hidden{% endif %}>
+                {% comment %}Un lot de cards DÉRIVÉES (`holds_derived`, 2026-11-27) porte ses pistes dès
+                leur naissance : son ⬇ est montré sans attendre une réussite.{% endcomment %}
+                <span data-batch-zip{% if batch_info.holds_derived %} data-batch-derived{% endif %}{% if not batch_info.has_success and not batch_info.holds_derived %} hidden{% endif %}>
                 {% download_button app zip_url True formats=combined.menu css_class='btn-outline-info py-0 px-2' split=False title='Télécharger les sorties du lot' %}
                 </span>
                 {% endif %}

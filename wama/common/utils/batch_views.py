@@ -433,6 +433,68 @@ class ResultArchive:
                     self.add_bytes(entry, out.read())
         return fmt
 
+    def add_contents(self, work_model, items, request, content, declaration=None, folder_of=None):
+        """Ajoute ce que le menu ⬇ d'un lot a CHOISI (`export_formats.lot_menu`, 2026-11-27,
+        demande de Fabien : « laisser le choix à l'utilisateur de ce qu'il veut dans le zip ») :
+
+          * `inputs`          — l'ENTRÉE déclarée de chaque card (`batch_identity.entry_file`), quel
+                                que soit son état : les pistes d'un lot de cards dérivées ;
+          * `output:<champ>`  — ce fichier d'étape de chaque card (`export_formats.step_outputs`,
+                                ce que le ⬇ d'une card offre par `?output=`) ;
+          * `all`             — par card, un DOSSIER à son nom (`folder_of`) : son entrée, ses
+                                résultats (la règle d'`add_elements`) et ses fichiers d'étapes,
+                                chaque fichier une fois.
+        Rend le format des résultats rendus (`all`), sinon ''."""
+        from django.conf import settings
+        from wama.common.services.batch_identity import entry_file
+        from wama.common.utils.export_formats import step_outputs
+
+        def input_paths(item):
+            """L'entrée déclarée de la card, en chemin ABSOLU d'un fichier présent (ou rien)."""
+            name = entry_file(item)
+            path = Path(settings.MEDIA_ROOT) / name if name else None
+            return [path] if path is not None and path.is_file() else []
+        if content == 'inputs':
+            for item in items:
+                for path in input_paths(item):
+                    self.add_file(path)
+            return ''
+        if content.startswith('output:'):
+            field = content.split(':', 1)[1]
+            for item in items:
+                for found in step_outputs(item):
+                    if found['field'] == field:
+                        self.add_file(found['path'], found['name'])
+            return ''
+        if content != 'all':
+            raise ValueError(content)
+        import os
+        fmt = ''
+        for rank, item in enumerate(items, 1):
+            # Le nom de la card, sans l'extension que porte un nom de fichier de sortie.
+            named = (folder_of(item) if folder_of else '') or element_label(item)
+            stem, ext = os.path.splitext(named)
+            if ext[1:].isalnum() and not ext[1:].isdigit() and len(ext) <= 5:
+                named = stem                       # « Sonate Op. 27 » garde son point
+            folder = named.replace('/', '-').strip() or f'{rank:02d}'
+            start, taken = len(self.entries), set()
+            for path in input_paths(item):
+                self.add_file(path)
+                taken.add(path.resolve())
+            fmt = self.add_elements(work_model, [item], request, declaration) or fmt
+            taken |= {Path(d).resolve() for _n, d in self.entries[start:] if isinstance(d, Path)}
+            for found in step_outputs(item):
+                if Path(found['path']).resolve() not in taken:
+                    self.add_file(found['path'], found['name'])
+            # Le dossier de la card : ses entrées gardent leur nom À ELLE (deux cards peuvent avoir
+            # un fichier de même nom — le nom n'est unique que dans son dossier).
+            mine = self.entries[start:]
+            self._used.difference_update(name for name, _d in mine)
+            del self.entries[start:]
+            folder = self._unique(folder)
+            self.entries.extend((f'{folder}/{name}', data) for name, data in mine)
+        return fmt
+
 
 def export_stem(work_model, item, declaration=None):
     """Souche d'une entrée RENDUE : celle que l'app déclare (`output_name`), sinon la règle
@@ -988,15 +1050,34 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         app = work_model._meta.app_label
         render = export_builder_for(app) if is_late_binding(app) else None
         # Rien de servable : ni rendu, ni texte, ni sortie DÉCLARÉE, ni champ servi.
-        served = output_text or output_field
-        if (render is None and not _surface_of(work_model)
-                and not any(f.name == served for f in work_model._meta.get_fields())):
-            return JsonResponse({'error': 'aucune sortie fichier pour ce lot'}, status=404)
-        buf, fmt = zip_elements(work_model, _members(request, b), request, zip_declaration)
+        # Le CONTENU choisi au menu du lot (2026-11-27) : l'entrée, une sortie d'étape, ou tout.
+        content = request.GET.get('content') or (
+            f"output:{request.GET['output']}" if request.GET.get('output') else '')
+        if content:
+            from wama.common.utils.batch_common import card_label_of
+            archive = ResultArchive()
+            try:
+                fmt = archive.add_contents(work_model, _members(request, b), request, content,
+                                           zip_declaration, folder_of=card_label_of)
+            except ValueError:
+                return JsonResponse({'error': f'contenu inconnu : {content}'}, status=400)
+            buf = archive.zip()
+            fmt = fmt or content.replace(':', '_')
+        else:
+            served = output_text or output_field
+            if (render is None and not _surface_of(work_model)
+                    and not any(f.name == served for f in work_model._meta.get_fields())):
+                return JsonResponse({'error': 'aucune sortie fichier pour ce lot'}, status=404)
+            buf, fmt = zip_elements(work_model, _members(request, b), request, zip_declaration)
         name = (zip_name(b) if callable(zip_name) else zip_name) or (
             # L'idiome MESURÉ des trois apps late-binding : le format et le jour dans le nom.
             f"batch_{app}_{b.id}_{fmt}_{datetime.date.today()}.zip" if render is not None
             else f"{batch_model._meta.app_label}_batch_{b.id}.zip")
+        if content:
+            # Le contenu dans le nom : deux archives du même lot ne s'écrasent pas au téléchargement.
+            import os
+            stem, ext = os.path.splitext(name)
+            name = f"{stem}_{content.replace(':', '_')}{ext or '.zip'}"
         return FileResponse(buf, as_attachment=True, filename=name)
 
     @require_GET

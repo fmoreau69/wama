@@ -2714,7 +2714,10 @@ MECHANISMS = (
               "; et, pour TOUTE app, le PDF d'un lot dont les résultats sont des pages "
               "(`combine_lot`) — le PDF étant la sortie déclarée de la nature image "
               "(`CONVERTER_OUTPUT_FORMATS`), non un format de téléchargement ; et, pour toute app "
-              "qui rend ses éléments, leurs textes réunis en un document (`_joined_texts`)",
+              "qui rend ses éléments, leurs textes réunis en un document (`_joined_texts`). "
+              "Depuis le 2026-11-27, le CONTENU de l'archive au choix (`lot_content_entries` : "
+              "tout par dossier de card, les entrées déclarées, chaque sortie d'étape — servi par "
+              "`ResultArchive.add_contents`)",
               'wama/common/utils/export_formats.py', 'docs/construction/architecture/WAMA_APP_CONVENTIONS.md §6.3',
               annexes=('wama/common/templates/common/_download_button.html',
                        'wama/common/templatetags/wama_actions.py')),

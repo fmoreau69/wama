@@ -1,0 +1,236 @@
+"""Les gestes d'une FAMILLE de cards, dans le navigateur — le lot des cards dérivées d'une card, rangé
+SOUS elle, et le lot dérivé d'une de ces cards, rangé sous elle à son tour (2026-11-27).
+
+Demande de Fabien, le jour où il a vu le lot des pistes séparées sous sa card d'origine : « peux-tu
+revérifier que tous les gestes sont fonctionnels […] pour un lot sous une card d'origine et une
+imbrication multiple ». Les gestes d'un LOT plat sont joués chaque nuit (`<app>.batch_actions`,
+`<app>.delete_from_batch`, `<app>.settings`) ; aucun ne les jouait sur un lot RANGÉ (`.wama-derived`),
+où un geste peut porter sur le mauvais niveau — les cards du lot de la source avec celles du lot
+rangé dessous, un lot rangé qui replie celui qui le tient, un ZIP masqué.
+
+La famille est montée par la brique qui la fait naître en service (`derived_cards.derive_cards`),
+sur le TÉMOIN déclaré d'une surface de l'app (`ui_smoke_surfaces.mount_witness`), pour le compte de
+test — hors du contexte Playwright, retirée en sortie par la garde de montage. Les apps visées sont
+celles dont le modèle d'élément porte le lien (`DerivedCardMixin`) : aucune app nommée. Rien n'est
+LANCÉ : ▶ et les étapes du lot sont vérifiés présents, jamais cliqués (un traitement tiendrait le GPU).
+"""
+from pathlib import Path
+
+from django.conf import settings
+
+from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
+                       _test_session_key, _total_nettoye, accept_dialogs, witness_sample)
+from .ui_smoke_matching import _cookie
+
+#: L'état d'une famille dans la page : chaque lot rangé, sa source, ses cards à lui, son ⬇.
+_FAMILY_JS = """([source, lot, inner]) => {
+    const group = id => document.querySelector('.batch-group[data-batch-id="' + id + '"]');
+    const own = g => g ? window.WamaQueueActions.ownCards(g).map(c => c.dataset.id) : [];
+    const zip = g => { const z = g && g.querySelector('.batch-group-header [data-batch-zip]');
+                       return z ? {hidden: z.hidden, links: [...z.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))} : null; };
+    const outer = group(lot), deep = group(inner);
+    return {
+        source: !!document.querySelector('.wama-card[data-id="' + source + '"]'),
+        lotUnder: !!(outer && outer.closest('.wama-derived[data-derived-of="' + source + '"]')),
+        innerUnder: deep ? (deep.closest('.wama-derived') || {dataset: {}}).dataset.derivedOf : null,
+        innerInsideLot: !!(outer && deep && outer.contains(deep)),
+        own: own(outer), innerOwn: own(deep), zip: zip(outer), innerZip: zip(deep),
+        start: !!(outer && outer.querySelector('.batch-start-btn[data-batch-start-url]')),
+        lots: [...document.querySelectorAll('.wama-derived[data-derived-of="' + source + '"] > .batch-group')]
+                 .map(g => g.dataset.batchId)};
+}"""
+
+
+def _carriers():
+    """`[(surface, champ d'entrée)]` — une surface à témoin par modèle qui porte le lien de
+    dérivation, avec le champ FICHIER de l'entrée que sa spec de détail déclare (`source_file`)."""
+    from django.db.models import FileField
+    from wama.common.models import DerivedCardMixin
+    from wama.common.utils.detail_registry import DetailRegistry
+    from .ui_smoke_surfaces import witness_surfaces
+    found, seen = [], set()
+    for surface in witness_surfaces()[0]:
+        model = surface.model_class()
+        if model in seen or not issubclass(model, DerivedCardMixin):
+            continue
+        spec = (DetailRegistry.get(DetailRegistry.surface_of(model) or '') or {}).get('spec') or {}
+        form = spec.get('source_file')
+        names = form if isinstance(form, (list, tuple)) else [form] if form else []
+        field = next((n for n in names if isinstance(model._meta.get_field(n), FileField)), None)
+        if field:
+            seen.add(model)
+            found.append((surface, field))
+    return found
+
+
+def _mount_family(surface, field, user_id):
+    """La source (témoin de la surface), le lot de ses deux pistes, et le lot de deux cards dérivées
+    de la première piste. Rend `(source, lot, piste, lot rangé dessous, cards du lot)`."""
+    from wama.common.utils.batch_common import batch_of
+    from wama.common.utils.derived_cards import derive_cards
+    from wama.common.utils.media_paths import app_media_dir
+    from .ui_smoke_surfaces import mount_witness
+    model = surface.model_class()
+    source = model.objects.get(pk=mount_witness(surface, user_id))
+    folder = app_media_dir(model._meta.app_label, user_id, 'input')
+
+    def pieces(prefix, roles):
+        out = []
+        for role in roles:
+            content, ext = witness_sample('.wav')
+            rel = f'{folder}/wama_temoin_famille_{prefix}_{role}{ext}'
+            path = Path(settings.MEDIA_ROOT) / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            out.append((role, rel))
+        return out
+    cards = derive_cards(source, pieces(source.pk, ('drums', 'bass')), field=field)
+    inner = derive_cards(cards[0], pieces(cards[0].pk, ('kick', 'snare')), field=field)
+    return source, batch_of(cards[0]), cards[0], batch_of(inner[0]), cards
+
+
+def check_family_gestures(surface, field):
+    """Les gestes d'un lot RANGÉ sous sa source, et d'un lot rangé sous une de ses cards (ok, detail)."""
+    from django.db.models import Max
+    from wama.common.models import InputProvenance
+    from wama.common.services.nightly_tests import SkipScenario
+    from .ui_smoke import discoverable_pages
+
+    app = surface.app
+    path = next((p for label, p, _key in discoverable_pages() if label == app), f'/{app}/')
+    jeton = _test_session_key(app)
+    if not jeton:
+        raise SkipScenario('aucun compte de test disponible')
+    # Les traces de provenance que la naissance des pistes écrit (`record_provenance`) : la garde
+    # retire les lignes et leurs fichiers, pas ces traces — retirées après elle, celles du passage
+    # seulement (au-delà du dernier identifiant d'avant), d'une card qui n'existe plus.
+    trace_floor = InputProvenance.objects.aggregate(m=Max('pk'))['m'] or 0
+    try:
+        return _played(surface, field, app, path, jeton)
+    finally:
+        model = surface.model_class()
+        alive = set(model.objects.values_list('pk', flat=True))
+        stale = [t.pk for t in InputProvenance.objects.filter(pk__gt=trace_floor,
+                                                              object_type=model.__name__)
+                 if t.object_id not in alive]
+        InputProvenance.objects.filter(pk__in=stale).delete()
+
+
+def _played(surface, field, app, path, jeton):
+    """Le passage lui-même : montage gardé, gestes, verdict."""
+    from playwright.sync_api import sync_playwright
+    from wama.common.services.nightly_tests import get_test_user
+    verdicts = []
+    with _garde_de_montage(app, 'family', model=surface.model_class()) as cleaned:
+        source, lot, stem, inner, cards = _mount_family(surface, field, get_test_user().pk)
+        ids = [source.pk, lot.pk, inner.pk]
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_context(viewport={'width': 1500, 'height': 1100}).new_page()
+                page.context.add_cookies(_cookie(jeton))
+                accept_dialogs(page)
+                errors, failed = [], []
+                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                page.on('response', lambda r: failed.append(f'{r.status} {r.url.split("?")[0]}')
+                        if r.request.method == 'POST' and r.status >= 400 else None)
+                resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=45000)
+                wrong = _exiger_la_page(page, resp, path)
+                if wrong:
+                    return wrong
+                page.wait_for_timeout(1500)
+                state = page.evaluate(_FAMILY_JS, ids)
+                own = sorted(state['own'])
+                verdicts += [
+                    (state['source'] and state['lotUnder'], 'le lot des pistes est rangé sous sa source'),
+                    (state['innerUnder'] == str(stem.pk) and state['innerInsideLot'],
+                     'le lot dérivé d\'une piste est rangé sous elle, dans le lot (2 niveaux)'),
+                    (own == sorted(str(c.pk) for c in cards),
+                     f'le lot lit SES cards, pas celles du lot rangé dessous ({own})'),
+                    (len(state['innerOwn']) == 2, f'le lot rangé lit ses 2 cards ({state["innerOwn"]})'),
+                    (state['start'], '▶ du lot rangé présent (non cliqué : aucun traitement lancé)')]
+                z = state['zip'] or {}
+                verdicts.append((z and not z['hidden'] and any('content=inputs' in h for h in z['links'])
+                                 and any('content=all' in h for h in z['links']),
+                                 'le ⬇ du lot des pistes est montré, avec « Tout » et « Les entrées »'))
+                # L'archive servie : un vrai ZIP, ses deux pistes dedans.
+                got = page.evaluate("""async (url) => { const r = await fetch(url);
+                    const b = new Uint8Array(await r.arrayBuffer());
+                    return {status: r.status, zip: b[0] === 0x50 && b[1] === 0x4b, size: b.length}; }""",
+                                    next((h for h in z.get('links', []) if 'content=inputs' in h), ''))
+                verdicts.append((got['status'] == 200 and got['zip'],
+                                 f'« Les entrées » sert un ZIP ({got["status"]}, {got["size"]} o)'))
+                # Ouvrir le lot rangé, puis le lot rangé DANS lui : le premier reste ouvert.
+                for target in (lot.pk, inner.pk):
+                    page.locator(f'.batch-group[data-batch-id="{target}"] > .batch-group-header '
+                                 f'[data-bs-toggle="collapse"]').first.click(timeout=10000)
+                    page.wait_for_timeout(700)
+                opened = page.evaluate("""(ids) => ids.map(i => !!document.querySelector(
+                    '#batchItems' + i + '.show'))""", [lot.pk, inner.pk])
+                verdicts.append((opened == [True, True],
+                                 f'ouvrir le lot rangé dans un lot ne replie pas son parent ({opened})'))
+                # ⚙ du lot rangé, puis ⚙ d'une de ses cards : chacun ouvre sa modale.
+                for label, selector in (('du lot rangé', f'.batch-settings-btn[data-batch-id="{lot.pk}"]'),
+                                        ("d'une card du lot rangé", f'.settings-btn[data-id="{cards[1].pk}"]')):
+                    button = page.locator(f'{selector}:visible').first
+                    shown = False
+                    if button.count():
+                        button.click(timeout=10000)
+                        try:
+                            page.wait_for_selector('.modal.show', timeout=8000)
+                            shown = True
+                        except Exception:
+                            pass
+                        # Refermée par son bouton, comme un utilisateur (Échap ne suffit pas à
+                        # toutes les modales : la suivante ne recevait plus le clic).
+                        close = page.locator('.modal.show [data-bs-dismiss="modal"]').first
+                        if close.count():
+                            close.click(timeout=8000)
+                            page.wait_for_selector('.modal.show', state='detached', timeout=8000)
+                        page.wait_for_timeout(500)
+                    verdicts.append((shown, f'⚙ {label} ouvre sa modale'))
+                # ⧉ du lot rangé puis 🗑 du doublon : la source et son lot restent.
+                before = state['lots']
+                with page.expect_navigation(wait_until='load', timeout=30000):
+                    page.locator(f'.batch-duplicate-btn[data-batch-id="{lot.pk}"]').first.click(timeout=10000)
+                page.wait_for_load_state('networkidle', timeout=30000)
+                page.wait_for_timeout(1200)
+                after = page.evaluate(_FAMILY_JS, ids)['lots']
+                copies = [i for i in after if i not in before]
+                verdicts.append((len(copies) == 1, f'⧉ du lot rangé : un lot de plus sous la source '
+                                                   f'({before} → {after})'))
+                if copies:
+                    try:
+                        with page.expect_navigation(wait_until='load', timeout=30000):
+                            page.locator(f'.batch-delete-btn[data-batch-id="{copies[0]}"]').first.click(timeout=10000)
+                    except Exception:
+                        pass
+                    page.wait_for_load_state('networkidle', timeout=30000)
+                    page.wait_for_timeout(1200)
+                    final = page.evaluate(_FAMILY_JS, ids)
+                    verdicts.append((copies[0] not in final['lots'] and final['source']
+                                     and str(lot.pk) in final['lots'],
+                                     f'🗑 du doublon : retiré, la source et son lot restent ({final["lots"]})'))
+                keep = [e for e in errors if not any(tok in e for tok in IGNORED_CONSOLE)]
+                verdicts.append((not keep and not failed,
+                                 f'console : {len(keep)} erreur(s) {keep[:1]} ; POST en échec : {failed[:2]}'))
+            finally:
+                browser.close()
+    ko = [d for ok, d in verdicts if not ok]
+    detail = ' ; '.join(d for _ok, d in verdicts)
+    if cleaned:
+        detail += f' ; {_total_nettoye(cleaned)} objet(s) de montage nettoyé(s)'
+    return (not ko), (f'ÉCHEC : {" | ".join(ko)} — ' if ko else '') + detail
+
+
+def register_family_scenarios():
+    """Un scénario `<app>.family_gestures` par app dont les cards peuvent dériver d'une autre."""
+    from wama.common.services.nightly_tests import register
+    for surface, field in _carriers():
+        register(
+            id=f'{surface.app}.family_gestures', app=surface.app, stage='ui',
+            description=(f'File {surface.app} : les gestes d\'un lot rangé sous sa source et d\'un lot '
+                         f'rangé sous une de ses cards (ZIP, ⚙, ouverture, ⧉, 🗑 — rien n\'est lancé)'),
+            run=(lambda s=surface, f=field: (lambda ctx: check_family_gestures(s, f)))(),
+            timeout_s=300, vram_gb=0.0,
+        )

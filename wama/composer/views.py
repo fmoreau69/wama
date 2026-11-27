@@ -263,7 +263,6 @@ def _get_batches_list(user):
     from wama.composer.params import PARAMS_JSON as _COMPOSER_PARAMS_JSON
     batches = build_batches_list(user, batch_model=ComposerBatch, work_attr='generation',
                                  order_by='-created_at',
-                                 has_output=lambda g: bool(g.audio_output),
                                  # Réglages COMMUNS aux filles de la card mère (slot
                                  # meta_template — porté le 31/08) ; l'ETA agrégée
                                  # (`eta_ids`) vient de `build_batches_list`.

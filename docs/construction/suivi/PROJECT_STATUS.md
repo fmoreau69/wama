@@ -33363,3 +33363,40 @@ pour un port à colonne. **À valider par Fabien** ; aucune migration posée.
 `data-key` de `wama-params.js`) ; 16 contre-épreuves rouges sur 16 (boucle 8, arrivée et aperçu 8).
 `staticfiles/` resynchronisé. **Non vérifié** : au navigateur (bouton, Maj+L, boucle audible) ;
 relance des services ; une vraie analyse à l'arrivée par un worker.
+
+---
+
+## §PALIER — 2026-11-27, le ZIP d'un lot au CONTENU CHOISI ; les gestes d'une famille joués au navigateur
+
+> Demandes de Fabien du 27/11 : « la card de lot qui porte les pistes séparées ne propose pas le
+> zip […] c'est indispensable », puis « laisser le choix à l'utilisateur de ce qu'il veut dans le
+> zip avec un menu déroulant », et « revérifier que tous les gestes sont fonctionnels […] pour un
+> lot sous une card d'origine et une imbrication multiple ». Domiciles : `WAMA_APP_CONVENTIONS
+> §6.3` (variante « contenu au choix »), `MODES_QUEUE_UX §5quater` (joué au navigateur).
+
+**Cause mesurée (lecture seule, base réelle).** Le lot #1078 (9 pistes, 6 transcrites) avait son
+⬇ masqué : le composer comptait « a une sortie » sur son seul audio rendu (`has_output`), et ses
+partitions ne sont pas des résultats DÉCLARÉS — son ZIP de résultats était vide. Le lot #1077
+(6 pistes en attente) n'avait rien à offrir. La date de la séparation n'y était pour rien.
+
+**Livré.**
+- Le ⬇ d'un lot offre « Choisir le contenu » : **Tout** (un dossier par card, à son nom de file),
+  **Les entrées** (les pistes d'un lot dérivé), **chaque sortie d'étape** présente
+  (`export_formats.lot_content_entries`, `batch_download?content=` / `?output=`,
+  `ResultArchive.add_contents`). L'entrée se lit par `batch_identity.entry_file`, les sorties
+  d'étapes par `step_outputs` (le menu d'une card) — aucune lecture neuve. « Archive ZIP des
+  résultats » n'est plus offerte vide. Un lot de cards dérivées montre son ⬇ dès leur naissance
+  (`holds_derived`, `data-batch-derived`). `has_output` du composer retiré.
+- L'assistant reçoit les mêmes choix (`get_batch_result` → `contents`).
+- Scénario nocturne `<app>.family_gestures` (`ui_smoke_family.py`, toute app à `DerivedCardMixin`) :
+  famille à deux niveaux montée par `derive_cards`, 14 constats verts (serveur jetable, port 8028).
+
+**Vérifié.** 784 tests (toute garde qui lit ces briques + gardes transverses) : 2 rouges qui ne
+sont pas d'ici (`data-key` de `wama-params.js` ; `OneFileOneOwnerTest`, rouge aussi registre
+rétabli — `card_creator`, `sync_org_units`). Lots #1077 / #1078 rejoués en lecture seule (6 pistes ;
+9 pistes et leurs partitions, 19 fichiers dans « Tout »). 7 contre-épreuves rouges sur 7. Montage du
+scénario retiré en sortie (lignes, lots, fichiers, traces de provenance). **Non vérifié** :
+relance des services (le Python du ZIP n'est servi qu'après) ; ▶ du lot rangé, retrait d'UNE card
+d'un lot rangé, glisser-déposer d'une fille porteuse d'un lot (non joués).
+**Restes** : `has_output` de l'avatarizer (seconde règle « a une sortie ») ; partitions servies en
+ABC (MusicXML / MIDI au téléchargement, à décider).

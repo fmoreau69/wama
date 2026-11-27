@@ -694,8 +694,19 @@ Ce qui l'a permis :
 - une boucle de dérivation (donnée abîmée) laisse ses lignes au niveau supérieur ;
 - le suivi d'une card dit ses dérivées HORS de son lot (`derived`), seule ou fille d'un lot.
 Les gestes d'un lot ne portent PAS sur les lots rangés sous ses filles : chacun a les siens.
-⏳ Non vérifié au navigateur : le glisser-déposer d'une fille qui porte un lot rangé (la page se
-recharge après le geste) et le repli imbriqué à l'écran. ⏳ Au-delà de deux étages, l'affichage en
+✅ **Joué au navigateur le 2026-11-27** (demande de Fabien : « revérifier que tous les gestes sont
+fonctionnels […] pour un lot sous une card d'origine et une imbrication multiple ») — scénario
+nocturne `<app>.family_gestures` (`common/services/ui_smoke_family.py`, toute app dont le modèle
+porte `DerivedCardMixin`, aucune nommée) : une famille montée par la brique de naissance
+(`derive_cards`) sur le témoin d'une surface, DEUX niveaux (le lot des pistes sous sa source, et le
+lot dérivé d'une piste sous elle, dans le lot). 14 constats verts sur le composer, serveur jetable
+au code de l'arbre : rangement aux deux niveaux ; chaque lot lit SES cards (`ownCards`) ; ⬇ du lot
+montré avec « Tout » et « Les entrées », l'archive servie (ZIP, 200) ; ouvrir le lot rangé dans le
+lot rangé ne replie pas son parent ; ⚙ du lot rangé et ⚙ d'une de ses cards ouvrent leur modale ;
+⧉ du lot rangé ajoute un lot SOUS LA SOURCE, 🗑 du doublon le retire, source et lot restent ;
+0 erreur de console, 0 POST en échec ; montage retiré en sortie (lignes, lots, fichiers, traces de
+provenance). ⏳ Non joués : ▶ du lot et ses étapes (présents, jamais cliqués — un traitement tiendrait
+le GPU), le retrait d'UNE card d'un lot rangé, le glisser-déposer d'une fille qui porte un lot rangé. ⏳ Au-delà de deux étages, l'affichage en
 retrait devra céder à « entrer dans une card » — décision D9 de `ROUTE §10.7`, qui porte toute la
 réflexion sur le temps et l'imbrication (film, séquences, plans, pistes de marques, fragment).
 

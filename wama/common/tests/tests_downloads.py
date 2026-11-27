@@ -24,6 +24,7 @@ from pathlib import Path
 from django.conf import settings
 from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 from django.utils.http import content_disposition_header
 
 
@@ -384,6 +385,32 @@ class BatchCardZipButtonTests(SimpleTestCase):
         self.assertEqual({'zip': False, 'joined': [True, True]}, json.loads(ctx.call('run', 1, 2)))
         self.assertEqual({'zip': False, 'joined': [False, False]}, json.loads(ctx.call('run', 2, 2)))
 
+    def test_a_lot_of_derived_cards_shows_its_zip_before_any_success(self):
+        """2026-11-27, Fabien : the lot of the separated stems did not offer its ZIP — its cards
+        hold their stems from birth. Rendered shown, and the served script keeps it shown when no
+        card has succeeded ; the ZIP of an ordinary lot still waits for a result."""
+        from types import SimpleNamespace
+        from django.template.loader import render_to_string
+        from py_mini_racer import MiniRacer
+        batch_info = {'obj': SimpleNamespace(id=7, total=2, pk=7), 'items': [], 'has_success': False,
+                      'success_count': 0, 'running_count': 0, 'failure_count': 0, 'holds_derived': True}
+        html = re.sub(r'\s+', ' ', render_to_string(
+            'common/_batch_card.html', {'batch_info': batch_info, 'app': 'anonymizer',
+                                        'download_url': '/lot/7/dl/'}))
+        self.assertIn('data-batch-zip data-batch-derived>', html)
+        src = (Path(settings.BASE_DIR) / 'staticfiles/common/js/queue-actions.js').read_text(encoding='utf-8')
+        start = src.index('    function updateBatchHeader')
+        ctx = MiniRacer()
+        ctx.eval(src[start:src.index('\n    }\n', start) + 7] + """
+            function run(derived) {
+                const zip = {hidden: false, dataset: derived ? {batchDerived: ''} : {}};
+                const header = {dataset: {}, querySelectorAll: s => s === '[data-batch-zip]' ? [zip] : []};
+                updateBatchHeader({querySelector: () => header}, {total: 2, success_count: 0, has_success: false}, null);
+                return zip.hidden;
+            }""")
+        self.assertFalse(ctx.call('run', True), 'a lot of derived cards keeps its ZIP')
+        self.assertTrue(ctx.call('run', False), 'counter-proof : an ordinary lot hides it')
+
     def test_a_lot_of_pages_with_no_download_format_keeps_its_zip_in_the_menu(self):
         """The early-binding form : no declared format, the archive is an entry of its own."""
         from wama.common.utils import export_formats
@@ -419,3 +446,94 @@ class BatchCardZipButtonTests(SimpleTestCase):
                      for num, ligne in enumerate(chemin.read_text(encoding='utf-8').splitlines(), 1)
                      if pattern.search(ligne)]
         self.assertEqual([], coupables)
+
+
+class TheLotMenuOffersItsContentsTest(TestCase):
+    """2026-11-27, Fabien : « laisser le choix à l'utilisateur de ce qu'il veut dans le zip avec un
+    menu déroulant comme pour les téléchargements multiples ». The ⬇ of a lot offers everything (a
+    folder per card), the inputs, and each step output a card carries — on every model whose cards
+    derive from one another (the lot of the separated stems), no app named. The archive of the
+    results is not offered while no card has one."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from django.test import override_settings
+        self.tmp = tempfile.mkdtemp()
+        setting = override_settings(MEDIA_ROOT=self.tmp)
+        setting.enable()
+        self.addCleanup(setting.disable)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _carriers(self):
+        from django.apps import apps as django_apps
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.models import DerivedCardMixin
+        carriers = [m for m in django_apps.get_models() if issubclass(m, DerivedCardMixin)
+                    and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+        self.assertTrue(carriers, 'witness : a model whose cards can derive from one another')
+        return carriers
+
+    def _family(self, model):
+        """A source and the lot of its two derived cards, each holding its input file."""
+        from wama.common.tests.tests_queue_delete_contract import (SuppressionDansChaqueAppTest,
+                                                                   _instance, _lot_de)
+        from wama.common.utils.detail_registry import DetailRegistry
+        surface = DetailRegistry.surface_of(model)
+        form = DetailRegistry.get(surface)['spec']['source_file']
+        field = form[0] if isinstance(form, (list, tuple)) else form
+        account = SuppressionDansChaqueAppTest._compte_pour(self, surface)
+        source = _instance(model, account)
+        lot, cards = _lot_de(model, account, 2)
+        stems = []
+        for role, card in zip(('drums', 'bass'), cards):
+            rel = f'stems/{model._meta.model_name}_{card.pk}_{role}.wav'
+            (Path(self.tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(self.tmp) / rel).write_bytes(role.encode())
+            model.objects.filter(pk=card.pk).update(derived_from=source, derived_role=role, **{field: rel})
+            stems.append(Path(rel).name)
+        return account, lot, sorted(stems)
+
+    def test_the_menu_and_the_archives_of_a_lot_of_derived_cards(self):
+        import io
+        import zipfile
+        from wama.common.utils.batch_common import batch_elements
+        from wama.common.utils.export_formats import lot_menu
+        for model in self._carriers():
+            with self.subTest(model=model.__name__):
+                account, lot, stems = self._family(model)
+                app = model._meta.app_label
+                url = reverse(f'{app}:batch_download', args=[lot.pk])
+                menu = lot_menu(app, url, list(batch_elements(lot, model)), False)
+                values = [e['value'] for e in menu]
+                self.assertEqual(['content:all', 'content:inputs'], values[:2], values)
+                self.assertNotIn('zip', values, 'no card has a result : no empty archive offered')
+                # The assistant is given the same choices (`get_batch_result`, read by the API too).
+                from wama import tool_api
+                from wama.common.utils.detail_registry import DetailRegistry
+                told = tool_api.get_batch_result(account, DetailRegistry.surface_of(model), lot.pk)
+                self.assertEqual([e['url'] for e in menu[:2]],
+                                 [c['download_url'] for c in told.get('contents', [])][:2], told)
+                self.client.force_login(account)
+
+                def names(query):
+                    answer = self.client.get(url, query)
+                    self.assertEqual(200, answer.status_code, getattr(answer, 'content', b'')[:200])
+                    return sorted(zipfile.ZipFile(io.BytesIO(b''.join(answer.streaming_content))).namelist())
+                self.assertEqual(stems, names({'content': 'inputs'}))
+                folders = names({'content': 'all'})
+                self.assertTrue(folders and all(n.count('/') == 1 for n in folders),
+                                f'each file in the folder of its card : {folders}')
+                self.assertEqual(2, len({n.split('/')[0] for n in folders}), folders)
+                self.assertEqual(stems, sorted(n.split('/', 1)[1] for n in folders))
+                self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
+                # The queue says it : the lot of derived cards shows its ⬇ before any success.
+                from wama.common.utils.batch_common import build_batches_list
+                from wama.common.utils.batch_views import element_declaration
+                from wama.common.tests.tests_queue_delete_contract import _lot_de
+                link = element_declaration(model)['link']
+                plain, _cards = _lot_de(model, account, 2)
+                rows = {r['obj'].pk: r for r in build_batches_list(
+                    account, batch_model=type(lot), work_attr=link.get('fk_name'))}
+                self.assertEqual((True, False), (rows[lot.pk]['holds_derived'],
+                                                 rows[plain.pk]['holds_derived']))

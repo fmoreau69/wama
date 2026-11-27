@@ -4130,10 +4130,14 @@ def get_batch_result(user, app: str, batch_id: int) -> dict:
     join the batch into ONE file (the pages of a score, images into a PDF, texts into one
     document) and every item succeeded,
     `combined` gives that file — the single-file section of the batch card's download menu.
+    `contents` gives the other choices of that menu: everything (a folder per card), the inputs
+    (the separated stems of a lot of derived cards, downloadable before any card succeeded), and
+    each step output a card carries.
 
     Returns:
         {"batch_id", "status", "counts", "download_url", "link",
-         "combined": {"formats", "download_url", "link"}?} or {"error"}
+         "combined": {"formats", "download_url", "link"}?,
+         "contents": [{"label", "download_url", "link"}]?} or {"error"}
     """
     failure, payload = _batch_view(user, app, 'batch_status', batch_id, 'Résultats', method='get')
     if failure:
@@ -4145,7 +4149,28 @@ def get_batch_result(user, app: str, batch_id: int) -> dict:
               'download_url': url if done else '', 'link': absolute_url(url) if (url and done) else '',
               **({} if done else {'message': "Aucun résultat à télécharger pour l'instant."})}
     combined = _batch_combined(app, url, payload) if url else None
-    return {**result, 'combined': combined} if combined else result
+    result = {**result, 'combined': combined} if combined else result
+    # Le CONTENU au choix (2026-11-27) : les entrées du menu ⬇ du lot, tout, les entrées, chaque
+    # sortie d'étape — la même lecture que la card mère (`export_formats.lot_content_entries`). Les
+    # pistes d'un lot de cards dérivées s'y téléchargent avant qu'aucune n'ait réussi.
+    contents = _batch_contents(app, url, payload) if url else []
+    if contents:
+        result['contents'] = contents          # « aucun résultat » reste dit : ce n'en sont pas
+    return result
+
+
+def _batch_contents(app: str, zip_url: str, payload: dict) -> list:
+    """`[{label, download_url, link}]` — les contenus que le ⬇ du lot offre au choix, ou []."""
+    from wama.common.services.navigation import absolute_url
+    from wama.common.utils.export_formats import lot_content_entries
+    from wama.common.utils.preview_registry import PreviewRegistry
+    model = PreviewRegistry.get_model(app)
+    rows = payload.get('items') or []
+    if model is None or not rows:
+        return []
+    items = list(model.objects.filter(pk__in=[r['id'] for r in rows]))
+    return [{'label': str(e['label']), 'download_url': e['url'], 'link': absolute_url(e['url'])}
+            for e in lot_content_entries(zip_url, items)]
 
 
 def _batch_combined(app: str, zip_url: str, payload: dict):

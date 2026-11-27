@@ -323,13 +323,14 @@ def _own_formats(app_name: str, items) -> list:
     return found
 
 
-def step_outputs(item) -> list:
+def step_outputs(item, on_disk=True) -> list:
     """Les FICHIERS que les étapes du pipeline de l'élément ont écrits (`ProcessSpec.outputs`) et
     que le disque porte — `[{field, label, name, path}]` dans l'ordre du graphe ; `label` est celui
     de l'étape. Offerts au ⬇ de la card à côté de son résultat (2026-11-19, décision de Fabien :
     « avec tous les médias que porte la card, comment gère-t-on le bouton de téléchargement ? » —
     il ne donnait que le rendu du cover). Un fichier de DONNÉES (un index JSON) n'est pas offert :
-    c'est une écriture interne de l'étape. `[]` sans pipeline."""
+    c'est une écriture interne de l'étape. `[]` sans pipeline. `on_disk=False` : les champs
+    remplis seuls, sans lire le disque (le menu d'un lot, rendu à chaque affichage de la file)."""
     import os
     from pathlib import Path
     from django.conf import settings
@@ -345,9 +346,57 @@ def step_outputs(item) -> list:
             if not name or name.lower().endswith('.json'):
                 continue
             path = Path(settings.MEDIA_ROOT) / name
-            if path.is_file():
+            if on_disk is False or path.is_file():
                 out.append({'field': field, 'label': spec.label or spec.key,
                             'name': os.path.basename(name), 'path': path})
+    return out
+
+
+def has_declared_result(item):
+    """L'élément porte-t-il le résultat que sa spec de détail déclare (`result_file`, lu par
+    `spec_value`, le langage de la spec) ? Sur les champs, sans le disque : le menu d'un lot se rend
+    à chaque affichage de la file. None quand l'app n'a pas de spec (un adapter code) : on ne sait
+    pas. L'ENTRÉE déclarée a déjà sa lecture : `batch_identity.entry_file`."""
+    from wama.common.utils.detail_registry import DetailRegistry, spec_value
+    entry = DetailRegistry.get(DetailRegistry.surface_of(type(item)) or '') or {}
+    if not entry.get('spec'):
+        return None
+    form = entry['spec'].get('result_file')
+    if not form:
+        return False
+    try:
+        value = spec_value(item, form)
+    except Exception:
+        return False
+    return bool(getattr(value, 'name', value))
+
+
+def lot_content_entries(lot_url: str, items) -> list:
+    """Les CONTENUS qu'un lot offre à son ⬇, à côté de l'archive de ses résultats (2026-11-27,
+    demande de Fabien : « laisser le choix à l'utilisateur de ce qu'il veut dans le zip »,
+    comme le menu d'une card) : tout (un dossier par card), les entrées, puis chaque sortie
+    d'étape que porte au moins une card — servis par `batch_download?content=` / `?output=`
+    (`batch_views.ResultArchive.add_contents`). [] quand le lot n'a ni entrée ni sortie d'étape."""
+    if not lot_url:
+        return []
+    items = list(items or ())
+    fields = {}
+    for item in items:
+        for found in step_outputs(item, on_disk=False):
+            fields.setdefault(found['field'], found['label'])
+    from wama.common.services.batch_identity import entry_file
+    inputs = any(entry_file(item) for item in items)
+    if not inputs and not fields:
+        return []
+    join = '&' if '?' in lot_url else '?'
+    out = [{'value': 'content:all', 'label': str(_('Tout : entrées et sorties, un dossier par card')),
+            'icon': 'fas fa-folder-tree', 'url': f'{lot_url}{join}content=all'}]
+    if inputs:
+        out.append({'value': 'content:inputs', 'label': str(_('Les entrées')),
+                    'icon': 'fas fa-file-import', 'url': f'{lot_url}{join}content=inputs'})
+    out += [{'value': f'output:{field}', 'label': label, 'icon': 'fas fa-file-arrow-down',
+             'url': f'{lot_url}{join}output={field}'} for field, label in fields.items()]
+    out[0] = {**out[0], 'separator': True, 'heading': str(_('Choisir le contenu'))}
     return out
 
 
@@ -418,12 +467,23 @@ def lot_menu(app_name: str, lot_url: str, items, ready: bool) -> list:
     fichier unique. Sans fichier unique possible, la forme que l'app déclare (un lien, ou le menu
     de ses formats). Les entrées du fichier unique portent `joined`, et `hidden` tant que le lot
     n'a pas entièrement réussi (`queue-actions.js::updateBatchHeader` les montre alors)."""
+    items = list(items or ())
     archive = entries_for_app(app_name)
     joined = entries(combined_formats(app_name, items)) if lot_url else []
-    if not joined:
+    # Les CONTENUS au choix (2026-11-27) : tout, les entrées, chaque sortie d'étape.
+    contents = lot_content_entries(lot_url, items)
+    if not joined and not contents:
         return archive
+    # L'archive des RÉSULTATS seulement quand une card réussie en porte un (un lot de pistes pas
+    # encore traitées n'en a aucun : l'entrée rendrait une archive vide). Sans spec, on ne sait pas.
+    results = any(getattr(item, 'status', '') == 'SUCCESS'
+                  and has_declared_result(item) is not False for item in items)
     head = ([{**archive[0], 'heading': _('Archive ZIP')}, *archive[1:]] if archive else
-            [{'value': 'zip', 'label': _('Archive ZIP'), 'icon': 'fas fa-file-archive', 'url': lot_url}])
+            [{'value': 'zip', 'label': _('Archive ZIP des résultats'), 'icon': 'fas fa-file-archive',
+              'url': lot_url}] if results or not contents else [])
+    head += contents
+    if head and head[0].get('separator'):
+        head[0] = {**head[0], 'separator': False}       # aucun trait au-dessus de la 1re entrée
     base = combined_url(lot_url)
     return head + [{**e, 'url': f"{base}&format={e['value']}", 'joined': True, 'hidden': not ready,
                     'separator': not index, 'heading': _('Tout le lot en un seul fichier') if not index else ''}
