@@ -1014,6 +1014,16 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   la colonne de `prompt` (les liens enregistrés du Studio et deux gardes les lisent encore) ; les 10
   manifestes TTS du Hub qui disent encore `prompt` (aucun n'ouvre de port de card) ; puis
   avatarizer, translator, paroles du composer.
+  ✅ **Défauts relevés par le pilote, corrigés (2026-11-27)** : (a) l'exemple du gabarit de lot d'une
+  app générée suivait l'ordre alphabétique de TOUTES ses natures — `.mp3` pour le synthesizer, sa voix
+  de RÉFÉRENCE ; c'est désormais la nature de son entrée (`views_gen`, `a97942f42`) ; (b) les gestes
+  nocturnes ne cliquaient pas l'« Ajouter » qu'une PAGE câble, et déposaient un `.wav` qu'une app hors
+  domaine ne prend pas (`ui_smoke`, `2a1e42fa6`) : import de dossier du synthesizer et de sa jumelle,
+  aperçu de la jumelle au vert, gestes sautés enfin mesurés ; (c) les tests copiés d'une jumelle
+  suivent leur source (`app_sandbox substitute <jumelle> tests`, `da63f7e7f`). Révélés et laissés à
+  leur domaine : `composer.settings` (la modale montre `remix_stems` vrai, la base faux — refusion des
+  pistes), `synthesizer.voice_library_pick` (le bouton de voix recouvert par `.right-panel-content`
+  au point de clic — volet), le trou de glu « marche B » de `synthesizer_01` (processing).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle
