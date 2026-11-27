@@ -1078,6 +1078,29 @@ class TwinStaticFollowsItsSourceTest(SimpleTestCase):
             with self.assertRaisesRegex(CommandError, 'manifeste'):
                 cmd_sandbox.Command()._resync_static('writer_01')
 
+    def test_only_the_test_modules_are_copied_again_with_the_twin_renaming(self):
+        """The copied tests are the ORACLE of convergence (2026-11-27) : they follow their source,
+        like the static — `synthesizer_01` still imported a tool its source had removed."""
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'app' / 'static' / 'app').mkdir(parents=True)
+            (root / 'app' / 'static' / 'app' / 'index.js').write_text('x', encoding='utf-8')
+            (root / 'app' / 'views.py').write_text("x = 'app'\n", encoding='utf-8')
+            (root / 'app' / 'tests_creation.py').write_text(
+                "from wama.app.views import x\n", encoding='utf-8')
+            with patch.object(cmd_sandbox, 'WAMA_DIR', root):
+                written = cmd_sandbox._copy_package('app', 'app_01', only='tests')
+            self.assertEqual([root / 'app_01' / 'tests_creation.py'], written)
+            self.assertIn('wama.app_01.views', written[0].read_text(encoding='utf-8'))
+            self.assertFalse((root / 'app_01' / 'views.py').exists(), 'nothing but the tests')
+            self.assertFalse((root / 'app_01' / 'static').exists(), 'nothing but the tests')
+
+    def test_a_twin_born_from_a_manifest_has_no_tests_to_follow(self):
+        registry = [{'label': 'writer_01', 'generated_from': '', 'from_manifest': 'x.json'}]
+        with patch.object(cmd_sandbox, 'load_registry', return_value=registry):
+            with self.assertRaisesRegex(CommandError, 'manifeste'):
+                cmd_sandbox.Command()._resync_tests('writer_01')
+
 
 class DeadCopiedCardsTest(SimpleTestCase):
     """Generated templates that hold left the COPIED cards on disk, included by nothing — they

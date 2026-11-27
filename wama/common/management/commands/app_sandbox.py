@@ -209,14 +209,20 @@ def _rename_text(text: str, src: str, dst: str) -> str:
 def _copy_package(src: str, dst: str, only: str = '') -> list:
     """Copie wama/<src> → wama/<dst> avec renommages ; retourne la liste des fichiers écrits.
     `only` borne la copie à UN dossier de premier niveau (`static`, resynchronisation d'une
-    jumelle : le même geste que sa création, rien d'autre — 2026-10-12)."""
+    jumelle : le même geste que sa création, rien d'autre — 2026-10-12) — ou, `only='tests'`, aux
+    seuls modules de TEST (`sandbox.is_test_module`, 2026-11-27 : l'oracle de convergence suit sa
+    source, comme le static)."""
+    from wama.common.sandbox import is_test_module
     src_dir, dst_dir = WAMA_DIR / src, WAMA_DIR / dst
     written = []
     for path in sorted(src_dir.rglob('*')):
         rel = path.relative_to(src_dir)
         if any(part in SKIP_DIRS for part in rel.parts):
             continue
-        if only and rel.parts[0] != only:
+        if only == 'tests':
+            if path.is_dir() or not is_test_module(rel.parts):
+                continue
+        elif only and rel.parts[0] != only:
             continue
         # Dossiers d'app dans templates/ et static/ : renommés vers le label jumeau.
         parts = list(rel.parts)
@@ -873,7 +879,8 @@ class Command(BaseCommand):
         parser.add_argument('target', nargs='?',
                             help=f"substitute/revert : {sorted(_SUBSTITUTABLE)} — fichier à passer "
                                  "en GÉNÉRÉ ; substitute static : recopier le static/ de la "
-                                 "source ; glue : sortie du rôle codegen à appliquer")
+                                 "source ; substitute tests : recopier ses tests (l'oracle de "
+                                 "convergence) ; glue : sortie du rôle codegen à appliquer")
         parser.add_argument('--from-manifest', default='',
                             help="create : crée l'app DE ZÉRO depuis un manifeste `app` FICHIER "
                                  "(ex. manifests/app_drafts/writer.json) — sans app source "
@@ -917,6 +924,8 @@ class Command(BaseCommand):
             self._create(app, owner=opts.get('owner') or '')
         elif action == 'substitute' and ',' in (opts.get('target') or ''):
             self._substitute_chain(app, opts['target'])
+        elif action == 'substitute' and opts.get('target') == 'tests':
+            self._resync_tests(app)
         elif action == 'substitute' and opts.get('target') == 'static':
             self._resync_static(app)
         elif action == 'substitute':
@@ -1558,6 +1567,40 @@ class Command(BaseCommand):
         _save_entry(entry)
         style = self.style.SUCCESS if r.returncode == 0 else self.style.ERROR
         self.stdout.write(style(f'static : ' + ' ; '.join(details)))
+
+    def _resync_tests(self, label: str):
+        """Les tests COPIÉS d'une jumelle SUIVENT leur source — l'oracle de sa convergence
+        (`converge`, décision de Fabien du 2026-10-07) : recopiés avec le renommage de sa création
+        (`_copy_package(only='tests')`, depuis le texte de la SOURCE, donc jamais renommés deux
+        fois), et les copies dont la source a disparu retirées.
+
+        Pourquoi (2026-11-27) : la copie restait celle du jour de la création. Celle de
+        `synthesizer_01` importait encore `tool_api.synthesize_text`, retiré de la source le
+        2026-11-26 (`REMOVAL_LEDGER R250`) — la distance mesurée mêlait la jumelle et un oracle
+        périmé. Une jumelle née d'un manifeste n'a pas de source à suivre."""
+        from wama.common.sandbox import is_test_module
+        entry = next((e for e in load_registry() if e['label'] == label), None)
+        if not entry:
+            raise CommandError(f'{label} absent du registre.')
+        src = entry.get('generated_from')
+        if not src:
+            raise CommandError(f"{label} est née d'un manifeste : ses tests n'ont pas de source "
+                               "à suivre.")
+        twin_dir = WAMA_DIR / label
+        before = {p for p in twin_dir.rglob('*.py')
+                  if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(twin_dir).parts)
+                  and is_test_module(p.relative_to(twin_dir).parts)}
+        written = set(_copy_package(src, label, only='tests'))
+        orphans = sorted(before - written)
+        for path in orphans:
+            path.unlink()
+        details = [f'{len(written)} module(s) de test recopié(s) de {src}',
+                   f'{len(orphans)} copie(s) orpheline(s) retirée(s)']
+        entry.setdefault('substituted', {})['tests'] = {
+            'verdict': 'ok', 'details': details,
+            'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+        _save_entry(entry)
+        self.stdout.write(self.style.SUCCESS('tests : ' + ' ; '.join(details)))
 
     def _revert(self, label: str, target: str):
         """Ramène UNE cible substituée à sa copie témoin (`.temoin`) — le geste qu'aucun
