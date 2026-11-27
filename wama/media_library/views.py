@@ -715,11 +715,15 @@ def api_provider_download(request):
     # un dictionnaire écrit ici, une seconde déclaration à côté de la classe).
     # None = aucun téléchargement ; () = tout domaine en HTTPS ; (...) = ces domaines seuls.
     from urllib.parse import urlparse
+    from wama.common.utils.url_ingest import host_in
     parsed      = urlparse(download_url)
     allowed_domains = provider.download_domains
     if allowed_domains is None:
         return JsonResponse({'error': 'Téléchargement non autorisé pour ce provider'}, status=403)
-    if allowed_domains and not any(parsed.netloc.endswith(d) for d in allowed_domains):
+    # L'HÔTE est l'un de ces domaines ou l'un de leurs sous-domaines — la règle commune
+    # (`url_ingest.host_in`, 2026-11-27). `netloc.endswith(d)` jugeait la chaîne : un domaine nu
+    # déclaré (`pexels.com`) aurait laissé passer `evilpexels.com`.
+    if allowed_domains and not host_in(download_url, allowed_domains):
         return JsonResponse({'error': f'Domaine non autorisé : {parsed.netloc}'}, status=403)
     # `()` = « tout domaine en HTTPS » (`BaseProvider.download_domains`) : le schéma était accepté
     # en http aussi, contre la déclaration (audit du 2026-11-06).

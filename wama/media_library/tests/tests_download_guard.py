@@ -5,7 +5,7 @@
 import urllib.request
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.utils.url_guard import UrlRefusee
 from wama.media_library.providers.base import _CheckedRedirects, build_opener
@@ -31,7 +31,45 @@ class DownloadGuardTest(SimpleTestCase):
         with self.assertRaises(UrlRefusee):
             handler.redirect_request(request, None, 302, 'Found', {}, 'http://192.168.1.10/x')
 
+    def test_the_allowed_domains_are_judged_on_the_host_not_the_string(self):
+        # La règle commune (`url_ingest.host_in`, 2026-11-27) : un domaine nu déclaré ne laisse
+        # plus passer un hôte qui se TERMINE seulement par lui (`netloc.endswith`, avant).
+        from wama.common.utils.url_ingest import host_in
+        self.assertTrue(host_in('https://upload.wikimedia.org/a.jpg', ('wikimedia.org',)))
+        self.assertTrue(host_in('https://wikimedia.org/a.jpg', ('wikimedia.org',)))
+        for url in ('https://evilwikimedia.org/a.jpg', 'https://wikimedia.org.evil.net/a.jpg',
+                    'https://evil.net/?h=wikimedia.org'):
+            with self.subTest(url=url):
+                self.assertFalse(host_in(url, ('wikimedia.org',)))
+
     def test_the_connector_opener_carries_the_checked_redirects(self):
         with mock.patch('wama.common.external_sources.proxies_for', return_value=None):
             opener = build_opener('openverse')
         self.assertTrue(any(isinstance(h, _CheckedRedirects) for h in opener.handlers))
+
+
+class DownloadRouteDomainsTest(TestCase):
+    """La route de téléchargement juge les domaines DÉCLARÉS par la règle commune — avant tout
+    téléchargement (`views.api_provider_download`)."""
+
+    def test_a_host_merely_ending_with_an_allowed_domain_is_rejected_before_download(self):
+        import json
+        from django.contrib.auth import get_user_model
+        from wama.media_library.providers.wikimedia import WikimediaProvider
+        self.client.force_login(get_user_model().objects.create_user('wama_dl_user', password='x'))
+        body = {'provider': 'wikimedia', 'provider_id': '1', 'title': 'Essai', 'asset_type': 'image'}
+        with mock.patch.object(WikimediaProvider, 'download_domains', ('wikimedia.org',)), \
+                mock.patch.object(WikimediaProvider, 'download_bytes',
+                                  side_effect=RuntimeError('stop')) as downloaded:
+            for url, rejected in (('https://evilwikimedia.org/a.jpg', True),
+                                  ('https://upload.wikimedia.org/a.jpg', False)):
+                with self.subTest(url=url):
+                    r = self.client.post('/media-library/api/search/download/',
+                                         json.dumps({**body, '_download_url': url}),
+                                         content_type='application/json')
+                    if rejected:
+                        self.assertEqual(r.status_code, 403, r.content)
+                        self.assertIn('Domaine non autorisé', r.json()['error'])
+                    else:   # passé la garde des domaines : le téléchargement est tenté
+                        self.assertEqual(r.status_code, 502, r.content)
+        self.assertEqual(downloaded.call_count, 1)

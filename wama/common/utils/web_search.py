@@ -109,7 +109,16 @@ def read_web_page(url: str,
     finally:
         resp.close()
 
-    brut = b''.join(morceaux).decode(resp.encoding or 'utf-8', errors='replace')
+    # Sans encodage dans l'en-tête, `requests` pose ISO-8859-1 sur tout `text/*` : une page UTF-8
+    # qui ne le déclare que dans sa balise `<meta>` sortait accents brisés (relevé le 2026-11-27,
+    # l'ajout d'une page au RAG). Les octets se lisent alors comme le fait BeautifulSoup (balise
+    # `<meta>`, marque d'ordre, puis devinette) — ce que garde la voie des cards, qui enregistre la
+    # page telle quelle (`url_ingest.fetch_html_page`). Un encodage dans l'en-tête fait foi.
+    from bs4.dammit import UnicodeDammit
+    raw = b''.join(morceaux)
+    brut = (raw.decode(resp.encoding or 'utf-8', errors='replace') if 'charset=' in ctype
+            else UnicodeDammit(raw, is_html='html' in ctype).unicode_markup
+            or raw.decode('utf-8', errors='replace'))
     texte = html_to_readable_text(brut) if 'html' in ctype else brut.strip()
     tronque_chars = len(texte) > max_chars
     if tronque_chars:

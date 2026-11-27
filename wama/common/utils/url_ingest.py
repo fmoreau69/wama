@@ -39,7 +39,7 @@ _BROWSER_HEADERS = {
 }
 
 
-def _host_in(url: str, domains) -> bool:
+def host_in(url: str, domains) -> bool:
     """L'HÔTE de l'URL est-il l'un de ces domaines (ou un sous-domaine) ? Lu sur l'hôte et non
     sur la chaîne entière : `https://example.org/?ref=youtube.com` n'est pas YouTube."""
     host = (urlparse(str(url or '')).hostname or '').lower()
@@ -48,7 +48,7 @@ def _host_in(url: str, domains) -> bool:
 
 def is_media_platform(url: str) -> bool:
     """URL d'une plateforme média (vidéo ou son) — téléchargée par yt_dlp, jamais lue en page."""
-    return _host_in(url, MEDIA_PLATFORM_DOMAINS)
+    return host_in(url, MEDIA_PLATFORM_DOMAINS)
 
 
 #: Hôtes YouTube — dont l'adresse d'une vidéo se réduit à son identifiant (`canonical_media_url`).
@@ -68,7 +68,7 @@ def canonical_media_url(url: str) -> str:
     (une playlist seule), l'adresse est rendue telle quelle — `ensure_single_media` la refusera."""
     from urllib.parse import parse_qs
     text = str(url or '').strip()
-    if not _host_in(text, _YOUTUBE_DOMAINS):
+    if not host_in(text, _YOUTUBE_DOMAINS):
         return text
     parsed = urlparse(text)
     host = (parsed.hostname or '').lower()
@@ -111,7 +111,7 @@ def url_nature(url: str) -> str:
       - sans extension (`github.com/turgu1/uPDF`) → '' : une page ou un fichier, l'en-tête le dira.
     """
     if is_media_platform(url):
-        return 'audio' if _host_in(url, AUDIO_PLATFORM_DOMAINS) else 'video'
+        return 'audio' if host_in(url, AUDIO_PLATFORM_DOMAINS) else 'video'
     ext = os.path.splitext(unquote(urlparse(str(url or '')).path))[1].lower()
     if not ext:
         return ''

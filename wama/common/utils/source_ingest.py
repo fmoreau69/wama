@@ -366,7 +366,7 @@ def schedule_ingest(instance) -> bool:
     if not spec or instance.pk is None:
         return False
     url = _source_url(instance, spec)
-    if not url.lower().startswith(('http://', 'https://')) or _has_target(instance, spec):
+    if not is_remote(url) or _has_target(instance, spec):
         return False
     try:
         import hashlib

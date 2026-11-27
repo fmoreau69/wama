@@ -80,6 +80,28 @@ class ReadWebPageTests(SimpleTestCase):
         self.assertTrue(rendu['truncated'])
         self.assertLess(len(rendu['text']), 11_000)
 
+    def _read(self, content, ctype, encoding):
+        response = _ReponseHttp(content=content, headers={'Content-Type': ctype},
+                                encoding=encoding, url='https://example.org/labo')
+        with mock.patch('wama.common.utils.url_guard.verifier_url'), \
+                mock.patch('requests.get', return_value=response):
+            return web_search.read_web_page('https://example.org/labo')['text']
+
+    def test_a_page_whose_encoding_is_only_in_its_meta_tag_reads_right(self):
+        # Sans charset dans l'en-tête, `requests` pose ISO-8859-1 (2026-11-27) : la page UTF-8
+        # du labo, ajoutée au RAG, sortait « Ã© » pour « é ».
+        page = ('<html><head><meta charset="utf-8"><title>Équipe</title></head>'
+                '<body><main>Sécurité et ergonomie des véhicules</main></body></html>').encode()
+        text = self._read(page, 'text/html', 'ISO-8859-1')
+        self.assertIn('Sécurité et ergonomie des véhicules', text)
+        self.assertNotIn('Ã', text)
+
+    def test_an_encoding_given_by_the_header_is_still_followed(self):
+        # Contre-épreuve : l'en-tête qui déclare son encodage fait foi, même contre la balise.
+        page = ('<html><head><meta charset="utf-8"></head><body><main>Été</main></body></html>'
+                ).encode('latin-1')
+        self.assertIn('Été', self._read(page, 'text/html; charset=ISO-8859-1', 'ISO-8859-1'))
+
     def test_un_type_media_est_renvoye_vers_url_ingest(self):
         reponse = _ReponseHttp(content=b'\x00\x01', headers={'Content-Type': 'video/mp4'},
                                url='https://example.org/film.mp4')

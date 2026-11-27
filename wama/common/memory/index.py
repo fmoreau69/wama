@@ -335,13 +335,14 @@ def add_url_to_rag(user, url, *, level='', org_unit=''):
     le gestionnaire de fichiers puis « Ajouter au RAG ». `source_id` = `url:<uid>:<empreinte de
     l'adresse>` : re-ajouter la même adresse RELIT la page et met le document à jour ;
     `source_ref` = l'adresse finale, ce que « Mon RAG » affiche et que le rappel cite."""
+    from wama.common.utils.source_ingest import is_remote
     from wama.common.utils.url_guard import UrlRefusee
     from wama.common.utils.web_search import read_web_page
 
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
     url = (url or '').strip()
-    if not url.lower().startswith(('http://', 'https://')):
+    if not is_remote(url):
         return _refusal("une adresse web commence par http:// ou https://")
     level, unit = _gesture_level(user, level, org_unit)
     if level not in WRITE_LEVELS:
