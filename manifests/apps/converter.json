@@ -1221,7 +1221,7 @@
               "item": "settingsQualityIntent",
               "panel": "panelQualityIntent"
             },
-            "effect_source": "converter",
+            "effect_source": "encoding_quality",
             "empty_label": "",
             "group": "sortie",
             "help": "Guide les réglages d'encodage : à gauche léger et rapide (web), à droite la meilleure qualité. Les réglages qu'il pose se retouchent dans « Avancé ».",

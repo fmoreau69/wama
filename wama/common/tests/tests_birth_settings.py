@@ -185,6 +185,26 @@ class ASliderThatWritesSettingsTest(TestCase):
                                           {'speed': '60', 'quality': '42'}, context={'nature': 'image'})
         self.assertEqual(42, self._born()['quality'])
 
+    def test_every_source_named_by_a_schema_is_registered(self):
+        """2026-11-27 : the converter's source was keyed by its APP name, which a twin's generation
+        renames (`converter` → `converter_01`) — the twin declared a source nobody registers, and
+        its births and its note said nothing. A source key is never an app name ; every one that
+        a declared schema names (twins included) has its declination."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.effect_sources import _SOURCES
+        from wama.common.utils.param_schema import _pget, declared_param_schemas
+        declared = []
+        for app in APP_CATALOG:
+            for schema_name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
+                for p in schema:
+                    source = _pget(p, 'effect_source')
+                    if source:
+                        declared.append(source)
+                        with self.subTest(app=app, schema=schema_name):
+                            self.assertIn(source, _SOURCES)
+                            self.assertNotIn(source, APP_CATALOG, 'a source key is not an app name')
+        self.assertTrue(declared, 'no schema declares a slider that writes settings')
+
     def test_the_note_reads_the_common_route_of_the_source(self):
         from django.urls import reverse
         url = reverse('common:intent_effect', args=[self.SOURCE])
@@ -193,6 +213,10 @@ class ASliderThatWritesSettingsTest(TestCase):
         self.assertEqual({}, self.client.get(url, {'nature': 'text', 'position': '70'}).json()['effect'])
         self.assertEqual({}, self.client.get(reverse('common:intent_effect', args=['unknown']),
                                              {'position': '70'}).json()['effect'])
+        # The assistant reads the same route (`/api-outils` : a route gets its tool).
+        from wama import tool_api as T
+        self.assertEqual({'quality': 70, 'flip': True}, T.TOOL_REGISTRY['get_slider_effect'](
+            self.user, self.SOURCE, 70, {'nature': 'image'})['effect'])
 
 
 REAL_APPS = ('anonymizer', 'avatarizer', 'composer', 'converter', 'describer', 'enhancer',

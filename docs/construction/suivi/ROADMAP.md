@@ -8975,6 +8975,19 @@ Les questions posées, telles quelles :
   `_quality_spread` — un outil qui ne poste que la position ; l'interface, elle, poste les champs
   que le curseur a écrits), la trace `quality_preset`, et l'arrivée de la nature d'une ligne d'URL
   (`tasks._derive_media_type`).
+  ✅ *2026-11-27 :* la clé de la source s'appelait `converter` — le NOM de l'app, que la génération
+  d'une jumelle renomme (`converter_01`) : la jumelle déclarait une source que personne n'inscrit.
+  Elle s'appelle `encoding_quality` ; garde `test_every_source_named_by_a_schema_is_registered`
+  (toute source qu'un schéma nomme, jumelles comprises, est inscrite et n'est pas un nom d'app ;
+  contre-épreuve rouge). La route a son outil d'assistant, `get_slider_effect`. Jumelles :
+  `enhancer_01` (vues) et `imager_01` (schéma) régénérées ; ⏳ `converter_01` et `transcriber_01`
+  ne se remettent à jour qu'en les RECRÉANT (`app_sandbox remove` + `create` + substitutions) — le
+  modèle généré du converter perd `cross_app_options` que sa glu lit, les vues générées du
+  transcriber n'ont pas deux fonctions que sa glu importe, et leurs copies datent du 06/11
+  (`channels` en 4 caractères, sans `encoder_preset` ; vues qui passent encore
+  `item_empty_is_value`). Mesuré : `transcriber_01` est vide, `converter_01` ne porte que cinq lots
+  vides du compte des tests nocturnes (`wama_nightly_dev`). Recréation soumise à Fabien ; les
+  mots-clés de R248 se retirent après.
 - **Les profils de réglages de l'utilisateur, et leur ÉDITION** : l'alignement n'est peut-être pas
   terminé. *Mesuré :* la table commune `common.UserAppSetting` (avec `ElementPreference`) cohabite
   avec TROIS modèles propres à une app — `converter.ConversionProfile`, `cam_analyzer.AnalysisProfile`,

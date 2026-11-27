@@ -14,12 +14,12 @@ class ConverterConfig(AppConfig):
         from wama.common.utils.port_fields import register_port_fields
         register_port_fields(ConversionJob, {'work': 'input_file'})
         register_app_preview('converter', ConversionJob, file_field='input_file')
-        # Ce qu'écrit le curseur rapide/qualité (`Param.effect_source="converter"`) : la déclinaison
+        # Ce qu'écrit le curseur rapide/qualité (`Param.effect_source="encoding_quality"`) : la déclinaison
         # de sa table selon la nature de l'élément — lue par la naissance, la mémoire du volet et la
         # note sous le curseur, toutes communes (`common/utils/effect_sources`, 2026-11-26).
         from wama.common.utils.effect_sources import register_effect_source
         from .utils.quality_presets import values_for_intent
-        register_effect_source('converter', lambda carriers, position: values_for_intent(
+        register_effect_source('encoding_quality', lambda carriers, position: values_for_intent(
             carriers.get('media_type') or '', position))
 
         # Invariant « un lot sans membre n'existe pas ». Le converter est la seule app à

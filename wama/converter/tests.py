@@ -454,7 +454,7 @@ class QuickConvertTakesTheCommonSliderTest(TestCase):
         # The slider it serves says its effect itself (`effect_source`), read at the COMMON route of
         # its source (2026-11-26) — this view no longer serves an effect of its own.
         slider = next(p for p in data['schema'] if p['name'] == 'quality_intent')
-        self.assertEqual('converter', slider['effect_source'])
+        self.assertEqual('encoding_quality', slider['effect_source'])
         self.assertNotIn('effect', data)
         effect = reverse('common:intent_effect', args=[slider['effect_source']])
         self.assertEqual({'quality': 98}, self.client.get(

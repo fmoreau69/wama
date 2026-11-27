@@ -2064,6 +2064,28 @@ def get_converter_presets(user) -> dict:
 
 
 @tool_effect(READ)
+def get_slider_effect(user, source: str, position: int, carriers: dict = None) -> dict:
+    """
+    What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
+    writes, as the note under the slider says them. Read from the common route
+    (`common:intent_effect`).
+
+    Args:
+        source: the slider's declared source (`effect_source` of its setting, e.g.
+            'encoding_quality' for the converter's slider).
+        position: the slider position, 0 (quick) to 100 (quality).
+        carriers: what the element carries that the effect depends on, e.g.
+            {'media_type': 'video'}.
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    failure, payload = _page_view(user, 'common:intent_effect', "Effet d'un curseur",
+                                  args=(source,), method='get',
+                                  data={**(carriers or {}), 'position': position})
+    return failure or payload
+
+
+@tool_effect(READ)
 def get_image_resolutions(user, model: str = '') -> dict:
     """
     The image sizes the imager offers: with `model`, the resolutions recommended for that model
@@ -5376,6 +5398,7 @@ TOOL_REGISTRY = {
     # Les SOURCES d'options d'un réglage d'app (2026-11-17, critère `tool_routes`) : la route de la
     # page, appelée au nom du compte.
     'get_converter_presets':         get_converter_presets,
+    'get_slider_effect':             get_slider_effect,
     'get_image_resolutions':         get_image_resolutions,
     'free_memory':                   free_memory,
     'free_gpu_for_item':             free_gpu_for_item,
@@ -5447,6 +5470,7 @@ _TRIAD = (('add', 'add_to_', ''), ('start', 'start_', ''), ('status', 'get_', '_
 # 2026-11-26, `REMOVAL_LEDGER R250`). `None` = outil TRANSVERSE (aucun gating d'app).
 TOOL_APP_OVERRIDE = {
     'get_converter_presets': 'converter',
+    'get_slider_effect':   None,
     'get_image_resolutions': 'imager',
     'sam3_examples':       'anonymizer',
     'list_media_assets':   'media_library',
@@ -7388,6 +7412,8 @@ ROUTE_TOOLS = {
     # The OPTION SOURCES of an app's settings (2026-11-17, conformity criterion `tool_routes`) :
     # each tool calls the route's own view, or reads what it reads.
     'converter:api_presets': 'get_converter_presets',
+    # What a slider that WRITES settings sets at a position (`Param.effect_source`, 2026-11-27).
+    'common:intent_effect': 'get_slider_effect',
     'imager:api_model_resolutions': 'get_image_resolutions',      # `model=…`
     'imager:api_all_resolutions': 'get_image_resolutions',        # no model : every preset
     # The avatars a user may NAME (`system_assets.nameable_avatars`) : the media library's

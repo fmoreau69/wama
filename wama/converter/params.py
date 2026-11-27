@@ -89,7 +89,7 @@ PARAMS = [
                          show_if={"field": "media_type", "in": ["image", "video", "audio"]},
                          # Ce que chaque position POSE, dit sous le curseur et écrit dans les champs
                          # (`converter:api_presets`, `values_for_intent`) — 2026-11-25.
-                         effect_source="converter",
+                         effect_source="encoding_quality",
                          help="Guide les réglages d'encodage : à gauche léger et rapide (web), à "
                               "droite la meilleure qualité. Les réglages qu'il pose se retouchent "
                               "dans « Avancé ».")),
