@@ -1123,13 +1123,19 @@ def _add_after_deposit(page, field) -> bool:
     crée ce que le dépôt créait. Les scénarios qui MONTENT un élément par un dépôt (duplication,
     réglages, démarrage, lot, dossier) cliquent donc ce bouton après leur dépôt — rien de plus.
     `field` : le champ déposé (sélecteur ou élément). Rend True si le bouton a été cliqué ; False
-    sans bouton câblé par l'import (une page qui câble son ajout : `.add`) ou bouton encore grisé."""
+    sans bouton « Ajouter » ou bouton encore grisé.
+
+    Le bouton que la PAGE câble (`[data-entry-add="page"]` : synthesizer, imager, avatarizer,
+    composer…) crée aussi (2026-11-27) : seul celui de la voie d'import était cliqué, et sur ces
+    cards un dépôt de montage ne créait RIEN — `<app>.folder_import` rouge (« aucune requête »),
+    `duplicate_delete` / `settings` sautés (« le dépôt de montage n'a créé aucun élément »)."""
     handle = page.query_selector(field) if isinstance(field, str) else field
     if handle is None:
         return False
     page.wait_for_timeout(300)               # la voie d'import joint le fichier (asynchrone)
     return bool(handle.evaluate("""(e) => { const c = e.closest('[data-wama-ports]');
-        const b = c && c.querySelector('[data-entry-add="import"]');
+        const b = c && (c.querySelector('[data-entry-add="import"]')
+                        || c.querySelector('[data-entry-add="page"]'));
         if (!b || b.disabled) return false; b.click(); return true; }"""))
 
 
@@ -4237,6 +4243,15 @@ def _source_resolvable(app: str, combien: int = 2):
             ext = next((f'.{e}' for nature in accepts(app, nightly_tests.current_page_domain)
                         for e in natures.get(nature, ())
                         if f'.{e}' in WITNESS_WRITERS and accepts_file(app, f'x.{e}')), '.wav')
+        else:
+            # Sans domaine de page, la même règle sur les extensions que l'APP déclare : un `.wav`
+            # qu'elle ne prend pas n'est pas un témoin (2026-11-27). La jumelle du synthesizer le
+            # rangeait comme texte à dire, et sa visionneuse s'ouvrait sans face Entrée.
+            from wama.common.app_registry import APP_CATALOG, accepts_file
+            if not accepts_file(app, 'x.wav'):
+                declared = (APP_CATALOG.get(app) or {}).get('input_extensions') or ()
+                ext = next((x for x in (e.lower() if e.startswith('.') else f'.{e.lower()}'
+                                        for e in declared) if x in WITNESS_WRITERS), '.wav')
         if ext != '.wav':
             body = WITNESS_WRITERS[ext](ext)
         rels, cibles = [], []
