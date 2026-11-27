@@ -5129,6 +5129,18 @@ sont souvent les mêmes »*) ; puis B.
     modèle qui l'a vue, aujourd'hui absente d'une union, `detections.merge`), un score étalonné
     gardé à côté du score brut, et des seuils mesurés relus sur cette échelle — mesure avant/après
     et décision d'abord.
+    **Mesuré le 2026-11-27** (11 balayages rangés, WIDER 400 images, LPR v11 500 images ; les 19
+    mesures principales du choix des modèles inchangées, 3 226 images) — score brut → précision
+    locale à 0,15 / 0,25 / 0,50 : visages yolov9e 0,16 / 0,27 / 0,55, yolov12l 0,17 / 0,28 / 0,66,
+    yolov9s 0,23 / 0,38 / 0,70, EgoBlur 0,21 / 0,30 / 0,64 ; plaques EgoBlur 0,02 / 0,05 / 0,50,
+    RT-DETR 0,34 / 0,34 / 0,68, SAM3 0,02 / 0,03 / 0,23, finetune-v1s 0,07 / 0,15 / 0,38,
+    yolov8m_face_plate_1080p 0,44 / 0,57 / 0,76. ⚠ **Ne PAS appliquer ③ aux plaques sur ce seul
+    jeu** : LPR v11 est FACILE, ses vraies plaques ont toutes un score haut, les scores faibles y
+    sont des fausses alertes — sur les caméras embarquées du labo, c'est l'inverse (EgoBlur 59,5 %
+    de rappel à 0,1 contre 50 % à 0,25, 2026-10-10) : étalonner sur LPR v11 ferait DÉFLOUTER les
+    plaques réelles. Les visages bougent peu (YOLO proche de l'identité). Préalable : un jeu de
+    plaques des caméras du labo (vraies boîtes), puis ③ par classe, la classe sans jeu
+    représentatif restant non étalonnée.
 
 **Restes nommés (2026-11-25)** : ✅ B : attributs tirés de la DESCRIPTION, relations et rang
 (ci-dessus) ; ✅ le rang par objet sur une vidéo (sans attendre D : piste ou chaîne) ; ✅ un texte
