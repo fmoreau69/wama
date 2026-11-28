@@ -194,7 +194,11 @@ class ArrivalThroughTheAssistantTest(_ArrivalMedia, TestCase):
 
     def _add(self, work_file):
         from wama import tool_api as T
-        return T.execute_tool('add_to_synthesizer', {'work_file': work_file}, self.user,
+        # The argument where several files arrive is DECLARED (`arrival_arguments` : the work port
+        # of the card) — `work_text` since the text to say is a content (2026-11-26), never a
+        # name written here.
+        argument, = T.arrival_arguments('add_to_synthesizer')
+        return T.execute_tool('add_to_synthesizer', {argument: work_file}, self.user,
                               model_call=True)
 
     def test_two_texts_given_in_one_call_arrive_as_one_batch_in_the_given_order(self):
@@ -212,7 +216,10 @@ class ArrivalThroughTheAssistantTest(_ArrivalMedia, TestCase):
         self.assertEqual(2, out.get('count'), out)
 
     def test_a_refused_file_is_named_and_the_others_are_created(self):
-        out = self._add([self._temp('kept.txt', b'Kept.'), f'users/{self.user.id}/temp/missing.txt'])
+        # The work port of this card is a text CONTENT (`work_text`) : a value that names NO file is
+        # a text to say (`tool_api._text_as_file`), so the refused one is a file the account cannot
+        # receive — a connected folder that is not theirs, a form that is never a text.
+        out = self._add([self._temp('kept.txt', b'Kept.'), 'mounts/999999/missing.txt'])
         self.assertEqual(1, out.get('count'), out)
         self.assertEqual(['missing.txt'], [e['file'].rsplit('/', 1)[-1] for e in out['errors']])
         self.assertNotIn('batch_ids', out)
@@ -300,11 +307,15 @@ class ArrivalArgumentsAreDeclaredTest(TestCase):
         travail qui ne la porte pas (un résultat existant) prend UN fichier, ici comme sur la card."""
         from unittest import mock
 
+        from wama import tool_api as T
         from wama.studio.services import generic_runner
-        port = {'id': 'work_file', 'group': 'travail', 'types': ['document'], 'label': 'Fichier'}
+        # The work port the tool really reads (its declared arrival argument), judged with and
+        # without `multi` — its name follows the card, it is not written here.
+        argument, = T.arrival_arguments('add_to_synthesizer')
+        port = {'id': argument, 'group': 'travail', 'types': ['document'], 'label': 'Fichier'}
         # The ports the TOOL drew its signature from (`_tool_ports`, 2026-11-26) : they judge its
         # arguments.
-        for multi, expected in ((True, {'work_file'}), (False, set())):
+        for multi, expected in ((True, {argument}), (False, set())):
             with self.subTest(multi=multi), mock.patch.object(
                     generic_runner, '_tool_ports', return_value=[dict(port, multi=multi)]):
                 self.assertEqual(expected, generic_runner.work_arguments('synthesizer'))

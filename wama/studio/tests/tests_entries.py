@@ -193,6 +193,23 @@ class LineToPortsTest(SimpleTestCase):
         self.assertEqual('named.png', ports['work_image'], 'the port name wins over the role alias')
         self.assertEqual({}, settings_)
 
+    def test_the_text_of_a_line_enters_by_the_text_port_the_card_types_in(self):
+        """A card without an instruction types its text CONTENT (`work_text`, a work port) : the
+        `-p` of a line goes there — « the port of the prompt group » refused every line of a lot of
+        texts (measured 2026-11-28 on the node whose text to say is a content). A line that also
+        gives its file on that port keeps the file : one OR the other, as on the card."""
+        from wama.common.utils.batch_parsers import line_to_ports
+        content = [{'id': 'reference_voice', 'group': 'reference', 'types': ['audio']},
+                   {'id': 'work_text', 'group': 'travail', 'types': ['prompt', 'document']}]
+        self.assertEqual({'work_text': 'Bonjour'},
+                         line_to_ports({'prompt': 'Bonjour', 'line_num': 1}, content)[0])
+        self.assertEqual({'work_text': 'users/1/a.txt', 'reference_voice': 'users/1/v.wav'},
+                         line_to_ports({'input': 'users/1/a.txt', 'prompt': 'Bonjour',
+                                        'reference': 'users/1/v.wav'}, content)[0])
+        # An instruction keeps the text when the card has both (the instruction is its cell).
+        both = content + [{'id': 'prompt', 'group': 'prompt', 'types': ['prompt']}]
+        self.assertEqual({'prompt': 'Bonjour'}, line_to_ports({'prompt': 'Bonjour'}, both)[0])
+
     def test_a_role_without_a_port_is_refused_by_its_name(self):
         from wama.common.utils.batch_parsers import line_to_ports
         only_work = [{'id': 'work_file', 'group': 'travail', 'types': ['image']}]

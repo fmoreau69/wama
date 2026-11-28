@@ -704,7 +704,10 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     alias ») : une colonne (ou une option `--<port>`) qui porte le NOM d'un port va à ce port ;
     les rôles restent des alias, chacun vers le port de son groupe :
       • `input` (`-i`)     → le port de travail principal (`entry_form`) ;
-      • `prompt` (`-p`)    → le port de consigne ;
+      • `prompt` (`-p`)    → le port TEXTE principal (`principal_text_port` : la consigne, sinon
+                             le contenu texte — le texte à dire du synthesizer, `work_text` ; une
+                             ligne qui donne AUSSI son `-i` sur ce port garde le fichier, « l'un
+                             ou l'autre » de la card) ;
       • `reference` (`-r`) → un port de référence, à défaut un port de travail que l'`input` ne
                              prend pas (l'avatar de l'avatarizer, `-r` dans son lot) — celui de
                              la NATURE du fichier quand il y en a plusieurs (le composer :
@@ -713,7 +716,7 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     qu'aucun port de ce nœud ne reçoit : une colonne ne se perd pas en silence.
     `ports` : la forme de `studio_node_ports()['inputs']`. Écrit le 2026-10-20 pour le Studio,
     qui range une ligne pour n'importe quelle app — aucune vue d'app ne le partageait."""
-    from wama.common.app_registry import category_of_path, entry_form
+    from wama.common.app_registry import category_of_path, entry_form, principal_text_port
     ids = [p.get('id') for p in ports or [] if p.get('id')]
     group = {p.get('id'): p.get('group') for p in ports or []}
     types = {p.get('id'): p.get('types') or [] for p in ports or []}
@@ -728,7 +731,10 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     nature = category_of_path(line.get('reference') or '')
     targets = {
         'input': work,
-        'prompt': next((i for i in ids if group[i] == 'prompt'), ''),
+        # Le texte d'une ligne entre par le port que la card SAISIT (2026-11-28) : depuis que le
+        # synthesizer dit son texte comme un contenu (`work_text`, groupe travail), « le port du
+        # groupe prompt » refusait chaque ligne d'un lot de textes branché sur son nœud.
+        'prompt': principal_text_port(ports),
         'reference': next((i for i in candidates if nature in types[i]), '')
                      or next(iter(candidates), ''),
     }
