@@ -74,6 +74,7 @@
     {% with last=reports.0 %}{% if last %}
     <div class="wama-cat-stat"><b>{{ last.failed }}</b> rouge{{ last.failed|pluralize }} au dernier rapport nocturne</div>
     <div class="wama-cat-stat"><b>{{ last.unanswered }}</b> sans verdict</div>
+    <div class="wama-cat-stat"><b>{{ last.over_time|default:0 }}</b> hors délai</div>
     {% endif %}{% endwith %}
   </div>
 
@@ -128,6 +129,7 @@
             {% if r.failed %}<span class="badge bg-danger">{{ r.failed }} rouge{{ r.failed|pluralize }}</span>
             {% else %}<span class="badge bg-success">vert</span>{% endif %}
             {% if r.unanswered %}<span class="badge bg-warning text-dark">{{ r.unanswered }} sans verdict</span>{% endif %}
+            {% if r.over_time %}<span class="badge bg-secondary">{{ r.over_time }} hors délai</span>{% endif %}
           </h4>
           <div class="wama-cat-desc">{{ r.total }} scénario{{ r.total|pluralize }} — {{ r.passed }} vert{{ r.passed|pluralize }}, {{ r.failed }} rouge{{ r.failed|pluralize }}, {{ r.skipped }} sauté{{ r.skipped|pluralize }} ; {{ r.minutes }} min.</div>
           <div class="wama-cat-meta"><code>{{ r.file }}</code></div>

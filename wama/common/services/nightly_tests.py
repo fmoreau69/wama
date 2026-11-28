@@ -98,6 +98,11 @@ class ScenarioResult:
     detail: str = ""
     error: Optional[str] = None
     skipped: bool = False            # dépendance absente → ni passed ni failed
+    #: Secondes au-delà du délai DÉCLARÉ (`Scenario.timeout_s`), 0 dans le délai. Un dépassement
+    #: se SIGNALE, il n'arrête rien (décision de Fabien, 2026-11-28) : le verdict reste celui du
+    #: scénario, et le rapport dit qu'il a coûté plus que prévu.
+    over_time_s: float = 0.0
+    timeout_s: int = 0
 
 
 # Registre global, REMPLI AU PREMIER USAGE (2026-10-20). Une app ne s'enregistre plus en
@@ -427,31 +432,36 @@ def scenario_domain(sc: Scenario) -> str:
 
 
 def run_one(sc: Scenario, ctx: dict) -> ScenarioResult:
-    """Exécute UN scénario (timing + capture d'exception). NB : timeout dur = TODO prod
-    (Celery soft_time_limit / subprocess) ; ici on mesure la durée, sans kill cross-platform."""
+    """Exécute UN scénario (timing + capture d'exception).
+
+    Le délai déclaré (`timeout_s`) n'ARRÊTE pas un scénario joué dans le processus : son
+    dépassement se SIGNALE (`over_time_s`, compté au rapport et sur la page « Exploitation »).
+    Décision de Fabien, 2026-11-28 (`WAMA_VERIFICATION §11.4`) — un arrêt forcé coupe un
+    navigateur ou une tâche au milieu de ses écritures, et ne dit pas plus qu'un signal. Le stage
+    `suite`, lui, joue un SOUS-PROCESSUS borné par son propre délai (`nightly_suite.TIMEOUT_S`)."""
     global current_page_domain
     start = time.time()
     current_page_domain = scenario_domain(sc)
+
+    def result(**fields) -> ScenarioResult:
+        duration = round(time.time() - start, 2)
+        over = round(duration - sc.timeout_s, 2) if sc.timeout_s and duration > sc.timeout_s else 0.0
+        if over:
+            logger.warning("[nightly] %s a dépassé son délai de %s s (%s s déclarés)",
+                           sc.id, over, sc.timeout_s)
+        return ScenarioResult(scenario_id=sc.id, app=sc.app, stage_target=sc.stage,
+                              duration_s=duration, over_time_s=over, timeout_s=sc.timeout_s,
+                              **fields)
+
     try:
         ok, detail = sc.run(ctx)
-        return ScenarioResult(
-            scenario_id=sc.id, app=sc.app, ok=bool(ok), stage_target=sc.stage,
-            stage_reached=sc.stage if ok else "failed",
-            duration_s=round(time.time() - start, 2), detail=str(detail or ""),
-        )
+        return result(ok=bool(ok), stage_reached=sc.stage if ok else "failed",
+                      detail=str(detail or ""))
     except SkipScenario as skip:
-        return ScenarioResult(
-            scenario_id=sc.id, app=sc.app, ok=False, skipped=True, stage_target=sc.stage,
-            stage_reached="skipped", duration_s=round(time.time() - start, 2),
-            detail=str(skip),
-        )
+        return result(ok=False, skipped=True, stage_reached="skipped", detail=str(skip))
     except Exception as exc:
         logger.warning("[nightly] %s a levé: %s", sc.id, exc, exc_info=True)
-        return ScenarioResult(
-            scenario_id=sc.id, app=sc.app, ok=False, stage_target=sc.stage,
-            stage_reached="error", duration_s=round(time.time() - start, 2),
-            error=f"{type(exc).__name__}: {exc}",
-        )
+        return result(ok=False, stage_reached="error", error=f"{type(exc).__name__}: {exc}")
     finally:
         current_page_domain = ''
 
@@ -497,6 +507,7 @@ def build_report(results: List[ScenarioResult]) -> dict:
             "passed": passed,
             "skipped": skipped,
             "failed": len(results) - passed - skipped,
+            "over_time": sum(1 for r in results if r.over_time_s),
         },
         "results": [asdict(r) for r in results],
     }
@@ -518,9 +529,10 @@ def write_report(report: dict) -> Path:
 
 def recent_reports(limit: int = 6) -> list:
     """Les derniers rapports nocturnes, le plus récent d'abord : `[{'file', 'generated_at',
-    'cadence', 'total', 'passed', 'skipped', 'failed', 'minutes', 'unanswered'}]` — ce que la page
-    « Exploitation » en montre. `unanswered` : les scénarios dont le détail dit n'avoir PAS rendu
-    de verdict (un rouge se voit, une mesure qui n'a pas eu lieu non — `WAMA_VERIFICATION §11`).
+    'cadence', 'total', 'passed', 'skipped', 'failed', 'minutes', 'unanswered', 'over_time'}]` — ce
+    que la page « Exploitation » en montre. `unanswered` : les scénarios dont le détail dit n'avoir
+    PAS rendu de verdict (un rouge se voit, une mesure qui n'a pas eu lieu non —
+    `WAMA_VERIFICATION §11`). `over_time` : ceux qui ont dépassé leur délai déclaré (`run_one`).
     Un fichier illisible est sauté."""
     from wama.common.nightly_suite import NO_VERDICT
     rows = []
@@ -539,6 +551,7 @@ def recent_reports(limit: int = 6) -> list:
             "minutes": round(sum(float(r.get("duration_s") or 0) for r in results) / 60),
             "unanswered": sum(1 for r in results if not r.get("ok") and not r.get("skipped")
                               and NO_VERDICT in str(r.get("detail") or "")),
+            "over_time": sum(1 for r in results if r.get("over_time_s")),
         })
     return rows
 

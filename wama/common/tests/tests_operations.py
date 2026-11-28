@@ -205,7 +205,8 @@ class NightlyReportsTest(SimpleTestCase):
                 'summary': {'total': 2, 'passed': 0, 'skipped': 0, 'failed': 2},
                 'results': [{'ok': False, 'duration_s': 2400,
                              'detail': 'dépassé 2400 s sans rendre son verdict'},
-                            {'ok': False, 'duration_s': 30, 'detail': 'AssertionError'}]}))
+                            {'ok': False, 'duration_s': 30, 'detail': 'AssertionError',
+                             'over_time_s': 12.5}]}))
             (out / 'nightly_20261103_010000.json').write_text('{ not json')
             with mock.patch.object(nightly_tests.settings, 'BASE_DIR', folder):
                 rows = nightly_tests.recent_reports()
@@ -214,6 +215,24 @@ class NightlyReportsTest(SimpleTestCase):
         self.assertEqual((2, 1, 40, 'weekly'),
                          (rows[0]['failed'], rows[0]['unanswered'], rows[0]['minutes'], rows[0]['cadence']))
         self.assertEqual((0, 0, 2), (rows[1]['failed'], rows[1]['unanswered'], rows[1]['minutes']))
+        self.assertEqual((1, 0), (rows[0]['over_time'], rows[1]['over_time']))
+
+    def test_an_overrun_is_signalled_and_the_scenario_is_not_stopped(self):
+        """Décision de Fabien, 2026-11-28 : un délai dépassé se SIGNALE, sans tuer — le verdict
+        reste celui du scénario. Contre-épreuve : dans son délai, rien n'est signalé."""
+        from wama.common.services import nightly_tests
+        sc = nightly_tests.Scenario(id='demo.slow', app='demo', description='', stage='ok',
+                                    run=lambda ctx: (True, 'fini'), timeout_s=10)
+        with mock.patch.object(nightly_tests, 'scenario_domain', return_value=''), \
+                mock.patch.object(nightly_tests.time, 'time', side_effect=[100.0, 125.0] + [125.0] * 20):
+            late = nightly_tests.run_one(sc, {})
+        self.assertTrue(late.ok)
+        self.assertEqual((15.0, 10), (late.over_time_s, late.timeout_s))
+        self.assertEqual(1, nightly_tests.build_report([late])['summary']['over_time'])
+        with mock.patch.object(nightly_tests, 'scenario_domain', return_value=''), \
+                mock.patch.object(nightly_tests.time, 'time', side_effect=[100.0, 105.0] + [105.0] * 20):
+            in_time = nightly_tests.run_one(sc, {})
+        self.assertEqual(0.0, in_time.over_time_s)
 
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
