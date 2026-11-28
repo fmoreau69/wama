@@ -1467,6 +1467,48 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   ⚠ **Choix EXPLICITE uniquement** : `select_model()` ignore toujours le cloud (ROADMAP §8d, 2ᵉ
   verrou) ; et Albert (SecNumCloud, sans conservation) compte-t-il comme local pour les données
   sensibles ? Non tranché (§8d ③).
+  📅 **Changement du catalogue d'Albert au 2026-12-01 — relevé du 2026-11-28 (lecture seule,
+  succession simulée, rien d'écrit).** Annonce de la DINUM :
+  - retirés : `qwen3-coder-30b-a3b-instruct`, `mistral-small-3-2-24b-instruct-2506`,
+    `qwen3-vl-embedding-8b` (sans remplaçant) et `lightonocr-2-1b` ;
+  - les alias `openweight-code`, `openweight-medium` et `openweight-ocr` passent à
+    `deepseek-v4-flash-0731` (à titre provisoire), `gemma-4-31b-it` et `lightonocr-3-4b` ;
+  - DeepSeek sera ensuite réservé aux administrations partenaires. La DINUM le recommande pour le
+    code seulement (modèle extra-européen, réponses parfois censurées).
+
+  Ce que la route fait seule :
+  - WAMA appelle Albert par l'identifiant de chaque ligne, jamais par un alias. La relecture
+    quotidienne des clés (`cloud-models-refresh`, 01:10, `settings.py:966-969`) MARQUERA les
+    quatre lignes indisponibles (`retire_unlisted`, `cloud_models.py:392`). Elles sont gardées, et
+    `drop_renamed` ne les supprime pas, puisque, d'après l'annonce, aucun nom vivant ne les reprend
+    (à revoir si Albert les liste comme alias d'un successeur) ;
+  - `lightonocr-3-4b` naîtra en tâche OCR par la famille déclarée (`'albert:lightonocr'`,
+    `cloud_models.py:76`). `gemma-4-31b-it` et `deepseek-v4-flash-0731` sont déjà au catalogue ;
+  - les manifestes des lignes retirées sortent du corpus au prochain export
+    (`manifest_export._gone_model_keys`).
+
+  Ce qui ne bouge pas :
+  - `succession.supersede(..., apply=False)` vers chaque successeur compte **0** colonne de card,
+    **0** réglage mémorisé et **0** réglage de lot. Il n'y a donc aucune succession à appliquer ;
+  - aucune vitesse apprise et aucune évaluation n'est rangée sous ces clés ;
+  - le modèle par défaut est `ALBERT_MODEL = openai/gpt-oss-120b` (`.env`), et les outils
+    natifs sont mesurés sur gpt-oss seul (`native_tools`, `external_sources.py:541`) ;
+  - le RAG vectorise par Ollama (`qwen3-embedding:4b`, `memory/embed.py:2`) : l'embedding
+    multimodal d'Albert n'a jamais été lu, donc il n'y a rien à réindexer ;
+  - aucun moteur n'appelle l'OCR d'Albert (seul `albert_asr_backend` existe). La ligne
+    `lightonocr` n'est qu'au catalogue ;
+  - un seul reste dans le code : la correspondance de banc de Mistral Small
+    (`benchmark_sync.py:258`), qui nomme une ligne gardée et ne gêne rien.
+
+  Ce qui reste à surveiller ou à décider :
+  - entre la bascule et 01:10, un tirage sur une ligne retirée échoue et passe au fournisseur
+    suivant. Le geste « Enregistrer » d'une clé relit sa liste tout de suite
+    (`register_open_models`) ;
+  - le tirage automatique prend DÉJÀ `deepseek-v4-flash` pour l'assistant (plus haut, la mesure
+    des outils natifs). Aucune déclaration ne réserve un modèle à une famille de tâches : suivre
+    la recommandation de la DINUM est une décision de Fabien ;
+  - les nouveaux modèles ne répondent pas comme les anciens. Le concile et les rôles qui tiraient
+    Mistral Small tireront un autre membre : à relire au premier concile après la bascule.
 - **ILaaS (fédération d'inférence de l'ESR) — déclarée le 2026-10-07**, source `ilaas`
   (`https://llm.ilaas.fr/v1`, protocole OpenAI, `hosting='sovereign'`). Elle délivre des clés
   d'**APPLICATION** (une par service, validée par un admin ILaaS) : la source se déclare donc
