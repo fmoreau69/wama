@@ -9668,6 +9668,56 @@ logique »*).
     gardent pour ses gestes ; un test générique (une coupe sur un port à colonne et sur un port
     de la table, relue, dupliquée, libérée avec la card). Hors de (a') : les gestes sur la piste
     d'un RÉSULTAT (`audio_output` n'est pas un port) — question ouverte.
+    **Concile du 2026-11-26 (4ᵉ consultation, cinq avis, consultatif)** : (a') accepté par trois
+    avis sur cinq, sous conditions — dont une qu'aucun de nous n'avait vue : la liste `edits` d'un
+    FICHIER sert plusieurs pistes (parties, mesures, tonalité, accords), chaque geste doit donc
+    NOMMER sa piste ; une contrainte d'unicité (card, port, rang) ; le test de la migration (le
+    fichier d'un port porté entre dans la ligne d'emploi existante). Contre : la ligne sans fichier
+    est « un fantôme » (deux avis — l'un propose un objet d'EMPLOI abstrait). Les résultats : même
+    table avec un CÔTÉ (entrée / sortie) plutôt que des « ports de résultat ». La ligne segmentée
+    qui suit l'onglet : risque de désorientation, d'où le NOM de la piste affiché à côté et la
+    plage active qui ne se lève pas au changement d'onglet. L'analyse à modèle à l'arrivée : un
+    réglage UTILISATEUR global, pas par card. La boucle : désaccord (sélection changée appliquée
+    tout de suite, ou au cycle suivant ; sélection levée = boucle sur tout l'axe, ou arrêt). Ctrl+Z
+    obligatoire sur la card, par retrait du dernier geste de la liste (le même que la page
+    d'édition). L'état d'analyse et « Analyser » au volet, pas sur la card ; aucun geste en
+    mosaïque ; le ZOOM avant les gestes (139 mesures sont illisibles sans lui). Ordre : l'avis le
+    mieux classé (unanime) met la zone en LECTURE SEULE d'abord, puis (a') avec la piste par geste
+    et l'annulation — le décideur tiré (un petit modèle) a recopié l'ordre inverse : écarté.
+    Maquette (artefact « Ligne de temps sur la card », quatre planches sur marques réelles) faite
+    le même jour, à valider.
+  - **✅ Décisions de Fabien du 2026-11-28** (sur le concile et la maquette) :
+    - *La boucle suit la sélection tout de suite* (📜 « quand la sélection change, la boucle
+      s'ajuste de suite ») : hors du segment qu'on vient de choisir, la lecture repart à son
+      début ; un segment ajouté plus loin est parcouru à son tour, la lecture reste où elle est ;
+      le segment sous la tête de lecture désélectionné, elle repart au début du PREMIER segment
+      choisi. Livré le jour même (`wama-axis.js`, `setSelection`) ; sélection levée : la boucle
+      parcourt tout l'axe, sans saut.
+    - *L'ordre* : la zone temporelle en LECTURE SEULE d'abord, puis le rangement des gestes.
+    - *La place de la zone* (📜 « comme on veut en faire une brique autonome complète et
+      réutilisable partout, je pense qu'il vaut mieux la mettre en-dessous et repliable
+      rapidement, voire même repliée par défaut ») : SOUS l'aperçu, pas dedans ; repliable d'un
+      geste, repliée par défaut ; la ligne de transport reste dans l'aperçu — une zone repliée ne
+      change rien à l'aperçu d'aujourd'hui. À ajuster à l'usage.
+    - *La densité* : elle s'applique à la zone comme à l'aperçu. ⏳ proposé, à confirmer : pas de
+      mode de plus — la zone suit l'aperçu (là où il est montré : card détaillée, volet,
+      visionneuse), son repli étant un réglage gardé par utilisateur.
+    - *Le rangement et le monde Data* (📜 « attention à garder un minimum d'alignement avec ce
+      qui est fait dans le monde data ») : mesuré le 28/11 — la FORME est déjà la même. Un
+      segment est une LIGNE : ses bornes d'abord, puis ses colonnes. Le `.wdat` range `start`,
+      `end` (un événement : `time`) puis les colonnes de données (`containers/wdat.py:93`) ; le
+      `.trip` hérité `startTimecode`, `endTimecode` ; le lecteur du monde Data rend les deux sous
+      `start` / `end` / `time` (`wama_data/frames._session_rows`), les noms communs des marques ;
+      les indicateurs d'un segment sont des colonnes de plus sur sa ligne, et l'étiquette du
+      codage la colonne `label`. La piste d'un média est rangée sous cette forme même (lignes
+      `start`, `end`, puis `label`, `number`, `meter`, `tempo`…). Ce qui diffère est le
+      CONTENANT (un fichier dérivé JSON à côté du média, une table du `.wdat`), pas la forme :
+      une piste de média s'exporte en table de segments sans traduction, et un indicateur par
+      segment y serait une colonne de plus. Et deux choses distinctes à ne pas confondre : les
+      PISTES (ce que l'analyse a trouvé) accompagnent le FICHIER ; les GESTES (ce qu'une card en
+      fait : masquer, couper, renommer) accompagnent l'EMPLOI du fichier par la card — la table
+      des entrées côté Médias, le `.wdat` de travail côté Data, sous la même forme (une liste de
+      gestes rejouée).
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

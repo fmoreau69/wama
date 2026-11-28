@@ -524,6 +524,17 @@
             selection: function () { return selection.map(function (r) { return [r[0], r[1]]; }); },
             setSelection: function (ranges) {
                 selection = normalized(ranges);
+                // La boucle S'AJUSTE tout de suite (décision de Fabien, 2026-11-28) : un segment
+                // ajouté plus loin sera parcouru à son tour, la lecture reste où elle est tant
+                // qu'elle est dans une plage choisie ; sortie de la sélection — on vient de
+                // choisir un segment ailleurs, ou de désélectionner celui qu'on écoutait —, elle
+                // repart au début de la PREMIÈRE plage choisie (à la fin de la dernière, en
+                // arrière). Sélection levée : la boucle parcourt tout l'axe, sans saut.
+                if (looping && s.playing && selection.length && looped(s.time, s.rate > 0) != null) {
+                    s.time = s.rate > 0 ? selection[0][0] : selection[selection.length - 1][1];
+                    last = now();
+                    followers.forEach(function (f) { place(f); follow(f, null); });
+                }
                 notify('selection');
             },
             /** La lecture EN BOUCLE : la sélection, sinon tout l'axe ; la lecture qui tourne

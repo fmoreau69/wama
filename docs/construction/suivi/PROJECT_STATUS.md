@@ -33444,3 +33444,34 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   commité — le tableau porte un chantier d'une autre session, hunk mêlé ; l'imager poste
   `width` / `height` deux fois (volet et page, mêmes valeurs) : à trancher avec la décision sur les
   réglages hors schéma.
+
+---
+
+## §PALIER — 2026-11-28, ZONE TEMPORELLE : concile, maquette, décisions de Fabien ; la boucle suit la sélection
+
+> Détail : `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` (« Concile du 2026-11-26 », « Décisions de
+> Fabien du 2026-11-28 »). Maquette : artefact « Ligne de temps sur la card » (quatre planches sur
+> marques réelles — Composer, pistes dépliées et boucle, vidéo en trois densités, Transcriber).
+
+**Concile (4ᵉ consultation, consultatif).** Rangement des gestes dans la table des entrées :
+accepté par trois avis sur cinq, sous conditions — chaque geste NOMME sa piste (un fichier en
+porte plusieurs), unicité (card, port, rang), test de la migration. Les résultats : la même table
+avec un côté entrée / sortie. Ctrl+Z obligatoire, par retrait du dernier geste. Zoom avant les
+gestes. Ordre retenu : la zone en lecture seule d'abord.
+
+**Décidé par Fabien le 28/11.** La boucle s'ajuste tout de suite quand la sélection change (hors
+du segment choisi : son début ; segment ajouté : parcouru à son tour ; segment écouté
+désélectionné : début du premier choisi) — **livré** (`wama-axis.js`, `setSelection`). L'ordre :
+lecture seule d'abord. La zone : SOUS l'aperçu, brique autonome, repliable, repliée par défaut ;
+le transport reste dans l'aperçu. La densité s'applique à la zone comme à l'aperçu.
+
+**Mesuré.** Pistes de média et tables de segments du monde Data ont déjà la même FORME (une ligne
+par segment : `start`, `end`, puis ses colonnes — `containers/wdat.py:93`,
+`frames._session_rows`) ; seul le contenant diffère.
+
+**⏳ À confirmer par Fabien.** La zone suit la densité de l'aperçu, sans mode de plus ; le
+rangement des gestes (a') avec les conditions du concile.
+
+**Vérifié.** 234 tests du périmètre verts ; 2 contre-épreuves rouges sur 2. **Non vérifié** : au
+navigateur. **🔚 Suite** : servir les pistes d'une card à la page (lecture légère), puis la brique
+de la zone en lecture seule.

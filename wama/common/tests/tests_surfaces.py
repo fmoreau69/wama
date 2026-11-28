@@ -1523,7 +1523,8 @@ class AxisTest(SimpleTestCase):
                                msg='at its end the whole axis starts again from its beginning')
         self.assertTrue(out['whole'][1], 'without selection the whole axis loops : no stop at its end')
         self.assertEqual([[2, 3.5], [6, 7]], out['ranges'], 'sorted, touching ranges merged, empty ones dropped')
-        self.assertAlmostEqual(2.0, out['into'], places=3, msg='outside the selection, it goes to the next range')
+        self.assertAlmostEqual(2.016, out['into'], places=3,
+                               msg='outside the selection just set, play starts at its first range at once')
         self.assertAlmostEqual(6.0, out['next'], places=3, msg='at the end of a range, the next one')
         self.assertAlmostEqual(2.0, out['wrapped'], places=1, msg='after the last range, back to the first')
         self.assertEqual(6, out['resumed'], 'played from outside, it starts at the range that comes')
@@ -1532,6 +1533,44 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([], out['cleared'])
         self.assertEqual([['loop', True, 0], ['selection', True, 2], ['loop', False, 2],
                           ['selection', False, 0]], out['said'])
+
+    def test_the_loop_follows_the_selection_as_it_changes(self):
+        """Fabien, 2026-11-28 : « quand la sélection change, la boucle s'ajuste de suite » — out of
+        the segment just chosen, play starts again at its beginning ; a segment added further on is
+        walked in its turn, play stays where it is ; the segment under the playhead unselected,
+        play starts again at the beginning of the FIRST one chosen ; the selection lifted, the loop
+        walks the whole axis from where it is. Without the loop, choosing never moves the time."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 100}, opts)), r = {};
+            axis.seek(50); axis.play();
+            axis.setSelection([[10, 20]]); r.quiet = axis.time();
+            axis.setLoop(true); step(16); r.joined = axis.time();
+            axis.setSelection([[30, 40]]); r.chosen = axis.time();
+            step(2000); r.walking = axis.time();
+            axis.setSelection([[30, 40], [60, 70]]); r.added = axis.time();
+            step(8500); r.next = axis.time();
+            axis.setSelection([[30, 40]]); r.dropped = axis.time();
+            axis.setSelection([[10, 20], [30, 40], [60, 70]]); axis.seek(35);
+            axis.setSelection([[10, 20], [60, 70]]); r.first = axis.time();
+            axis.setSelection([[30, 40], [80, 90]]); axis.seek(85);
+            axis.setRate(-1); axis.setSelection([[30, 40]]); r.backward = axis.time();
+            axis.setRate(1); axis.setSelection([]); r.lifted = axis.time();
+            step(1000); r.whole = [axis.time(), axis.playing()];
+            axis.pause(); axis.seek(5); axis.setSelection([[30, 40]]); r.paused = axis.time();
+            return r;
+        ''')
+        self.assertEqual(50, out['quiet'], 'no loop : a selection is a range to look at')
+        self.assertEqual(10, out['joined'], 'the loop engaged : play joins the selection')
+        self.assertEqual(30, out['chosen'], 'out of the segment just chosen : its beginning, at once')
+        self.assertAlmostEqual(32.0, out['walking'], places=3)
+        self.assertAlmostEqual(32.0, out['added'], places=3, msg='one more further on : play stays')
+        self.assertAlmostEqual(60.0, out['next'], places=3, msg='and the added segment is walked in its turn')
+        self.assertEqual(30, out['dropped'], 'the segment under the playhead unselected : the first one')
+        self.assertEqual(10, out['first'], 'the FIRST one chosen, not the one that comes next')
+        self.assertEqual(40, out['backward'], 'backward : the end of the last one chosen')
+        self.assertEqual(40, out['lifted'], 'the selection lifted : no jump')
+        self.assertEqual([41, True], out['whole'], 'and the loop walks the whole axis')
+        self.assertEqual(5, out['paused'], 'stopped, choosing does not move the time')
 
     def test_the_axis_is_the_only_clock_and_a_medium_follows_it(self):
         """Until 2026-11-02 a medium playing forward WAS the clock (`s.time = media.currentTime`).
