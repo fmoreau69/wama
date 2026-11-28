@@ -522,9 +522,14 @@ class SauverCommeProfilTest(TestCase):
             vivants = [l for l in js.splitlines() if mort in l and 'RETIRÉE' not in l]
             self.assertEqual(vivants, [], f'{mort} : le mort est revenu')
         params = self._js('wama/common/static/common/js/wama-params.js')
-        self.assertNotIn('data-key', params,
-                         'WamaParams émet désormais data-key : réexaminer readModalForm '
-                         '(le mort pourrait revivre — ou être retiré pour de bon)')
+        # L'attribut `data-key` LUI-MÊME (2026-11-28) : la recherche du texte prenait pour lui
+        # `data-keywords` (mots-clés d'un prompt) et `data-key-default` (seuil mesuré), deux
+        # attributs d'une autre nature — le test rougissait depuis le 25/11 sans que rien n'émette
+        # `data-key`.
+        import re
+        self.assertIsNone(re.search(r'data-key(?![\w-])', params),
+                          'WamaParams émet désormais data-key : réexaminer readModalForm '
+                          '(le mort pourrait revivre — ou être retiré pour de bon)')
 
 
 class AdoptionDeLaBriqueDEntreeDeFileTest(TestCase):

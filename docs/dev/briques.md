@@ -2294,7 +2294,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (150) :
+- **API publique** (153) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='')` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
@@ -2342,6 +2342,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_model_proposals(user, kind: str='') -> dict` — The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
   - `list_model_choices(user, task: str='', model_type: str='', modality: str='', source: str='', app: str='', domain: str='', mode: str='', cloud: bool=False) -> d…` — The models an app's model selector offers, read from the catalogue — the same list as the
   - `get_converter_presets(user) -> dict` — The converter's quality presets ('web', 'balanced', 'max') and what each one sets for an
+  - `get_slider_effect(user, source: str, position: int, carriers: dict=None) -> dict` — What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
   - `get_image_resolutions(user, model: str='') -> dict` — The image sizes the imager offers: with `model`, the resolutions recommended for that model
   - `free_memory(user, action: str, model_key: str='', confirm: bool=False) -> dict` — Free memory as the model manager's buttons do: 'unload' one resident model (`model_key`),
   - `free_gpu_for_item(user, app: str, item_id: int, confirm: bool=False) -> dict` — Agree that the WHOLE graphics card be freed so one of the user's items waiting for resources
@@ -4651,7 +4652,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (150) :
+- **API publique** (153) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='')` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
@@ -4699,6 +4700,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_model_proposals(user, kind: str='') -> dict` — The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
   - `list_model_choices(user, task: str='', model_type: str='', modality: str='', source: str='', app: str='', domain: str='', mode: str='', cloud: bool=False) -> d…` — The models an app's model selector offers, read from the catalogue — the same list as the
   - `get_converter_presets(user) -> dict` — The converter's quality presets ('web', 'balanced', 'max') and what each one sets for an
+  - `get_slider_effect(user, source: str, position: int, carriers: dict=None) -> dict` — What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
   - `get_image_resolutions(user, model: str='') -> dict` — The image sizes the imager offers: with `model`, the resolutions recommended for that model
   - `free_memory(user, action: str, model_key: str='', confirm: bool=False) -> dict` — Free memory as the model manager's buttons do: 'unload' one resident model (`model_key`),
   - `free_gpu_for_item(user, app: str, item_id: int, confirm: bool=False) -> dict` — Agree that the WHOLE graphics card be freed so one of the user's items waiting for resources

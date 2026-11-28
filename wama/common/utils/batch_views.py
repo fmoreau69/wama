@@ -544,7 +544,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                      batch_extra=None, reset_on_start=None, reset_on_duplicate=None,
                      zip_name=None, progress_field='progress', progress_of=None,
                      item_label=None, on_delete=None,
-                     empty_is_value=(), task_for=None, start_only_pending=False,
+                     task_for=None, start_only_pending=False,
                      after_update=None, item_extra=None, read_lookup=None,
                      output_name=None, start_reset_for=None, startable=None, output_text=None,
                      apply_settings=None, promote_payload=None, list_settings=()):
@@ -605,10 +605,6 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         on_delete       : callable(élément) appelé AVANT `item.delete()` dans `batch_delete`
                           (describer : purge du cache de progression). La révocation de la tâche
                           Celery est faite par la fabrique (`terminate=False`, idiome mesuré).
-        empty_is_value  : PLUS LU depuis le 2026-11-25 — le vide qui est une valeur se lit du TYPE
-                          du réglage (`param_schema.emptied_values`), jamais d'une liste d'app.
-                          Gardé à la signature pour les jumelles pas encore régénérées
-                          (`REMOVAL_LEDGER`) ; ne plus le passer.
         task_for        : callable(élément)->tâche, quand la tâche dépend de l'élément
                           (transcriber : avec ou sans pré-traitement selon `preprocess_audio`) ;
                           prime sur `task`.
