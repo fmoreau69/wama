@@ -71,13 +71,18 @@ class RememberFactTest(TestCase):
         self.assertIsNone(item.approved_at)
         self.assertEqual(0, tool_api.list_my_memories(self.user)['total'],
                          'an unapproved memory is invisible to recall (WAMA_MEMORY §6)')
-        self.assertIn('administrateur', result['message'], 'a non-staff user is told who validates')
+        self.assertIn('vous', result['message'], 'the account is told IT validates (E1)')
+        self.assertNotIn('administrateur', result['message'])
+        self.assertEqual(1, tool_api.list_my_memories(self.user)['pending_review'],
+                         'the assistant can say one memory waits, never what it says')
 
     def test_once_approved_it_is_what_the_assistant_lists(self, _embed):
+        """The account that asked validates it itself — the whole chain of E1, by the brick."""
         from wama.common.memory.store import approve
         from wama.common.models import MemoryItem
         result = tool_api.remember_fact(self.user, 'Fabien exporte ses transcriptions en PDF.')
-        approve(MemoryItem.objects.get(pk=result['id']), par=self.staff)
+        self.assertIsNotNone(approve(MemoryItem.objects.get(pk=result['id']), par=self.user))
+        self.assertEqual(0, tool_api.list_my_memories(self.user)['pending_review'])
         listed = tool_api.list_my_memories(self.user)['memories']
         self.assertEqual(['Fabien exporte ses transcriptions en PDF.'], [m['content'] for m in listed])
         again = tool_api.remember_fact(self.user, 'Fabien exporte  ses transcriptions en PDF.')

@@ -210,6 +210,25 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > scopée, `list_memories`) — un compte non staff ne peut donc pas valider le souvenir qu'il a
 > lui-même demandé. Laisser le PROPRIÉTAIRE approuver son souvenir PRIVÉ est une décision de
 > gouvernance, pas un correctif.
+>
+> ✅ **Décidée le 2026-11-25 (Fabien : « Oui pour E1 », concile unanime), livrée le 2026-11-28.**
+> La règle est UNE fonction, `store.review_queue(user)` — *ce qu'un compte voit à valider est ce
+> qu'il peut valider* :
+> - un **administrateur** : toute la file, non scopée (les souvenirs sans propriétaire n'ont
+>   pas d'autre relecteur), et il choisit la portée dans le même geste ;
+> - **tout autre compte** : ses souvenirs **privés** en attente. Il les valide sur « Mes
+>   souvenirs » (section « À valider », sans choix de portée), ils **restent privés**.
+>
+> Ce qui ne change pas : un écrit de LLM arrive toujours non approuvé (règle 1) et c'est toujours
+> un HUMAIN qui valide — aucun outil de l'assistant n'approuve. **Partager** un souvenir reste
+> une validation d'administrateur : `store.approve` le refuse à un autre compte, et l'adresse
+> répond 403 ; le souvenir d'un autre est introuvable (404). Lecteurs de la règle : la page
+> (`memories_view`), l'adresse (`memories_approve`), `approve()`, et l'outil `list_my_memories`,
+> qui en rend le seul COMPTE (`pending_review`) — l'assistant peut dire « un souvenir attend
+> votre validation », jamais ce qu'il contient. `remember_fact` dit désormais au compte que
+> c'est LUI qui valide. Sur la page, un administrateur peut aussi garder **privé** son propre
+> souvenir (la portée « Privé » n'est offerte que sur le sien). Gardes : `tests_memories`
+> (`ListSouvenirsTest`, `PageSouvenirsTest`, `ApprobationTest`), `tests_assistant_reach`.
 
 ## 7. Producteurs, consommateurs, substrat
 

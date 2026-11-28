@@ -40,6 +40,8 @@ class ListSouvenirsTest(TestCase):
         U = get_user_model()
         cls.moi = U.objects.create_user('moi', password='x')
         cls.autre = U.objects.create_user('autre', password='x')
+        cls.admin = U.objects.create_user('chef_liste', password='x')
+        set_account_tier(cls.admin, 'admin')
 
     def test_la_liste_active_ne_rend_que_les_approuves(self):
         _souvenir(user=self.moi, content='approuvé', approved_at=timezone.now())
@@ -58,11 +60,23 @@ class ListSouvenirsTest(TestCase):
         """Le cas qui a motivé la page : 25 souvenirs importés portaient `user=NULL`.
 
         Scopés, ils seraient invisibles à tout le monde — la file de revue serait vide alors
-        que la gouvernance attend une validation humaine.
+        que la gouvernance attend une validation humaine. C'est la file d'un ADMINISTRATEUR.
         """
         _souvenir(user=None, provenance='dev-ai', content='importé sans propriétaire')
-        contenus = [s['content'] for s in list_memories(self.moi, en_attente=True)]
+        contenus = [s['content'] for s in list_memories(self.admin, en_attente=True)]
         self.assertIn('importé sans propriétaire', contenus)
+
+    def test_an_account_reviews_only_its_own_private_memories(self):
+        """La règle `review_queue` (2026-11-28) : hors administrateur, la file est ce que le
+        compte a fait noter — ni le souvenir d'un autre, ni un souvenir sans propriétaire, ni
+        le sien s'il est déjà partagé (le partage se valide par un administrateur)."""
+        _souvenir(user=self.moi, content='le mien, privé')
+        _souvenir(user=self.moi, content='le mien, public', visibility=MemoryItem.VIS_PUBLIC)
+        _souvenir(user=self.autre, content='celui de autre')
+        _souvenir(user=None, provenance='dev-ai', content='sans propriétaire')
+        self.assertEqual(['le mien, privé'],
+                         [s['content'] for s in list_memories(self.moi, en_attente=True)])
+        self.assertEqual(4, len(list_memories(self.admin, en_attente=True)))
 
     def test_un_souvenir_remplace_sort_des_deux_listes(self):
         remplacant = _souvenir(user=self.moi, content='neuf', approved_at=timezone.now())
@@ -96,6 +110,17 @@ class PageSouvenirsTest(TestCase):
         corps = self.client.get(reverse('common:memories')).content.decode()
         self.assertIn('EN-ATTENTE-SECRET', corps)
         self.assertIn('File de revue', corps)
+
+    def test_an_account_is_shown_its_own_proposed_memory_to_validate(self):
+        """Sa file à lui : son souvenir, le bouton, pas de choix de portée — et rien d'autrui."""
+        _souvenir(user=self.simple, provenance=MemoryItem.PROV_ASSISTANT, content='NOTE-POUR-MOI')
+        self.client.force_login(self.simple)
+        corps = self.client.get(reverse('common:memories')).content.decode()
+        self.assertIn('NOTE-POUR-MOI', corps)
+        self.assertIn('data-souv-valider', corps)
+        self.assertNotIn('data-souv-portee>', corps)      # le select ; le script, lui, le nomme
+        self.assertNotIn('EN-ATTENTE-SECRET', corps)
+        self.assertNotIn('File de revue', corps)
 
 
 class RegistresMemoireTest(TestCase):
@@ -188,13 +213,51 @@ class ApprobationTest(TestCase):
         self.assertIsNone(item.approved_at, "un refus ne doit RIEN écrire")
 
     def test_endpoint_refuse_un_simple_connecte(self):
+        """Un souvenir qui n'est pas dans SA file est introuvable pour lui (404 depuis le
+        2026-11-28 ; 403 quand l'adresse était réservée aux administrateurs)."""
         item = _souvenir(user=None, provenance='dev-ai')
+        self.client.force_login(self.simple)
+        r = self.client.post(reverse('common:memories_approve'),
+                             {'id': item.pk, 'visibility': 'public'})
+        self.assertEqual(404, r.status_code)
+        item.refresh_from_db()
+        self.assertIsNone(item.approved_at)
+
+    def test_the_owner_validates_its_private_memory_and_it_stays_private(self):
+        """E1 (`WAMA_HARNESS §9`) : le compte valide ce que l'assistant a noté pour lui, et le
+        souvenir entre dans ce que le rappel peut rendre — à lui seul."""
+        from ..memory.store import list_memories
+        item = _souvenir(user=self.simple, provenance=MemoryItem.PROV_ASSISTANT, content='A-MOI')
+        self.client.force_login(self.simple)
+        r = self.client.post(reverse('common:memories_approve'), {'id': item.pk})
+        self.assertEqual(200, r.status_code)
+        item.refresh_from_db()
+        self.assertEqual((self.simple, MemoryItem.VIS_PRIVATE), (item.approved_by, item.visibility))
+        self.assertIn('A-MOI', [s['content'] for s in list_memories(self.simple)])
+        self.assertNotIn('A-MOI', [s['content'] for s in list_memories(self.staff)])
+
+    def test_the_owner_cannot_share_while_validating(self):
+        """Partager reste une validation d'administrateur : rien n'est écrit, et c'est dit."""
+        item = _souvenir(user=self.simple, provenance=MemoryItem.PROV_ASSISTANT)
         self.client.force_login(self.simple)
         r = self.client.post(reverse('common:memories_approve'),
                              {'id': item.pk, 'visibility': 'public'})
         self.assertEqual(403, r.status_code)
         item.refresh_from_db()
+        self.assertEqual((None, MemoryItem.VIS_PRIVATE), (item.approved_at, item.visibility))
+
+    def test_nobody_but_an_administrator_validates_the_memory_of_another_account(self):
+        from ..memory.store import approve
+        U = get_user_model()
+        other = U.objects.create_user('voisin_appro', password='x')
+        item = _souvenir(user=other, provenance=MemoryItem.PROV_ASSISTANT)
+        self.assertIsNone(approve(item, par=self.simple), 'la brique porte la règle, pas la vue')
+        self.client.force_login(self.simple)
+        r = self.client.post(reverse('common:memories_approve'), {'id': item.pk})
+        self.assertEqual(404, r.status_code)
+        item.refresh_from_db()
         self.assertIsNone(item.approved_at)
+        self.assertIsNotNone(approve(item, par=self.staff))
 
     def test_endpoint_valide_pour_le_staff_et_pose_l_approbateur(self):
         item = _souvenir(user=None, provenance='dev-ai')

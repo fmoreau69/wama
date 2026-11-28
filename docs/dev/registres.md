@@ -182,7 +182,7 @@ Vue transversale sans registre propre — « une page qui DÉRIVE ne peut pas di
 - **Page dans WAMA** : `/common/memories/`
 - **Doc** : [docs/construction/ia/WAMA_MEMORY.md](../construction/ia/WAMA_MEMORY.md)
 
-Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` peut rendre (même requête, jamais une seconde vérité) ; la FILE DE REVUE des souvenirs non approuvés est réservée au staff.
+Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` peut rendre (même requête, jamais une seconde vérité) ; la FILE DE REVUE des souvenirs non approuvés est celle du compte : tout pour un administrateur, ses souvenirs privés pour un autre compte, qui les valide lui-même.
 
 ### Modèles IA
 

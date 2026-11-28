@@ -4857,21 +4857,26 @@ def list_my_memories(user, kind: str = '', limite: int = 25) -> dict:
 
     Returns:
         {"memories": [{"id","kind","subject","content","provenance","source_app",
-                       "confidence","niveau","cree_le","sans_vecteur"}], "total", "returned"}
+                       "confidence","niveau","cree_le","sans_vecteur"}], "total", "returned",
+         "pending_review": how many proposed memories wait for THIS user's validation on the
+         "Mes souvenirs" page (`review_url`) — not memories yet, never state them as known}
     """
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.memory.store import list_memories
+    from django.urls import reverse
+
+    from wama.common.memory.store import list_memories, review_queue
 
     try:
         limite = max(1, min(int(limite or 25), 100))
     except (TypeError, ValueError):
         limite = 25
 
-    # ⚠ TOUJOURS `en_attente=False`. L'autre branche est la FILE DE REVUE, délibérément NON
-    # SCOPÉE (store.py:686) et réservée au staff par sa vue : l'exposer ici rendrait des
-    # souvenirs d'autrui. Et la garder à False tient la promesse de §6 — l'assistant ne voit
-    # QUE ce que `recall()` pourrait rendre, jamais du non approuvé.
+    # ⚠ TOUJOURS `en_attente=False`. L'autre branche est la FILE DE REVUE (`store.review_queue`,
+    # non scopée pour un administrateur) : en rendre le CONTENU ici donnerait du non approuvé,
+    # voire des souvenirs d'autrui. La garder à False tient la promesse de §6 — l'assistant ne
+    # voit QUE ce que `recall()` pourrait rendre. Seul son COMPTE sort (`pending_review`), pour
+    # qu'il puisse dire « N souvenirs attendent votre validation » et où.
     lignes = list_memories(user)
     if kind:
         lignes = [m for m in lignes if m.get('kind') == kind]
@@ -4891,7 +4896,8 @@ def list_my_memories(user, kind: str = '', limite: int = 25) -> dict:
             'cree_le': cree.isoformat() if hasattr(cree, 'isoformat') else cree,
             'sans_vecteur': m.get('sans_vecteur'),
         })
-    return {'memories': out, 'total': total, 'returned': len(out)}
+    return {'memories': out, 'total': total, 'returned': len(out),
+            'pending_review': review_queue(user).count(), 'review_url': reverse('common:memories')}
 
 
 # ── Les pages du COMPTE, lues (2026-10-14, demande de Fabien) ──────────────────────────────
@@ -5204,8 +5210,8 @@ def remember_fact(user, content: str, kind: str = 'semantic', subject: str = '')
     say it is saved. Write ONE self-contained sentence in the user's language, with the names it
     needs (it will be read later without this conversation).
 
-    The memory is PROPOSED, not active: a reviewer validates it on the "Mes souvenirs" page
-    before `memory_recall` can return it. Tell the user so.
+    The memory is PROPOSED, not active: the user validates it themselves on the "Mes souvenirs"
+    page before `memory_recall` can return it. Tell the user so.
 
     Args:
         content: the sentence to remember.
@@ -5244,11 +5250,9 @@ def remember_fact(user, content: str, kind: str = 'semantic', subject: str = '')
     if item is None:
         return {'error': "Écriture impossible (journal du serveur)."}
     active = item.approved_at is not None
-    # La file de revue est réservée au staff (`memories_view`) : à un autre compte, on dit qui
-    # valide, plutôt que de l'envoyer sur une page où il ne verra rien.
-    from wama.accounts.permissions import is_admin_tier
-    reviewer = ("vous (page « Mes souvenirs »)" if is_admin_tier(user)
-                else "un administrateur de WAMA")
+    # Le souvenir est celui du compte, et privé : c'est LUI qui le valide, sur sa page
+    # (`store.review_queue`, décision de Fabien du 2026-11-25 — jusque-là un administrateur seul
+    # le pouvait, et un autre compte ne pouvait pas valider ce qu'il avait lui-même demandé).
     return {
         'id': item.pk,
         'status': 'already_active' if active else 'pending_review',
@@ -5256,7 +5260,8 @@ def remember_fact(user, content: str, kind: str = 'semantic', subject: str = '')
         'content': item.content,
         'review_url': reverse('common:memories'),
         'message': ("Ce souvenir existait déjà et il est actif." if active else
-                    f"Souvenir proposé : il sera utilisé une fois validé par {reviewer}."),
+                    "Souvenir proposé : il sera utilisé une fois que vous l'aurez validé "
+                    "sur la page « Mes souvenirs »."),
     }
 
 

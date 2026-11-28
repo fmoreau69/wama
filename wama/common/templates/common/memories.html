@@ -14,9 +14,7 @@ seul `recall()` — mais le fragment avait sa page et son entrée de registre, l
 ni l'une ni l'autre. Son seul accès était `memory_recall` (tool_api), c'est-à-dire l'assistant
 en langage naturel : on pouvait interroger sa mémoire, jamais la LIRE.
 
-⚠ Cette page n'ÉCRIT rien — ni ajout, ni approbation. Rendre visible une file de revue qui ne
-l'était pour personne est la marche 1 ; le geste d'approbation est la marche 2, et l'ouvrir ici
-sans l'avoir tracé referait le « chemin parallèle » que la doctrine interdit.
+La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue du compte porte.
 {% endcomment %}
 
 {% block title %}WAMA — Mes souvenirs{% endblock %}
@@ -110,14 +108,27 @@ sans l'avoir tracé referait le « chemin parallèle » que la doctrine interdit
   {% endfor %}
   </div>
 
-  {% if est_staff %}
+  {% comment %}
+    La file de revue de CE compte (`store.review_queue`, 2026-11-28) : toute la file pour un
+    administrateur, qui choisit la portée ; pour un autre compte, ses souvenirs privés notés par
+    l'assistant — il les valide, ils restent privés. Sans rien à valider, il ne voit pas la section.
+  {% endcomment %}
+  {% if est_staff or attente %}
   <div class="souv-revue">
+    {% if est_staff %}
     <h2><i class="fas fa-clock me-1"></i> File de revue — {{ attente|length }} souvenir{{ attente|length|pluralize }} non approuvé{{ attente|length|pluralize }}</h2>
     <p class="hint">
       Invisibles au rappel tant qu'un humain ne les a pas validés (gouvernance : sur 6 audits
       wama-dev-ai, les affirmations d'absence étaient fausses 4 fois sur 6). Cette liste n'est
-      volontairement pas scopée — d'où sa réserve au staff.
+      volontairement pas scopée — d'où sa réserve aux administrateurs.
     </p>
+    {% else %}
+    <h2><i class="fas fa-clock me-1"></i> À valider — {{ attente|length }} souvenir{{ attente|length|pluralize }} noté{{ attente|length|pluralize }} par l'assistant</h2>
+    <p class="hint">
+      L'assistant les a notés à votre demande. Il ne s'en sert qu'une fois que vous les avez
+      validés, et ils restent privés.
+    </p>
+    {% endif %}
     {% for s in attente %}
     <div class="souv-item" data-souv-id="{{ s.id }}">
       <div class="contenu">{{ s.content }}</div>
@@ -133,15 +144,20 @@ sans l'avoir tracé referait le « chemin parallèle » que la doctrine interdit
         La PORTÉE se choisit dans le MÊME geste que l'approbation, jamais après : un souvenir
         `user=NULL` + privé (les 25 importés) reste invisible à tous une fois approuvé seul —
         le relecteur croirait avoir agi. D'où un select obligatoire à côté du bouton.
+        « Privé » n'est offert que sur SON souvenir (il le voit déjà) ; un compte qui n'est pas
+        administrateur n'a pas de select : son souvenir reste privé.
       {% endcomment %}
       <div class="souv-valider">
+        {% if est_staff %}
         <select class="form-select form-select-sm" data-souv-portee>
           <option value="">— portée après validation —</option>
+          {% if s.est_mien %}<option value="private" selected>Privé (moi seul)</option>{% endif %}
           <option value="public">Public (tous les comptes)</option>
           {% for u in unites %}
           <option value="unit:{{ u.id }}">Unité — {{ u.nom }}</option>
           {% endfor %}
         </select>
+        {% endif %}
         <button type="button" class="btn btn-sm btn-outline-success" data-souv-valider>
           <i class="fas fa-check me-1"></i>Valider
         </button>
@@ -166,7 +182,9 @@ sans l'avoir tracé referait le « chemin parallèle » que la doctrine interdit
       bouton.addEventListener('click', function () {
         const ligne = bouton.closest('[data-souv-id]');
         const retour = ligne.querySelector('.souv-retour');
-        const portee = ligne.querySelector('[data-souv-portee]').value;
+        // Sans select (compte qui valide SON souvenir) : il reste privé.
+        const choix = ligne.querySelector('[data-souv-portee]');
+        const portee = choix ? choix.value : 'private';
         if (!portee) {
           // Refus CÔTÉ CLIENT aussi : approuver sans portée laisse le souvenir invisible.
           // Le serveur l'accepterait (visibility=None = inchangée) — c'est précisément le
@@ -190,7 +208,8 @@ sans l'avoir tracé referait le « chemin parallèle » que la doctrine interdit
           .then(function (res) {
             if (!res.ok) { throw new Error(res.d.erreur || 'refus'); }
             ligne.style.opacity = '.45';
-            retour.textContent = 'Validé — portée : ' + res.d.visibilite;
+            retour.textContent = choix ? 'Validé — portée : ' + res.d.visibilite
+                                       : 'Validé — l’assistant s’en servira.';
             retour.className = 'souv-retour souv-ok';
           })
           .catch(function (e) {

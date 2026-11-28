@@ -1923,12 +1923,11 @@ def memories_view(request):
 
     Deux listes, deux questions distinctes (cf. `store.list_memories`) :
       • ACTIFS — exactement ce que `recall()` rendrait, par réutilisation de `_visible_memory` ;
-      • FILE DE REVUE — les non approuvés, que la gouvernance cache au rappel (`WAMA_MEMORY §6`).
-        Réservée au STAFF, parce qu'elle n'est délibérément pas scopée.
+      • FILE DE REVUE — les non approuvés, que la gouvernance cache au rappel (`WAMA_MEMORY §6`) :
+        ce que CE compte peut valider (`store.review_queue`) — toute la file pour un
+        administrateur, ses souvenirs privés pour un autre compte (2026-11-28).
 
-    ⚠ La page ne CRÉE rien et n'approuve rien pour l'instant : elle rend visible une file qui
-    l'était pour personne. Le geste d'approbation est la marche suivante — l'ouvrir ici sans
-    l'avoir tracé ferait exactement le « chemin parallèle » qu'on cherche à éviter.
+    La page ne CRÉE rien ; elle valide par `memories_approve`.
     """
     from django.urls import reverse
 
@@ -1937,7 +1936,7 @@ def memories_view(request):
     actifs = list_memories(request.user)
     from wama.accounts.permissions import is_admin_tier
     reviewer = is_admin_tier(request.user)     # LA définition d'administrateur (2026-10-21)
-    attente = list_memories(request.user, en_attente=True) if reviewer else []
+    attente = list_memories(request.user, en_attente=True)
 
     q = (request.GET.get('q') or '').strip()
     if q:
@@ -2005,26 +2004,25 @@ def memories_view(request):
 def memories_approve(request):
     """Valide UN souvenir de la file de revue — le geste que `WAMA_MEMORY §6` exigeait.
 
-    ⚠ RÉSERVÉ AU STAFF, pour la même raison que la file elle-même : elle n'est pas scopée.
-    Un simple connecté n'a rien à approuver qui ne lui appartienne pas.
+    Un compte ne valide que ce que SA file porte (`store.review_queue`) : un administrateur
+    tout, un autre compte son souvenir PRIVÉ, qui reste privé — le souvenir d'un autre est
+    introuvable pour lui, et le partage reste une validation d'administrateur (`store.approve`
+    le refuse).
 
     ⚠ `visibility` est demandée DANS LE MÊME APPEL, jamais après : approuver un souvenir
     `user=NULL` + `private` (les 25 importés de `memory.json`) ne le rend visible à personne —
     le relecteur croirait avoir agi. Le geste est « je valide ET je décide de la portée ».
     """
-    from .memory.store import approve
-    from .models import MemoryItem
+    from .memory.store import approve, review_queue
 
     from wama.accounts.permissions import is_admin_tier
-    if not is_admin_tier(request.user):
-        return JsonResponse({'erreur': 'réservé au staff'}, status=403)
 
     try:
         pk = int(request.POST.get('id') or 0)
     except (TypeError, ValueError):
         return JsonResponse({'erreur': 'id invalide'}, status=400)
 
-    item = MemoryItem.objects.filter(pk=pk, approved_at__isnull=True).first()
+    item = review_queue(request.user).filter(pk=pk).first()
     if item is None:
         return JsonResponse({'erreur': 'souvenir introuvable ou déjà approuvé'}, status=404)
 
@@ -2037,6 +2035,9 @@ def memories_approve(request):
             return JsonResponse({'erreur': "visibilité « unité » sans unité valide"}, status=400)
 
     resultat = approve(item, par=request.user, visibility=visibilite, scope_org_unit=unite)
+    if resultat is None and not is_admin_tier(request.user):
+        return JsonResponse({'erreur': "partager un souvenir se valide par un administrateur"},
+                            status=403)
     if resultat is None:
         return JsonResponse({'erreur': 'approbation refusée'}, status=400)
     return JsonResponse({'approuve': resultat.pk, 'visibilite': resultat.visibility})

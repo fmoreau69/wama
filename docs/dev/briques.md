@@ -1366,7 +1366,7 @@ Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opér
 
 - **Domicile** : `wama/common/memory/store.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Les cinq opérations de la mémoire. Doc : `WAMA_MEMORY.md §5-6`.
-- **API publique** (11) :
+- **API publique** (12) :
   - `class Hit` — Un résultat de rappel. `obj` est un `MemoryItem` ou un `RagChunk`.
   - `content_hash(text: str) -> str` — SHA-256 du contenu NORMALISÉ (espaces repliés, casse pliée).
   - `remember(content, *, kind, provenance, user=None, subject='', source_app='', source_object_type='', source_object_id=None, confidence=None, visibility=None, sc…` — Écrit un souvenir. Rend le `MemoryItem` (créé ou déjà existant), ou `None` en cas d'échec.
@@ -1377,6 +1377,7 @@ Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opér
   - `apply_fusion(proposition, *, par_utilisateur)` — Applique UNE proposition de `merge()`. Réservé à un geste humain explicite.
   - `expire(*, jours_non_approuve=90, dry_run=True)` — Applique les politiques de rétention. Rend un résumé `{...}`.
   - `approve(item, *, par, visibility=None, scope_org_unit=None, scope_project=None)` — LE GESTE DE VALIDATION HUMAINE — ajouté le 2026-09-09, et son absence était le trou.
+  - `review_queue(user)` — Les souvenirs que CE compte peut VALIDER — la règle, lue par la page, l'adresse de
   - `list_memories(user, *, en_attente=False)` — Les souvenirs à AFFICHER — matière de la page « Mes souvenirs » (jumelle de « Mon RAG »).
 
 ### Métriques de diarisation à vérité terrain (cpWER / DER)
