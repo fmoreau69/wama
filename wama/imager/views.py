@@ -223,9 +223,10 @@ def create_generation(request):
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
 
     try:
-        # Le mode : celui posté, affiné par les entrées données (`_derived_mode`, la règle de la card
-        # tenue pour tout geste, 2026-11-26).
-        generation_mode = _derived_mode(request, user, request.POST.get('generation_mode') or 'txt2img')
+        # Le mode : celui posté, sinon celui du DOMAINE posté (la card, 2026-11-27), affiné par les
+        # entrées données (`_derived_mode`, la règle de la card tenue pour tout geste, 2026-11-26).
+        generation_mode = _derived_mode(request, user, request.POST.get('generation_mode')
+                                        or _domain_birth_mode('imager', request.POST.get('domain')))
 
         # Réglages user — écriture À LA CRÉATION (patron transcriber, brique A5-22) : les
         # valeurs du volet voyagent avec le POST de la card, on les persiste ICI, au point de
@@ -385,9 +386,9 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     from wama.common.utils.app_modes import get_domains
     declared = [d['id'] for d in get_domains(app_label)]
     domain = domain if domain in declared else declared[0]
-    # Le WORKFLOW d'une ligne sans image : celui du moteur pour ce domaine (règle de la card,
-    # `input_card.js` `deriveMode`).
-    mode = 'txt2vid' if domain == 'video' else 'txt2img'
+    # Le WORKFLOW d'une ligne sans image : celui que le domaine pose à la naissance (la déclaration,
+    # `_domain_birth_mode`).
+    mode = _domain_birth_mode(app_label, domain)
     # Chaque génération du lot naît par la cascade COMMUNE (`new_generation_settings`) ; une ligne
     # surcharge ce qu'elle précise. Les colonnes que le modèle de l'app (ou d'une jumelle) n'a pas
     # sont écartées par la brique — la garde `_has_intent` écrite ici n'a plus d'objet.
@@ -412,7 +413,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     # lignes de lot : un chemin se désigne, une URL devient la source téléchargée (`WAMA_INGEST`).
     # Elle était lue (`style_reference`) puis PERDUE. Jugée AVANT de créer quoi que ce soit : une
     # image refusée écarte sa ligne, avec son motif. Une ligne qui porte une image suit le mode de
-    # la card quand une image et une consigne sont données (`input_card.js` `deriveMode`).
+    # la card quand une image et une consigne sont données (`_derived_mode`).
     from wama.common.utils.batch_parsers import (attach_line_inputs, line_file_inputs,
                                                  line_file_ports)
     lines = []
@@ -530,12 +531,23 @@ def _reference_image(request, user):
     return (received[0] if received else None), received.refusal
 
 
+def _domain_birth_mode(app: str, domain) -> str:
+    """Le `generation_mode` qu'un élément NAISSANT de ce domaine porte, lu à la déclaration
+    (`app_modes.domain_birth_field` : la vidéo → `txt2vid`) ; `txt2img` pour le domaine par défaut
+    ou un domaine inconnu. Le dépôt de la card, celui d'un lot et l'outil d'ajout la lisent ici —
+    la card et le cœur du lot l'écrivaient chacun à la main (`'txt2vid' if domain == 'video'`)."""
+    from wama.common.utils.app_modes import domain_birth_field, get_domains
+    declared = [d.get('id') for d in get_domains(app)]
+    born = domain_birth_field(app, domain) if domain in declared else None
+    return born[1] if born and born[0] == 'generation_mode' else 'txt2img'
+
+
 def _derived_mode(request, user, posted: str) -> str:
     """Le `generation_mode` d'une génération NAISSANTE, DÉRIVÉ des entrées données (« le moteur le
-    DÉRIVE de ce qu'on lui donne », `app_modes` IMAGER) : la règle de la card (`input_card.js`,
-    `deriveMode`), tenue ici pour TOUT geste — l'outil d'ajout dérivé de la card ne poste que le
-    mode de son domaine (`domain_birth_field` : `txt2vid` pour la vidéo, rien pour l'image). Un
-    mode déjà affiné (img2img, describe2img, file2img…) reste celui posté.
+    DÉRIVE de ce qu'on lui donne », `app_modes` IMAGER), tenue ICI seule pour TOUT geste — la card
+    (`input_card.js` en portait une copie, `deriveMode`, retirée le 2026-11-27) et l'outil d'ajout
+    dérivé ne postent que leur domaine ou le mode de leur domaine (`_domain_birth_mode`). Un mode
+    déjà affiné (img2img, describe2img, file2img…) reste celui posté.
       vidéo : une image (fichier ou URL) → img2vid, sinon txt2vid ;
       image : une image jointe → img2img avec consigne, describe2img sans ; une URL seule → img2img."""
     from wama.common.utils.media_paths import posted_text, work_posted

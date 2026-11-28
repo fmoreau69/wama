@@ -152,41 +152,38 @@
                                    || (window.WamaApp && WamaApp.designationOf(refInput))));
         }
 
-        // ── Dérivation du generation_mode (contrat backend INCHANGÉ) ──
-        function deriveMode() {
-            const hasPrompt = (promptEl.value || '').trim().length > 0;
-            const hasRefFile = refProvided();
-            const hasRef = hasRefFile || !!refUrl();
-            if (d.domain === 'video') return hasRef ? 'img2vid' : 'txt2vid';
-            // describe2img exige le fichier LOCAL (BLIP tourne à la création) : une référence
-            // par URL seule dérive en img2img (avec ou sans prompt — img2img pur accepté).
-            if (hasRefFile) return hasPrompt ? 'img2img' : 'describe2img';
-            if (hasRef) return 'img2img';
-            return 'txt2img';
-        }
+        // ── Le generation_mode se DÉRIVE au serveur (2026-11-27) ──
+        // `deriveMode` vivait ici ET dans la vue (`imager/views._derived_mode`, la règle tenue pour
+        // tout geste depuis le 2026-11-26 : l'outil d'ajout de l'assistant et du Studio n'a pas de
+        // navigateur). La card poste son DOMAINE, comme la page générée d'une jumelle et le dépôt
+        // de lot : la vue en tire le mode de naissance (`app_modes.domain_birth_field`), puis
+        // l'affine des entrées données (une image → img2img / describe2img / img2vid).
 
         // ── Soumission : brique commune `WamaApp.addToQueue` (portage 2026-10-01) ──
         // Ce bloc écrivait à la main ce que la brique porte : la consigne ORIGINALE quand ✨ l'a
         // enrichie (invariant WAMA_LLM : l'enrichi se recalcule à l'ingestion), les réglages du
         // VOLET (modèle et prompt négatif compris — étape 3 (c)), le fichier JOINT ou DÉSIGNÉ
-        // sous `reference_image` (frontière des DONNÉES, l'image source de l'i2v), l'URL en
+        // sous l'id de son PORT (`ports: 'card'`, 2026-11-27 : `work_image`, le contrat de l'outil
+        // d'ajout — `reference_image` ne reste lu par la vue que pour un JS en cache), l'URL en
         // repli (un fichier joint prime ; `ensure_local_input` la télécharge au lancement), le
         // bouton « Envoi… » et le rechargement — la card PENDING est rendue côté serveur, et
         // l'insérer sans recharger suppose de savoir dans quel lot la ranger.
-        // Ce qui reste ICI est propre à l'imager : la dérivation du `generation_mode`, la
-        // résolution image (largeur/hauteur hors schéma) et la garde d'appariement.
+        // Ce qui reste ICI est propre à l'imager : la résolution image (largeur/hauteur hors
+        // schéma) et la garde d'appariement.
+        const portOptions = {};
+        portOptions[refInputId] = { urlField: 'source_url', urlInputId: d.urlInputId };
         WamaApp.addToQueue({
             url:          CFG.urls.create,
             csrfToken:    CFG.csrf,
             button:       btn,
             prompt:       { inputId: d.promptId, field: 'prompt' },
             paramsHostId: d.domain === 'video' ? 'videoPanelParams' : 'imagePanelParams',
-            ports: [{ inputId: refInputId, field: 'reference_image',
-                      urlField: 'source_url', urlInputId: d.urlInputId }],
+            ports:        'card',
+            portOptions:  portOptions,
             // Plusieurs images déposées d'un coup = un lot (`CARD_DESIGN §11.11 G`).
             consolidateUrl: CFG.urls.consolidate,
             extraFields: function (fd) {
-                fd.append('generation_mode', deriveMode());
+                if (d.domain && !fd.has('domain')) fd.append('domain', d.domain);
                 if (!fd.has('model')) fd.append('model', select.value || 'auto');
                 // Résolution image : hors schéma (widget à présets) → width/height calculés.
                 const wEl = document.getElementById('width');

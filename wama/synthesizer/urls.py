@@ -23,7 +23,7 @@ urlpatterns = [
     path('merge/', views.merge, name='merge'),
     path('move-to-batch/<int:pk>/', views.move_to_batch, name='move_to_batch'),
     path('remove-from-batch/<int:pk>/', views.remove_from_batch, name='remove_from_batch'),
-    path('upload-text/', views.upload_text, name='upload_text'),
+    # `upload-text/` retirée le 2026-11-27 : le texte saisi se dépose par `upload/`, sous `work_text`.
     # `text-preview/<pk>/` retirée le 2026-10-12 : la face Entrée de l'aperçu unifié sert le
     # texte (saisi, ou extrait du fichier), ouverte par le geste commun de la card.
     # L'aperçu rend un FICHIER en une requête (chaîne de la synthèse) ; l'ancien flux SSE

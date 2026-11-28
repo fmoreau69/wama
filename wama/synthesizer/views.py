@@ -252,8 +252,9 @@ def upload(request):
     # Chaque port sous son id (le contrat du créateur dérivé de la card, 2026-11-26), ou sous le
     # nom que la page poste : `file` pour le fichier de travail, `voice_reference` pour la voix.
     # Le TEXTE seul crée aussi (« l'un OU l'autre », la forme mixte de la card) : le bouton de la
-    # card le poste ici avec le fichier joint (geste explicite, 2026-11-26), l'outil d'ajout aussi ;
-    # `upload_text` reste la route de « Envoyer vers » (texte seul).
+    # card le poste ici avec le fichier joint (geste explicite, 2026-11-26), l'outil d'ajout aussi.
+    # `upload_text`, sa jumelle pour le texte seul, est RETIRÉE le 2026-11-27 (plus aucun appelant :
+    # « Envoyer vers » ne la prenait pas, la page postait déjà ici).
     # Le texte à dire est un CONTENU (`work_text`, 2026-11-26) : un document versé sur son port, puis
     # le fichier de travail (nom historique `file`) ; saisi, le texte du rôle contenu — sous l'id du
     # port, ou les noms que la page et les liens enregistrés postent (`text_content`, `prompt`).
@@ -280,24 +281,6 @@ def upload(request):
     except (SynthesisRefused, ValueError) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     return _card_created_response(synthesis)
-
-
-@require_POST
-def upload_text(request):
-    """La card reçoit le TEXTE saisi (le port `prompt`) — même chemin unique que `upload`."""
-    from .services import SynthesisRefused, create_synthesis
-    user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    voice = received_inputs(request, user, 'synthesizer', field='voice_reference')
-    if not voice and voice.refusal:
-        return JsonResponse({'error': voice.refusal}, status=400)
-    try:
-        synthesis = create_synthesis(user, prompt=request.POST.get('text_content', ''),
-                                     title=request.POST.get('title', ''),
-                                     reference_voice=voice[0] if voice else None,
-                                     params=_deposit_params(user, request.POST))
-    except (SynthesisRefused, ValueError) as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
-    return _card_created_response(synthesis, success=True)
 
 
 def _reset_synthesis_for_relaunch(s):

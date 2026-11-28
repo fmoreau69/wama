@@ -579,6 +579,15 @@ def surface_app(surface: str) -> str:
     return surface
 
 
+def surface_routes(surface: str) -> tuple:
+    """`(app, préfixe)` sous lesquels une surface sert ses routes : `audio_enhancer` →
+    `('enhancer', 'audio_')` (`enhancer:audio_delete`), une app → `(app, '')`. Ce que les gestes
+    d'une card ou d'un lot passent à `urls_gen.served_route` — un élément du domaine audio de
+    l'enhancer, nommé par sa surface, ne trouvait pas la route de sa suppression (2026-11-27)."""
+    app = surface_app(surface)
+    return app, (surface[:-len(app)] if app != surface and surface.endswith(app) else '')
+
+
 def route_prefixes() -> list:
     """Les préfixes de routes que des domaines DÉCLARENT, tous confondus, triés (`['audio']`) —
     ce qu'un lecteur de code doit reconnaître devant un nom de vue (`audio_delete`)."""

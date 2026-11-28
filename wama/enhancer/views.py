@@ -288,7 +288,6 @@ def _apply_audio_settings(ae, data):
 @require_POST
 def upload(request):
     """Upload and analyze image/video file, or download from URL."""
-    print("=== ENHANCER UPLOAD CALLED ===")  # DEBUG
     logger.info("=== UPLOAD START ===")
 
     # Check for URL upload first

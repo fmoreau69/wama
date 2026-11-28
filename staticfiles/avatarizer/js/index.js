@@ -219,16 +219,17 @@
             url:       cfg.urls.create,
             csrfToken: csrf,
             button:    btnGenerate,
-            prompt:    { inputId: 'text_content', field: 'text_content' },
+            prompt:    { inputId: 'text_content', field: 'prompt' },
             // L'audio ET les ports d'avatar sont des ports de la brique (2026-11-18) : plusieurs
             // fichiers sur l'un d'eux = un lot (`CARD_DESIGN §11.11 G`) — plusieurs audios pour
             // un avatar, ou plusieurs avatars pour un audio. Photo OU objet 3D (`keepOnlyAvatar`
-            // n'en laisse qu'un rempli), tous deux postés sous `avatar_upload` : le serveur dérive
-            // le moteur de la nature du fichier. L'avatar était joint ici à la main
-            // (`appendInput` dans `extraFields`), qui n'en prenait que le premier.
-            ports:     [{ inputId: 'audio_input', field: 'audio_input',
-                          urlField: 'source_url', urlInputId: 'avatarizerUrlInput' }]
-                       .concat(avatarInputs.map((input) => ({ inputId: input.id, field: 'avatar_upload' }))),
+            // n'en laisse qu'un rempli) : le serveur dérive le moteur de la nature du fichier.
+            // Chaque port est posté sous son ID (`ports: 'card'`, 2026-11-27 — la consigne sous
+            // `prompt`, l'audio sous `work_audio`, l'avatar sous `work_image` / `work_object3d`),
+            // le contrat de l'outil d'ajout de l'assistant et du Studio : `audio_input`,
+            // `avatar_upload` et `text_content` ne restent lus par la vue que pour un JS en cache.
+            ports:     'card',
+            portOptions: { audio_input: { urlField: 'source_url', urlInputId: 'avatarizerUrlInput' } },
             consolidateUrl: cfg.urls.consolidate,
             extraFields: function (fd) {
                 // L'avatar est TOUJOURS un fichier (joint, ou désigné : le sien, un partagé, un

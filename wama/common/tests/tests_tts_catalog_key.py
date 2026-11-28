@@ -56,7 +56,9 @@ class AssistantToolStoresTheCatalogKeyTest(TestCase):
             name='XTTS v2', model_type='speech', source='synthesizer', is_available=True,
             is_downloaded=True, capabilities={'task': 'text-to-speech'}))
         user = User.objects.create_superuser('tts_key_user', password='x')
-        result = TOOL_REGISTRY['add_to_synthesizer'](user, prompt='Bonjour à tous.',
+        # The text to say is the CONTENT port (`work_text`, the synthesizer's catalogue since
+        # 2026-11-26) : the argument is named after it, like every port of the card.
+        result = TOOL_REGISTRY['add_to_synthesizer'](user, work_text='Bonjour à tous.',
                                                      tts_model='coqui-xtts')
         self.assertNotIn('error', result, result)
         synthesis = VoiceSynthesis.objects.get(pk=result['item_id'])
@@ -129,8 +131,8 @@ class EmptyPostedModelTest(TestCase):
         for role in (DEFAULT_APP_ACCESS.get('synthesizer') or {}).get('roles', []):
             user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0])
         self.client.force_login(user)
-        res = self.client.post(reverse('synthesizer:upload_text'),
-                               {'text_content': 'Bonjour à tous.', 'tts_model': ''})
+        res = self.client.post(reverse('synthesizer:upload'),
+                               {'work_text': 'Bonjour à tous.', 'tts_model': ''})
         self.assertEqual(res.status_code, 200, res.content[:300])
         synthesis = VoiceSynthesis.objects.filter(user=user).latest('pk')
         try:

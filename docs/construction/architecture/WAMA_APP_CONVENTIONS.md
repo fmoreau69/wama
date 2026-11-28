@@ -2561,11 +2561,16 @@ via des fonctions Python dans `wama/tool_api.py`, exposées en HTTP via `wama/ur
 > lance rien (`start_<surface>`, le ▶). Ce que l'app doit tenir pour l'avoir :
 > - sa vue de dépôt (`upload`, ou ses graphies admises `create` / `generate`, `urls_gen.ROUTE_ALIASES`)
 >   lit chaque port sous son id — `media_paths.received_work` (le fichier de travail),
->   `received_port` (un port nommé), `posted_text` (un port texte), chacun avec repli sur les noms que
->   sa page poste encore (`file`, `voice_reference`…) ;
+>   `received_port` (un port nommé), `posted_text` (un port texte), chacun avec repli sur des noms
+>   HISTORIQUES (`file`, `voice_reference`…). ✅ Depuis le 2026-11-27, les pages postent elles aussi
+>   chaque port sous son id — `WamaImport` lit l'id du port de la card (`fileField`), les pages qui
+>   câblent leur ajout passent `ports: 'card'` (prouvé au navigateur : 13 gestes des dix apps). Les
+>   replis ne restent que pour un script en cache (aucun cache-busting des statiques) et pour les
+>   tests qui postent encore `file` : ils se retirent APRÈS une relance, liste qui ne fait que baisser ;
 > - elle rend `id` à la racine de sa réponse ;
 > - ce que la page décidait côté navigateur se décide dans la vue (le `generation_mode` de l'imager,
->   `_derived_mode`).
+>   `_derived_mode` ; la page n'en garde plus de copie depuis le 2026-11-27 : elle poste son domaine,
+>   `R252`).
 > Mesuré à parité avant/après sur les dix apps (`PROJECT_STATUS §PALIER 2026-11-26`).
 >
 > **Un port TEXTE qui prend aussi un FICHIER** (son jeton déclare un `accept` : `work_text`, le

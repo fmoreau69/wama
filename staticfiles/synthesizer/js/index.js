@@ -351,18 +351,21 @@ document.addEventListener('DOMContentLoaded', function() {
     // rechargement.
     // GESTE EXPLICITE (2026-11-25, décision de Fabien) : un dépôt REMPLIT la card, il ne crée plus
     // rien — ce bouton crée donc AUSSI depuis le fichier joint (« l'un OU l'autre », la forme
-    // mixte) : la vue `upload` reçoit le texte OU le fichier de travail (`received_work`, puis
-    // `posted_text`), les ports de la card partent sous leur nom (`ports: 'card'`, le fichier sous
-    // `file`), plusieurs fichiers font un lot (`consolidateUrl`). « Lancer » de la card suit.
+    // mixte) : la vue `upload` reçoit le texte OU le document (`received_content`, puis
+    // `posted_text`), tous deux sur le port de CONTENU `work_text` (2026-11-26) ; les ports de la
+    // card partent sous leur id (`ports: 'card'` — le texte saisi et le document sous `work_text`,
+    // la voix sous `reference_voice`, 2026-11-27 : le contrat de l'outil d'ajout ; `file` et
+    // `text_content` ne restent lus par la vue que pour un JS en cache), plusieurs fichiers font un
+    // lot (`consolidateUrl`). « Lancer » de la card suit.
+    const CONTENT_PORT = 'work_text';
     const submitTextBtn = document.getElementById('submitTextBtn');
     if (submitTextBtn && window.WamaApp && WamaApp.addToQueue) {
         WamaApp.addToQueue({
             url:       URLS.upload,
             csrfToken: csrfToken,
             button:    submitTextBtn,
-            prompt:    { inputId: 'textContent', field: 'text_content' },
+            prompt:    { inputId: 'textContent', field: CONTENT_PORT },
             ports:     'card',
-            portOptions: { fileInput: { field: 'file' } },
             consolidateUrl: URLS.consolidate,
             extraFields: function (fd) {
                 const titleEl = document.getElementById('textTitle');
@@ -370,7 +373,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 appendPanelSettings(fd);
             },
             validate: function (fd) {
-                return (fd.get('text_content') || fd.get('file') || fd.get('file__designated')) ? ''
+                const given = fd.getAll(CONTENT_PORT).some(function (v) {
+                    return v instanceof File ? !!v.size || !!v.name : !!String(v).trim();
+                });
+                return (given || fd.get(CONTENT_PORT + '__designated')) ? ''
                     : 'Saisissez un texte ou joignez un fichier à synthétiser.';
             },
             successMessage: function (data) {

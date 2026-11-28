@@ -53,8 +53,8 @@ class OneCreationPathTest(TestCase):
         self.assertEqual((synthesis.tts_model, synthesis.speed), ('synthesizer:kokoro', 1.2))
 
     def test_the_card_with_typed_text(self):
-        response = self.client.post(reverse('synthesizer:upload_text'),
-                                    {'text_content': 'Bonjour le texte saisi'})
+        response = self.client.post(reverse('synthesizer:upload'),
+                                    {'work_text': 'Bonjour le texte saisi'})
         self.assertEqual(200, response.status_code, response.content[:200])
         synthesis = VoiceSynthesis.objects.get(pk=response.json()['id'])
         self._check_ready(synthesis, 'Bonjour le texte saisi')
@@ -96,8 +96,8 @@ class ReplacedReferenceVoiceIsReleasedTest(TestCase):
         self.user = User.objects.create_user('synth_voice_swap', password='x')
         _grant(self.user)
         self.client.force_login(self.user)
-        response = self.client.post(reverse('synthesizer:upload_text'),
-                                    {'text_content': 'Bonjour la voix'})
+        response = self.client.post(reverse('synthesizer:upload'),
+                                    {'work_text': 'Bonjour la voix'})
         self.synthesis = VoiceSynthesis.objects.get(pk=response.json()['id'])
 
     def _post_voice(self, name):
@@ -132,8 +132,8 @@ class PanelSettingsFollowTheSchemaTest(TestCase):
         self.client.force_login(self.user)
 
     def _typed(self, **settings):
-        response = self.client.post(reverse('synthesizer:upload_text'),
-                                    {'text_content': 'Bonjour le volet', **settings})
+        response = self.client.post(reverse('synthesizer:upload'),
+                                    {'work_text': 'Bonjour le volet', **settings})
         self.assertEqual(200, response.status_code, response.content[:200])
         return VoiceSynthesis.objects.get(pk=response.json()['id'])
 

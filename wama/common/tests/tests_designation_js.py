@@ -224,7 +224,8 @@ class DesignationJsTest(SimpleTestCase):
                  "var card = fakeCard('attache', [fakePane('work_audio', 'file', 'fi')]);"
                  "card.querySelector = function (sel) {"
                  "  return (sel === '[data-entry-add=\"import\"]' && '" + owner + "' === 'import') ? addBtn : null; };"
-                 "elements.dz.closest = function () { return card; };")
+                 "elements.dz.closest = function () { return card; };"
+                 "elements.fi.closest = function () { return card; };")
         base = (SERVED / 'common/js/wama-app-base.js').read_text(encoding='utf-8')
         ctx.eval(''.join(re.search(r'\n  function ' + n + r'\(.*?\n  }\n', base, re.S).group(0)
                          for n in ('responseIds', 'postWithProgress'))
@@ -256,14 +257,29 @@ class DesignationJsTest(SimpleTestCase):
             "JSON.stringify({url: wired.url, button: wired.button === addBtn, ports: wired.ports,"
             " field: wired.portOptions.fi.field, together: wired.together, lot: wired.consolidateUrl,"
             " fields: fd.entries, after: after});"))
-        self.assertEqual({'url': '/up/', 'button': True, 'ports': 'card', 'field': 'file', 'together': False,
-                          'lot': '/lot/', 'fields': [['output_format', 'mp3']], 'after': [[4, 5]]}, got)
+        self.assertEqual({'url': '/up/', 'button': True, 'ports': 'card', 'field': 'work_audio',
+                          'together': False, 'lot': '/lot/', 'fields': [['output_format', 'mp3']],
+                          'after': [[4, 5]]}, got)
 
     def test_a_multiple_import_sends_all_its_files_in_one_request(self):
-        """Le reader : son serveur range le lot lui-même (`multiple`, champ `files`)."""
+        """Le reader : son serveur range le lot lui-même (`multiple`), sous l'id du PORT."""
         ctx = self._entry_card(", multiple: true")
-        self.assertEqual(['files', True], json.loads(ctx.eval(
+        self.assertEqual(['work_audio', True], json.loads(ctx.eval(
             "JSON.stringify([wired.portOptions.fi.field, wired.together])")))
+
+    def test_the_file_goes_under_its_port_id_and_off_a_card_under_its_old_name(self):
+        """The file field is the card's PORT id (`fileField`, read by `WamaInputSlots.filePorts`,
+        2026-11-27) — the contract of the add tool of the assistant and the Studio ; the page posted
+        `file` / `files`. Off a v4 card (no port tab holds the input), the historical name stays."""
+        ctx = self._entry_card()
+        self.assertEqual('work_audio', ctx.eval('wired.portOptions.fi.field'))
+        ctx.eval("elements.fi.closest = function () { return null; };"
+                 "WamaImport({uploadUrl: '/up/', csrfToken: 't', dropZoneId: 'dz', fileInputId: 'fi'});")
+        self.assertEqual('file', ctx.eval('wired.portOptions.fi.field'))
+        ctx.eval("elements.fi.closest = function () { return card; };"
+                 "WamaImport({uploadUrl: '/up/', csrfToken: 't', dropZoneId: 'dz', fileInputId: 'fi',"
+                 " fieldName: 'media'});")
+        self.assertEqual('media', ctx.eval('wired.portOptions.fi.field'), 'a given fieldName wins')
 
     def _ready_card(self, owner='import'):
         """Une card dont l'obligation est `[["work_audio"]]`, ses boutons, et `WamaInputSlots.checkReady`."""

@@ -1084,8 +1084,8 @@ class ProvenanceIsReadAsItsCatalogueKeyTest(TestCase):
 
 
 class TheModeIsDerivedFromWhatIsGivenTest(TestCase):
-    """The `generation_mode` of a generation is DERIVED from what is given (the card's rule,
-    `input_card.js`, held in the view since 2026-11-26 : `_derived_mode`) — every gesture, the
+    """The `generation_mode` of a generation is DERIVED from what is given (the card's rule, held
+    in the view alone since 2026-11-26 : `_derived_mode`) — every gesture, the
     tool derived from the card included, which posts only its domain's mode (`txt2vid`). A mode
     already refined (img2img, describe2img, file2img…) stays the posted one."""
 
@@ -1105,3 +1105,16 @@ class TheModeIsDerivedFromWhatIsGivenTest(TestCase):
         self.assertEqual('img2vid', self._mode('txt2vid', {'prompt': 'a cat'}, files=True))
         # Counter-check : a refined mode is the one posted.
         self.assertEqual('style2img', self._mode('style2img', {'prompt': 'a cat'}, files=True))
+
+    def test_the_card_posts_its_domain_and_the_view_derives_the_birth_mode(self):
+        """Since 2026-11-27 the card posts its DOMAIN, no mode (its copy of the rule, `deriveMode`,
+        is retired) : the birth mode is read from the declaration (`app_modes.domain_birth_field`,
+        `_domain_birth_mode`) — the video domain is `txt2vid`, the default domain and an unknown one
+        `txt2img` ; the batch core reads the same."""
+        from wama.imager.views import _domain_birth_mode
+        self.assertEqual('txt2vid', _domain_birth_mode('imager', 'video'))
+        self.assertEqual('txt2img', _domain_birth_mode('imager', 'image'))
+        self.assertEqual('txt2img', _domain_birth_mode('imager', 'nowhere'))
+        self.assertEqual('txt2img', _domain_birth_mode('imager', None))
+        self.assertEqual('img2vid', self._mode(_domain_birth_mode('imager', 'video'), {'prompt': 'a cat'},
+                                               files=True))

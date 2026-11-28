@@ -240,8 +240,8 @@ class SentSynthesisTest(SendToTestBase):
 
     def _write_once(self):
         """Une synthèse saisie dans la card : ses choix deviennent les préférences de l'auteur."""
-        return self.deposit('synthesizer', None, b'', {'text_content': 'Bonjour à tous.',
-                                                       'language': 'en'}, route='upload_text')
+        return self.deposit('synthesizer', None, b'', {'work_text': 'Bonjour à tous.',
+                                                       'language': 'en'})
 
     def test_a_text_file_sent_to_the_synthesizer_carries_the_author_choices(self):
         written = self._synthesis(self._write_once()['id'])

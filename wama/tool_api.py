@@ -3708,14 +3708,19 @@ def _card_gesture(user, app: str, gesture: str, pk: int, what: str, route_kind: 
     """Un geste d'une card (🗑 ⧉ ⏹ ⚙) fait par la VUE de l'app, sous la garde d'app : rend
     (échec, None) ou (None, réponse de la vue). `gesture` est le nom conventionnel de la route
     (`urls_gen.served_route`), `what` le nom du geste dans les messages, `route_kind` le
-    complément de « aucune route … »."""
-    if refusal := _refus_app(user, app):
+    complément de « aucune route … ». `app` peut être une SURFACE (`audio_enhancer`, celle qu'un
+    ajout rend) : la route vit sous son app et le préfixe de son domaine (`app_modes.surface_routes`),
+    et la garde est celle de l'app qui la porte."""
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils.app_modes import surface_routes
+    base, prefix = surface_routes(app)
+    if refusal := _refus_app(user, base):
         return refusal, None
-    route = _route_dispo(app, gesture, [pk])
+    route = served_route(base, gesture, [pk], prefix=prefix)
     if not route:
         return {'error': f"L'app '{app}' ne déclare aucune route {route_kind}."}, None
     try:
-        status_code, payload = _poster_vue(user, app, route, [pk], data=data)
+        status_code, payload = _poster_vue(user, base, route, [pk], data=data)
     except Exception as e:
         logger.warning(f"[tool_api] {gesture} {app}#{pk} : {e}")
         return {'error': f"{what} impossible pour {app}#{pk} : {e}"}, None
@@ -4047,8 +4052,8 @@ def _batch_zip_url(app: str, batch_id: int) -> str:
     route du DOMAINE : `audio_batch_download` pour un lot audio de l'enhancer) ; '' sans route."""
     from django.urls import reverse
     from wama.common.manifests.codegen.urls_gen import served_route
-    base = surface_app(app)
-    prefix = app[:-len(base)] if app != base and app.endswith(base) else ''
+    from wama.common.utils.app_modes import surface_routes
+    base, prefix = surface_routes(app)
     route = served_route(base, 'batch_download', [batch_id], prefix=prefix)
     return reverse(f'{base}:{route}', args=[batch_id]) if route else ''
 
@@ -4626,21 +4631,24 @@ def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
     Returns:
         {"cleared": true, "app", "items_before"} or {"error"}
     """
-    refus = _refus_app(user, app)
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils.app_modes import surface_routes
+    base, prefix = surface_routes(app)          # une surface (`audio_enhancer`) vide SA file
+    refus = _refus_app(user, base)
     if refus:
         return refus
     if not confirm:
         return {'error': "Geste destructif non confirmé : rappelez le NOMBRE d'éléments à "
                          "l'utilisateur, obtenez son accord, puis rappelez avec confirm=true.",
                 'app': app}
-    route = _route_dispo(app, 'clear_all', [])
+    route = served_route(base, 'clear_all', [], prefix=prefix)
     if not route:
         return {'error': f"L'app '{app}' ne déclare aucune route « Effacer la file »."}
     # Compté AVANT : après, il n'y a plus rien à compter — et un geste de masse doit pouvoir
     # dire ce qu'il a emporté.
     avant = list_my_items(user, app=app, limite=1).get('total')
     try:
-        statut, charge = _poster_vue(user, app, route, [])
+        statut, charge = _poster_vue(user, base, route, [])
     except Exception as e:
         logger.warning(f"[tool_api] clear_my_queue {app} : {e}")
         return {'error': f"Vidage impossible pour '{app}' : {e}"}

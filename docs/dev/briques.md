@@ -3079,7 +3079,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 - **Domicile** : `wama/common/utils/app_modes.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : Schéma déclaratif DOMAINES → MODES des apps — clé de voûte UX (voir MODES_QUEUE_UX.md).
-- **API publique** (35) :
+- **API publique** (36) :
   - `get_app_modes(app: str) -> dict` — Schéma {domains:[…]} d'une app, ou {} si non déclaré.
   - `get_domains(app: str) -> list`
   - `has_domain_tabs(app: str) -> bool` — True si l'app a PLUSIEURS domaines : sa page se choisit par domaine — le titre du socle en
@@ -3090,6 +3090,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
   - `surface_name(app: str, prefix: str='') -> str` — La SURFACE d'une famille de routes : l'app, préfixée par le `route_prefix` de son domaine
   - `domain_surface(app: str, domain_id: str) -> str` — La surface de ce domaine (`surface_name` de son `route_prefix`).
   - `surface_app(surface: str) -> str` — L'app qui PORTE cette surface — la lecture inverse de `domain_surface` : `audio_enhancer` →
+  - `surface_routes(surface: str) -> tuple` — `(app, préfixe)` sous lesquels une surface sert ses routes : `audio_enhancer` →
   - `route_prefixes() -> list` — Les préfixes de routes que des domaines DÉCLARENT, tous confondus, triés (`['audio']`) —
   - `surface_domains(app: str, surface: str) -> list` — Les domaines de l'app que cette surface sert — un seul, sauf quand deux domaines
   - `domain_schema_name(app: str, domain_id: str) -> str` — Le nom du schéma de réglages de ce domaine (`*PARAMS_JSON` du module `params` de l'app),

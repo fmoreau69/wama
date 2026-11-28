@@ -1892,15 +1892,9 @@
         "stop",
         "update_settings",
         "upload",
-        "upload_text",
         "voice_preview"
       ],
       "extra_routes": [
-        {
-          "name": "upload_text",
-          "pattern": "upload-text/",
-          "view": "views.upload_text"
-        },
         {
           "name": "voice_preview",
           "pattern": "voice-preview/",

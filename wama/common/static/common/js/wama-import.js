@@ -31,7 +31,7 @@
  *     consolidateField: 'ids',                      // le champ que lit la fabrique commune
  *     multiple:       false,                        // true : N fichiers en UNE requête (champ `files`)
  *     joinPages:      false,                        // true (ou un libellé) : case « un seul document » → `join_pages=1`
- *     fieldName:      'file',                       // nom du champ POST (défaut : file / files)
+ *     fieldName:      'file',                       // nom du champ POST (défaut : l'id du port de la card, sinon file / files)
  *     attach:         ['melodyInput'],               // optionnel : ATTACHE au 1er input dont l'accept admet le fichier
  *                                                    //   — ou 'card' : les ports de la card, si un dépôt y JOINT
  *     afterAttach:    function (input, file) {…},   // optionnel : l'app pose son état après l'attache
@@ -171,6 +171,22 @@
 
     function finCommune() { global.WamaApp.uploadProgressDone(el(cfg.dropZoneId)); }
 
+    /**
+     * Le champ POST du fichier : `fieldName` quand l'app le donne, sinon l'ID DU PORT de la card
+     * qui porte `fileInputId` (lu par la brique de la card, `WamaInputSlots.filePorts`) — le
+     * contrat de tout geste qui crée un élément (« Ajouter » de la card, l'outil d'ajout de
+     * l'assistant et du Studio, 2026-11-27). `file` / `files` ne restent que hors d'une card v4.
+     */
+    function fileField() {
+      if (cfg.fieldName) return cfg.fieldName;
+      var slots = global.WamaInputSlots;
+      var input = el(cfg.fileInputId);
+      var port = (slots && input ? slots.filePorts(input) : []).filter(function (p) {
+        return p.inputId === cfg.fileInputId;
+      })[0];
+      return (port && port.id) || (cfg.multiple ? 'files' : 'file');
+    }
+
     // Identifiants d'une réponse — lecture TOLÉRANTE (`id`/`job_id`/`pk`, `media`, listes `ids`/
     // `created`/`added`) : `WamaApp.responseIds` depuis le 2026-11-25 (elle vivait ici, « Ajouter à
     // la file » en a besoin pour les mêmes vues). Sa raison : converter répondait `job_id` là où la
@@ -183,7 +199,7 @@
      */
     async function envoyer(fichiers, index, total) {
       var fd = new FormData();
-      var champ = cfg.fieldName || (cfg.multiple ? 'files' : 'file');
+      var champ = fileField();
       fichiers.forEach(function (f) {
         if (designated(f)) fd.append(champ + DESIGNATION_SUFFIX, f.designation);
         else fd.append(champ, f);
@@ -416,7 +432,7 @@
      * « Ajouter à la file » et « Lancer » d'une card d'entrée dont la page ne câble pas l'ajout
      * (`data-entry-add="import"`) — par la brique commune `WamaApp.addToQueue`, avec CE QUE
      * l'instance envoyait au dépôt : sa vue d'upload, ses champs (`extraFields`), le champ du
-     * fichier (`fieldName`, `file` ou `files`), l'envoi en une requête (`multiple`), la case « un
+     * fichier (`fileField` : l'id du port), l'envoi en une requête (`multiple`), la case « un
      * seul document », le regroupement en lot et sa suite (`afterImport`). Le moment change, pas
      * l'envoi (geste explicite, 2026-11-25).
      */
@@ -425,7 +441,7 @@
       var add = card && card.querySelector('[data-entry-add="import"]');
       if (!add || !cfg.uploadUrl || !global.WamaApp || !global.WamaApp.addToQueue) return;
       var portOptions = {};
-      if (cfg.fileInputId) portOptions[cfg.fileInputId] = { field: cfg.fieldName || (cfg.multiple ? 'files' : 'file') };
+      if (cfg.fileInputId) portOptions[cfg.fileInputId] = { field: fileField() };
       global.WamaApp.addToQueue({
         url: cfg.uploadUrl, csrfToken: cfg.csrfToken, button: add,
         ports: 'card', portOptions: portOptions,

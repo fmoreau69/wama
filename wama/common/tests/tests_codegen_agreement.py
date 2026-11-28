@@ -162,7 +162,12 @@ class TheGeneratedUploadReceivesADesignationTest(_Rendered):
             if views is None or '\ndef upload(request):' not in views:
                 continue
             body = views.split('\ndef upload(request):', 1)[1].split('\n@', 1)[0]
-            if 'received_inputs(request, user,' not in body or "request.FILES.get('file')" in body:
+            # The common receivers : `received_inputs`, or the bricks that read a PORT through it
+            # (`received_work` / `received_port`, 2026-11-26 — the contract of the card's derived
+            # add tool).
+            receives = any(f'{brick}(request, user,' in body
+                           for brick in ('received_inputs', 'received_work', 'received_port'))
+            if not receives or "request.FILES.get('file')" in body:
                 wrong[app] = body[:120]
         self.assertEqual({}, wrong)
 
@@ -185,7 +190,10 @@ class TheGeneratedUploadReceivesADesignationTest(_Rendered):
                 if 'Rien à ajouter' not in body:
                     continue
                 seen.append(app)
-                first = re.search(r"received_inputs\(request, user, '\w+', field='(\w+)'\)", body)
+                # The main port under its EXACT id : `received_port(request, user, '<app>', '<port>'…)`
+                # (2026-11-26), or the former `received_inputs(…, field='<port>')`.
+                first = (re.search(r"received_port\(request, user, '\w+', '(\w+)'", body)
+                         or re.search(r"received_inputs\(request, user, '\w+', field='(\w+)'\)", body))
                 if not first or first.group(1) != work_port:
                     wrong[f'{app}.{name}'] = (work_port, first.group(1) if first else None)
         self.assertTrue(seen, 'no generated « Ajouter » view of the attach or mixed form was rendered')

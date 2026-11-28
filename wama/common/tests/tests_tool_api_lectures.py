@@ -686,24 +686,47 @@ class VerbesDeCycleTest(TestCase):
             `duplicate_media` retiré le 2026-10-31 : la route a pris le nom commun) ;
           • `audio_enhancer` n'est PAS une app : c'est la branche audio d'`enhancer`, et
             `TOOL_APP_ALIAS` le déclarait déjà.
-        ⭐ *Un relevé par motif ne conclut pas.* Ce test remplace l'affirmation par la mesure."""
-        from wama.tool_api import _route_dispo
+        ⭐ *Un relevé par motif ne conclut pas.* Ce test remplace l'affirmation par la mesure.
+        Depuis le 2026-11-27, chaque SURFACE de domaine aussi (`audio_enhancer`, celle que rend
+        l'ajout d'un audio à l'enhancer) : ses gestes vivent sous l'app et le préfixe que son
+        domaine DÉCLARE (`app_modes.surface_routes`) — l'assistant ne pouvait pas supprimer la
+        card audio qu'il venait d'ajouter."""
+        from wama.common.manifests.codegen.urls_gen import served_route
+        from wama.common.utils.app_modes import domain_surface, get_domains, surface_routes
         apps = ['anonymizer', 'avatarizer', 'composer', 'converter', 'describer',
                 'enhancer', 'imager', 'reader', 'synthesizer', 'transcriber']
-        manques = []
+        manques, surfaces = [], set()
         for app in apps:
-            for verbe, args in (('delete', [1]), ('duplicate', [1]), ('clear_all', [])):
-                if not _route_dispo(app, verbe, args):
-                    manques.append(f'{app}.{verbe}')
+            for surface in {app} | {domain_surface(app, d.get('id')) for d in get_domains(app)}:
+                surfaces.add(surface)
+                base, prefix = surface_routes(surface)
+                for verbe, args in (('delete', [1]), ('duplicate', [1]), ('clear_all', [])):
+                    if not served_route(base, verbe, args, prefix=prefix):
+                        manques.append(f'{surface}.{verbe}')
+        self.assertIn('audio_enhancer', surfaces, 'une surface de domaine est bien parcourue')
         self.assertEqual(manques, [], f'routes non résolues : {manques}')
 
     def test_dit_clairement_qu_une_route_MANQUE_au_lieu_d_echouer_obscurement(self):
         """Le cas reste à garder : une app SANS la route doit s'entendre dire laquelle manque,
-        pas recevoir une trace. `audio_enhancer` est le cas réel — un sous-domaine d'app, donc
-        sans URLconf propre."""
-        out = T.duplicate_item(self.moi, 'audio_enhancer', 1)
+        pas recevoir une trace. (`audio_enhancer` en était le cas réel jusqu'au 2026-11-27 : sa
+        route se résout désormais sous l'enhancer — l'absence se simule.)"""
+        from unittest import mock
+        with mock.patch('wama.common.manifests.codegen.urls_gen.served_route', return_value=''):
+            out = T.duplicate_item(self.moi, 'enhancer', 1)
         self.assertIn('error', out)
         self.assertIn('duplication', out['error'].lower())
+
+    def test_an_audio_card_of_the_enhancer_is_deleted_by_its_surface(self):
+        """The add tool names the card it creates by its SURFACE (`audio_enhancer`) : the delete
+        tool takes that name and removes THAT card through the enhancer's audio route — never an
+        image card of the same number (2026-11-27, found by playing the tool for real)."""
+        from unittest import mock
+        with mock.patch.object(T, '_refus_app', return_value=None) as guard, \
+                mock.patch.object(T, '_poster_vue', return_value=(200, {})) as post:
+            out = T.delete_item(self.moi, 'audio_enhancer', 7)
+        self.assertEqual({'deleted': True, 'app': 'audio_enhancer', 'id': 7}, out)
+        self.assertEqual(('enhancer', 'audio_delete', [7]), post.call_args.args[1:4])
+        guard.assert_called_once_with(self.moi, 'enhancer')
 
     def test_app_inconnue_sans_lever(self):
         for outil in (T.delete_item, T.duplicate_item):
