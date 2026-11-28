@@ -69,6 +69,12 @@ def models_per_class_for(precision_level) -> int:
 #: 32 mêmes modèles que l'ancien domaine `source='anonymizer'`, tous servis (`backend_for_key`).
 MODEL_SPEC = {'task': ','.join(DETECTION_TASKS)}
 
+#: DOMAINE du select du modèle de PROFONDEUR de la qualification (2026-11-28, `ROADMAP §17quater`
+#: étape 4) : la tâche du catalogue — ce que le select propose et ce que « auto » tire
+#: (`auto_model.model_for_task`).
+DEPTH_TASK = 'depth-estimation'
+DEPTH_SPEC = {'task': DEPTH_TASK}
+
 # =============================================================================
 # DESCRIPTIONS (source unique par-app — le registre les LIT, ne les hardcode plus ;
 # cf. REMOVAL_LEDGER R9). DEUX champs SÉPARÉS (format de référence = transcriber) :

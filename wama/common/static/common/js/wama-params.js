@@ -885,8 +885,15 @@
         esc(o.value) + '"' + ((p.stores_unchecked ? !listed : listed) ? ' checked' : '') + '>' +
         '<label class="form-check-label" for="' + rid + '">' + esc(o.label) + '</label></div>';
     }).join('');
+    // `invertible` (2026-11-28, « l'inversion par catégorie de réglage ») : un geste échange les
+    // cases cochées et décochées — la valeur dit le résultat, aucun état de plus.
+    var invert = (p.invertible && opts.length > 1)
+      ? '<button type="button" class="btn btn-link btn-sm p-0 align-baseline wama-param-invert"' +
+        ' data-multiselect-invert title="Échanger ce qui est coché et ce qui ne l’est pas">' +
+        '<i class="fas fa-right-left"></i> Inverser</button>'
+      : '';
     return '<div class="wama-param-multiselect" data-multiselect-for="' + api.id + '"' +
-      (p.stores_unchecked ? ' data-stores-unchecked="1"' : '') + '>' + boxes + '</div>' + hidden;
+      (p.stores_unchecked ? ' data-stores-unchecked="1"' : '') + '>' + boxes + invert + '</div>' + hidden;
   }, { labelIsBlock: true });
 
   /** Une case cochée ou décochée réécrit le JSON du champ caché que `read()` lit. */
@@ -903,6 +910,124 @@
         });
         hidden.value = JSON.stringify(out);
       });
+      // « Inverser » : chaque case change d'état, puis le champ le DIT comme un geste (`change`).
+      box.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-multiselect-invert]') : null;
+        if (!btn) return;
+        box.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
+          if (!inp.disabled) inp.checked = !inp.checked;
+        });
+        box.dispatchEvent(gestureEvent('change'));
+      });
+    });
+  }
+
+  // Une PLAGE entre deux bornes (`interval`, 2026-11-28 — le plan à flouter de l'anonymizer) : un
+  // curseur à DEUX poignées sur `min`…`max`. La valeur lue est le JSON `{"low", "high"}` (champ
+  // caché qui porte le nom), que le serveur assainit (`param_schema._coerce_interval`) ; `{}` =
+  // toute l'étendue. `invertible` : une case garde ce qui est HORS de la plage (`"outside"`).
+  // Les CHOIX lus sur la sortie de la card (`options_from`) sont des REPÈRES posés sous la piste —
+  // où sont les objets ; sans aucun, le champ dit `empty_label` au lieu d'un curseur sans effet.
+  function _intervalValue(v) {
+    if (typeof v === 'string') { try { v = JSON.parse(v || '{}'); } catch (e) { v = {}; } }
+    return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+  }
+  function _intervalLabel(low, high, unit, outside) {
+    var text = _fmtNum(low, 2) + ' – ' + _fmtNum(high, 2) + (unit ? ' ' + unit : '');
+    return outside ? 'hors de ' + text : text;
+  }
+  registerRenderer('interval', function (p, api) {
+    var v = _intervalValue(api.value);
+    var hidden = '<input type="hidden" id="' + api.id + '" ' + api.idAttr + ' value="' +
+      esc(JSON.stringify(v)) + '">';
+    var marks = api.options(p);
+    if (p.options_from && !marks.length) {
+      return '<div class="small text-muted">' + esc(p.empty_label || 'Rien à borner pour l’instant') +
+        '</div>' + hidden;
+    }
+    var min = Number(p.min != null ? p.min : 0), max = Number(p.max != null ? p.max : 100);
+    var low = (v.low != null && !isNaN(Number(v.low))) ? Number(v.low) : min;
+    var high = (v.high != null && !isNaN(Number(v.high))) ? Number(v.high) : max;
+    var outside = !!(p.invertible && v.outside);
+    var bounds = ' min="' + esc(min) + '" max="' + esc(max) + '" step="' + esc(p.step || 1) + '"';
+    var name = p.label || 'Plage';
+    var ticks = marks.map(function (o) {
+      var at = (Number(o.value) - min) / ((max - min) || 1) * 100;
+      return (at >= 0 && at <= 100) ? '<i style="left:' + at.toFixed(2) + '%"></i>' : '';
+    }).join('');
+    return '<div class="wama-interval' + (outside ? ' is-outside' : '') + '" data-interval-for="' +
+      api.id + '" data-unit="' + esc(p.unit || '') + '">' +
+      '<div class="wama-interval-track"><div class="wama-interval-rail">' +
+      '<div class="wama-interval-fill"></div>' +
+      '<div class="wama-interval-marks">' + ticks + '</div></div>' +
+      '<input type="range" class="wama-interval-low"' + bounds + ' value="' + esc(low) +
+      '" aria-label="' + esc(name) + ' : borne basse">' +
+      '<input type="range" class="wama-interval-high"' + bounds + ' value="' + esc(high) +
+      '" aria-label="' + esc(name) + ' : borne haute"></div>' +
+      '<div class="d-flex justify-content-between small text-muted">' +
+      '<span>' + esc(p.min_label || valueLabel(min, '', p.unit || '')) + '</span>' +
+      '<span class="wama-interval-val">' + esc(_intervalLabel(low, high, p.unit || '', outside)) + '</span>' +
+      '<span>' + esc(p.max_label || valueLabel(max, '', p.unit || '')) + '</span></div>' +
+      (p.invertible
+        ? '<div class="form-check small mb-0"><input class="form-check-input wama-interval-outside"' +
+          ' type="checkbox" id="' + api.id + '-outside"' + (outside ? ' checked' : '') + '>' +
+          '<label class="form-check-label" for="' + api.id + '-outside">Inverser : hors de la plage' +
+          '</label></div>'
+        : '') +
+      '</div>' + hidden;
+  }, { labelIsBlock: true });
+
+  /** Une poignée bougée (ou la case d'inversion) réécrit le JSON du champ caché que `read()` lit ;
+   *  les deux poignées ne se croisent pas, la partie gardée est peinte sur la piste. */
+  function _bindInterval(container) {
+    container.querySelectorAll('[data-interval-for]').forEach(function (box) {
+      var hidden = document.getElementById(box.getAttribute('data-interval-for'));
+      if (!hidden || box._wpInterval) return;
+      box._wpInterval = true;
+      var lowEl = box.querySelector('.wama-interval-low'), highEl = box.querySelector('.wama-interval-high');
+      var fill = box.querySelector('.wama-interval-fill'), label = box.querySelector('.wama-interval-val');
+      var outsideEl = box.querySelector('.wama-interval-outside');
+      var min = Number(lowEl.min), max = Number(lowEl.max);
+      function paint(moved) {
+        var low = Number(lowEl.value), high = Number(highEl.value);
+        if (low > high) {                      // la poignée bougée s'arrête à l'autre
+          if (moved === highEl) { high = low; highEl.value = high; }
+          else { low = high; lowEl.value = low; }
+        }
+        var outside = !!(outsideEl && outsideEl.checked);
+        var span = (max - min) || 1;
+        fill.style.left = ((low - min) / span * 100) + '%';
+        fill.style.width = ((high - low) / span * 100) + '%';
+        box.classList.toggle('is-outside', outside);
+        // La poignée basse passe DESSUS quand les deux sont au maximum : sinon elle est inatteignable.
+        lowEl.style.zIndex = (low >= max) ? 3 : '';
+        if (label) label.textContent = _intervalLabel(low, high, box.getAttribute('data-unit') || '', outside);
+        return { low: low, high: high, outside: outside };
+      }
+      function write(moved) {
+        var v = paint(moved);
+        var all = v.low <= min && v.high >= max && !v.outside;
+        hidden.value = JSON.stringify(all ? {} : (v.outside ? v : { low: v.low, high: v.high }));
+      }
+      box.addEventListener('input', function (e) { write(e.target); });
+      box.addEventListener('change', function (e) { write(e.target); });
+      // Un clic SUR LA PISTE amène la poignée la plus proche (les curseurs superposés ne reçoivent
+      // le pointeur que sur leurs poignées) ; à égale distance, celle du côté du clic.
+      var rail = box.querySelector('.wama-interval-rail');
+      if (rail) box.querySelector('.wama-interval-track').addEventListener('pointerdown', function (e) {
+        if (e.target === lowEl || e.target === highEl || lowEl.disabled) return;
+        var rect = rail.getBoundingClientRect();
+        if (!rect.width) return;
+        var step = Number(lowEl.step) || 1;
+        var at = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        var value = Math.round((min + at * (max - min)) / step) * step;
+        var toLow = Math.abs(value - Number(lowEl.value)), toHigh = Math.abs(value - Number(highEl.value));
+        var el = (toLow < toHigh || (toLow === toHigh && value < Number(lowEl.value))) ? lowEl : highEl;
+        el.value = value;
+        el.dispatchEvent(gestureEvent('input'));
+        el.dispatchEvent(gestureEvent('change'));
+      });
+      paint(null);
     });
   }
 
@@ -1234,6 +1359,7 @@
     _bindConditional(container);
     _bindMapping(container);
     _bindMultiselect(container);
+    _bindInterval(container);
     _bindModelHelp(container, schema, ctx);
     _bindCapFrom(container, schema, ctx);
     _bindProcessNeeds(container, schema, ctx);

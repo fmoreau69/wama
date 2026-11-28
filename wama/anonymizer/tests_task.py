@@ -199,6 +199,80 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         original, blurred = cv2.imread(str(self.input)), self._output_pixels()
         self.assertTrue((original == blurred).all(), 'the colour unticked stays sharp')
 
+    def _two_faces(self, **_kwargs):
+        """A near face (top left) and a far one (bottom right) — see `_depth_map`."""
+        doc = _document(box=[4, 4, 28, 28])
+        doc['frames'][0]['d'].append(detections.detection(box=[36, 36, 60, 60], label='face', conf=0.9))
+        return doc
+
+    @staticmethod
+    def _depth_map():
+        depth = np.full((64, 64), 30.0, np.float32)
+        depth[:32, :32] = 2.0
+        return depth
+
+    def test_a_depth_span_blurs_again_only_and_leaves_sharp_what_is_outside_it(self):
+        """2026-11-28 (`ROADMAP §17quater` step 4) : the depth is estimated by the model the card
+        DESIGNATES (a catalogue key, made ready by the route) ; a span of depth then replays the
+        blur alone, and the object outside it stays sharp — inverted, the other one."""
+        with mock.patch('wama.common.backends.depth_engine.estimate_depth',
+                        return_value=(self._depth_map(), None)) as estimated, \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed') as readied:
+            self._run(engine=self._two_faces, qualify_objects=True, qualify_depth=True,
+                      depth_model='huggingface:depthpro')
+        self.assertEqual('SUCCESS', self.media.status, self.media.error_message)
+        self.assertEqual('huggingface:depthpro', readied.call_args.args[0])
+        self.assertEqual('depthpro', estimated.call_args.kwargs['model_key'])
+        qualified = detections.read(os.path.join(self.root, self.media.qualified_file.name))
+        self.assertEqual([0, 100], detections.depth_positions(qualified))
+        original = cv2.imread(str(self.input))
+        near, far = (slice(8, 24), slice(8, 24)), (slice(40, 56), slice(40, 56))
+
+        def changed(zone):
+            return np.abs(original[zone].astype(int) - self._output_pixels()[zone]).mean()
+
+        self.assertGreater(min(changed(near), changed(far)), 20, 'without a span, both are blurred')
+        before = self._started()
+        self._run(blur_depth_span={'low': 0, 'high': 50})
+        after = self._started()
+        self.assertEqual((before['detect'], before['qualify']), (after['detect'], after['qualify']),
+                         'neither detected nor qualified again')
+        self.assertNotEqual(before['blur'], after['blur'])
+        self.assertGreater(changed(near), 20)
+        self.assertEqual(0, changed(far), 'the far face is outside the span : sharp')
+        self._run(blur_depth_span={'low': 0, 'high': 50, 'outside': True})
+        self.assertEqual(0, changed(near), 'inverted : the near face is the sharp one')
+        self.assertGreater(changed(far), 20)
+
+    def test_the_depth_model_is_the_one_of_the_card_else_the_common_draw_at_its_cursor(self):
+        """« auto » is the draw of the COMMON selector among the installed models of the task, at
+        the cursor the card's schema declares (`precision_level`) — never a model named here ;
+        nothing installed : the engine's measured default, which the route installs."""
+        media = Media(user=self.user, depth_model='huggingface:depthpro', precision_level=20)
+        self.assertEqual('huggingface:depthpro', tasks.depth_model_key(media))
+        media.depth_model = 'auto'
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                        return_value='huggingface:depthpro') as drawn:
+            self.assertEqual('huggingface:depthpro', tasks.depth_model_key(media))
+        self.assertEqual(({'task': 'depth-estimation'}, 20),
+                         (drawn.call_args.kwargs['spec'], drawn.call_args.kwargs['quality_intent']))
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
+            self.assertEqual('huggingface:zoedepth-kitti', tasks.depth_model_key(media))
+
+    def test_a_depth_model_the_engine_does_not_serve_fails_its_step_and_says_which(self):
+        """No silent replacement by another model : the qualification step fails and names the
+        model ; it is an OPTIONAL step, so the card still blurs what was detected."""
+        with mock.patch('wama.common.utils.model_readiness.ensure_installed') as readied:
+            self._run(engine=self._two_faces, qualify_objects=True, qualify_depth=True,
+                      depth_model='huggingface:some-other-depth')
+        self.assertEqual('FAILURE', self._states()['qualify'])
+        self.assertIn('huggingface:some-other-depth',
+                      process_runs.line(self.media, 'qualify').error_message)
+        self.assertNotIn('huggingface:some-other-depth',
+                         [call.args[0] for call in readied.call_args_list],
+                         'the route is not asked to install what the engine cannot load')
+        self.assertEqual('SUCCESS', self._states()['blur'])
+
     def test_a_description_asking_a_colour_qualifies_and_blurs_only_that_colour(self):
         """2026-11-25 (`ROADMAP §17quater` B) : « red face » understood — the dedicated detector
         looks for the face, the launch switches the qualification on BEFORE it chooses its steps,

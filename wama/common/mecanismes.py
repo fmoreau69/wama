@@ -2112,7 +2112,11 @@ MECHANISMS = (
               "(`detection_tracking.track_document`, le traceur et le réglage du cam_analyzer, "
               "ses pièces d'association au monde Data, `kinematics.track_association`) ; le seuil "
               "jugé par OBJET (`with_object_conf` : la meilleure confiance de l'objet, la règle "
-              "« même objet » de `found_objects`, `_object_chains`)",
+              "« même objet » de `found_objects`, `_object_chains`). 2026-11-28 (étape 4) : la "
+              "PLACE d'un objet en profondeur, de 0 (le plus proche) à 100, par objet et sur une "
+              "échelle logarithmique (`depth_positions`, les repères d'un réglage `interval`), et "
+              "la sélection d'une PLAGE de profondeur (`within_depth_span`, un objet sans "
+              "profondeur jamais écarté) — à la place du choix premier plan / arrière-plan (R255)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',
@@ -2556,7 +2560,12 @@ MECHANISMS = (
               "dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du "
               "volet lisent la même déclinaison, que l'app inscrit au registre serveur "
               "(`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route "
-              "`common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite",
+              "`common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite. "
+              "Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, "
+              "valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par "
+              "`options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un "
+              "`multiselect` échangées, « hors de la plage » pour un `interval`) — "
+              "`INPUT_MODEL_MATCHING §7ter`",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
                        'wama/common/templates/common/_settings_modal_footer.html',

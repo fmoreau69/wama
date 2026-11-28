@@ -84,12 +84,18 @@ ABOUT: dict = {
              'text': "Relevez le seuil de floutage, ou celui d'une seule classe sous « Ce qu'on "
                      "floute » : seuls les objets détectés avec plus de confiance seront floutés, "
                      "sans refaire la détection."},
-            # verified: wama/anonymizer/params.py:209 (detection_threshold, stales floutage) ; wama/anonymizer/params.py:219 (blur_class_thresholds, seuil par classe)
+            # verified: wama/anonymizer/params.py:231 (detection_threshold, stales floutage) ; wama/anonymizer/params.py:241 (blur_class_thresholds, seuil par classe)
+            {'title': "Flouter un plan seulement",
+             'text': "Activez la qualification avec la profondeur, puis réglez « Profondeur "
+                     "floutée » dans les paramètres de la card : un curseur à deux poignées, du "
+                     "plus proche au plus lointain. Les repères sous le curseur montrent où sont "
+                     "les objets ; « Inverser » floute tout sauf cette plage."},
+            # verified: wama/anonymizer/params.py:217 (blur_depth_span, type interval, invertible) ; wama/anonymizer/tasks.py:956 (within_depth_span au floutage) ; wama/common/utils/detections.py:432 (positions de 0 à 100)
             {'title': "Choisir ce que l'aperçu montre",
              'text': "Sur l'aperçu des détections, trois boutons affichent ou masquent les "
                      "boîtes, les libellés et la confiance. C'est un choix d'affichage, gardé par "
                      "votre navigateur : le fichier flouté n'en dépend pas."},
-            # verified: wama/common/static/common/js/wama-preview-overlay.js:83 (les trois options) ; :117 (displayBar) ; wama/anonymizer/tasks.py:667 (la face Pendant porte ses détections en donnée)
+            # verified: wama/common/static/common/js/wama-preview-overlay.js:83 (les trois options) ; :117 (displayBar) ; wama/anonymizer/tasks.py:686 (la face Pendant porte ses détections en donnée)
             {'title': "Corriger une détection",
              'text': "Le bouton ✎ de la card s'active sur une image dont la détection est faite. "
                      "Les vidéos ne se corrigent pas encore à la main."},

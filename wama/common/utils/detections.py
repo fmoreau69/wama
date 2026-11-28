@@ -425,6 +425,73 @@ def without_attributes(doc: dict, skip) -> dict:
     return out
 
 
+#: L'étendue d'une POSITION en profondeur : 0 = l'objet le plus proche, 100 = le plus lointain.
+DEPTH_SCALE = 100
+
+
+def _depth_positions(doc: dict) -> dict:
+    """`{id(détection): position}` de chaque détection dont l'OBJET porte une profondeur
+    (`attrs.depth`, `detection_attributes`) — sa place entre l'objet le plus proche (0) et le plus
+    lointain (`DEPTH_SCALE`) du document. Deux choix, dits ici une fois :
+      • par OBJET (la médiane de ses mesures, `_object_measures`) : un objet d'une vidéo garde sa
+        place d'une image à l'autre, comme pour un rang ;
+      • sur une échelle LOGARITHMIQUE : des objets à 2, 5, 10 et 30 m se rangent à 0, 34, 59 et
+        100 — en linéaire, un seul objet lointain écrase tous les autres près de 0. La position ne
+        dépend donc pas de l'unité : elle vaut pour un modèle de profondeur métrique ou non.
+    Vide quand le document n'a pas deux profondeurs distinctes : il n'y a pas de plan à choisir."""
+    from math import log
+    objects = _object_measures(doc)
+    depths = {det_id: measures['depth'] for det_id, measures in objects.items()
+              if (measures.get('depth') or 0) > 0}
+    if not depths:
+        return {}
+    near, far = min(depths.values()), max(depths.values())
+    if far <= near:
+        return {}
+    span = log(far) - log(near)
+    return {det_id: DEPTH_SCALE * (log(depth) - log(near)) / span
+            for det_id, depth in depths.items()}
+
+
+def depth_positions(doc: dict) -> list:
+    """Les POSITIONS en profondeur des objets du document (2026-11-28, `ROADMAP §17quater` étape
+    4), entières, sans doublon, de la plus proche à la plus lointaine — ce qu'un curseur de plage
+    montre sous lui (`Param.options_from`) pour qu'on voie où sont les objets. `[]` sans
+    profondeur."""
+    return sorted({int(round(position)) for position in _depth_positions(doc).values()})
+
+
+def within_depth_span(doc: dict, span) -> dict:
+    """Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
+    d'un réglage `interval` (`{'low', 'high'}` sur `0…DEPTH_SCALE`, `'outside': True` pour garder
+    ce qui est hors d'elle ; `{}` : tout). Une copie, l'original intact, comme `without_labels`.
+    Un objet sans profondeur (pas qualifié, jamais mesuré) n'est JAMAIS écarté, et un document
+    sans plan à choisir (`_depth_positions`) reste entier : ce qu'on n'a pas vu n'est pas laissé
+    net."""
+    if not span:
+        return doc
+    try:
+        low, high = float(span.get('low', 0)), float(span.get('high', DEPTH_SCALE))
+    except (AttributeError, TypeError, ValueError):
+        return doc
+    outside = bool(span.get('outside'))
+    positions = _depth_positions(doc)
+    if not positions:
+        return doc
+    out = dict(doc)
+    out['frames'] = []
+    for frame in doc.get('frames') or []:
+        kept = []
+        for det in frame.get('d') or []:
+            position = positions.get(id(det))
+            # Arrondie comme elle est montrée (`depth_positions`) : la borne incluse l'est vraiment.
+            if position is None or (low <= round(position) <= high) != outside:
+                kept.append(det)
+        if kept:
+            out['frames'].append({**frame, 'd': kept})
+    return out
+
+
 _REQUEST_KEYS = ('attrs', 'rank', 'of')
 
 

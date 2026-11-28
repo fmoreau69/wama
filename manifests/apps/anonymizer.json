@@ -367,6 +367,29 @@
             },
             {
               "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "depth_model"
+            },
+            {
+              "args": [],
               "class": "django.db.models.JSONField",
               "kwargs": {
                 "blank": {
@@ -402,6 +425,25 @@
                 }
               },
               "name": "blur_skip_sizes"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.JSONField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "{}",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "dict",
+                  "imports": []
+                }
+              },
+              "name": "blur_depth_span"
             },
             {
               "args": [],
@@ -1303,7 +1345,9 @@
         "anonymizer:yolo:yolov9m-face-lindevs.pt",
         "anonymizer:yolo:yolov9s-face-lindevs.pt",
         "anonymizer:yolo:yolov9t-face-lindevs.pt",
-        "huggingface:nvidia/LocateAnything-3B"
+        "huggingface:depthpro",
+        "huggingface:nvidia/LocateAnything-3B",
+        "huggingface:zoedepth-kitti"
       ]
     },
     "modes": {
@@ -1388,6 +1432,7 @@
             "help_source": null,
             "icon": "fa-file-image",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "OCR des scans et des images",
@@ -1456,6 +1501,7 @@
             "help_source": null,
             "icon": "fa-bullseye",
             "inline": true,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "",
@@ -1517,6 +1563,7 @@
             "help_source": null,
             "icon": "fa-comment-dots",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": {
               "domain": "anonymization",
@@ -1586,6 +1633,7 @@
             "help_source": "anonymizer",
             "icon": "fa-microchip",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Modèle",
@@ -1653,6 +1701,7 @@
             "help_source": null,
             "icon": "fa-gauge-high",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Rapide ↔ Qualité",
@@ -1712,6 +1761,7 @@
             "help_source": null,
             "icon": "fa-arrow-down-short-wide",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Plancher de détection (a priori)",
@@ -1771,6 +1821,7 @@
             "help_source": null,
             "icon": "fa-forward-fast",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Décimation de l'analyse (vidéo)",
@@ -1830,6 +1881,7 @@
             "help_source": null,
             "icon": "fa-palette",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Qualifier les objets (couleur, taille)",
@@ -1883,12 +1935,13 @@
             "effect_source": null,
             "empty_label": "",
             "group": "qualify",
-            "help": "Situe chaque objet au premier plan ou à l'arrière-plan de la scène, par un modèle de profondeur (une image par seconde sur une vidéo).",
+            "help": "Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo).",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
             "icon": "fa-layer-group",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Avec la profondeur (premier plan / arrière-plan)",
@@ -1933,6 +1986,73 @@
             "chip_label": "",
             "choices": null,
             "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "qualify",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement selon le curseur Rapide ↔ Qualité et la mémoire GPU libre."
+            },
+            "help_html": "",
+            "help_source": "anonymizer",
+            "icon": "fa-layer-group",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de profondeur",
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "depth_model",
+            "numeric_values": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "depth-estimation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "pills": [],
+            "radio_name": "",
+            "remember": null,
+            "section": "settings",
+            "show_if": {
+              "equals": true,
+              "field": "qualify_depth"
+            },
+            "stales": [
+              "qualify"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
               "item"
             ],
             "default": [],
@@ -1949,6 +2069,7 @@
             "help_source": null,
             "icon": "fa-eye-slash",
             "inline": false,
+            "invertible": true,
             "key_defaults": null,
             "keywords": null,
             "label": "Ce qu'on floute",
@@ -2013,6 +2134,7 @@
             "help_source": null,
             "icon": "fa-crosshairs",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Seuil de floutage",
@@ -2070,6 +2192,7 @@
             "help_source": null,
             "icon": "fa-sliders",
             "inline": false,
+            "invertible": false,
             "key_defaults": {
               "face": 0.15
             },
@@ -2133,6 +2256,7 @@
             "help_source": null,
             "icon": "fa-palette",
             "inline": false,
+            "invertible": true,
             "key_defaults": null,
             "keywords": null,
             "label": "Couleurs floutées",
@@ -2193,6 +2317,7 @@
             "help_source": null,
             "icon": "fa-up-right-and-down-left-from-center",
             "inline": false,
+            "invertible": true,
             "key_defaults": null,
             "keywords": null,
             "label": "Tailles floutées",
@@ -2239,28 +2364,29 @@
             "contexts": [
               "item"
             ],
-            "default": [],
+            "default": {},
             "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
             "effect_source": null,
-            "empty_label": "La qualification avec profondeur dira le plan des objets.",
+            "empty_label": "La qualification avec profondeur dira où sont les objets.",
             "group": "mode",
-            "help": "foreground : plus proche que le milieu de la scène ; background : au-delà.",
+            "help": "Les objets situés dans cette plage sont floutés, les autres restent nets. Les repères sous le curseur sont les objets trouvés.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
             "icon": "fa-layer-group",
             "inline": false,
+            "invertible": true,
             "key_defaults": null,
             "keywords": null,
-            "label": "Plans floutés",
-            "max": null,
-            "max_label": "",
-            "min": null,
-            "min_label": "",
-            "name": "blur_skip_planes",
+            "label": "Profondeur floutée",
+            "max": 100,
+            "max_label": "Le plus lointain",
+            "min": 0,
+            "min_label": "Le plus proche",
+            "name": "blur_depth_span",
             "numeric_values": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2268,7 +2394,7 @@
             "options_cloud": false,
             "options_from": {
               "port": "detections",
-              "property": "planes"
+              "property": "depth_positions"
             },
             "options_group": "",
             "options_mode": null,
@@ -2284,10 +2410,10 @@
             "stales": [
               "blur"
             ],
-            "step": null,
-            "stores_unchecked": true,
-            "type": "multiselect",
-            "unit": "",
+            "step": 1,
+            "stores_unchecked": false,
+            "type": "interval",
+            "unit": "%",
             "write_from": null
           },
           {
@@ -2328,6 +2454,7 @@
             "help_source": null,
             "icon": "fa-shapes",
             "inline": true,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Rendu",
@@ -2387,6 +2514,7 @@
             "help_source": null,
             "icon": "fa-circle-half-stroke",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Inverser : tout sauf la sélection",
@@ -2448,6 +2576,7 @@
             "help_source": null,
             "icon": "fa-droplet",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Intensité du flou",
@@ -2507,6 +2636,7 @@
             "help_source": null,
             "icon": "fa-border-top-left",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Bords arrondis",
@@ -2568,6 +2698,7 @@
             "help_source": null,
             "icon": "fa-up-right-and-down-left-from-center",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Agrandissement de la zone",
@@ -2629,6 +2760,7 @@
             "help_source": null,
             "icon": "fa-chart-line",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Flou progressif",
@@ -2688,6 +2820,7 @@
             "help_source": null,
             "icon": "fa-wave-square",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Interpoler les détections manquantes",
@@ -2747,6 +2880,7 @@
             "help_source": null,
             "icon": "fa-film",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Frames max à interpoler",
@@ -2809,6 +2943,7 @@
             "help_source": null,
             "icon": "fa-arrows-left-right",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Frames à prolonger avant/après",
@@ -2868,6 +3003,7 @@
             "help_source": null,
             "icon": "fa-draw-polygon",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Segmentation fine (contours)",
@@ -2929,6 +3065,7 @@
             "help_source": null,
             "icon": "fa-file-export",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Format de sortie",
@@ -3077,6 +3214,7 @@
             "help_source": null,
             "icon": "fa-sliders",
             "inline": false,
+            "invertible": false,
             "key_defaults": null,
             "keywords": null,
             "label": "Qualité",
@@ -3386,12 +3524,13 @@
             "detection_decimation",
             "qualify_objects",
             "qualify_depth",
+            "depth_model",
             "blur_skip_labels",
             "detection_threshold",
             "blur_class_thresholds",
             "blur_skip_colors",
             "blur_skip_sizes",
-            "blur_skip_planes",
+            "blur_depth_span",
             "blur_mode",
             "blur_invert",
             "blur_ratio",
@@ -3699,13 +3838,14 @@
         "add_to_anonymizer": {
           "args": {
             "blur_class_thresholds": "mapping — Une plaque et un visage n'ont pas la même confiance : un seuil propre à une classe remplace le seuil commun pour elle. [0.05–1] (défaut : {})",
+            "blur_depth_span": "interval — Les objets situés dans cette plage sont floutés, les autres restent nets. Les repères sous le curseur sont les objets trouvés. [0–100%] (défaut : {})",
             "blur_invert": "toggle — Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net. (défaut : False)",
             "blur_mode": "radio — Flou, pixellisation ou masque plein (noir) : la zone, ses bords et son fondu restent les mêmes. (choix : blur | pixelate | mask) (défaut : 'blur')",
             "blur_ratio": "range — Taille du noyau gaussien (impaire) ; en pixellisation, des blocs de sa moitié. [1–99] (défaut : 75)",
             "blur_skip_colors": "multiselect — Décocher une couleur laisse net les objets de cette couleur. (défaut : [])",
             "blur_skip_labels": "multiselect — Ce que la détection a trouvé sur ce média. Décocher ce qu'on veut laisser net : seul le floutage est refait, sans redétecter. (défaut : [])",
-            "blur_skip_planes": "multiselect — foreground : plus proche que le milieu de la scène ; background : au-delà. (défaut : [])",
             "blur_skip_sizes": "multiselect — small : moins de 1 % de l'image ; large : au moins 10 %. (défaut : [])",
+            "depth_model": "select — Modèle de profondeur (défaut : 'auto')",
             "detection_decimation": "number — Une image analysée sur N d'une vidéo (1 : toutes). 0 : automatique — chaque modèle sa cadence (LocateAnything : une image par seconde ; YOLO, SAM3 : toutes). Les images sautées sont déduites des images analysées voisines. [0–250] (défaut : 0)",
             "detection_floor": "range — La confiance la plus basse demandée au détecteur : en dessous, rien n'est trouvé. Ce n'est PAS le seuil de floutage, qui choisit ensuite parmi ce qui est trouvé. Plus bas : plus d'objets trouvés, une détection et un suivi plus longs. Le changer refait la détection. [0.01–0.5] (défaut : 0.05)",
             "detection_threshold": "range — Confiance à partir de laquelle un objet détecté est flouté (toutes classes, sauf seuil propre ci-dessous). Le changer ne refait que le floutage. [0.05–1] (défaut : 0.25)",
@@ -3720,7 +3860,7 @@
             "precision_level": "intent — 5 paliers effectifs (n/s/m/l/x) ; à partir de 50, segmentation fine. [0–100] (défaut : 50)",
             "progressive_blur": "range — Flou progressif [0–100] (défaut : 25)",
             "prompt": "str",
-            "qualify_depth": "toggle — Situe chaque objet au premier plan ou à l'arrière-plan de la scène, par un modèle de profondeur (une image par seconde sur une vidéo). (défaut : False)",
+            "qualify_depth": "toggle — Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo). (défaut : False)",
             "qualify_objects": "toggle — Dit la couleur majoritaire et la taille de chaque objet détecté : « Ce qu'on floute » peut alors laisser net une couleur, une taille. Aucun modèle n'est chargé ; changer ce qu'on floute ne refait que le floutage. (défaut : False)",
             "roi_enlargement": "range — Aire floutée autour de l'objet : moins de 1 la réduit, plus de 1 l'agrandit. [0.75–1.25] (défaut : 1.05)",
             "rounded_edges": "number — Bords arrondis [0–50] (défaut : 5)",
@@ -4018,7 +4158,15 @@
       "kind": "model"
     },
     {
+      "key": "huggingface:depthpro",
+      "kind": "model"
+    },
+    {
       "key": "huggingface:nvidia/LocateAnything-3B",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:zoedepth-kitti",
       "kind": "model"
     },
     {

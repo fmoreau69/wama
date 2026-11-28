@@ -29,7 +29,13 @@ class Param:
     """Description d'UN paramètre, indépendante de la surface de rendu."""
     name: str
     type: str                                   # toggle|select|radio|text|textarea|number|range|intent|datetime
-                                                # |date|mapping|multiselect
+                                                # |date|mapping|multiselect|interval
+                                                # (`interval` = une PLAGE entre deux bornes, un curseur
+                                                #  à DEUX poignées borné par `min`/`max`/`step` —
+                                                #  2026-11-28, le plan à flouter de l'anonymizer ; sa
+                                                #  valeur : `{"low", "high"}`, `{}` = toute l'étendue,
+                                                #  `"outside": true` quand elle est inversée
+                                                #  (`invertible`) ; voir `_coerce_interval`)
                                                 # (`multiselect` = une LISTE de choix, une case par
                                                 #  option — 2026-11-19, « ce qu'on floute » de
                                                 #  l'anonymizer ; voir `stores_unchecked`)
@@ -248,6 +254,12 @@ class Param:
                                                 # part COCHÉE : ce qu'on n'a pas vu n'est jamais écarté.
     empty_label: str = ""                       # `multiselect` sans aucun choix : ce que le champ dit
                                                 # à la place d'une liste vide muette.
+    invertible: bool = False                    # La sélection de ce réglage s'INVERSE d'un geste
+                                                # (2026-11-28, décision de Fabien : « l'inversion par
+                                                # catégorie de réglage ») : un `multiselect` échange ses
+                                                # cases cochées et décochées (aucun état de plus : la
+                                                # valeur dit le résultat) ; un `interval` garde tout
+                                                # ce qui est HORS de sa plage (`"outside": true`).
     numeric_values: bool = False                # `mapping` : des NOMBRES bornés par `min`/`max`/`step`
                                                 # (2026-11-25 : un seuil par classe du floutage de
                                                 # l'anonymizer), un curseur par clé ; ses clés lues sur
@@ -1351,6 +1363,47 @@ def _coerce_list(raw):
     return out
 
 
+def _coerce_interval(raw, bounds=(None, None), invertible: bool = False) -> dict:
+    """Une PLAGE assainie (réglage `interval`, 2026-11-28) — un objet `{"low", "high"}`, ou son
+    JSON posté par un formulaire (le champ caché du rendu) : les deux bornes ramenées dans
+    `bounds` (`(min, max)` du réglage), remises dans l'ordre ; `"outside": True` gardé quand le
+    réglage est `invertible` (ce qui est HORS de la plage). `{}` quand rien n'est borné : aucune
+    borne lisible, ou une plage qui couvre toute l'étendue sans être inversée — « tout », une
+    valeur à part entière."""
+    import json
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or '{}')
+        except ValueError:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    lowest = float(bounds[0]) if bounds[0] is not None else None
+    highest = float(bounds[1]) if bounds[1] is not None else None
+
+    def bounded(value, default):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            number = default
+        if number is None or number != number:      # ni borne, ni défaut ; ou NaN
+            return None
+        if lowest is not None:
+            number = max(lowest, number)
+        if highest is not None:
+            number = min(highest, number)
+        return int(number) if float(number).is_integer() else round(number, 3)
+
+    low, high = bounded(raw.get('low'), lowest), bounded(raw.get('high'), highest)
+    if low is None or high is None:
+        return {}
+    low, high = min(low, high), max(low, high)
+    outside = bool(invertible and raw.get('outside') in (True, 1, '1', 'true'))
+    if not outside and low == lowest and high == highest:
+        return {}
+    return {'low': low, 'high': high, **({'outside': True} if outside else {})}
+
+
 def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
     """
     Coercition COMPLÈTE d'un mapping selon le schéma : types (booléens) + bornes (numériques).
@@ -1380,6 +1433,10 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
             continue
         if ptype == 'multiselect' and raw is not None:
             out[name] = _coerce_list(raw)
+            continue
+        if ptype == 'interval' and raw is not None:
+            out[name] = _coerce_interval(raw, (_pget(p, 'min'), _pget(p, 'max')),
+                                         bool(_pget(p, 'invertible')))
             continue
         if ptype in EMPTY_IS_NONE_TYPES and raw == '':
             out[name] = None                    # vide = revenir à celle du MODÈLE (un choix)

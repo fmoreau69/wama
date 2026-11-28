@@ -59,8 +59,27 @@ def qualify_eta(media):
     _, size, unit = anonymizer_blur_eta_key_size(media)
     kind = 'vid' if unit == 'video_sec' else 'img'
     if getattr(media, 'qualify_depth', False):
-        return (f'anonymizer:qualify:depth:{kind}', size, unit, None, 0.0)
+        # Un modèle DÉSIGNÉ a sa propre clé (2026-11-28) : deux modèles de profondeur n'ont pas la
+        # même durée (ZoeDepth 1,1 s par image, Depth Pro 6,7 s) ; « auto » garde la clé d'avant.
+        from wama.common.utils.auto_model import is_auto
+        chosen = getattr(media, 'depth_model', '')
+        named = '' if is_auto(chosen) else f"{str(chosen).split(':', 1)[-1]}:"
+        return (f'anonymizer:qualify:depth:{named}{kind}', size, unit, None, 0.0)
     return (f'anonymizer:qualify:{kind}', size, unit, True, 0.0)
+
+
+def depth_model_key(media) -> str:
+    """Le modèle de profondeur de CE lancement, en clé de catalogue (2026-11-28, `ROADMAP
+    §17quater` étape 4) : celui que la card désigne (`depth_model`), sinon le tirage du sélecteur
+    commun parmi les modèles INSTALLÉS de la tâche (`auto_model.model_for_task`), arbitré par le
+    curseur de la card — celui que son schéma déclare (`precision_level`), comme la prévision sous
+    le select. Aucun installé : le défaut mesuré du moteur, que la route installe."""
+    from wama.common.backends import depth_engine
+    from wama.common.utils.auto_model import model_for_task, quality_intent_of
+    from .utils.model_config import DEPTH_TASK
+    return (model_for_task(DEPTH_TASK, getattr(media, 'depth_model', ''), item=media,
+                           quality_intent=quality_intent_of(media, 'anonymizer'))
+            or f'huggingface:{depth_engine.DEFAULT_DEPTH_MODEL}')
 
 
 def _record_output(media, written):
@@ -813,11 +832,17 @@ def _qualify(media, ctx):
     except RuntimeError as exc:
         raise RuntimeError(f"Qualification : {exc}") from exc
     user = media.user
-    depth = None
+    depth, depth_key = None, ''
     if media.qualify_depth:
         from wama.common.backends import depth_engine
-        key = depth_engine.DEFAULT_DEPTH_MODEL
-        ctx.ensure_model(f'huggingface:{key}')
+        depth_key = depth_model_key(media)
+        key = depth_engine.engine_key(depth_key)
+        if not key:
+            raise RuntimeError(f"Qualification : le modèle de profondeur « {depth_key} » n'est pas "
+                               "servi par le moteur de profondeur — en choisir un autre.")
+        ctx.ensure_model(depth_key)
+        _console(user.id, "Qualification — profondeur par "
+                          f"{depth_engine.depth_model_spec(key)['label']}")
         depth = lambda image: depth_engine.estimate_depth(image, model_key=key)[0]   # noqa: E731
         doc['depth_metric'] = bool(depth_engine.depth_model_spec(key)['metric_scale'])
     video = doc.get('media') == 'video'
@@ -851,13 +876,19 @@ def _qualify(media, ctx):
         'output_ref': rel,
         'label': os.path.basename(getattr(media.file, 'name', '') or '') or f"média #{media.id}",
         'console_success': "Qualification ✔",
-        'models': [f'huggingface:{depth_engine.DEFAULT_DEPTH_MODEL}'] if depth is not None else None,
+        'models': [depth_key] if depth is not None else None,
     }
 
 
-#: « Ce qu'on floute » sur les ATTRIBUTS d'une qualification : réglage → attribut écarté.
-SKIPPED_ATTRIBUTES = {'blur_skip_colors': 'color', 'blur_skip_sizes': 'size',
-                      'blur_skip_planes': 'plane'}
+#: « Ce qu'on floute » sur les ATTRIBUTS d'une qualification : réglage → attribut écarté. (Le
+#: plan se choisit par une PLAGE de profondeur depuis le 2026-11-28 : `blur_depth_span`.)
+SKIPPED_ATTRIBUTES = {'blur_skip_colors': 'color', 'blur_skip_sizes': 'size'}
+
+
+def _said_depth_span(span) -> str:
+    """La plage de profondeur d'une card, dite à la console (« profondeur 20–60 % »)."""
+    text = f"profondeur {span.get('low', 0):g}–{span.get('high', 100):g} %"
+    return f"hors de la {text}" if span.get('outside') else text
 
 
 def _blur(media, ctx):
@@ -918,6 +949,20 @@ def _blur(media, ctx):
     user = media.user
     if skipped:
         _console(user.id, f"Floutage : laissé net — {', '.join(skipped)}", 'info')
+    # …et le PLAN à flouter (2026-11-28, étape 4) : la plage de profondeur de la card — un objet
+    # sans profondeur reste flouté, un document sans plan à choisir reste entier.
+    span = getattr(media, 'blur_depth_span', None) or {}
+    if span:
+        within = detections.within_depth_span(doc, span)
+        if within is doc:
+            _console(user.id, "Floutage : plage de profondeur sans effet — les objets n'ont pas "
+                              "de profondeur (activer la qualification avec la profondeur).",
+                     'warning')
+        else:
+            _console(user.id, f"Floutage : {_said_depth_span(span)} — "
+                              f"{detections.count(within)} détection(s) sur {detections.count(doc)}.",
+                     'info')
+        doc = within
     source = media.file.path   # le fichier de la card, pointé ou non (cf. `_detect`, R104)
     video = doc.get('media') == 'video'
     frames_map = detections.by_frame(

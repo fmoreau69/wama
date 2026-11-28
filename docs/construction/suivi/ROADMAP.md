@@ -4860,6 +4860,41 @@ sont souvent les mêmes »*) ; puis B.
   `WamaParams`, aucun n'existe ;
 - l'INVERSION PAR CATÉGORIE de réglage (libellés, couleurs, tailles, profondeur), à côté de
   l'inversion d'ensemble livrée en C ;
+  ✅ **Étape 4 livrée (2026-11-28)** — ces deux demandes :
+  - **le modèle de profondeur** est un réglage de la card (`Media.depth_model`, migration locale
+    0049 additive) : un select du catalogue (tâche `depth-estimation`, `model_config.DEPTH_SPEC`),
+    « auto » en tête ; au lancement, `tasks.depth_model_key` rend le modèle désigné, sinon le
+    tirage du sélecteur commun (`auto_model.model_for_task`) au curseur de la card
+    (`precision_level`, celui que la prévision sous le select lit aussi). Le moteur dit s'il sert
+    la clé (`depth_engine.engine_key`) : une ligne du catalogue qu'il ne sait pas charger fait
+    échouer l'étape en la nommant, jamais un autre modèle à sa place. La durée apprise d'un modèle
+    désigné a sa clé (`qualify_eta`).
+    ⚠ **Ce que le tirage rend aujourd'hui, MESURÉ (base réelle, 2026-11-28)** : deux modèles
+    installés, aucun noté — l'échelle des signaux n'a que la taille (`STAGE_LABELS['vram']`), donc
+    ZoeDepth sous 50 et Depth Pro à partir de 50, la position par défaut du curseur (44 cards sur
+    54). Or le banc du 25/11 les donne à égalité pour CLASSER (96,2 % contre 96,3 %), Depth Pro
+    six fois plus lent (6,7 s contre 1,1 s par image, une image par seconde de vidéo). Aucune card
+    réelle n'emploie encore la profondeur (0 sur 54). Le tirage n'est pas touché (la mesure
+    interne est le système qui doit le dire, `WAMA_QUALITE §10`) ; la prévision sous le select dit
+    « taille seule, aucune note ». **Décision attendue** : garder « auto » par défaut tel quel,
+    ou ranger au banc la mesure d'ordre des paires (les deux modèles notés à égalité, le moins
+    cher gagne) — un troisième modèle léger (DA-V2 Small, 93,1 % en 0,3 s) donnerait alors au
+    curseur trois positions réelles ;
+  - **le plan à flouter** : `Media.blur_depth_span`, un réglage du type commun `interval` (un
+    curseur à deux poignées de `WamaParams`, `INPUT_MODEL_MATCHING §7ter`) — la place de chaque
+    OBJET entre le plus proche (0) et le plus lointain (100) du document
+    (`detections.depth_positions`, par objet comme un rang, échelle logarithmique : elle ne dépend
+    pas de l'unité du modèle), les objets posés en repères sous le curseur ; le floutage ne garde
+    que la plage (`detections.within_depth_span`), sans redétecter ni requalifier ; un objet sans
+    profondeur reste flouté. Il REMPLACE « Plans floutés » (premier plan / arrière-plan,
+    `REMOVAL_LEDGER R255` — 0 card le portait) ; l'attribut `plane` reste pour une description
+    (« in the background ») ;
+  - **l'inversion par catégorie** : `Param.invertible` — « Inverser » échange les cases d'une
+    liste (libellés, couleurs, tailles : la valeur dit le résultat), « hors de la plage » inverse
+    la profondeur (`"outside"` dans la valeur). L'inversion d'ensemble (`blur_invert`) reste.
+  Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
+  `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
+  toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;
 - « Quoi afficher » (`show_preview`, `show_boxes`, `show_labels`, `show_conf`) quitte les réglages
   de la card : l'aperçu « Pendant » est toujours là, et boîtes / libellés / confiance deviennent
   des options d'AFFICHAGE de l'aperçu quand il montre des boîtes ;

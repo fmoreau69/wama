@@ -110,8 +110,20 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     qualify_depth = models.BooleanField(default=False, db_default=False)
     qualified_file = models.FileField(upload_to=upload_to_user_output('anonymizer'),
                                       max_length=500, blank=True, default='', db_default='')
+    # Le MODÈLE de profondeur (2026-11-28, `ROADMAP §17quater` étape 4, décision de Fabien : « choisi
+    # comme tout modèle d'un sous-process ») — une clé du catalogue (tâche `depth-estimation`),
+    # « auto » : tiré au lancement par le sélecteur commun selon le curseur de la card.
+    depth_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto')
     blur_skip_colors = models.JSONField(blank=True, default=list, db_default=[])
     blur_skip_sizes = models.JSONField(blank=True, default=list, db_default=[])
+    # Le PLAN à flouter (2026-11-28, étape 4 : un curseur à deux poignées) — une plage de positions
+    # en profondeur, `{"low", "high"}` de 0 (l'objet le plus proche) à 100 (le plus lointain),
+    # `"outside": true` quand elle est inversée ; `{}` : tous les plans
+    # (`detections.within_depth_span`). Remplace « Plans floutés » (premier plan / arrière-plan).
+    blur_depth_span = models.JSONField(blank=True, default=dict, db_default={})
+    # ⚠ `blur_skip_planes` n'est plus LU ni ÉCRIT depuis le 2026-11-28 (remplacé par la plage
+    # ci-dessus ; aucune card ne le portait) : la colonne reste jusqu'à la relance, puis se retire
+    # avec sa migration (`REMOVAL_LEDGER R255`) — ne pas la réemployer.
     blur_skip_planes = models.JSONField(blank=True, default=list, db_default=[])
     # Domaine DOCUMENT (2026-11-02) — l'étape commune « OCR des scans et des images »
     # (`ocr_process`) : son interrupteur, que le fichier PROPOSE (`Param.default_from`, propriété

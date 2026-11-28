@@ -86,7 +86,8 @@
           "toggle": "qualify_objects",
           "watched": [
             "qualify_objects",
-            "qualify_depth"
+            "qualify_depth",
+            "depth_model"
           ]
         }
       },
@@ -114,7 +115,7 @@
             "blur_class_thresholds",
             "blur_skip_colors",
             "blur_skip_sizes",
-            "blur_skip_planes",
+            "blur_depth_span",
             "blur_mode",
             "blur_invert",
             "blur_ratio",

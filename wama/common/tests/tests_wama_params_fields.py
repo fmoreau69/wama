@@ -105,6 +105,124 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertIn('type="text"', html)
         self.assertNotIn('type="range"', html)
 
+    # ── `interval` : une plage entre deux bornes, et l'inversion d'un geste (2026-11-28) ──────
+
+    SPAN = {'name': 'blur_depth_span', 'type': 'interval', 'label': 'Profondeur floutée',
+            'min': 0, 'max': 100, 'step': 1, 'unit': '%', 'invertible': True,
+            'min_label': 'Le plus proche', 'max_label': 'Le plus lointain'}
+
+    def test_an_interval_has_two_handles_its_marks_and_carries_its_bounds(self):
+        """2026-11-28 (step 4, « a slider with two handles ») : a COMMON type — two range inputs on
+        the declared bounds, the value as the JSON of a hidden field, the choices read on the
+        card's output drawn as marks under the track."""
+        html = self._render(dict(self.SPAN, choices=[[0, 0], [34, 34], [100, 100]]),
+                            {'blur_depth_span': {'low': 20, 'high': 60}})
+        self.assertEqual(2, html.count('type="range"'))
+        self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="20"', html)
+        self.assertIn('class="wama-interval-high" min="0" max="100" step="1" value="60"', html)
+        self.assertEqual(3, html.count('<i style="left:'), 'one mark per object position')
+        self.assertIn('left:34.00%', html)
+        self.assertIn('20 – 60 %', html)
+        self.assertIn('Le plus proche', html)
+        self.assertIn('wama-interval-outside', html, 'invertible : « hors de la plage »')
+        self.assertIn(json.dumps({'low': 20, 'high': 60}, separators=(',', ':')).replace('"', '&quot;'),
+                      html, 'the hidden field posts the bounds')
+        outside = self._render(self.SPAN, {'blur_depth_span': {'low': 20, 'high': 60, 'outside': True}})
+        self.assertIn('class="wama-interval is-outside"', outside)
+        self.assertIn('hors de 20 – 60 %', outside)
+
+    def test_an_interval_without_a_value_spans_everything_and_one_not_invertible_has_no_box(self):
+        plain = dict(self.SPAN, invertible=False)
+        html = self._render(plain)
+        self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="0"', html)
+        self.assertIn('class="wama-interval-high" min="0" max="100" step="1" value="100"', html)
+        self.assertNotIn('wama-interval-outside', html)
+        self.assertNotIn('is-outside', self._render(plain, {'blur_depth_span': {'outside': True}}),
+                         'a setting that is not invertible never shows an inverted span')
+
+    def test_an_interval_fed_by_the_output_says_so_when_nothing_is_found(self):
+        """Its marks come from the card's output (`options_from`) : without any, the slider would
+        bound nothing — the field says why, and KEEPS its value."""
+        param = dict(self.SPAN, options_from={'port': 'detections', 'property': 'depth_positions'},
+                     empty_label='La qualification dira où sont les objets.')
+        html = self._render(param, {'blur_depth_span': {'low': 20, 'high': 60}})
+        self.assertNotIn('type="range"', html)
+        self.assertIn('La qualification dira où sont les objets.', html)
+        self.assertIn('&quot;low&quot;:20', html, 'the value is kept')
+
+    FAKES = """
+    function fakeInput(value, cls) {
+      return { value: String(value), min: '0', max: '100', checked: false, disabled: false,
+               style: {}, cls: cls, getAttribute: function (n) { return this[n]; } };
+    }
+    function fakeBox(parts, attrs) {
+      return { handlers: {}, classes: {}, events: [],
+               getAttribute: function (n) { return attrs[n] == null ? null : attrs[n]; },
+               querySelector: function (s) { return parts[s] || null; },
+               querySelectorAll: function (s) { return parts[s] || []; },
+               addEventListener: function (t, f) { this.handlers[t] = f; },
+               dispatchEvent: function (e) { this.events.push(e); if (this.handlers[e.type]) this.handlers[e.type](e); },
+               classList: { toggle: function () {} } };
+    }
+    function containerOf(selector, element) {
+      return { innerHTML: '', querySelector: function () { return null; }, addEventListener: function () {},
+               querySelectorAll: function (s) { return s === selector ? [element] : []; } };
+    }
+    var hiddenField = { value: '' };
+    document.getElementById = function (id) { return id === 'hidden-id' ? hiddenField : null; };
+    """
+
+    def test_the_two_handles_never_cross_and_the_whole_range_posts_nothing(self):
+        self.ctx.eval(self.FAKES)
+        self.ctx.eval("""
+        var low = fakeInput(20), high = fakeInput(60), out = fakeInput(0);
+        var ibox = fakeBox({ '.wama-interval-low': low, '.wama-interval-high': high,
+                             '.wama-interval-fill': { style: {} }, '.wama-interval-val': { textContent: '' },
+                             '.wama-interval-outside': out },
+                           { 'data-interval-for': 'hidden-id', 'data-unit': '%' });
+        WamaParams.render(containerOf('[data-interval-for]', ibox), [], { context: 'item' });
+        """)
+        moved = "(function(){ %s; ibox.handlers.input({ target: %s }); return hiddenField.value; })()"
+        self.assertEqual({'low': 30, 'high': 60},
+                         json.loads(self.ctx.eval(moved % ("low.value = '30'", 'low'))))
+        self.assertEqual({'low': 60, 'high': 60},
+                         json.loads(self.ctx.eval(moved % ("low.value = '80'", 'low'))),
+                         'the moved handle stops at the other one')
+        self.assertEqual('60', self.ctx.eval('String(low.value)'))
+        self.assertEqual({'low': 60, 'high': 60, 'outside': True},
+                         json.loads(self.ctx.eval(moved % ('out.checked = true', 'out'))))
+        self.ctx.eval("out.checked = false; low.value = '0';")
+        self.assertEqual({}, json.loads(self.ctx.eval(moved % ("high.value = '100'", 'high'))),
+                         'the whole range, not inverted : no bound at all')
+
+    def test_an_invertible_multiselect_swaps_its_boxes_in_one_gesture(self):
+        """2026-11-28 (« the inversion per category of setting ») : one gesture swaps what is
+        ticked and what is not ; the value says the result, no state of its own."""
+        param = {'name': 'blur_skip_colors', 'type': 'multiselect', 'stores_unchecked': True,
+                 'invertible': True, 'choices': [['red', 'red'], ['blue', 'blue'], ['gray', 'gray']]}
+        html = self._render(param, {'blur_skip_colors': ['red']})
+        self.assertIn('data-multiselect-invert', html)
+        self.assertNotIn('data-multiselect-invert', self._render(dict(param, invertible=False)),
+                         'counter-proof : not declared, no gesture')
+        self.assertNotIn('data-multiselect-invert',
+                         self._render(dict(param, choices=[['red', 'red']])),
+                         'a single choice has nothing to swap')
+        self.ctx.eval(self.FAKES)
+        self.ctx.eval("""
+        var boxes = ['red', 'blue', 'gray'].map(function (name) {
+          var b = fakeInput('', ''); b['data-multiselect-value'] = name; b.checked = name !== 'red';
+          return b; });
+        var mbox = fakeBox({ 'input[data-multiselect-value]': boxes },
+                           { 'data-multiselect-for': 'hidden-id', 'data-stores-unchecked': '1' });
+        WamaParams.render(containerOf('[data-multiselect-for]', mbox), [], { context: 'item' });
+        mbox.handlers.click({ target: { closest: function (s) {
+          return s === '[data-multiselect-invert]' ? {} : null; } } });
+        """)
+        self.assertEqual(['blue', 'gray'], json.loads(self.ctx.eval('hiddenField.value')),
+                         'red was the only one left sharp : it is now the only one blurred')
+        self.assertTrue(self.ctx.eval('WamaParams.isGesture(mbox.events[0])'),
+                        'the swap is a decision, said like one')
+
     def test_a_media_field_carries_its_path_like_any_field(self):
         html = self._render({'name': 'asset_path', 'type': 'media_picker', 'label': 'Média'},
                             {'asset_path': 'users/1/trace.csv'})

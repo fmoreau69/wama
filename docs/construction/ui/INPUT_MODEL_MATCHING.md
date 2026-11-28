@@ -1524,6 +1524,28 @@ classes et les descriptions (SAM3, LocateAnything).
   serveur de `tests_cap_from_js.PreviewOverlayTest`. ⏳ Le cam_analyzer garde sa forme propre
   (profil `anonymize_class_min_confidence`, sa règle déléguée au commun) — l'y rallier est à sa
   session ; le Composer (`remix_levels`, bornes déclarées, valeurs en texte) pourrait la prendre.
+- **Une PLAGE entre deux bornes — type `interval` (2026-11-28, `ROADMAP §17quater` étape 4 ;
+  Fabien : « un curseur à deux poignées, le plan à flouter, celui du milieu »)** : un type COMMUN
+  de `WamaParams`, borné par `min`/`max`/`step`, sa valeur `{"low", "high"}` dans le JSON d'un
+  champ caché ; `{}` = toute l'étendue. Le serveur assainit (`param_schema._coerce_interval` :
+  bornes ramenées dans celles du réglage et remises dans l'ordre, l'étendue entière redevient
+  `{}`). Les choix lus sur la sortie (`options_from`) y sont des REPÈRES posés sous la piste — où
+  sont les objets ; sans aucun, le champ dit son `empty_label` au lieu d'un curseur sans effet.
+  Pilote : `blur_depth_span` de l'anonymizer (« Profondeur floutée »), repères
+  `detections.depth_positions` — la place de chaque OBJET entre le plus proche (0) et le plus
+  lointain (100) du document, sur une échelle logarithmique (elle ne dépend pas de l'unité du
+  modèle de profondeur) ; le floutage ne garde que les objets de la plage
+  (`detections.within_depth_span`), un objet sans profondeur jamais écarté. Il remplace « Plans
+  floutés » (`REMOVAL_LEDGER R255`).
+- **L'INVERSION par réglage — `invertible` (2026-11-28 ; Fabien : « l'inversion par catégorie de
+  réglage », à côté de l'inversion d'ensemble `blur_invert`)** : un `multiselect` reçoit un geste
+  « Inverser » qui échange ses cases cochées et décochées — la valeur dit le résultat, aucun état
+  de plus ; un `interval` reçoit une case « hors de la plage », gardée dans sa valeur
+  (`"outside": true`, refusée par le serveur sur un réglage qui ne la déclare pas). Déclaré sur
+  « Ce qu'on floute », les couleurs, les tailles et la profondeur de l'anonymizer. Tenu par
+  `tests_wama_params_fields` (rendu, poignées qui ne se croisent pas, échange des cases — dans
+  V8), `tests_item_settings_contract` (`IntervalCoercionTest` et le contrat d'écriture),
+  `tests_detections.QualificationTest` et `anonymizer.tests_task`.
 
 ---
 

@@ -77,6 +77,13 @@ def _writable_fields(model, schema):
             low = float(p.get('min') or 0)
             out.append((f.name, [{'wama contract a': round(low + 0.2, 3)},
                                  {'wama contract b': round(low + 0.1, 3), 'wama contract c': 1.0}]))
+        elif p.get('type') == 'interval' and isinstance(f, models.JSONField):
+            # A SPAN between two bounds (2026-11-28, the depth plane to blur) : inside the
+            # setting's own bounds.
+            low, high = float(p.get('min') or 0), float(p.get('max') or 100)
+            quarter = round((high - low) / 4)
+            out.append((f.name, [{'low': low + quarter, 'high': high - quarter},
+                                 {'low': low, 'high': low + quarter}]))
     return out
 
 
@@ -464,3 +471,37 @@ class NumericMappingCoercionTest(SimpleTestCase):
         from wama.common.utils.param_schema import coerce_schema_values
         self.assertEqual({'S0': 'Ana'}, coerce_schema_values(self.SCHEMA, {'names': {'S0': ' Ana ', 'S1': ''}})['names'])
         self.assertIsNone(coerce_schema_values(self.SCHEMA, {'names': '{}'})['names'])
+
+
+class IntervalCoercionTest(SimpleTestCase):
+    """`param_schema._coerce_interval` (2026-11-28, the `interval` type — a slider with two
+    handles) : two bounds brought inside the setting's, put back in order ; the whole range is
+    « no bound » ; the inversion is kept only where the setting declares it."""
+
+    SCHEMA = [{'name': 'span', 'type': 'interval', 'min': 0, 'max': 100, 'invertible': True},
+              {'name': 'plain', 'type': 'interval', 'min': 0, 'max': 100}]
+
+    def _of(self, name, raw):
+        from wama.common.utils.param_schema import coerce_schema_values
+        return coerce_schema_values(self.SCHEMA, {name: raw})[name]
+
+    def test_the_bounds_are_ordered_and_brought_inside_the_setting(self):
+        self.assertEqual({'low': 20, 'high': 60}, self._of('span', json.dumps({'low': 60, 'high': 20})))
+        self.assertEqual({'low': 0, 'high': 40.5}, self._of('span', {'low': -5, 'high': '40.5'}))
+        self.assertEqual({'low': 30, 'high': 100}, self._of('span', {'low': 30}),
+                         'a missing bound is the end of the range')
+        self.assertEqual({'low': 30, 'high': 100}, self._of('span', {'low': 30, 'high': 'x'}))
+
+    def test_the_whole_range_is_no_bound_and_garbage_is_nothing(self):
+        for raw in ('{}', '', {'low': 0, 'high': 100}, {'low': -3, 'high': 250}, 'not json', '[1, 2]'):
+            with self.subTest(raw=raw):
+                self.assertEqual({}, self._of('span', raw))
+
+    def test_the_inversion_is_kept_only_where_it_is_declared(self):
+        self.assertEqual({'low': 20, 'high': 60, 'outside': True},
+                         self._of('span', {'low': 20, 'high': 60, 'outside': True}))
+        self.assertEqual({'low': 0, 'high': 100, 'outside': True},
+                         self._of('span', {'low': 0, 'high': 100, 'outside': 'true'}),
+                         'the whole range INVERTED is a value : nothing is kept')
+        self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'outside': True}),
+                         'counter-proof : a setting that is not invertible drops it')

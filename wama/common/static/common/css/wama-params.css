@@ -126,5 +126,51 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
     font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
 .wama-param-mapping-row input { flex: 1; min-width: 0; }
 
+/* « Inverser » d'une multi-sélection (`invertible`, 2026-11-28) : un lien discret après les cases. */
+.wama-param-invert { font-size: .72rem; color: var(--wama-accent-text); text-decoration: none; white-space: nowrap; }
+.wama-param-invert:hover { text-decoration: underline; }
+
+/* PLAGE entre deux bornes (type `interval`, 2026-11-28) : deux curseurs natifs SUPERPOSÉS sur une
+   même piste — seules leurs poignées reçoivent le pointeur —, la partie gardée peinte entre elles
+   (ou de part et d'autre, plage inversée), les repères des objets dessous. */
+.wama-interval-track { position: relative; height: 1.7rem; cursor: pointer; }
+/* Le rail : la course du CENTRE d'une poignée (une demi-poignée de retrait à chaque bout), pour que
+   la partie peinte et les repères tombent sous les poignées. */
+.wama-interval-rail { position: absolute; left: .5rem; right: .5rem; top: 0; bottom: 0; pointer-events: none; }
+.wama-interval-rail::before {
+    content: ""; position: absolute; left: -.5rem; right: -.5rem; top: 50%; height: .35rem;
+    transform: translateY(-50%); border-radius: .35rem; background: rgba(var(--wama-overlay-rgb), .18);
+}
+.wama-interval-fill {
+    position: absolute; top: 50%; height: .35rem; transform: translateY(-50%);
+    background: var(--wama-accent);
+}
+/* Plage INVERSÉE : ce qui est gardé est de part et d'autre — la piste se peint, la plage s'éteint. */
+.wama-interval.is-outside .wama-interval-rail::before { background: var(--wama-accent); }
+.wama-interval.is-outside .wama-interval-fill { background: var(--wama-param-field); }
+.wama-interval-track input[type=range] {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0;
+    background: none; pointer-events: none; -webkit-appearance: none; appearance: none;
+}
+.wama-interval-track input[type=range]::-webkit-slider-runnable-track { background: none; }
+.wama-interval-track input[type=range]::-moz-range-track { background: none; }
+.wama-interval-track input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: pointer;
+    width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--wama-accent);
+    background: var(--wama-text-ui);
+}
+.wama-interval-track input[type=range]::-moz-range-thumb {
+    pointer-events: auto; cursor: pointer; width: .8rem; height: .8rem; border-radius: 50%;
+    border: 2px solid var(--wama-accent); background: var(--wama-text-ui);
+}
+.wama-interval-track input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--wama-accent-text); outline-offset: 2px; }
+.wama-interval-track input[type=range]:focus-visible::-moz-range-thumb { outline: 2px solid var(--wama-accent-text); outline-offset: 2px; }
+.wama-interval-marks { position: absolute; left: 0; right: 0; bottom: 0; height: .4rem; }
+.wama-interval-marks i {
+    position: absolute; bottom: 0; width: 2px; height: 100%; margin-left: -1px;
+    background: var(--wama-text-soft);
+}
+.wama-interval-val { font-variant-numeric: tabular-nums; color: var(--wama-text-soft); }
+
 /* Réglage TENU (`holdField`) : affiché, jamais posté tant qu'on n'y touche pas. */
 .wama-param.is-unset .form-control, .wama-param.is-unset .form-select, .wama-param.is-unset .form-range { opacity: .55; }

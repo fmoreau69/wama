@@ -328,11 +328,14 @@ def _read_detections(output_type: str, output_ref: str):
 #: Les PROPRIÉTÉS qu'une sortie typée donne à lire (`Param.options_from`) : `{type: (propriété,
 #: …)}`, chacune une fonction de `common/utils/detections` qui prend le document. Une propriété
 #: neuve se déclare ici, jamais dans une app.
-#: Les attributs d'une qualification (couleur, taille, plan — `detection_attributes`, 2026-11-24)
+#: Les attributs d'une qualification (couleur, taille — `detection_attributes`, 2026-11-24)
 #: se lisent comme les libellés : un réglage les choisit parmi ce qui a été qualifié.
+#: `depth_positions` (2026-11-28, à la place de `planes`) : où sont les objets en profondeur, de 0
+#: (le plus proche) à 100 — les repères d'un curseur de plage (`interval`).
 #: `found_confidences` (2026-11-25) : les objets par cran de confiance, `{libellé: {cran: n}}` — ce
 #: qui dit combien d'objets d'un libellé dépassent son seuil (« Ce qu'on floute » les compte).
-OUTPUT_PROPERTIES = {'detections': ('labels', 'colors', 'sizes', 'planes', 'found_confidences')}
+OUTPUT_PROPERTIES = {'detections': ('labels', 'colors', 'sizes', 'depth_positions',
+                                    'found_confidences')}
 
 
 def output_property(output_type: str, output_ref: str, prop: str):

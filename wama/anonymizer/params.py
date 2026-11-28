@@ -28,13 +28,13 @@ voir le commentaire au-dessus de GROUPS.
 from wama.common.utils.app_metadata import keywords_palette
 from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
-from wama.common.utils.detections import DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
+from wama.common.utils.detections import DEPTH_SCALE, DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
 )
 from wama.anonymizer.models import Media
-from wama.anonymizer.utils.model_config import MODEL_SPEC
+from wama.anonymizer.utils.model_config import DEPTH_SPEC, MODEL_SPEC
 
 
 # Groupes de la modale ⚙ — CALQUÉS sur les sections du volet droit (la « bonne représentation ») :
@@ -61,10 +61,12 @@ PARAMS = derive_from_model(
         # ── Réglage de détection ──
         "precision_level", "detection_floor", "detection_decimation",
         # ── Qualification des objets (couleur, taille, profondeur — 2026-11-24) ──
-        "qualify_objects", "qualify_depth",
+        # (`depth_model` : APRÈS `model_to_use`, qui reste le premier select `catalog` — celui
+        # dont `auto_model.catalog_field` lit le domaine du tirage de la card.)
+        "qualify_objects", "qualify_depth", "depth_model",
         # ── Ce qu'on floute parmi ce qui est détecté, et à partir de quelle confiance ──
         "blur_skip_labels", "detection_threshold", "blur_class_thresholds",
-        "blur_skip_colors", "blur_skip_sizes", "blur_skip_planes",
+        "blur_skip_colors", "blur_skip_sizes", "blur_depth_span",
         # ── Comment flouter ──
         "blur_mode", "blur_invert",
         "blur_ratio", "rounded_edges", "roi_enlargement", "progressive_blur",
@@ -152,7 +154,7 @@ PARAMS = derive_from_model(
         # détection relancée trouve en plus est flouté. Le changer ne refait que le floutage.
         "blur_skip_labels": dict(
             type="multiselect", label="Ce qu'on floute", icon="fa-eye-slash", group="mode",
-            contexts=("item",), default=[],
+            contexts=("item",), default=[], invertible=True,
             options_from={"port": "detections", "property": "labels"}, stores_unchecked=True,
             empty_label="Rien n'est encore détecté sur ce média : la détection dira ce qu'on "
                         "peut flouter.",
@@ -174,13 +176,27 @@ PARAMS = derive_from_model(
             type="toggle", label="Avec la profondeur (premier plan / arrière-plan)",
             icon="fa-layer-group", group="qualify",
             show_if={"field": "qualify_objects", "equals": True},
-            help="Situe chaque objet au premier plan ou à l'arrière-plan de la scène, par un "
-                 "modèle de profondeur (une image par seconde sur une vidéo).",
+            help="Situe chaque objet en profondeur dans la scène, par un modèle de profondeur "
+                 "(une image par seconde sur une vidéo).",
+            stales=("qualify",),
+        ),
+        # Le MODÈLE de profondeur (2026-11-28, étape 4, décision de Fabien : « choisi comme tout
+        # modèle d'un sous-process » — le motif du describer, `asr_model`) : les modèles de la tâche
+        # `depth-estimation` du catalogue, « auto » en tête. Le tirage est celui du sélecteur
+        # commun, arbitré par le curseur de la card (`precision_level`, le curseur que le schéma
+        # déclare — la prévision sous le select le lit aussi).
+        "depth_model": dict(
+            type="select", label="Modèle de profondeur", icon="fa-layer-group", group="qualify",
+            options_source="catalog", options_query=DEPTH_SPEC, options_auto=True,
+            help_source="anonymizer",
+            help_fallback={"auto": "Choisi au lancement selon le curseur Rapide ↔ Qualité et la "
+                                   "mémoire GPU libre."},
+            show_if={"field": "qualify_depth", "equals": True},
             stales=("qualify",),
         ),
         "blur_skip_colors": dict(
             type="multiselect", label="Couleurs floutées", icon="fa-palette", group="mode",
-            contexts=("item",), default=[],
+            contexts=("item",), default=[], invertible=True,
             options_from={"port": "detections", "property": "colors"}, stores_unchecked=True,
             empty_label="La qualification dira les couleurs des objets.",
             help="Décocher une couleur laisse net les objets de cette couleur.",
@@ -188,18 +204,24 @@ PARAMS = derive_from_model(
         ),
         "blur_skip_sizes": dict(
             type="multiselect", label="Tailles floutées", icon="fa-up-right-and-down-left-from-center",
-            group="mode", contexts=("item",), default=[],
+            group="mode", contexts=("item",), default=[], invertible=True,
             options_from={"port": "detections", "property": "sizes"}, stores_unchecked=True,
             empty_label="La qualification dira la taille des objets.",
             help="small : moins de 1 % de l'image ; large : au moins 10 %.",
             stales=("blur",),
         ),
-        "blur_skip_planes": dict(
-            type="multiselect", label="Plans floutés", icon="fa-layer-group", group="mode",
-            contexts=("item",), default=[],
-            options_from={"port": "detections", "property": "planes"}, stores_unchecked=True,
-            empty_label="La qualification avec profondeur dira le plan des objets.",
-            help="foreground : plus proche que le milieu de la scène ; background : au-delà.",
+        # Le PLAN à flouter (2026-11-28, étape 4 : « un curseur à deux poignées, le plan à
+        # flouter, celui du milieu ») — le type commun `interval`. Ses repères sont les objets du
+        # document (`depth_positions`) : on voit où ils sont avant de borner. Remplace « Plans
+        # floutés » (premier plan / arrière-plan), dont il est la forme continue.
+        "blur_depth_span": dict(
+            type="interval", label="Profondeur floutée", icon="fa-layer-group", group="mode",
+            contexts=("item",), default={}, min=0, max=DEPTH_SCALE, step=1, unit="%",
+            min_label="Le plus proche", max_label="Le plus lointain", invertible=True,
+            options_from={"port": "detections", "property": "depth_positions"},
+            empty_label="La qualification avec profondeur dira où sont les objets.",
+            help="Les objets situés dans cette plage sont floutés, les autres restent nets. Les "
+                 "repères sous le curseur sont les objets trouvés.",
             stales=("blur",),
         ),
         # Le SEUIL DE FLOUTAGE (2026-11-25, `ROADMAP §17quater`, décision de Fabien : « tout

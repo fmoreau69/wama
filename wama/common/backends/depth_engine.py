@@ -70,6 +70,14 @@ def depth_model_spec(model_key=None) -> dict:
     return DEPTH_MODELS[model_key or DEFAULT_DEPTH_MODEL]
 
 
+def engine_key(catalog_key: str) -> str:
+    """La clé de ce moteur (`DEPTH_MODELS`) pour une clé de CATALOGUE (`huggingface:<clé>`), '' si
+    ce moteur ne sait pas charger ce modèle — une ligne du catalogue que le moteur ne déclare pas
+    n'est jamais remplacée en silence par une autre : l'appelant le dit."""
+    name = str(catalog_key or '').split(':', 1)[-1]
+    return name if name in DEPTH_MODELS else ''
+
+
 def is_available(model_key=None) -> bool:
     """Vrai si les poids du modèle sont présents sur disque (installés par la route du catalogue,
     ligne `huggingface:<clé>`)."""
