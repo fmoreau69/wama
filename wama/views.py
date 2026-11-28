@@ -351,7 +351,7 @@ def ai_chat(request):
         # Moteur commun (assistant_engine) : cette vue n'est plus qu'une surface
         # cliente parmi N — même boucle à outils pour local ET cloud, même store.
         from wama.common.services.assistant_engine import conversation_turn
-        # La page où se trouve l'utilisateur (le chat la poste, 2026-11-29) : le tour s'en sert
+        # La page où se trouve l'utilisateur (le chat la poste, 2026-11-28) : le tour s'en sert
         # pour préciser, jamais pour restreindre (`assistant_engine._page_line`).
         result = conversation_turn(request.user, message, surface='web', provider=provider,
                                    model=model, domain=domain, page=data.get('page'))

@@ -124,7 +124,7 @@ class AssistantChatView(APIView):
             # rôle et, pour les domaines qui le déclarent, le rappel du contexte de labo.
             domain=request.data.get("domain"),
             # La page de WAMA où se trouve l'utilisateur, si le client en montre une (même
-            # paramètre que le chat web, 2026-11-29) : elle précise le tour, ne restreint rien.
+            # paramètre que le chat web, 2026-11-28) : elle précise le tour, ne restreint rien.
             page=request.data.get("page"),
         )
         if history is not None:

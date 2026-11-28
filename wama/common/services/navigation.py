@@ -263,7 +263,7 @@ MAX_ADDRESS_LENGTH = 512
 
 def page_at(user, address) -> dict | None:
     """La page où SE TROUVE `user`, lue de l'adresse que son navigateur poste avec un tour de
-    l'assistant (2026-11-29, décision de Fabien du 25/11 — `WAMA_HARNESS §9`, S) : l'inverse de
+    l'assistant (2026-11-28, décision de Fabien du 25/11 — `WAMA_HARNESS §9`, S) : l'inverse de
     `find_page`, sur les MÊMES pages et le MÊME droit (`navigable_pages`). Celle dont l'adresse
     est le plus long préfixe du chemin — une page d'édition (`/transcriber/…/`) est sa page d'app.
 

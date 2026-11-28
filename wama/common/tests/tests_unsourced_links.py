@@ -318,7 +318,7 @@ class RefusalsNoticeTest(TestCase):
         self.assertNotIn('get_install_options', notice)        # échoué puis réussi : rien à dire
 
     def test_a_tool_whose_last_call_failed_after_a_success_is_said_too(self):
-        """C1 (2026-11-29, `WAMA_HARNESS §9`) : jugé par APPEL. Un succès ne tait plus l'échec qui
+        """C1 (2026-11-28, `WAMA_HARNESS §9`) : jugé par APPEL. Un succès ne tait plus l'échec qui
         le suit — et la phrase n'est pas « rien n'a été fait » : ce qui a réussi reste fait."""
         from wama.common.services.assistant_engine import _refusals_notice
         steps = [{'tool': 'ask_claude_code', 'result': {'answer': 'lu'}},

@@ -204,7 +204,7 @@ class OpenAccountPageTest(TestCase):
 
 
 class WhereTheUserIsTest(TestCase):
-    """`navigation.page_at` (2026-11-29, `WAMA_HARNESS §9` S) : la page où SE TROUVE le compte,
+    """`navigation.page_at` (2026-11-28, `WAMA_HARNESS §9` S) : la page où SE TROUVE le compte,
     lue de l'adresse que son navigateur poste — l'inverse de `find_page`, sur les mêmes pages et
     le même droit. Aucun nom d'app : les pages sont celles que WAMA déclare."""
 

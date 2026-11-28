@@ -1118,7 +1118,7 @@ PAGE_DESCRIPTION_CHARS = 240
 
 
 def _page_line(user, page) -> str:
-    """OÙ SE TROUVE l'utilisateur (2026-11-29, décision de Fabien du 25/11 — `WAMA_HARNESS §9`,
+    """OÙ SE TROUVE l'utilisateur (2026-11-28, décision de Fabien du 25/11 — `WAMA_HARNESS §9`,
     S : « l'assistant doit toujours savoir sur quelle page l'utilisateur est […] il faut
     préciser les réponses, mais ne pas brider »). La surface poste l'adresse de la page ; la
     brique des pages la résout par les déclarations et le droit du compte (`navigation.page_at`)
@@ -2221,7 +2221,7 @@ def _refusals_notice(tool_steps: list) -> str:
     la réponse à la trace ; et un récit faux entre dans l'historique, qui le resservira. Contrôle
     sur la DONNÉE (le résultat des outils), jamais sur le sens du texte.
 
-    Par APPEL depuis le 2026-11-29 (`WAMA_HARNESS §9`, C1) : la règle jugeait par OUTIL — un seul
+    Par APPEL depuis le 2026-11-28 (`WAMA_HARNESS §9`, C1) : la règle jugeait par OUTIL — un seul
     succès taisait tous les échecs suivants du même outil (mesuré le 18/11 : 3 tours sur 332)."""
     last_error, succeeded = {}, set()
     for step in tool_steps or []:

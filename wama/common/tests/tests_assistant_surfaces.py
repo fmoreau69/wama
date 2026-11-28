@@ -425,7 +425,7 @@ class WebVoicePromptTest(TestCase):
 
 
 class TheTurnKnowsThePageTest(TestCase):
-    """L'assistant SAIT sur quelle page est l'utilisateur (2026-11-29, `WAMA_HARNESS §9` S —
+    """L'assistant SAIT sur quelle page est l'utilisateur (2026-11-28, `WAMA_HARNESS §9` S —
     décision de Fabien : « préciser les réponses, mais ne pas brider »). Le chat poste son
     adresse ; le prompt n'en reçoit que la page DÉCLARÉE qu'elle désigne, en queue (dynamique)."""
 

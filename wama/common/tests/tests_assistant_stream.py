@@ -672,7 +672,7 @@ class ModelLabelTest(SimpleTestCase):
         self.assertEqual('ilaas (qwen-3.8-27b)', ctx.eval('label()'))
 
     def test_a_turn_carries_the_page_the_user_is_on(self):
-        """2026-11-29 (`WAMA_HARNESS §9` S) : le corps d'un tour porte l'adresse de la page, par
+        """2026-11-28 (`WAMA_HARNESS §9` S) : le corps d'un tour porte l'adresse de la page, par
         les deux transports ; sans adresse (ce faux navigateur n'en a pas), il ne porte rien."""
         ctx = self._chat('compact')
         ctx.eval("var sent = []; fetch = function (url, options) {"

@@ -1622,7 +1622,7 @@ MECHANISMS = (
               "est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : "
               "fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de "
               "PARITÉ confronte chaque déclaration à la réponse de sa vue. L'INVERSE depuis le "
-              "2026-11-29 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le "
+              "2026-11-28 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le "
               "chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — "
               "l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre "
               "(`assistant_engine._page_line`, `WAMA_HARNESS §9` S)",
