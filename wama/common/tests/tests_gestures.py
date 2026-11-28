@@ -507,7 +507,8 @@ class PagesAdoptTheBrickTest(SimpleTestCase):
 
     def test_the_editor_wave_and_minimap_go_through_the_brick(self):
         js = _read(EDITOR)
-        self.assertEqual(js.count('WamaGestures.track('), 2, 'wave and minimap')
+        # … and, since 2026-11-28, the lanes of tracks and the whole line of the time zone.
+        self.assertEqual(js.count('WamaGestures.track('), 4, 'wave, minimap, track lanes, whole line')
         self.assertIn('pinch: function', js)
         for gone in ("addEventListener('mousedown'", "addEventListener('mouseup'",
                      "window.addEventListener('mousemove'"):

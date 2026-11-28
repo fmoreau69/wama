@@ -428,6 +428,10 @@
             if (ev.target.closest('button, a, input, select, textarea, label, [data-bs-toggle]')) return;
             const card = ev.target.closest('.wama-card[data-id]');
             if (!card || card.classList.contains('is-batch')) return;
+            // Ni un clic sur une vue de la card qui SUIT SES GESTES (`WamaGestures.track` : une
+            // ligne de temps sous l'aperçu, où Ctrl+clic choisit des segments — 2026-11-28).
+            const tracked = ev.target.closest('[data-wama-track]');
+            if (tracked && card.contains(tracked)) return;
             if (handleSelectionClick(queue, card, ev)) {
                 // Étendue : on garde l'événement pour nous (l'inspecteur ne doit pas
                 // retomber sur une sélection unique derrière notre dos).

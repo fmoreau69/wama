@@ -25,6 +25,25 @@
  * la tête de lecture : la plage qu'un mode d'écriture enregistre).
  * Rend `{load, redraw, splitAtTime, tools, help}` ; `tools` (zoom, Bornes) se place où la page
  * veut — le titre de la brique, sur une surface.
+ *
+ * Les PISTES (2026-11-28, `ROUTE §10.7.14` — la zone temporelle d'une card, E1 et E2) : avec
+ * `cfg.tracks()` la vue dessine UNE LIGNE PAR PISTE de marques sous les noms communs (`start`,
+ * `end` — nul = ouvert —, ou `time` ; `catalog/marks`), colorées selon ce que la piste DÉCLARE
+ * (`color_by`, `scale`, `steps` : catégorie, sévérité, intensité — `colorOf`), sur la même fenêtre
+ * que l'onde. Un clic sur un segment le CHOISIT et y place la lecture ; Ctrl+clic (ou le sélecteur
+ * « plusieurs ») l'ajoute ou le retire, Maj+clic prend la plage depuis le précédent ; la sélection
+ * est celle de l'AXE (`axis.setSelection`), que la boucle parcourt. Options de plus :
+ *   wave: false   pas d'onde (un aperçu la montre déjà)
+ *   overview      la LIGNE COMPLÈTE : toute la durée, la tête de lecture, la sélection, la fenêtre
+ *                 du zoom — y cliquer place la lecture et LÈVE la sélection, y glisser promène la
+ *                 fenêtre
+ *   window: 'all' ouvrir sur toute la durée (défaut : 240 s)      minView  fenêtre la plus étroite
+ *   wheel: 'ctrl' la molette ne zoome qu'avec Ctrl (une file de cards défile sous le pointeur)
+ *   loop, multi   les boutons « boucle » et « plusieurs » dans les outils
+ * `cfg.tracks()` rend `[{key, label, kind, entries: [{rank, mark}], total, color_by, scale, steps,
+ * note}]` (les lignes montrées, dans l'ordre) ; `cfg.duration()` la durée connue avant que l'axe
+ * ait la sienne ; `cfg.windowed(début, fin)` est appelé quand la fenêtre change (une piste trop
+ * longue se lit par fenêtre).
  */
 (function (global) {
     'use strict';
@@ -51,6 +70,145 @@
         return b;
     }
 
+    // ══ Les PISTES : ce qui se calcule sans page (gardé sous V8, `tests_surfaces`) ══════════════
+    //
+    // Le vocabulaire de couleurs des zones temporelles (`ROUTE §10.7.13 ⑭`) : une piste DÉCLARE
+    // l'attribut coloré et l'échelle, l'écran n'en invente aucune. Les teintes sont celles que
+    // WAMA montre déjà — la CATÉGORIE, la palette des locuteurs de l'aperçu (`media-preview.js`,
+    // `SPEAKER_COLORS`) ; la SÉVÉRITÉ, celle de la bande de qualité (`wama-segments.js`,
+    // `SEV_COLOR`) — tenues égales par `tests_surfaces`.
+    var CATEGORY_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
+                           '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
+    var SEVERITY_COLORS = ['#22c55e', '#f59e0b', '#ef4444'];
+    var UNKNOWN_COLOR = '#3a3a42';
+    /** Une piste sans attribut coloré (des plans) : deux tons alternés, pour voir où l'un finit. */
+    var PLAIN_COLORS = ['#4e79a7', '#6f93bb'];
+    var MAX_VIEW_ALL = Infinity;
+    var DENSE_PX = 3;                 // en deçà, un segment ne porte ni contour ni texte
+    var EVENT_REACH_PX = 5;           // un événement se clique à ±5 px
+
+    /** La couleur d'une marque d'après ce que SA PISTE déclare. `seen` : les valeurs d'une
+     *  catégorie déjà rencontrées (`{valeur: rang}`), complété ici — l'ordre d'apparition. */
+    function colorOf(track, mark, rank, seen) {
+        var by = track && track.color_by;
+        if (!by) return PLAIN_COLORS[(rank || 0) % 2];
+        var value = mark ? mark[by] : null;
+        if (value == null || value === '') return UNKNOWN_COLOR;
+        var steps = track.steps || [];
+        if (track.scale === 'severity') {
+            var level = steps.map(String).indexOf(String(value));
+            return level < 0 || level > 2 ? UNKNOWN_COLOR : SEVERITY_COLORS[level];
+        }
+        if (track.scale === 'intensity') {
+            var calm = Number(steps[0]), critical = Number(steps[1]), v = Number(value);
+            if (!isFinite(calm) || !isFinite(critical) || !isFinite(v) || calm === critical) return UNKNOWN_COLOR;
+            var at = Math.max(0, Math.min(1, (v - calm) / (critical - calm)));
+            return 'hsl(' + Math.round(120 * (1 - at)) + ', 70%, 42%)';
+        }
+        var key = String(value);
+        if (seen && !(key in seen)) seen[key] = Object.keys(seen).length;
+        return CATEGORY_COLORS[(seen ? seen[key] : 0) % CATEGORY_COLORS.length];
+    }
+
+    /** Les bornes d'une marque sur l'axe : `[début, fin]` — un événement n'a pas de durée, un
+     *  segment OUVERT court jusqu'à `duration`. null sans temps. */
+    function boundsOf(mark, duration) {
+        if (!mark) return null;
+        if (mark.time != null) return [Number(mark.time), Number(mark.time)];
+        if (mark.start == null) return null;
+        var end = mark.end == null ? duration : Number(mark.end);
+        return [Number(mark.start), end == null || !isFinite(end) ? Number(mark.start) : end];
+    }
+
+    /** Où dessiner une marque dans la fenêtre `[viewStart, viewStart + viewDur]` : `{left, width}`
+     *  en fractions de sa largeur (0 à 1), rognée à ses bords ; null hors d'elle. Un segment qui
+     *  ne fait que toucher la fenêtre n'y est pas ; un événement posé sur son bord, si. */
+    function placeOf(mark, viewStart, viewDur, duration) {
+        var b = boundsOf(mark, duration);
+        if (!b || !(viewDur > 0)) return null;
+        var until = viewStart + viewDur, instant = b[0] === b[1];
+        if (instant ? (b[0] < viewStart || b[0] > until) : (b[1] <= viewStart || b[0] >= until)) return null;
+        var left = Math.max(0, (b[0] - viewStart) / viewDur), right = Math.min(1, (b[1] - viewStart) / viewDur);
+        return { left: left, width: Math.max(0, right - left) };
+    }
+
+    /** La marque sous le temps `t` d'une ligne (`entries` : `[{rank, mark}]`) : son INDICE dans
+     *  `entries`, -1 sans elle. Un segment contient `t` ; un événement se prend à `reach` près. */
+    function entryAt(entries, t, duration, reach) {
+        var best = -1, nearest = (reach || 0) + 1e-9;
+        for (var i = 0; i < (entries || []).length; i++) {
+            var b = boundsOf(entries[i].mark, duration);
+            if (!b) continue;
+            if (b[0] === b[1]) {
+                var d = Math.abs(b[0] - t);
+                if (d <= nearest) { nearest = d; best = i; }
+            } else if (t >= b[0] && t < b[1]) {
+                return i;
+            }
+        }
+        return best;
+    }
+
+    /** La SÉLECTION d'une ligne après un clic sur la marque de rang `rank` (`current` : les rangs
+     *  choisis) : `'single'` — elle seule, ou plus rien si elle l'était déjà seule ; `'toggle'`
+     *  (Ctrl+clic, le sélecteur « plusieurs ») — ajoutée ou retirée ; `'range'` (Maj+clic) — de
+     *  l'ancre `anchor` (le dernier clic) jusqu'à elle. Rend les rangs, triés. */
+    function picked(current, rank, how, anchor) {
+        current = current || [];
+        if (how === 'range' && anchor != null) {
+            var out = [];
+            for (var i = Math.min(anchor, rank); i <= Math.max(anchor, rank); i++) out.push(i);
+            return out;
+        }
+        if (how === 'toggle') {
+            var kept = current.filter(function (r) { return r !== rank; });
+            if (kept.length === current.length) kept.push(rank);
+            return kept.sort(function (a, b) { return a - b; });
+        }
+        return (current.length === 1 && current[0] === rank) ? [] : [rank];
+    }
+
+    /** Les PLAGES de l'axe que couvrent les marques choisies (`ranks`) d'une ligne : ce que reçoit
+     *  `axis.setSelection`. Un événement, une marque pas (encore) lue ou masquée n'en donnent pas. */
+    function rangesOf(entries, ranks, duration) {
+        var chosen = {};
+        (ranks || []).forEach(function (r) { chosen[r] = true; });
+        return (entries || []).filter(function (e) { return chosen[e.rank] && !e.mark.masked; })
+            .map(function (e) { return boundsOf(e.mark, duration); })
+            .filter(function (b) { return b && b[1] > b[0]; });
+    }
+
+    /** Ce qu'on LIT d'une marque au survol (jamais la couleur seule) : ses bornes et ce que sa
+     *  piste lui fait porter. `clock(secondes)` : l'horloge de l'axe. */
+    function titleOf(mark, clock) {
+        var b = boundsOf(mark, null) || [0, 0];
+        var when = mark.time != null ? clock(b[0])
+            : clock(b[0]) + ' – ' + (mark.end == null ? '…' : clock(b[1]));
+        var said = Object.keys(mark).filter(function (k) {
+            return ['start', 'end', 'time', 'masked'].indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
+        }).map(function (k) { return String(mark[k]); });
+        return when + (said.length ? ' · ' + said.join(' · ') : '') + (mark.masked ? ' (masqué)' : '');
+    }
+
+    /** Le texte qu'un segment assez large porte : ce que sa piste colore, sinon son premier
+     *  attribut textuel court. */
+    function captionOf(track, mark) {
+        var by = track && track.color_by;
+        if (by && mark[by] != null && mark[by] !== '') return String(mark[by]);
+        var names = Object.keys(mark).filter(function (k) {
+            return ['start', 'end', 'time', 'masked'].indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
+        });
+        return names.length ? String(mark[names[0]]) : '';
+    }
+
+    /** Noir ou blanc, selon la teinte qui le porte (une teinte `#rrggbb` ; blanc sinon). */
+    function inkOn(color) {
+        var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || '');
+        if (!m) return '#fff';
+        var l = 0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16);
+        return l > 150 ? '#111' : '#fff';
+    }
+
     function mount(host, cfg) {
         cfg = cfg || {};
         var o = cfg.options || {};
@@ -63,15 +221,33 @@
         var select = cfg.select || function () {};
         var toast = function (m, k) { if (global.WamaApp && WamaApp.toast) WamaApp.toast(m, k); };
         host.classList.add('wama-timeline');
+        var minView = o.minView || MIN_VIEW;
+        var openView = o.window === 'all' ? MAX_VIEW_ALL : DEFAULT_VIEW;
 
         // ── Onde fenêtrée, bande de qualité, minimap ────────────────────────────────────────
         var cv = el('canvas', 'zoom-wave', { 'data-timeline': 'wave',
             title: "Forme d'onde — clic : placer · glisser : déplacer · molette : zoom" });
-        host.appendChild(cv);
+        if (o.wave !== false) host.appendChild(cv);     // sans onde : le canevas reste hors de la page
         var heat = null, mini = null;
         if (o.quality) {
             heat = el('div', 'seg-heatmap', { 'data-timeline': 'heat', title: 'Qualité par segment — cliquez pour écouter' });
             host.appendChild(heat);
+        }
+        // La LIGNE COMPLÈTE (l'axe lui-même : durée, tête de lecture, sélection, fenêtre du zoom)
+        // et les LIGNES DE PISTES — `ROUTE §10.7.14 ⑯`.
+        var axisLine = null, axisSel = null, axisWin = null, axisHead = null, lanesHost = null;
+        if (o.overview) {
+            axisLine = el('div', 'wama-timeline-axis', { 'data-timeline': 'axis',
+                title: 'Toute la durée — clic : y aller et lever la sélection · glisser : déplacer la fenêtre' });
+            axisSel = el('div', 'wama-timeline-axis-ranges');
+            axisWin = el('div', 'wama-timeline-axis-window');
+            axisHead = el('div', 'wama-timeline-head');
+            [axisSel, axisWin, axisHead].forEach(function (n) { axisLine.appendChild(n); });
+            host.appendChild(axisLine);
+        }
+        if (cfg.tracks) {
+            lanesHost = el('div', 'wama-timeline-lanes', { 'data-timeline': 'lanes' });
+            host.appendChild(lanesHost);
         }
         if (o.minimap) {
             mini = el('canvas', 'zoom-mini', { 'data-timeline': 'mini', title: "Vue d'ensemble — cliquez/glissez pour vous déplacer" });
@@ -100,15 +276,36 @@
             tools.appendChild(toolBtn);
             toolBtn.addEventListener('click', function () { setBoundaryTool(!boundaryTool); });
         }
+        // La BOUCLE de l'axe (la sélection, sinon tout l'axe) et le sélecteur « plusieurs » — le
+        // Ctrl+clic de qui n'a pas de clavier —, quand la vue porte des pistes.
+        var loopBtn = null, multiBtn = null, multi = false;
+        if (o.loop) {
+            loopBtn = button('loop', 'fa-repeat', 'Lecture en boucle — les segments choisis, sinon toute la ligne de temps');
+            loopBtn.setAttribute('aria-pressed', 'false');
+            tools.appendChild(loopBtn);
+            loopBtn.addEventListener('click', function () { axis.toggleLoop(); });
+        }
+        if (o.multi) {
+            multiBtn = button('multi', 'fa-list-check', 'Choisir plusieurs segments (comme Ctrl+clic) — Maj+clic : toute une plage');
+            multiBtn.setAttribute('aria-pressed', 'false');
+            tools.appendChild(multiBtn);
+            multiBtn.addEventListener('click', function () { multi = !multi; syncTools(); });
+        }
+        function pressed(btn, on) {
+            if (!btn) return;
+            btn.classList.toggle('active', !!on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        function syncTools() { pressed(loopBtn, axis && axis.looping()); pressed(multiBtn, multi); }
 
         // ── Fenêtre de l'onde ───────────────────────────────────────────────────────────────
         var peaks = null, peaksDur = 0, peaksReady = false;
         var viewStart = 0, viewDur = 0;
-        function fullDur() { return axis.duration() || peaksDur || 0; }
+        function fullDur() { return axis.duration() || peaksDur || (cfg.duration ? cfg.duration() : 0) || 0; }
         function clampView() {
             var D = fullDur(); if (!D) return;
             if (!viewDur || viewDur > D) viewDur = D;
-            viewDur = Math.max(MIN_VIEW, Math.min(D, viewDur));
+            viewDur = Math.max(minView, Math.min(D, viewDur));
             viewStart = Math.max(0, Math.min(D - viewDur, viewStart));
         }
         function updateZoomLabel() {
@@ -182,6 +379,7 @@
 
         // ── Dessin ──────────────────────────────────────────────────────────────────────────
         function drawZoom() {
+            if (o.wave === false) return;
             var D = fullDur(); if (!D) return;
             clampView();
             var W = cv.clientWidth || 600, H = cv.clientHeight || 54;
@@ -292,12 +490,217 @@
             ctx.strokeRect(vx + 0.5, 0.5, Math.max(1, vw - 1), H - 1);
         }
 
-        function redrawWindow() { clampView(); drawZoom(); renderHeatmap(); drawMini(); updateZoomLabel(); }
+        // ── Les LIGNES DE PISTES et la LIGNE COMPLÈTE (2026-11-28) ──────────────────────────────
+        // Une ligne = un canevas (une transcription porte des milliers de phrases : aucun élément
+        // par segment), la marque sous le pointeur se retrouve par le temps (`entryAt`). La tête
+        // de lecture est un élément par ligne : elle bouge à chaque battement sans rien redessiner.
+        var laneRows = {};                            // clé → {box, label, bar, canvas, head, seen, track}
+        var chosen = { track: '', ranks: [], anchor: null };
+        var clock = function (t) { return global.WamaAxis.formatTime(t, true); };
+        function shownTracks() { var t = cfg.tracks ? cfg.tracks() : null; return Array.isArray(t) ? t : []; }
+
+        function syncLanes() {
+            var tracks = shownTracks(), kept = {};
+            tracks.forEach(function (track, i) {
+                kept[track.key] = true;
+                var row = laneRows[track.key];
+                if (!row) {
+                    row = laneRows[track.key] = { seen: {} };
+                    row.box = el('div', 'wama-timeline-lane', { 'data-lane': track.key });
+                    row.label = el('div', 'wama-timeline-lane-label');
+                    row.bar = el('div', 'wama-timeline-lane-bar');
+                    row.canvas = el('canvas', 'wama-timeline-lane-marks');
+                    row.head = el('div', 'wama-timeline-head');
+                    row.bar.appendChild(row.canvas); row.bar.appendChild(row.head);
+                    row.box.appendChild(row.label); row.box.appendChild(row.bar);
+                    row.bar.addEventListener('mousemove', function (e) { hoverLane(row, e); });
+                }
+                if (lanesHost.children[i] !== row.box) lanesHost.insertBefore(row.box, lanesHost.children[i] || null);
+                row.track = track;
+                row.label.textContent = track.label + (track.total != null ? ' · ' + track.total : '')
+                    + (track.note ? ' — ' + track.note : '');
+            });
+            Object.keys(laneRows).forEach(function (key) {
+                if (kept[key]) return;
+                if (laneRows[key].box.parentNode) laneRows[key].box.parentNode.removeChild(laneRows[key].box);
+                delete laneRows[key];
+            });
+        }
+
+        function drawLane(row) {
+            var track = row.track, cvs = row.canvas, D = fullDur();
+            var W = cvs.clientWidth || 300, H = cvs.clientHeight || 18, ratio = global.devicePixelRatio || 1;
+            if (cvs.width !== Math.round(W * ratio)) cvs.width = Math.round(W * ratio);
+            if (cvs.height !== Math.round(H * ratio)) cvs.height = Math.round(H * ratio);
+            var ctx = cvs.getContext('2d');
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            if (!D) return;
+            var isChosen = {};
+            if (chosen.track === track.key) chosen.ranks.forEach(function (r) { isChosen[r] = true; });
+            // Le CONTOUR d'un segment choisi prend la couleur du texte du thème (clair sur sombre,
+            // sombre sur clair) : il tranche sur toute teinte de marque.
+            var outline = (global.getComputedStyle && global.getComputedStyle(row.bar).color) || '#fff';
+            ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+            (track.entries || []).forEach(function (entry) {
+                // La teinte se lit pour TOUTE marque, montrée ou non : l'ordre des catégories est
+                // celui de la piste, pas celui de la fenêtre.
+                var color = colorOf(track, entry.mark, entry.rank, row.seen);
+                var at = placeOf(entry.mark, viewStart, viewDur, D);
+                if (!at) return;
+                var x = at.left * W, w = at.width * W;
+                ctx.globalAlpha = entry.mark.masked ? 0.3 : 1;
+                ctx.fillStyle = color;
+                if (entry.mark.time != null) { ctx.fillRect(Math.round(x) - 1, 0, 2, H); ctx.globalAlpha = 1; return; }
+                var body = Math.max(1, w - (w >= DENSE_PX ? 1 : 0));    // un filet entre deux voisins
+                ctx.fillRect(x, 1, body, H - 2);
+                if (entry.mark.masked) { ctx.fillStyle = hatchPattern(ctx); ctx.fillRect(x, 1, body, H - 2); }
+                ctx.globalAlpha = 1;
+                var caption = w >= 26 ? captionOf(track, entry.mark) : '';
+                if (caption) {
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(x + 3, 0, body - 5, H); ctx.clip();
+                    ctx.fillStyle = inkOn(color);
+                    ctx.fillText(caption, x + 4, H / 2 + 0.5);
+                    ctx.restore();
+                }
+                if (isChosen[entry.rank]) {
+                    ctx.strokeStyle = outline; ctx.lineWidth = 2;
+                    ctx.strokeRect(x + 1, 2, Math.max(1, body - 2), H - 4);
+                }
+            });
+        }
+
+        function moveHeads() {
+            var D = fullDur(), t = axis ? axis.time() : 0;
+            if (axisHead) axisHead.style.left = (D ? Math.max(0, Math.min(1, t / D)) * 100 : 0) + '%';
+            var inside = viewDur > 0 && t >= viewStart && t <= viewStart + viewDur;
+            Object.keys(laneRows).forEach(function (key) {
+                var head = laneRows[key].head;
+                head.style.display = inside ? '' : 'none';
+                if (inside) head.style.left = ((t - viewStart) / viewDur * 100) + '%';
+            });
+        }
+
+        function drawOverview() {
+            if (!axisLine) return;
+            var D = fullDur();
+            axisWin.style.display = (D && viewDur < D - 1e-6) ? '' : 'none';
+            if (D) {
+                axisWin.style.left = (viewStart / D * 100) + '%';
+                axisWin.style.width = (viewDur / D * 100) + '%';
+            }
+            axisSel.innerHTML = '';
+            (D && axis ? axis.selection() : []).forEach(function (r) {
+                var range = el('div', 'wama-timeline-axis-range');
+                range.style.left = (r[0] / D * 100) + '%';
+                range.style.width = (Math.max(0, r[1] - r[0]) / D * 100) + '%';
+                axisSel.appendChild(range);
+            });
+        }
+
+        function drawLanes() {
+            if (lanesHost) {
+                syncLanes();
+                Object.keys(laneRows).forEach(function (key) { drawLane(laneRows[key]); });
+            }
+            drawOverview();
+            moveHeads();
+            syncTools();
+        }
+
+        /** Pose la sélection d'une ligne — et celle de l'AXE, que la boucle parcourt. */
+        function choose(key, ranks, anchor) {
+            var row = laneRows[key];
+            chosen = { track: ranks.length ? key : '', ranks: ranks, anchor: anchor == null ? null : anchor };
+            axis.setSelection(row ? rangesOf(row.track.entries, ranks, fullDur()) : []);
+        }
+        function laneTime(bar, clientX) {
+            var rect = bar.getBoundingClientRect();
+            return { t: viewStart + (clientX - rect.left) / (rect.width || 1) * viewDur, width: rect.width || 1 };
+        }
+        function clickLane(key, bar, e) {
+            var D = fullDur(), row = laneRows[key];
+            if (!D || !row) return;
+            var at = laneTime(bar, e.clientX), entries = row.track.entries || [];
+            var i = entryAt(entries, at.t, D, EVENT_REACH_PX / at.width * viewDur);
+            if (i < 0) { axis.seek(Math.max(0, at.t)); return; }      // entre deux marques : y aller
+            var entry = entries[i], b = boundsOf(entry.mark, D);
+            if (b[0] === b[1]) { axis.seek(b[0]); return; }           // un événement : s'y placer
+            var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || multi) ? 'toggle' : 'single';
+            var same = chosen.track === key;
+            var ranks = picked(same ? chosen.ranks : [], entry.rank, how, same ? chosen.anchor : null);
+            choose(key, ranks, entry.rank);
+            // Un clic simple PLACE la lecture au début du segment — sauf boucle qui tourne : l'axe
+            // y repart de lui-même quand la lecture en est sortie (`setSelection`).
+            if (how === 'single' && ranks.length && !(axis.looping() && axis.playing())) axis.seek(b[0]);
+        }
+        function hoverLane(row, e) {
+            var D = fullDur(); if (!D) return;
+            var at = laneTime(row.bar, e.clientX), entries = row.track.entries || [];
+            var i = entryAt(entries, at.t, D, EVENT_REACH_PX / at.width * viewDur);
+            row.bar.title = i < 0 ? '' : titleOf(entries[i].mark, clock);
+            row.bar.style.cursor = i < 0 ? '' : 'pointer';
+        }
+
+        if (lanesHost) {
+            global.WamaGestures.track(lanesHost, {
+                touchAction: 'pan-y', threshold: 3,
+                start: function (e) {
+                    var bar = e.target && e.target.closest ? e.target.closest('.wama-timeline-lane-bar') : null;
+                    return bar ? { bar: bar, key: bar.parentNode.getAttribute('data-lane') } : false;
+                },
+                move: function (e, ctx, d) {
+                    viewStart -= (d.mx / (ctx.bar.clientWidth || 300)) * viewDur; clampView(); redrawWindow();
+                },
+                end: function (e, ctx, info) { if (!info.moved && !info.cancelled) clickLane(ctx.key, ctx.bar, e); },
+                pinch: function (p) {
+                    var D = fullDur(); if (!D) return;
+                    var rect = lanesHost.getBoundingClientRect(), W = rect.width || 300;
+                    var at = (p.cx - rect.left) / W, ct = viewStart + at * viewDur;
+                    viewDur = Math.max(minView, Math.min(D, viewDur / p.scale));
+                    viewStart = ct - at * viewDur - (p.dx / W) * viewDur;
+                    redrawWindow();
+                },
+            });
+            lanesHost.addEventListener('wheel', function (e) {
+                // Dans une file de cards la molette fait défiler la page : le zoom demande Ctrl.
+                if (o.wheel === 'ctrl' && !e.ctrlKey) return;
+                e.preventDefault();
+                var rect = lanesHost.getBoundingClientRect();
+                setZoom(viewDur * (e.deltaY > 0 ? 1.25 : 0.8),
+                        viewStart + ((e.clientX - rect.left) / (rect.width || 300)) * viewDur);
+            }, { passive: false });
+        }
+        if (axisLine) {
+            var overviewAt = function (e) {
+                var rect = axisLine.getBoundingClientRect();
+                return Math.max(0, Math.min(1, (e.clientX - rect.left) / (rect.width || 1))) * fullDur();
+            };
+            global.WamaGestures.track(axisLine, {
+                touchAction: 'pan-y', threshold: 3,
+                start: function () { return {}; },
+                move: function (e) { viewStart = overviewAt(e) - viewDur / 2; clampView(); redrawWindow(); },
+                end: function (e, ctx, info) {
+                    if (info.moved || info.cancelled || !fullDur()) return;
+                    choose('', []);                 // y cliquer LÈVE la sélection (E1)
+                    axis.seek(overviewAt(e));
+                },
+            });
+        }
+
+        var lastWindow = '';
+        function redrawWindow() {
+            clampView(); drawZoom(); renderHeatmap(); drawMini(); updateZoomLabel(); drawLanes();
+            // La fenêtre a changé : qui lit une piste par fenêtre le sait (`cfg.windowed`).
+            var shown = viewStart + '|' + viewDur;
+            if (cfg.windowed && viewDur && shown !== lastWindow) { lastWindow = shown; cfg.windowed(viewStart, viewStart + viewDur); }
+        }
 
         function setZoom(newViewDur, centerT) {
             var D = fullDur(); if (!D) return;
             var c = (centerT != null) ? centerT : axis.time();
-            viewDur = Math.max(MIN_VIEW, Math.min(D, newViewDur));
+            viewDur = Math.max(minView, Math.min(D, newViewDur));
             viewStart = c - viewDur / 2;
             redrawWindow();
         }
@@ -364,7 +767,7 @@
                 // Le temps sous les doigts RESTE sous les doigts ; la fenêtre suit les doigts.
                 var at = (p.cx - cv.getBoundingClientRect().left) / W;
                 var ct = viewStart + at * viewDur;
-                viewDur = Math.max(MIN_VIEW, Math.min(D, viewDur / p.scale));
+                viewDur = Math.max(minView, Math.min(D, viewDur / p.scale));
                 viewStart = ct - at * viewDur - (p.dx / W) * viewDur;
                 redrawWindow();
             },
@@ -409,19 +812,26 @@
             setBoundaryTool(!boundaryTool);
             return true;
         } });
-        global.addEventListener('resize', redrawWindow);
+        // Une vue montée sous une face d'aperçu part avec elle : elle n'écoute plus la fenêtre.
+        var onResize = function () {
+            if (host.isConnected === false) { global.removeEventListener('resize', onResize); return; }
+            redrawWindow();
+        };
+        global.addEventListener('resize', onResize);
 
         // ── L'abonnement à l'axe ────────────────────────────────────────────────────────────
         if (axis) axis.subscribe(function (st) {
-            if (st.duration && !viewDur) viewDur = Math.min(st.duration, DEFAULT_VIEW);
+            if (st.duration && !viewDur) viewDur = Math.min(st.duration, openView);
             // « Aller à » un temps nommé (`goto`) : la fenêtre le montre au centre.
             if (st.reason === 'goto') { viewStart = st.time - viewDur / 2; clampView(); }
             if (followWindow(st.time) || st.reason !== 'tick') redrawWindow();
-            else drawZoom();
+            else { drawZoom(); moveHeads(); }
         });
 
         var help = 'Ligne de temps : clic = y aller, glisser = défiler, molette = zoom' +
-                   (toolBtn ? ' · outil Bornes : glisser une borne, cliquer pour couper ou créer dans un blanc' : '');
+                   (toolBtn ? ' · outil Bornes : glisser une borne, cliquer pour couper ou créer dans un blanc' : '') +
+                   (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, Ctrl+clic = en choisir '
+                                + 'plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '');
 
         return {
             load: load,
@@ -430,8 +840,16 @@
             splitAtTime: splitAtTime,
             tools: tools.childNodes.length ? tools : null,
             help: help,
+            /** La sélection de la vue : `{track, ranks}` (la ligne et les rangs choisis). */
+            chosen: function () { return { track: chosen.track, ranks: chosen.ranks.slice() }; },
         };
     }
 
-    global.WamaTimeline = { mount: mount };
+    global.WamaTimeline = {
+        mount: mount,
+        // Le calcul des pistes, sans page (`tests_surfaces`) :
+        colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
+        rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf,
+        CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
+    };
 })(window);

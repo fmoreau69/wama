@@ -139,6 +139,25 @@ class EntryFaceTest(TestCase):
             self.assertNotIn('marks', self._preview('composer', gen.pk, 'input'),
                              'a prompt has no track')
 
+    def test_the_face_that_shows_the_axis_of_an_item_names_the_tracks_its_app_states(self):
+        """2026-11-28 : the tracks an app STATES for its items (the turns, sentences and words of a
+        transcript) run on the item's axis — the media of its entry. The face that shows it names
+        them for the time zone, the main one theirs ; they are stated without being read (their
+        count comes with their rows)."""
+        from unittest import mock
+        from wama.common.catalog import marks
+        from wama.transcriber.models import Transcript
+        with mock.patch('wama.composer.tasks.music_marks_task.delay'):
+            item = Transcript.objects.create(user=self.user,
+                                             audio=self._file('transcriber', 'input', 'talk.wav'))
+            said = self._preview('transcriber', item.pk, 'input').get('marks') or {}
+        stated = [t.key for t in marks.tracks_of(Transcript)]
+        self.assertGreaterEqual(len(stated), 3)
+        self.assertEqual(stated, [t['key'] for t in said['tracks']][:len(stated)])
+        self.assertEqual((next(t.key for t in marks.tracks_of(Transcript) if t.main), True),
+                         (said['main'], said['held']))
+        self.assertFalse(any('count' in t for t in said['tracks'][:len(stated)]))
+
     def test_the_synthesizer_entry_is_the_typed_text_or_the_text_of_its_file(self):
         from wama.synthesizer.models import VoiceSynthesis
         typed = VoiceSynthesis.objects.create(user=self.user, text_content='Bonjour à tous.')
@@ -253,6 +272,19 @@ class ModalReadsWhatTheServerServesTest(TestCase):
         self.assertFalse(self._showable({'error': 'Aucun aperçu disponible pour cet élément'}))
         self.assertFalse(self._showable({'name': 'x', 'text_content': 'the old key'}),
                          'one key carries inline text — no second spelling')
+
+    def test_the_route_of_marks_of_an_item_is_read_from_its_preview_address(self):
+        """2026-11-28 : the time zone under a face reads the item's marks at the sister route of
+        its preview — same surface, same key (a number or a UUID), whatever the face asked."""
+        import json
+        from django.urls import reverse
+        for key in (12, '0b0f8a5e-0000-4000-8000-000000000001'):
+            preview = reverse('common:unified_preview', args=['composer', key])
+            marks = reverse('common:unified_marks', args=['composer', key])
+            for address in (preview, preview + '?side=output', 'https://wama.test' + preview):
+                found = self.v8.eval(f'window.WamaMediaPreview.marksUrl({json.dumps(address)})')
+                self.assertTrue(found.endswith(marks), (address, found))
+        self.assertEqual('', self.v8.eval("window.WamaMediaPreview.marksUrl('/media/users/1/a.wav')"))
 
     def test_no_reader_of_the_old_text_key_is_left(self):
         readers = {

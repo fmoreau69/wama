@@ -697,6 +697,46 @@ class PreviewSyncVerdictTest(SimpleTestCase):
         self.assertEqual(('ui', 0.0), (scenario.stage, scenario.vram_gb))
 
 
+class TimeZoneScenarioTest(SimpleTestCase):
+    """`common.preview_time_zone` (2026-11-28) — the time zone under the preview of a card, played
+    in a browser on an item the page serves itself. Held here : its verdict, what it serves in the
+    shapes the server gives, and its registration."""
+
+    def test_the_verdict_names_what_differs(self):
+        from wama.common.services.ui_smoke_preview import time_zone_fault
+        state = {'open': True, 'selection': [[2, 4]], 'time': 2}
+        self.assertEqual('', time_zone_fault('clic', state, open=True, selection=[[2, 4]], time=2))
+        said = time_zone_fault('clic', state, selection=[[2, 6]], time=2)
+        self.assertIn('selection = [[2, 4]]', said)
+        self.assertNotIn('time', said)
+        self.assertIn('aucune zone', time_zone_fault('clic', None, open=True))
+
+    def test_the_item_served_has_the_shapes_of_the_server(self):
+        """The face names its tracks as `card_face_marks` does, a track comes as `marks_answer`
+        gives it : the scenario plays the brick against the contract, not against a shape of its
+        own."""
+        from wama.common.catalog import marks
+        from wama.common.services.ui_smoke_preview import (_ZONE_ITEM, _ZONE_MARKS, _ZONE_TRACKS,
+                                                           _zone_payload)
+        face = _zone_payload(_ZONE_ITEM + '?side=output', '/media/zone.mp4')['marks']
+        self.assertEqual({'file', 'main', 'held', 'tracks'}, set(face))
+        stated = set(marks.describe(marks.Track('k', 'K'))) - {'parent', 'constraint', 'rows', 'axis',
+                                                               'gestures', 'edits'}
+        for track in face['tracks']:
+            self.assertLessEqual(stated | {'key', 'status', 'count'}, set(track), track['key'])
+            self.assertNotIn('marks', track, 'the rows are read by the route, not by the preview')
+        rows = _zone_payload(_ZONE_MARKS + '?track=work.parts', '')
+        self.assertEqual((3, [0, 1, 2]), (rows['total'], [m['rank'] for m in rows['marks']]))
+        self.assertEqual(_ZONE_TRACKS['work.parts']['marks'], [m['mark'] for m in rows['marks']])
+
+    def test_the_scenario_is_registered_without_gpu(self):
+        from wama.common.services.nightly_tests import REGISTRY
+        from wama.common.services.ui_smoke_preview import register_preview_scenarios
+        register_preview_scenarios()
+        (scenario,) = [s for s in list.__iter__(REGISTRY) if s.id == 'common.preview_time_zone']
+        self.assertEqual(('ui', 0.0), (scenario.stage, scenario.vram_gb))
+
+
 class OnePreviewBrickTest(SimpleTestCase):
     """The preview lives in ONE brick ; the panel, the file manager and the pages consume it."""
 

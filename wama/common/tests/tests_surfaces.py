@@ -3670,6 +3670,127 @@ class SegmentRulesTest(SimpleTestCase):
                           'warn', 'error'], out)
 
 
+class TrackLanesTest(SimpleTestCase):
+    """`wama-timeline.js` and `wama-time-zone.js` (2026-11-28, `ROUTE §10.7.14` E1, E2, ㉑) — the
+    TIME ZONE of a media : one lane per track of marks under the common names, coloured by what the
+    track STATES, a selection that is the axis's (what the loop plays), and the brick that folds
+    them under a preview. What is computed without a page, under V8."""
+
+    PARTS = [{'rank': 0, 'mark': {'start': 0, 'end': 10, 'label': 'intro'}},
+             {'rank': 1, 'mark': {'start': 10, 'end': 30, 'label': 'verse'}},
+             {'rank': 2, 'mark': {'start': 30, 'end': 50, 'label': 'chorus'}},
+             {'rank': 3, 'mark': {'start': 50, 'end': None, 'label': 'verse'}}]
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.engine = MiniRacer()
+        self.engine.eval('var window = {};' + _js('common/js/wama-timeline.js')
+                         + _js('common/js/wama-time-zone.js')
+                         + f'var T = window.WamaTimeline, Z = window.WamaTimeZone, '
+                           f'PARTS = {json.dumps(self.PARTS)};')
+
+    def _eval(self, script):
+        return json.loads(self.engine.eval('JSON.stringify((function(){' + script + '})())'))
+
+    def test_a_mark_takes_the_colour_its_track_states(self):
+        out = self._eval('''
+            var seen = {}, by = {color_by: 'label', scale: 'category'};
+            var parts = PARTS.map(function (e) { return T.colorOf(by, e.mark, e.rank, seen); });
+            var sev = {color_by: 'level', scale: 'severity', steps: ['ok', 'warn', 'error']};
+            var heat = {color_by: 'gap', scale: 'intensity', steps: [10, 0]};
+            return [parts, seen,
+                    [T.colorOf({}, {}, 0), T.colorOf({}, {}, 1), T.colorOf({}, {}, 2)],
+                    ['ok', 'warn', 'error', 'other'].map(function (v) { return T.colorOf(sev, {level: v}); }),
+                    T.colorOf(by, {start: 0}, 0, {}),
+                    [10, 0, 5, 99].map(function (v) { return T.colorOf(heat, {gap: v}); })];
+        ''')
+        palette = self._eval('return T.CATEGORY_COLORS;')
+        self.assertEqual([palette[0], palette[1], palette[2], palette[1]], out[0],
+                         'a category : one hue per value, in the order they appear')
+        self.assertEqual({'intro': 0, 'verse': 1, 'chorus': 2}, out[1])
+        self.assertEqual(out[2][0], out[2][2])
+        self.assertNotEqual(out[2][0], out[2][1], 'no stated attribute : two tones, to see the cuts')
+        self.assertEqual(self._eval('return T.SEVERITY_COLORS;'), out[3][:3])
+        self.assertEqual(out[3][3], out[4], 'out of the steps, or no value : unknown')
+        calm, critical, middle, beyond = out[5]
+        self.assertEqual(('hsl(120, 70%, 42%)', 'hsl(0, 70%, 42%)', 'hsl(60, 70%, 42%)', calm),
+                         (calm, critical, middle, beyond),
+                         'an intensity runs from its calm bound to its critical one, whatever their order')
+
+    def test_the_hues_are_those_wama_already_shows(self):
+        import re
+        speakers = re.search(r"SPEAKER_COLORS = \[([^\]]+)\]", _js('common/js/media-preview.js'))
+        severity = re.search(r"SEV_COLOR = \{ ok: '(#\w+)', warn: '(#\w+)', error: '(#\w+)'",
+                             _js('common/js/wama-segments.js'))
+        self.assertEqual(re.findall(r'#\w{6}', speakers.group(1)), self._eval('return T.CATEGORY_COLORS;'))
+        self.assertEqual(list(severity.groups()), self._eval('return T.SEVERITY_COLORS;'))
+
+    def test_a_mark_is_placed_in_the_window_and_found_under_the_pointer(self):
+        out = self._eval('''
+            var place = function (m, a, d) {
+                var p = T.placeOf(m, a, d, 60);
+                return p && [Math.round(p.left * 1000) / 1000, Math.round(p.width * 1000) / 1000];
+            };
+            return [place(PARTS[1].mark, 0, 60), place(PARTS[1].mark, 20, 20), place(PARTS[0].mark, 10, 20),
+                    place(PARTS[3].mark, 0, 60), place({time: 30}, 10, 20), place({time: 31}, 10, 20),
+                    T.entryAt(PARTS, 10, 60), T.entryAt(PARTS, 55, 60), T.entryAt(PARTS, 61, 60),
+                    T.entryAt([{rank: 0, mark: {time: 5}}, {rank: 1, mark: {time: 9}}], 8.4, 60, 1),
+                    T.entryAt([{rank: 0, mark: {time: 5}}], 8, 60, 1),
+                    T.titleOf(PARTS[1].mark, function (t) { return t + 's'; }),
+                    T.captionOf({color_by: 'label'}, PARTS[2].mark), T.captionOf({}, {start: 0, end: 1})];
+        ''')
+        self.assertEqual([0.167, 0.333], out[0])
+        self.assertEqual([0, 0.5], out[1], 'cut at the edges of the window')
+        self.assertIsNone(out[2], 'a segment that only touches the window is not in it')
+        self.assertEqual([0.833, 0.167], out[3], 'an open segment runs to the end')
+        self.assertEqual(([1, 0], None), (out[4], out[5]))
+        self.assertEqual([1, 3, -1, 1, -1], out[6:11],
+                         'a bound belongs to the segment it opens ; an event is taken within reach')
+        self.assertEqual(['10s – 30s · verse', 'chorus', ''], out[11:])
+
+    def test_a_click_selects_one_ctrl_adds_shift_takes_a_range(self):
+        out = self._eval('''
+            return [T.picked([], 2, 'single'), T.picked([2], 2, 'single'), T.picked([1, 2], 2, 'single'),
+                    T.picked([2], 0, 'toggle'), T.picked([0, 2], 2, 'toggle'),
+                    T.picked([0], 3, 'range', 1), T.picked([0], 0, 'range', 2), T.picked([0], 3, 'range', null),
+                    T.rangesOf(PARTS, [0, 2, 3], 60), T.rangesOf(PARTS, [3], 60),
+                    T.rangesOf([{rank: 0, mark: {time: 5}}, {rank: 1, mark: {start: 1, end: 2, masked: true}}],
+                               [0, 1], 60)];
+        ''')
+        self.assertEqual([[2], [], [2]], out[:3], 'a click on the only chosen segment lifts it')
+        self.assertEqual([[0, 2], [0]], out[3:5])
+        self.assertEqual([[1, 2, 3], [0, 1, 2], [3]], out[5:8], 'from the last click to this one')
+        self.assertEqual([[[0, 10], [30, 50], [50, 60]], [[50, 60]], []], out[8:],
+                         'what the axis plays in a loop : neither an event nor a masked mark')
+
+    def test_the_zone_is_worth_showing_only_when_a_track_has_rows(self):
+        out = self._eval('''
+            var parts = {key: 'audio.parts', label: 'Parties', count: 12, end: 180.5, status: 'ready'};
+            var bars = {key: 'audio.bars', label: 'Mesures', status: 'pending'};
+            var asked = {key: 'audio.chords', label: 'Accords', status: 'none', on_demand: true};
+            var lines = {key: 'lines', label: 'Phrases'};
+            var song = {main: 'audio.parts', held: true, tracks: [parts, bars, asked]};
+            return [Z.worth(song), Z.worth({held: false, tracks: [parts]}), Z.worth({held: true, tracks: [asked]}),
+                    Z.worth({held: true, tracks: [lines]}), Z.worth(null),
+                    Z.headline(song), Z.headline({main: 'audio.chords', held: true, tracks: [asked, lines]}),
+                    Z.mainOf({main: '', held: true, tracks: [asked, bars]}).key,
+                    Z.extentOf(song, null), Z.extentOf(song, 200), Z.extentOf(song, '3:20'),
+                    Z.lanes(song, {}, {}).map(function (l) { return [l.key, l.total, l.note]; }),
+                    Z.lanes(song, {'audio.bars': true, 'audio.chords': true},
+                            {'audio.parts': {entries: PARTS, total: 4}, 'audio.bars': {status: 'failed'},
+                             'audio.chords': {entries: PARTS, total: 9000, partial: true}})
+                        .map(function (l) { return [l.key, l.total, l.note, l.entries.length]; })];
+        ''')
+        self.assertEqual([True, False, False, True, False], out[:5],
+                         'rows the item reads, and one track at least that has some')
+        self.assertEqual(['Ligne de temps — Parties · 12 · + 2 pistes', 'Ligne de temps — Phrases · + 1 piste'],
+                         out[5:7], 'a main track never analysed gives way to the first that has rows')
+        self.assertEqual(['audio.bars', 180.5, 200, 180.5], out[7:11])
+        self.assertEqual([['audio.parts', 12, 'lecture…']], out[11], 'folded lanes are not read')
+        self.assertEqual([['audio.parts', 4, '', 4], ['audio.bars', None, 'analyse en échec', 0],
+                          ['audio.chords', 9000, 'zoomer pour tout voir', 4]], out[12])
+
+
 class DataPluginBricksTest(SimpleTestCase):
     """The first GRAPHIC PLUGINS of the Data world (2026-10-29, `WAMA_DATA_WORLD §8.4`) : universal
     bricks that read a TYPED datum (`TypedFrame.to_payload`) and follow the shared axis — curves

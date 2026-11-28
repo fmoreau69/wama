@@ -1213,7 +1213,9 @@ register_brick(UIBrick(
                 "suite de segments (repères, silences hachurés), la bande de qualité (un clic "
                 "écoute le segment), la minimap et l'outil Bornes (déplacer une jonction, couper, "
                 "créer dans un silence). Les plages que d'autres briques MARQUENT (écriture à la "
-                "lecture) s'y dessinent.",
+                "lecture) s'y dessinent. Le module commun sait aussi, hors surface, dessiner UNE "
+                "LIGNE PAR PISTE de marques et la ligne complète de l'axe (2026-11-28 : la zone "
+                "temporelle sous l'aperçu d'une card, `wama-time-zone.js`).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
     consumes=('audio', 'segments'), emits=('segments',),

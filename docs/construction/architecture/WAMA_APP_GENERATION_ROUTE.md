@@ -9699,9 +9699,13 @@ logique »*).
       rapidement, voire même repliée par défaut ») : SOUS l'aperçu, pas dedans ; repliable d'un
       geste, repliée par défaut ; la ligne de transport reste dans l'aperçu — une zone repliée ne
       change rien à l'aperçu d'aujourd'hui. À ajuster à l'usage.
-    - *La densité* : elle s'applique à la zone comme à l'aperçu. ⏳ proposé, à confirmer : pas de
-      mode de plus — la zone suit l'aperçu (là où il est montré : card détaillée, volet,
-      visionneuse), son repli étant un réglage gardé par utilisateur.
+    - *La densité* : elle s'applique à la zone comme à l'aperçu. ✅ confirmé par Fabien le
+      28/11 (📜 « Ok pour 1 et 2 ») : pas de mode de plus — la zone suit l'aperçu (là où il est
+      montré : card détaillée, volet, visionneuse), son repli étant gardé d'une fois sur l'autre.
+    - *Le rangement des gestes* (proposition (a') ci-dessus) : ✅ validé par Fabien le 28/11
+      (même message), avec les conditions du concile — chaque geste NOMME sa piste, unicité
+      (card, port, rang), test de la migration. ⏳ à construire après la zone en lecture seule,
+      la session qui porte la table des entrées prévenue d'abord.
     - *Le rangement et le monde Data* (📜 « attention à garder un minimum d'alignement avec ce
       qui est fait dans le monde data ») : mesuré le 28/11 — la FORME est déjà la même. Un
       segment est une LIGNE : ses bornes d'abord, puis ses colonnes. Le `.wdat` range `start`,
@@ -9718,6 +9722,61 @@ logique »*).
       fait : masquer, couper, renommer) accompagnent l'EMPLOI du fichier par la card — la table
       des entrées côté Médias, le `.wdat` de travail côté Data, sous la même forme (une liste de
       gestes rejouée).
+  - **✅ 2026-11-28 — la ZONE TEMPORELLE en lecture seule, premier jet (E1, E2)**.
+    - *Servir les pistes à la page.* La face de l'aperçu nomme ses pistes sous les clés de la
+      CARD (`media_marks.card_face_marks`) : celles du fichier montré (`<place>.<piste>`) et, sur
+      la face qui montre l'AXE de la card — le média de son entrée —, celles que son app
+      déclare ; ces dernières sont DITES sans être lues (un aperçu se demande pour chaque card
+      d'une file, et une transcription porte des dizaines de milliers de mots : leur nombre vient
+      avec leurs lignes). `held` dit si la card lit leurs lignes (un fichier qu'elle ne porte pas :
+      l'index seul). Les LIGNES viennent d'une route sœur de l'aperçu, `common:unified_marks`
+      (`/common/marks/<surface>/<clé>/`, même adresse, même règle d'accès — `_viewed_item`), sur
+      le corps de l'outil `get_item_marks` (`media_marks.marks_answer`, désormais commun) :
+      marques ALLÉGÉES (`light_mark` : les bornes et ce que la piste déclare, un texte coupé à
+      120 caractères, rien de ce qui sert à suivre une marque), pages de 2 000 (5 000 au plus),
+      fenêtre `start` / `end` ; une piste de fichier pas encore analysée répond son état, une
+      règle part d'une page qui s'ouvre, une analyse à MODÈLE ne part pas d'un dépliage. Au
+      passage, une piste lue entre deux bornes ne lit plus qu'elle (`read_span` les lisait
+      toutes).
+    - *La vue.* La ligne de temps commune (`wama-timeline.js`, « montable hors surface » depuis
+      le 21/10) gagne les PISTES plutôt qu'une seconde vue n'apparaisse : `cfg.tracks` — une
+      ligne par piste, sur canevas (aucun élément par segment), la marque sous le pointeur
+      retrouvée par le temps ; la teinte de chaque marque est celle que sa piste DÉCLARE
+      (`colorOf` : catégorie dans l'ordre d'apparition, sévérité par ses trois repères, intensité
+      de sa borne calme à sa borne critique, deux tons alternés sans attribut coloré — les
+      teintes sont celles que WAMA montre déjà, palette des locuteurs de l'aperçu et bande de
+      qualité, tenues égales par un test) ; le texte de la marque dans le segment quand il est
+      assez large, ses bornes et ses attributs au survol ; `overview` — la LIGNE COMPLÈTE (l'axe :
+      durée, tête de lecture, plages choisies, fenêtre du zoom ; y cliquer place la lecture et
+      LÈVE la sélection, y glisser promène la fenêtre) ; `wave: false`, `window: 'all'`,
+      `minView`, `wheel: 'ctrl'` (dans une file la molette fait défiler la page), boutons
+      « boucle » et « plusieurs ».
+    - *La sélection.* Un clic choisit un segment et y place la lecture (un second clic sur le
+      seul segment choisi le lève) ; Ctrl+clic — ou le sélecteur « plusieurs », pour qui n'a pas
+      de clavier — l'ajoute ou le retire ; Maj+clic prend la plage depuis le dernier clic. C'est
+      la sélection de l'AXE (`setSelection`) : la boucle la parcourt, avec les règles du 28/11.
+      Une sélection vit sur UNE ligne à la fois.
+    - *La brique* (`wama-time-zone.js`, mécanisme `time_zone`) : un titre replié (« Ligne de
+      temps — Parties · 12 · + 3 pistes ») sous le média ; repliée elle ne crée aucun axe et ne
+      lit aucune marque (un son n'est posé sur un axe qu'à l'ouverture — une file montée n'en
+      crée toujours aucun) ; dépliée, la ligne complète, la piste principale, et une pastille par
+      autre piste, qui la déplie et lit ses lignes à ce moment. Une piste plus longue qu'une page
+      se relit par la FENÊTRE montrée (« zoomer pour tout voir »). Elle ne se montre que si la
+      card lit des lignes et qu'une piste en a (ou en aura sans qu'on le demande) : un son dont
+      rien n'a été analysé n'a pas de ligne de temps à déplier. Montée par l'afficheur de faces
+      commun (`media-preview.js`, `faceViewer`) : card détaillée, volet, échange de l'assistant ;
+      elle est DANS l'hôte de l'aperçu, donc absente là où il est masqué. Le repli se retient
+      par NAVIGATEUR (`localStorage`), pas encore par compte. Le clic d'une vue qui suit ses
+      gestes n'est plus un geste de sélection de la card (`wama-queue-dnd.js`).
+    - *Vu au navigateur* : geste nocturne `common.preview_time_zone` (élément fictif servi par la
+      page, 15 gestes, capture lue), joué sur un serveur jetable ; ses verdicts tombent sous
+      leurs mutations (le script servi modifié à la volée, rien sur le disque).
+    - *⏳ Restes de la zone* : la VISIONNEUSE (elle a son propre rendu) et une surface ; le repli
+      gardé par compte ; lancer une analyse à modèle depuis la zone (le concile la veut au
+      volet) ; la piste principale d'une transcription n'est pas colorée (`sentences` ne déclare
+      pas `color_by`) ; la ligne complète ne montre pas encore la piste principale en fond ; une
+      piste de plus de 2 000 marques ouvre sur ses 2 000 premières ; les gestes (masquer,
+      scinder, étiqueter) et Ctrl+Z, après leur rangement.
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

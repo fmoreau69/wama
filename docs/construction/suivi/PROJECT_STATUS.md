@@ -33475,3 +33475,48 @@ rangement des gestes (a') avec les conditions du concile.
 **Vérifié.** 234 tests du périmètre verts ; 2 contre-épreuves rouges sur 2. **Non vérifié** : au
 navigateur. **🔚 Suite** : servir les pistes d'une card à la page (lecture légère), puis la brique
 de la zone en lecture seule.
+
+---
+
+## §PALIER — 2026-11-28 (soir), ZONE TEMPORELLE EN LECTURE SEULE : premier jet sous l'aperçu de chaque card
+
+> Détail : `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` (« la ZONE TEMPORELLE en lecture seule,
+> premier jet »). Commits locaux `c8a3c65e9` (serveur) puis celui de ce bloc (page). Rien poussé.
+
+**Décidé par Fabien le 28/11 (« Ok pour 1 et 2 »).** La zone suit la densité de l'aperçu, sans mode
+de plus ; le rangement des gestes dans la table des entrées (a') est validé, avec les conditions
+du concile (chaque geste nomme sa piste, unicité, test de migration) — à construire ensuite, la
+session qui porte la table prévenue d'abord.
+
+**Livré.**
+- *Serveur* : la face de l'aperçu nomme ses pistes sous les clés de la card
+  (`media_marks.card_face_marks` — celles du fichier montré, et sur la face qui montre l'axe de la
+  card celles que son app déclare, dites sans être lues) ; la route `common:unified_marks`
+  (`/common/marks/<surface>/<clé>/`) rend leurs lignes allégées, par pages ou par fenêtre, sur le
+  corps de l'outil `get_item_marks` (`marks_answer`, devenu commun).
+- *Page* : la ligne de temps commune (`wama-timeline.js`) dessine une ligne par piste et la ligne
+  complète de l'axe ; la brique `wama-time-zone.js` (mécanisme `time_zone`) la monte SOUS chaque
+  face qui porte des pistes — repliée par défaut (ni axe ni lecture), la piste principale à
+  l'ouverture, les autres à la demande. Clic, Ctrl+clic, Maj+clic, sélecteur « plusieurs » : la
+  sélection de l'axe, que la boucle parcourt ; zoom par Ctrl+molette, pincer, boutons.
+
+**Vérifié.** 576 tests du périmètre sur une base de test à part : 572 verts ; les 4 autres
+(`ListMyItemsTest`, `PorteTest` : `transcriber_01_transcript.clean_mode does not exist`) viennent
+de cette base, bâtie avant qu'une autre session ne régénère la jumelle — verts sur une base
+neuve. La base de test PARTAGÉE, elle, ne se monte plus (`relation
+"converter_01_conversionbatch" already exists`, jumelle recréée par une autre session).
+Contre-épreuves : 19 rouges sur 19 (V8 et base), 7 sur 7 au navigateur ; geste
+`common.preview_time_zone` (15 gestes, capture lue) joué sur un serveur jetable. Rouges d'autres
+sessions, hors de mes fichiers : `tests_volet` (aside), `tests_mecanismes_scan` (`tool_api.py`
+compté par plusieurs mécanismes).
+
+**⚠ À savoir.** Le serveur en service garde l'ancienne page de base en mémoire : tant qu'il n'est
+pas relancé, les deux scripts ne sont pas chargés et la zone est simplement absente (aucune
+erreur). 🔴 relancer gunicorn pour la voir ; les workers pour que les analyses à l'arrivée tournent.
+
+**⏳ Restes.** La visionneuse et les surfaces ; le repli gardé par compte (aujourd'hui par
+navigateur) ; lancer une analyse à modèle depuis l'écran ; couleur de la piste principale d'une
+transcription ; une piste de plus de 2 000 marques ouvre sur ses 2 000 premières. **Non vérifié** :
+aucune card réelle n'a encore de piste lisible sur les comptes de test (aucune analyse n'a
+tourné) — le rendu a été vu sur un élément fictif, pas sur un morceau réel.
+**🔚 Suite** : ranger les gestes (a'), puis les gestes sur la card.

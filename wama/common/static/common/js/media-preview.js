@@ -461,6 +461,26 @@
         return (el && el._wamaAxis) || null;
     }
 
+    /** L'axe du média que montre `host`, pour une VUE qui s'y abonne (la zone temporelle, quand on
+     *  la déplie) : celui qu'il tient déjà (une vidéo), sinon celui du son du lecteur commun, posé
+     *  à cet instant — une file montée n'en crée toujours aucun. null sans média sur un axe. */
+    function _faceAxis(host) {
+        const held = axisOf(host);
+        if (held) return held;
+        const box = host && host.querySelector
+            ? host.querySelector('.wama-audio-player[id^="audioPlayer_"]') : null;
+        return box ? _soundOnAxis(box, box.id.replace('audioPlayer_', '')) : null;
+    }
+
+    /** La route de marques d'un élément (`common:unified_marks`), d'après son adresse d'aperçu
+     *  (`common:unified_preview`) : même surface, même clé ; '' quand l'adresse n'en est pas une.
+     *  Pure (gardée en V8, `tests_preview_entry`). */
+    function marksUrl(endpoint) {
+        const path = String(endpoint || '').split('?')[0];
+        const found = /^(.*)\/preview\/([^/]+\/[^/]+)\/?$/.exec(path);
+        return found ? found[1] + '/marks/' + found[2] + '/' : '';
+    }
+
     /** L'axe de `host` s'arrête et lâche ses médias : son contenu va être remplacé. */
     function _dropAxes(host) {
         if (!host || !host.querySelectorAll) return;
@@ -1154,6 +1174,20 @@
             });
             if (bar) host.insertBefore(bar, host.firstChild);
         }
+        // La ZONE TEMPORELLE de la face, SOUS l'aperçu (2026-11-28, décisions de Fabien : une
+        // brique autonome, repliée par défaut, le transport reste à l'aperçu) : les pistes que la
+        // face nomme (`marks` : celles du média montré et, sur l'axe de l'élément, celles que son
+        // app déclare) — `wama-time-zone.js`. Repliée, elle ne crée ni axe ni lecture de marques ;
+        // elle suit la face (chaque face a la sienne) et la densité de l'aperçu (elle est en lui).
+        function zone(d) {
+            const Zone = window.WamaTimeZone, url = marksUrl(baseUrl);
+            if (!Zone || !d.marks || !url) return;
+            Zone.mount(host, {
+                marks: d.marks, url: url,
+                duration: /^\d+(\.\d+)?$/.test(String(d.duration)) ? Number(d.duration) : null,
+                axis: function () { return _faceAxis(host); },
+            });
+        }
         function fetchSide(side) {
             _json(faceUrl(baseUrl, side)).then(function (d) {
                 // une face à URL (média), à CONTENU inline (texte) OU à PICS (son en cours)
@@ -1167,6 +1201,8 @@
                 giveClock(host, clock, baseUrl);
                 sides(d);
                 attach(d);
+                // Hors de la chaîne : une zone qui ne se monte pas ne vide pas l'aperçu.
+                try { zone(d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
             }).catch(function () { if (opts.onEmpty) opts.onEmpty(); });
         }
         // La face PENDANT : le suiveur commun ; à la fin du calcul, la SORTIE. Les VUES d'un même
@@ -2703,7 +2739,8 @@
     // `tests_preview_entry`, `tests_preview_navigation`).
     window.WamaMediaPreview = {
         // pures
-        itemAddress: _itemAddress, elementOf: elementOf, showable: showable, faceButtons: faceButtons,
+        itemAddress: _itemAddress, elementOf: elementOf, marksUrl: marksUrl, showable: showable,
+        faceButtons: faceButtons,
         compareTitle: compareTitle,
         wordsLabel: wordsLabel, coherenceHtml: coherenceHtml, segmentsHtml: segmentsHtml,
         downloadsHtml: downloadsHtml,

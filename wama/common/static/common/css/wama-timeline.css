@@ -1,0 +1,49 @@
+/* wama-timeline.css — les PISTES de la ligne de temps commune (`wama-timeline.js`) et la ZONE
+   TEMPORELLE d'un média (`wama-time-zone.js`), 2026-11-28 (`ROUTE §10.7.14`). Chargée par la page de
+   base : la zone se monte sous l'aperçu de toute card, hors d'une surface. L'onde, la bande de
+   qualité et la minimap de la vue restent dans `wama-surface.css`, avec les surfaces qui les montrent.
+   Les teintes des marques sont DÉCLARÉES par leur piste et posées par le script (`colorOf`). */
+
+/* ── La ligne complète : l'axe lui-même (durée, sélection, fenêtre du zoom, tête de lecture) ── */
+.wama-timeline-axis { position: relative; height: 10px; border-radius: 3px; cursor: pointer;
+  background: var(--wama-edit-field); overflow: hidden; }
+.wama-timeline-axis-ranges, .wama-timeline-axis-ranges > * { position: absolute; top: 0; bottom: 0; }
+.wama-timeline-axis-ranges { left: 0; right: 0; }
+.wama-timeline-axis-range { background: rgba(var(--wama-accent-rgb), 0.55); min-width: 2px; }
+.wama-timeline-axis-window { position: absolute; top: 0; bottom: 0; min-width: 4px; box-sizing: border-box;
+  border: 1px solid rgba(var(--wama-accent-rgb), 0.9); background: rgba(var(--wama-accent-rgb), 0.12);
+  border-radius: 2px; pointer-events: none; }
+.wama-timeline-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  background: rgb(var(--wama-accent-rgb)); pointer-events: none; }
+
+/* ── Une ligne par piste : son nom au-dessus, ses marques sur toute la largeur ── */
+.wama-timeline-lanes { display: flex; flex-direction: column; gap: .25rem; }
+.wama-timeline-lane-label { font-size: .68rem; line-height: 1.15; color: var(--bs-secondary-color);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.wama-timeline-lane-bar { position: relative; height: 18px; border-radius: 3px; overflow: hidden;
+  background: var(--wama-edit-field); color: var(--bs-body-color); }
+.wama-timeline-lane:first-child .wama-timeline-lane-bar { height: 22px; }   /* la piste principale */
+.wama-timeline-lane-marks { display: block; width: 100%; height: 100%; }
+
+/* ── La zone temporelle : une ligne de titre repliée, la vue dessous quand on la déplie ── */
+.wama-time-zone { margin-top: .35rem; text-align: left; cursor: default; }
+.wama-time-zone-head { display: flex; align-items: center; gap: .35rem; width: 100%; padding: .1rem .2rem;
+  border: 0; border-radius: 3px; background: transparent; color: var(--bs-secondary-color);
+  font-size: .72rem; line-height: 1.3; text-align: left; }
+.wama-time-zone-head:hover, .wama-time-zone-head:focus-visible { color: var(--bs-body-color);
+  background: rgba(var(--wama-overlay-rgb), 0.06); }
+.wama-time-zone-head > i { width: .7rem; font-size: .6rem; flex: 0 0 auto; }
+.wama-time-zone-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wama-time-zone-body { display: flex; flex-direction: column; gap: .3rem; padding: .25rem .1rem .1rem; }
+.wama-time-zone-body[hidden] { display: none; }
+.wama-time-zone-view { display: flex; flex-direction: column; gap: .3rem; }
+.wama-time-zone-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.wama-time-zone-bar .wama-timeline-tools { display: flex; align-items: center; gap: .25rem; }
+.wama-time-zone-bar .btn { padding: .05rem .35rem; font-size: .7rem; }
+.wama-time-zone-bar .wama-timeline-zoom { min-width: 38px; font-size: .65rem; }
+.wama-time-zone-tracks { display: flex; flex-wrap: wrap; gap: .2rem; margin-left: auto; }
+.wama-time-zone-chip { border: 1px solid var(--bs-border-color); color: var(--bs-secondary-color);
+  background: transparent; }
+.wama-time-zone-chip.active { color: var(--bs-body-color); border-color: rgb(var(--wama-accent-rgb));
+  background: rgba(var(--wama-accent-rgb), 0.14); }
+.wama-time-zone-chip:disabled { opacity: .45; }

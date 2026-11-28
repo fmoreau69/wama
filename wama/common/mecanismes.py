@@ -2899,6 +2899,29 @@ MECHANISMS = (
                        'wama/common/utils/waveform.py',
                        'wama/common/services/ui_smoke_editor.py'),
               depends_on=('shuttle',)),
+    Mechanism('time_zone', "Zone temporelle d'un média (pistes sous l'aperçu)",
+              "La ligne de temps d'un média là où il est MONTRÉ (2026-11-28, `ROUTE §10.7.14` E1, "
+              "E2, ㉑ — décisions de Fabien : une brique autonome, SOUS l'aperçu, repliée par "
+              "défaut, le transport laissé à l'aperçu, la densité de l'aperçu) : sa ligne COMPLÈTE "
+              "(l'axe lui-même : durée, tête de lecture, sélection, fenêtre du zoom — y cliquer "
+              "lève la sélection), la ligne de sa piste PRINCIPALE, et ses autres pistes à déplier "
+              "d'un geste. Repliée, elle n'est qu'un titre : aucun axe créé, aucune marque lue ; "
+              "dépliée, elle monte la ligne de temps commune sans onde (`wama-timeline.js`, "
+              "`cfg.tracks` : une ligne par piste, dessinée sur canevas ; la couleur de chaque "
+              "marque est celle que sa piste DÉCLARE — `color_by`, `scale`, `steps` ; un clic "
+              "choisit un segment et y place la lecture, Ctrl+clic ou le sélecteur « plusieurs » "
+              "en ajoute, Maj+clic prend la plage — la sélection est celle de l'AXE, que la boucle "
+              "parcourt ; Ctrl+molette, pincer et boutons zooment) et lit les lignes de chaque "
+              "piste montrée par la route de marques de l'élément (`media_marks`, "
+              "`common:unified_marks`), entière ou par la fenêtre montrée quand elle dépasse une "
+              "page. Montée par l'afficheur de faces commun sous toute face qui nomme des pistes "
+              "(card détaillée, volet, échange de l'assistant) ; le repli se retient par "
+              "navigateur. Geste nocturne `common.preview_time_zone`. ⏳ la visionneuse, une "
+              "surface, les gestes (masquer, scinder : après leur rangement)",
+              'wama/common/static/common/js/wama-time-zone.js',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
+              annexes=('wama/common/static/common/css/wama-timeline.css',),
+              depends_on=('media_axis', 'media_marks', 'preview')),
     # Sorties des annexes de l'axe le 2026-10-31 (relais `WAMA_DATA_WORLD §8.4`) : elles n'en
     # dépendent pas, et la brique « Intervenants », qui les charge sans suivre l'axe, comptait parmi
     # ses consommateurs — « synchronisable » se lit aux briques qui chargent `wama-axis.js`.
@@ -3838,7 +3861,13 @@ MECHANISMS = (
               "(`schedule_on_arrival`) — toute règle, et les analyses à modèle que l'app demande "
               "(`Producer.apps`). La PRINCIPALE d'un fichier (`Track.main`, une par nature) : la "
               "face de l'aperçu qui le montre porte ses pistes (`face_marks`). Outils de "
-              "l'assistant : `get_file_marks`, `get_item_marks`",
+              "l'assistant : `get_file_marks`, `get_item_marks`. La PAGE (2026-11-28) : la face "
+              "nomme ses pistes sous les clés de la CARD (`card_face_marks` — celles du fichier "
+              "montré et, sur la face qui montre l'axe de la card, celles que son app déclare, "
+              "dites sans être lues), et la route `common:unified_marks` "
+              "(`/common/marks/<surface>/<clé>/`, adressée et gardée comme l'aperçu) rend leurs "
+              "lignes ALLÉGÉES par pages ou par fenêtre — le corps de l'outil de l'assistant "
+              "(`marks_answer`), lu par la zone temporelle d'une card (`time_zone`)",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),

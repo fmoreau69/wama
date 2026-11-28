@@ -1037,6 +1037,245 @@ def check_preview_navigation():
                   "vignette, gestionnaire de fichiers, galerie et sa surcouche — aucune flèche détournée")
 
 
+#: L'élément FICTIF de la zone temporelle (2026-11-28) : une vidéo témoin de 6 s et les pistes que sa
+#: face nomme — trois « parties » (la principale) et des « repères » (des événements, à déplier).
+_ZONE_ITEM = '/common/preview/zone_probe/1/'
+_ZONE_MARKS = '/common/marks/zone_probe/1/'
+_ZONE_SECONDS = 6
+_ZONE_TRACKS = {
+    'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
+                   'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True,
+                   'marks': [{'start': 0.0, 'end': 2.0, 'label': 'intro'},
+                             {'start': 2.0, 'end': 4.0, 'label': 'couplet'},
+                             {'start': 4.0, 'end': 6.0, 'label': 'refrain'}]},
+    'work.cues': {'label': 'Repères', 'kind': 'events', 'color_by': '', 'scale': '', 'steps': [],
+                  'status': 'ready', 'count': 2, 'start': 1.0, 'end': 5.0, 'main': False,
+                  'marks': [{'time': 1.0}, {'time': 5.0}]},
+}
+
+JS_ZONE_CARD = """(item) => {
+    const pane = document.createElement('div');
+    pane.className = 'tab-pane active';
+    pane.id = 'wamaZoneProbe';
+    // Au premier plan, hors des volets de la page : les gestes du scénario y arrivent.
+    pane.style.cssText = 'position:fixed;top:70px;left:440px;z-index:5000;width:420px;padding:12px;'
+        + 'background:var(--bs-body-bg);border:1px solid var(--bs-border-color);border-radius:6px';
+    pane.innerHTML = `<div class="wama-card" data-id="zone1" data-status="SUCCESS">`
+        + `<div class="wama-card-preview" style="min-height:60px" data-preview-url="${item}?side=input"`
+        + ` data-card-preview="${item}"></div></div>`;
+    document.body.prepend(pane);
+}"""
+
+#: L'état de la zone : repliée ou non, ses lignes, et ce que tient l'AXE du média (sélection en
+#: secondes, boucle, temps) — c'est lui que la boucle parcourt.
+JS_ZONE_STATE = """() => {
+    const zone = document.querySelector('#wamaZoneProbe [data-time-zone]');
+    if (!zone) return null;
+    const holder = document.querySelector('#wamaZoneProbe [data-wama-axis]');
+    const axis = holder && holder._wamaAxis;
+    const box = (sel) => { const e = zone.querySelector(sel); if (!e) return null;
+        const r = e.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; };
+    const media = document.querySelector('#wamaZoneProbe video');
+    return {
+        open: zone.querySelector('.wama-time-zone-head').getAttribute('aria-expanded') === 'true',
+        title: zone.querySelector('.wama-time-zone-head').textContent.trim(),
+        lanes: Array.from(zone.querySelectorAll('.wama-timeline-lane')).map(l => ({
+            key: l.dataset.lane, label: l.querySelector('.wama-timeline-lane-label').textContent.trim() })),
+        chips: Array.from(zone.querySelectorAll('.wama-time-zone-chip')).map(c => c.textContent.trim()),
+        tools: Array.from(zone.querySelectorAll('.wama-timeline-tools [data-timeline]')).map(b => b.dataset.timeline),
+        axis: !!axis, selection: axis ? axis.selection() : null, looping: axis ? axis.looping() : null,
+        time: axis ? Math.round(axis.time() * 100) / 100 : null,
+        overview: box('.wama-timeline-axis'), ranges: zone.querySelectorAll('.wama-timeline-axis-range').length,
+        main: box('.wama-timeline-lane-bar'), media: media ? media.getBoundingClientRect().bottom : null,
+        top: zone.getBoundingClientRect().top,
+    };
+}"""
+
+
+def _zone_payload(url: str, video_url: str) -> dict:
+    """Ce que sert `page.route` pour l'élément fictif : sa face (une vidéo et l'index de ses pistes,
+    forme de `media_marks.card_face_marks`), ou les lignes d'une piste (forme de
+    `media_marks.marks_answer`, marques allégées)."""
+    from urllib.parse import parse_qs, urlparse
+    asked = parse_qs(urlparse(url).query)
+    if '/marks/' in url:
+        key = (asked.get('track') or [''])[0]
+        marks = _ZONE_TRACKS[key]['marks']
+        return {'track': key, 'marks': [{'rank': rank, 'mark': mark} for rank, mark in enumerate(marks)],
+                'total': len(marks), 'returned': len(marks)}
+    index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'}}
+             for key, said in _ZONE_TRACKS.items()]
+    return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
+            'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
+            'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index}}
+
+
+def time_zone_fault(step: str, state, **want) -> str:
+    """'' si l'état de la zone (`JS_ZONE_STATE`) est celui qu'on attend après `step`, sinon ce qui
+    diffère. Pure (gardée par `tests_preview_navigation`)."""
+    if not state:
+        return f"{step} : aucune zone temporelle sous l'aperçu"
+    wrong = [f"{name} = {state.get(name)!r} (attendu {value!r})"
+             for name, value in want.items() if state.get(name) != value]
+    return f"{step} : " + ', '.join(wrong) if wrong else ''
+
+
+def check_preview_time_zone(shot: str = '', mutations: dict = None):
+    """La ZONE TEMPORELLE sous l'aperçu d'une card (`wama-time-zone.js`, 2026-11-28), geste par
+    geste : repliée elle ne lit rien et ne crée rien ; dépliée, la ligne complète et la ligne de la
+    piste principale, SOUS le média ; une autre piste se déplie d'un geste ; un clic choisit un
+    segment et y place la lecture, Ctrl+clic en ajoute un, Maj+clic prend la plage, un clic sur la
+    ligne complète lève la sélection ; la boucle est celle de l'axe. Élément fictif servi par la
+    page (`page.route`), aucun traitement. `shot` : où garder une capture. `mutations` : la
+    CONTRE-ÉPREUVE — `{fin du nom d'un script: (ancien, nouveau)}`, le script servi à la page avec
+    ce texte remplacé, rien n'étant changé sur le disque. (ok, détail)."""
+    import json
+    import shutil
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.ui_smoke import _witness_video
+
+    apps = list(discoverable_apps())
+    token = _test_session_key(apps[0][0]) if apps else None
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    folder, base = _witness_folder(token, 'smoke_preview_time_zone')
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, 'zone.mp4'), 'wb') as out:
+        out.write(_in_plain_thread(_witness_video, _ZONE_SECONDS))
+    faults, steps, asked = [], 0, []
+
+    def check(fault):
+        nonlocal steps
+        steps += 1
+        if fault:
+            faults.append(fault)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1600, 'height': 1000})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                js_errors = []
+                page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
+                # Une zone qui ne se monte pas le DIT à la console (elle ne vide pas l'aperçu).
+                said = []
+                page.on('console', lambda m: said.append(m.text[:200]) if 'zone temporelle' in m.text else None)
+
+                def serve(route):
+                    if '/marks/' in route.request.url:
+                        asked.append(route.request.url.split('track=')[-1])
+                    route.fulfill(content_type='application/json', body=json.dumps(
+                        _zone_payload(route.request.url, f'{base}zone.mp4')))
+                page.route(f'**{_ZONE_ITEM}**', serve)
+                page.route(f'**{_ZONE_MARKS}**', serve)
+                for script, (old, new) in (mutations or {}).items():
+                    def mutated(route, _request, old=old, new=new, script=script):
+                        body = route.fetch().text()
+                        if old not in body:
+                            faults.append(f"contre-épreuve : motif absent de {script}")
+                        route.fulfill(content_type='application/javascript', body=body.replace(old, new))
+                    page.route(f'**/{script}*', mutated)
+                page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
+                          timeout=PAGE_TIMEOUT_MS)
+                # Le repli se retient par navigateur : on part d'une zone repliée.
+                page.evaluate("() => { try { localStorage.removeItem('wama.timeZone.open'); } catch (e) {} }")
+                page.evaluate(JS_ZONE_CARD, _ZONE_ITEM)
+                try:
+                    page.wait_for_selector('#wamaZoneProbe [data-time-zone]', timeout=10000)
+                except Exception:
+                    loaded = page.evaluate("() => [!!window.WamaTimeZone, !!window.WamaTimeline, "
+                                           "(document.querySelector('#wamaZoneProbe .wama-card-preview') "
+                                           "|| {}).innerHTML || '']")
+                    return False, ("aucune zone temporelle sous l'aperçu d'une card dont la face porte "
+                                   f"des pistes — briques chargées : {loaded[:2]}, console : {said}, "
+                                   f"aperçu : {loaded[2][:200]!r}")
+                state = lambda: page.evaluate(JS_ZONE_STATE)       # noqa: E731
+
+                def gestures():
+                    first = state()
+                    check(time_zone_fault('zone repliée', first, open=False, lanes=[],
+                                          title='Ligne de temps — Parties · 3 · + 1 piste'))
+                    check('' if not asked else f"zone repliée : des marques déjà lues ({asked})")
+                    check('' if first and first['media'] and first['top'] >= first['media'] - 1
+                          else "la zone n'est pas SOUS le média")
+
+                    page.click('#wamaZoneProbe .wama-time-zone-head')
+                    page.wait_for_function("() => document.querySelectorAll('#wamaZoneProbe "
+                                           ".wama-timeline-lane').length === 1", timeout=8000)
+                    page.wait_for_function("() => /Parties · 3$/.test(document.querySelector('#wamaZoneProbe "
+                                           ".wama-timeline-lane-label').textContent.trim())", timeout=8000)
+                    opened = state()
+                    check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Repères 2'],
+                                          lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
+                                          tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'multi']))
+                    check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
+                    check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
+                          else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')
+
+                    page.click('#wamaZoneProbe .wama-time-zone-chip')
+                    page.wait_for_function("() => document.querySelectorAll('#wamaZoneProbe "
+                                           ".wama-timeline-lane').length === 2", timeout=8000)
+                    check('' if asked == ['work.parts', 'work.cues'] else f"piste dépliée : lues {asked}")
+
+                    bar = state()['main']
+
+                    def at(seconds):
+                        return bar['x'] + bar['w'] * seconds / _ZONE_SECONDS, bar['y'] + bar['h'] / 2
+
+                    page.mouse.click(*at(3))
+                    check(time_zone_fault('clic sur « couplet »', state(), selection=[[2, 4]], time=2, ranges=1))
+                    page.keyboard.down('Control')
+                    page.mouse.click(*at(5))
+                    page.keyboard.up('Control')
+                    check(time_zone_fault('Ctrl+clic sur « refrain »', state(), selection=[[2, 6]], time=2))
+                    page.keyboard.down('Control')
+                    page.mouse.click(*at(3))
+                    page.keyboard.up('Control')
+                    check(time_zone_fault('Ctrl+clic qui retire « couplet »', state(), selection=[[4, 6]]))
+                    page.keyboard.down('Shift')
+                    page.mouse.click(*at(1))
+                    page.keyboard.up('Shift')
+                    # Maj+clic : du dernier segment cliqué (« couplet ») jusqu'à celui-ci.
+                    check(time_zone_fault('Maj+clic jusqu’à « intro »', state(), selection=[[0, 4]]))
+                    page.click('#wamaZoneProbe [data-timeline="multi"]')
+                    page.mouse.click(*at(1))
+                    check(time_zone_fault('sélecteur « plusieurs » : un clic retire « intro »', state(),
+                                          selection=[[2, 4]]))
+                    page.click('#wamaZoneProbe [data-timeline="loop"]')
+                    check(time_zone_fault('bouton de boucle', state(), looping=True))
+                    if shot:
+                        page.locator('#wamaZoneProbe').screenshot(path=shot)
+                    overview = state()['overview']
+                    page.mouse.click(overview['x'] + overview['w'] * 0.25, overview['y'] + overview['h'] / 2)
+                    check(time_zone_fault('clic sur la ligne complète', state(), selection=[], time=1.5, ranges=0))
+
+                    page.click('#wamaZoneProbe .wama-time-zone-head')
+                    check(time_zone_fault('zone repliée de nouveau', state(), open=False))
+
+                try:
+                    gestures()
+                except Exception as error:
+                    faults.append(f"gestes interrompus après {steps} : "
+                                  f"{str(error).splitlines()[0][:160]}")
+                if js_errors:
+                    faults.append(f"JS en erreur : {' | '.join(js_errors)}")
+                context.close()
+            finally:
+                browser.close()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if faults:
+        return False, f"{steps} gestes : " + ' ; '.join(faults)
+    return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
+                  "piste principale), piste dépliée à la demande, clic / Ctrl+clic / Maj+clic / sélecteur "
+                  "« plusieurs », boucle de l'axe, sélection levée par la ligne complète")
+
+
 #: L'élément FICTIF « en cours » du geste de la face Pendant, servi par la page (`page.route`).
 _DURING_ITEM = '/common/preview/during_probe/1/'
 _DURING_FRAMES = ('p1', 'p2', 'p3')
@@ -1564,6 +1803,16 @@ def register_preview_scenarios():
                      "sans flèche détournée d'une visionneuse à l'autre"),
         run=lambda ctx: check_preview_navigation(),
         timeout_s=240, vram_gb=0.0,
+    )
+    register(
+        id="common.preview_time_zone", app="common", stage="ui",
+        description=("Zone temporelle sous l'aperçu d'une card : repliée elle ne lit rien ; dépliée, "
+                     "la ligne complète et la piste principale sous le média, une autre piste à la "
+                     "demande ; clic, Ctrl+clic, Maj+clic et sélecteur « plusieurs » posent la "
+                     "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève — "
+                     "élément fictif servi par la page, aucun traitement"),
+        run=lambda ctx: check_preview_time_zone(),
+        timeout_s=180, vram_gb=0.0,
     )
     register(
         id="common.preview_during", app="common", stage="ui",
