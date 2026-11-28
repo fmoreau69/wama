@@ -1972,12 +1972,12 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
   - `warm_up() -> dict` — Remplit les caches de processus du tour d'assistant — `{étape: secondes | 'erreur : …'}`.
   - `message_with_deposits(text: str, paths) -> str` — Le message d'un tour qui DÉPOSE des fichiers dans l'espace de l'utilisateur — UNE graphie
   - `split_deposits(message: str) -> tuple` — `(en-tête, texte)` d'un message écrit par `message_with_deposits` — `('', message)` sans
-  - `conversation_turn(user, message: str, *, surface: str='web', thread_key: str='', provider: str=None, model: str=None, domain: str=None, on_event=None) -> dict` — UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
+  - `conversation_turn(user, message: str, *, surface: str='web', thread_key: str='', provider: str=None, model: str=None, domain: str=None, on_event=None, page: st…` — UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
   - `run_assistant_turn(user, message: str, provider: str=None, model: str=None, history: list=None, domain: str=None, surface: str='web', on_event=None, escalated_…` — UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
 
 ### Pages qu'un utilisateur peut ouvrir (« emmène-moi sur… »)
 
-Les pages du menu Applications — apps du catalogue et surfaces déclarées, lues par `get_app_groups` — filtrées par le DROIT du menu (`accessible_apps`) mais pas par la préférence d'affichage, qui ne retire aucun droit. Sert l'outil `open_page` ; le chat web suit la page une fois la réponse dite (`applyActions`, 2026-10-11). Et depuis le 2026-10-14 les pages du COMPTE (profil, journal, calendrier, catalogues…), DÉCLARÉES par l'app qui les porte (`register_account_page`) : le menu du compte en est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de PARITÉ confronte chaque déclaration à la réponse de sa vue
+Les pages du menu Applications — apps du catalogue et surfaces déclarées, lues par `get_app_groups` — filtrées par le DROIT du menu (`accessible_apps`) mais pas par la préférence d'affichage, qui ne retire aucun droit. Sert l'outil `open_page` ; le chat web suit la page une fois la réponse dite (`applyActions`, 2026-10-11). Et depuis le 2026-10-14 les pages du COMPTE (profil, journal, calendrier, catalogues…), DÉCLARÉES par l'app qui les porte (`register_account_page`) : le menu du compte en est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de PARITÉ confronte chaque déclaration à la réponse de sa vue. L'INVERSE depuis le 2026-11-29 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre (`assistant_engine._page_line`, `WAMA_HARNESS §9` S)
 
 - **Domicile** : `wama/common/services/navigation.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Les PAGES qu'un utilisateur peut ouvrir — ce que l'assistant propose quand on lui demande « emmène-moi sur… » (outil `open_page`, 2026-10-11), et le menu du compte (2026-10-14).
@@ -1990,6 +1990,7 @@ Les pages du menu Applications — apps du catalogue et surfaces déclarées, lu
   - `navigable_pages(user) -> list` — Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
   - `scene_pages(user, allowed_apps=None) -> list` — Les SCÈNES 3D que `user` peut ouvrir (`common/scenes.py`, 2026-10-30 — demande de Fabien :
   - `find_page(user, page: str)` — La page que `page` désigne (clé, libellé ou alias, casse et accents ignorés) parmi celles
+  - `page_at(user, address) -> dict | None` — La page où SE TROUVE `user`, lue de l'adresse que son navigateur poste avec un tour de
   - `absolute_url(path: str) -> str` — L'adresse COMPLÈTE d'une page, pour une surface hors navigateur (un canal) — '' si
 
 ### Pipeline de prompts

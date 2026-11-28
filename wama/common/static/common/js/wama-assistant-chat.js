@@ -1018,10 +1018,15 @@
     });
   };
 
-  /** Corps d'un tour : le message, le modèle imposé pour lui seul s'il y en a un, et les
-   *  fichiers déposés (chemins de l'espace de l'utilisateur, `message_with_deposits`). */
+  /** Corps d'un tour : le message, le modèle imposé pour lui seul s'il y en a un, les
+   *  fichiers déposés (chemins de l'espace de l'utilisateur, `message_with_deposits`), et la
+   *  page où se trouve l'utilisateur — l'assistant s'en sert pour préciser sa réponse, jamais
+   *  pour la restreindre (`assistant_engine._page_line`, le serveur n'en lit que la page
+   *  déclarée qu'elle désigne). */
   function turnBody(message, model, files) {
     var body = { message: message };
+    var here = global.location;
+    if (here && here.pathname) body.page = here.pathname + (here.search || '');
     if (model) body.model = model;
     if (files && files.length) body.files = files;
     return JSON.stringify(body);

@@ -123,6 +123,9 @@ class AssistantChatView(APIView):
             # Domaine d'intervention (`assistant_skills.DOMAINES`) : détermine le skill de
             # rôle et, pour les domaines qui le déclarent, le rappel du contexte de labo.
             domain=request.data.get("domain"),
+            # La page de WAMA où se trouve l'utilisateur, si le client en montre une (même
+            # paramètre que le chat web, 2026-11-29) : elle précise le tour, ne restreint rien.
+            page=request.data.get("page"),
         )
         if history is not None:
             result = run_assistant_turn(request.user, message, history=history, **common)

@@ -1113,6 +1113,44 @@ def _strip_think_tags(text: str) -> str:
     return re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL).strip()
 
 
+#: Longueur gardée de la description déclarée d'une page dans la ligne du prompt (`_page_line`).
+PAGE_DESCRIPTION_CHARS = 240
+
+
+def _page_line(user, page) -> str:
+    """OÙ SE TROUVE l'utilisateur (2026-11-29, décision de Fabien du 25/11 — `WAMA_HARNESS §9`,
+    S : « l'assistant doit toujours savoir sur quelle page l'utilisateur est […] il faut
+    préciser les réponses, mais ne pas brider »). La surface poste l'adresse de la page ; la
+    brique des pages la résout par les déclarations et le droit du compte (`navigation.page_at`)
+    — on n'écrit ici que le libellé, la clé et la description DÉCLARÉS, jamais l'adresse reçue.
+    '' sans page (canal, API sans page, accueil, page fermée au compte). En QUEUE de prompt, avec
+    le dynamique : elle change quand l'utilisateur change de page."""
+    if not user or not page:
+        return ''
+    try:
+        from wama.common.services.navigation import page_at
+        place = page_at(user, page)
+    except Exception:
+        logger.debug("[ai_chat] page de l'utilisateur non résolue", exc_info=True)
+        return ''
+    if not place:
+        return ''
+    where = f"« {place['label']} » (`{place['key']}`)"
+    domain = place.get('domain')
+    if domain:
+        where += f", on its domain « {domain['label']} » (`{domain['id']}`)"
+    # Ce que la page FAIT, tel qu'elle le déclare : son domaine courant d'abord, sinon l'app.
+    what = ' '.join(((domain or {}).get('description') or place.get('description') or '').split())
+    if len(what) > PAGE_DESCRIPTION_CHARS:
+        what = what[:PAGE_DESCRIPTION_CHARS].rsplit(' ', 1)[0] + '…'
+    return (f"\n\nWHERE THE USER IS: the WAMA page {where}"
+            + (f" — {what}" if what else '')
+            + ". Read \"here\", \"this page\", \"this app\", and a request that names no "
+              "application, as being about this page: prefer its tools, its settings and its "
+              "help. This only makes your answer more precise — a request about anything else "
+              "is answered in full, with every tool.")
+
+
 def _clock_line() -> str:
     """L'HEURE de WAMA, dans son fuseau (2026-10-30, fil Discord n° 43). Le modèle n'avait aucune
     horloge : interrogé sur l'ETA d'une tâche, il a lu `16:27:57+00:00` comme « 16h27 » à 17 h
@@ -2342,7 +2380,7 @@ def split_deposits(message: str) -> tuple:
 
 def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: str = '',
                          provider: str = None, model: str = None,
-                         domain: str = None, on_event=None) -> dict:
+                         domain: str = None, on_event=None, page: str = None) -> dict:
     """
     UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
 
@@ -2354,6 +2392,9 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     ⚠ BEST-EFFORT SUR LE STOCKAGE, JAMAIS SUR LA RÉPONSE : si le store est indisponible, on
     répond quand même, sans historique. Un assistant muet parce que sa trace est cassée
     serait un défaut bien pire que la perte de la trace.
+
+    `page` : l'adresse de la page où se trouve l'utilisateur, quand la surface en a une (le chat
+    web) — le tour s'en sert pour préciser, jamais pour restreindre (`_page_line`).
 
     Rend le dict du moteur, augmenté de `conversation_id`.
     """
@@ -2430,7 +2471,7 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     # Un `/concile` les ouvre pour CE message, quel que soit le réglage : le geste manuel.
     resultat = run_assistant_turn(user, message, provider=provider, model=model,
                                   history=historique, domain=domain, surface=surface,
-                                  on_event=listener,
+                                  on_event=listener, page=page,
                                   can_delegate=delegate or delegation_wanted(assistant_settings(user)))
     if delegate and 'error' not in resultat and not any(
             step.get('tool') == DELEGATE_TOOL for step in resultat.get('tool_steps') or ()):
@@ -2484,7 +2525,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
                        domain: str = None, surface: str = 'web', on_event=None,
                        escalated_from: str = None, *, allowed_tools=None,
                        max_iterations: int = MAX_TOOL_ITERATIONS, deadline: float = None,
-                       depth: int = 0, can_delegate: bool = False) -> dict:
+                       depth: int = 0, can_delegate: bool = False, page: str = None) -> dict:
     """
     UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
     surfaces (vue web `ai_chat`, API v1 `assistant/chat/`, adaptateurs de canaux).
@@ -2515,6 +2556,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
                   un canal joint les fichiers produits, un client web suit des liens.
         escalated_from: INTERNE — étiquette du tour inventé que celui-ci reprend
                   (`_invented_turn`) ; interdit une seconde reprise.
+        page:     L'adresse de la page où se trouve l'utilisateur, postée par la surface qui en
+                  a une (le chat web). Elle PRÉCISE le tour (`_page_line`), ne restreint rien ;
+                  un sous-agent ne la reçoit pas — sa tâche lui est écrite par son parent.
 
     BORNES D'UN TOUR — le socle des sous-agents (`WAMA_HARNESS §7.4` étape 1, 2026-10-29). Leurs
     défauts laissent le tour de l'utilisateur tel qu'il était ; un sous-agent est un tour de
@@ -2548,8 +2592,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
         allowed_tools = readable if allowed_tools is None else readable & frozenset(allowed_tools)
     elif allowed_tools is not None:
         allowed_tools = frozenset(allowed_tools)
+    # (`page` y voyage aussi : la reprise d'un tour inventé est le MÊME tour, sur la même page.)
     bounds = {'allowed_tools': allowed_tools, 'max_iterations': max_iterations,
-              'deadline': deadline, 'depth': depth, 'can_delegate': can_delegate}
+              'deadline': deadline, 'depth': depth, 'can_delegate': can_delegate, 'page': page}
 
     # Le fournisseur se DÉRIVE du modèle (réglage durable de l'utilisateur, sinon tirage « auto »)
     # quand la surface n'impose rien : c'est ce qui donne le MÊME choix au web, à l'API et aux
@@ -2678,7 +2723,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
                      + (f"\n\n{role}" if role else '')
                      + annonce + tools_prompt.replace('{LANGUE}', langue)
                      + surface_prompt
-                     + contexte_labo + wama_context + _clock_line())
+                     + contexte_labo + wama_context + _page_line(user, page) + _clock_line())
 
     # Réflexion du modèle DÉRIVÉE du curseur Rapide ↔ Qualité de l'utilisateur — le même réglage
     # que le tirage automatique lit (`resolve_turn_model`). Le domaine de développement ne l'impose

@@ -123,6 +123,18 @@ def domain_links(app: str, url: str) -> list:
              'url': f"{url}?{PAGE_DOMAIN_PARAM}={d.get('id')}"} for d in domains]
 
 
+def _current_domain(user, app: str, ids: list, asked) -> tuple:
+    """LA règle du domaine courant d'une page — `(courant, retenu par le compte)` : celui que
+    l'adresse nomme (`asked`), sinon celui que le compte a retenu, sinon le premier déclaré.
+    Lue par la page servie (`page_domain`) et par la page où se trouve l'utilisateur (`page_at`)."""
+    from wama.common.utils.user_settings import get_user_app_setting
+    known = bool(getattr(user, 'is_authenticated', False))
+    retained = get_user_app_setting(user, app, PAGE_DOMAIN_SETTING) if known else None
+    if asked in ids:
+        return asked, retained
+    return (retained if retained in ids else ids[0]), retained
+
+
 def page_domain(request, app: str):
     """Le DOMAINE de la page d'app que sert `request` (`MODES_QUEUE_UX §2ter`, décision de Fabien
     du 2026-11-12 : le domaine se choisit AU-DESSUS de la page, le titre est le sélecteur).
@@ -133,23 +145,15 @@ def page_domain(request, app: str):
     Le domaine est celui que l'ADRESSE nomme (`?domain=…` — une adresse par domaine : favori,
     partage, bouton Retour), sinon celui que le compte a retenu, sinon le premier déclaré. Une
     adresse qui en nomme un le retient pour le compte ; un domaine inconnu est ignoré."""
-    from wama.common.utils import app_modes
-    from wama.common.utils.user_settings import get_user_app_setting
-
     links = domain_links(app, request.path)
     if not links:
         return None
     ids = [d['id'] for d in links]
     user = getattr(request, 'user', None)
-    known = bool(getattr(user, 'is_authenticated', False))
-    retained = get_user_app_setting(user, app, PAGE_DOMAIN_SETTING) if known else None
     asked = request.GET.get(PAGE_DOMAIN_PARAM)
-    if asked in ids:
-        current = asked
-        if known and retained != asked:
-            remember_page_domain(user, app, asked)
-    else:
-        current = retained if retained in ids else ids[0]
+    current, retained = _current_domain(user, app, ids, asked)
+    if asked in ids and retained != asked:
+        remember_page_domain(user, app, asked)      # sans effet pour un visiteur
     chosen = next(d for d in links if d['id'] == current)
     return {'app': app, 'current': current, 'label': chosen['label'], 'icon': chosen['icon'],
             'description': chosen['description'],
@@ -251,6 +255,48 @@ _POSSESSIVES = ('mon ', 'ma ', 'mes ')
 def _bare(name: str) -> str:
     """`name` (déjà plié) sans son possessif de tête."""
     return next((name[len(p):] for p in _POSSESSIVES if name.startswith(p)), name)
+
+
+#: Longueur au-delà de laquelle une adresse postée n'est pas lue (`page_at`).
+MAX_ADDRESS_LENGTH = 512
+
+
+def page_at(user, address) -> dict | None:
+    """La page où SE TROUVE `user`, lue de l'adresse que son navigateur poste avec un tour de
+    l'assistant (2026-11-29, décision de Fabien du 25/11 — `WAMA_HARNESS §9`, S) : l'inverse de
+    `find_page`, sur les MÊMES pages et le MÊME droit (`navigable_pages`). Celle dont l'adresse
+    est le plus long préfixe du chemin — une page d'édition (`/transcriber/…/`) est sa page d'app.
+
+    Rend `{'key', 'label', 'description', 'world'}`, plus `'domain': {'id', 'label',
+    'description'}` pour une app à plusieurs domaines (la règle de `page_domain`, sans rien
+    retenir) ; None pour l'accueil, une adresse inconnue ou une page fermée à ce compte.
+
+    ⚠ L'adresse vient du CLIENT : on n'en garde que ce qu'elle désigne dans les déclarations —
+    jamais son texte (un chemin posté n'entre pas dans un prompt)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    if not isinstance(address, str) or not address or len(address) > MAX_ADDRESS_LENGTH:
+        return None
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        return None
+    path = parts.path if parts.path.endswith('/') else parts.path + '/'
+    here = None
+    for entry in navigable_pages(user):
+        url = entry['url']
+        if url != '/' and path.startswith(url) and (here is None or len(url) > len(here['url'])):
+            here = entry
+    if here is None:
+        return None
+    place = {k: here[k] for k in ('key', 'label', 'description', 'world')}
+    links = domain_links(here['key'], here['url'])
+    if links:
+        asked = (parse_qs(parts.query).get(PAGE_DOMAIN_PARAM) or [None])[0]
+        current, _retained = _current_domain(user, here['key'], [d['id'] for d in links], asked)
+        chosen = next(d for d in links if d['id'] == current)
+        place['domain'] = {k: chosen[k] for k in ('id', 'label', 'description')}
+    return place
 
 
 def absolute_url(path: str) -> str:

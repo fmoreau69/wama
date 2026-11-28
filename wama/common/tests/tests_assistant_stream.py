@@ -671,6 +671,24 @@ class ModelLabelTest(SimpleTestCase):
                  "chat.sendStreaming('x', null);")
         self.assertEqual('ilaas (qwen-3.8-27b)', ctx.eval('label()'))
 
+    def test_a_turn_carries_the_page_the_user_is_on(self):
+        """2026-11-29 (`WAMA_HARNESS §9` S) : le corps d'un tour porte l'adresse de la page, par
+        les deux transports ; sans adresse (ce faux navigateur n'en a pas), il ne porte rien."""
+        ctx = self._chat('compact')
+        ctx.eval("var sent = []; fetch = function (url, options) {"
+                 "  sent.push(JSON.parse(options.body));"
+                 "  return Promise.resolve({ json: function () {"
+                 "    return Promise.resolve({success: true, response: 'ok'}); } }); };"
+                 "chat.sendBlocking('x', null);")
+        self.assertIs(True, ctx.eval("sent[0].page === undefined"))
+        ctx.eval("window.location = {pathname: '/somewhere/', search: '?domain=a'};"
+                 "chat.sendBlocking('y', null);"
+                 "fetch = function (url, options) { sent.push(JSON.parse(options.body));"
+                 "  return Promise.resolve(sse([{type: 'done', result: {success: true,"
+                 "                               response: 'ok'}}])); };"
+                 "chat.sendStreaming('z', null);")
+        self.assertEqual(['/somewhere/?domain=a'] * 2, [ctx.eval('sent[1].page'), ctx.eval('sent[2].page')])
+
     def test_a_reply_without_a_model_gets_no_empty_label(self):
         ctx = self._chat('full')
         ctx.eval("chat.feed.appendChild(chat.bubble('Bonjour', 'assistant', ''));")

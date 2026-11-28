@@ -203,6 +203,66 @@ class OpenAccountPageTest(TestCase):
         self.assertNotIn('error', tool_api.open_page(self.member, 'Profil'), 'contre-épreuve')
 
 
+class WhereTheUserIsTest(TestCase):
+    """`navigation.page_at` (2026-11-29, `WAMA_HARNESS §9` S) : la page où SE TROUVE le compte,
+    lue de l'adresse que son navigateur poste — l'inverse de `find_page`, sur les mêmes pages et
+    le même droit. Aucun nom d'app : les pages sont celles que WAMA déclare."""
+
+    def setUp(self):
+        self.member = User.objects.create_user('here_member', password='x')
+        self.admin = User.objects.create_superuser('here_admin', password='x')
+
+    def test_every_page_an_account_can_open_is_found_from_its_address(self):
+        from wama.common.services.navigation import page_at
+        pages = [p for p in navigable_pages(self.admin) if p['url'] != '/']
+        self.assertGreater(len(pages), 20, 'the list of pages is empty: nothing would be checked')
+        for page in pages:
+            with self.subTest(page=page['key']):
+                found = page_at(self.admin, page['url'])
+                self.assertEqual((page['key'], page['label']), (found['key'], found['label']))
+                # Une page PLUS PROFONDE (édition, détail) est sa page — sauf si une autre page
+                # déclarée habite déjà sous cette adresse (`/common/…`).
+                deeper = page_at(self.admin, page['url'] + 'no-such-page/12/')
+                self.assertEqual(page['key'], deeper['key'])
+
+    def test_a_page_closed_to_the_account_is_not_where_it_is(self):
+        from wama.common.services.navigation import page_at
+        users = reverse('accounts:user-management')
+        self.assertIsNotNone(page_at(self.admin, users))
+        self.assertIsNone(page_at(self.member, users), "le droit est celui de `navigable_pages`")
+
+    def test_the_domain_is_the_one_the_address_names_then_the_one_the_account_kept(self):
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.models import UserAppSetting
+        from wama.common.services.navigation import page_at, remember_page_domain
+        from wama.common.utils.app_modes import get_domains, has_domain_tabs
+        real = sorted(a for a, spec in APP_CATALOG.items() if not spec.get('sandbox'))
+        app = next(a for a in real if has_domain_tabs(a))
+        single = next(a for a in real if not has_domain_tabs(a))
+        first, second = get_domains(app)[0], get_domains(app)[1]
+        url = find_page(self.admin, app)[0]['url']
+        self.assertEqual(first['id'], page_at(self.admin, url)['domain']['id'])
+        named = page_at(self.admin, f"{url}?domain={second['id']}")['domain']
+        self.assertEqual((second['id'], second.get('label') or second['id']),
+                         (named['id'], named['label']))
+        # Lire où il est ne RETIENT rien (la page servie, elle, retient : `page_domain`).
+        self.assertFalse(UserAppSetting.objects.filter(user=self.admin, app=app).exists())
+        remember_page_domain(self.admin, app, second['id'])
+        self.assertEqual(second['id'], page_at(self.admin, url)['domain']['id'])
+        self.assertEqual(first['id'],
+                         page_at(self.admin, f"{url}?domain={first['id']}")['domain']['id'])
+        self.assertEqual(second['id'], page_at(self.admin, f'{url}?domain=no-such')['domain']['id'],
+                         'un domaine inconnu est ignoré : celui du compte reste')
+        self.assertNotIn('domain', page_at(self.admin, find_page(self.admin, single)[0]['url']))
+
+    def test_an_address_that_names_no_page_gives_nothing(self):
+        from wama.common.services.navigation import MAX_ADDRESS_LENGTH, page_at
+        for address in (None, '', '/', 42, '/no-such-page/', 'http://[bad',
+                        '/' + 'a' * MAX_ADDRESS_LENGTH):
+            with self.subTest(address=str(address)[:30]):
+                self.assertIsNone(page_at(self.admin, address))
+
+
 class AccountReadingToolsTest(TestCase):
 
     def setUp(self):
