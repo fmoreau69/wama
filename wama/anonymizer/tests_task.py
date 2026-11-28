@@ -307,20 +307,21 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         self.media.blur_class_thresholds = {}
         self.assertEqual(MEASURED_CLASS_THRESHOLDS['face'], blur_thresholds(self.media)[1].get('face'))
 
-    def test_a_display_setting_makes_nothing_stale(self):
-        """What the preview shows (`show_*`) changes no file : no process goes stale — a launch
-        then would replay everything only because the user asks for the result again."""
-        from wama.anonymizer.function_specs import PIPELINE
-        self._run()
-        Media.objects.filter(pk=self.media.pk).update(show_boxes=False, show_labels=False,
-                                                      show_preview=False)
-        self.media.refresh_from_db()
-        self.assertEqual(set(), PIPELINE.refresh(self.media))
-        Media.objects.filter(pk=self.media.pk).update(blur_ratio=5)
-        self.media.refresh_from_db()
-        stale = PIPELINE.refresh(self.media)
-        self.assertIn('blur', stale, 'counter-proof : a blur setting does')
-        self.assertNotIn('detect', stale)
+    def test_the_pending_view_of_a_video_is_always_there_and_carries_its_detections_as_data(self):
+        """2026-11-28 (Fabien : « Quoi afficher » leaves the card's settings) : a video always
+        has its « during » preview, whatever the retired `show_preview` column says ; its
+        detection view is the frame UNTOUCHED with its detections as data — the browser draws
+        them (`WamaPreviewOverlay` : display options, dotted under the blur threshold)."""
+        self.assertIsNone(tasks._partial_frames(self.media), 'an image has a single frame')
+        video = Media(pk=self.media.pk, user=self.user, file_ext='.mp4', show_preview=False)
+        self.assertIsNotNone(tasks._partial_frames(video))
+        image = np.zeros((48, 64, 3), np.uint8)
+        found = [detections.detection(box=[4, 4, 20, 20], label='face', conf=0.9)]
+        label, shown, doc = tasks._seen('Détection', image, found)
+        self.assertIs(image, shown)
+        self.assertTrue((image == 0).all(), 'nothing is painted into the frame')
+        self.assertEqual(('Détection', 'image', 64, 48, [{'i': 0, 'd': found}]),
+                         (label, doc['media'], doc['width'], doc['height'], doc['frames']))
 
     def test_the_prolonging_setting_replays_the_blur_not_the_detection(self):
         """`max_extrapolation_frames` (2026-10-05) is read when blurring, from the detections

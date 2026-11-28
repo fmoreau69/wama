@@ -7,8 +7,14 @@
  *   • `attach(mediaEl, overlay)` — dessine un document `detections` (type de donnée commun,
  *     `common/utils/detections.py` : boîtes, contours, libellés) par-dessus une image ou une
  *     vidéo, sur l'image que la vidéo MONTRE. Rien n'est réencodé : la vue « Détection » est
- *     l'entrée + le document, dessinés dans le navigateur. `overlay` = { url, boxes, labels,
- *     confidence } (servi par la face d'aperçu de l'app, `preview_utils`).
+ *     l'entrée + le document, dessinés dans le navigateur. `overlay` = { url | doc, thresholds }
+ *     (servi par la face d'aperçu de l'app, `preview_utils` ; `doc` : un document donné EN LIGNE,
+ *     l'image « Pendant » et ses détections).
+ *
+ * CE QU'ON AFFICHE (2026-11-28, décision de Fabien : « Quoi afficher » quitte les réglages de la
+ * card) : boîtes, libellés, confiance sont des options d'AFFICHAGE de la surcouche — trois bascules
+ * posées sur elle, gardées par navigateur (`localStorage`), les mêmes pour toutes les surcouches de
+ * la page (volet, visionneuse, Comparer, face « Pendant »). Elles ne changent rien au fichier rendu.
  *
  * L'image montrée, et pas l'instant de lecture (2026-11-05) : le navigateur rappelle à chaque image
  * envoyée à l'écran avec SON instant (`requestVideoFrameCallback`, `mediaTime`), noté, et la
@@ -68,6 +74,77 @@
   }
 
   var SEEN = '#ffc800';
+  // Une détection DÉDUITE (interpolée entre deux relevées) : grise, en pointillé, sans confiance —
+  // ce que le dessin côté serveur montrait jusqu'au 2026-11-28 (`detections.draw`, retiré).
+  var DEDUCED = '#b4b4b4';
+
+  // ── Les options d'AFFICHAGE, par navigateur ──────────────────────────────────────────────
+  var DISPLAY_KEY = 'wama.overlay.display';
+  var DISPLAY = [{ key: 'boxes', icon: 'fa-vector-square', label: 'Boîtes' },
+                 { key: 'labels', icon: 'fa-tag', label: 'Libellés' },
+                 { key: 'confidence', icon: 'fa-percent', label: 'Confiance' }];
+  var display = null;
+  var renderers = [];
+
+  // Tout est montré par défaut ; un stockage absent, bloqué ou illisible ne change rien.
+  function readDisplay(raw) {
+    var out = { boxes: true, labels: true, confidence: true };
+    var stored = null;
+    try { stored = raw ? JSON.parse(raw) : null; } catch (e) { stored = null; }
+    if (stored && typeof stored === 'object') {
+      DISPLAY.forEach(function (o) { if (stored[o.key] === false) out[o.key] = false; });
+    }
+    return out;
+  }
+
+  function displayOptions() {
+    if (!display) {
+      var raw = null;
+      try { raw = global.localStorage ? global.localStorage.getItem(DISPLAY_KEY) : null; } catch (e) { raw = null; }
+      display = readDisplay(raw);
+    }
+    return display;
+  }
+
+  function setDisplay(key, on) {
+    displayOptions()[key] = !!on;
+    try { if (global.localStorage) global.localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); } catch (e) { /* par navigateur, sans garantie */ }
+    renderers = renderers.filter(function (r) { return r.alive(); });
+    renderers.forEach(function (r) { r.render(); });
+  }
+
+  // Les trois bascules, posées sur la surcouche ; chacune dit son état (`aria-pressed`).
+  function displayBar(holder) {
+    var bar = document.createElement('span');
+    bar.className = 'wama-overlay-display';
+    var buttons = [];
+    function paint() {
+      var now = displayOptions();
+      buttons.forEach(function (entry) {
+        var on = now[entry.key] !== false;
+        entry.el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        entry.el.className = on ? '' : 'is-off';
+      });
+    }
+    DISPLAY.forEach(function (o) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      buttons.push({ key: o.key, el: b });
+      b.setAttribute('data-display', o.key);
+      b.title = o.label;
+      b.setAttribute('aria-label', o.label);
+      b.innerHTML = '<i class="fas ' + o.icon + '"></i>';
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDisplay(o.key, displayOptions()[o.key] === false);
+      });
+      bar.appendChild(b);
+    });
+    holder.appendChild(bar);
+    paint();
+    return paint;
+  }
 
   // Une détection SOUS le seuil de floutage de sa classe (2026-11-25) — la jumelle de
   // `detections.threshold_of` : `thresholds` = `detections.threshold_payload` ({threshold, classes,
@@ -89,13 +166,16 @@
 
   function draw(ctx, found, rect, opts) {
     ctx.lineWidth = 2;
-    ctx.strokeStyle = SEEN;
-    ctx.fillStyle = 'rgba(255, 200, 0, 0.25)';
     ctx.font = '12px sans-serif';
     (found || []).forEach(function (d) {
       // Ce qui ne sera pas flouté reste montré (sa confiance aussi), en pointillé et estompé.
       var below = belowThreshold(d, opts.thresholds);
-      if (ctx.setLineDash) ctx.setLineDash(below ? [3, 3] : []);
+      var deduced = !!d.interpolated;
+      var color = deduced ? DEDUCED : SEEN;
+      var fill = deduced ? 'rgba(180, 180, 180, 0.25)' : 'rgba(255, 200, 0, 0.25)';
+      ctx.strokeStyle = color;
+      ctx.fillStyle = fill;
+      if (ctx.setLineDash) ctx.setLineDash(below || deduced ? [3, 3] : []);
       ctx.globalAlpha = below ? 0.55 : 1;
       (d.polygons || []).forEach(function (poly) {
         if (!poly.length) return;
@@ -114,12 +194,12 @@
         ctx.strokeRect(x1, y1, (b[2] - b[0]) * rect.scale, (b[3] - b[1]) * rect.scale);
       }
       var text = [opts.labels !== false ? d.label : '',
-                  opts.confidence !== false && d.conf != null ? Number(d.conf).toFixed(2) : '']
+                  opts.confidence !== false && !deduced && d.conf != null ? Number(d.conf).toFixed(2) : '']
         .filter(Boolean).join(' ');
       if (text) {
-        ctx.fillStyle = SEEN;
+        ctx.fillStyle = color;
         ctx.fillText(text, x1, Math.max(12, y1 - 4));
-        ctx.fillStyle = 'rgba(255, 200, 0, 0.25)';
+        ctx.fillStyle = fill;
       }
     });
     if (ctx.setLineDash) ctx.setLineDash([]);
@@ -199,8 +279,15 @@
     return { index: index, state: state };
   }
 
+  // Un document donné en ligne, indexé par image comme un document chargé.
+  function indexed(doc) {
+    var by = {};
+    ((doc && doc.frames) || []).forEach(function (f) { by[f.i] = f.d || []; });
+    return Object.assign({}, doc, { _byFrame: by });
+  }
+
   function attach(mediaEl, overlay) {
-    if (!mediaEl || !overlay || !overlay.url || mediaEl._wamaOverlay) return;
+    if (!mediaEl || !overlay || !(overlay.url || overlay.doc) || mediaEl._wamaOverlay) return;
     var holder = document.createElement('span');
     holder.className = 'wama-preview-overlay';
     holder.style.cssText = 'position:relative;display:inline-block;max-width:100%;line-height:0;';
@@ -226,12 +313,19 @@
       // Le document est en pixels de la SOURCE (sa largeur) : l'échelle part de là.
       var rect = contentRect(w, h, nw, nh);
       if (doc.width && nw) rect.scale *= nw / doc.width;
-      draw(ctx, doc._byFrame[shown.index()], rect, overlay);
+      var now = displayOptions();
+      draw(ctx, doc._byFrame[shown.index()], rect,
+           { thresholds: overlay.thresholds, boxes: now.boxes, labels: now.labels,
+             confidence: now.confidence });
     }
 
     var shown = follow(mediaEl, function () { return doc; }, render);
     mediaEl._wamaOverlay = shown.state;
-    load(overlay.url).then(function (loaded) { doc = loaded; render(); })
+    var paintBar = displayBar(holder);
+    renderers.push({ alive: function () { return holder.isConnected !== false; },
+                     render: function () { paintBar(); render(); } });
+    if (overlay.doc) { doc = indexed(overlay.doc); render(); }
+    else load(overlay.url).then(function (loaded) { doc = loaded; render(); })
       .catch(function () { holder.title = 'Détections indisponibles'; });
     if (global.ResizeObserver) new global.ResizeObserver(render).observe(mediaEl);
   }
@@ -239,5 +333,6 @@
   global.WamaPreviewOverlay = {
     attach: attach, follow: follow, frameAt: frameAt, presentedFrameAt: presentedFrameAt,
     contentRect: contentRect, belowThreshold: belowThreshold,
+    displayOptions: displayOptions, setDisplay: setDisplay, readDisplay: readDisplay, draw: draw,
   };
 })(window);

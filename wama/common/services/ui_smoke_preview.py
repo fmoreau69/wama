@@ -1073,13 +1073,59 @@ def _during_payload(url: str, base: str, state: dict) -> dict:
     if 'side=during' in url and running:
         state['turns'] += 1
         name = _DURING_FRAMES[state['turns'] % len(_DURING_FRAMES)]
+        # Les détections de CETTE image, en donnée (2026-11-28) : la surcouche commune les dessine,
+        # avec ses options d'affichage — rien n'est peint dans l'image.
         return {'url': f'{base}{name}.png', 'mime_type': 'image/png', 'name': f'pendant {name}',
-                'side': 'during', 'partial': True, 'sides': sides}
+                'side': 'during', 'partial': True, 'sides': sides, 'overlay': _DURING_OVERLAY}
     if 'side=output' in url and not running:
         return {'url': f'{base}o.png', 'mime_type': 'image/png', 'name': 'o.png', 'side': 'output',
                 'sides': sides}
     return {'url': f'{base}i.png', 'mime_type': 'image/png', 'name': 'i.png', 'side': 'input',
             'sides': sides}
+
+
+#: Ce que la face Pendant donne à dessiner par-dessus son image (`publish_partial(overlay=)`).
+_DURING_OVERLAY = {'kind': 'detections', 'doc': {
+    'kind': 'detections', 'media': 'image', 'width': 320, 'height': 180,
+    'frames': [{'i': 0, 'd': [{'box': [40, 30, 140, 110], 'label': 'face', 'conf': 0.9}]}]}}
+
+#: La surcouche de la visionneuse : ses trois bascules, et ce que son calque porte de dessiné
+#: (pixels non transparents) — lus, puis les trois bascules éteintes d'un seul geste, relus.
+JS_OVERLAY_DISPLAY = """() => {
+    const m = document.querySelector('#wamaMediaPreviewModal.show');
+    const holder = m && m.querySelector('.preview-container .wama-preview-overlay');
+    const canvas = holder && holder.querySelector('canvas');
+    function inked() {
+        if (!canvas || !canvas.width || !canvas.height) return -1;
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        let n = 0;
+        for (let k = 3; k < data.length; k += 4) if (data[k]) n += 1;
+        return n;
+    }
+    const buttons = holder ? Array.from(holder.querySelectorAll('.wama-overlay-display button')) : [];
+    const before = inked();
+    const pressed = buttons.map(b => b.getAttribute('aria-pressed'));
+    buttons.forEach(b => b.click());
+    return {buttons: buttons.map(b => b.getAttribute('data-display')), pressed: pressed,
+            before: before, after: inked(),
+            off: buttons.map(b => b.getAttribute('aria-pressed')),
+            kept: window.localStorage.getItem('wama.overlay.display')};
+}"""
+
+
+def overlay_display_fault(seen) -> str:
+    """Ce qu'une surcouche d'aperçu doit montrer de ses options d'affichage (2026-11-28) : trois
+    bascules allumées, des détections dessinées, puis plus rien une fois les trois éteintes — le
+    choix gardé par le navigateur. '' quand tout y est."""
+    if not seen or seen.get('buttons') != ['boxes', 'labels', 'confidence']:
+        return f"la surcouche de la face Pendant n'a pas ses trois bascules d'affichage (vu {seen})"
+    if seen.get('pressed') != ['true'] * 3 or (seen.get('before') or 0) <= 0:
+        return f"tout n'est pas montré par défaut sur la surcouche (vu {seen})"
+    if seen.get('off') != ['false'] * 3 or seen.get('after') != 0:
+        return f"les bascules éteintes, la surcouche dessine encore (vu {seen})"
+    if '"boxes":false' not in (seen.get('kept') or ''):
+        return f"le choix d'affichage n'est pas gardé par le navigateur (vu {seen})"
+    return ''
 
 
 def _during_witnesses(folder: str):
@@ -1180,6 +1226,20 @@ def check_preview_during():
                             faults.append(f"partiel suivant : la visionneuse a quitté la face Pendant ({now})")
                     except Exception:
                         faults.append(f"le partiel suivant n'est pas montré sans geste (vu {page.evaluate(state_js)})")
+                    # La face Pendant porte ses détections en DONNÉE : la surcouche commune les
+                    # dessine, et ses trois bascules décident de ce qu'on affiche (2026-11-28).
+                    try:
+                        page.wait_for_function(
+                            """() => { const c = document.querySelector('#wamaMediaPreviewModal.show '
+                                + '.preview-container .wama-preview-overlay canvas');
+                                return !!(c && c.width > 0 && c.height > 0); }""", timeout=8000)
+                        fault = overlay_display_fault(page.evaluate(JS_OVERLAY_DISPLAY))
+                    except Exception as error:
+                        fault = f"la face Pendant n'a pas de surcouche dessinée ({str(error)[:120]})"
+                    if fault:
+                        faults.append(fault)
+                    else:
+                        seen.append('surcouche et ses bascules')
                     # L'élément se termine : partiels retirés, card terminée.
                     state['running'] = False
                     page.evaluate("() => document.querySelector('#wamaDuringProbe .wama-card')"

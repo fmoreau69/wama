@@ -49,6 +49,20 @@ class DuringVariantsTest(SimpleTestCase):
         self.assertTrue(asked['url'].endswith('/media/d.jpg?v=1'))
         self.assertEqual('blur', self._during(variant='unknown')['variant'])
 
+    def test_a_view_carries_the_data_drawn_over_it(self):
+        """2026-11-28 : the detections of a « during » frame are DATA served with the face — the
+        browser draws them with the common overlay (display options, dotted under the threshold) ;
+        nothing is painted into the picture on the server any more. A view without data has none."""
+        doc = {'kind': 'detections', 'media': 'image', 'frames': [{'i': 0, 'd': [{'box': [1, 1, 5, 5]}]}]}
+        preview_utils.publish_partial('anonymizer', 41, '/media/b.jpg?v=1', variant='blur',
+                                      label='Floutage')
+        preview_utils.publish_partial('anonymizer', 41, '/media/d.jpg?v=1', variant='detection',
+                                      label='Détection', overlay=doc)
+        seen = self._during()
+        self.assertEqual(('detection', 'detections', doc),
+                         (seen['variant'], seen['overlay']['kind'], seen['overlay']['doc']))
+        self.assertNotIn('overlay', self._during(variant='blur'))
+
     def test_a_view_published_again_becomes_the_default(self):
         for variant in ('detection', 'blur', 'detection'):
             preview_utils.publish_partial('anonymizer', 41, f'/media/{variant}.jpg',
@@ -85,13 +99,17 @@ class PartialFramesTest(SimpleTestCase):
         frames = preview_utils.PartialFrames('anonymizer', 7, folder, every=60)
         self.assertTrue(frames.due())
         image = np.zeros((8, 8, 3), dtype=np.uint8)
-        frames.publish({'detection': ('Détection', image), 'blur': ('Floutage', image)}, index=12)
+        frames.publish({'detection': ('Détection', image, {'frames': []}),
+                        'blur': ('Floutage', image)}, index=12)
         self.assertFalse(frames.due(), 'throttled until `every` seconds have passed')
         written = sorted(os.listdir(folder))
         self.assertEqual(['during_7_blur.jpg', 'during_7_detection.jpg'], written)
         variants = cache.get(preview_utils._partial_variants_key('anonymizer', 7))
         self.assertEqual('/media/anonymizer/partials/during_7_blur.jpg?v=12',
                          variants['blur']['url'])
+        self.assertEqual(({'frames': []}, False),
+                         (variants['detection']['overlay'], 'overlay' in variants['blur']),
+                         'a third term of a view is the data drawn over it')
         frames.close()
         self.assertEqual([], os.listdir(folder))
         self.assertIsNone(cache.get(preview_utils._partial_variants_key('anonymizer', 7)))

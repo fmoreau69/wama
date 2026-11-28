@@ -654,21 +654,27 @@ def _detection_kwargs(media, user, ensure_model=None):
 
 
 def _partial_frames(media):
-    """L'aperçu « pendant » d'une VIDÉO (une image n'a qu'une frame), si la card le demande
-    (`show_preview`) — brique commune `preview_utils.PartialFrames`."""
-    if normalize_types([media.file_ext]) != ['video'] or not media.show_preview:
+    """L'aperçu « pendant » d'une VIDÉO (une image n'a qu'une frame) — toujours là depuis le
+    2026-11-28 (le réglage `show_preview` de la card est retiré) ; brique commune
+    `preview_utils.PartialFrames`."""
+    if normalize_types([media.file_ext]) != ['video']:
         return None
     from wama.common.utils.preview_utils import PartialFrames
     folder = os.path.join(get_app_media_path('anonymizer', media.user_id, 'output'), 'partials')
     return PartialFrames('anonymizer', media.id, folder)
 
 
-def _drawn(media, image, found):
-    """La vue « Détection » d'une frame : ce que la card demande d'afficher (`show_boxes`,
-    `show_labels`, `show_conf`) — ces réglages pilotaient une fenêtre OpenCV côté serveur
-    (`track(show=…)`), que personne ne voyait ; ils pilotent désormais l'aperçu."""
-    from wama.common.utils.detections import draw
-    return draw(image, found, **media.draw_options())
+def _seen(label, image, found):
+    """La vue « Détection » d'une frame de l'aperçu « Pendant » : l'image TELLE QUELLE et ses
+    détections en donnée (un document de cette seule image), que le navigateur dessine par la
+    surcouche commune — boîtes, libellés, confiance y sont des options d'affichage, et ce qui est
+    sous le seuil de floutage y est en pointillé, comme sur la face « Détection » d'après le
+    traitement (2026-11-28 ; le serveur dessinait dans l'image, `detections.draw`, retiré)."""
+    from wama.common.utils import detections
+    height, width = image.shape[:2]
+    doc = detections.new_document(media='image', width=width, height=height)
+    doc['frames'] = [{'i': 0, 'd': [dict(d) for d in found or []]}]
+    return (label, image, doc)
 
 
 def _segmentation_note(media, doc):
@@ -738,7 +744,7 @@ def _detect(media, ctx):
 
     def on_frame(index, image, found):
         if frames is not None and frames.due():
-            frames.publish({'detection': ('Détection', _drawn(media, image, found))}, index=index)
+            frames.publish({'detection': _seen('Détection', image, found)}, index=index)
 
     kwargs['on_frame'] = on_frame
     kwargs['progress'] = lambda done, total: ctx.progress(min(99, int(done * 100 / max(total, 1))))
@@ -935,7 +941,7 @@ def _blur(media, ctx):
 
     def on_frame(index, original, painted, found):
         if preview is not None and preview.due():
-            preview.publish({'detection': ('Détection', _drawn(media, original, found)),
+            preview.publish({'detection': _seen('Détection', original, found),
                              'blur': ('Floutage', painted)}, index=index)
 
     _console(user.id, f"Floutage — média {media.id}…")

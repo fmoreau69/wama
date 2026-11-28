@@ -172,49 +172,6 @@ GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
     </div>
 </div>
 
-<!-- Section: Quoi afficher -->
-<div class="right-panel-section">
-    <div class="right-panel-section-title">
-        <i class="fas fa-eye"></i> Quoi afficher
-    </div>
-
-    <div class="mb-1">
-        <div class="form-check form-switch">
-            <input class="form-check-input setting-button" type="checkbox" role="switch"
-                   name="show_preview" id="user_setting_show_preview"
-                   {% if gs_values.show_preview %}checked{% endif %}>
-            <label class="form-check-label text-body-emphasis small" for="user_setting_show_preview">Prévisualisation</label>
-        </div>
-    </div>
-
-    <div class="mb-1">
-        <div class="form-check form-switch">
-            <input class="form-check-input setting-button" type="checkbox" role="switch"
-                   name="show_boxes" id="user_setting_show_boxes"
-                   {% if gs_values.show_boxes %}checked{% endif %}>
-            <label class="form-check-label text-body-emphasis small" for="user_setting_show_boxes">Boîtes de détection</label>
-        </div>
-    </div>
-
-    <div class="mb-1">
-        <div class="form-check form-switch">
-            <input class="form-check-input setting-button" type="checkbox" role="switch"
-                   name="show_labels" id="user_setting_show_labels"
-                   {% if gs_values.show_labels %}checked{% endif %}>
-            <label class="form-check-label text-body-emphasis small" for="user_setting_show_labels">Labels</label>
-        </div>
-    </div>
-
-    <div class="mb-1">
-        <div class="form-check form-switch">
-            <input class="form-check-input setting-button" type="checkbox" role="switch"
-                   name="show_conf" id="user_setting_show_conf"
-                   {% if gs_values.show_conf %}checked{% endif %}>
-            <label class="form-check-label text-body-emphasis small" for="user_setting_show_conf">Confiance</label>
-        </div>
-    </div>
-</div>
-
 {% comment %}Section SORTIE : GÉNÉRÉE du schéma (2026-10-28, brique `output_formats`) — rendue en bas
 de page, une fois le schéma posé (`WAMA_ANONYMIZER_SCHEMA`), avec les valeurs RETENUES de
 l'utilisateur. Elle était écrite ici à la main : 8 formats sur 13, d'autres libellés que la modale,

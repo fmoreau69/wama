@@ -35,7 +35,6 @@ class AnonymizerConfig(AppConfig):
             # l'entrée, référence de Comparer. Reste ici ce que la card règle de ce dessin — lu à
             # la demande : un modèle qui ne le saurait pas (jumelle aux modèles générés) dessine
             # tout, il n'empêche pas le démarrage.
-            overlay_options=lambda media: media.draw_options(),
         )
 
         # Détail inspecteur (schéma canonique INSPECTOR_DETAIL_FIELDS.md) — audit 2026-07-11.

@@ -67,7 +67,6 @@ class DetectionFaceOfTheAnonymizerTest(TestCase):
         self.assertTrue(face['url'].split('?')[0].endswith('/street.mp4'), 'the INPUT is shown')
         self.assertIn('street_detections_yolo_1.json', face['overlay']['url'])
         self.assertEqual('detections', face['overlay']['kind'])
-        self.assertTrue(face['overlay']['boxes'])
 
     def test_before_the_detection_there_is_no_face_and_compare_goes_back_to_the_input(self):
         media = self._media(output_file=self._file('output', 'street_blurred_yolo_2.mp4'))
@@ -78,12 +77,16 @@ class DetectionFaceOfTheAnonymizerTest(TestCase):
         self.assertEqual('input', self._preview(media, 'detect')['side'],
                          'an absent face falls back to the input')
 
-    def test_the_display_settings_of_the_card_follow_the_overlay(self):
+    def test_what_is_shown_is_not_a_setting_of_the_card_any_more(self):
+        """2026-11-28 (Fabien : « Quoi afficher » leaves the card) : the overlay carries its data
+        and the card's blur thresholds — boxes, labels and confidence are display options of the
+        overlay itself, kept by the browser (`WamaPreviewOverlay.displayOptions`)."""
         doc = self._file('output', 'street_detections_yolo_3.json', b'{"kind": "detections"}')
-        media = self._media(detections_file=doc, show_boxes=False, show_conf=False)
-        overlay = self._preview(media, 'detect')['overlay']
-        self.assertEqual((False, True, False),
-                         (overlay['boxes'], overlay['labels'], overlay['confidence']))
+        overlay = self._preview(self._media(detections_file=doc), 'detect')['overlay']
+        self.assertEqual({'kind', 'url', 'thresholds'}, set(overlay))
+        from wama.common.utils.param_schema import schema_for_app
+        names = {p['name'] for p in schema_for_app('anonymizer')}
+        self.assertEqual(set(), names & {'show_preview', 'show_boxes', 'show_labels', 'show_conf'})
 
 
 class CompareLetsBothVideosPlayTest(TestCase):

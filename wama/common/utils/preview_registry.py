@@ -37,8 +37,7 @@ class PreviewRegistry:
     def register(cls, app_name: str, model_class: Type[models.Model],
                  adapter: Callable[[models.Model, Any], Dict[str, Any]],
                  file_field: str = 'input_file',
-                 user_field: str = 'user',
-                 overlay_options=None):
+                 user_field: str = 'user'):
         """
         Register a model for preview.
 
@@ -58,17 +57,13 @@ class PreviewRegistry:
             - properties: str (optional) - additional properties
 
         Les faces ENTRE Entrée et Sortie ne se déclarent plus ici : ce sont les PROCESS du
-        pipeline de la card (`preview_utils._process_faces`, 2026-10-12). L'app n'y ajoute que
-        ce qu'elle seule sait : `overlay_options`, `(instance) -> dict` des options de dessin
-        d'une surcouche (`detections.draw` : boxes, labels, confidence) — l'anonymizer les règle
-        par card. Sans elle, tout est dessiné.
+        pipeline de la card (`preview_utils._process_faces`, 2026-10-12).
         """
         cls._registry[app_name] = {
             'model': model_class,
             'adapter': adapter,
             'file_field': file_field,
             'user_field': user_field,
-            'overlay_options': overlay_options,
         }
         logger.debug(f"Registered preview adapter for {app_name}: {model_class.__name__}")
 
@@ -105,19 +100,6 @@ class PreviewRegistry:
 
         return reg['adapter'](instance, request)
 
-    @classmethod
-    def overlay_options(cls, app_name: str, instance) -> dict:
-        """Les options de dessin d'une surcouche pour cet élément (cf. `register(overlay_options=)`)
-        — `{}` sans déclaration ou si elle lève : la surcouche dessine alors tout."""
-        reg = cls._registry.get(app_name) or {}
-        declared = reg.get('overlay_options')
-        if declared is None:
-            return {}
-        try:
-            return dict(declared(instance) or {})
-        except Exception:
-            logger.warning(f"Options de surcouche de {app_name} illisibles", exc_info=True)
-            return {}
 
     @classmethod
     def is_registered(cls, app_name: str) -> bool:

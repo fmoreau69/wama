@@ -698,6 +698,20 @@
 .wama-compare-badge.out { left: 4px; z-index: 1; }
 .wama-compare-range { max-width: 100%; margin-top: .25rem; }
 
+/* ── Ce qu'une SURCOUCHE de détections affiche (2026-11-28) — boîtes, libellés, confiance : trois
+   bascules posées sur l'aperçu (`WamaPreviewOverlay.displayBar`), en haut au centre (les coins
+   portent les badges de Comparer, le bas les contrôles d'une vidéo). Discrètes au repos. */
+.wama-overlay-display { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 2;
+                        display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; line-height: 1;
+                        background: rgba(var(--wama-shadow-rgb), .55); opacity: .45; transition: opacity .15s; }
+.wama-preview-overlay:hover .wama-overlay-display,
+.wama-overlay-display:focus-within { opacity: 1; }
+.wama-overlay-display button { border: 0; background: transparent; color: var(--wama-text-bright);
+                               font-size: .7rem; line-height: 1; padding: 3px 5px; border-radius: 4px; cursor: pointer; }
+.wama-overlay-display button:hover,
+.wama-overlay-display button:focus-visible { background: rgba(var(--wama-shadow-rgb), .6); outline: none; }
+.wama-overlay-display button.is-off { opacity: .4; text-decoration: line-through; }
+
 /* ── Grille de sortie MULTIPLE (2026-08-22) — rendu commun de la clé canonique `result_files`.
    Reprend les valeurs RELEVÉES sur la grille d'imager (4 par ligne, vignette 150px, recadrage
    couvrant) plutôt que d'en réinventer : c'est la même densité à l'écran, mais décidée une

@@ -384,19 +384,26 @@ def _partial_variants_key(app_name, pk):
     return f'wama_partial_variants_{app_name}_{pk}'
 
 
-def publish_partial(app_name, pk, url_or_path, variant=None, label=None):
+def publish_partial(app_name, pk, url_or_path, variant=None, label=None, overlay=None):
     """Worker : publie l'URL (média) d'un aperçu PARTIEL courant, servi par `?side=during`.
     TTL court (le partiel est éphémère). Appeler `clear_partial` à la fin du traitement.
 
     `variant` / `label` (2026-10-04) : PLUSIEURS vues du même instant — l'anonymizer publie la
-    frame avec ses détections dessinées ET la frame floutée ; l'aperçu offre de passer de l'une
-    à l'autre (`?side=during&variant=<clé>`). La dernière variante publiée est la vue par défaut."""
+    frame de ses détections ET la frame floutée ; l'aperçu offre de passer de l'une à l'autre
+    (`?side=during&variant=<clé>`). La dernière variante publiée est la vue par défaut.
+
+    `overlay` (2026-11-28) : la DONNÉE qui se dessine par-dessus cette vue — un document
+    `detections` de cette seule image —, servie en ligne avec la face : le navigateur la dessine
+    par la surcouche commune (`WamaPreviewOverlay`), comme la face « Détection » d'après le
+    traitement. Rien n'est plus dessiné dans l'image côté serveur."""
     from django.core.cache import cache
     cache.set(_partial_key(app_name, pk), str(url_or_path), 900)
     if variant:
         variants = cache.get(_partial_variants_key(app_name, pk)) or {}
         variants.pop(variant, None)              # ré-insérée en DERNIER : la vue par défaut
         variants[variant] = {'url': str(url_or_path), 'label': label or variant}
+        if overlay:
+            variants[variant]['overlay'] = overlay
         cache.set(_partial_variants_key(app_name, pk), variants, 900)
 
 
@@ -436,12 +443,15 @@ class PartialFrames:
         """`views` : {variante: (libellé, image BGR)} ; `index` versionne l'URL (cache navigateur).
         Une image déjà ENCODÉE en JPEG (`bytes`) est écrite telle quelle — le rendu 3D de
         l'avatarizer (TalkingHead) produit ses images ainsi : les décoder pour les réencoder
-        coûterait deux passes pour rien (2026-10-06)."""
+        coûterait deux passes pour rien (2026-10-06). Une vue peut porter un troisième terme, la
+        DONNÉE dessinée par-dessus (`publish_partial(overlay=)`, 2026-11-28)."""
         import time
         self._last = time.time()
         os.makedirs(self.folder, exist_ok=True)
         stamp = index if index is not None else int(self._last * 1000)
-        for variant, (label, image) in views.items():
+        for variant, view in views.items():
+            label, image = view[0], view[1]
+            overlay = view[2] if len(view) > 2 else None
             path = os.path.join(self.folder, f'during_{self.pk}_{variant}.jpg')
             try:
                 if isinstance(image, (bytes, bytearray)):
@@ -452,7 +462,8 @@ class PartialFrames:
                     cv2.imwrite(path, image)
             except Exception:
                 continue
-            publish_partial(self.app_name, self.pk, self._url(path, stamp), variant=variant, label=label)
+            publish_partial(self.app_name, self.pk, self._url(path, stamp), variant=variant,
+                            label=label, overlay=overlay)
 
     @property
     def audio_path(self) -> str:
@@ -615,6 +626,9 @@ def _during_preview_data(app_name, instance, request):
             data['variant'] = chosen
             data['variants'] = [{'key': key, 'label': entry['label']}
                                 for key, entry in variants.items()]
+            if variants[chosen].get('overlay'):
+                data['overlay'] = _overlay_payload(app_name, instance, 'detections',
+                                                   doc=variants[chosen]['overlay'])
     else:
         # pics seuls (pas encore de fichier jouable) : onde qui se construit, mime audio générique
         data['name'] = 'partiel'
@@ -654,23 +668,30 @@ def _face_identity(data):
             str(data.get('content') or '').strip())
 
 
-def _overlay_face(app_name, instance, request, base, url, data_type, label):
-    """Une donnée qui se DESSINE sur l'entrée (des détections) : l'entrée de la card, la donnée
-    par-dessus (`overlay`), avec ce que la card règle de ce dessin
-    (`PreviewRegistry.overlay_options`). Sans entrée lisible (fichier libéré) : pas de face."""
-    if not base or not base.get('url'):
-        return None
-    data = dict(base)
-    data['name'] = f"{label} — {base.get('name', '')}"
-    data['overlay'] = {'kind': data_type, 'url': request.build_absolute_uri(_versioned(url)),
-                       **PreviewRegistry.overlay_options(app_name, instance)}
-    # Les SEUILS de floutage que la card déclare (2026-11-25) : tout se dessine, ce qui est sous
-    # eux en pointillé (`WamaPreviewOverlay.belowThreshold`).
+def _overlay_payload(app_name, instance, data_type, **source) -> dict:
+    """Ce que la surcouche du navigateur reçoit (`WamaPreviewOverlay.attach`) : la donnée —
+    `url=` d'un document, ou `doc=` donné en ligne (la face « Pendant ») — et les SEUILS de
+    floutage que la card déclare (2026-11-25 : tout se dessine, ce qui est sous eux en pointillé,
+    `WamaPreviewOverlay.belowThreshold`). Ce qu'on AFFICHE (boîtes, libellés, confiance) n'est plus
+    un réglage de la card : des options d'affichage de la surcouche, par navigateur (2026-11-28)."""
+    overlay = {'kind': data_type, **source}
     from wama.common.services.process_pipeline import item_thresholds
     thresholds = item_thresholds(app_name, instance)
     if thresholds is not None:
         from wama.common.utils.detections import threshold_payload
-        data['overlay']['thresholds'] = threshold_payload(*thresholds)
+        overlay['thresholds'] = threshold_payload(*thresholds)
+    return overlay
+
+
+def _overlay_face(app_name, instance, request, base, url, data_type, label):
+    """Une donnée qui se DESSINE sur l'entrée (des détections) : l'entrée de la card, la donnée
+    par-dessus (`overlay`). Sans entrée lisible (fichier libéré) : pas de face."""
+    if not base or not base.get('url'):
+        return None
+    data = dict(base)
+    data['name'] = f"{label} — {base.get('name', '')}"
+    data['overlay'] = _overlay_payload(app_name, instance, data_type,
+                                       url=request.build_absolute_uri(_versioned(url)))
     return data
 
 

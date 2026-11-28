@@ -38,7 +38,7 @@ from wama.anonymizer.utils.model_config import MODEL_SPEC
 
 
 # Groupes de la modale ⚙ — CALQUÉS sur les sections du volet droit (la « bonne représentation ») :
-# Mode de détection → Quoi flouter (YOLO) | SAM3 → Comment flouter → Quoi afficher → Sortie.
+# Mode de détection → Quoi flouter (YOLO) | SAM3 → Comment flouter → Sortie.
 # Les champs advanced SANS groupe tombent dans le groupe implicite « Avancé » replié (WamaParams).
 GROUPS = [
     ParamGroup("mode", "Quoi flouter", icon="fa-bullseye"),
@@ -49,7 +49,6 @@ GROUPS = [
     ParamGroup("model", "Modèle", icon="fa-microchip"),
     ParamGroup("qualify", "Qualification", icon="fa-palette", collapsed=True),
     ParamGroup("comment", "Comment flouter", icon="fa-droplet", columns=2),
-    ParamGroup("afficher", "Quoi afficher", icon="fa-eye", columns=2),
     ParamGroup("sortie", "Sortie", icon="fa-file-export", columns=2),
 ]
 
@@ -74,8 +73,8 @@ PARAMS = derive_from_model(
         # ── Segmentation ── (consommé par la route de réglages/tasks : le schéma est la
         # source, un champ consommé mais non déclaré y était invisible — leçon converter)
         "use_segmentation",
-        # ── Quoi afficher ──
-        "show_preview", "show_boxes", "show_labels", "show_conf",
+        # (« Quoi afficher » : hors des réglages de la card depuis le 2026-11-28 — des options
+        # d'affichage de la surcouche de l'aperçu, `WamaPreviewOverlay`.)
         # ── Format de sortie : la brique COMMUNE, ajoutée après (`output_format_params`) ──
     ],
     overrides={
@@ -329,16 +328,6 @@ PARAMS = derive_from_model(
             help="Masque au contour de l'objet plutôt qu'au rectangle détecté.",
             advanced=True, chip=True, chip_label="Segmentation", stales=("detect",),
         ),
-        # Réglages d'AFFICHAGE : ils ne périment rien (`stales=()`, DÉCLARÉ) — ils ne changent
-        # que la vue « Détection » de l'aperçu.
-        "show_preview": dict(type="toggle", label="Afficher l'aperçu", icon="fa-eye",
-                             advanced=True, group="afficher", stales=()),
-        "show_boxes": dict(type="toggle", label="Afficher les boîtes", icon="fa-vector-square",
-                           advanced=True, group="afficher", stales=()),
-        "show_labels": dict(type="toggle", label="Afficher les libellés", icon="fa-tag",
-                            advanced=True, group="afficher", stales=()),
-        "show_conf": dict(type="toggle", label="Afficher la confiance", icon="fa-percent",
-                          advanced=True, group="afficher", stales=()),
     },
 )
 

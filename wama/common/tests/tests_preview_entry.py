@@ -557,6 +557,21 @@ class SidesSwitchHasItsOwnPlaceTest(SimpleTestCase):
                                                     must_fill=True))
         self.assertEqual('', sides_layout_fault({'bars': [good], 'fills': False}, 'audio'))
 
+    def test_the_verdict_on_the_display_options_of_an_overlay_names_what_is_wrong(self):
+        """2026-11-28 : the rule `common.preview_during` applies to the overlay of the « during »
+        face — three toggles lit, detections drawn, then nothing once the three are off, the choice
+        kept by the browser. (The gesture itself went red on a face served WITHOUT its data.)"""
+        from wama.common.services.ui_smoke_preview import overlay_display_fault
+        good = {'buttons': ['boxes', 'labels', 'confidence'], 'pressed': ['true'] * 3, 'before': 640,
+                'off': ['false'] * 3, 'after': 0,
+                'kept': '{"boxes":false,"labels":false,"confidence":false}'}
+        self.assertEqual('', overlay_display_fault(good))
+        self.assertIn('trois bascules', overlay_display_fault(None))
+        self.assertIn('trois bascules', overlay_display_fault(dict(good, buttons=['boxes'])))
+        self.assertIn('par défaut', overlay_display_fault(dict(good, before=0)))
+        self.assertIn('dessine encore', overlay_display_fault(dict(good, after=12)))
+        self.assertIn('gardé', overlay_display_fault(dict(good, kept=None)))
+
     def test_the_viewer_gives_the_switch_a_slot_outside_the_preview(self):
         source = (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
                   / 'media-preview.js').read_text(encoding='utf-8')

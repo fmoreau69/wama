@@ -1557,6 +1557,7 @@ class PreviewOverlayTest(SimpleTestCase):
             window.requestAnimationFrame = function (fn) { rafCb = fn; return 1; };
             document.createElement = function (tag) {
                 return {tagName: tag.toUpperCase(), style: {}, appendChild: function () {},
+                        setAttribute: function () {}, addEventListener: function () {},
                         getContext: function () { return {clearRect: function () {}, strokeRect: function () {},
                             beginPath: function () {}, fillText: function (t) { drawn.push(t); }}; }};
             };
@@ -1604,6 +1605,7 @@ class PreviewOverlayTest(SimpleTestCase):
             window.requestAnimationFrame = function () { return 1; };
             document.createElement = function (tag) {
                 return {tagName: tag.toUpperCase(), style: {}, appendChild: function () {},
+                        setAttribute: function () {}, addEventListener: function () {},
                         getContext: function () { return {clearRect: function () {}, strokeRect: function () {},
                             beginPath: function () {}, fillText: function (t) { drawn.push(t); }}; }};
             };
@@ -1641,9 +1643,67 @@ class PreviewOverlayTest(SimpleTestCase):
         """`syncVideos` recalled the compared video on the reference beyond 120 ms only : measured on
         the bench, a one-frame gap could last a whole playback, and at rest. Retired on 2026-11-05 —
         the two videos follow ONE axis (`WamaMediaPreview.compareView`), the only clock."""
-        self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'follow', 'frameAt',
-                          'presentedFrameAt'],
+        self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'displayOptions', 'draw',
+                          'follow', 'frameAt', 'presentedFrameAt', 'readDisplay', 'setDisplay'],
                          sorted(self.v8.eval('Object.keys(window.WamaPreviewOverlay)')))
+
+    def test_what_is_shown_is_a_display_option_of_the_overlay_kept_by_the_browser(self):
+        """2026-11-28 (Fabien : « Quoi afficher » leaves the card's settings) : boxes, labels and
+        confidence are options of the OVERLAY — everything shown by default, a choice kept by the
+        browser ; a storage that is absent, blocked or unreadable changes nothing."""
+        out = self.v8.eval("""(function () {
+            var O = window.WamaPreviewOverlay, texts = [], boxes = 0, stored = {};
+            window.localStorage = {getItem: function (k) { return stored[k] || null; },
+                                   setItem: function (k, v) { stored[k] = v; }};
+            var ctx = {strokeRect: function () { boxes += 1; }, fillText: function (t) { texts.push(t); },
+                       beginPath: function () {}, clearRect: function () {}};
+            var found = [{box: [1, 1, 9, 9], label: 'face', conf: 0.9},
+                         {box: [20, 1, 29, 9], label: 'face', conf: 0.4, interpolated: true}];
+            var rect = {x: 0, y: 0, scale: 1};
+            function shown() { texts = []; boxes = 0;
+                               var now = O.displayOptions();
+                               O.draw(ctx, found, rect, {boxes: now.boxes, labels: now.labels,
+                                                         confidence: now.confidence});
+                               return [texts.slice(), boxes]; }
+            var first = shown();
+            O.setDisplay('confidence', false);
+            var noConfidence = shown();
+            O.setDisplay('boxes', false); O.setDisplay('labels', false);
+            var bare = shown();
+            return {first: first, noConfidence: noConfidence, bare: bare,
+                    kept: JSON.parse(stored['wama.overlay.display']),
+                    read: [O.readDisplay(null), O.readDisplay('not json'), O.readDisplay('{"labels":false,"x":1}')]};
+        })()""")
+        self.assertEqual([['face 0.90', 'face'], 2], [list(out['first'][0]), out['first'][1]],
+                         'a DEDUCED detection shows no confidence')
+        self.assertEqual([['face', 'face'], 2], [list(out['noConfidence'][0]), out['noConfidence'][1]])
+        self.assertEqual([[], 0], [list(out['bare'][0]), out['bare'][1]])
+        self.assertEqual({'boxes': False, 'labels': False, 'confidence': False}, dict(out['kept']))
+        everything = {'boxes': True, 'labels': True, 'confidence': True}
+        self.assertEqual([everything, everything, {**everything, 'labels': False}],
+                         [dict(v) for v in out['read']])
+
+    def test_a_document_given_inline_is_drawn_without_being_fetched(self):
+        """The « during » face carries the detections of ITS frame inline (`overlay.doc`) : drawn
+        at once, nothing fetched — a new frame every two seconds would fill the document cache."""
+        out = self.v8.eval("""(function () {
+            var drawn = [], fetched = 0;
+            window.fetch = function () { fetched += 1; return Promise.resolve({ok: false}); };
+            fetch = window.fetch;
+            document.createElement = function (tag) {
+                return {tagName: tag.toUpperCase(), style: {}, appendChild: function () {},
+                        setAttribute: function () {}, addEventListener: function () {},
+                        getContext: function () { return {clearRect: function () {}, strokeRect: function () {},
+                            beginPath: function () {}, fillText: function (t) { drawn.push(t); }}; }};
+            };
+            var image = {tagName: 'IMG', clientWidth: 100, clientHeight: 100, naturalWidth: 100,
+                         naturalHeight: 100, parentNode: {insertBefore: function () {}},
+                         addEventListener: function () {}};
+            window.WamaPreviewOverlay.attach(image, {doc: {media: 'image', width: 100, frames: [
+                {i: 0, d: [{box: [1, 1, 9, 9], label: 'plate'}]}]}});
+            return {drawn: drawn, fetched: fetched};
+        })()""")
+        self.assertEqual((['plate'], 0), (list(out['drawn']), out['fetched']))
 
     def test_under_the_threshold_reads_the_same_in_the_browser_and_on_the_server(self):
         """2026-11-25 (a blur threshold per class) : the preview and the edit page show every

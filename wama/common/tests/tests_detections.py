@@ -361,17 +361,6 @@ class BlurInsideTest(SimpleTestCase):
 
 class DrawAndBlurTest(SimpleTestCase):
 
-    def test_the_drawing_touches_the_detection_and_leaves_the_original_intact(self):
-        image = np.zeros((64, 64, 3), dtype=np.uint8)
-        found = [dets.detection(box=[10, 10, 40, 40], label='face', conf=0.9,
-                                polygons=[[[12, 12], [38, 12], [38, 38], [12, 38]]])]
-        drawn = dets.draw(image, found)
-        self.assertTrue((image == 0).all(), 'a COPY is drawn on')
-        self.assertGreater(drawn[10:41, 10:41].sum(), 0)
-        self.assertTrue((drawn[50:, 50:] == 0).all())
-        bare = dets.draw(image, found, boxes=False, labels=False, confidence=False)
-        self.assertGreater(bare[20:30, 20:30].sum(), 0, 'the contour is still shown')
-
     def test_the_blur_follows_the_contour_when_there_is_one(self):
         square = [[[16, 16], [48, 16], [48, 48], [16, 48]]]
         boxed = blur_detections(_stripes(), [dets.detection(box=[0, 0, 64, 64], label='face')],

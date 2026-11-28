@@ -4863,6 +4863,18 @@ sont souvent les mêmes »*) ; puis B.
 - « Quoi afficher » (`show_preview`, `show_boxes`, `show_labels`, `show_conf`) quitte les réglages
   de la card : l'aperçu « Pendant » est toujours là, et boîtes / libellés / confiance deviennent
   des options d'AFFICHAGE de l'aperçu quand il montre des boîtes ;
+  ✅ **Étape 3 livrée (2026-11-28)** — les quatre réglages, leur groupe et leur section du volet
+  sont sortis du schéma de la card (`REMOVAL_LEDGER R253`) ; la surcouche commune
+  (`WamaPreviewOverlay`) porte trois bascules — boîtes, libellés, confiance —, gardées par
+  navigateur, les mêmes pour le volet, la visionneuse, Comparer et la face « Pendant » ; celle-ci
+  existe toujours pour une vidéo, son image publiée TELLE QUELLE avec ses détections en donnée
+  (`preview_utils.publish_partial(overlay=)`, `PartialFrames.publish` : un troisième terme par
+  vue) — un seul dessin, celui du navigateur, donc les pointillés sous le seuil de floutage et
+  les bascules y valent aussi ; une détection DÉDUITE (interpolée) y reste grise, en pointillé,
+  sans confiance ; le dessin côté serveur (`detections.draw`) et `register(overlay_options=)`
+  sont retirés. Les quatre colonnes de `Media` restent le temps de la relance (`R254`). Tenu par
+  `tests_cap_from_js` (options d'affichage, document en ligne), `tests_preview_variants`,
+  `tests_preview_faces`, `anonymizer.tests_task`, et le geste `common.preview_during` étendu.
 - le SEUIL DE DÉTECTION au floutage (la détection garde ses boîtes avec leur confiance) — le
   Cam Analyzer le fait déjà (`display_anonymization.confident`, seuil par classe, avant
   l'interpolation) ;

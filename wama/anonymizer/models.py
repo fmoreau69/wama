@@ -164,6 +164,11 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     max_extrapolation_frames = models.IntegerField(default=5, db_default=5,
                                                    verbose_name='Frames to extrapolate before/after')
 
+    # « Quoi afficher » a QUITTÉ les réglages de la card (2026-11-28, décision de Fabien,
+    # `ROADMAP §17quater` étape 3) : l'aperçu « Pendant » est toujours là, et boîtes / libellés /
+    # confiance sont des options d'affichage de la surcouche de l'aperçu (`WamaPreviewOverlay`).
+    # ⚠ Ces quatre colonnes ne sont plus LUES ni ÉCRITES ; elles restent jusqu'à la relance, puis
+    # se retirent avec leur migration (`REMOVAL_LEDGER R254`) — ne pas les réemployer.
     show_preview = models.BooleanField(default=True)
     show_boxes = models.BooleanField(default=True)
     show_labels = models.BooleanField(default=True)
@@ -248,14 +253,6 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
 
     def __str__(self):
         return self.title or f"Media {self.pk}"
-
-    def draw_options(self) -> dict:
-        """Ce que la card demande de MONTRER de ses détections (`show_boxes`, `show_labels`,
-        `show_conf`), aux noms des options de dessin communes (`detections.draw`) — lu par la vue
-        « Détection » d'une frame pendant le traitement (`tasks._drawn`) et par la surcouche de la
-        face « Détection » de l'aperçu (`PreviewRegistry.register(overlay_options=)`)."""
-        return {'boxes': bool(self.show_boxes), 'labels': bool(self.show_labels),
-                'confidence': bool(self.show_conf)}
 
     def save(self, *args, **kwargs):
         # Modèle = CLÉ DE CATALOGUE (route F4b ⑤, 2026-10-07 — patron de l'enhancer), normalisée

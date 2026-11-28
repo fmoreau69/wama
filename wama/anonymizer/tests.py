@@ -43,13 +43,13 @@ class AnonymizerUserSettingsTest(TestCase):
     def test_a_new_media_is_born_with_its_author_settings(self):
         from wama.anonymizer.models import Media
         from wama.anonymizer.views import new_media_settings
-        self._save({'blur_ratio': 41, 'show_boxes': False, 'classes2blur': ['plate'],
+        self._save({'blur_ratio': 41, 'blur_invert': True, 'classes2blur': ['plate'],
                     'target_mode': 'description', 'sam3_prompt': 'blur the plates'})
         media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png',
                                      file_ext='.png',
                                      **new_media_settings(self.user, post={'blur_ratio': '9'}))
-        self.assertEqual((9, False, ['plate'], 'description', 'blur the plates'),
-                         (media.blur_ratio, media.show_boxes, media.classes2blur,
+        self.assertEqual((9, True, ['plate'], 'description', 'blur the plates'),
+                         (media.blur_ratio, media.blur_invert, media.classes2blur,
                           media.target_mode, media.sam3_prompt),
                          'the deposit POST wins over the author settings, which win over defaults')
 
