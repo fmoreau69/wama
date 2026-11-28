@@ -986,6 +986,61 @@ Ce qui reste, et n'est **pas** mesuré :
 - **Les places** : 4 workers × 2 fils = 8 requêtes à la fois ; un tour avec sous-agents en tient
   une tout du long.
 
+### 7.5 Superpowers (obra) — un déroulé de développement IMPOSÉ par des skills (2026-11-28)
+
+> **Origine** : demande de Fabien (« regarder pour reproduire ce que fait ça », section *The
+> Basic Workflow* du README). **Lu le 2026-11-28** : le README, les neuf skills du déroulé
+> (`using-superpowers`, `brainstorming`, `using-git-worktrees`, `writing-plans`,
+> `subagent-driven-development`, `executing-plans`, `test-driven-development`,
+> `requesting-code-review`, `finishing-a-development-branch`) et le hook de démarrage
+> (`hooks/hooks.json`, `hooks/session-start`). Licence MIT. **Rien n'est installé ni écrit** :
+> ce paragraphe est la confrontation, la suite est une décision de Fabien.
+
+**Ce que c'est** : une bibliothèque de skills pour agents de code, et surtout DEUX mécanismes
+qui en font un déroulé plutôt qu'une boîte à outils :
+1. **l'amorce** — un hook `SessionStart` (démarrage, `/clear`, compaction) injecte le skill
+   `using-superpowers` : *chercher le skill qui s'applique AVANT toute réponse ou action*, dès
+   « 1 % de chance » qu'il serve ; les consignes de l'utilisateur (CLAUDE.md, AGENTS.md)
+   priment sur les skills, qui priment sur le comportement par défaut ;
+2. **des portes** — chaque skill nomme la SEULE étape suivante et ce qui est interdit avant
+   (rien ne se construit avant un document de conception approuvé ; aucun code de production
+   sans un test vu en échec).
+
+**Le déroulé, confronté à WAMA** (colonne WAMA : ce qui existe, mesuré dans `.claude/skills/` —
+22 skills — et `AGENTS.md`) :
+
+| # | étape chez eux | ce qu'elle impose | chez WAMA aujourd'hui | écart |
+|---|---|---|---|---|
+| 1 | `brainstorming` | des questions une à une, les approches exposées, un document de conception, **rien construit avant accord** | la règle « vérifier la route avant de PROPOSER » (`AGENTS.md`), les décisions numérotées soumises à Fabien dans `ROADMAP`, `/cartographie` pour un corpus tiers | **la règle existe, pas le skill qui la déroule** : rien n'oblige à poser les questions ni à attendre l'accord |
+| 2 | `using-git-worktrees` | un arbre de travail isolé par chantier, base de tests verte avant de commencer | arbre partagé + index privé (`/commit-partiel`) ; le worktree sert à vérifier HEAD | **choix différent, à garder** : migrations et `.env` non versionnés, worktrees WSL/Windows qui se « prunent » l'un l'autre (`AGENTS.md` § discipline git) |
+| 3 | `writing-plans` | un plan en tâches de 2 à 5 minutes : fichiers exacts, code, vérification | les marches d'une section de `ROADMAP`, sans forme fixe | **pas de forme de plan exécutable par un autre agent** |
+| 4 | `subagent-driven-development` / `executing-plans` | un sous-agent NEUF par tâche, relu après chaque tâche ; ou tout dans la session, relu une fois à la fin | rien côté sessions de développement ; côté WAMA, le rôle `task` de wama-dev-ai (fichiers nommés, édits proposés) | **l'exécution par tâches déléguées n'existe pas** — et c'est la forme qui servirait le plus les modèles souverains |
+| 5 | `test-driven-development` | le test d'abord, VU en échec, puis le code minimal | `/contre-epreuve` : la garde est prouvée rouge APRÈS coup ; « un test est générique par défaut » | même preuve, ordre inverse. ⚠ Un lancement de test coûte ici 1 à 2 minutes de démarrage : le cycle court de leur règle ne se transpose pas tel quel |
+| 6 | `requesting-code-review` | un relecteur au contexte NEUF entre deux tâches, écarts classés par gravité | `/reverif` (la session se relit elle-même), `/code-review` du harnais, le concile `review` de l'assistant | **la relecture par un contexte neuf manque** — `/reverif` consigne lui-même qu'une première passe ne suffit pas |
+| 7 | `finishing-a-development-branch` | tests verts, puis fusion / PR / garder / jeter | `/palier`, `/cloture`, `/commit-partiel` | équivalent, adapté (pas de branche par chantier) |
+| — | l'amorce (`SessionStart`) | les skills se déclenchent seuls | `/reprise` à la main ; trois hooks `PreToolUse`, aucun `SessionStart` | **aucun rappel automatique du déroulé** |
+
+**Ce qu'on ne reprendrait PAS tel quel**, et pourquoi : installer le plugin (ses documents vont
+dans `docs/superpowers/specs|plans/`, des `.md` concurrents des docs-domiciles) ; le worktree
+par défaut (ligne 2) ; « le code écrit avant son test est effacé » (contraire à « on ne perd
+rien »).
+
+**Ce qui se reproduirait, dans nos formes** (⏳ rien de fait — proposition) :
+- **a. `/cadrage`** — l'étape 1 : questions, les quatre sources d'autorité LUES, la proposition
+  écrite dans le doc-domicile, porte = l'accord de Fabien ;
+- **b. une forme de plan + son exécution par tâches** — étapes 3 et 4 : un plan dont chaque
+  tâche nomme ses fichiers, sa garde et sa vérification, exécutable par un sous-agent ou par
+  le rôle `task` (même forme des deux côtés) ;
+- **c. un relecteur au contexte neuf dans `/reverif`** — étape 6 : il reçoit le diff et les
+  règles, jamais les conclusions de la session ;
+- **d. l'amorce** — un hook `SessionStart` qui rappelle le déroulé ; à peser : il s'applique à
+  TOUTES les sessions du dépôt.
+
+**Seconde lecture possible, côté produit** : le même déroulé (cadrer → planifier → exécuter par
+tâches → relire) est celui que le plan du 2026-11-18 vise pour l'assistant (D2 : il PROPOSE un
+pipeline ; C2 : concile déclenché ; `§7.4` : sous-agents). Si c'est ce que Fabien veut
+reproduire, b et c se construisent d'abord dans WAMA (rôles, concile), pas dans `.claude/`.
+
 ---
 
 ## 8. La méthode de veille — pour que ce document ne redevienne pas réactif
