@@ -854,10 +854,7 @@ def entry_form(ports) -> dict:
         group = sorted(need)
         if group and group not in groups:
             groups.append(group)
-    # `drop_creates` : ALIAS de `work_suffices` le temps que le gabarit de la card, relu à chaud par
-    # le serveur en service, passe au nouveau nom (après la relance) — puis retiré.
-    return {'creating': creating, 'work_suffices': work_suffices, 'drop_creates': work_suffices,
-            'work': work,
+    return {'creating': creating, 'work_suffices': work_suffices, 'work': work,
             'prompt': prompt if prompt and (prompt in creating or not work_suffices) else '',
             'needs': groups}
 

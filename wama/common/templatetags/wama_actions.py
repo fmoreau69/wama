@@ -399,7 +399,7 @@ class CardSlots(list):
     `depot_cree` / `show_prompt` (2026-10-19). `needs_json` (2026-11-25) : l'obligation de la forme
     (`entry['needs']`) en JSON, posée sur la card (`data-wama-needs`) pour que ses boutons « Ajouter
     à la file » et « Lancer » ne s'activent qu'une fois remplie."""
-    entry = {'creating': [], 'work_suffices': True, 'drop_creates': True, 'prompt': '', 'needs': []}
+    entry = {'creating': [], 'work_suffices': True, 'prompt': '', 'needs': []}
 
     @property
     def needs_json(self):
