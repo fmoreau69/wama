@@ -317,6 +317,26 @@ class RefusalsNoticeTest(TestCase):
         self.assertIn('modèle Ollama retiré', notice)          # le DERNIER refus
         self.assertNotIn('get_install_options', notice)        # échoué puis réussi : rien à dire
 
+    def test_a_tool_whose_last_call_failed_after_a_success_is_said_too(self):
+        """C1 (2026-11-29, `WAMA_HARNESS §9`) : jugé par APPEL. Un succès ne tait plus l'échec qui
+        le suit — et la phrase n'est pas « rien n'a été fait » : ce qui a réussi reste fait."""
+        from wama.common.services.assistant_engine import _refusals_notice
+        steps = [{'tool': 'ask_claude_code', 'result': {'answer': 'lu'}},
+                 {'tool': 'ask_claude_code', 'result': {'error': 'modèle non déclaré'}},
+                 {'tool': 'install_model', 'result': {'error': 'clé inconnue'}},
+                 {'tool': 'get_install_options', 'result': {'error': 'aucune proposition'}},
+                 {'tool': 'get_install_options', 'result': {'options': []}}]
+        never, late = _refusals_notice(steps).split('\n\n')
+        self.assertIn("rien n'a été fait pour : install_model (« clé inconnue »)", never)
+        self.assertNotIn('ask_claude_code', never)
+        self.assertIn('après un appel réussi', late)
+        self.assertIn('ask_claude_code (« modèle non déclaré »)', late)
+        self.assertNotIn('get_install_options', never + late)   # échoué puis réussi : rien à dire
+        # Seul, l'échec tardif se dit sans la phrase du refus complet.
+        alone = _refusals_notice(steps[:2])
+        self.assertIn('ask_claude_code', alone)
+        self.assertNotIn("rien n'a été fait", alone)
+
     def test_the_turn_answer_carries_it(self):
         from unittest import mock
 

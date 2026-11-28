@@ -2192,6 +2192,9 @@ _EMPTY_ANSWER_NOTICE = (
 #: Joint à la réponse quand un outil appelé n'a JAMAIS réussi pendant le tour : le refus de WAMA,
 #: dit par la trace et non par le modèle.
 _REFUSALS_NOTICE = "⚠ Refusé par WAMA pendant ce tour — rien n'a été fait pour : {refusals}."
+#: Un outil dont un appel a réussi PUIS dont le dernier a échoué : ce qui a réussi reste fait.
+_LATE_FAILURES_NOTICE = ("⚠ Échec pendant ce tour, après un appel réussi du même outil — le "
+                         "dernier appel n'a pas abouti pour : {failures}.")
 #: Longueur d'un résultat d'outil d'un tour PASSÉ dans l'historique resservi : assez pour que le
 #: modèle voie que la réponse venait d'un outil, pas assez pour noyer la fenêtre.
 _HISTORY_RESULT_CHARS = 600
@@ -2208,13 +2211,18 @@ _TOOL_RESULT_TAIL = 4_000
 
 
 def _refusals_notice(tool_steps: list) -> str:
-    """Le refus de WAMA, par la TRACE du tour : les outils dont AUCUN appel n'a réussi et dont le
-    dernier a rendu une erreur — '' sinon. Un outil qui a échoué puis réussi n'y figure pas.
+    """L'échec d'un outil, par la TRACE du tour, jugé par APPEL : tout outil dont le DERNIER appel
+    a rendu une erreur — '' sinon. Un outil qui a échoué puis réussi n'y figure pas. Deux phrases,
+    parce que ce ne sont pas les mêmes faits : aucun appel n'a réussi (« rien n'a été fait »), ou
+    un appel a réussi avant que le dernier échoue (ce qui a réussi reste fait).
 
     POURQUOI (2026-10-11, fil web n° 41) : deux fois de suite, gpt-oss (Albert) a répondu « a bien
     été installé » alors que chaque `install_model` du tour avait été refusé. Rien ne confrontait
     la réponse à la trace ; et un récit faux entre dans l'historique, qui le resservira. Contrôle
-    sur la DONNÉE (le résultat des outils), jamais sur le sens du texte."""
+    sur la DONNÉE (le résultat des outils), jamais sur le sens du texte.
+
+    Par APPEL depuis le 2026-11-29 (`WAMA_HARNESS §9`, C1) : la règle jugeait par OUTIL — un seul
+    succès taisait tous les échecs suivants du même outil (mesuré le 18/11 : 3 tours sur 332)."""
     last_error, succeeded = {}, set()
     for step in tool_steps or []:
         error = tool_trace.result_error(step.get('result'))
@@ -2223,11 +2231,15 @@ def _refusals_notice(tool_steps: list) -> str:
         else:
             succeeded.add(step['tool'])
             last_error.pop(step['tool'], None)
-    refused = {tool: error for tool, error in last_error.items() if tool not in succeeded}
-    if not refused:
-        return ''
-    return _REFUSALS_NOTICE.format(refusals=' ; '.join(
-        f"{tool} (« {error[:160]} »)" for tool, error in refused.items()))
+
+    def quoted(late: bool) -> str:
+        return ' ; '.join(f"{tool} (« {error[:160]} »)" for tool, error in last_error.items()
+                          if (tool in succeeded) is late)
+
+    refused, late = quoted(False), quoted(True)
+    return '\n\n'.join(filter(None, (
+        _REFUSALS_NOTICE.format(refusals=refused) if refused else '',
+        _LATE_FAILURES_NOTICE.format(failures=late) if late else '')))
 #: Ce qui remplace, dans l'historique, une réponse passée SANS outil qui citait un résultat.
 _HISTORY_INVENTED_PLACEHOLDER = (
     "(Réponse retirée de l'historique : elle annonçait un résultat alors qu'aucun outil "
