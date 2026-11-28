@@ -434,6 +434,119 @@ sa source (fini les jeux « Kaggle, identification probable ») ; la DATATHÈQUE
 ouverts comme la médiathèque cherche dans les sources `media` du même registre. Rien n'est
 déclaré tant qu'aucun lecteur ne s'en sert — les lignes entrent avec le premier.
 
+### 8ter. Cartographie du 2026-11-28 et PLAN de réorganisation — à relire par Fabien, RIEN de déplacé
+
+> Fabien, 2026-11-27 : *« On range toujours les datasets sur le serveur partagé du labo. Il faut
+> sûrement mettre de l'ordre dans le dossier […] pour aller avec le système d'évaluation complet de
+> WAMA. Il faut cartographier ce qui est dans le dossier pour le réorganiser proprement. J'ai aussi
+> d'autres datasets locaux à ajouter […] je le ferai après remaniement de l'arborescence. »* C'est le
+> « PLAN écrit » du §8bis (deuxième règle). Inventaire en LECTURE SEULE de `<partage>/DATASETS`
+> (`resolve_remote_root('DATASETS')`, montage WSL) : chaque fichier (nom, taille), chaque dossier
+> (comptes, extensions, fichiers de licence et README, marqueurs YOLO / VOC / COCO / Roboflow,
+> signature noms + tailles pour repérer les copies) ; licences lues dans les `README.dataset.txt`,
+> `README.roboflow.txt`, `data.yaml` et README officiels. 16 h de lecture du partage.
+
+**Mesuré.** 2 737 127 fichiers, 121 595 dossiers, **255,4 Go** (inchangé depuis le 10/10 : rien n'a
+été ajouté). Le début de rangement du 10/10 est en place et sain : `README.md`, `MOVES.csv` (une
+ligne : WIDER FACE), `sources/wider_face/v1`, `sources/div2k/v1`, `archives/DIV2K_valid_HR.zip`,
+`benchmarks/` (trois références), `derived/` vide.
+
+| emplacement actuel | contenu | Go | licence trouvée |
+|---|---|---|---|
+| `FACES/~Autres/VGGface2` | VGGFace2-HQ extrait (1 160 250 JPEG, 89,1 Go) ET son archive en plusieurs parties (`VGGface2_HQ.zip` + `.z01`…, 89,1 Go) + un `.torrent` | 178,3 | aucune dans le dossier |
+| `FACES/~Autres/Microsoft_DigiFace1M` | 1 219 995 PNG, synthétique | 23,1 | aucune dans le dossier |
+| `FACES/~Autres/CelebA` | ARCHIVES seulement (15 dossiers de parties, rien d'extrait) | 21,7 | **non commerciale** (README) |
+| `FACES/~Autres/FDDB` | extrait (28 204 JPEG) + `originalPics.tar` | 1,1 | aucune |
+| `FACES/~Autres/Kaggle_Human_Faces` | 7 219 images | 1,8 | aucune |
+| `FACES/~Autres/UFDD-…zip` | archive non extraite | 0,6 | **non commerciale** (relevé du 10/10) |
+| `FACES/FACE_DETECTION/` | 9 exports Roboflow, TOUS suffixés par le labo (`_Face_640px`, `_Multi-px`, `_FakeFace_416px`), + WIDER FACE converti en YOLO **en deux copies identiques** (`…_Multi-px` et `…_adapt`, 2,57 Go chacune, noms et tailles égaux) | 5,6 | CC BY 4.0 (Roboflow) |
+| `FACES/FACES_MERGED_OK`, `_NOK`, `_OK - Copie` | fusions Roboflow (`README.dataset.combination.txt`) ; la « Copie » est INCOMPLÈTE (6 142 images, 148 étiquettes) | 6,0 | CC BY 4.0 |
+| `FACES/~Archives` | « Face Recognition Dataset » v1 (13 célébrités) ; `face_detcetion` v3, qui est en fait un jeu de **violence** (10 classes : arme, personne…) | 0,6 | CC BY 4.0 |
+| `FACES&PLATES/` | trois fusions visages + plaques (`_test`, `_test_new`, `_test_NOK`) | 0,8 | CC BY 4.0 |
+| `CAR_LICENCE_PLATES/License Plate Recognition.v11i.yolov11` | l'original Roboflow v11 (7 057 / 2 048 / 1 020), référence du banc des plaques | 0,5 | CC BY 4.0 |
+| `CAR_LICENCE_PLATES/~Archives` | 4 jeux Roboflow, CHACUN en original ET en copie `_CarLP_` (classes renumérotées à la main) | 0,1 | CC BY 4.0 ×2, CC BY 2.0, domaine public |
+| `CAR_LICENCE_PLATES/~Autres` | Kaggle « Car License Plate Detection », « License Plate Annotated Image Dataset » (Pascal VOC) | 0,2 | aucune |
+| `EMOTION_RECOGNITION/datasets/` | ~20 jeux de visages expressifs (CK, CK+, KDEF, JAFFE, BioID, Yale, AT&T, Essex, Aberdeen, Stirling, Utrecht, Nottingham, Iranian, HUMAINE…), extraits ET en archives dans `ZIPS/` ; `categories/` : une arborescence d'émotions VIDE | 10,8 | recherche / **non commerciale** (CK, JAFFE) ; le reste introuvable |
+| `coco128` | 128 images COCO, format YOLO (Ultralytics) | 0,01 | `LICENSE` d'Ultralytics |
+| `utils/` | deux recettes : WIDER → YOLO (dépôt git) ; uniformisation des classes, chemin en dur vers un ancien disque `D:\LESCOT\…` | — | — |
+| racine | un `.txt` de 241 Ko au nom illisible (liens de téléchargement de SA-1B, expirés — relevé du 10/10) | — | — |
+
+**Ce que la mesure dit de plus que le 10/10.** Copies exactes : **2,66 Go** (WIDER-YOLO en double,
+paires `_CarLP_`, splits `valid`/`test` d'un même export Roboflow recopiés dans quatre et cinq
+fusions). Archive à côté de son extraction : **≈ 93 Go**, dont 89 Go pour VGGFace2, puis CK (deux
+archives, `.tgz` et `.tar`, à côté de l'extraction), KDEF, FDDB, BioID, CroppedYale, Essex. Aucun jeu
+rangé par source hors de `sources/`. Les exports Roboflow suffixés par le labo n'ont plus leur
+original sur le partage (sauf les quatre de plaques) : ce sont des DÉRIVÉS dont la source se
+re-télécharge (adresse dans leur `README.dataset.txt`).
+
+**Arborescence cible** — celle du §8bis et du `README.md` du partage, plus deux dossiers :
+```
+DATASETS/
+  README.md, MOVES.csv
+  sources/<jeu>/<version>/      tel que publié + LICENSE/README d'origine — jamais modifié
+  derived/<nom>/                produit par une recette ; son README dit recette, sources, classes, splits
+  archives/<jeu>/<version>/     les archives d'origine, une seule fois
+  benchmarks/<nom>/             reference.json, chemins relatifs vers sources/ (ou derived/)
+  recipes/<nom>/                les scripts qui produisent derived/ (ex-utils/), chemins RELATIFS à la racine
+  incoming/                     zone de DÉPÔT : un jeu y arrive, puis se range (manifeste + MOVES.csv)
+```
+Le nom d'un jeu est son identité de publication en minuscules (`license_plate_recognition_rxg4e`,
+le projet Roboflow ; `vggface2_hq`, `celeba`) ; sa version, celle de la publication (`v11`) ou la
+date de téléchargement quand il n'en a pas. Ni l'usage (visages, plaques, émotions), ni l'état
+(`_OK`, `_NOK`) ne font un dossier : ce sont des champs du manifeste `dataset` (tâche, classes,
+catégorie, statut), qui sert le système de mesure (`WAMA_QUALITE §10.11` : une mesure nomme sa
+population, le jeu de test reste un manifeste `dataset`). Les corpus à venir — audio, musique
+(BabySlakh, Mutopia, PDMX), parole — entrent par la même porte : `sources/<jeu>/<version>/`.
+
+**Table ancien → nouveau** (au dossier ; l'exécution vérifie fichier par fichier) :
+
+| ancien | nouveau |
+|---|---|
+| `CAR_LICENCE_PLATES/License Plate Recognition.v11i.yolov11` | `sources/license_plate_recognition_rxg4e/v11` — ⚠ `benchmarks/plates_lpr_v11_val_v1/reference.json` suit dans le même geste |
+| `CAR_LICENCE_PLATES/~Archives/<4 originaux>` | `sources/license_plates_f8vsn/v3`, `sources/lisence_plate_b73ux/v3`, `sources/carplate_xuk6s/v1`, `sources/car_license_plate/v1` |
+| `CAR_LICENCE_PLATES/~Archives/*_CarLP_*` | `derived/<jeu>_carlp/` (classes renumérotées : à décrire, ou à supprimer — décision 4) |
+| `CAR_LICENCE_PLATES/~Autres/<2 jeux VOC>` | `sources/kaggle_car_license_plate_detection/<date>`, `sources/license_plate_annotated_image_dataset/<date>` |
+| `FACES/~Autres/VGGface2/VGGface2_HQ` | `sources/vggface2_hq/v1` ; ses parties d'archive → `archives/vggface2_hq/v1` (décision 2) |
+| `FACES/~Autres/Microsoft_DigiFace1M` | `sources/digiface_1m/v1` |
+| `FACES/~Autres/CelebA` | `archives/celeba/v1` (rien d'extrait) |
+| `FACES/~Autres/FDDB` | `sources/fddb/v1` + `archives/fddb/v1/originalPics.tar` |
+| `FACES/~Autres/Kaggle_Human_Faces` | `sources/kaggle_human_faces/<date>` |
+| `FACES/~Autres/UFDD-…zip` | `archives/ufdd/v1` |
+| `FACES/FACE_DETECTION/<9 exports suffixés>` | `derived/<projet roboflow>_<suffixe>/` (source re-téléchargeable : son URL au README) |
+| `FACES/FACE_DETECTION/WIDER FACE for YOLO training_Face_Multi-px` | `derived/wider_face_yolo/` (recette `recipes/widerface_to_yolo`) ; la copie `_adapt` est identique (décision 3) |
+| `FACES/FACES_MERGED_OK`, `_NOK`, `FACES&PLATES/*` | `derived/faces_merged/`, `derived/faces_merged_rejected/`, `derived/faces_plates_*` — l'état dans le manifeste ; `FACES_MERGED_OK - Copie`, incomplète (décision 3) |
+| `FACES/~Archives/Face Recognition Dataset.v1i.yolov8` | `sources/face_recognition_dataset_kuixc/v1` |
+| `FACES/~Archives/face_detcetion.v3i.yolov8_640px` | `derived/violence_detection_640px/` (mal nommé : c'est un jeu de violence) |
+| `EMOTION_RECOGNITION/datasets/<jeu>` extrait | `sources/<jeu>/v1` (`ck`, `ck_plus`, `kdef`, `jaffe`, `bioid`, `cropped_yale`, `att_faces`, `essex_faces`, `aberdeen`, `stirling`, `utrecht`, `nottingham`, `iranian`, `humaine`…) ; `ZIPS/*` → `archives/<jeu>/v1` ; `ExtendedYaleB.tar.bz2` (non extrait) → `archives/extended_yale_b/v1` |
+| `EMOTION_RECOGNITION/categories/` (vide) | supprimé (décision 3) |
+| `coco128` | `sources/coco128/2017` |
+| `utils/WiderFace_to_YOLO`, `utils/Dataset_classes_uniformisation` | `recipes/widerface_to_yolo`, `recipes/classes_uniformisation` (son chemin en dur réécrit contre la racine) |
+| `.txt` de la racine (liens SA-1B expirés) | `archives/sa_1b/links_expired.txt`, ou supprimé (décision 3) |
+| `FACES/`, `FACES&PLATES/`, `CAR_LICENCE_PLATES/`, `EMOTION_RECOGNITION/`, `utils/` | retirés une fois VIDES |
+
+**Côté WAMA, dans le même chantier** (la route universelle des corpus, déjà décidée) : un manifeste
+`dataset` par jeu de `sources/` et de `derived/` — chemin RELATIF à la racine, licence obligatoire
+(non commerciale : CelebA, UFDD, CK, JAFFE ; introuvable : à dire), tâche, classes, splits, comptes,
+format, provenance (clé de la source au registre `external_sources`, famille `corpus` : Roboflow
+Universe, Kaggle, les sites officiels) ; le type « fichiers du partage » manque au vocabulaire
+`DATASET_SOURCES` (`wama/common/manifests/builtin/dataset.py:34`). Les références de banc désignent un jeu par son
+identité ; seule celle des plaques change de chemin.
+
+**Exécution, une fois le plan validé** : par le patron du déplacement de WIDER FACE (10/10) —
+renommage sur le même partage, liste chemin + taille identique avant/après, MD5 des annotations,
+une ligne `MOVES.csv` par dossier ; références de banc relues et banc rejoué sur les trois ; AUCUNE
+suppression sans l'accord de Fabien, doublons compris.
+
+**Décisions de Fabien attendues** :
+1. l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) ;
+2. archive ET extraction gardées toutes deux, ou l'extraction vérifiée seule (≈ 93 Go, dont 89 Go
+   pour VGGFace2) ;
+3. les copies exactes et les restes : WIDER-YOLO `_adapt` (2,57 Go), `FACES_MERGED_OK - Copie`
+   (incomplète), `categories/` vide, le `.txt` SA-1B ;
+4. les copies `_CarLP_` à classes renumérotées : dérivés décrits, ou supprimés (l'original est là) ;
+5. les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
+   jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable.
+
 ---
 
 ## 9. Ce qu'il ne faut PAS faire maintenant
