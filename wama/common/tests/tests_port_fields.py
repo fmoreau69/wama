@@ -166,22 +166,38 @@ class TheListingNamesRealFieldsTest(SimpleTestCase):
 
     def test_a_renamed_port_is_read_under_its_old_name(self):
         """`aliases` (2026-11-26) : while the catalogue still says the old name, the same column
-        answers it — the field, and the value (no sharing, no choice by nature)."""
+        answers it — the field, and the value (no sharing, no choice by nature). No app declares
+        one since 2026-11-28 (the synthesizer's `work_file` → `work_text` is retired, its catalogue
+        and corpus say the new name) : the rule is judged on a declaration POSED here — the first
+        listed port that has a column of its own —, and on every real one a rename brings."""
         from django.apps import apps
-        from wama.common.utils.port_fields import port_field, port_value, registered_aliases
+        from wama.common.utils import port_fields
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.port_fields import port_field, port_value, ports_sharing
+        posed_on, kept = next(
+            (label, port) for label, mapping in sorted(port_fields.registered().items())
+            for port in mapping
+            if port_field(apps.get_model(label), port)
+            and len(ports_sharing(apps.get_model(label), port_field(apps.get_model(label), port))) == 1)
+        taken = ({f.name for f in apps.get_model(posed_on)._meta.get_fields()}
+                 | set(port_fields.registered()[posed_on]))
+        former = next(token for token in sorted(INPUT_TYPES) if token not in taken)
+        self.assertEqual('', port_field(apps.get_model(posed_on), former),
+                         'outside a declaration, the former name reads nothing')
         checked = 0
-        for label, aliases in registered_aliases().items():
-            model = apps.get_model(label)
-            for old, port in aliases.items():
-                field = port_field(model, port)
-                self.assertEqual(field, port_field(model, old))
-                element = model()
-                setattr(element, field, 'users/1/texte.docx')
-                self.assertEqual(str(port_value(element, port)), str(port_value(element, old)))
-                self.assertTrue(port_value(element, old))
-                checked += 1
-        self.assertGreater(checked, 0, 'a renamed port is declared (the synthesizer : work_file → work_text)')
-
+        with mock.patch.dict(port_fields._ALIASES, {posed_on: {former: kept}}):
+            self.assertEqual({former: kept}, port_fields.registered_aliases()[posed_on])
+            for label, aliases in port_fields.registered_aliases().items():
+                model = apps.get_model(label)
+                for old, port in aliases.items():
+                    field = port_field(model, port)
+                    self.assertEqual(field, port_field(model, old))
+                    element = model()
+                    setattr(element, field, 'users/1/texte.docx')
+                    self.assertEqual(str(port_value(element, port)), str(port_value(element, old)))
+                    self.assertTrue(port_value(element, old))
+                    checked += 1
+        self.assertGreater(checked, 0)
 
 class TheCopiesThatRemainAgreeTest(SimpleTestCase):
     """Until each copy reads the reader, it must say what the reader says."""
@@ -359,29 +375,44 @@ class AGeneratedCopyKeepsWhatTheUserGaveTest(TestCase):
             checked += 1
         self.assertGreater(checked, 3)
 
-    def test_the_instruction_of_the_generated_add_view_goes_to_the_field_of_the_prompt_port(self):
-        """The add view generated for a twin wrote the instruction to no field when the app keeps
-        its prompt port in a column of another name (`text_content`) : « Rien à ajouter » for
-        avatarizer_01 and synthesizer_01, the reds that started the reader (2026-11-23)."""
-        from wama.common.app_registry import APP_CATALOG
+    def test_the_text_typed_on_the_generated_add_view_goes_to_the_field_of_its_port(self):
+        """The add view generated for a twin wrote the typed text to no field when the app keeps
+        its text port in a column of another name (`text_content`) : « Rien à ajouter » for
+        avatarizer_01 and synthesizer_01, the reds that started the reader (2026-11-23). The text
+        goes to the column of the port the card TYPES in (`principal_text_port` : the instruction,
+        else the text content) ; a content kept in a FILE column (the synthesizer's `.txt`,
+        2026-11-26) goes to the field the panel's spec declares for the text of the entry
+        (`source_text`) — where the Studio puts a linked text too (`graph_flow`)."""
+        from django.apps import apps
+        from django.db import models as dj
+        from wama.common.app_registry import APP_CATALOG, principal_text_port
         from wama.common.management.commands.app_sandbox import render_payload
         from wama.common.manifests.codegen.views_gen import _donnees
         from wama.common.manifests.ingest import extract
-        from wama.common.utils.port_fields import registered
+        from wama.common.utils.port_fields import port_field, registered
         checked = 0
-        for label, mapping in sorted(registered().items()):
+        for label in sorted(registered()):
             app = label.split('.')[0]
             entry = APP_CATALOG.get(app) or {}
-            if 'prompt' not in mapping or entry.get('generated_from') or entry.get('sandbox'):
+            if entry.get('generated_from') or entry.get('sandbox'):
                 continue
-            d = _donnees(render_payload(extract('app', app), 'views', False))
+            manifest = extract('app', app)
+            body = (manifest or {}).get('body') or {}
+            typed = principal_text_port((body.get('ports') or {}).get('inputs') or [])
+            model = apps.get_model(label)
+            column = port_field(model, typed) if typed else ''
+            if not column or column == typed:
+                continue        # no typed text, or a column named after its port
+            d = _donnees(render_payload(manifest, 'views', False))
             if d.get('_raison') or not d['entry'].get('adds'):
                 continue
+            if isinstance(model._meta.get_field(column), dj.FileField):
+                column = ((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text') or ''
             with self.subTest(app=app):
-                self.assertEqual(mapping['prompt'], d['entry']['prompt_field'])
+                self.assertTrue(column)
+                self.assertEqual(column, d['entry']['prompt_field'])
             checked += 1
-        self.assertGreater(checked, 0, 'an app keeps its instruction in a column of another name')
-
+        self.assertGreater(checked, 0, 'an app keeps its typed text in a column of another name')
 
 class AFieldSharedByTwoPortsTest(SimpleTestCase):
     """A field that keeps two ports (one avatar : a photo OR a 3D object) gives each port the file

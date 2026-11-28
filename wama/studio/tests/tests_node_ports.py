@@ -75,13 +75,19 @@ class NodePortsReachTheAppTest(TestCase):
 
     def test_every_link_reaches_the_synthesizer_tool_by_port_name(self):
         """A document linked to the text port arrives in the tool's text argument (the tool tells a
-        path from a text) — under the port's name, or under its OLD name (`work_file`, an alias)."""
+        path from a text) — under the port's name, or under the OLD name of a renamed port
+        (`port_fields` `aliases` : none is declared since 2026-11-28, the rule is judged on one
+        posed here — a graph saved before a rename keeps reaching the port)."""
         from wama.common.app_registry import principal_text_port, studio_node_ports
+        from wama.common.utils import port_fields
+        from wama.common.utils.detail_registry import DetailRegistry
         text = principal_text_port((studio_node_ports('synthesizer') or {}).get('inputs') or [])
         kwarg = generic_runner.primary_argument('synthesizer')
         runner = generic_runner.build_generic_runner('synthesizer')
-        for port in (text, 'work_file'):
+        label = DetailRegistry.get('synthesizer')['model']._meta.label
+        for port in (text, 'former_name'):
             with self.subTest(port=port), \
+                    patch.dict(port_fields._ALIASES, {label: {'former_name': text}}), \
                     patch('wama.tool_api.execute_tool', return_value={'item_id': 7}) as call:
                 runner['create'](None, {port: 'users/1/doc.pdf', 'reference_voice': 'users/1/voice.wav'}, {})
                 args = call.call_args[0][1]

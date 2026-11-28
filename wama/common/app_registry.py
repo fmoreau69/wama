@@ -698,6 +698,11 @@ def app_own_input_ports(app_id):
     lisait que du texte. Fabien l'a refusé le jour même — *« si l'app déclare ses capacités, le
     studio en hérite ; ça doit être le même chemin »* — : l'outil passe désormais par le service
     de création de la card, et le port est dans l'inventaire COMMUN (`studio_node_ports`).
+
+    Depuis le 2026-11-26 ce port CÈDE dès qu'un contenu texte (`work_text`) est déclaré, par les
+    modèles ou par le domaine (`studio_node_ports`) : c'est le cas du synthesizer, dont la card
+    n'offre plus ce port ; il reste celui d'une app née d'un manifeste qui déclare la capacité sans
+    contenu (le Translator).
     """
     if not (APP_CATALOG.get(app_id) or {}).get('has_text_file_input'):
         return []
@@ -1908,9 +1913,11 @@ APP_CATALOG = {
         'batch_type':  'pipe',   # Type B: filename|text|voice|speed
         'has_batch':   True,
         # Card v4 (2026-09-30, décision de Fabien) : un fichier texte déposé est un FICHIER DE
-        # TRAVAIL, lu en entier — l'un ou l'autre avec le prompt (`app_own_input_ports`). Le lot reste
-        # (onglet Lot, et détection sur la tuile de travail). La voix de référence est portée
-        # par le réglage `voice_preset`, pas par un onglet (`app_ports_carried_elsewhere`).
+        # TRAVAIL, lu en entier — l'un ou l'autre avec le texte saisi. Depuis le 2026-11-26 les deux
+        # entrent par le port de CONTENU `work_text` que déclarent ses moteurs et son domaine : le
+        # port propre `work_file` (`app_own_input_ports`) lui cède, la capacité reste dite (À propos).
+        # Le lot reste (onglet Lot, et détection sur la tuile de travail). La voix de référence est
+        # portée par le réglage `voice_preset`, pas par un onglet (`app_ports_carried_elsewhere`).
         'has_text_file_input': True,
         'ports_carried_elsewhere': {'reference_voice': 'réglage voice_preset'},
         'has_url_import': False,

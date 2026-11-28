@@ -3,7 +3,7 @@
     "capabilities": {
       "first_audio_s": 0.2,
       "inputs_required": [
-        "prompt"
+        "work_text"
       ],
       "languages": [
         "fr",

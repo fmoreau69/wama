@@ -407,8 +407,8 @@ def build_generic_runner(app_id):
         # ce qui relève du GRAPHE : d'où vient l'entrée principale, et les kwargs figés.
         from wama.tool_api import execute_tool
         tool = f'add_to_{app_id}'
-        # Un lien sur l'ANCIEN nom d'un port renommé (`port_fields` `aliases`, 2026-11-26 : le
-        # fichier de travail du synthesizer, `work_file`, devenu `work_text`) arrive au port.
+        # Un lien sur l'ANCIEN nom d'un port renommé (`port_fields` `aliases`, 2026-11-26) arrive
+        # au port, le temps de la transition que l'app déclare.
         inputs = _canonical_inputs(app_id, inputs)
         # Les AUTRES ports branchés (voix de référence, fichier de travail, résultat existant…)
         # arrivent dans l'argument DU MÊME NOM de l'outil (2026-09-30). Avant, seule l'entrée

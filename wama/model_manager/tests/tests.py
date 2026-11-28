@@ -1172,6 +1172,35 @@ class EntreesParDefautDeLaTacheTest(TestCase):
                 self.assertTrue(set(modalites) <= set(MODALITIES))
                 self.assertTrue(set(requises) | set(optionnelles) <= set(INPUT_TYPES))
 
+    def test_the_corpus_names_the_text_of_a_task_by_the_token_the_task_implies(self):
+        """ONE name for the text a task reads (2026-11-28). A task whose defaults name a text entry
+        — an instruction (`prompt`) or a content (`work_text`) — is declared with THAT token by
+        every model of the versioned corpus. Measured that day : the synthesizer's four voice
+        engines said `work_text`, the four installed from the Hub `prompt` ; a draw given the text
+        of a card (`matches_inputs`) left half of the voices out, whichever name it gave."""
+        from wama.common.app_registry import is_text_port
+        from wama.common.manifests.corpus import corpus_manifests
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from ..models import TASK_DEFAULT_INPUTS, canonical_task
+        # The tokens that carry a TEXT, by the common rule (`is_text_port`), not rewritten here.
+        text = {token for token in INPUT_TYPES if is_text_port({'id': token})}
+        implied = {task.value: (set(required) | set(optional)) & text
+                   for task, (_modalities, required, optional) in TASK_DEFAULT_INPUTS.items()}
+        other, judged = [], 0
+        for path, manifest in corpus_manifests('model'):
+            caps = (manifest.get('body') or {}).get('capabilities') or {}
+            task = caps.get('task')
+            expected = implied.get(canonical_task(task)) if isinstance(task, str) else None
+            if not expected:
+                continue        # the task names no text entry : a model may add one (SAM 3)
+            judged += 1
+            named = (set(caps.get('inputs_required') or []) | set(caps.get('inputs_optional') or [])) & text
+            if named - expected:
+                other.append(f'{path.name}: {sorted(named - expected)} for {task} (implied {sorted(expected)})')
+        self.assertGreater(judged, 50, 'the corpus is read')
+        self.assertEqual([], other, 'a model names the text of its task by another token than the '
+                                    'task implies (`TASK_DEFAULT_INPUTS`)')
+
     def test_every_task_has_its_category(self):
         """`TASK_TO_MODEL_TYPE` — the sister table, which the draw by task reads to bound itself
         (`select_model_id`, `model_type_for_tasks`). A task without it draws NOTHING : measured on

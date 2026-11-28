@@ -847,14 +847,8 @@
           ]
         }
       },
-      "port_aliases": {
-        "VoiceSynthesis": {
-          "work_file": "work_text"
-        }
-      },
       "port_fields": {
         "VoiceSynthesis": {
-          "prompt": "text_content",
           "reference_voice": "voice_reference",
           "work_text": "text_file"
         }

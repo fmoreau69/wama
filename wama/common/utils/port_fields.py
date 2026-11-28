@@ -82,9 +82,12 @@ def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None,
     de la table.
 
     `aliases` (2026-11-26) : `{ancien nom: port}` d'un port RENOMMÉ — le même port, lu sous son
-    ancien nom tant que le catalogue ou le corpus le disent encore (le fichier de travail du
-    synthesizer, `work_file`, devenu son contenu texte `work_text`). Un alias n'est pas un second
-    port qui partagerait la colonne : il en lit la valeur, sans départage par nature."""
+    ancien nom tant que le catalogue ou le corpus le disent encore, et par les graphes du Studio
+    enregistrés sous ce nom (`generic_runner._canonical_inputs`). Un alias n'est pas un second
+    port qui partagerait la colonne : il en lit la valeur, sans départage par nature. Une
+    déclaration de TRANSITION : elle se retire quand le catalogue et le corpus disent le nouveau
+    nom — celle du synthesizer (`work_file`, devenu son contenu texte `work_text`) l'a été le
+    2026-11-28 (`REMOVAL_LEDGER R256`) ; aucune app n'en déclare depuis."""
     legacy = {str(port): str(field) for port, field in dict(legacy or {}).items()}
     _LISTED[_label(model)] = {str(port): str(field) for port, field in dict(mapping or {}).items()}
     _LEGACY[_label(model)] = legacy

@@ -431,7 +431,9 @@ TASK_DEFAULT_INPUTS = {
     ModelTask.TRANSCRIPTION:      (('audio',),                     ('work_audio',),           ()),
     ModelTask.DIARIZATION:        (('audio',),                     ('work_audio',),           ()),
     ModelTask.ALIGNMENT:          (('audio', 'text'),              ('work_audio', 'work_result'), ()),
-    ModelTask.TEXT_TO_SPEECH:     (('audio',),                     ('prompt',),               ()),
+    # Le texte à DIRE est un CONTENU, pas une consigne (`work_text`, 2026-11-26, décision de Fabien,
+    # `INPUT_MODEL_MATCHING §6.13`) : saisi ou versé sous le même port, pour tout moteur de voix.
+    ModelTask.TEXT_TO_SPEECH:     (('audio',),                     ('work_text',),            ()),
     ModelTask.AUDIO_ENHANCE:      (('audio',),                     ('work_audio',),           ()),
     ModelTask.DENOISE:            (('image', 'video'),             ('work_file',),            ()),
     ModelTask.UPSCALE:            (('image', 'video'),             ('work_file',),            ()),

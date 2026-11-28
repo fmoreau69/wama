@@ -1933,6 +1933,7 @@ class ModelRegistry:
             )
             from wama.common.utils.model_anatomy import model_composition
             from wama.common.utils.model_keys import backend_model_id
+            from wama.model_manager.models import default_inputs_for
             # Le modèle porte son moteur ; la classe s'en DÉRIVE par la porte commune
             # (`_engine_flags`) — jamais importée par son chemin (`tests_backend_adoption`, 2026-11-07).
             engine = 'phonon'
@@ -1957,8 +1958,9 @@ class ModelRegistry:
                             'license': 'cc-by-nc-4.0'},
                 capabilities=_engine_flags(
                     {'engine': engine}, backend_model_id(MODEL_KEY),
-                    {'task': 'text-to-speech', 'modalities': ['audio'],
-                     'inputs_required': ['prompt'], 'languages': ['fr']}),
+                    # Modalités et entrées : celles que la tâche implique (`TASK_DEFAULT_INPUTS`).
+                    {'task': 'text-to-speech', **default_inputs_for('text-to-speech'),
+                     'languages': ['fr']}),
                 # La voix par défaut et les voix rangées sous `voices/` sont lues par `ptts`
                 # (`PHONON_FILES`) : des composants, que l'anatomie oubliait (2026-11-06).
                 composition=model_composition(engine, [
@@ -2505,10 +2507,13 @@ class ModelRegistry:
                     if getattr(cls, 'fallback_languages', None):
                         caps.setdefault('fallback_languages', list(cls.fallback_languages))
                 caps.setdefault('task', 'text-to-speech')
-                caps.setdefault('modalities', ['audio'])
-                # Le texte à DIRE est un CONTENU, pas une consigne (2026-11-26, décision de Fabien,
-                # `INPUT_MODEL_MATCHING §6.13`) : `work_text`, saisi ou versé sous le même port.
-                caps.setdefault('inputs_required', ['work_text'])
+                # Modalités et entrées : celles que la tâche implique (`TASK_DEFAULT_INPUTS` — le
+                # texte à DIRE est un CONTENU, `work_text`, saisi ou versé sous le même port :
+                # décision de Fabien, 2026-11-26, `INPUT_MODEL_MATCHING §6.13`). Une seule
+                # déclaration, que lisent aussi les moteurs installés hors de l'app.
+                from wama.model_manager.models import default_inputs_for
+                for implied, value in default_inputs_for(caps['task']).items():
+                    caps.setdefault(implied, value)
                 if cls is not None:
                     # Le moteur fait autorité sur ce qu'il DÉCLARE (règle commune, une seule
                     # pour la découverte ET la synchro des lignes prospectées).

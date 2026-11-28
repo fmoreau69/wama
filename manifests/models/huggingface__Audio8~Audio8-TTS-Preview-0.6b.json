@@ -3,7 +3,7 @@
     "capabilities": {
       "inputs_optional": [],
       "inputs_required": [
-        "prompt"
+        "work_text"
       ],
       "languages": [
         "en",

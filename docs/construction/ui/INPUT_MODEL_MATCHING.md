@@ -1028,6 +1028,36 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   leur domaine : `composer.settings` (la modale montre `remix_stems` vrai, la base faux — refusion des
   pistes), `synthesizer.voice_library_pick` (le bouton de voix recouvert par `.right-panel-content`
   au point de clic — volet), le trou de glu « marche B » de `synthesizer_01` (processing).
+  ✅ **Fin du pilote (2026-11-28) — toute voix dit `work_text`, la transition est retirée** :
+  (1) *les dix lignes de voix qui disaient encore `prompt`* (cinq moteurs installés du Hub, cinq
+  propositions). Mesuré avant : le même rôle avait deux noms, et un tirage à qui l'on donne le texte
+  d'une card écartait la moitié des voix quel que soit le nom donné
+  (`select_model_id(task='text-to-speech', available_inputs=['work_text'])` rendait XTTS,
+  `['prompt']` Kokoro ONNX) — aucun appelant ne le donne encore, d'où l'absence de symptôme. La
+  tâche l'implique désormais (`TASK_DEFAULT_INPUTS`, `text-to-speech` → `work_text`) et les deux
+  découvertes qui l'écrivaient chacune (`_tts_caps`, Phonon) lisent cette table ; les dix lignes sont
+  réalignées par la route des manifestes (le manifeste EXTRAIT de la ligne, son entrée corrigée,
+  `ingest.write_back` : `capabilities` seul bouge), les quatre manifestes versionnés avec. Après :
+  les neuf voix du select disent `work_text`, le tirage sous `work_text` rend Kokoro ONNX. ⚠ Phonon,
+  que sa DÉCOUVERTE déclare, est réécrit `prompt` à chaque synchro des workers encore sur l'ancien
+  code : il se fixe à la relance (mesuré : la découverte de l'arbre émet `work_text`, aucun écart sur
+  les quatre moteurs de l'app). Garde : `model_manager.tests…EntreesParDefautDeLaTacheTest.
+  test_the_corpus_names_the_text_of_a_task_by_the_token_the_task_implies` (le corpus nomme le texte
+  d'une tâche par le jeton que la tâche implique).
+  (2) *l'alias `work_file` et la colonne de `prompt` retirés de la déclaration du synthesizer*
+  (`REMOVAL_LEDGER R256`). Mesuré avant, base réelle : aucun lien du Studio par `work_file` (2
+  pipelines, 9 liens d'exécution par `prompt`, lus par `generic_runner.create` sans la déclaration),
+  aucune provenance ni ligne de la table des entrées sous ces noms. Le mécanisme `aliases=` reste
+  pour la prochaine app qui renomme un port (avatarizer, translator) ; ses gardes le jugent sur une
+  déclaration posée. La garde du texte saisi d'une vue d'ajout générée ne jugeait que les apps
+  listant un port `prompt` : elle suit le port texte que la card saisit (`principal_text_port`).
+  (3) *deux défauts du pilote du 26/11, trouvés à cette passe* : une ligne de lot du Studio qui
+  porte un texte (`-p`, ou un `.txt` une ligne = un texte) n'avait plus de port sur un nœud
+  synthesizer (« `prompt` n'a pas de port où entrer ») — `batch_parsers.line_to_ports` range le
+  texte au port texte principal, la consigne sinon le contenu (`studio.tests_entries.LineToPortsTest`) ;
+  et cinq tests d'arrivée de l'assistant nommaient encore l'argument `work_file` de
+  `add_to_synthesizer`, rouges depuis la bascule (ils lisent l'argument déclaré,
+  `arrival_arguments`).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

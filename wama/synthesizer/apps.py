@@ -49,13 +49,12 @@ class SynthesizerConfig(AppConfig):
         # Le texte à dire est un CONTENU (`work_text`, 2026-11-26) : saisi, il devient le `.txt` de
         # `text_file` ; versé, le document y est rangé tel quel ; `text_content` en est le texte
         # extrait (une version DÉRIVÉE, lue par l'aperçu et la synthèse — `source_text` ci-dessous).
-        # Tant que le catalogue (synchronisé toutes les deux heures) et le corpus versionné des
-        # moteurs disent encore `prompt` et le fichier de travail `work_file`, la card a ces ports-là :
-        # `prompt` garde son champ texte, `work_file` est l'ANCIEN NOM de `work_text` (`aliases`).
-        # À retirer une fois le catalogue et les manifestes des moteurs passés à `work_text`.
-        register_port_fields(VoiceSynthesis, {'work_text': 'text_file', 'prompt': 'text_content',
-                                              'reference_voice': 'voice_reference'},
-                             aliases={'work_file': 'work_text'})
+        # Le catalogue et le corpus des moteurs de voix disent tous `work_text` depuis le 2026-11-28
+        # (la tâche l'implique, `TASK_DEFAULT_INPUTS`) : la colonne de l'ancienne consigne `prompt`
+        # et l'ancien nom `work_file` du fichier de travail, gardés le temps de la bascule, sont
+        # retirés (`REMOVAL_LEDGER R256`).
+        register_port_fields(VoiceSynthesis, {'work_text': 'text_file',
+                                              'reference_voice': 'voice_reference'})
 
         register_app_preview('synthesizer', VoiceSynthesis, file_field='text_file')
 
