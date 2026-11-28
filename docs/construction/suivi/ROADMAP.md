@@ -9047,6 +9047,34 @@ Les questions posées, telles quelles :
   `item_empty_is_value`). Mesuré : `transcriber_01` est vide, `converter_01` ne porte que cinq lots
   vides du compte des tests nocturnes (`wama_nightly_dev`). Recréation soumise à Fabien ; les
   mots-clés de R248 se retirent après.
+  ✅ *2026-11-28 (accord de Fabien) :* les deux jumelles sont RECRÉÉES (retrait, copie fraîche,
+  migration ; rien d'autre que les cinq lots vides n'est parti). `converter_01` : apps, schéma,
+  urls, vues, gabarits, tâches, `function_specs` et static générés — schéma, vues et tâches
+  ENSEMBLE (`params+urls+views+templates+tasks+function_specs` en une substitution : chacun
+  seul revient au témoin, les copies se citant) ; son schéma nomme la source `encoding_quality`
+  et ses vues naissent par la cascade commune ; `models` reste la copie (trou connu,
+  `cross_app_options`). `transcriber_01` : apps, tâches, `function_specs`, static ; le reste est
+  la copie fraîche (trou connu : `surfaces.py` et `apps.py:34` nomment `_editor_segments` et
+  `correction_saved`, que les vues générées n'ont pas ; `surfaces` n'a rien à générer).
+  ⚠ *Trouvé à cette occasion — le TÉMOIN d'une jumelle vieillit.* Une substitution qui échoue
+  rend le fichier à son `.temoin`, la copie du jour de la création (`app_sandbox._substitute`,
+  « Échec → RETOUR AU TÉMOIN »), jamais à ce qui tenait juste avant. Relevé par AST des témoins
+  de vues contre les signatures actuelles de `common/utils` : trois passent un mot-clé retiré
+  (`empty_is_value` — `anonymizer_01` à `make_batch_views` ; `enhancer_01` et `reader_01` à
+  `make_batch_views` et `new_element_settings`), et celui de `composer_01` passe
+  `item_empty_is_value`. Y revenir laisserait la jumelle en erreur d'import — elle seule, ses
+  adresses s'incluant sous garde (`common/sandbox.py:413-423`). ⏳ Deux sorties, à décider par
+  Fabien : recréer ces quatre jumelles (témoins frais), ou qu'un échec rende le fichier
+  d'AVANT la substitution. D'ici là `item_empty_is_value` reste accepté sans être lu
+  (`item_views.make_item_views`) : la fin de R248 est suspendue à ce point.
+  ⚠ *Second défaut trouvé, réparé à la main :* le retrait d'une jumelle défait ses tables dans
+  la base de TEST conservée par `migrate <label> zero` (`app_sandbox._remove`, 1 ter), qui rend
+  « rc=0 » sans rien retirer quand la base de test porte les tables SANS leur migration
+  enregistrée. Mesuré après la recréation de `converter_01` : ses trois tables d'avant (44
+  colonnes, `channels` en 4 caractères) y restaient, et TOUTE suite échouait au montage
+  (`relation "converter_01_conversionbatch" already exists`), pour toutes les sessions. Réparé
+  sur la seule base de test (`migrate converter_01 0001 --fake` puis `zero`). ⏳ Le retrait
+  devrait VÉRIFIER qu'il ne reste aucune table `<label>_%` dans la base de test.
 - **Les profils de réglages de l'utilisateur, et leur ÉDITION** : l'alignement n'est peut-être pas
   terminé. *Mesuré :* la table commune `common.UserAppSetting` (avec `ElementPreference`) cohabite
   avec TROIS modèles propres à une app — `converter.ConversionProfile`, `cam_analyzer.AnalysisProfile`,
