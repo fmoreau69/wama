@@ -32,6 +32,9 @@ travail d'à côté.
 """
 from __future__ import annotations
 
+import fnmatch
+import importlib.util
+import math
 import re
 import subprocess
 import sys
@@ -41,8 +44,19 @@ from django.conf import settings
 
 from wama.common.services.nightly_tests import SkipScenario, register
 
-#: Temps large : la suite `wama.common` seule prend ~500 s (1368 tests). C'est la nuit.
+#: Plafond d'UN lancement de `manage.py test`. Il valait pour une suite entière (« ~500 s, 1368
+#: tests », 19/09) ; la suite du commun l'a dépassé chaque dimanche du 26/10 au 22/11 sans rendre
+#: de verdict (`WAMA_VERIFICATION §11`). Il borne désormais une TRANCHE (`SLICE_MAX_TESTS`).
 TIMEOUT_S = 2400
+#: Au-delà de ce nombre de méthodes de test, une suite se joue en TRANCHES de modules, chacune
+#: avec son plafond et son verdict. MESURÉ : 0,6 à 0,8 s par test (`wama.common` 3 437 tests en
+#: 35 min le 12/10 ; `wama.model_manager` 1 103 tests en 902 s le 22/11) — 1 500 tests ≈ 20 min,
+#: la moitié du plafond. `wama.common` en comptait 7 311 le 2026-11-28 : ~75 min d'un seul tenant,
+#: c'est-à-dire jamais de verdict.
+SLICE_MAX_TESTS = 1500
+#: Le motif de fichier et le préfixe de méthode de la découverte de `unittest` (ceux de Django).
+TEST_FILE_PATTERN = 'test*.py'
+TEST_METHOD = re.compile(r'^[ \t]+(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(', re.MULTILINE)
 #: Ce que Django écrit en fin de run — les deux seules formes qui valent verdict.
 RAN = re.compile(r'^Ran (\d+) tests? in ([\d.]+)s', re.MULTILINE)
 VERDICT_OK = re.compile(r'^OK(?: \(.*\))?$', re.MULTILINE)
@@ -89,10 +103,78 @@ def test_labels() -> list:
 NO_VERDICT = 'sans rendre son verdict'
 
 
+def test_modules(label: str) -> list:
+    """`[(module, chemin)]` des modules de test que la découverte de Django trouve sous `label`,
+    lus sur le DISQUE, sans rien importer — tri par nom.
+
+    Mêmes règles que `unittest` (`TestLoader.discover`, celui de `DiscoverRunner`) : un fichier
+    `test*.py` au nom importable, dans un dossier qui est un PAQUET (`__init__.py`) ; un dossier
+    sans `__init__.py` n'est pas visité (les sources tierces de `backends/vendor/` en portent, et
+    n'en ont pas). Ne rien importer est voulu : parcourir les paquets par `pkgutil` chargerait
+    chaque sous-paquet du commun, moteurs compris, dans le processus de la campagne."""
+    spec = importlib.util.find_spec(label)
+    roots = list(getattr(spec, 'submodule_search_locations', None) or []) if spec else []
+    out = []
+
+    def walk(folder: Path, dotted: str):
+        for entry in sorted(folder.iterdir()):
+            if entry.is_dir():
+                if entry.name.isidentifier() and (entry / '__init__.py').is_file():
+                    walk(entry, f'{dotted}.{entry.name}')
+            elif (entry.suffix == '.py' and entry.stem.isidentifier()
+                  and fnmatch.fnmatch(entry.name, TEST_FILE_PATTERN)):
+                out.append((f'{dotted}.{entry.stem}', entry))
+
+    for root in roots:
+        walk(Path(root), label)
+    return sorted(out)
+
+
+def count_test_methods(path: Path) -> int:
+    """Méthodes `test*` d'un fichier, comptées par motif — une ESTIMATION de durée, pas un compte
+    de Django (un `subTest` en boucle compte pour un). Un fichier illisible compte zéro."""
+    try:
+        return len(TEST_METHOD.findall(path.read_text(encoding='utf-8', errors='replace')))
+    except OSError:
+        return 0
+
+
+def suite_slices(label: str, max_tests: int = SLICE_MAX_TESTS) -> list:
+    """`[(modules, tests)]` — les tranches dans lesquelles se joue la suite de `label`.
+
+    Une suite sous `max_tests` reste ENTIÈRE (`([label], n)`) : son lancement est celui d'avant.
+    Au-delà, ses modules se coupent en tranches CONTIGUËS dans l'ordre des noms, équilibrées sur
+    le nombre de méthodes. Contiguës plutôt que réparties : un module ajouté ne déplace que la
+    frontière de sa tranche, et une tranche se lit d'un nom à un autre."""
+    modules = [(name, count_test_methods(path)) for name, path in test_modules(label)]
+    total = sum(n for _, n in modules)
+    if total <= max_tests or len(modules) < 2:
+        return [([label], total)]
+    parts = min(len(modules), math.ceil(total / max_tests))
+    slices, current, in_current, done = [], [], 0, 0
+    for name, n in modules:
+        current.append(name)
+        in_current += n
+        done += n
+        if len(slices) < parts - 1 and done >= total * (len(slices) + 1) / parts:
+            slices.append((current, in_current))
+            current, in_current = [], 0
+    if current:
+        slices.append((current, in_current))
+    return slices
+
+
 def _run_label(label: str):
     """(ok, detail) du lancement de `manage.py test <label>` — la SORTIE fait foi."""
+    return _run_labels(label, [label])
+
+
+def _run_labels(name: str, labels: list):
+    """(ok, detail) du lancement de `manage.py test <labels…>` — la SORTIE fait foi. `name` est
+    ce que le détail nomme (le label, ou « label [i/n] » pour une tranche)."""
     def run(ctx):
-        command = [sys.executable, 'manage.py', 'test', label, '--keepdb']
+        command = [sys.executable, 'manage.py', 'test', *labels, '--keepdb']
+        label = name
         try:
             done = subprocess.run(command, cwd=str(settings.BASE_DIR), capture_output=True,
                                   text=True, timeout=TIMEOUT_S)
@@ -127,17 +209,29 @@ def _run_label(label: str):
 
 
 def register_scenarios() -> int:
-    """Déclare un scénario `suite` par label. Retourne le nombre enregistré."""
+    """Déclare un scénario `suite` par label, ou par TRANCHE quand la suite dépasse
+    `SLICE_MAX_TESTS` (`<label>.suite.<i>`). Retourne le nombre enregistré."""
     total = 0
     for label in test_labels():
-        register(
-            id=f"{label}.suite",
-            app=label.split('.')[-1],
-            description=f"Suite Django de `{label}` — verdict lu dans la SORTIE, jamais au code retour",
-            stage='suite',
-            run=_run_label(label),
-            timeout_s=TIMEOUT_S,
-            vram_gb=0.0,        # CPU pur : aucune charge GPU, donc jouable sans `--with-gpu`
-        )
-        total += 1
+        slices = suite_slices(label)
+        for index, (labels, tests) in enumerate(slices, start=1):
+            if len(slices) == 1:
+                scenario_id, name = f"{label}.suite", label
+                description = (f"Suite Django de `{label}` — verdict lu dans la SORTIE, "
+                               "jamais au code retour")
+            else:
+                scenario_id, name = f"{label}.suite.{index}", f"{label} [{index}/{len(slices)}]"
+                description = (f"Suite Django de `{label}`, tranche {index}/{len(slices)} "
+                               f"(~{tests} tests, `{labels[0].rsplit('.', 1)[-1]}` → "
+                               f"`{labels[-1].rsplit('.', 1)[-1]}`) — verdict lu dans la SORTIE")
+            register(
+                id=scenario_id,
+                app=label.split('.')[-1],
+                description=description,
+                stage='suite',
+                run=_run_labels(name, labels),
+                timeout_s=TIMEOUT_S,
+                vram_gb=0.0,    # CPU pur : aucune charge GPU, donc jouable sans `--with-gpu`
+            )
+            total += 1
     return total

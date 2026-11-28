@@ -2174,6 +2174,19 @@ pour ce que `themes.py` déclare autrement.
 1. **Rendre son verdict à la suite du commun** (urgent, avant tout) : la scinder par sous-paquet
    au nocturne, ou relever le plafond À LA MESURE — et mesurer `--durations 50` pour savoir qui
    coûte.
+   🔄 *2026-11-28 — la suite se joue en TRANCHES* (Fabien : aucune session dédiée aux tests n'est
+   ouverte, celle-ci le prend). `wama.common` comptait **7 311** méthodes de test (3 437 le 12/10) :
+   à 0,6–0,8 s par test, ~75 min d'un seul tenant pour un plafond de 40. Toute suite au-delà de
+   `nightly_suite.SLICE_MAX_TESTS` (1 500 méthodes ≈ 20 min) se coupe en tranches de modules
+   CONTIGUËS, équilibrées sur le nombre de méthodes. Chaque tranche est un scénario
+   `<label>.suite.<i>`, avec son plafond et son verdict. Les modules se lisent sur le DISQUE par
+   les règles de `unittest` (`nightly_suite.test_modules`, aucun import), et la découverte du
+   scénario `wama_data` passe désormais par la même lecture. Mesuré ce jour-là : `wama.common` en
+   **5 tranches** (1 423 à 1 506 méthodes, 348 modules, chacun dans une seule tranche) ; toutes
+   les autres suites restent entières (`model_manager` : 1 200). Gardes :
+   `tests_nightly_suite.NightlySuiteSlicesTest` (contre-épreuve : plafond neutralisé → rouge).
+   Le temps total de la campagne ne baisse pas : la suite du commun y prend ~75 min au lieu des
+   40 où elle était coupée. Le `--durations` reste à faire.
 2. **`--parallel`** : le levier le plus gros à portée (16 cœurs). ⚠ La base de test est PARTAGÉE
    entre instances (`/cloture §2a`) : Django clone la base par processus (`test_<nom>_1…N`) —
    compatible si chaque lanceur garde son nom de base ; à éprouver sur une base à part.

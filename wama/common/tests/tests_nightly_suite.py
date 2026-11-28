@@ -90,6 +90,93 @@ class NightlySuiteLabelsTest(SimpleTestCase):
         self.assertIn('wama.model_manager', labels)
 
 
+class NightlySuiteSlicesTest(SimpleTestCase):
+    """Une suite trop longue se joue en TRANCHES (2026-11-28, `WAMA_VERIFICATION §11.3` point 1) :
+    `wama.common` (7 311 tests) dépassait le plafond chaque dimanche et ne rendait aucun verdict."""
+
+    def test_discovery_follows_the_unittest_rules_without_importing(self):
+        """`test*.py` au nom importable, dans un PAQUET seulement — un dossier sans `__init__.py`
+        (les sources tierces de `backends/vendor/`) n'est pas visité, comme chez `unittest`."""
+        import importlib
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from wama.common.nightly_suite import test_modules
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'slicedemo'
+            for rel in ('__init__.py', 'tests.py', 'test_a.py', 'helper.py', 'test-bad.py',
+                        'sub/__init__.py', 'sub/tests_b.py', 'vendor/test_c.py',
+                        'vendor/pkg/__init__.py', 'vendor/pkg/test_d.py'):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("raise RuntimeError('never imported')\n", encoding='utf-8')
+            sys.path.insert(0, tmp)
+            importlib.invalidate_caches()
+            try:
+                names = [name for name, _ in test_modules('slicedemo')]
+            finally:
+                sys.path.remove(tmp)
+                sys.modules.pop('slicedemo', None)
+        self.assertEqual(['slicedemo.sub.tests_b', 'slicedemo.test_a', 'slicedemo.tests'], names)
+
+    def _slices(self, counts, max_tests):
+        from pathlib import Path
+
+        from wama.common.nightly_suite import suite_slices
+        modules = [(f'wama.demo.tests_{name}', Path(name)) for name in sorted(counts)]
+        with patch('wama.common.nightly_suite.test_modules', return_value=modules), \
+                patch('wama.common.nightly_suite.count_test_methods',
+                      side_effect=lambda path: counts[str(path)]):
+            return suite_slices('wama.demo', max_tests=max_tests)
+
+    def test_a_suite_under_the_bound_keeps_its_single_label(self):
+        self.assertEqual([(['wama.demo'], 30)], self._slices({'a': 10, 'b': 20}, max_tests=100))
+
+    def test_a_long_suite_is_cut_into_contiguous_balanced_slices(self):
+        counts = {name: 10 for name in 'abcdefghij'}            # 100 tests, bound 40 → 3 tranches
+        slices = self._slices(counts, max_tests=40)
+        self.assertEqual(3, len(slices))
+        flat = [module for chunk, _ in slices for module in chunk]
+        self.assertEqual(sorted(flat), flat, "les tranches sont contiguës dans l'ordre des noms")
+        self.assertEqual(len(counts), len(set(flat)), "chaque module dans UNE tranche")
+        self.assertEqual(100, sum(n for _, n in slices))
+        self.assertTrue(all(n <= 40 for _, n in slices), slices)
+
+    def test_the_common_suite_is_sliced_and_loses_no_module(self):
+        """Le cas réel, lu sur le disque : sans tranches, `wama.common` ne rend plus de verdict."""
+        from wama.common.nightly_suite import SLICE_MAX_TESTS, suite_slices, test_modules
+        slices = suite_slices('wama.common')
+        self.assertGreater(len(slices), 1)
+        flat = [module for chunk, _ in slices for module in chunk]
+        self.assertEqual(sorted(name for name, _ in test_modules('wama.common')), sorted(flat))
+        self.assertEqual(len(flat), len(set(flat)))
+        for chunk, tests in slices:
+            with self.subTest(first=chunk[0]):
+                self.assertLessEqual(tests, SLICE_MAX_TESTS * 1.2)
+
+    def test_a_slice_runs_its_modules_and_names_itself(self):
+        from wama.common.nightly_suite import _run_labels
+        with patch('wama.common.nightly_suite.subprocess.run',
+                   return_value=_process("Ran 12 tests in 2.000s\n\nOK\n")) as run:
+            ok, detail = _run_labels('wama.demo [2/3]', ['wama.demo.tests_a', 'wama.demo.tests_b'])({})
+        command = run.call_args.args[0]
+        self.assertEqual(['wama.demo.tests_a', 'wama.demo.tests_b', '--keepdb'], command[-3:])
+        self.assertTrue(ok)
+        self.assertIn('wama.demo [2/3]', detail)
+
+    def test_each_slice_is_its_own_scenario(self):
+        from wama.common import nightly_suite
+        slices = [(['wama.demo.tests_a'], 5), (['wama.demo.tests_b'], 6)]
+        with patch.object(nightly_suite, 'test_labels', return_value=['wama.demo']), \
+                patch.object(nightly_suite, 'suite_slices', return_value=slices), \
+                patch.object(nightly_suite, 'register') as register:
+            self.assertEqual(2, nightly_suite.register_scenarios())
+        ids = [call.kwargs['id'] for call in register.call_args_list]
+        self.assertEqual(['wama.demo.suite.1', 'wama.demo.suite.2'], ids)
+        self.assertTrue(all(call.kwargs['stage'] == 'suite' for call in register.call_args_list))
+
+
 class FunctionalGridSeparatesSubstrateFromAppsTest(TestCase):
     """
     Le SUBSTRAT n'est pas une app — remarque de Fabien, 2026-09-19, sur la page `/apps/`.

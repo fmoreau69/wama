@@ -415,19 +415,13 @@ def _modules_de_test(paquet: str):
     capacités (« ajouter un format = déposer un lecteur, jamais éditer le moteur »). La réponse est
     donc la même : on ne complète pas la liste au fil de l'eau, on supprime le besoin de la tenir.
     Écrire un fichier `tests_*.py` suffit désormais à le faire tourner la nuit.
-    """
-    import importlib
-    import pkgutil
 
-    racine = importlib.import_module(paquet)
-    out = []
-    for info in pkgutil.walk_packages(racine.__path__, prefix=f'{paquet}.'):
-        feuille = info.name.rsplit('.', 1)[-1]
-        # `tests_*` est la convention du monde ; `test_*` existe aussi (kinematics) et c'est le
-        # motif par défaut de Django — on accepte les deux plutôt que d'en imposer un après coup.
-        if feuille.startswith(('tests_', 'test_')):
-            out.append(info.name)
-    return sorted(out)
+    2026-11-28 : la découverte est celle du stage `suite` (`nightly_suite.test_modules`, le motif
+    de `unittest` lu sur le disque) — une seule lecture de « ce que Django lancera », au lieu d'un
+    `pkgutil.walk_packages` qui importait chaque sous-paquet pour en lister les noms.
+    """
+    from wama.common.nightly_suite import test_modules
+    return [name for name, _path in test_modules(paquet)]
 
 
 def _run_wama_data(ctx):
