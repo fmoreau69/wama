@@ -605,6 +605,7 @@ class EntryCardViewTest(_MediaCase):
         self.assertIn('data-wama-depot="attache"', html,
                       'a drop JOINS — even for an app whose drop creates a card on its page')
         self.assertNotIn('DetectBar', html, 'the lot bar creates cards: not rendered here')
+        self.assertNotIn('data-entry-add', html, 'nor « Ajouter » / « Lancer »: the Studio card composes')
         self.assertIn('id="studioEntryDrop"', html)
         from wama.studio.views import ENTRY_CARD_IDS
         self.assertIn('id="studioEntryIds"', html, 'the ids travel with the card, read by the modal')
@@ -626,7 +627,9 @@ class EntryCardViewTest(_MediaCase):
         from django.template.loader import render_to_string
         html = render_to_string('common/_new_item_card_v4.html',
                                 {'app_id': 'anonymizer', 'drop_zone_id': 'z', 'file_input_id': 'f'})
-        self.assertIn('data-wama-depot="cree"', html)
+        # On its page the card CREATES — by its buttons since the explicit gesture (Fabien,
+        # 2026-11-25): a drop joins everywhere, « Ajouter » and the lot bar create.
+        self.assertIn('data-entry-add="import"', html)
         self.assertIn('DetectBar', html)
 
     def test_an_unknown_app_is_not_served(self):

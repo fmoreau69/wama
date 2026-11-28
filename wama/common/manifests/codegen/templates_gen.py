@@ -601,7 +601,7 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
     #     des pages de l'imager, du composer et de l'avatarizer. Jusqu'au 2026-10-19, une jumelle
     #     « attache » émettait la voie qui CRÉE : un fichier déposé y naissait élément, à côté du
     #     bouton « Ajouter » de la même card.
-    if entry['drop_creates']:
+    if entry['work_suffices']:
         import_js = f'''    // Fichier ORDINAIRE (dépôt, clic, médiathèque) : le maillon qu'aucune brique ne portait.
     {IMPORT_VAR} = WamaImport({{
         uploadUrl:      "{{% url '{app}:{rp}{route_upload}' %}}",

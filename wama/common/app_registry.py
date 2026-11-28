@@ -797,7 +797,8 @@ def entry_form(ports) -> dict:
     dit déjà ce qu'il exige (`required`) et avec quels autres il s'échange (`one_of`, « l'un OU
     l'autre ») : `app_input_ports` (l'union des MODÈLES), plus les ports que l'app consomme elle-même.
     Un port SUFFIT À CRÉER un élément quand il remplit seul toute l'obligation. D'où :
-      • `drop_creates` — le port de travail PRINCIPAL (le premier) suffit : un dépôt CRÉAIT l'élément
+      • `work_suffices` (ex-`drop_creates`, renommé le 2026-11-28) — le port de travail PRINCIPAL
+        (le premier) suffit seul à l'obligation : un dépôt CRÉAIT l'élément
         (anonymizer, converter…) ; sinon le fichier se JOINT et « Ajouter » crée (imager, composer,
         avatarizer). ⚠ Depuis le 2026-11-25 (geste explicite, décision de Fabien), un dépôt ne crée
         plus rien sur la card v4 : le drapeau dit seulement que le port de travail suffit SEUL — la
@@ -843,7 +844,7 @@ def entry_form(ports) -> dict:
     needs += [exchangeable(i) for i, p in by_id.items() if p.get('one_of')]
     creating = [i for i, p in by_id.items() if p.get('group') in ('travail', 'prompt')
                 and all(i in need for need in needs)]
-    drop_creates = bool(work) and work in creating
+    work_suffices = bool(work) and work in creating
     # `needs` (2026-11-25, décision de Fabien « geste explicite ») : l'obligation elle-même, un
     # groupe par exigence — chaque groupe doit compter au moins un port rempli. La card en déduit
     # QUAND « Ajouter à la file » et « Lancer » deviennent actifs (`wama-input-slots.js`) ; un
@@ -853,8 +854,11 @@ def entry_form(ports) -> dict:
         group = sorted(need)
         if group and group not in groups:
             groups.append(group)
-    return {'creating': creating, 'drop_creates': drop_creates, 'work': work,
-            'prompt': prompt if prompt and (prompt in creating or not drop_creates) else '',
+    # `drop_creates` : ALIAS de `work_suffices` le temps que le gabarit de la card, relu à chaud par
+    # le serveur en service, passe au nouveau nom (après la relance) — puis retiré.
+    return {'creating': creating, 'work_suffices': work_suffices, 'drop_creates': work_suffices,
+            'work': work,
+            'prompt': prompt if prompt and (prompt in creating or not work_suffices) else '',
             'needs': groups}
 
 

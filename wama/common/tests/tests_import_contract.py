@@ -73,7 +73,7 @@ def _portees():
         files = cc._AppFiles(app)
         if cc._import_front(files)[0] is not True:
             continue
-        if not input_slots(app).entry['drop_creates']:
+        if not input_slots(app).entry['work_suffices']:
             continue
         declared = {e.lower() for e in spec.get('input_extensions', ())}
         witness = next((_WITNESSES[n] for n in spec.get('input_types', ())

@@ -2112,7 +2112,7 @@ class EntryFormComesFromThePortsTest(TestCase):
     def _form(self, *ports):
         from wama.common.app_registry import entry_form
         e = entry_form(list(ports))
-        return ('mixed' if e['drop_creates'] and e['prompt'] else 'drop' if e['drop_creates']
+        return ('mixed' if e['work_suffices'] and e['prompt'] else 'drop' if e['work_suffices']
                 else 'attach'), e
 
     def test_the_needs_are_the_obligation_one_group_per_requirement(self):

@@ -2124,8 +2124,27 @@ nocturnes : `<app>.import` dépose PUIS clique « Ajouter » — celui de la voi
 la page quand le port déposé suffit seul (`data-wama-needs`) ; une card née au dépôt est rouge, une
 requête de détection (`media-probe/`) ne l'est pas —, `.add` et
 `.attach_lot` visent `[data-entry-add]`, les montages par dépôt cliquent après (`_add_after_deposit`).
-⏳ Reste : la page « Direct » (§11.8 exigence 6), le Speak ramené à ce bouton, la jauge « dossier »
-de `recursive_import` à remesurer (non applicable aux cards qui joignaient).
+**Restes, traités le 2026-11-28 (Fabien : « tu peux poursuivre ») :**
+- ✅ « Lancer » joué au navigateur (converter, sans GPU) : grisé vide, actif rempli, aucune requête
+  avant le clic, création puis ▶, élément SUCCESS.
+- ✅ Jauge « dossier » (`recursive_import`) remesurée : la branche NON APPLICABLE des cards qui
+  joignent est retirée (un dossier y remplit le port, un lot au clic), et le clic se cherche hors
+  des commentaires (`find_code` : l'avatarizer était vert par son commentaire « Pas de
+  `folder_input_id` »). Avant/après sur les 22 cards : imager, imager_01, avatarizer,
+  avatarizer_01 → PARTIEL (le dépôt d'un dossier marche, aucun bouton ne l'offre au clic) ; composer
+  et writer_01 → non applicables par leurs `input_types` ; rien d'autre ne bouge. ⏳ Le clic
+  « dossier » de l'imager et de l'avatarizer (`folder_input_id` + `folderInputId`), avec le geste
+  `<app>.folder_import` qui clique l'ajout de la page — fichiers en cours d'édition par une autre
+  session ce jour-là.
+- 🔄 `drop_creates` → `work_suffices` (le port de travail suffit seul) : lecteurs Python renommés ;
+  l'ancien nom reste un ALIAS de `entry_form` tant que le gabarit de la card, relu à chaud par le
+  serveur en service, le lit — il passe au nouveau nom après la relance, l'alias se retire alors.
+- ⏳ L'URL du port principal d'une card dont le port suffit garde son bouton, qui crée tout de
+  suite (un lot d'une ligne) : pour qu'elle REMPLISSE la card comme un fichier, la vue d'ajout doit
+  recevoir l'URL comme tout port (`WAMA_INGEST`) — c'est le contrat « chaque port sous son id » que
+  le chantier des entrées écrit (`fileField`, `received_work`, 2026-11-27) : la suite de ce
+  chantier, pas une voie à part.
+- ⏳ La page « Direct » (§11.8 exigence 6), le Speak ramené à « Ajouter à la file ».
 
 > **L'aperçu de voix du synthesizer ne passe par AUCUN chemin commun côté lecture, ni par le
 > chemin de la synthèse côté serveur** (mesuré le 2026-09-28, `synthesizer/views.py::voice_preview`

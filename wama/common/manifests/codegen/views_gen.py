@@ -53,7 +53,8 @@ def card_entry(body: dict, fields=None) -> dict:
     qu'ils ne divergent jamais ; égale à celle que la card rend à l'exécution (`input_slots`), qui
     applique la même fonction aux mêmes ports.
 
-    {'drop_creates' : un dépôt sur le port de travail principal CRÉE l'élément ;
+    {'work_suffices' : le port de travail principal suffit seul (ex-`drop_creates` : un dépôt y
+                       CRÉAIT l'élément jusqu'au geste explicite du 2026-11-25) ;
      'adds'         : la card a son bouton « Ajouter à la file » — consigne et/ou fichiers JOINTS
                       (forme ATTACHE : imager, composer, avatarizer ; forme MIXTE : synthesizer,
                       Translator, où la consigne seule et le fichier seul suffisent chacun) ;
@@ -71,8 +72,8 @@ def card_entry(body: dict, fields=None) -> dict:
     instantanée — `ROADMAP §10.B`)."""
     from wama.common.app_registry import entry_form
     form = entry_form((body.get('ports') or {}).get('inputs') or [])
-    return {'drop_creates': form['drop_creates'],
-            'adds': bool(form['prompt']) or (bool(form['work']) and not form['drop_creates']),
+    return {'work_suffices': form['work_suffices'],
+            'adds': bool(form['prompt']) or (bool(form['work']) and not form['work_suffices']),
             'prompt_field': prompt_port_field(body, fields) if form['prompt'] else '',
             'work_port': form['work'] or ''}
 

@@ -1849,16 +1849,20 @@ def _recursive_import(f: _AppFiles):
     TOUS les fichiers déposés et « Ajouter à la file » crée un élément par fichier, puis un lot
     (`CARD_DESIGN.md §Le LOT n'a PAS de port`, `WamaApp.addToQueue`). Le verdict NON APPLICABLE
     n'a pas été remesuré contre le geste `<app>.folder_import` depuis : point ouvert.
+    ✅ Tranché le 2026-11-28 (geste explicite du 2026-11-25 : un dépôt REMPLIT toute card v4, seuls
+    « Ajouter » et « Lancer » créent) : un dossier déposé sur une card qui joint remplit son port
+    principal de N fichiers et le clic en fait un lot de N — le motif « pas d'objet » est faux, la
+    branche NON APPLICABLE des cards qui joignent est RETIRÉE. Mesuré avant le retrait : six cards
+    en sortaient par lui seul (avatarizer_01, composer et _01, imager et _01, writer_01) ; elles
+    suivent désormais la règle commune (clic → vert, dépôt seul → partiel), l'exemption par
+    `input_types` restant la seule.
     """
-    clic = f.find(TEMPLATES + JS, r'webkitdirectory|folder_input_id|folderInputId')
+    # `find_code`, pas `find` (2026-11-28) : l'avatarizer était VERT par le commentaire de son
+    # gabarit qui dit « Pas de `folder_input_id` » — la leçon de `find_code` (19/08), restée hors
+    # de ce motif.
+    clic = f.find_code(TEMPLATES + JS, r'webkitdirectory|folder_input_id|folderInputId')
     if clic:
         return True, clic
-    if f.find_code(TEMPLATES, r'common/_new_item_card_v4\.html'):
-        from wama.common.templatetags.wama_actions import input_slots
-        if not input_slots(f.app).entry['drop_creates']:
-            return None, ("card en mode ATTACHE (forme d'entrée déduite des ports) : un dossier n'a "
-                          f"pas d'objet sur un port qui se joint — le geste `{f.app}.folder_import` "
-                          "ne peut pas s'y jouer")
     drop = f.find_code(JS + TEMPLATES, r'WamaFolderImport|WamaImport\s*\(')
     from wama.common.app_registry import APP_CATALOG
     kinds = set((APP_CATALOG.get(f.app) or {}).get('input_types') or ())

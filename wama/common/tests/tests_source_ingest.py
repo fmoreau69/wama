@@ -326,7 +326,7 @@ class TheEntryCardFollowsTheIngestOfItsModelTest(TestCase):
             with self.subTest(app=app, domain=dom):
                 source = primary.get('url')
                 self.assertEqual(bool(source), 'id="c-url"' in html)
-                if source and ports.entry.get('drop_creates'):
+                if source and ports.entry.get('work_suffices'):
                     self.assertIn('data-url-lot="b" data-url-input="c-url"', html)
                 elif source:
                     self.assertIn(f'data-port-url-field="{source}"', html)
@@ -359,7 +359,10 @@ class TheEntryCardFollowsTheIngestOfItsModelTest(TestCase):
             var sent = [], cfgs = [];
             var btn = {id: 'c-url-submit', dataset: {urlLot: 'audioBatch', urlInput: 'c-url'}};
             var card = {dataset: {}, querySelectorAll: function (sel) {
-                return sel === '[data-url-lot]' ? [btn] : []; }};
+                return sel === '[data-url-lot]' ? [btn] : []; },
+                // La card juge aussi ses boutons au câblage (`checkReady`, geste explicite du
+                // 2026-11-25) : sans bouton d'ajout ici, rien à juger.
+                querySelector: function () { return null; }, getAttribute: function () { return null; }};
             var window = {
               WamaApp: {initUrlImport: function (cfg) { cfgs.push(cfg); return {}; }, toast: function () {}},
               WamaBatchImport: {instances: {

@@ -380,6 +380,19 @@ class ImportDeDossierTest(SimpleTestCase):
         f = self._app({'static/js/index.js': 'WamaFolderImport.collect(e.dataTransfer)'})
         self.assertEqual(cc._recursive_import(f)[0], 'partial')
 
+    def test_a_comment_naming_the_folder_input_is_not_an_affordance(self):
+        """L'avatarizer était VERT par son commentaire « Pas de `folder_input_id` » (2026-11-28)."""
+        f = self._app({'templates/index.html': "{% comment %}Pas de folder_input_id ici.{% endcomment %}",
+                       'static/js/index.js': "WamaImport({ dropZoneId: 'z' });"})
+        self.assertEqual(cc._recursive_import(f)[0], 'partial')
+
+    def test_a_card_that_joins_is_measured_like_any_other(self):
+        """Geste explicite (2026-11-25) : un dossier déposé sur une card qui JOINT remplit son port
+        et fait un lot au clic — plus de NON APPLICABLE pour l'imager, qui joint."""
+        f = self._app({'static/js/index.js': "WamaImport({ dropZoneId: 'z', attach: 'card' });"})
+        f.app = 'imager'
+        self.assertEqual(cc._recursive_import(f)[0], 'partial')
+
     def test_ni_l_un_ni_l_autre_reste_ROUGE(self):
         f = self._app({'static/js/index.js': 'const x = 1;'})
         self.assertIs(cc._recursive_import(f)[0], False)
