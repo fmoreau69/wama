@@ -2187,6 +2187,14 @@ pour ce que `themes.py` déclare autrement.
    `tests_nightly_suite.NightlySuiteSlicesTest` (contre-épreuve : plafond neutralisé → rouge).
    Le temps total de la campagne ne baisse pas : la suite du commun y prend ~75 min au lieu des
    40 où elle était coupée. Le `--durations` reste à faire.
+   ✅ *Éprouvé le jour même par le lanceur de campagne* (`run_nightly_tests --id
+   wama.common.suite.5`) : **un verdict rendu**, 1 460 tests en 1 080 s (0,74 s par test ; 1 168 s
+   pour le scénario, démarrage compris), soit la moitié du plafond. Verdict ROUGE (19 échecs,
+   3 erreurs), et ce rouge n'est pas dû au découpage : les mêmes échecs reviennent quand on lance
+   seuls leurs modules (`tests_tool_api_twins`, `tests_turn_bounds`, `tests_voice_refs`,
+   `tests_touch`, `tests_wama_params_options`). Ils viennent du travail non commité d'autres
+   instances dans l'arbre de ce jour-là : JS/CSS du commun et leurs copies servies, outils de
+   création de l'assistant. Non attribués plus avant ici.
 2. **`--parallel`** : le levier le plus gros à portée (16 cœurs). ⚠ La base de test est PARTAGÉE
    entre instances (`/cloture §2a`) : Django clone la base par processus (`test_<nom>_1…N`) —
    compatible si chaque lanceur garde son nom de base ; à éprouver sur une base à part.
