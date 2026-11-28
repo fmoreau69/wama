@@ -367,6 +367,127 @@ def face_marks(rel) -> dict:
         return {}
 
 
+def card_face_marks(card, rel, axis: bool = False) -> dict:
+    """Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
+    (`ROUTE §10.7.14 ㉑`, décisions du 2026-11-28) : `{'file', 'main', 'tracks': [...], 'held'}`,
+    sous les clés de la CARD, celles que lit sa route de marques (`marks_answer`).
+
+      • les pistes du FICHIER montré (`face_marks`), sous `<place>.<piste>` quand ce fichier est
+        l'un de ceux que la card porte (`held` : ses lignes se lisent par la card) ; sinon sous
+        leurs clés de fichier, `held` faux — l'index se montre, les lignes ne se lisent pas par
+        elle ;
+      • quand la face montre l'AXE de la card (`axis` : le média de son entrée), les pistes que
+        son app DÉCLARE — dites sans être lues (`describe`) : une transcription porte des dizaines
+        de milliers de mots, et un aperçu se demande pour chaque card d'une file. Leur nombre vient
+        avec leurs lignes.
+
+    `main` : la piste de la ligne segmentée — la principale que l'app déclare sur son axe, sinon
+    celle du fichier. {} quand la face n'a aucune piste. Ne lève jamais."""
+    from wama.common.catalog.marks import describe, tracks_of
+    try:
+        said = face_marks(rel) if rel else {}
+        place = next((at for at, held in card_media(card) if held == said.get('file')), None)
+        prefix = f'{place}{PLACE_SEP}' if place is not None else ''
+        filed = [{**track, 'key': prefix + track['key']} for track in said.get('tracks', ())]
+        declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
+        if not (filed or declared):
+            return {}
+        main = next((t['key'] for t in declared if t['main']), '') or (
+            prefix + said['main'] if said.get('main') else '')
+        return {'file': said.get('file', ''), 'main': main, 'tracks': declared + filed,
+                'held': bool(declared) or place is not None}
+    except Exception:
+        return {}
+
+
+# ── LIRE PAR PAGES — l'assistant et la page, un seul corps ─────────────────────────────────────
+#
+# `get_item_marks` / `get_file_marks` (l'assistant) et la route de marques d'un élément (la zone
+# temporelle d'une card, `preview_utils.unified_marks`) rendent la même réponse : l'index des pistes
+# d'un porteur, ou une piste — entière ou bornée — par pages. Seuls changent la taille d'une page
+# (le budget d'un résultat d'outil ; ce qu'une ligne de temps dessine) et, pour la page, la forme
+# ALLÉGÉE d'une marque.
+
+#: Ce qu'une marque ALLÉGÉE ne garde pas : ce que le lecteur écrit pour suivre une marque (son
+#: origine, sa parenté, d'où elle dérive) — une ligne de temps dessine des bornes et ce que la
+#: piste déclare.
+LIGHT_DROPPED = ('origin', 'parent', 'source_ranks', 'touched')
+#: La longueur gardée d'un texte dans une marque allégée (le texte d'une phrase : une infobulle).
+LIGHT_TEXT = 120
+
+
+def light_mark(mark: dict) -> dict:
+    """Une marque pour une LIGNE DE TEMPS : ses bornes, ce que sa piste déclare (un texte long
+    coupé), `masked` — rien de ce qui sert à la suivre."""
+    return {name: (value[:LIGHT_TEXT] + '…' if isinstance(value, str) and len(value) > LIGHT_TEXT
+                   else value)
+            for name, value in mark.items() if name not in LIGHT_DROPPED}
+
+
+def marks_answer(result: dict, holder, name: str, track: str = '', start=None, end=None,
+                 within_track: str = '', within_mark=None, limit=None, offset=0, *,
+                 tracks=None, facts=None, limits: Tuple[int, int] = (50, 100),
+                 light: bool = False) -> dict:
+    """La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
+    par pages — pour un porteur quel qu'il soit : une card et ses pistes (`card_tracks`), un
+    fichier et ses pistes dites sur place (`media_tracks`). `result` porte l'adresse du porteur,
+    `name` le nomme dans un refus ; `facts` ajoute à l'index ce que l'appelant sait de plus de
+    chaque piste (où en est son analyse) ; `limits` : la taille d'une page, par défaut et au plus ;
+    `light` : chaque marque allégée (`light_mark`). Ne lève jamais : un refus se dit (`error`)."""
+    import logging
+
+    from wama.common.catalog import marks
+    stated = [t.key for t in (tracks if tracks is not None else marks.tracks_of(holder))]
+    for key in (track, within_track):
+        if key and key not in stated:
+            return {'error': f"Piste inconnue : '{key}'. Pistes de {name} : "
+                             f"{', '.join(stated)}."}
+    try:
+        limit = max(1, min(int(limit or limits[0]), limits[1]))
+        offset = max(0, int(offset or 0))
+    except (TypeError, ValueError):
+        limit, offset = limits[0], 0
+
+    ranged = start is not None or bool(within_track)
+    try:
+        if ranged and track and not within_track:
+            # UNE piste entre deux bornes : elle seule est lue (`read_span` les lit toutes pour
+            # dire ce que chacune a dans la plage — l'index, ou une plage posée par une marque).
+            try:
+                low, high = float(start), (None if end is None else float(end))
+            except (TypeError, ValueError):
+                raise ValueError(f"plage illisible : {start!r} → {end!r} (des secondes)")
+            result['span'] = {'start': low, 'end': high}
+            entries = marks.bounded(marks.read_track(holder, track, tracks), low, high)
+        else:
+            if ranged:
+                span, in_span = marks.read_span(holder, start, end, key=within_track,
+                                                rank=within_mark, tracks=tracks)
+                result['span'] = span
+            if not track:
+                result['tracks'] = [
+                    {'key': key, **said, **((facts or {}).get(key) or {}),
+                     **({'in_span': len(in_span[key])} if ranged else {})}
+                    for key, said in marks.outline(holder, tracks).items()]
+                return result
+            entries = in_span[track] if ranged else [
+                {'rank': rank, 'mark': mark}
+                for rank, mark in enumerate(marks.read_track(holder, track, tracks))]
+    except (IndexError, ValueError) as e:       # un rang sans marque, une plage mal posée
+        return {**result, 'error': str(e)}
+    except Exception as e:                      # une source ne doit jamais casser la porte
+        logging.getLogger(__name__).warning('[marques] %s : lecture en échec : %s', name, e)
+        return {**result, 'error': f"Marques illisibles pour {name} : {e}"}
+
+    page = entries[offset:offset + limit]
+    if light:
+        page = [{**entry, 'mark': light_mark(entry['mark'])} for entry in page]
+    result.update(track=track, marks=page, total=len(entries), returned=len(page))
+    if offset + len(page) < len(entries):
+        result['next_offset'] = offset + len(page)
+    return result
+
+
 def _checked_params(producer: Producer, params: Optional[dict]) -> dict:
     """Les réglages d'une analyse, par LA porte de la fonction déclarée (types, bornes, refus
     nommés) ; sans fonction au catalogue, tels quels."""

@@ -434,6 +434,79 @@ class CardFileTracksTest(TestCase):
         self.assertEqual(['lines'], [t.key for t in tracks if t.main])
         self.assertEqual([], self.marks.validate(tracks), 'one statement, the common control')
 
+    def _state_lines(self):
+        from wama.common.catalog.data_types import DataType
+        previous = self.marks._REGISTRY.get(GetItemMarksTest.LABEL)
+        self.marks.register_tracks(GetItemMarksTest.LABEL, (self.marks.Track(
+            'lines', 'Lines', source=lambda card: [
+                {'start': 0, 'end': 4, 'text': 'a' * 500}, {'start': 4, 'end': 9, 'text': 'b'}],
+            kind=DataType.SEGMENTS, attributes=('text',), main=True),))
+        self.addCleanup(lambda: self.marks._REGISTRY.__setitem__(GetItemMarksTest.LABEL, previous)
+                        if previous is not None else self.marks._REGISTRY.pop(
+                            GetItemMarksTest.LABEL, None))
+
+    def test_the_page_reads_the_same_tracks_by_the_route_of_the_item_lightened(self):
+        """2026-11-28, the time zone of a card : the page reads the tracks of an item by a route
+        addressed as its preview — the body of the assistant's tool, marks lightened (bounds and
+        what the track states, a long text cut, nothing of what follows a mark)."""
+        from django.urls import reverse
+        self._state_lines()
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        self.assertTrue(self.mm.make_media_marks(video, self.KEY))
+        url = reverse('common:unified_marks', args=['imager', self.item.pk])
+        self.client.force_login(self.moi)
+        listed = self.client.get(url).json()
+        told = T.get_item_marks(self.moi, 'imager', self.item.pk)
+        self.assertEqual([t['key'] for t in told['tracks']], [t['key'] for t in listed['tracks']])
+        self.assertEqual(told['tracks'], listed['tracks'], 'one body : the tool and the page')
+        cuts = self.client.get(url, {'track': f'output_video.{self.KEY}'}).json()
+        self.assertEqual([{'rank': 0, 'mark': {'start': 0.0, 'end': 3.0}},
+                          {'rank': 1, 'mark': {'start': 3.0, 'end': 7.0}}], cuts['marks'])
+        lines = self.client.get(url, {'track': 'lines'}).json()
+        text = lines['marks'][0]['mark']['text']
+        self.assertEqual((self.mm.LIGHT_TEXT + 1, '…'), (len(text), text[-1]))
+        self.assertEqual({'start': 4.0, 'end': 9.0, 'text': 'b'}, lines['marks'][1]['mark'])
+        window = self.client.get(url, {'track': 'lines', 'start': '5', 'end': '8'}).json()
+        self.assertEqual(([1], {'start': 5.0, 'end': 8.0}),
+                         ([m['rank'] for m in window['marks']], window['span']),
+                         'the window the page shows : ranks of the whole track')
+        paged = self.client.get(url, {'track': 'lines', 'limit': '1'}).json()
+        self.assertEqual((2, 1, 1), (paged['total'], paged['returned'], paged['next_offset']))
+        port = next(t['key'] for t in listed['tracks'] if t['key'].endswith(self.KEY)
+                    and not t['key'].startswith('output_video'))
+        waiting = self.client.get(url, {'track': port})
+        self.assertEqual((200, 'pending'), (waiting.status_code, waiting.json()['status']))
+        self.assertNotIn('marks', waiting.json())
+        self.assertEqual(400, self.client.get(url, {'track': 'absent'}).status_code)
+        self.client.force_login(_utilisateur('autre_card_tracks'))
+        self.assertEqual(403, self.client.get(url).status_code, 'the rule of the preview')
+
+    def test_a_face_names_its_tracks_under_the_keys_of_the_item(self):
+        """The preview says, for the face it shows, the tracks of the time zone : those of the file
+        shown, under their place in the item ; on the face that shows the item's AXIS, those the
+        app states too — stated without being read, the main one theirs."""
+        self._state_lines()
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        face = self.mm.card_face_marks(self.item, video)
+        self.assertEqual((video, '', True, [f'output_video.{self.KEY}']),
+                         (face['file'], face['main'], face['held'], [t['key'] for t in face['tracks']]))
+        on_axis = self.mm.card_face_marks(self.item, video, axis=True)
+        self.assertEqual(('lines', ['lines', f'output_video.{self.KEY}']),
+                         (on_axis['main'], [t['key'] for t in on_axis['tracks']]))
+        self.assertNotIn('count', on_axis['tracks'][0], 'a stated track is not read for a preview')
+        self.assertIn('count', on_axis['tracks'][1])
+        # Un fichier que la card ne porte pas : ses pistes se disent, sous leurs clés de fichier —
+        # la card ne lit pas leurs lignes.
+        import os
+        stray = f'users/{self.moi.pk}/elsewhere/other.mp4'
+        os.makedirs(os.path.dirname(os.path.join(self.root, stray)), exist_ok=True)
+        open(os.path.join(self.root, stray), 'wb').close()
+        apart = self.mm.card_face_marks(self.item, stray)
+        self.assertEqual((False, [self.KEY]), (apart['held'], [t['key'] for t in apart['tracks']]))
+        self.assertEqual({}, self.mm.card_face_marks(self.item, f'users/{self.moi.pk}/notes.txt'))
+        self.assertEqual({}, self.mm.card_face_marks(self.item, ''))
+
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
         self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')
         self.assertEqual([], self.mm.card_media(self.item))

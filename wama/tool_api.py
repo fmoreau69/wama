@@ -3492,49 +3492,14 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
 
 def _marks_answer(result: dict, holder, name: str, track, start, end, within_track, within_mark,
                   limit, offset, tracks=None, facts=None) -> dict:
-    """La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
-    par pages — pour un porteur quel qu'il soit : une card et ses pistes déclarées
-    (`get_item_marks`), un fichier et ses pistes dites sur place (`tracks`, `get_file_marks`).
-    `result` porte l'adresse du porteur, `name` le nomme dans un refus ; `facts` ajoute à l'index
-    ce que l'appelant sait de plus de chaque piste (où en est son analyse)."""
-    from wama.common.catalog import marks
-    stated = [t.key for t in (tracks if tracks is not None else marks.tracks_of(holder))]
-    for key in (track, within_track):
-        if key and key not in stated:
-            return {'error': f"Piste inconnue : '{key}'. Pistes de {name} : "
-                             f"{', '.join(stated)}."}
-    try:
-        limit = max(1, min(int(limit or MARKS_LIMIT), MARKS_LIMIT_MAX))
-        offset = max(0, int(offset or 0))
-    except (TypeError, ValueError):
-        limit, offset = MARKS_LIMIT, 0
-
-    ranged = start is not None or bool(within_track)
-    try:
-        if ranged:
-            span, in_span = marks.read_span(holder, start, end, key=within_track,
-                                            rank=within_mark, tracks=tracks)
-            result['span'] = span
-        if not track:
-            result['tracks'] = [
-                {'key': key, **said, **((facts or {}).get(key) or {}),
-                 **({'in_span': len(in_span[key])} if ranged else {})}
-                for key, said in marks.outline(holder, tracks).items()]
-            return result
-        entries = in_span[track] if ranged else [
-            {'rank': rank, 'mark': mark}
-            for rank, mark in enumerate(marks.read_track(holder, track, tracks))]
-    except (IndexError, ValueError) as e:       # un rang sans marque, une plage mal posée
-        return {**result, 'error': str(e)}
-    except Exception as e:                      # une source ne doit jamais casser la porte
-        logger.warning(f"[tool_api] marques de {name} : lecture en échec : {e}")
-        return {**result, 'error': f"Marques illisibles pour {name} : {e}"}
-
-    page = entries[offset:offset + limit]
-    result.update(track=track, marks=page, total=len(entries), returned=len(page))
-    if offset + len(page) < len(entries):
-        result['next_offset'] = offset + len(page)
-    return result
+    """La réponse d'une lecture de marques pour un porteur quel qu'il soit : une card et ses pistes
+    (`get_item_marks`), un fichier et ses pistes dites sur place (`get_file_marks`). Le corps est
+    COMMUN à la page (`media_marks.marks_answer`, que lit aussi la zone temporelle d'une card) ;
+    l'assistant y met la taille de page que tient un résultat d'outil."""
+    from wama.common.utils import media_marks
+    return media_marks.marks_answer(result, holder, name, track, start, end, within_track,
+                                    within_mark, limit, offset, tracks=tracks, facts=facts,
+                                    limits=(MARKS_LIMIT, MARKS_LIMIT_MAX))
 
 
 @tool_effect(READ)

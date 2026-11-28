@@ -998,6 +998,80 @@ def _downloads(app_name, instance, ready) -> list:
             for e in entries_for_app(app_name, available_formats(app_name, instance))]
 
 
+def _viewed_item(request, app_name: str, pk):
+    """L'élément qu'une route d'aperçu désigne, pour qui a le droit de le VOIR : `(élément, None)`,
+    ou `(None, le refus)` — surface inconnue, élément absent, accès refusé. La règle de l'aperçu,
+    écrite une fois pour lui et pour ses routes sœurs (`unified_marks`)."""
+    if not PreviewRegistry.is_registered(app_name):
+        logger.warning(f"Preview requested for unregistered app: {app_name}")
+        return None, HttpResponseNotFound(f"App '{app_name}' not registered for preview")
+    model_class = PreviewRegistry.get_model(app_name)
+    if not model_class:
+        return None, HttpResponseNotFound(f"Model not found for app '{app_name}'")
+    try:
+        instance = get_object_or_404(model_class, pk=pk)
+    except Exception as e:
+        logger.error(f"Error fetching {app_name} instance {pk}: {e}")
+        return None, HttpResponseNotFound(f"Instance not found")
+    viewer = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
+    if not PreviewRegistry.check_permission(app_name, instance, viewer):
+        return None, HttpResponseForbidden("You do not have access to this file.")
+    return instance, None
+
+
+#: Les marques d'une page de la route `unified_marks`, par défaut et au plus : ce qu'une ligne de
+#: temps dessine d'un coup. Une transcription de deux heures porte ~4 000 phrases (trois pages) et
+#: dix fois plus de mots — la page les demande alors par la FENÊTRE qu'elle montre (`start`, `end`).
+MARKS_PAGE, MARKS_PAGE_MAX = 2000, 5000
+
+
+def unified_marks(request, app_name: str, pk):
+    """Les PISTES de marques d'un élément, pour la PAGE — la zone temporelle sous son aperçu
+    (`ROUTE §10.7.14 ㉑`). Le jumeau de l'outil `get_item_marks` de l'assistant, sur le même corps
+    (`media_marks.marks_answer`) et les mêmes pistes (`media_marks.card_tracks` : celles que l'app
+    déclare, celles des fichiers que la card porte, clés `<place>.<piste>`), adressé comme l'aperçu
+    (`<surface>/<clé>`) et ouvert à qui peut voir l'élément.
+
+    Sans `track` : l'index des pistes. Avec `track` : ses marques ALLÉGÉES (`light_mark`), par
+    pages (`offset`, `limit`), bornées à une fenêtre (`start`, `end`, en secondes) quand la page en
+    montre une. Une piste de fichier pas encore analysée répond `status` (`pending`, `failed`,
+    `none`) : une page qui s'ouvre met une RÈGLE en file ; une analyse à MODÈLE (`on_demand`) ne
+    part pas d'un dépliage — elle se demande."""
+    instance, refusal = _viewed_item(request, app_name, pk)
+    if refusal is not None:
+        return refusal
+    from . import media_marks
+
+    def seconds(name):
+        value = request.GET.get(name)
+        try:
+            return None if value in (None, '') else float(value)
+        except ValueError:
+            return None
+
+    track = request.GET.get('track') or ''
+    result = {'app': app_name, 'id': instance.pk}
+    try:
+        tracks = media_marks.card_tracks(instance)
+        if not tracks:
+            return JsonResponse({**result, 'tracks': []})
+        states = media_marks.card_marks_state(instance, retry_failed=True)
+        if track in states and states[track]['status'] != 'ready':
+            return JsonResponse({**result, 'track': track,
+                                 **{name: states[track][name] for name in ('status', 'on_demand')
+                                    if name in states[track]}})
+        answer = media_marks.marks_answer(
+            result, instance, f'{app_name}#{pk}', track, seconds('start'), seconds('end'),
+            limit=request.GET.get('limit'), offset=request.GET.get('offset'), tracks=tracks,
+            facts={key: {name: state[name] for name in ('status', 'on_demand') if name in state}
+                   for key, state in states.items()},
+            limits=(MARKS_PAGE, MARKS_PAGE_MAX), light=True)
+    except Exception as e:
+        logger.error(f"Error reading marks for {app_name}/{pk}: {e}")
+        return JsonResponse({**result, 'error': str(e)}, status=500)
+    return JsonResponse(answer, status=400 if 'error' in answer else 200)
+
+
 def unified_preview(request, app_name: str, pk: int):
     """
     Unified preview endpoint for any registered app.
@@ -1010,28 +1084,9 @@ def unified_preview(request, app_name: str, pk: int):
     Returns:
         JsonResponse with preview data or error
     """
-    # Check if app is registered
-    if not PreviewRegistry.is_registered(app_name):
-        logger.warning(f"Preview requested for unregistered app: {app_name}")
-        return HttpResponseNotFound(f"App '{app_name}' not registered for preview")
-
-    # Get the model class
-    model_class = PreviewRegistry.get_model(app_name)
-    if not model_class:
-        return HttpResponseNotFound(f"Model not found for app '{app_name}'")
-
-    # Get the instance
-    try:
-        instance = get_object_or_404(model_class, pk=pk)
-    except Exception as e:
-        logger.error(f"Error fetching {app_name} instance {pk}: {e}")
-        return HttpResponseNotFound(f"Instance not found")
-
-    # Check permissions
-    viewer = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-
-    if not PreviewRegistry.check_permission(app_name, instance, viewer):
-        return HttpResponseForbidden("You do not have access to this file.")
+    instance, refusal = _viewed_item(request, app_name, pk)
+    if refusal is not None:
+        return refusal
 
     # Get preview data using the registered adapter
     try:
@@ -1118,11 +1173,14 @@ def unified_preview(request, app_name: str, pk: int):
             logger.warning(f"Preview {app_name}/{pk} : partition indisponible : {exc}")
         # Les PISTES du média que montre cette face (2026-11-26, Fabien : « la piste doit suivre le
         # média concerné par la preview ») : les plans d'une vidéo, les parties d'un morceau —
-        # lues sur l'ORIGINAL, avant qu'une copie de lecture ne prenne sa place.
+        # lues sur l'ORIGINAL, avant qu'une copie de lecture ne prenne sa place. Et, sur la face
+        # qui montre l'AXE de la card (le média de son entrée), les pistes que son app déclare —
+        # sous les clés que lit la route de marques de l'élément (`unified_marks`, 2026-11-28).
         shown = _media_rel(data.get('url')) if data.get('url') else None
         if shown:
-            from wama.common.utils.media_marks import face_marks
-            marks = face_marks(shown)
+            from wama.common.utils.media_marks import card_face_marks
+            entered = _media_rel(preview_data.get('url')) if has_input else None
+            marks = card_face_marks(instance, shown, axis=shown == entered)
             if marks:
                 data['marks'] = marks
         _add_server_peaks(data)

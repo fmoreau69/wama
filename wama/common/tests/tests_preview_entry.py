@@ -118,19 +118,26 @@ class EntryFaceTest(TestCase):
     def test_a_face_that_shows_a_media_carries_its_tracks_and_its_main_one(self):
         """2026-11-26 (Fabien : « la piste doit suivre le média concerné par la preview ») : the
         face that shows an audio says that file's tracks — the parts of the song its main one —,
-        the face that shows a text says none."""
+        the face that shows a text says none. They come under the keys of the ITEM (the place of
+        the file in it), those its route of marks reads (2026-11-28, the time zone of a card)."""
         from unittest import mock
         from wama.composer.models import ComposerGeneration
         with mock.patch('wama.composer.tasks.music_marks_task.delay'):
             gen = ComposerGeneration.objects.create(
                 user=self.user, prompt='a calm piano by the sea', model='composer:musicgen-small',
                 status='SUCCESS', audio_output=self._file('composer', 'output', 'sea.wav'))
-        output = self._preview('composer', gen.pk, 'output')
-        marks = output.get('marks') or {}
-        self.assertEqual((gen.audio_output.name, 'structure'), (marks.get('file'), marks.get('main')))
-        self.assertLessEqual({'structure', 'measures', 'tonality', 'chords'},
-                             {t['key'] for t in marks['tracks']})
-        self.assertNotIn('marks', self._preview('composer', gen.pk, 'input'), 'a prompt has no track')
+            output = self._preview('composer', gen.pk, 'output')
+            marks = output.get('marks') or {}
+            self.assertEqual((gen.audio_output.name, 'audio_output.structure', True),
+                             (marks.get('file'), marks.get('main'), marks.get('held')))
+            keys = {t['key'] for t in marks['tracks']}
+            self.assertLessEqual({f'audio_output.{key}' for key in
+                                  ('structure', 'measures', 'tonality', 'chords')}, keys)
+            listed = self.client.get(f'/common/marks/composer/{gen.pk}/').json()
+            self.assertLessEqual(keys, {t['key'] for t in listed['tracks']},
+                                 'what the face names, the route of the item reads')
+            self.assertNotIn('marks', self._preview('composer', gen.pk, 'input'),
+                             'a prompt has no track')
 
     def test_the_synthesizer_entry_is_the_typed_text_or_the_text_of_its_file(self):
         from wama.synthesizer.models import VoiceSynthesis

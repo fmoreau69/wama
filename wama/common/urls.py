@@ -24,6 +24,9 @@ app_name = 'common'
 urlpatterns = [
     # Unified preview endpoint: /common/preview/<app_name>/<pk>/
     path('preview/<str:app_name>/<item:pk>/', preview_utils.unified_preview, name='unified_preview'),
+    # Les PISTES de marques d'un élément, pour la zone temporelle sous son aperçu (2026-11-28) :
+    # le jumeau de l'outil `get_item_marks`, adressé comme l'aperçu.
+    path('marks/<str:app_name>/<item:pk>/', preview_utils.unified_marks, name='unified_marks'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app
