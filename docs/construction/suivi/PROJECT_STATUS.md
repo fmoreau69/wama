@@ -33409,3 +33409,38 @@ relance des services (le Python du ZIP n'est servi qu'après) ; ▶ du lot rang�
 d'un lot rangé, glisser-déposer d'une fille porteuse d'un lot (non joués).
 **Restes** : `has_output` de l'avatarizer (seconde règle « a une sortie ») ; partitions servies en
 ABC (MusicXML / MIDI au téléchargement, à décider).
+
+## §PALIER 2026-11-27, « LES PAGES POSTENT CHAQUE PORT SOUS SON ID ; L'OUTIL D'AJOUT JOUÉ POUR DE VRAI » — commit local `03e5d9792`, non poussé — 🔚 retirer les noms historiques des vues après une relance ; décision de Fabien sur les réglages hors schéma de la card
+
+Fabien, le 27/11 : *« tu peux faire 1 à 4 puis /reverif »* (consigner `work_text`, éprouver
+l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
+- ✅ Consigné (`b72a98b89`) : la règle du port texte qui prend aussi un fichier (`7c2802016`) et sa
+  régression corrigée (`5eac1d671`), `WAMA_APP_CONVENTIONS §17.2`.
+- ✅ Éprouvé en vrai, compte de test nocturne : 22 cards nées dans les dix apps par l'outil (texte,
+  fichier, adresse web téléchargée, lot de deux fichiers, domaine nommé — vidéo de l'imager, audio
+  de l'enhancer, document de l'anonymizer —, document du synthesizer), le fichier d'un autre compte
+  refusé, puis chaque card retirée par l'outil de suppression. ⚠ Trouvé : la card AUDIO de
+  l'enhancer, que l'ajout nomme par sa surface (`audio_enhancer`), ne se supprimait pas (ni ⧉, ⏹, ⚙,
+  « vider la file ») — `app_modes.surface_routes`, lu par les gestes d'une card, le vidage et le ZIP
+  d'un lot. Scénarios nocturnes `common.tool_api.*` : 2/3, le rouge (`start_backup` pris pour un
+  « lancer » à cause de son nom, triade `registries` incomplète) date du 09/11 (`4e3e2607c`), à la
+  session du model manager.
+- ✅ Les pages postent chaque port sous son id : `WamaImport` lit l'id du port de la card
+  (`fileField`, par `WamaInputSlots.filePorts`), avatarizer et imager en `ports: 'card'`, synthesizer
+  sous `work_text`. Prouvé au navigateur (serveur jetable, envois interceptés) : 13 gestes, zéro
+  erreur JS. ⏳ Les vues gardent `file`, `files`, `text_content`, `reference_image`, `audio_input`,
+  `avatar_upload`, `voice_reference`, `avatar_gallery_name` en repli : aucun cache-busting des
+  statiques, et des tests postent encore `file` — à retirer après une relance.
+- ✅ Doublons (`REMOVAL_LEDGER R252`) : `synthesizer:upload_text` retirée (aucun appelant) ;
+  `deriveMode` de l'imager retiré (la card poste son domaine, `_domain_birth_mode`) ; un `print` de
+  débogage. `designate_named_avatar` n'est PAS une recopie (même primitive,
+  `resolve_visible_asset`, plus l'ordre des natures d'un avatar pour une ligne de lot).
+- ✅ Tests : 896 de la batterie du périmètre — un seul rouge d'app réelle, mien (argument `prompt`
+  d'un test, devenu `work_text` avec le catalogue du 26/11) ; deux gardes de `tests_codegen_agreement`
+  rouges depuis mon `2fe4aa8a0`, ramenées au contrat ; `studio.tests_entries.test_an_app_page_is_unchanged`
+  rouge depuis `46155239a` (autre session). Jumelles : 101 rouges d'origine, identiques avant et après
+  régénération. Cinq contre-épreuves rouges.
+- ⚠ Laissé : `WAMA_MECANISMES.md` régénéré (deux compteurs de consommateurs, +1 de ma garde) non
+  commité — le tableau porte un chantier d'une autre session, hunk mêlé ; l'imager poste
+  `width` / `height` deux fois (volet et page, mêmes valeurs) : à trancher avec la décision sur les
+  réglages hors schéma.
