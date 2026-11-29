@@ -2356,6 +2356,15 @@ sont toujours ouverts : le délai d'un scénario n'est pas appliqué, `nightly_t
 suite du commun n'a rendu aucun verdict les 1ᵉʳ, 8, 15 et 22 novembre) ; la rétention du contenu
 pour les étapes mesurables (décision 3) et, avec elle, les révisions orphelines.
 
+**Au 2026-11-29, les deux préalables de la décision 1 sont levés** (revérification du jour,
+`WAMA_VERIFICATION §11.3` point 1 et `§11.4`) : un scénario hors délai est SIGNALÉ, sans être
+arrêté (décision de Fabien du 28/11, `e8bf73348`) ; la suite du commun se joue en cinq tranches,
+et l'hebdomadaire du 29/11 a rendu les cinq verdicts (7 400 tests, au plus 1 104 s par tranche).
+Restent à Fabien : valider l'ordre de 10.9 lui-même (sans GPU d'abord, puis coût et épreuve, le
+GPU en dernier, le tirage intouché) ; confirmer le domicile du contrat de mesure (décision 2 :
+catalogue `common/catalog/` + vue au registre, proposée en 10.11) ; la décision 3. Rien n'est
+implémenté du système de mesure.
+
 ---
 
 ## Voir aussi
