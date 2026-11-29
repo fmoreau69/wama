@@ -139,8 +139,17 @@
 
     <!-- Onglets de navigation -->
     <ul class="nav nav-tabs" id="appTabs" role="tablist">
+        {% comment %}« DIRECT », la page d'arrivée, en premier onglet de toute app (décisions de Fabien
+        du 25/11 et du 28/11, `CARD_DESIGN §11.8` exigence 6) : la card d'entrée y vit comme dans la
+        file — la MÊME brique, qui suit l'onglet montré (`wama-direct.js`). L'onglet d'arrivée vient
+        du compte ou de l'adresse (`landing_tab`, `navigation.landing_tab`) ; absent, « Direct ».{% endcomment %}
         <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="queue-tab" data-bs-toggle="tab" data-bs-target="#queue-pane" type="button" role="tab">
+            <button class="nav-link{% if landing_tab != 'queue' %} active{% endif %}" id="direct-tab" data-bs-toggle="tab" data-bs-target="#direct-pane" type="button" role="tab">
+                <i class="fas fa-bolt me-2"></i>Direct
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link{% if landing_tab == 'queue' %} active{% endif %}" id="queue-tab" data-bs-toggle="tab" data-bs-target="#queue-pane" type="button" role="tab">
                 <i class="fas fa-list me-2"></i>File d'attente
                 {# Compteur d'items SUR l'onglet (MODES_QUEUE_UX) — remplace le titre doublon dans l'onglet. #}
                 {% if queue_count or queue_count == 0 %}<span class="badge bg-info ms-1" id="queueCount">{{ queue_count }}</span>{% endif %}
@@ -166,8 +175,23 @@
 
     <!-- Contenu des onglets -->
     <div class="tab-content" id="appTabsContent">
+        <!-- Onglet Direct : la page d'arrivée, en briques (la card d'entrée y est PRÊTÉE par la file) -->
+        <div class="tab-pane fade{% if landing_tab != 'queue' %} show active{% endif %}" id="direct-pane" role="tabpanel" data-page="{{ current_app }}">
+            <div class="wama-direct" data-wama-direct>
+                <div data-direct-slot="entry_card"></div>
+                <p class="small text-muted mb-2" data-direct-arranged hidden>
+                    <i class="fas fa-table-cells-large me-1"></i>Votre disposition de la page range la card d'entrée dans la grille : elle est dans l'onglet
+                    <a href="#" data-direct-to-queue>File d'attente</a>.
+                </p>
+                <p class="small text-muted mb-0">
+                    <i class="fas fa-circle-info me-1"></i>L'élément ajouté se suit dans le volet (aperçu, suivi, page d'édition) ;
+                    toute la file est dans l'onglet <a href="#" data-direct-to-queue>File d'attente</a>.
+                </p>
+            </div>
+            {% block direct_content %}{% endblock %}
+        </div>
         <!-- Onglet File d'attente -->
-        <div class="tab-pane fade show active" id="queue-pane" role="tabpanel">
+        <div class="tab-pane fade{% if landing_tab == 'queue' %} show active{% endif %}" id="queue-pane" role="tabpanel">
             {% block queue_content %}
             <p>Contenu de la file d'attente</p>
             {% endblock %}
@@ -264,6 +288,7 @@
         </div>
         {% block extra_tab_panes %}{% endblock %}
     </div>
+    <script src="{% static_v 'common/js/wama-direct.js' %}"></script>
 </div>
 {% endblock content %}
 

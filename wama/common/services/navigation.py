@@ -160,6 +160,42 @@ def page_domain(request, app: str):
             'domains': [dict(d, current=d['id'] == current) for d in links]}
 
 
+#: L'ONGLET D'ARRIVÉE d'une page d'app (2026-11-28, décision de Fabien du 25/11 : « Direct », la page
+#: d'arrivée, en premier onglet — `CARD_DESIGN §11.8` exigence 6). Réglage du COMPTE, pour toutes
+#: ses apps, sous la clé commune : `direct` par défaut, `queue` pour arriver sur la file d'attente.
+LANDING_TAB_SETTING = 'landing_tab'
+LANDING_TABS = ('direct', 'queue')
+#: Le paramètre d'adresse qui nomme l'onglet : `/transcriber/?tab=queue` (favori, lien partagé).
+LANDING_TAB_PARAM = 'tab'
+
+
+def landing_tab(request) -> str:
+    """L'onglet sur lequel s'ouvre une page d'app : celui que l'ADRESSE nomme (`?tab=`), sinon celui
+    que le compte a réglé (`set_landing_tab`), sinon `direct` — la règle du domaine de la page
+    (`page_domain`), sans retenir l'adresse : un lien vers la file ne change pas le réglage."""
+    from wama.common.utils.user_settings import get_user_app_setting
+    asked = request.GET.get(LANDING_TAB_PARAM) if request is not None else None
+    if asked in LANDING_TABS:
+        return asked
+    user = getattr(request, 'user', None)
+    if getattr(user, 'is_authenticated', False):
+        stored = get_user_app_setting(user, 'common', LANDING_TAB_SETTING)
+        if stored in LANDING_TABS:
+            return stored
+    return LANDING_TABS[0]
+
+
+def set_landing_tab(user, tab: str) -> bool:
+    """Règle l'onglet d'arrivée de `user` ; False (rien d'écrit) pour un onglet inconnu ou un
+    visiteur sans compte."""
+    from wama.common.utils.user_settings import get_user_app_setting, save_user_app_settings
+    if tab not in LANDING_TABS or not getattr(user, 'is_authenticated', False):
+        return False
+    if get_user_app_setting(user, 'common', LANDING_TAB_SETTING) != tab:
+        save_user_app_settings(user, 'common', {LANDING_TAB_SETTING: tab})
+    return True
+
+
 def navigable_pages(user) -> list:
     """Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
     'description', 'aliases'}]` — les apps et surfaces dans l'ordre du menu Applications, puis

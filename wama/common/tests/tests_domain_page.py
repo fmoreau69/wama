@@ -412,6 +412,40 @@ class TheServedPageCarriesTheDomainsTest(TestCase):
         self.assertEqual(second, UserAppSetting.objects.get(user=account, app=app, name='domain').value)
         self.assertNotEqual(first, second)
 
+    def test_every_app_page_opens_on_direct_its_first_tab(self):
+        """« Direct », la page d'arrivée, en PREMIER onglet de toute app (décisions de Fabien des
+        25 et 28/11) : ouvert d'office, et sa brique de page servie."""
+        for app in sorted(REAL_APPS):
+            with self.subTest(app=app):
+                html = self._get(app)
+                tabs = re.findall(r'id="(\w+)-tab"', html[html.index('id="appTabs"'):])
+                self.assertEqual('direct', tabs[0])
+                self.assertRegex(html, r'class="nav-link active" id="direct-tab"')
+                self.assertRegex(html, r'class="tab-pane fade show active" id="direct-pane"')
+                self.assertIn('common/js/wama-direct.js', html)
+
+    def test_the_account_or_the_address_names_the_tab_a_page_opens_on(self):
+        """L'onglet d'arrivée : l'adresse (`?tab=`), sinon le réglage du compte, sinon « Direct » —
+        la règle du domaine, sans retenir l'adresse."""
+        from wama.common.services.navigation import landing_tab, set_landing_tab
+        from wama.common.tests.tests_endpoints import EveryEndpointAnswersTest
+        app = sorted(REAL_APPS)[0]
+        account = EveryEndpointAnswersTest._account_for(self, app)
+        self.client.force_login(account)
+        index = reverse(f'{app}:index')
+        self.assertTrue(set_landing_tab(account, 'queue'))
+        queue = self.client.get(index).content.decode(errors='replace')
+        self.assertRegex(queue, r'class="nav-link active" id="queue-tab"')
+        self.assertRegex(queue, r'class="tab-pane fade show active" id="queue-pane"')
+        named = self.client.get(index, {'tab': 'direct'}).content.decode(errors='replace')
+        self.assertRegex(named, r'class="nav-link active" id="direct-tab"')
+        self.assertRegex(self.client.get(index).content.decode(errors='replace'),
+                         r'class="nav-link active" id="queue-tab"', 'the address is not kept')
+        # Contre-épreuve : un onglet inconnu n'est ni écrit ni suivi.
+        self.assertFalse(set_landing_tab(account, 'nowhere'))
+        request = type('R', (), {'GET': {'tab': 'nowhere'}, 'user': account})()
+        self.assertEqual('queue', landing_tab(request))
+
     def test_the_arrival_of_a_file_tells_the_server_which_domain_received_it(self):
         """« Envoyer vers » retenait le domaine dans le navigateur ; il le dit au serveur."""
         from wama.common.models import UserAppSetting

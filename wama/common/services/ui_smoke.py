@@ -1115,6 +1115,19 @@ def _test_session_key(app: str | None = None):
                 break
     if u is None:
         return None
+    # Le compte de test ARRIVE sur la file d'attente (2026-11-28) : la page d'arrivée d'une app est
+    # « Direct » par défaut (`navigation.landing_tab`), et les gestes de ce banc mesurent la FILE —
+    # la card d'entrée y revient, la file y est visible. Un réglage de compte, celui qu'un
+    # utilisateur règle aussi ; le geste de la page « Direct » ouvre son onglet lui-même.
+    # TOUS les comptes de test déclarés, pas le seul retenu ici : d'autres scénarios ouvrent leur
+    # session ailleurs (`_admin_session`, le compte développeur).
+    try:
+        from wama.common.services.navigation import set_landing_tab
+        for account in {u, *get_user_model().objects.filter(
+                username__in=('wama_nightly_test', 'wama_ui_smoke_v3', 'wama_pw_smoke'))}:
+            set_landing_tab(account, 'queue')
+    except Exception:
+        pass
     SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
     s = SessionStore()
     s['_auth_user_id'] = str(u.pk)

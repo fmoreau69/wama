@@ -220,6 +220,17 @@ def user_role(request):
         except Exception:
             logging.getLogger('wama.nav').warning('Domaine de la page non résolu', exc_info=True)
 
+    # L'ONGLET D'ARRIVÉE d'une page d'app (2026-11-28, `navigation.landing_tab`) : « Direct » par
+    # défaut, la file d'attente si l'adresse ou le compte la nomme. Absent (erreur, page hors app) :
+    # le socle ouvre « Direct ».
+    landing_tab = 'direct'
+    if current_app:
+        try:
+            from wama.common.services.navigation import landing_tab as _landing_tab
+            landing_tab = _landing_tab(request)
+        except Exception:
+            logging.getLogger('wama.nav').warning('Onglet d\'arrivée non résolu', exc_info=True)
+
     # Les PROCESS de l'app courante, dans l'ordre de son pipeline (2026-10-26, demande de Fabien :
     # « des sections automatiques en accordéon par sous-process » dans la modale et le volet) —
     # `WamaParams.render` y range chaque réglage d'après les process qu'il périme (`stales`).
@@ -274,6 +285,7 @@ def user_role(request):
         'account_menu': account_menu,
         'current_app': current_app,
         'page_domain': current_page_domain,
+        'landing_tab': landing_tab,
         'current_app_color': current_app_color,
         'current_app_spec': current_app_spec,
         'converter_output_formats_json': converter_output_formats_json,

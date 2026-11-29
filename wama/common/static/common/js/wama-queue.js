@@ -454,6 +454,15 @@
         } catch (e) { /* stockage indisponible : pas de mise au point, rien d'autre ne change */ }
     }
 
+    // Retire une mise au point posée pour un rechargement qui n'a pas eu lieu (2026-11-28 : un ajout
+    // dont l'app insère la card sans recharger) — sinon un chargement plus tard la rejouerait.
+    function unmarkFocus() {
+        try {
+            sessionStorage.removeItem('wama_focus_card');
+            sessionStorage.removeItem('wama_focus_select');
+        } catch (e) { /* stockage indisponible */ }
+    }
+
     // Le pendant de `focusFromSession` : ALLER à une card dans la file de son app, sélectionnée à
     // l'arrivée — le geste des pages qui montrent des éléments hors de leur app (journal,
     // calendrier), écrit une fois à côté de sa lecture (2026-10-18 ; il était recopié dans chacune).
@@ -513,6 +522,7 @@
     window.WamaQueue.clearCards = clearCards;
     window.WamaQueue.openCard = openCard;
     window.WamaQueue.markFocus = markFocus;
+    window.WamaQueue.unmarkFocus = unmarkFocus;
     window.WamaQueue.pilesToClose = pilesToClose;
 
     if (document.readyState === 'loading') {

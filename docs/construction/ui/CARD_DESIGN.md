@@ -1214,6 +1214,30 @@ Trois pièges, tous rencontrés :
    ✅ **Question liée — UNE seule façon de créer une card : le geste explicite** (Fabien, même
    jour). Cartographie, avis du concile et ce que la décision change : plus bas, fin de la section
    « La FORME D'ENTRÉE se déduit des ports ».
+   ✅ **Marche 1 codée le 2026-11-28** (Fabien : « la card d'entrée vit dans Direct ET dans la file
+   d'attente, la file ne change pas » ; « on reste sur Direct » après un ajout) — en briques, rien de
+   réinventé :
+   - l'onglet « Direct » en tête du socle (`app_modern_base.html`), pour toute app et ses jumelles ;
+   - la card d'entrée est la MÊME brique que dans la file : elle SUIT l'onglet montré
+     (`wama-direct.js`, le geste de la disposition commune qui déplace ses briques sans les
+     recopier) — ses identifiants, ses fichiers joints, sa consigne et son temps réel la suivent ;
+     sur une app à domaines, la card du domaine montré seule ; une page que le compte a DISPOSÉE
+     garde sa card dans la grille (Direct le dit et renvoie à la file) ;
+   - l'onglet d'ARRIVÉE : l'adresse (`?tab=direct|queue`), sinon le réglage du compte
+     (`navigation.landing_tab`, `UserAppSetting` commun, la règle du domaine de la page), sinon
+     Direct ; les comptes de test arrivent sur la file (`ui_smoke._test_session_key`), ce que
+     mesure le banc nocturne ;
+   - l'onglet de la SESSION est retenu : « Ajouter » depuis Direct y revient, et la card créée est
+     SÉLECTIONNÉE — le volet la montre (aperçu, faces dont « Pendant », actions, crayon vers sa page
+     d'édition) : `WamaApp.addToQueue` passe par la mise au point commune (`WamaQueue.markFocus`
+     au rechargement, `focusCard` quand l'app insère la card sans recharger).
+   Gardes : `tests_domain_page.TheServedPageCarriesTheDomainsTest` (Direct premier et ouvert ;
+   adresse > compte > Direct ; contre-épreuves rouges) ; scénario nocturne **`common.direct_tab`**
+   (9 gestes ; contre-épreuve : module bloqué → rouge).
+   ⏳ Marches suivantes : d'autres briques dans Direct (le temps réel en premier plan, l'aperçu du
+   traitement en cours dans la page plutôt que le volet, les combinaisons d'apps par le pipeline) ;
+   le réglage de l'onglet d'arrivée dans le profil (lu, pas encore réglable à l'écran) ; le Speak
+   ramené à « Ajouter à la file ».
 7. **Les fichiers injectés d'une card doivent pouvoir se REMPLACER** (4ᵉ message, 30/08) :
    aujourd'hui on ne peut remplacer ni le fichier de travail ni la référence d'une card
    existante — dupliquer permet « mêmes entrées, autres réglages » mais JAMAIS « autres

@@ -3047,6 +3047,18 @@ MECHANISMS = (
               'wama/common/static/common/js/wama-new-item-card.js', 'docs/construction/ui/MODES_QUEUE_UX.md',
               annexes=('wama/common/templates/common/_new_item_card.html',
                        'wama/common/templates/common/_new_item_card_v4.html')),
+    # La page « DIRECT » (2026-11-28) : le premier onglet de toute app, où la card d'entrée est
+    # PRÊTÉE par la file — la même brique, déplacée, jamais recopiée.
+    Mechanism('direct_page', 'Page « Direct » (onglet d’arrivée)',
+              "Premier onglet de toute page d'app (`app_modern_base.html`) : la card d'entrée — la "
+              "MÊME brique que dans la file — le suit (montré : posée dans Direct ; la file "
+              "montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la "
+              "session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card "
+              "dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du "
+              "compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné "
+              "(`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)",
+              'wama/common/static/common/js/wama-direct.js', 'docs/construction/ui/CARD_DESIGN.md',
+              annexes=('wama/common/templates/common/app_modern_base.html',)),
     # Le geste d'AJOUT du mode attache : la card porte une consigne, le fichier est JOINT, un
     # bouton crée l'élément. Quatre apps l'écrivaient chacune, le générateur en émettait une 5ᵉ.
     Mechanism('add_to_queue', "Ajout à la file (mode attache)",

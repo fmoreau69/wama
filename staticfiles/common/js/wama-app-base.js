@@ -1442,6 +1442,31 @@
     /** La suite d'un ajout réussi : lancer (puis recharger), sinon la suite de l'app, sinon
      *  recharger. */
     function after(ids, responses, launching, fallback) {
+      // L'élément créé est SÉLECTIONNÉ au rechargement (2026-11-28, page « Direct » : on y reste, le
+      // volet montre ce qu'on vient d'ajouter — aperçu, suivi, page d'édition) : la mise au point
+      // commune (`WamaQueue.markFocus`). Une app qui insère la card sans recharger la verrait
+      // rejouée plus tard : sans rechargement dans les 10 s, elle se retire.
+      const queue = global.WamaQueue;
+      if (queue && queue.markFocus && ids && ids.length) {
+        queue.markFocus(ids[0], true);
+        global.setTimeout(function () { if (queue.unmarkFocus) queue.unmarkFocus(); }, 10000);
+        // Sans rechargement (l'app INSÈRE la card rendue par le serveur — describer, reader) : la
+        // card est sélectionnée dès qu'elle est là, par la même brique (`focusCard`) ; la mise au
+        // point posée ci-dessus ne sert alors plus, elle se retire.
+        if (queue.focusCard && document.querySelector) {
+          const selector = '.wama-card[data-id="' + ids[0] + '"]';
+          let tries = 0;
+          const look = function () {
+            if (document.querySelector(selector)) {
+              if (queue.unmarkFocus) queue.unmarkFocus();
+              queue.focusCard(selector, { scroll: 'center', pulse: true, select: true });
+            } else if ((tries += 1) < 20) {
+              global.setTimeout(look, 250);
+            }
+          };
+          global.setTimeout(look, 250);
+        }
+      }
       if (launching && startUrl) {
         sending('Lancement…');
         return startCreated(ids, startUrl, token()).then(function () { global.location.reload(); });

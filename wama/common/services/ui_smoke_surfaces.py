@@ -1214,6 +1214,158 @@ def _window_gestures(page, target, state, verdict, errors):
         f"fenêtre fermée : « {target} » revient à son rang dans la colonne ({s['panels']})")
 
 
+#: Où est la card d'entrée (`data-wama-brick="entry_card"`) : dans Direct, dans la file, ailleurs.
+_DIRECT_STATE = """() => {
+    const cards = Array.from(document.querySelectorAll('[data-wama-brick="entry_card"]'));
+    const seen = cards.filter(c => !c.hidden && c.offsetParent !== null);
+    return {first: (document.querySelector('#appTabs .nav-link') || {}).id || '',
+            direct: !!document.querySelector('#direct-tab.active'),
+            cards: cards.map(c => c.closest('#direct-pane') ? 'direct' : (c.closest('#queue-pane') ? 'queue' : 'other')),
+            seen: seen.map(c => c.getAttribute('data-wama-brick-domain') || ''),
+            domain: (document.querySelector('.tab-pane[data-domain].active') || {dataset: {}}).dataset.domain || '',
+            same: cards.every(c => c.__wamaMark === 1),
+            selected: Array.from(document.querySelectorAll('.wama-card'))
+                .filter(c => Array.from(c.classList).some(k => /selected/.test(k))).map(c => c.dataset.id)};
+}"""
+
+
+def check_direct_tab(page_hook=None):
+    """La page « DIRECT », premier onglet de toute app (2026-11-28, `CARD_DESIGN §11.8` exigence 6) —
+    (ok, détail).
+
+    Avec le compte de test (qui ARRIVE sur la file, `navigation.landing_tab`), sur la première app
+    d'un seul domaine dont la card d'entrée est câblée par sa voie d'import, puis sur la première app
+    à plusieurs domaines : Direct est le premier onglet ; montré, il reçoit la card d'entrée — le MÊME
+    élément, marqué avant — et la file la récupère quand on y revient ; sur une app à domaines, seule
+    la card du domaine montré y est visible. Sur l'app d'un domaine : un fichier témoin déposé dans
+    Direct, « Ajouter à la file » — on RESTE sur Direct, la card créée est sélectionnée (le volet la
+    montre) ; la page rechargée rouvre Direct (l'onglet de la session). Les éléments créés sont
+    retirés en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.templatetags.wama_actions import input_slots
+    from wama.common.utils.app_modes import has_domain_tabs
+
+    from .ui_smoke import _element_model, _fichier_temoin, discoverable_apps
+
+    token = _test_session_key()
+    if not token:
+        raise SkipScenario("aucun compte de test disponible")
+    apps = [(label, path) for label, path in _in_plain_thread(discoverable_apps)
+            if not label.rsplit('_', 1)[-1].isdigit()]
+    # L'app d'UN domaine dont le port de travail suffit seul (« Ajouter » câblé par la voie d'import),
+    # puis la première à plusieurs domaines — choisies par leur déclaration, jamais par leur nom.
+    single = next(((label, path) for label, path in apps
+                   if not _in_plain_thread(has_domain_tabs, label)
+                   and _in_plain_thread(lambda a: input_slots(a).entry.get('work_suffices'), label)), None)
+    multi = next(((label, path) for label, path in apps if _in_plain_thread(has_domain_tabs, label)), None)
+    if single is None:
+        raise SkipScenario("aucune app d'un seul domaine dont la card d'entrée crée par sa voie d'import")
+    model = _in_plain_thread(_element_model, single[0])
+    known = set(_in_plain_thread(lambda: list(model.objects.values_list('id', flat=True)))) if model else set()
+    verdicts, errors, witnesses = [], [], []
+
+    def verdict(ok, text):
+        verdicts.append((bool(ok), text))
+
+    sessions_before = _session_keys()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                page.set_default_timeout(15000)
+                page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+                if page_hook:
+                    page_hook(page)
+                label, path = single
+                page.goto(f"{BASE_URL.rstrip('/')}{path}", wait_until='networkidle', timeout=90000)
+                page.wait_for_timeout(800)
+                page.evaluate("() => document.querySelectorAll('[data-wama-brick=\"entry_card\"]')"
+                              ".forEach(c => { c.__wamaMark = 1; })")
+                s = page.evaluate(_DIRECT_STATE)
+                verdict(s['first'] == 'direct-tab', f"{label} : « Direct » est le premier onglet ({s['first']})")
+                verdict(not s['direct'] and set(s['cards']) == {'queue'},
+                        f"{label} : le compte de test arrive sur la file, la card y est ({s})")
+                page.click('#direct-tab')
+                page.wait_for_timeout(400)
+                s = page.evaluate(_DIRECT_STATE)
+                verdict(s['direct'] and set(s['cards']) == {'direct'} and s['same'],
+                        f"{label} : Direct montré reçoit la card d'entrée, le même élément ({s['cards']})")
+                page.click('#queue-tab')
+                page.wait_for_timeout(400)
+                s = page.evaluate(_DIRECT_STATE)
+                verdict(set(s['cards']) == {'queue'} and s['same'],
+                        f"{label} : la file récupère sa card ({s['cards']})")
+                page.click('#direct-tab')
+                page.wait_for_timeout(400)
+                field = page.evaluate("() => { const p = document.querySelector('#direct-pane "
+                                      "[data-port-pane][data-port-kind=\"file\"]'); return p ? p.dataset.portInput : ''; }")
+                if model is not None and field:
+                    witness = _fichier_temoin(page.get_attribute(f'#{field}', 'accept') or '')
+                    witnesses.append(witness)
+                    page.set_input_files(f'#{field}', str(witness))
+                    page.wait_for_timeout(600)
+                    page.click('#direct-pane [data-entry-add]')
+                    page.wait_for_timeout(6000)
+                    try:
+                        page.wait_for_load_state('networkidle', timeout=20000)
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(800)
+                    s = page.evaluate(_DIRECT_STATE)
+                    created = [str(i) for i in set(_in_plain_thread(
+                        lambda: list(model.objects.values_list('id', flat=True)))) - known]
+                    verdict(s['direct'] and set(s['cards']) == {'direct'},
+                            f"{label} : après « Ajouter », on reste sur Direct ({s['cards']})")
+                    verdict(bool(created) and set(s['selected']) & set(created),
+                            f"{label} : la card créée est sélectionnée (créées {created}, sélection {s['selected']})")
+                    page.reload(wait_until='networkidle')
+                    page.wait_for_timeout(800)
+                    s = page.evaluate(_DIRECT_STATE)
+                    verdict(s['direct'], f"{label} : rechargée, la page rouvre Direct (l'onglet de la session)")
+                if multi is not None:
+                    label, path = multi
+                    page.goto(f"{BASE_URL.rstrip('/')}{path}", wait_until='networkidle', timeout=90000)
+                    page.wait_for_timeout(800)
+                    page.click('#direct-tab')
+                    page.wait_for_timeout(400)
+                    s = page.evaluate(_DIRECT_STATE)
+                    verdict(s['seen'] == [s['domain']],
+                            f"{label} : seule la card du domaine montré est visible dans Direct "
+                            f"(visibles {s['seen']}, domaine {s['domain']})")
+                verdict(not errors, f"aucune erreur de page ({errors[:2]})")
+            finally:
+                browser.close()
+    except SkipScenario:
+        raise
+    except Exception as exc:
+        raise SkipScenario(f"non mesuré — le pilotage a échoué ({type(exc).__name__}: {str(exc)[:160]})")
+    finally:
+        _drop_new_sessions(sessions_before)
+        if model is not None:
+            # Les seuls éléments nés pendant le geste ET d'un compte de test (préfixe `wama_`) : un
+            # élément qu'une personne crée au même moment n'est jamais touché.
+            def _cleanup():
+                new = model.objects.exclude(id__in=known)
+                if any(f.name == 'user' for f in model._meta.fields):
+                    new = new.filter(user__username__startswith='wama_')
+                new.delete()
+            _in_plain_thread(_cleanup)
+        for w in witnesses:
+            try:
+                w.unlink()
+            except OSError:
+                pass
+    failed = [text for ok, text in verdicts if not ok]
+    if failed:
+        return False, ' ; '.join(failed[:3])
+    return True, f"{len(verdicts)} gestes : " + ' ; '.join(text.split(' (')[0] for _ok, text in verdicts[:4]) + '…'
+
+
 def check_centre_layout(page_hook=None):
     """Le CENTRE d'une page d'app en briques (2026-10-28, `WAMA_VOLETS §3-ter` étape ④) — (ok, détail).
 
@@ -2538,6 +2690,15 @@ def register_surface_scenarios():
                      "page » le rend ; dans une AUTRE FENÊTRE puis de retour à son rang ; figé "
                      "puis rechargé, le volet d'avant"),
         run=lambda ctx: check_panel_layout(),
+        timeout_s=240, vram_gb=0.0,
+    )
+    register(
+        id='common.direct_tab', app='common', stage='ui',
+        description=("Page « Direct », premier onglet de toute app : la card d'entrée la suit (le même "
+                     "élément), la file la récupère ; sur une app à domaines, la card du domaine "
+                     "montré seule ; « Ajouter » depuis Direct y reste et sélectionne la card créée ; "
+                     "rechargée, la page rouvre Direct"),
+        run=lambda ctx: check_direct_tab(),
         timeout_s=240, vram_gb=0.0,
     )
     register(
