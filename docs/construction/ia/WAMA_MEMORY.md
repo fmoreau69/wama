@@ -1193,6 +1193,57 @@ une requête conceptuelle — le OU ramène du bruit thématique que seul le cla
 sait écarter. C'est précisément à quoi servent les vecteurs, et pourquoi `--reindex` reste la
 prochaine marche qui compte. Ne pas conclure de « 3 résultats » que le RAG fonctionne.
 
+## 7septies. Où le RAG SERT — cartographie mesurée (2026-11-29, demande de Fabien)
+
+> *« Un nœud de sortie, c'est uniquement pour ajouter un média de sortie au RAG. Comment gère-t-on
+> l'utilisation du RAG ? […] Il faudrait cartographier partout où le RAG peut être utile dans wama
+> et vérifier comment il est servi. »* Relevé : tous les appels de `recall()` hors tests, et tous
+> les appels d'un modèle de langage (`llm_chat`, `chat_with_*`, `enrich_generative`, les fonctions
+> de résumé et de cohérence de `llm_utils`). L'ÉCRITURE (les entrées au RAG) est au §9quater.
+
+**Ce qui est SERVI aujourd'hui — trois lectures, toutes dans l'assistant :**
+
+| lecture | quand | comment |
+|---|---|---|
+| contexte du labo injecté à chaque tour | domaines `rag=True` : `science`, `design`, `methodology` (`assistant_skills.py:68-91`), sous-agents de ces postures compris | `laboratory_context` (`assistant_skills.py:177`), appelé `assistant_engine.py:2710` ; niveaux choisis par l'utilisateur (`rag_niveaux_rappel`) ; rappel hybride (`store.recall`, `semantic=True` par défaut, l.185) |
+| outil `memory_recall` | TOUT domaine, `general` (le défaut) compris — quand le modèle le décide (consigne `assistant_engine.py:85`) | `tool_api.py:2711`, hybride ; mêmes surfaces que l'assistant : web, API v1, MCP, canaux |
+| outil `charger_competence` | chargement d'une compétence | rend le contexte du labo de cette compétence (`tool_api.py:2893`) |
+
+Mesuré le même jour : les documents d'utilisateur sont vectorisés par la passe de nuit
+(`memory-reindex-nightly`, 01:45, `settings.py:1060`) — ceux de Fabien 28/28 et 10/10.
+
+**Ce qui EXISTE sans servir — le « Hook B » des apps (§7quater) :** `process_prompt(rag=True)`.
+Deux défauts, mesurés :
+1. **injoignable** : `process_prompt_for` (`app_metadata.py:271-277`), la seule porte des apps, ne
+   transmet jamais `rag` — aucune déclaration (`PROMPT_TARGETS`, facette `prompts`) ne peut
+   l'allumer ;
+2. **mal placé pour une génération** : il colle les extraits À LA FIN de la consigne finale
+   (`prompt_pipeline.py:240-249`), APRÈS l'enrichissement. Pour `generative`, cette consigne part au
+   modèle d'image ou de musique, qui ne lit pas des paragraphes de documents. Le contexte d'un
+   utilisateur sert le modèle de LANGAGE qui enrichit (« un logo pour le labo » → il sait ce qu'est
+   le labo), pas le modèle qui dessine. Pour `intent` (consommé par un LLM), la place est juste.
+
+**Où il SERVIRAIT — les appels d'un modèle de langage, un par un :**
+
+| où | appel | utile ? |
+|---|---|---|
+| enrichissement des consignes : imager, composer (`PROMPT_TARGETS`) | `enrich_generative` (`prompt_pipeline.py:185`) | ✅ comme contexte DE L'ENRICHISSEMENT, jamais dans la consigne finale |
+| rédaction : Writer (jumelle `writer_01`, CV, rapport, page) | `writer_01/tasks.py:89` (« Rédige un document… ») | ✅ le cas le plus direct : écrire depuis ses propres documents |
+| comptes-rendus et résumés : transcriber, describer, reader | `generate_meeting_summary`, `generate_structured_summary` (`transcriber/workers.py:857`, `describer/workers.py:239-249`, `reader/tasks.py:547`) | ✅ le cas fondateur de l'entrée au RAG (`memory/index.py:19-20` : « rédiger un compte-rendu depuis une transcription de réunion ») — projets, sigles, noms |
+| cohérence et correction assistée : transcriber, describer | `verify_text_coherence`, `analyze_segments_coherence` (`transcriber/workers.py:895-906`, `describer/workers.py:268`) | 🟡 comme LEXIQUE (noms propres, sigles du labo), pas comme faits à réécrire |
+| traduction | `translator.py:113,156` | 🟡 terminologie seulement (le glossaire existe déjà : `glossary=`) |
+| noms d'intervenants | `suggest_speaker_names` (`transcriber/views.py:670`) | ⚠ données personnelles : rien de l'annuaire n'est au RAG, à ne pas y mettre pour ça |
+| concepts de détection (anonymizer, SAM3), mise en forme Markdown (`reader/tasks.py:164`), contrôle qualité (`qc.py`), charte graphique (`theme_charter.py`), descriptions et prospection de modèles | — | ❌ aucune connaissance de l'utilisateur n'y sert |
+| Studio | aucun nœud RAG | lecture : rien de propre — un process d'app hérite de sa déclaration ; écriture : le nœud de SORTIE « Ajouter au RAG » (décidé le 2026-11-29, option B) |
+
+⏳ **Proposition, à décider** : une DÉCLARATION par point d'usage, lue par la brique commune — la
+cible de consigne (`PROMPT_TARGETS` / facette `prompts`) ou le process (résumé, cohérence) dit
+`rag` ; `process_prompt_for` le transmet ; le Hook B donne les extraits à l'ENRICHISSEMENT pour
+`generative` et les garde dans la consigne pour `intent` ; les niveaux rappelés sont ceux du profil
+(`rag_niveaux_rappel`), un réglage de card les surcharge ; les sources utilisées (`rag_sources`,
+déjà rendues) se montrent sur la card. La page « Mon RAG » reste celle de l'ÉCRITURE et du
+choix des niveaux.
+
 ## 8. La mémoire « émotionnelle » — RÉSERVÉE, non implémentée (décision 2026-08-20)
 
 Le 4ᵉ type de memorywire annote un souvenir d'une valence + intensité, pour (a) pondérer le rappel
