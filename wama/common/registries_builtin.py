@@ -602,6 +602,11 @@ register(Registry(
     key='memories', label='Mes souvenirs', nature=DERIVED,
     source="`MemoryItem` (`common/memory/`, Postgres + pgvector) — le jumeau du fragment RAG",
     url_name='common:memories', permission='auth',
+    # La page où un compte VALIDE son souvenir privé (`store.review_queue`, E1 — décision de
+    # Fabien du 2026-11-25) : tout compte connecté la lit. Mesuré au navigateur le 2026-11-29 :
+    # rangée sous le droit des Registres, que l'instance garde à un rôle, elle renvoyait à
+    # l'accueil 8 comptes actifs sur 18 — ceux-là mêmes à qui l'assistant donne son adresse.
+    account_page=True,
     provenance=OWNED, owner_model='common.MemoryItem',
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque "

@@ -458,7 +458,9 @@ class RegistriesAccessTests(TestCase):
         own = [reverse(r.url_name) for r in REGISTRIES.values() if r.account_page and r.url_name]
         # 2026-11-16 (Fabien) : the applications page too — each account manages its subscriptions
         # there.
-        self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog')}, set(own))
+        # 2026-11-29 : « Mes souvenirs » — the account validates its own private memory there (E1).
+        self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog'),
+                          reverse('common:memories')}, set(own))
         self.assertEqual(sorted(p.strip('/') for p in own), sorted(account_page_prefixes()))
         bricks, other = reverse('common:ui_bricks_catalog'), reverse('common:sources_catalog')
         visitor = self.client.get(bricks)
@@ -473,6 +475,29 @@ class RegistriesAccessTests(TestCase):
         self.assertEqual(200, self.client.get(bricks).status_code)
         self.assertEqual(200, self.client.get(reverse('common:apps_catalog')).status_code)
         self.assertNotEqual(200, self.client.get(other).status_code)
+
+    #: Pages of the account's OWN section that the policy of the Registries still closes — left to
+    #: a decision of Fabien (« Mon RAG », the twin of « Mes souvenirs »). Can only shrink.
+    OWN_PAGES_STILL_CLOSED = {'rag'}
+
+    def test_what_the_account_menu_calls_its_own_is_opened_by_every_account(self):
+        """A page the account menu files under what is the account's (`section='mine'`) is read by
+        every signed-in account, whatever the policy of the Registries. Seen in the browser on
+        2026-11-29: « Mes souvenirs », where an account validates the memory it asked the assistant
+        to keep (E1), is the page of a registry — the instance keeps the Registries to one role,
+        and 8 active accounts out of 18 were sent home from it."""
+        from wama.accounts.models import AppAccessPolicy
+        from wama.accounts.permissions import refused_app
+        from wama.common.app_registry import account_pages
+        policy, _ = AppAccessPolicy.objects.get_or_create(app_id='registries')
+        policy.roles.add(Group.objects.get_or_create(name=GROUP_PREFIX + 'ingenierie')[0])
+        account = self._account('plain_own_pages', 'utilisateur')
+        own = [p for p in account_pages() if p['section'] == 'mine' and p.get('url_name')]
+        self.assertGreaterEqual(len(own), 5, 'too few pages: the test would measure nothing')
+        closed = {p['key'] for p in own if refused_app(account, reverse(p['url_name']))}
+        self.assertEqual(self.OWN_PAGES_STILL_CLOSED, closed)
+        self.client.force_login(account)
+        self.assertEqual(200, self.client.get(reverse('common:memories')).status_code)
 
     def test_an_ordinary_account_opens_the_edit_page_of_every_surface(self):
         """2026-11-16 (Fabien : « les utilisateurs simples doivent pouvoir accéder aux pages

@@ -229,6 +229,19 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > c'est LUI qui valide. Sur la page, un administrateur peut aussi garder **privé** son propre
 > souvenir (la portée « Privé » n'est offerte que sur le sien). Gardes : `tests_memories`
 > (`ListSouvenirsTest`, `PageSouvenirsTest`, `ApprobationTest`), `tests_assistant_reach`.
+>
+> ⚠ **Trouvé au navigateur le 2026-11-29, corrigé le jour même — la page était FERMÉE à ceux
+> qu'E1 vise.** « Mes souvenirs » est la page d'un registre (`registries_builtin`, `memories`),
+> donc jugée par le droit des Registres, que l'instance garde au rôle ingénierie
+> (`PROFILES_PERMISSIONS §1.5`) : le compte de test standard était renvoyé à l'accueil, comme
+> 8 comptes actifs sur 18 — et l'assistant leur donnait pourtant son adresse (`review_url`).
+> Aucun test ne le voyait : ils ouvrent la page sous la règle par défaut, qui admet tout compte.
+> Le registre `memories` déclare désormais `account_page` (le mécanisme du 15/11 pour la page
+> des briques) : tout compte connecté lit la page, le visiteur jamais. Garde générique
+> `RegistriesAccessTests.test_what_the_account_menu_calls_its_own_is_opened_by_every_account`
+> (toute page de la section « à moi » du menu du compte, sous une politique des Registres
+> réservée à un rôle). ⏳ « Mon RAG », la jumelle, est dans le même cas et reste fermée :
+> décision de Fabien (écart listé dans la garde, `OWN_PAGES_STILL_CLOSED`).
 
 ## 7. Producteurs, consommateurs, substrat
 

@@ -2252,13 +2252,18 @@ _CHAT_CHIPS = """() => [...document.querySelectorAll('[data-smoke-chat] .wama-as
 _CHAT_CLEAR_CHIPS = """() => document.querySelectorAll('[data-smoke-chat] .wama-assistant-deposit .btn-close').forEach(b => b.click())"""
 
 
-def check_chat_drop(url_paths):
+def check_chat_drop(url_paths, neutralize: bool = False):
     """Glisser un fichier sur le chat de l'assistant : du poste, de l'arbre, puis l'envoyer.
 
     Rend (ok, detail). Par page : le chat se DÉCLARE cible de l'arbre ; un fichier du poste arrive
     en pastille, déposé dans l'espace temporaire du compte ; un fichier de l'arbre arrive en
-    pastille SOUS SON CHEMIN, sans nouveau dépôt ; l'envoi porte le chemin. Le tour d'assistant est
-    intercepté : aucun modèle n'est appelé. Les dépôts du geste sont retirés en sortie."""
+    pastille SOUS SON CHEMIN, sans nouveau dépôt ; l'envoi porte le chemin, et la PAGE où se
+    trouve l'utilisateur (`turnBody` — 2026-11-28, l'assistant sait où l'on est). Le tour
+    d'assistant est intercepté : aucun modèle n'est appelé. Les dépôts du geste sont retirés en
+    sortie. `neutralize` : la brique du chat servie SANS la page dans le corps du tour — la
+    contre-épreuve, qui doit échouer."""
+    import json
+
     from wama.common.services.nightly_tests import SkipScenario
     from wama.filemanager.models import UserFile
     from playwright.sync_api import sync_playwright
@@ -2298,7 +2303,14 @@ def check_chat_drop(url_paths):
                         return route.abort()
                     return route.continue_()
 
+                def chat_script(route):
+                    response = route.fetch()
+                    route.fulfill(response=response, body=response.text().replace(
+                        "if (here && here.pathname) body.page = here.pathname + (here.search || '');", ''))
+
                 page.route('**/api/ai-chat/**', turn)
+                if neutralize:
+                    page.route('**/wama-assistant-chat.js*', chat_script)
                 for url_path in url_paths:
                     resp = page.goto(f"{BASE_URL.rstrip('/')}{url_path}", wait_until='networkidle',
                                      timeout=45000)
@@ -2335,6 +2347,14 @@ def check_chat_drop(url_paths):
                         passed.append(f"{url_path} · envoi porte le chemin")
                     else:
                         failed.append(f"{url_path} · envoi : {sent[:1] or 'aucun tour posté'}")
+                    try:
+                        posted_page = json.loads(sent[0]).get('page') if sent else None
+                    except ValueError:
+                        posted_page = None
+                    if posted_page == url_path:
+                        passed.append(f"{url_path} · envoi porte la page")
+                    else:
+                        failed.append(f"{url_path} · envoi : page postée {posted_page!r}")
                 if js_errors:
                     failed.append(f"erreur(s) JS : {js_errors[:2]}")
             finally:
@@ -2364,7 +2384,8 @@ def register_chat_drop_scenarios():
     register(
         id="common.assistant.chat_drop", app="common", stage="ui",
         description="Chat de l'assistant (accueil et volet) : un fichier du poste ou de l'arbre "
-                    "arrive en pastille — l'arbre DÉSIGNE, sans re-téléverser — et part avec le message",
+                    "arrive en pastille — l'arbre DÉSIGNE, sans re-téléverser — et part avec le "
+                    "message, qui porte aussi la page où se trouve l'utilisateur",
         run=(lambda ps=paths: (lambda ctx: check_chat_drop(ps)))(),
         timeout_s=240, vram_gb=0.0,
     )
