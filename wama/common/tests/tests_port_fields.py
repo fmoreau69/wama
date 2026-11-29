@@ -593,18 +593,47 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         import os
         from django.conf import settings
         from wama.common.models import ElementInput
-        from wama.common.services.retention import _purge_instance
+        from wama.common.services.retention import purge_element
         from wama.common.utils.port_fields import input_rows, store_port_inputs
         from wama.common.utils.queue_duplication import duplicate_instance
         store_port_inputs(self.card, self.port, [self._received('expired.bin')])
         kept = duplicate_instance(self.card)                  # the same file, held by a copy
         path = os.path.join(settings.MEDIA_ROOT, input_rows(self.card)[0].file.name)
-        _purge_instance(self.card)
+        purge_element(self.card)
         self.assertEqual(1, ElementInput.objects.filter(file__endswith='expired.bin').count())
         self.assertTrue(os.path.isfile(path), 'still held by the copy')
-        _purge_instance(kept)
+        purge_element(kept)
         self.assertFalse(ElementInput.objects.filter(file__endswith='expired.bin').exists())
         self.assertFalse(os.path.isfile(path), 'the last holder purged : the file goes')
+
+    def test_the_nightly_harness_clears_the_cards_it_leaves_by_the_same_purge(self):
+        """The gestures' harness (`ui_smoke`) clears the cards a scenario leaves : it used
+        `QuerySet.delete()`, blind to the table — measured on 2026-11-29, 37 text rows and 24 avatar
+        rows without their card. Through the common purge, no row is left, the card's own file goes,
+        and a file it only DESIGNATED (the user's library) stays."""
+        import os
+        from django.conf import settings
+        from django.db.models.signals import post_save
+        from wama.common.models import ElementInput
+        from wama.common.services.ui_smoke import _purge_created
+        from wama.common.utils.media_paths import designate
+        from wama.common.utils.port_fields import input_rows, store_port_inputs
+        store_port_inputs(self.card, self.port, [self._received('left.bin')])
+        owned = os.path.join(settings.MEDIA_ROOT, input_rows(self.card)[0].file.name)
+        library = f'users/{self.user.id}/media_library/assets/kept.bin'
+        os.makedirs(os.path.dirname(os.path.join(settings.MEDIA_ROOT, library)), exist_ok=True)
+        with open(os.path.join(settings.MEDIA_ROOT, library), 'wb') as handle:
+            handle.write(b'designated')
+        with mock.patch.object(post_save, 'send', return_value=[]):
+            other = self.model.objects.create(user=self.user)
+        store_port_inputs(other, self.port, [designate(library, self.user, self.app)])
+        self.assertEqual(2, _purge_created(self.model, [self.card.pk, other.pk]))
+        self.assertFalse(ElementInput.objects.filter(
+            app=self.card._meta.app_label, object_id__in=[str(self.card.pk), str(other.pk)]).exists(),
+            'no row is left without its card')
+        self.assertFalse(os.path.isfile(owned), "the card's own file goes")
+        self.assertTrue(os.path.isfile(os.path.join(settings.MEDIA_ROOT, library)),
+                        "a file the card only designated is never the harness's to delete")
 
     def test_a_copy_carries_the_same_files_and_the_index_sees_both(self):
         from wama.common.utils.file_references import direct_references
@@ -717,7 +746,7 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         from wama.common.models import ElementInput, ReleasedFile
         from wama.common.services.card_transfer import _hand_over_inputs
         from wama.common.services.released_files import freed_by
-        from wama.common.services.retention import _purge_instance
+        from wama.common.services.retention import purge_element
         from wama.common.utils.port_fields import input_rows, port_edits, store_port_edits
         from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
         kept = self._column_port()
@@ -734,7 +763,7 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         release_card_files(self.card)
         self.assertFalse(ElementInput.objects.filter(object_id=str(self.card.pk)).exists())
         self.assertFalse(ReleasedFile.objects.filter(path='').exists())
-        _purge_instance(copy)
+        purge_element(copy)
         self.assertFalse(ElementInput.objects.filter(object_id=str(copy.pk)).exists())
 
     def test_a_port_that_joins_the_table_brings_its_file_into_its_use_row(self):

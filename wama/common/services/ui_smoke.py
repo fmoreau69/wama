@@ -78,6 +78,21 @@ def _session_keys():
         return set()
 
 
+def _purge_created(modele, ids) -> int:
+    """Efface les cards qu'un scénario a laissées (`ids`), et tout ce qu'elles portent, par la
+    purge commune (`retention.purge_element`) : champs fichier, listes de chemins, ports de la
+    table commune des entrées et leurs lignes — sous la règle de propriété et de partage. Le
+    harnais les effaçait par `QuerySet.delete()` (2026-11-29, mesuré : 37 lignes de texte et 24
+    d'avatar sans card, depuis l'arrivée de la table le 25/11) et des `unlink` à la main qui
+    n'épargnaient pas un fichier seulement DÉSIGNÉ. Rend le nombre de cards effacées."""
+    from wama.common.services.retention import purge_element
+    purged = 0
+    for obj in modele.objects.filter(id__in=ids):
+        purge_element(obj)
+        purged += 1
+    return purged
+
+
 def _drop_new_sessions(before: set):
     """
     Supprime les sessions créées PAR ce passage, sans jamais toucher celle d'un utilisateur.
@@ -1441,7 +1456,7 @@ def check_app_import(app: str, url_path: str):
                 crees = set(modele.objects.values_list('id', flat=True)) - ids_avant
                 created_count = len(crees)
                 if crees:
-                    modele.objects.filter(id__in=crees).delete()
+                    _purge_created(modele, crees)
                     _nettoyes.append(len(crees))
             except Exception:
                 pass
@@ -1879,24 +1894,11 @@ def check_app_send_to(app: str, url_path: str):
                 crees = set(modele.objects.values_list('id', flat=True)) - ids_avant
                 if crees:
                     # L'import COPIE le fichier dans le dossier d'entrée de l'app : supprimer
-                    # la ligne ne suffit pas, la copie resterait sur disque nuit après nuit.
-                    # On relève les chemins AVANT la suppression, tant que les objets existent.
-                    copies = []
-                    for objet in modele.objects.filter(id__in=crees):
-                        for champ in objet._meta.get_fields():
-                            if not getattr(champ, 'attname', None) or not hasattr(champ, 'storage'):
-                                continue
-                            valeur = getattr(objet, champ.attname, None)
-                            if valeur:
-                                copies.append(Path(settings.MEDIA_ROOT) / str(valeur))
-                    modele.objects.filter(id__in=crees).delete()
+                    # la ligne ne suffit pas, la copie resterait sur disque nuit après nuit. La
+                    # purge commune efface ce que la card porte (sa copie comprise), jamais un
+                    # fichier qu'elle ne faisait que désigner (`_purge_created`).
+                    _purge_created(modele, crees)
                     cree_ailleurs.append(len(crees))
-                    for chemin in copies:
-                        try:
-                            if chemin.is_file():
-                                chemin.unlink()
-                        except OSError:
-                            pass
             except Exception:
                 pass
 
@@ -3566,7 +3568,7 @@ def check_app_duplicate_delete(app: str, url_path: str):
             try:
                 restes = set(modele.objects.values_list('id', flat=True)) - ids_avant_orm
                 if restes:
-                    modele.objects.filter(id__in=restes).delete()
+                    _purge_created(modele, restes)
                     _nettoyes.append(len(restes - monte))
                     montes_nettoyes = len(restes & monte)
             except Exception:
@@ -4125,7 +4127,7 @@ def check_app_settings(app: str, url_path: str):
             try:
                 restes = set(modele.objects.values_list('id', flat=True)) - ids_avant_orm
                 if restes:
-                    modele.objects.filter(id__in=restes).delete()
+                    _purge_created(modele, restes)
                     _nettoyes.append(len(restes))
             except Exception:
                 pass
@@ -4591,26 +4593,13 @@ def _garde_de_montage(app: str, etiquette: str, model=None):
             try:
                 restes = set(_modele.objects.values_list('id', flat=True)) - _avant
                 if restes:
-                    # Les FICHIERS avant les lignes. `QuerySet.delete()` ne touche AUCUN
+                    # Les FICHIERS avec les lignes. `QuerySet.delete()` ne touche AUCUN
                     # FileField : l'app copie la source dans son dossier d'entrée
                     # (`copy_into_app_input`) et cette copie survivait à l'objet — 6 `.wav`
                     # retrouvés dans `media/converter/…` le 2026-08-27. Un harnais ne laisse
-                    # rien dans `media/`, qui est le domicile des entrées/sorties RÉELLES.
-                    _racine = str(Path(settings.MEDIA_ROOT).resolve())
-                    _champs = [f.name for f in _modele._meta.get_fields()
-                               if getattr(f, 'get_internal_type', lambda: '')() in
-                               ('FileField', 'ImageField')]
-                    if _champs:
-                        for _obj in _modele.objects.filter(id__in=restes).only(*_champs):
-                            for _nom in _champs:
-                                _fic = getattr(_obj, _nom, None)
-                                try:
-                                    _chemin = Path(_fic.path).resolve() if _fic else None
-                                except Exception:
-                                    _chemin = None
-                                if _chemin and str(_chemin).startswith(_racine):
-                                    _chemin.unlink(missing_ok=True)
-                    _modele.objects.filter(id__in=restes).delete()
+                    # rien dans `media/`, qui est le domicile des entrées/sorties RÉELLES — et n'y
+                    # efface rien qui ne soit à la card : la purge commune (`_purge_created`).
+                    _purge_created(_modele, restes)
                     # (compte, modèle) et non un entier nu : un survivant ne veut pas dire la
                     # même chose selon qu'il s'agit d'un ÉLÉMENT ou d'un LOT — le second ne
                     # rend aucune card, donc aucun écran ne le trahit (cf. `check_app_clear_all`).

@@ -92,7 +92,15 @@ def _delete_path(rel):
         logger.debug("retention: suppression %s a échoué : %s", rel, e)
 
 
-def _purge_instance(obj):
+def purge_element(obj):
+    """EFFACE une card et tout ce qu'elle porte — ses champs fichier, ses listes de chemins, les
+    fichiers de ses ports dans la table commune des entrées et leurs lignes —, sous la règle de
+    propriété et de partage (`owns_file`, `is_referenced_elsewhere`) : jamais un fichier qu'elle ne
+    faisait que DÉSIGNER (médiathèque, temp de l'utilisateur), jamais un fichier qu'une autre ligne
+    porte. Le geste d'une purge (la rétention), pas d'un retrait : rien n'est annoncé à libérer.
+    Public depuis le 2026-11-29 (ex-`_purge_instance`) : le harnais des gestes nocturnes
+    (`ui_smoke`) efface par lui les cards que ses scénarios laissent — il les effaçait par
+    `QuerySet.delete()` et des `unlink` à la main, sans la règle de propriété et sans la table."""
     from wama.common.utils.file_references import is_referenced_elsewhere, listed_paths
     from wama.common.utils.queue_duplication import owns_file, safe_delete_file
     # 1) FileField/ImageField découverts automatiquement → EFFACÉS (propriété + partage respectés).
@@ -172,7 +180,7 @@ def purge_expired_media(dry_run=False):
                 continue
             for obj in list(qs):
                 try:
-                    _purge_instance(obj)
+                    purge_element(obj)
                     count += 1
                 except Exception as e:  # pragma: no cover
                     logger.warning("retention: échec purge %s #%s : %s", entry['model'], obj.pk, e)
