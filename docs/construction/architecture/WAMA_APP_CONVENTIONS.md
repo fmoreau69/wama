@@ -1909,14 +1909,16 @@ les pistes séparées ne propose pas le zip […] c'est indispensable », puis �
 l'utilisateur de ce qu'il veut dans le zip avec un menu déroulant comme pour les téléchargements
 multiples »).** Le même ⬇ unique offre, sous « Choisir le contenu » (`export_formats.lot_content_entries`,
 lu par `lot_menu`) : **Tout** — un dossier par card, à son nom de file (`batch_common.card_label_of` :
-« Batterie », « Piano » pour des pistes), son entrée, ses résultats et ses fichiers d'étapes, chacun
+« Batterie », « Piano » pour des pistes ; sans l'extension d'un nom de fichier quand WAMA la connaît,
+`app_registry.media_extensions`), son entrée, ses résultats et ses fichiers d'étapes, chacun
 une fois (`batch_download?content=all`) ; **Les entrées** — l'entrée DÉCLARÉE de chaque card
 (`source_file` de sa spec de détail, lu par `batch_identity.entry_file`), quel que soit son état
 (`?content=inputs`) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
 le ⬇ d'une card offre déjà (`export_formats.step_outputs`, `?output=<champ>`). Servi par
 `ResultArchive.add_contents`, nom d'archive suffixé du contenu. L'entrée « Archive ZIP des
-résultats » n'est offerte que si une card réussie a un résultat déclaré (une archive vide ne se
-propose pas). Un lot de cards DÉRIVÉES (`holds_derived`, `data-batch-derived`) montre son ⬇ dès
+résultats » n'est offerte que si une card réussie a un résultat déclaré (`result_file` ou
+`result_files`, les deux formes que lit `send_to.sorties_de` — `export_formats.has_declared_result` ;
+une archive vide ne se propose pas). Un lot de cards DÉRIVÉES (`holds_derived`, `data-batch-derived`) montre son ⬇ dès
 leur naissance : ses cards portent leurs pistes. Mesuré sur la base réelle (lecture seule) : le lot
 #1077 (6 pistes en attente) offre ses 6 pistes ; le lot #1078 (9 pistes, 6 transcrites) ses pistes
 et leurs partitions, réduites et complètes. ⚠ Cause du manque : le composer comptait « a une

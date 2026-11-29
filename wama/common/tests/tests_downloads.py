@@ -466,13 +466,25 @@ class TheLotMenuOffersItsContentsTest(TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def _carriers(self):
-        from django.apps import apps as django_apps
-        from wama.common.app_registry import APP_CATALOG
-        from wama.common.models import DerivedCardMixin
-        carriers = [m for m in django_apps.get_models() if issubclass(m, DerivedCardMixin)
-                    and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+        from wama.common.tests.tests_queue_delete_contract import derived_card_carriers
+        carriers = derived_card_carriers()
         self.assertTrue(carriers, 'witness : a model whose cards can derive from one another')
         return carriers
+
+    def test_a_result_collection_alone_is_a_declared_result(self):
+        """`has_declared_result` reads the two forms `send_to.sorties_de` reads : the main result
+        and the collection (`result_files`)."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.export_formats import has_declared_result
+        item = SimpleNamespace(images=['a.png'], video=None)
+        with mock.patch.object(DetailRegistry, 'surface_of', return_value='x'):
+            for spec, expected in (({'result_files': 'images'}, True), ({'result_file': 'video'}, False),
+                                   ({'result_file': 'video', 'result_files': 'images'}, True)):
+                with self.subTest(spec=spec), mock.patch.object(DetailRegistry, 'get',
+                                                                return_value={'spec': spec}):
+                    self.assertIs(expected, has_declared_result(item))
 
     def _family(self, model):
         """A source and the lot of its two derived cards, each holding its input file."""
@@ -526,6 +538,16 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                                 f'each file in the folder of its card : {folders}')
                 self.assertEqual(2, len({n.split('/')[0] for n in folders}), folders)
                 self.assertEqual(stems, sorted(n.split('/', 1)[1] for n in folders))
+                # A folder is named after its card, without an extension WAMA knows ; a point
+                # that ends no known extension stays (« Sonate Op.v2 » — its shape alone, short and
+                # alphanumeric, would have looked like one).
+                from django.test import RequestFactory
+                from wama.common.utils.batch_views import ResultArchive
+                archive, items = ResultArchive(), list(batch_elements(lot, model))
+                given = dict(zip((i.pk for i in items), ('kick.wav', 'Sonate Op.v2')))
+                archive.add_contents(model, items, RequestFactory().get('/'), 'all',
+                                     folder_of=lambda i: given[i.pk])
+                self.assertEqual({'kick', 'Sonate Op.v2'}, {n.split('/')[0] for n, _d in archive.entries})
                 self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
                 # The queue says it : the lot of derived cards shows its ⬇ before any success.
                 from wama.common.utils.batch_common import build_batches_list

@@ -469,13 +469,16 @@ class ResultArchive:
         if content != 'all':
             raise ValueError(content)
         import os
+        from wama.common.app_registry import media_extensions
+        known = {ext for exts in media_extensions().values() for ext in exts}
         fmt = ''
         for rank, item in enumerate(items, 1):
-            # Le nom de la card, sans l'extension que porte un nom de fichier de sortie.
+            # Le nom de la card, sans l'extension que porte un nom de fichier de sortie — une
+            # extension que WAMA CONNAÎT (`media_extensions`) : « Sonate Op. 27 » garde son point.
             named = (folder_of(item) if folder_of else '') or element_label(item)
             stem, ext = os.path.splitext(named)
-            if ext[1:].isalnum() and not ext[1:].isdigit() and len(ext) <= 5:
-                named = stem                       # « Sonate Op. 27 » garde son point
+            if ext[1:].lower() in known:
+                named = stem
             folder = named.replace('/', '-').strip() or f'{rank:02d}'
             start, taken = len(self.entries), set()
             for path in input_paths(item):

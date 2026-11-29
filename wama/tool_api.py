@@ -4133,14 +4133,21 @@ def _batch_contents(app: str, zip_url: str, payload: dict) -> list:
     """`[{label, download_url, link}]` — les contenus que le ⬇ du lot offre au choix, ou []."""
     from wama.common.services.navigation import absolute_url
     from wama.common.utils.export_formats import lot_content_entries
+    items = _payload_items(app, payload)
+    return [{'label': str(e['label']), 'download_url': e['url'], 'link': absolute_url(e['url'])}
+            for e in lot_content_entries(zip_url, items)] if items else []
+
+
+def _payload_items(app: str, payload: dict) -> list:
+    """Les éléments d'un lot que `batch_status` a rendus (`payload['items']`, ses éléments VISIBLES),
+    lus en base dans l'ordre de ses lignes — [] sans modèle ni élément."""
     from wama.common.utils.preview_registry import PreviewRegistry
     model = PreviewRegistry.get_model(app)
-    rows = payload.get('items') or []
-    if model is None or not rows:
+    ids = [r['id'] for r in payload.get('items') or []]
+    if model is None or not ids:
         return []
-    items = list(model.objects.filter(pk__in=[r['id'] for r in rows]))
-    return [{'label': str(e['label']), 'download_url': e['url'], 'link': absolute_url(e['url'])}
-            for e in lot_content_entries(zip_url, items)]
+    found = model.objects.in_bulk(ids)
+    return [found[pk] for pk in ids if pk in found]
 
 
 def _batch_combined(app: str, zip_url: str, payload: dict):
@@ -4149,14 +4156,11 @@ def _batch_combined(app: str, zip_url: str, payload: dict):
     (la règle de la vue). `payload` : la réponse de `batch_status`, ses éléments VISIBLES compris."""
     from wama.common.services.navigation import absolute_url
     from wama.common.utils.export_formats import combined_formats, combined_url
-    from wama.common.utils.preview_registry import PreviewRegistry
-    model = PreviewRegistry.get_model(app)
-    rows = payload.get('items') or []
     # L'état du lot est celui que `batch_status` a décidé (`lot_overview`) : il ne se recalcule pas.
-    if model is None or not rows or payload.get('status') != 'SUCCESS':
+    items = _payload_items(app, payload) if payload.get('status') == 'SUCCESS' else []
+    if not items:
         return None
-    formats = combined_formats(model._meta.app_label,
-                               list(model.objects.filter(pk__in=[r['id'] for r in rows])))
+    formats = combined_formats(items[0]._meta.app_label, items)
     if not formats:
         return None
     url = combined_url(zip_url)

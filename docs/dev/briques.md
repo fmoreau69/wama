@@ -3176,7 +3176,7 @@ Vocabulaire commun des formats choisis AU TÉLÉCHARGEMENT (libellé, icône, gr
   - `register_lot_builder(app_name: str, builder, formats) -> None` — `builder` : `(éléments, fmt) -> (ext, bytes) | None` — UN fichier fait des résultats des
   - `lot_builder_for(app_name: str)` — Le rendu combiné déclaré par l'app (`register_lot_builder`), ou None.
   - `step_outputs(item, on_disk=True) -> list` — Les FICHIERS que les étapes du pipeline de l'élément ont écrits (`ProcessSpec.outputs`) et
-  - `has_declared_result(item)` — L'élément porte-t-il le résultat que sa spec de détail déclare (`result_file`, lu par
+  - `has_declared_result(item)` — L'élément porte-t-il un résultat que sa spec de détail déclare (`result_file` ou la
   - `lot_content_entries(lot_url: str, items) -> list` — Les CONTENUS qu'un lot offre à son ⬇, à côté de l'archive de ses résultats (2026-11-27,
   - `step_output_entries(item, url: str) -> list` — Les entrées du menu ⬇ d'une card pour ses sorties d'étapes (`step_outputs`) : l'adresse de
   - `result_pages(item) -> list` — Les fichiers résultats DÉCLARÉS de `item` (`send_to.result_paths`, la lecture du ZIP et

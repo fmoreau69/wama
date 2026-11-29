@@ -412,7 +412,7 @@ déplacement est prévu** — trois règles, pour qu'il ne casse rien :
   *corrigé le 2026-10-31 : `<partage>/DATASETS`, résolue par
   `mirror_sync.resolve_remote_root('DATASETS', 'WAMA_DATASETS_ROOT')` (`mirror_sync.py:96`,
   surcharge par l'environnement, rien dans `settings.py`) et lue par le banc
-  (`bench.benchmark_reference`, `bench.py:470-476`) depuis le 2026-10-10, `bae0f1c8`*), et des
+  (`bench.benchmark_reference`, `bench.py:478-484` — renvoi remesuré le 2026-11-29) depuis le 2026-10-10, `bae0f1c8`*), et des
   chemins RELATIFS à elle dans les manifestes `dataset` et les références de banc ; un jeu
   désigné par son identité (nom + version), jamais par son emplacement ;
 - **la réorganisation se fait en deux temps** : un PLAN écrit (inventaire avec empreintes,
@@ -525,12 +525,27 @@ population, le jeu de test reste un manifeste `dataset`). Les corpus à venir �
 | `FACES/`, `FACES&PLATES/`, `CAR_LICENCE_PLATES/`, `EMOTION_RECOGNITION/`, `utils/` | retirés une fois VIDES |
 
 **Côté WAMA, dans le même chantier** (la route universelle des corpus, déjà décidée) : un manifeste
-`dataset` par jeu de `sources/` et de `derived/` — chemin RELATIF à la racine, licence obligatoire
-(non commerciale : CelebA, UFDD, CK, JAFFE ; introuvable : à dire), tâche, classes, splits, comptes,
-format, provenance (clé de la source au registre `external_sources`, famille `corpus` : Roboflow
-Universe, Kaggle, les sites officiels) ; le type « fichiers du partage » manque au vocabulaire
-`DATASET_SOURCES` (`wama/common/manifests/builtin/dataset.py:34`). Les références de banc désignent un jeu par son
-identité ; seule celle des plaques change de chemin.
+`dataset` par jeu de `sources/` et de `derived/`, sur le patron des quatre déjà écrits
+(`manifests/datasets/fleurs-cs.json` : licence, origine de la licence et splits dans
+`body.source`, l'unité d'observation en `axes`) — chemin RELATIF à la racine, licence obligatoire
+(non commerciale : CelebA, UFDD, CK, JAFFE ; introuvable : à dire), tâche, classes, comptes,
+provenance (clé de la source au registre `external_sources`, famille `corpus`,
+`external_sources.py:252` : Roboflow Universe, Kaggle, les sites officiels). Ce que le kind n'a PAS
+encore, mesuré le 2026-11-29 :
+- aucun type de source pour un dossier du partage dans `DATASET_SOURCES` (`dataset.py:34` : `rtmaps`,
+  `lsl`, `rosbag`, `csv`, `parquet`, `db`, `docs`, `other`) ;
+- le FORMAT d'annotation a déjà son vocabulaire, celui que lit le banc : `dataset_formats.READERS`
+  (`dataset_formats.py:96` : `wider_face`, `yolo`), validé par `bench.read_boxes_reference`
+  (`bench.py:499-500`) — le manifeste le cite, il n'en écrit pas un second ; Pascal VOC (deux jeux
+  de plaques) et COCO n'ont pas de lecteur, il s'ajoute à `READERS` avec le premier banc qui les lit ;
+- un jeu d'images déclare son unité d'observation (`axes`) et ses boîtes (`detections`, de la
+  taxonomie `data_types`) : le kind exige l'un des deux (`dataset.py:205-206`), et aucun type
+  « image » n'existe — l'image est une nature de média, pas un type de donnée.
+
+Les références de banc désignent aujourd'hui leur jeu par un CHEMIN relatif à leur fichier
+(`bench.read_boxes_reference`, `bench.py:495-498`), pas par son identité : relu sur le partage, celles
+de WIDER FACE et de DIV2K pointent déjà vers `sources/` ; seule celle des plaques
+(`../../CAR_LICENCE_PLATES/License Plate Recognition.v11i.yolov11/valid/…`) change.
 
 **Exécution, une fois le plan validé** : par le patron du déplacement de WIDER FACE (10/10) —
 renommage sur le même partage, liste chemin + taille identique avant/après, MD5 des annotations,

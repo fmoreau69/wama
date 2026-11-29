@@ -72,6 +72,16 @@ def _instance(modele, user, **valeurs):
     return modele.objects.create(**valeurs)
 
 
+def derived_card_carriers() -> list:
+    """The models whose cards can derive from one another (`DerivedCardMixin`), sandbox apps aside
+    — the population of every family test, no app named."""
+    from django.apps import apps as django_apps
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.models import DerivedCardMixin
+    return [m for m in django_apps.get_models() if issubclass(m, DerivedCardMixin)
+            and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+
+
 def _lot_de(modele_element, user, n):
     """Un lot de `n` éléments de `modele_element`, rattachés sous la forme que l'app déclare."""
     modele_lot = batch_model_for(modele_element)
@@ -1182,13 +1192,9 @@ class FamiliesBornBeforeTest(TestCase):
     families are born with. Every model that carries the link, both lot forms, no app named."""
 
     def test_a_family_in_one_lot_is_split_and_a_composed_lot_is_left(self):
-        from django.apps import apps as django_apps
-        from wama.common.app_registry import APP_CATALOG
-        from wama.common.models import DerivedCardMixin
         from wama.common.utils.batch_common import batch_of
         from wama.common.utils.derived_cards import family_in_one_lot, split_family
-        carriers = [m for m in django_apps.get_models() if issubclass(m, DerivedCardMixin)
-                    and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+        carriers = derived_card_carriers()
         self.assertTrue(carriers)
         user = User.objects.create_user('family_before', password='x')
         for model in carriers:
@@ -1254,13 +1260,9 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         Alone or the daughter of a lot (2026-11-24) ; a derived card kept in the lot of its source
         (a family born before) is already counted by `batch.total`, never twice. Every model that
         carries the link, no app named."""
-        from django.apps import apps as django_apps
         from django.test import RequestFactory
-        from wama.common.app_registry import APP_CATALOG
-        from wama.common.models import DerivedCardMixin
         from wama.common.utils.progress_views import make_progress_views
-        carriers = [m for m in django_apps.get_models() if issubclass(m, DerivedCardMixin)
-                    and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+        carriers = derived_card_carriers()
         self.assertTrue(carriers, 'witness : a model whose cards can derive from one another')
         user = User.objects.create_user('poll_family', password='x')
         request = RequestFactory().get('/x/')

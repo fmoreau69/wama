@@ -353,22 +353,24 @@ def step_outputs(item, on_disk=True) -> list:
 
 
 def has_declared_result(item):
-    """L'élément porte-t-il le résultat que sa spec de détail déclare (`result_file`, lu par
-    `spec_value`, le langage de la spec) ? Sur les champs, sans le disque : le menu d'un lot se rend
+    """L'élément porte-t-il un résultat que sa spec de détail déclare (`result_file` ou la
+    collection `result_files` — les deux que lit `send_to.sorties_de` —, par `spec_value`, le
+    langage de la spec) ? Sur les champs, sans le disque ni l'adapter : le menu d'un lot se rend
     à chaque affichage de la file. None quand l'app n'a pas de spec (un adapter code) : on ne sait
     pas. L'ENTRÉE déclarée a déjà sa lecture : `batch_identity.entry_file`."""
     from wama.common.utils.detail_registry import DetailRegistry, spec_value
     entry = DetailRegistry.get(DetailRegistry.surface_of(type(item)) or '') or {}
     if not entry.get('spec'):
         return None
-    form = entry['spec'].get('result_file')
-    if not form:
-        return False
-    try:
-        value = spec_value(item, form)
-    except Exception:
-        return False
-    return bool(getattr(value, 'name', value))
+    for key in ('result_file', 'result_files'):
+        form = entry['spec'].get(key)
+        try:
+            value = spec_value(item, form) if form else None
+        except Exception:
+            value = None
+        if value and getattr(value, 'name', value):
+            return True
+    return False
 
 
 def lot_content_entries(lot_url: str, items) -> list:
