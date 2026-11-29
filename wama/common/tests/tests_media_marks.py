@@ -643,3 +643,68 @@ class GetFileMarksTest(TestCase):
         self.assertIn('audio', answer['error'], 'the natures that are analysed are named')
         answer, _delay = self._ask(track='nothing')
         self.assertIn(KEY, answer['error'])
+
+
+class MediaCutTest(SimpleTestCase):
+    """2026-11-29 (`ROUTE §10.7.14 ⑱`) — the COMMON step that makes the input of a card as it cut
+    it (`common/utils/media_cut.py`) : the kept ranges, end to end, picture and sound together ;
+    a working file in a folder of its own, that leaves with it. Real files, by the ffmpeg WAMA
+    resolves."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_the_graph_keeps_each_range_in_both_streams_and_joins_them(self):
+        from wama.common.utils import media_cut
+        both = media_cut.cut_graph([[0, 1], [2.5, 4]], video=True, audio=True)
+        self.assertEqual(['-filter_complex', '-map', '[v]', '-map', '[a]'], both[:1] + both[2:])
+        graph = both[1].split(';')
+        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
+                          '[0:v:0]trim=start=2.500000:end=4.000000,setpts=PTS-STARTPTS[v1]',
+                          '[0:a:0]atrim=start=2.500000:end=4.000000,asetpts=PTS-STARTPTS[a1]',
+                          '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'], graph)
+        sound = media_cut.cut_graph([[0, 1]], video=False, audio=True)
+        self.assertEqual(('[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];'
+                          '[a0]concat=n=1:v=0:a=1[a]', ['-map', '[a]']), (sound[1], sound[2:]))
+        for kept, streams in (([], dict(video=True, audio=True)),
+                              ([[0, 1]], dict(video=False, audio=False))):
+            with self.assertRaises(media_cut.CutRefused):
+                media_cut.cut_graph(kept, **streams)
+
+    def test_a_video_is_made_without_what_is_masked_and_leaves_with_its_folder(self):
+        from wama.common.tests.helpers import media_streams, video_with_sound
+        from wama.common.utils import media_cut
+        source = video_with_sound(self.folder, 'clip.mp4', 'aac')
+        before = os.path.getsize(source)
+        made = media_cut.materialize(source, [[1.0, 2.5]], nature='video')
+        self.addCleanup(media_cut.release, made['path'])
+        self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
+                         (made['kept'], round(made['duration'], 1), round(made['kept_duration'], 2)))
+        self.assertEqual('clip.cut.mkv', os.path.basename(made['path']))
+        self.assertTrue(os.path.basename(os.path.dirname(made['path'])).startswith(media_cut.TEMP_PREFIX))
+        _container, streams = media_streams(made['path'])
+        self.assertEqual({'video', 'audio'}, set(streams), 'picture and sound are kept together')
+        for kind, stream in streams.items():
+            self.assertAlmostEqual(1.5, float(stream['duration']), delta=0.15, msg=kind)
+        self.assertEqual(before, os.path.getsize(source), 'the source is never modified')
+        media_cut.release(made['path'])
+        self.assertFalse(os.path.exists(os.path.dirname(made['path'])))
+        self.assertTrue(os.path.isfile(source))
+
+    def test_what_cannot_be_cut_is_refused_with_its_reason(self):
+        from wama.common.tests.helpers import video_with_sound
+        from wama.common.utils import media_cut
+        source = video_with_sound(self.folder, 'clip.mp4', 'aac')
+        for hidden, nature, said in (([[0, 9]], 'video', 'tout le fichier est masqué'),
+                                     ([[0, 1]], 'image', 'ne se coupe pas'),
+                                     ([[0, 1]], 'document', 'ne se coupe pas')):
+            with self.subTest(nature=nature, hidden=hidden),                     self.assertRaisesMessage(media_cut.CutRefused, said):
+                media_cut.materialize(source, hidden, nature=nature, folder=self.folder)
+        empty = os.path.join(self.folder, 'empty.mp4')
+        open(empty, 'wb').close()
+        with self.assertRaisesMessage(media_cut.CutRefused, 'illisible'):
+            media_cut.materialize(empty, [[0, 1]], nature='video', folder=self.folder)
+        self.assertEqual(['clip.mp4', 'empty.mp4'], sorted(os.listdir(self.folder)),
+                         'a refusal leaves nothing behind')

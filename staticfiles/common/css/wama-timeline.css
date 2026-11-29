@@ -47,3 +47,5 @@
 .wama-time-zone-chip.active { color: var(--bs-body-color); border-color: rgb(var(--wama-accent-rgb));
   background: rgba(var(--wama-accent-rgb), 0.14); }
 .wama-time-zone-chip:disabled { opacity: .45; }
+/* Ce que la zone dit de la coupe de la face (le temps masqué, qui en tient compte). */
+.wama-time-zone-cut { font-size: .7rem; color: var(--bs-secondary-color); }

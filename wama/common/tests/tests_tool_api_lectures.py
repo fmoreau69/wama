@@ -666,6 +666,72 @@ class CardFileTracksTest(TestCase):
         with self.assertRaises(self.mm.EditRefused):
             self.mm.revised_edits(track, source, kept, 'delete', 0)
 
+    def test_what_an_item_masks_of_an_input_file_is_its_cut_of_that_file(self):
+        """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the time an item masks on the tracks of an input file
+        is its CUT of that file — said with the face of the preview (the axis skips it), with the
+        track read again after a gesture, and to the assistant ; and whether a processing of the
+        app RECEIVES it (a process states the port in `cut_inputs`) or only the preview skips it.
+        Another item, the file itself, a result : no cut."""
+        from unittest import mock
+
+        from django.urls import reverse
+
+        from wama.common.services.process_pipeline import AppPipeline, ProcessSpec
+        image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        for rel in (image, video):
+            self.assertTrue(self.mm.make_media_marks(rel, self.KEY))
+        port = dict((rel, place) for place, rel in self.mm.card_media(self.item))[image]
+        key = f'{port}.{self.KEY}'
+
+        def read(**more):
+            return T.get_item_marks(self.moi, 'imager', self.item.pk, **more)
+
+        self.assertNotIn('cut', self.mm.card_face_marks(self.item, image))
+        self.assertNotIn('cuts', read())
+        self.assertEqual({'hidden': [], 'received': False}, read(track=key)['cut'])
+        self.assertEqual({'rel': image, 'hidden': []}, self.mm.card_cut(self.item, port))
+        self.assertEqual({}, self.mm.card_cut(self.item, 'no_such_port'))
+
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'split', mark=1, at=5)
+        self.assertNotIn('cut', self.mm.card_face_marks(self.item, image), 'a split masks nothing')
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=2)
+        said = {'hidden': [[5.0, 7.0]], 'received': False}
+        self.assertEqual(said, self.mm.card_face_marks(self.item, image)['cut'])
+        self.assertNotIn('cut', self.mm.card_face_marks(self.item, video), 'a result has no cut')
+        self.assertEqual({port: said}, read()['cuts'])
+        self.assertEqual(said, read(track=key)['cut'])
+        self.assertEqual({'hidden': [], 'received': False},
+                         read(track=f'output_video.{self.KEY}')['cut'])
+        self.assertEqual({'rel': image, 'hidden': [[5.0, 7.0]]}, self.mm.card_cut(self.item, port))
+        self.assertEqual({port: [[5.0, 7.0]]}, self.mm.card_cuts(self.item))
+        self.client.force_login(self.moi)
+        page = self.client.get(reverse('common:unified_marks', args=['imager', self.item.pk]),
+                               {'track': key}).json()
+        self.assertEqual(said, page['cut'], 'the page reads the cut with the track, after a gesture')
+        twin = _item(self.moi)
+        type(twin).objects.filter(pk=twin.pk).update(reference_image=image)
+        self.assertEqual({}, self.mm.card_cuts(twin), 'another item cuts the same file its own way')
+        whole = self.mm.marks_answer({}, image, 'the file', tracks=self.mm.media_tracks(image))
+        self.assertEqual((1, False), (len(whole['tracks']), 'cuts' in whole),
+                         'the file itself is never cut')
+
+        # Received by a processing : a process of the app states the port.
+        taking = AppPipeline('imager', (ProcessSpec('render', cut_inputs=(port,)),), label='x')
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=taking):
+            self.assertEqual({'hidden': [[5.0, 7.0]], 'received': True},
+                             self.mm.card_face_marks(self.item, image)['cut'])
+            self.assertTrue(read(track=key)['cut']['received'])
+
+        # Masked next to it : one range ; the masks lifted : no cut, and the page is told so.
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=1)
+        self.assertEqual([[3.0, 7.0]], self.mm.card_face_marks(self.item, image)['cut']['hidden'])
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'reset', confirm=True)
+        self.assertNotIn('cut', self.mm.card_face_marks(self.item, image))
+        self.assertEqual([], self.client.get(
+            reverse('common:unified_marks', args=['imager', self.item.pk]),
+            {'track': key}).json()['cut']['hidden'])
+
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
         self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')
         self.assertEqual([], self.mm.card_media(self.item))

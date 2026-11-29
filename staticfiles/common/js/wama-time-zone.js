@@ -17,7 +17,10 @@
  *             card peut ranger des gestes sur cette piste. Les deux réunis, la vue offre les
  *             gestes que la piste déclare (`wama-timeline.js`, `cfg.act`) : la zone les POSTE
  *             (`WamaApp.postSettings`, qui dit un refus) puis relit la ligne — le serveur seul
- *             calcule la piste telle que la card la montre
+ *             calcule la piste telle que la card la montre. `cut` : la COUPE de ce fichier dans
+ *             la card (`{hidden: [[début, fin], …], received}`, `media_marks`) — la zone la pose
+ *             sur l'axe du média (il la saute, `axis.setCut`), la dit sous ses lignes (`cutSaid`)
+ *             et la tient à jour : chaque ligne relue d'une piste de fichier la redit
  *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
  *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
@@ -121,6 +124,20 @@
         });
     }
 
+    /** Ce que la zone DIT de la COUPE de la face (`marks.cut` : `{hidden: [[début, fin], …],
+     *  received}`, `ROUTE §10.7.14 ⑱`) : le temps que la card masque de ce fichier, et qui en
+     *  tient compte — l'aperçu le saute toujours ; le traitement ne le reçoit pas quand l'app le
+     *  déclare (`received`), sinon il lit encore le fichier entier, et c'est dit. '' sans masque. */
+    function cutSaid(cut) {
+        var hidden = (cut && cut.hidden) || [];
+        if (!hidden.length) return '';
+        var total = hidden.reduce(function (sum, r) { return sum + (Number(r[1]) - Number(r[0])); }, 0);
+        var D = global.WamaDurations;
+        return 'Coupe : ' + (D ? D.clock(total) : Math.floor(total) + ' s') + ' masqué — l\'aperçu le saute, '
+            + (cut.received ? 'le traitement ne le reçoit pas.'
+                            : 'le traitement de cette application lit encore le fichier entier.');
+    }
+
     /** La demande des lignes d'une piste à la route de marques : la piste, la fenêtre montrée
      *  (`span` : `[début, fin]`), et `poll` quand la zone REDEMANDE — une piste en file qu'elle
      *  attend, une fenêtre qu'elle relit. Seule l'ouverture d'une piste relance une analyse en
@@ -144,6 +161,7 @@
         var marks = cfg.marks || {};
         if (!host || !worth(marks) || !cfg.url || !global.WamaTimeline) return null;
         var rows = {}, shown = {}, timeline = null, alive = true, windowTimer = null, span = null;
+        var axis = null;
 
         var root = el('div', 'wama-time-zone', { 'data-time-zone': '' });
         var head = el('button', 'wama-time-zone-head', { type: 'button', 'aria-expanded': 'false',
@@ -153,7 +171,9 @@
         var bar = el('div', 'wama-time-zone-bar');
         var chips = el('div', 'wama-time-zone-tracks');
         var view = el('div', 'wama-time-zone-view');
-        body.appendChild(bar); body.appendChild(view);
+        var cutLine = el('div', 'wama-time-zone-cut', { 'data-time-zone-cut': '' });
+        cutLine.hidden = true;
+        body.appendChild(bar); body.appendChild(view); body.appendChild(cutLine);
         root.appendChild(head); root.appendChild(body);
         host.appendChild(root);
         // La zone garde ses gestes : ni le double-clic de l'aperçu (la visionneuse), ni le clic de
@@ -170,6 +190,13 @@
             head.appendChild(caret); head.appendChild(text);
         }
         function redraw() { if (timeline) timeline.redraw(); }
+        /** La COUPE de la face, telle que le serveur vient de la dire : l'axe du média la saute,
+         *  et la zone dit ce qu'elle masque et qui en tient compte. */
+        function applyCut() {
+            if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || []);
+            cutLine.textContent = cutSaid(marks.cut);
+            cutLine.hidden = !cutLine.textContent;
+        }
 
         /** Lit les lignes d'une piste : entière si elle tient dans une page, sinon la fenêtre
          *  montrée ; une analyse en file se redemande. Rend la promesse de la lecture faite. */
@@ -198,6 +225,9 @@
                     marks.tracks.forEach(function (t) {
                         if (t.key === key && !span) { t.count = d.total; delete t.status; }
                     });
+                    // La piste d'un fichier vient avec la coupe de ce fichier (après un geste :
+                    // celle qu'il vient de faire).
+                    if (d.cut) { marks.cut = d.cut; applyCut(); }
                     title();
                     redraw();
                 })
@@ -237,8 +267,9 @@
         }
 
         function build() {
-            var axis = cfg.axis ? cfg.axis() : null;
+            axis = cfg.axis ? cfg.axis() : null;
             if (!axis) return false;
+            applyCut();
             var main = mainOf(marks);
             timeline = global.WamaTimeline.mount(view, {
                 axis: axis,
@@ -299,6 +330,6 @@
     global.WamaTimeZone = {
         mount: mount,
         worth: worth, mainOf: mainOf, headline: headline, lanes: lanes, note: note,
-        extentOf: extentOf, readable: readable, query: query,
+        extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
     };
 })(window);

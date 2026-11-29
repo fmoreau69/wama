@@ -229,6 +229,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # comme l'ETA — il suit le module de tâches généré.
         if s.get('from_selection'):
             args.append(f"from_selection={generated_task_path(manifest, s['from_selection'])!r}")
+        # Les ports que le process reçoit tels que la card les a COUPÉS (2026-11-29).
+        if s.get('cut_inputs'):
+            args.append(f"cut_inputs={tuple(s['cut_inputs'])!r}")
         lines.append(f"    ProcessSpec({', '.join(args)}),")
     model_kw = ', model_of=_requested_model' if model_field else ''
     lines += [f"), label={(pipeline.get('name') or app_key)!r},",

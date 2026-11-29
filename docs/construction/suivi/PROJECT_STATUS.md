@@ -33650,3 +33650,68 @@ n'apparaîtront qu'après relance de gunicorn (c'est le Python neuf qui dit `edi
 gestes plus anciens qui ne s'appliquent plus après un retrait (`skipped`) ; la coupe lue par
 l'aperçu et reçue par le traitement (un segment masqué est encore traité et joué) ; la zone dans
 la visionneuse et les surfaces.
+
+---
+
+## §PALIER — 2026-11-29 (soir), la COUPE : sautée par l'aperçu, reçue par le traitement qui le déclare
+
+> Suite de l'ordre validé par Fabien (« tu peux poursuivre puis /reverif »).
+> Domicile : `ROUTE §10.7.14 ㉑`, « la COUPE » (marche ②fonc, première partie ; ⑱).
+
+**Vérifié EN SERVICE d'abord** (gunicorn relancé à 17:06, workers et beat entre 17:09 et 17:13 —
+mesuré, après `6a92876c9` de 13:52) : sur la page réelle du Converter (card de test #54), les
+BOUTONS de geste du palier d'avant — plan choisi → masqué → rétabli par « défaire » → scindé →
+tout retiré ; 0 erreur JS, 0 ligne d'emploi laissée.
+
+**Livré.**
+- *La coupe se LIT, elle ne se range pas* : ce qu'une card masque d'un fichier d'entrée, toutes
+  pistes confondues, en plages de l'axe du fichier (`catalog/marks.hidden_ranges` / `kept_ranges`,
+  sur l'arithmétique d'intervalles commune `utils/intervals` ; `media_marks.cuts_of`, `card_cuts`,
+  `port_cuts`, `card_cut`). Dite par la face de l'aperçu, par la piste relue après un geste et par
+  l'assistant (`get_item_marks`) — un seul corps (`marks_answer`) : `hidden`, et `received`.
+- *L'aperçu la saute* (`wama-axis.js`, `setCut`) : les plages masquées restent sur l'axe ; une
+  lecture qui y ARRIVE passe de l'autre côté, une lecture qu'on y POSE la joue jusqu'à son bord.
+  La face la pose sur l'axe même zone repliée ; la zone la tient à jour et dit, sous ses lignes,
+  le temps masqué et qui en tient compte.
+- *Le traitement la reçoit là où il le déclare* (`ProcessSpec.cut_inputs`) : sa glu lit le port
+  par `ctx.input_path(port)`, le squelette rend le fichier matérialisé par l'étape commune
+  (`common/utils/media_cut.py` — ffmpeg `trim` + `concat`, dossier temporaire retiré à la fin du
+  process). La coupe entre dans la photo du process (`CUT_KEY`) : la changer le périme.
+- *Premier process : la conversion du Converter* — elle exporte le média réagencé. Le générateur
+  rend la déclaration, le manifeste du pipeline la porte.
+- *Ailleurs la page le dit* : « le traitement de cette application lit encore le fichier entier ».
+
+**Ramené en cours de route** (relecture avant commit) : l'union et le reste d'intervalles étaient
+écrits une seconde fois — `utils/intervals.merge_intervals` / `subtract_intervals` /
+`total_length` les portaient déjà.
+
+**Prouvé.** Le périmètre et les gardes transverses sur une base de test neuve (1 090 tests) :
+mes tests verts, dont la conversion d'une vraie vidéo coupée de bout en bout (3 s, le tiers du
+milieu masqué → 2 s rendues, image et son) ; puis 468 tests verts après le retour sur
+`utils/intervals`. 27 contre-épreuves côté serveur et V8, 27 rouges (la garde générique « un
+port déclaré est lu par la glu » lisait d'abord la source par un chemin que l'outil ne mute pas :
+corrigée, rouge). Au navigateur : `common.preview_time_zone`, 38 gestes (la lecture qui saute le
+segment masqué, la coupe dite, levée avec le masque), 8 contre-épreuves rouges sur 8. Sur la PAGE
+RÉELLE (serveur jetable, card de test #54) : un plan masqué → « Coupe : 0:14 masqué — l'aperçu
+le saute, le traitement ne le reçoit pas », la lecture lancée à 11,2 s est à 27,2 s 1,2 s plus
+tard, la photo de la conversion porte la coupe ; 0 erreur JS, 0 ligne d'emploi laissée.
+
+**Rouges qui ne sont pas de ce palier** (nommés, établis) : `tests_process_watched.
+TheDerivationTest.test_settings_come_first…` (attend la liste d'avant `cover_from_remix`, du
+18/11 ; rouge seul) ; `tests_surfaces.RegistryTest.test_the_anonymizer_review_surface…`,
+`tests_port_fields` ×5, `tests_endpoints` et un test du Converter (`typed_only` absent
+d'`app_registry`) : travail en cours d'autres sessions dans l'arbre. `check_docs` : la référence
+cassée `ROUTE` → `utils/model_manager.py:317` et la périmée de `PROJECT_STATUS`, inchangées.
+
+**⚠ Un worker gunicorn recyclé à 17:51** a chargé le code en cours de ce palier (les deux autres
+servent encore celui d'avant) : sans danger, mais une relance complète remet tout d'aplomb.
+
+**⚠ En service dès maintenant, sans relance** : les scripts de `staticfiles/` sont servis tels
+qu'ils sont sur le disque ; avec le Python d'avant la relance ils ne reçoivent aucune coupe et ne
+changent rien. La coupe elle-même n'arrive qu'après relance de gunicorn (l'aperçu) ET des workers
+(la conversion).
+
+**⏳ Restes.** Les apps dont le résultat se DATE sur l'axe de la source (transcription,
+détections, légendes) : elles recevront les plages gardées, pas un fichier raccourci — à décider
+avec Fabien ; Enhancer et Avatarizer (un port à déclarer, une ligne de glu) ; réordonner ; le
+Converter réencode deux fois ; la visionneuse ; `retime` / `reorder` / `extract` à l'écran.

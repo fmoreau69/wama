@@ -687,10 +687,12 @@ batch orchestré) et par un cas d'usage laboratoire nommé — voir non-objectif
 > (`MODES_QUEUE_UX §5quater`). 🔄 Au 2026-11-29 (`§10.7.14`) : ✅ le lecteur commun des marques et
 > les pistes déclarées (Transcriber, cam_analyzer, Describer, fichiers de données), les pistes
 > AUTOMATIQUES d'un média (plans d'une vidéo, structure d'un morceau), la boucle sur les segments
-> choisis, la zone temporelle en lecture seule sous l'aperçu de chaque card, et les gestes d'une
-> card (masquer, scinder, étiqueter) rangés dans son emploi du fichier ; ⏳ les gestes à l'écran,
-> la coupe lue par l'aperçu et reçue par le traitement, le film en séquences et plans, le
-> Segmenter universel.
+> choisis, la zone temporelle sous l'aperçu de chaque card, les gestes d'une card (masquer,
+> scinder, fusionner, nommer, défaire) rangés dans son emploi du fichier et posés À L'ÉCRAN, et
+> la COUPE qu'ils font : sautée par l'aperçu, reçue par le traitement qui le déclare (la
+> conversion du Converter, la première) ; ⏳ la coupe reçue par les autres traitements (ceux dont
+> le résultat se date sur la source recevront les plages gardées), retailler / réordonner /
+> extraire à l'écran, le film en séquences et plans, le Segmenter universel.
 
 ## 6.4 Pédagogie, enseignement et entraînement ⏳ — volet ouvert le 2026-11-19 `[INGÉNIERIE]`
 

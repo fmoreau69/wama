@@ -16,6 +16,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work"
+          ],
           "degree": "required",
           "eta": "converter.tasks:convert_eta",
           "gpu": false,
@@ -36,6 +39,8 @@
             "flip_h",
             "flip_v",
             "video_quality",
+            "encoder_preset",
+            "resolution_cap",
             "fps",
             "gif_fps",
             "gif_width",

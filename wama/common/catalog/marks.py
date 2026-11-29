@@ -41,7 +41,7 @@ from importlib import import_module
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from ..utils.detections import CORRECTION_MIN_IOU
-from ..utils.intervals import overlap_ratio
+from ..utils.intervals import merge_intervals, overlap_ratio, subtract_intervals
 from .data_types import DataType
 
 #: Les AXES qu'une piste peut déclarer (D13). Seul `time` (secondes) est servi aujourd'hui ; les
@@ -924,6 +924,36 @@ def effective_line(marks: Iterable[dict], end: Optional[float] = None) -> List[d
                 cursor = None if stop is None else cursor + max(0.0, stop - mark['start'])
         out.append(kept)
     return out
+
+
+def hidden_ranges(tracks: Iterable[Iterable[dict]], end: Optional[float] = None,
+                  tolerance: float = TOLERANCE) -> List[List[float]]:
+    """Les plages MASQUÉES d'un axe par les pistes qu'on y montre (`ROUTE §10.7.14 ⑱`, la COUPE) :
+    `[[début, fin], …]` triées, sans chevauchement — chaque SEGMENT masqué de chacune des listes
+    de marques de `tracks` (des pistes d'un même porteur, lues dérivées), deux plages qui se
+    touchent (à la tolérance : en deçà, deux bornes sont la même) n'en faisant qu'une. Un segment
+    masqué sur l'UNE des pistes sort de la coupe : masquer un plan ou masquer un refrain retire
+    la même chose de l'entrée. Un événement masqué n'a pas d'étendue : il ne retire rien. Un
+    segment ouvert se ferme à `end` (la fin du porteur) ; sans elle, il n'est pas compté."""
+    found = []
+    for marks in tracks:
+        for mark in marks:
+            if not mark.get('masked') or 'start' not in mark:
+                continue
+            stop = mark['end'] if mark['end'] is not None else end
+            if stop is not None and stop > mark['start']:
+                found.append([mark['start'], stop])
+    # L'union, par l'arithmétique d'intervalles commune (`utils/intervals`).
+    return merge_intervals(found, tol=tolerance)
+
+
+def kept_ranges(hidden: Iterable[Iterable[float]], end: float,
+                tolerance: float = TOLERANCE) -> List[List[float]]:
+    """Ce qui RESTE de `[0, end]` une fois les plages `hidden` retirées (`hidden_ranges`) — ce
+    qu'un traitement reçoit d'une entrée coupée, dans l'ordre de la source
+    (`utils/intervals.subtract_intervals`). Un reste plus court que la tolérance n'en est pas un.
+    [] quand tout est masqué."""
+    return subtract_intervals([[0.0, float(end)]], hidden, min_len=tolerance)
 
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════

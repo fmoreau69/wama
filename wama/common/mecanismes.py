@@ -2934,7 +2934,10 @@ MECHANISMS = (
               "(`WamaTimeline.offered` : masquer, scinder à la tête de lecture, fusionner, nommer, "
               "défaire — le geste du segment choisi, sinon le dernier de la piste —, tout "
               "retirer) ; la zone POSTE (`WamaApp.postSettings`) puis relit la ligne, le serveur "
-              "seul calcule la piste. Geste nocturne `common.preview_time_zone`. ⏳ la "
+              "seul calcule la piste. La COUPE (2026-11-29) : la zone pose sur l'axe du média ce "
+              "que la card masque de ce fichier (`marks.cut`, `axis.setCut`), le dit sous ses "
+              "lignes (`cutSaid` : le temps masqué, reçu ou non par le traitement) et le tient à "
+              "jour à chaque ligne relue. Geste nocturne `common.preview_time_zone`. ⏳ la "
               "visionneuse, une surface, retailler / réordonner / extraire à l'écran",
               'wama/common/static/common/js/wama-time-zone.js',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
@@ -3906,11 +3909,37 @@ MECHANISMS = (
               "de `marks` ; daté et signé), se range "
               "dans l'emploi du port (`port_fields`), et la piste se lit alors DÉRIVÉE, telle que "
               "la card la montre (`card_edits`) ; la piste du fichier n'est jamais modifiée. "
-              "Outil `edit_item_marks`, route d'action `common:api_marks_edit`",
+              "Outil `edit_item_marks`, route d'action `common:api_marks_edit`. La COUPE "
+              "(2026-11-29) : ce qu'une card masque d'un fichier, toutes pistes confondues, se LIT "
+              "de ses gestes (`cuts_of`, `card_cuts`, `card_cut` — rien ne se range) ; la face de "
+              "l'aperçu, la piste relue et l'assistant la disent (`cut` : les plages masquées, et "
+              "`received` — un traitement de l'app la reçoit, `cut_receiver`)",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),
               depends_on=('marks', 'playback_copy', 'port_fields')),
+    # Ajouté le 2026-11-29 (`ROUTE §10.7.14 ⑱`, marche ②fonc) : l'étape commune qui fait recevoir
+    # à un traitement l'entrée telle que la card l'a coupée — écrite une fois, jamais par app.
+    Mechanism('media_cut', "Coupe d'une entrée (le média tel que la card l'emploie)",
+              "Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son "
+              "entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, "
+              "`setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; "
+              "posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y "
+              "plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE "
+              "(`ProcessSpec.cut_inputs` : des ports) : sa glu lit le port par "
+              "`ctx.input_path(port)` (`task_skeleton`), et le squelette lui rend le fichier "
+              "MATÉRIALISÉ par cette brique — les plages gardées, bout à bout, image et son "
+              "ensemble (ffmpeg `trim` + `concat`, fichier de travail sans perte visible), dans "
+              "un dossier temporaire retiré dès que le process a rendu. La coupe entre dans la "
+              "photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page "
+              "dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le "
+              "fichier source n'est jamais modifié. Premier process : la conversion du Converter "
+              "(elle exporte le média réagencé). ⏳ les apps dont le résultat se DATE sur l'axe "
+              "de la source (transcription, détections) recevront les plages gardées, pas un "
+              "fichier raccourci ; réordonner ; la visionneuse",
+              'wama/common/utils/media_cut.py',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
+              depends_on=('media_marks', 'task_skeleton', 'media_axis')),
     Mechanism('media_paths', 'Chemins média',
               "Emplacements canoniques des entrées/sorties par app et par utilisateur "
               "(`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la "

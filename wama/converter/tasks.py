@@ -119,7 +119,8 @@ def _convert(job, ctx):
                          "⚙ Paramètres, puis relancer.")
 
     ctx.console(f"Conversion démarrée : {job.input_filename} → .{job.output_format}")
-    input_path = job.input_file.path
+    # L'entrée telle que la card l'EMPLOIE : coupée si elle en masque une partie (`cut_inputs`).
+    input_path = ctx.input_path('work')
     then_enhance = enhances(job)
 
     if then_enhance:

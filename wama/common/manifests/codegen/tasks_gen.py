@@ -552,6 +552,11 @@ def render_tasks(manifest: dict) -> tuple:
                     '    rendu sous `fields` ET sous `output_ref` (le chemin relatif) : c\'est son empreinte',
                     '    qui périme l\'aval quand cette sortie est remplacée. Contrat `task_skeleton` :',
                     '    ctx.progress/ctx.console/ctx.app_id ; retour {fields, output_ref, label, models} ;',
+                    # Une entrée déclarée reçue COUPÉE (`cut_inputs`, 2026-11-29) se lit par le
+                    # squelette, jamais par le champ : c'est lui qui rend le fichier matérialisé.
+                    *([f"    l'entrée de {', '.join(repr(p) for p in s['cut_inputs'])} se lit par "
+                       f"`ctx.input_path(port)` (reçue telle que la card l'a coupée) ;"]
+                      if s.get('cut_inputs') else []),
                     '    une exception = FAILURE de la card."""',
                     f"    raise NotImplementedError('{mark} process {s['key']} non généré (marche B)')",
                 ]

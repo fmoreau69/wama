@@ -57,6 +57,7 @@
  *   var gone = axis.cadence(2000); axis.step(1);   // un échantillon plus loin (0,5 ms)
  *   axis.setSelection([[12, 18], [40, 52]]);       // les plages choisies sur une vue (des segments)
  *   axis.setLoop(true); axis.toggleLoop();         // EN BOUCLE : la sélection, sinon tout l'axe (Maj+L)
+ *   axis.setCut([[20, 31]]);                       // la COUPE : des plages que la lecture saute
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -169,11 +170,37 @@
          *  chevauchement — posées par une vue (les segments choisis d'une piste), jamais lues dans
          *  une donnée. Et la lecture EN BOUCLE : elle parcourt la sélection, sinon tout l'axe. */
         var selection = [], looping = false;
+        /** La COUPE de l'axe (2026-11-29) : des plages MASQUÉES `[début, fin]`, triées et sans
+         *  chevauchement, que la lecture SAUTE quand elle y arrive. `within` : la plage masquée où
+         *  le temps a été POSÉ (un clic sur un segment masqué, puis lecture) — celle-là se joue,
+         *  jusqu'à ce que la lecture en sorte : on écoute ce qu'on a masqué en s'y plaçant. */
+        var cut = [], within = -1;
 
         function snapshot(reason) {
             return { time: s.time, duration: s.duration, playing: s.playing, rate: s.rate,
                      speed: s.speed, shuttling: s.shuttling, volume: s.volume, muted: s.muted,
-                     looping: looping, selected: selection.length, reason: reason };
+                     looping: looping, selected: selection.length, cut: cut.length, reason: reason };
+        }
+        /** Le rang de la plage masquée où tombe `t` dans le SENS de la lecture (début compris et
+         *  fin exclue en avant, l'inverse en arrière), ou -1. */
+        function hiddenAt(t, forward) {
+            for (var i = 0; i < cut.length; i++) {
+                if (forward ? (t >= cut[i][0] && t < cut[i][1]) : (t > cut[i][0] && t <= cut[i][1])) return i;
+            }
+            return -1;
+        }
+        /** Le temps vient d'être POSÉ (un saut, un départ) : la plage masquée où il tombe se joue. */
+        function placed() { within = cut.length ? hiddenAt(s.time, s.rate > 0) : -1; }
+        /** Le temps vient d'AVANCER : entré dans une plage masquée où il n'a pas été posé, il en
+         *  sort par l'autre bord ; sorti de celle où il avait été posé, elle se sautera. */
+        function skipHidden() {
+            if (!cut.length) return;
+            var forward = s.rate > 0, at = hiddenAt(s.time, forward);
+            if (at !== -1 && at !== within) {
+                s.time = forward ? cut[at][1] : cut[at][0];
+                at = -1;
+            }
+            if (at !== within) within = -1;
         }
         /** Les plages que la boucle parcourt : la sélection, sinon l'axe entier (s'il a une durée). */
         function loopRanges() {
@@ -393,11 +420,13 @@
                 return;
             }
             s.time += dt * s.rate;
+            // La COUPE : arrivé dans une plage masquée, le temps passe de l'autre côté.
+            skipHidden();
             // EN BOUCLE : sorti d'une plage dans le sens de la lecture, le temps va à la suivante
             // (ou revient à la première) — les médias se recalent au battement, comme après un saut.
             if (looping) {
                 var to = looped(s.time, s.rate > 0);
-                if (to != null) s.time = to;
+                if (to != null) { s.time = to; skipHidden(); }
             }
             // Le bord se juge dans le SENS de la lecture : le premier battement peut arriver avec un
             // écart nul (l'instant d'une image précède parfois celui du lancement), et une lecture
@@ -490,6 +519,7 @@
                 if (into != null) axis.seek(into);
                 if (s.rate > 0 && s.duration > 0 && s.time >= s.duration) axis.seek(0);
                 if (s.rate < 0 && s.time <= 0) return;
+                placed();                 // lancée DANS une plage masquée, la lecture la joue
                 s.playing = true;
                 followAll(null);
                 run();
@@ -547,6 +577,20 @@
             },
             toggleLoop: function () { axis.setLoop(!looping); },
 
+            /** La COUPE de l'axe (2026-11-29, `ROUTE §10.7.14 ⑱`) : les plages `[début, fin]` de
+             *  SON temps que la lecture SAUTE — ce qu'une card masque du média qu'elle montre.
+             *  L'axe ne sait pas ce qu'elles sont (des plans, des parties) : il en connaît le
+             *  temps. Elles restent sur l'axe (sa durée, ses positions ne changent pas) : on s'y
+             *  place, on les voit ; une lecture qui y ARRIVE passe de l'autre côté, une lecture
+             *  qu'on y POSE (un saut dedans, un départ dedans) joue cette plage-là jusqu'à son
+             *  bord. Vide = rien n'est masqué. */
+            cut: function () { return cut.map(function (r) { return [r[0], r[1]]; }); },
+            setCut: function (ranges) {
+                cut = normalized(ranges);
+                placed();                 // là où est le temps : on ne saute pas ce qu'on écoute
+                notify('cut');
+            },
+
             /** Le SON de l'axe (2026-11-15, le curseur de volume du transport) : il vaut pour TOUS
              *  les médias suivis — chacun garde sa part (`soundOf`). Un réglage fait sur le média
              *  lui-même (ses contrôles natifs) est une commande, comme sa vitesse. */
@@ -571,6 +615,7 @@
              *  qui s'y trouve. L'axe ne connaît aucune vue : il le dit, elles décident. */
             seek: function (t, reason) {
                 s.time = clamp(Number(t) || 0, 0, end());
+                placed();
                 last = now();
                 if (s.playing) followers.forEach(function (f) { place(f); follow(f, null); });
                 else settleAll();

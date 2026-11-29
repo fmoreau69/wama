@@ -661,7 +661,8 @@ def _watched_changed(taken: dict, now: dict) -> bool:
     Sans cela, ajouter un réglage surveillé périmait d'un coup TOUTES les cards déjà rendues de
     l'app (2026-10-04 : la voix et les paroles du composer). Les clés en `@` (empreintes d'amont,
     `process_pipeline.UPSTREAM_KEY` ; réglages du nœud d'un process ajouté par la card,
-    `process_pipeline.NODE_KEY`, 2026-11-11) ne sont pas des champs de l'élément : elles se
+    `process_pipeline.NODE_KEY`, 2026-11-11 ; coupe d'une entrée reçue coupée,
+    `process_pipeline.CUT_KEY`, 2026-11-29) ne sont pas des champs de l'élément : elles se
     comparent toujours, une sortie absente exceptée (`_fingerprints_changed`). Une photo VIDE
     (ligne d'avant les photos) garde la règle d'origine."""
     if not taken:

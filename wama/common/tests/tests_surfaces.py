@@ -1572,6 +1572,56 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([41, True], out['whole'], 'and the loop walks the whole axis')
         self.assertEqual(5, out['paused'], 'stopped, choosing does not move the time')
 
+    def test_play_skips_what_is_cut_and_plays_the_range_it_is_placed_in(self):
+        """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the CUT of the axis — ranges an item masks on the
+        media it shows. They stay on the axis (its duration and positions do not change) ; play
+        that ARRIVES in one goes out by its other edge, forward and backward ; play PLACED in one
+        (a seek into it, a start in it) plays that one to its edge, then skips again — one listens
+        to what one masked by going there. A medium is set back like after a jump."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 100}, opts)), r = {}, seen = [];
+            var media = fakeMedia(100); axis.attach(media);
+            axis.subscribe(function (s) { if (s.reason === 'cut') seen.push(s.cut); });
+            axis.setCut([[40, 50], [20, 30], [30, 32], [70, 70]]);
+            r.ranges = axis.cut(); r.duration = axis.duration();
+            // `step` is ONE beat of the clock : the time lands in the range, and is taken out of it.
+            axis.seek(19.5); axis.play(); step(1000); r.over = axis.time(); r.medium = media.currentTime;
+            step(8000); r.next = axis.time();
+            axis.seek(25); r.inside = axis.time(); step(2000); r.listened = axis.time();
+            step(6000); r.out = axis.time(); step(8000); r.again = axis.time();
+            axis.seek(20); step(500); r.edge = axis.time();
+            axis.pause(); axis.seek(45); axis.play(); step(1000); r.started = axis.time();
+            axis.setRate(-1); axis.seek(55); step(6000); r.backward = axis.time();
+            axis.setRate(1); axis.seek(10); axis.setCut([[5, 15]]); step(1000); r.masked = axis.time();
+            step(5000); r.left = axis.time(); axis.seek(4.5); step(1000); r.later = axis.time();
+            axis.setCut([[95, 100]]); axis.seek(94.5); step(1000); r.end = [axis.time(), axis.playing()];
+            axis.setLoop(true); axis.setCut([[0, 10]]); axis.seek(99.5); axis.play(); step(1000);
+            r.looped = axis.time();
+            axis.setCut([]); r.cleared = axis.cut();
+            r.said = seen;
+            return r;
+        ''')
+        self.assertEqual([[20, 32], [40, 50]], out['ranges'], 'sorted, touching ranges merged, empty ones dropped')
+        self.assertEqual(100, out['duration'], 'what is cut stays on the axis')
+        self.assertEqual(32, out['over'], 'arrived at a masked range : its other edge')
+        self.assertAlmostEqual(out['over'], out['medium'], delta=0.2, msg='the medium is set back on the axis')
+        self.assertEqual(50, out['next'], 'and the next one is skipped in its turn')
+        self.assertEqual(25, out['inside'], 'one goes into what is masked')
+        self.assertAlmostEqual(27.0, out['listened'], places=1, msg='placed in it, play plays it')
+        self.assertAlmostEqual(33.0, out['out'], places=1, msg='to its edge, without a jump')
+        self.assertEqual(50, out['again'], 'out of it, the others are skipped')
+        self.assertAlmostEqual(20.5, out['edge'], places=1, msg='placed on its first instant : it plays')
+        self.assertAlmostEqual(46.0, out['started'], places=1, msg='started in it : it plays')
+        self.assertEqual(40, out['backward'], 'backward, out by its beginning')
+        self.assertAlmostEqual(11.0, out['masked'], places=1,
+                               msg='masking what one listens to does not throw play out of it')
+        self.assertAlmostEqual(16.0, out['left'], places=1)
+        self.assertEqual(15, out['later'], 'the next pass skips it')
+        self.assertEqual([100, False], out['end'], 'a masked end : play stops at the end of the axis')
+        self.assertEqual(10, out['looped'], 'looping, a masked beginning is skipped')
+        self.assertEqual([], out['cleared'])
+        self.assertEqual([2, 1, 1, 1, 0], out['said'], 'each change is said to the views')
+
     def test_the_axis_is_the_only_clock_and_a_medium_follows_it(self):
         """Until 2026-11-02 a medium playing forward WAS the clock (`s.time = media.currentTime`).
         Now the axis walks on its own and the medium is set back on it."""
@@ -3684,8 +3734,9 @@ class TrackLanesTest(SimpleTestCase):
     def setUp(self):
         from py_mini_racer import MiniRacer
         self.engine = MiniRacer()
-        self.engine.eval('var window = {};' + _js('common/js/wama-timeline.js')
-                         + _js('common/js/wama-time-zone.js')
+        # The durations brick the zone writes its cut with, loaded before it by base.html.
+        self.engine.eval('var window = {};' + _js('common/js/wama-durations.js')
+                         + _js('common/js/wama-timeline.js') + _js('common/js/wama-time-zone.js')
                          + f'var T = window.WamaTimeline, Z = window.WamaTimeZone, '
                            f'PARTS = {json.dumps(self.PARTS)};')
 
@@ -3849,8 +3900,16 @@ class TrackLanesTest(SimpleTestCase):
             delete song.edit_url;
             return [writable, reread, said(),
                     T.captionOf({}, {start: 0, end: 1, label: 'final'}),
-                    T.captionOf({color_by: 'speaker'}, {start: 0, end: 1, speaker: 'A', label: 'final'})];
+                    T.captionOf({color_by: 'speaker'}, {start: 0, end: 1, speaker: 'A', label: 'final'}),
+                    Z.cutSaid({hidden: [[3, 10], [60, 125.6]], received: true}),
+                    Z.cutSaid({hidden: [[3, 10]], received: false}),
+                    Z.cutSaid({hidden: [], received: true}), Z.cutSaid(null)];
         ''')
+        # 2026-11-29 : what the zone says of the cut of its face — the time masked, and who minds it.
+        self.assertEqual(["Coupe : 1:12 masqué — l'aperçu le saute, le traitement ne le reçoit pas.",
+                          "Coupe : 0:07 masqué — l'aperçu le saute, le traitement de cette "
+                          "application lit encore le fichier entier.", '', ''], out[5:])
+        out = out[:5]
         self.assertEqual([['a.parts', ['mask', 'split'], 2], ['a.bars', [], 0]], out[0],
                          'the gestures the track states, where the item can keep some (`editable`)')
         self.assertEqual(0, out[1][0][2], 'the lane read again says what it carries now')

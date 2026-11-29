@@ -190,6 +190,49 @@ class TaskContext:
         #: Ce que la vérification « suis-je toujours le lancement ? » a déjà vu (`_superseded`).
         self._seen = {}
         self._checked_at = 0.0
+        #: Les ports que le process en cours reçoit tels que la card les a COUPÉS
+        #: (`ProcessSpec.cut_inputs`, posé par le squelette) et les fichiers matérialisés pour
+        #: lui (`input_path`), retirés dès qu'il a rendu (`release_inputs`).
+        self.cut_inputs = ()
+        self._cut_files = {}
+
+    # ── L'ENTRÉE telle que la card l'EMPLOIE (2026-11-29, `ROUTE §10.7.14 ⑱`) ───────────────
+    def input_path(self, port: str, rank: int = 0) -> str:
+        """Le CHEMIN du fichier d'entrée du port `port` (rang `rank`) que la glu doit lire : le
+        fichier de la card — et, pour un process qui déclare ce port dans `cut_inputs`, quand la
+        card en MASQUE une partie, le fichier matérialisé par l'étape commune (`media_cut` : les
+        plages gardées, bout à bout), dit dans la console et retiré à la fin du process. La glu
+        ne sait pas s'il est coupé. C'est l'entrée DE LA CARD : un process qui peut lire la sortie
+        d'un amont la demande d'abord au pipeline (`AppPipeline.upstream_output` — une sortie
+        d'amont n'a pas de coupe). Lève `ValueError` quand le port ne porte aucun fichier, ou
+        que sa coupe ne peut pas se préparer (tout est masqué) : l'échec du process, en le disant."""
+        from wama.common.utils.port_fields import canonical_port, port_files
+        port = canonical_port(self.item, port)
+        if (port, rank) in self._cut_files:
+            return self._cut_files[(port, rank)]
+        files = port_files(self.item, port)
+        if not 0 <= rank < len(files) or not getattr(files[rank], 'name', ''):
+            raise ValueError(f"Le port « {port} » ne porte aucun fichier.")
+        path = files[rank].path
+        if port not in self.cut_inputs:
+            return path
+        from wama.common.utils import media_cut
+        from wama.common.utils.durations import format_duration
+        made = media_cut.cut_input(self.item, port, rank)
+        if not made:
+            return path
+        self._cut_files[(port, rank)] = made['path']
+        self.console(f"Entrée coupée : {len(made['kept'])} plage(s) gardée(s), "
+                     f"{format_duration(made['kept_duration'])} sur "
+                     f"{format_duration(made['duration'])}.")
+        return made['path']
+
+    def release_inputs(self) -> None:
+        """Retire les fichiers matérialisés pour le process qui vient de rendre (ou de lever)."""
+        from wama.common.utils import media_cut
+        for path in self._cut_files.values():
+            media_cut.release(path)
+        self._cut_files = {}
 
     # ── La MÉMOIRE DU LANCEMENT (2026-10-21, transcriber #2522) ─────────────────────────────
     # Le squelette RE-LIVRE la tâche quand un process change de file (`_hand_over_to`) ou attend
@@ -1096,6 +1139,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     ctx.snapshot = pipeline.snapshot(spec, item)
                     ctx.previous_snapshot = (dict(prior[spec.key].settings_snapshot or {})
                                              if spec.key in prior else None)
+                    ctx.cut_inputs = tuple(spec.cut_inputs)
                 process_runs.safely(
                     process_runs.start, item, node, process_key=process_key,
                     kind='app' if spec is None else _line_kind(spec),
@@ -1128,10 +1172,12 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     res, node = {}, None      # rien à refermer en succès pour ce process
                     continue
                 finally:
-                    # Le process a rendu (ou levé) : il ne tient plus la carte.
+                    # Le process a rendu (ou levé) : il ne tient plus la carte, ni ses entrées
+                    # matérialisées (`ctx.input_path`).
                     if token:
                         gov.task_finished(token)
                         token = None
+                    ctx.release_inputs()
                 used += [k for k in (res.get('models') or []) if k and k not in used]
                 written.update(res.get('fields') or {})
                 if res.get('label'):

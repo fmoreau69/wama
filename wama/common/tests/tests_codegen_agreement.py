@@ -406,10 +406,12 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
         """⑦ (a), 2026-11-14: `process.domains` of the manifest is rendered on the line of ITS
         process — the generated twin of a several-domain app offered every process to every card.
         Same for the steps that IMPOSE a process when switched on (`required_by_steps`,
-        2026-11-18) : a twin without them would not level before denoising."""
+        2026-11-18) : a twin without them would not level before denoising. And for the inputs a
+        process receives AS THE CARD CUT THEM (`cut_inputs`, 2026-11-29) : a twin without them
+        would process the whole file under a card that masks a part of it."""
         from wama.common.manifests.codegen.function_specs_gen import render_function_specs
         from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
-        for field in ('domains', 'required_by_steps'):
+        for field in ('domains', 'required_by_steps', 'cut_inputs'):
             measured = 0
             for app, manifest in self.manifests.items():
                 pipeline, _ = declared_pipeline(app)

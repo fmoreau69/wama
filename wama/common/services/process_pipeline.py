@@ -53,6 +53,10 @@ UPSTREAM_KEY = '@upstream'
 #: Clé de la photo d'un process AJOUTÉ par la card qui porte les réglages de son NŒUD (ROUTE §10.6
 #: 3.2bis marche 4) : ils ne sont pas des champs de l'élément, ils vivent dans l'ajout de la card.
 NODE_KEY = '@node'
+#: Clé de la photo qui porte la COUPE des entrées qu'un process reçoit coupées (`cut_inputs`,
+#: `ROUTE §10.7.14 ⑱`) : `{port: plages masquées}` — les gestes de la card vivent dans l'emploi de
+#: son fichier (la table des entrées), pas dans un de ses champs.
+CUT_KEY = '@cut'
 
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
@@ -108,6 +112,8 @@ def segments_text(segments) -> str:
 PRELOADED = '_process_rows'
 #: … et, dans la même fenêtre, les réponses de `applies` par (process, modèle).
 APPLIES_MEMO = '_process_applies'
+#: … et la COUPE de ses entrées (`AppPipeline.cut_of`), `{port: plages masquées}`.
+CUTS_MEMO = '_process_cuts'
 
 
 def preload(items) -> None:
@@ -134,12 +140,49 @@ def preload(items) -> None:
     names_of = getattr(card_chips, 'catalog_names', None)      # service d'avant : absente
     if names_of:
         names_of({row.model_key for rows in grouped.values() for row in rows if row.model_key})
+    # La COUPE (2026-11-29) : une app dont un process reçoit une entrée coupée (`cut_inputs`) la
+    # photographie pour chaque card — UNE requête dit les cards qui ont posé des gestes, les
+    # autres n'ont rien à lire.
+    edited = _edited_ids(items)
     for item in items:
         setattr(item, PRELOADED, grouped.get(str(item.pk), []))
         item.__dict__.setdefault(APPLIES_MEMO, {})
+        if edited is not None and str(item.pk) not in edited:
+            item.__dict__[CUTS_MEMO] = {}
         pipeline = pipeline_of(item)
         if pipeline is not None and pipeline.backfill_prior_runs(item):
             setattr(item, PRELOADED, list(process_runs.lines(item)))
+
+
+def _edited_ids(items):
+    """Les éléments (pk en texte) de cette page qui ont posé des GESTES sur une de leurs entrées
+    — une requête ; None quand l'app n'a aucun process à entrée coupée (rien à lire), ou si la
+    lecture échoue (chaque card lira alors la sienne)."""
+    if not items:
+        return None
+    pipeline = app_pipeline(items[0]._meta.app_label)
+    if pipeline is None or not any(spec.cut_inputs for spec in pipeline.specs):
+        return None
+    try:
+        from wama.common.models import ElementInput
+        meta = items[0]._meta
+        return set(ElementInput.objects.filter(
+            app=meta.app_label, object_type=meta.object_name,
+            object_id__in=[str(item.pk) for item in items]).exclude(edits={})
+            .values_list('object_id', flat=True))
+    except Exception:
+        return None
+
+
+def receives_cut(item, port: str) -> bool:
+    """Un process du pipeline de cet élément reçoit-il l'entrée du port `port` telle que la card
+    l'a COUPÉE (`ProcessSpec.cut_inputs`) ? Ce que la page dit sous une coupe : reçue par le
+    traitement, ou seulement sautée par l'aperçu. Ne lève jamais."""
+    try:
+        pipeline = pipeline_of(item)
+        return pipeline is not None and any(port in spec.cut_inputs for spec in pipeline.specs)
+    except Exception:
+        return False
 
 
 def release(item) -> None:
@@ -149,6 +192,7 @@ def release(item) -> None:
     from wama.common.services import card_pipelines
     item.__dict__.pop(PRELOADED, None)
     item.__dict__.pop(APPLIES_MEMO, None)
+    item.__dict__.pop(CUTS_MEMO, None)
     card_pipelines.release(item)
 
 
@@ -319,6 +363,16 @@ class ProcessSpec:
       pipeline    la clé du pipeline ENREGISTRÉ qu'un MÉTA-PROCESS référence (un nœud `pipeline`
                   ajouté par la card, ROUTE §10.6 3.2bis, 2026-11-11) — '' pour un process qui est
                   une fonction. Jamais déclaré en code : seul `extended` le pose.
+      cut_inputs  les PORTS d'entrée dont le process reçoit le fichier TEL QUE LA CARD L'A COUPÉ
+                  (`ROUTE §10.7.14 ⑱`, 2026-11-29) : ce que la card masque d'un média sur la zone
+                  temporelle de son aperçu n'arrive pas à ce process. Sa glu lit alors le port par
+                  `ctx.input_path(port)` — le squelette lui rend le fichier matérialisé par l'étape
+                  commune (`common/utils/media_cut`), ou le fichier lui-même quand rien n'est
+                  masqué —, la coupe entre dans sa photo (`CUT_KEY` : la changer le périme), et la
+                  page dit qu'elle est reçue (`receives_cut`). Vide : le process lit le fichier
+                  entier, et la page le dit sous une coupe. À ne déclarer que pour un process dont
+                  le résultat ne se DATE pas sur l'axe de la source (un média rendu) : des marques
+                  datées sur un fichier raccourci ne tomberaient plus sous l'aperçu.
     """
     key: str
     label: str = ''
@@ -347,6 +401,7 @@ class ProcessSpec:
     required_by_steps: tuple = ()
     from_selection: object = None
     pipeline: str = ''
+    cut_inputs: tuple = ()
 
 
 def output_fingerprint(ref: str) -> str:
@@ -437,7 +492,7 @@ def item_thresholds(app: str, item):
 #: des champs de l'élément — la card n'en a pas pour lui — et des chemins de code.
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
-                'result_format', 'writes', 'from_selection', 'required_by_steps')
+                'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs')
 
 
 class AppPipeline:
@@ -776,7 +831,9 @@ class AppPipeline:
                              # 2026-11-16 : écrit seulement quand il est posé (ajout pur).
                              **({'from_selection': spec.from_selection}
                                 if isinstance(spec.from_selection, str) and spec.from_selection
-                                else {})}}
+                                else {}),
+                             # 2026-11-29 : écrit seulement quand il est posé (ajout pur).
+                             **({'cut_inputs': list(spec.cut_inputs)} if spec.cut_inputs else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1008,7 +1065,29 @@ class AppPipeline:
             taken[UPSTREAM_KEY] = upstream
         if spec.key in self.added:
             taken[NODE_KEY] = self.node_settings(spec)
+        # La COUPE des entrées que le process reçoit coupées (`cut_inputs`) : la changer le périme.
+        # Écrite seulement quand la card masque quelque chose — la photo d'une card sans coupe est
+        # celle d'avant, et retirer la coupe la retrouve.
+        cut = self.cut_of(spec, item)
+        if cut:
+            taken[CUT_KEY] = cut
         return taken
+
+    def cut_of(self, spec: ProcessSpec, item) -> dict:
+        """`{port: plages masquées}` des entrées que le process reçoit telles que la card les a
+        COUPÉES (`ProcessSpec.cut_inputs`, `media_marks.port_cuts`) — les seuls ports où la card
+        masque quelque chose. {} pour un process qui n'en déclare aucun (rien n'est lu)."""
+        if not spec.cut_inputs:
+            return {}
+        # Dans la fenêtre d'une page (`preload`), la coupe d'une card se lit une fois — et pas du
+        # tout pour une card sans geste (`CUTS_MEMO` posé vide par la lecture groupée).
+        cuts = item.__dict__.get(CUTS_MEMO)
+        if cuts is None:
+            from wama.common.utils.media_marks import port_cuts
+            cuts = {port: [list(one) for one in hidden] for port, hidden in port_cuts(item).items()}
+            if PRELOADED in item.__dict__:
+                item.__dict__[CUTS_MEMO] = cuts
+        return {port: cuts[port] for port in spec.cut_inputs if port in cuts}
 
     def node_settings(self, spec: ProcessSpec) -> dict:
         """Ce que règle le NŒUD d'un process ajouté par la card (ROUTE §10.6 3.2bis marche 4) :

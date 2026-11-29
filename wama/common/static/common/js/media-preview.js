@@ -1181,6 +1181,16 @@
                 axis: function () { return _faceAxis(host); },
             });
         }
+        // La COUPE de la face (2026-11-29, `ROUTE §10.7.14 ⑱`) : ce que la card MASQUE du fichier
+        // montré (`marks.cut.hidden`), l'axe de son média le saute — que la zone soit dépliée ou
+        // non. Un son n'est posé sur un axe ici que s'il a une coupe ; sinon son lecteur reste le
+        // sien jusqu'à l'ouverture de la zone.
+        function cutFace(d) {
+            const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
+            if (!hidden || !hidden.length) return;
+            const axis = _faceAxis(host);
+            if (axis && axis.setCut) axis.setCut(hidden);
+        }
         function fetchSide(side) {
             _json(faceUrl(baseUrl, side)).then(function (d) {
                 // une face à URL (média), à CONTENU inline (texte) OU à PICS (son en cours)
@@ -1195,7 +1205,7 @@
                 sides(d);
                 attach(d);
                 // Hors de la chaîne : une zone qui ne se monte pas ne vide pas l'aperçu.
-                try { zone(d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
+                try { cutFace(d); zone(d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
             }).catch(function () { if (opts.onEmpty) opts.onEmpty(); });
         }
         // La face PENDANT : le suiveur commun ; à la fin du calcul, la SORTIE. Les VUES d'un même

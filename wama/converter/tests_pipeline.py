@@ -28,6 +28,11 @@ from wama.converter.function_specs import PIPELINE
 from wama.converter.models import ConversionJob
 
 
+def witness_thirds(path):
+    """The analysis of a witness producer : three segments of one second."""
+    return [{'start': 0.0, 'end': 1.0}, {'start': 1.0, 'end': 2.0}, {'start': 2.0, 'end': 3.0}]
+
+
 class _Jobs(TestCase):
 
     def setUp(self):
@@ -99,6 +104,44 @@ class ConversionRunTest(_Jobs):
         self.assertEqual({'convert': JOB_SUCCESS}, self._states(job))
         self.assertEqual(b'converted', self._read(job.output_file))
         self.assertFalse(job.converted_file)
+
+    def test_a_video_whose_card_masks_a_part_is_converted_without_it(self):
+        """2026-11-29 (`ROUTE §10.7.14 ⑱`) — the trade of the converter : it EXPORTS the media as
+        the card cut it. Real files, the real backend : a 3 s video, its middle third masked on a
+        track of its file, converted — the output lasts what is kept, the source stays whole, the
+        process keeps the cut in its photo, and lifting the mask stales it."""
+        from wama.common.catalog.data_types import DataType
+        from wama.common.catalog.marks import DERIVED, Track
+        from wama.common.services.process_pipeline import CUT_KEY
+        from wama.common.tests.helpers import media_streams, video_with_sound
+        from wama.common.tests.tests_media_marks import _only
+        from wama.common.utils import media_marks as mm
+        _only(self, mm.Producer(
+            track=Track('thirds', 'Thirds', kind=DataType.SEGMENTS, origin='thirds',
+                        gestures=('mask',), edits=DERIVED),
+            natures=('video',), detect=f'{__name__}:witness_thirds'))
+        (self.root / 'in').mkdir(parents=True, exist_ok=True)
+        source = video_with_sound(str(self.root / 'in'), 'clip.mp4', 'aac')
+        size = Path(source).stat().st_size
+        job = ConversionJob.objects.create(
+            user=self.user, input_file='in/clip.mp4', input_filename='clip.mp4',
+            media_type='video', output_format='mp4', status='RUNNING')
+        self.assertTrue(mm.make_media_marks('in/clip.mp4', 'thirds'))
+        mm.edit_card_track(job, 'work.thirds', 'mask', 1, user=self.user)
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+            tasks.convert_media_task.run(job.pk, None)
+        job.refresh_from_db()
+        self.assertEqual(('SUCCESS', {'convert': JOB_SUCCESS}), (job.status, self._states(job)),
+                         job.error_message)
+        _container, streams = media_streams(str(self.root / job.output_file.name))
+        for kind in ('video', 'audio'):
+            self.assertAlmostEqual(2.0, float(streams[kind]['duration']), delta=0.25, msg=kind)
+        self.assertEqual(size, Path(source).stat().st_size, 'the source is never modified')
+        self.assertEqual({'work': [[1.0, 2.0]]},
+                         process_runs.line(job, 'convert').settings_snapshot[CUT_KEY])
+        self.assertEqual(set(), PIPELINE.refresh(job))
+        mm.edit_card_track(job, 'work.thirds', 'undo', user=self.user)
+        self.assertEqual({'convert'}, PIPELINE.refresh(job), 'the cut changed : to convert again')
 
     def test_the_raw_conversion_is_kept_and_the_post_processing_works_on_a_copy(self):
         job = self._run(self._job(upscale='x2'))

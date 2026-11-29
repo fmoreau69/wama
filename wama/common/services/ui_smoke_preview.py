@@ -1093,6 +1093,10 @@ JS_ZONE_STATE = """() => {
             .map(b => b.dataset.timeline),
         axis: !!axis, selection: axis ? axis.selection() : null, looping: axis ? axis.looping() : null,
         time: axis ? Math.round(axis.time() * 100) / 100 : null,
+        // La COUPE : ce que l'axe saute, et ce que la zone en dit ('' quand rien n'est masqué).
+        cut: axis && axis.cut ? axis.cut() : null,
+        cutSaid: (function (line) { return line && !line.hidden ? line.textContent.trim() : ''; })(
+            zone.querySelector('[data-time-zone-cut]')),
         overview: box('.wama-timeline-axis'), ranges: zone.querySelectorAll('.wama-timeline-axis-range').length,
         main: box('.wama-timeline-lane-bar'), media: media ? media.getBoundingClientRect().bottom : null,
         top: zone.getBoundingClientRect().top,
@@ -1115,23 +1119,29 @@ def _zone_payload(url: str, video_url: str, edits: list = None) -> dict:
     que la page a posés (`edits`), par le lecteur du vrai serveur (`catalog/marks.apply_edits`)."""
     from urllib.parse import parse_qs, urlparse
 
-    from wama.common.catalog.marks import apply_edits
+    from wama.common.catalog.marks import apply_edits, hidden_ranges
     from wama.common.utils.media_marks import light_mark
     asked = parse_qs(urlparse(url).query)
+    # La piste « parties » telle que l'élément la montre, et la COUPE qu'elle fait de son fichier
+    # (`hidden_ranges`, la lecture du vrai serveur) — reçue par son traitement, dit l'élément fictif.
+    shown = (apply_edits(_zone_parts_track(), _ZONE_TRACKS[_ZONE_PARTS]['marks'], edits)[0]
+             if edits else _ZONE_TRACKS[_ZONE_PARTS]['marks'])
+    cut = {'hidden': hidden_ranges([shown]), 'received': True}
     if '/marks/' in url:
         key = (asked.get('track') or [''])[0]
         marks = _ZONE_TRACKS[key]['marks']
         said = {}
         if key == _ZONE_PARTS and edits:
-            marks, said = apply_edits(_zone_parts_track(), marks, edits)[0], {'edited': len(edits)}
-        return {'track': key, 'total': len(marks), 'returned': len(marks), **said,
+            marks, said = shown, {'edited': len(edits)}
+        return {'track': key, 'total': len(marks), 'returned': len(marks), **said, 'cut': cut,
                 'marks': [{'rank': rank, 'mark': light_mark(mark)} for rank, mark in enumerate(marks)]}
     index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'}}
              for key, said in _ZONE_TRACKS.items()]
     return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
             'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
             'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index,
-                      'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT}}
+                      'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT,
+                      **({'cut': cut} if cut['hidden'] else {})}}
 
 
 def _zone_edit(body: dict, edits: list) -> tuple:
@@ -1168,7 +1178,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     de la card sur la piste (2026-11-29) : la vue n'offre que ce que la sélection permet ; masquer,
     défaire le geste d'un segment, scinder à la tête de lecture, fusionner, nommer, tout retirer
     sont POSTÉS à l'adresse que l'aperçu a dite et la ligne RELUE — le serveur fictif rejoue la
-    liste par le corps du vrai (`_zone_edit`). Élément fictif servi par la
+    liste par le corps du vrai (`_zone_edit`). Et la COUPE : un segment masqué, l'axe du média
+    le saute (la lecture qui y arrive passe de l'autre côté, l'image suit), la zone dit ce qui
+    est masqué et qui en tient compte ; le masque levé, plus rien. Élément fictif servi par la
     page (`page.route`), aucun traitement. `shot` : où garder une capture. `mutations` : la
     CONTRE-ÉPREUVE — `{fin du nom d'un script: (ancien, nouveau)}`, le script servi à la page avec
     ce texte remplacé, rien n'étant changé sur le disque. (ok, détail)."""
@@ -1356,10 +1368,32 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     # Masqué, il reste choisi mais ne se joue plus ; son geste se défait.
                     check(time_zone_fault('« couplet » masqué', state(), selection=[],
                                           offered=['split', 'label', 'undo', 'reset']))
+                    # La COUPE (2026-11-29) : ce qui est masqué, l'axe du média le SAUTE et la zone
+                    # le dit. La lecture qui y arrive passe de l'autre côté ; l'image suit.
+                    check(time_zone_fault(
+                        'la coupe posée sur l’axe', state(), cut=[[2, 4]],
+                        cutSaid="Coupe : 0:02 masqué — l'aperçu le saute, le traitement ne le reçoit pas."))
+                    page.evaluate("""() => {
+                        const axis = document.querySelector('#wamaZoneProbe [data-wama-axis]')._wamaAxis;
+                        axis.seek(1.8); axis.play(); }""")
+                    try:
+                        page.wait_for_function(
+                            "() => document.querySelector('#wamaZoneProbe [data-wama-axis]')"
+                            "._wamaAxis.time() >= 4", timeout=1500)
+                        skipped = ''
+                    except Exception:
+                        skipped = "la lecture n'a pas sauté le segment masqué"
+                    played = page.evaluate("""() => {
+                        const axis = document.querySelector('#wamaZoneProbe [data-wama-axis]')._wamaAxis;
+                        axis.pause();
+                        return [axis.time(), document.querySelector('#wamaZoneProbe video').currentTime]; }""")
+                    check(skipped or ('' if played[0] < 5.5 and abs(played[1] - played[0]) < 0.5
+                                      else f"après le saut : axe {played[0]:.2f} s, image {played[1]:.2f} s"))
                     tool('undo')
                     check(settled('Parties · 3', 2))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}
                           else f"défaire le geste du segment : posté {posted[-1]}")
+                    check(time_zone_fault('le masque levé : plus de coupe', state(), cut=[], cutSaid=''))
 
                     seek(3)
                     tool('split')
@@ -1424,7 +1458,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                   "piste principale), piste dépliée à la demande, clic / Ctrl+clic / Maj+clic / case du "
                   "segment, boucle de l'axe, sélection levée par la ligne complète ; gestes offerts selon "
                   "la sélection, masquer / défaire / scinder / fusionner / nommer / tout retirer postés "
-                  "puis la ligne relue")
+                  "puis la ligne relue ; un segment masqué sauté par la lecture, la coupe dite "
+                  "par la zone et levée avec le masque")
 
 
 #: L'élément FICTIF « en cours » du geste de la face Pendant, servi par la page (`page.route`).
@@ -1962,7 +1997,8 @@ def register_preview_scenarios():
                      "demande ; clic, Ctrl+clic, Maj+clic et la case d'un segment posent la "
                      "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève ; les "
                      "gestes de la card (masquer, scinder, fusionner, nommer, défaire, tout retirer) "
-                     "s'offrent selon la sélection, sont postés et la ligne relue — "
+                     "s'offrent selon la sélection, sont postés et la ligne relue ; la lecture "
+                     "saute un segment masqué et la zone dit la coupe — "
                      "élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_time_zone(),
         timeout_s=180, vram_gb=0.0,

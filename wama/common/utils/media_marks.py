@@ -29,7 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
-from ..catalog.marks import InvalidTracks, Track, extent, read_tracks, validate
+from ..catalog.marks import (InvalidTracks, Track, extent, hidden_ranges, read_tracks,
+                             validate)
 from .derived_json import DerivedJson
 
 #: La forme rangée (`v`), pour qu'un changement de forme ne se lise jamais comme une piste.
@@ -421,22 +422,107 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
         # Une piste que la card a retouchée se compte telle qu'elle la MONTRE (sa dérivée), et le
         # dit (`edited`) — une requête quand elle ne l'a pas été (`card_edits`).
         edits = card_edits(card) if takes else {}
+        cut = []
         if edits:
-            from wama.common.catalog.marks import read_derived
-            stated = card_tracks(card)
+            shown = _shown_by_place(card, card_tracks(card), edits).get(place, {})
             for track in filed:
-                if track['key'] in edits:
-                    shown = read_derived(card, track['key'], edits[track['key']], stated)[0]
-                    track.update(extent(shown), edited=len(edits[track['key']]))
+                if track['key'] in shown:
+                    track.update(extent(shown[track['key']]), edited=len(edits[track['key']]))
+            cut = hidden_ranges(shown.values())
         declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
         if not (filed or declared):
             return {}
         main = next((t['key'] for t in declared if t['main']), '') or (
             prefix + said['main'] if said.get('main') else '')
-        return {'file': said.get('file', ''), 'main': main, 'tracks': declared + filed,
-                'held': bool(declared) or place is not None}
+        out = {'file': said.get('file', ''), 'main': main, 'tracks': declared + filed,
+               'held': bool(declared) or place is not None}
+        if cut:
+            # La COUPE de ce fichier dans la card : ce que l'aperçu saute, et si un traitement de
+            # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.
+            out['cut'] = {'hidden': cut, 'received': cut_receiver(card)(place)}
+        return out
     except Exception:
         return {}
+
+
+# ── LA COUPE d'un fichier dans une card (2026-11-29, `ROUTE §10.7.14 ⑱`) ───────────────────────
+#
+# Ce qu'une card MASQUE d'un fichier qu'elle emploie sort de son entrée : l'aperçu le saute, le
+# traitement qui le déclare (`ProcessSpec.cut_inputs`) ne le reçoit pas. La coupe ne se range
+# nulle part : elle se LIT des gestes de l'emploi (`card_edits`), toutes pistes du fichier
+# confondues — masquer un plan ou une partie retire la même chose. Le fichier n'est pas touché.
+
+def _shown_by_place(holder, tracks, edits) -> Dict[str, Dict[str, List[dict]]]:
+    """Les pistes RETOUCHÉES des fichiers d'un porteur, lues dérivées, par place :
+    `{place: {clé de piste: marques}}`. Une liste de gestes dont la piste ne se lit plus (fichier
+    remplacé, analyse retirée) est ignorée."""
+    from wama.common.catalog.marks import read_derived
+    out = {}
+    for key, gestures in (edits or {}).items():
+        place, sep, _track = key.rpartition(PLACE_SEP)
+        if not sep or not gestures:
+            continue
+        try:
+            out.setdefault(place, {})[key] = read_derived(holder, key, gestures, tracks)[0]
+        except Exception:
+            continue
+    return out
+
+
+def cuts_of(holder, tracks, edits) -> Dict[str, List[List[float]]]:
+    """La COUPE de chaque fichier d'un porteur : `{place: [[début, fin], …]}` — les plages
+    MASQUÉES par ses gestes (`edits` : `{clé de piste: gestes}`, `card_edits`), sur l'axe du
+    fichier (`catalog/marks.hidden_ranges`). Une place sans masque n'y figure pas."""
+    cuts = {place: hidden_ranges(shown.values())
+            for place, shown in _shown_by_place(holder, tracks, edits).items()}
+    return {place: hidden for place, hidden in cuts.items() if hidden}
+
+
+def card_cuts(card) -> Dict[str, List[List[float]]]:
+    """La coupe de chaque fichier d'entrée d'une card (`cuts_of`) ; {} sans masque — une requête
+    quand la card n'a posé aucun geste. Ne lève jamais."""
+    try:
+        edits = card_edits(card)
+        return cuts_of(card, card_tracks(card), edits) if edits else {}
+    except Exception:
+        return {}
+
+
+def cut_receiver(card):
+    """`(place) -> bool` : un traitement de l'app de cette card REÇOIT-il le fichier de cette
+    place tel qu'elle l'a coupé (`process_pipeline.receives_cut` : un process le déclare dans ses
+    `cut_inputs`) ? Sinon la coupe n'est que sautée par l'aperçu, et la page comme l'assistant le
+    disent. Les emplois ne sont lus qu'à la première question."""
+    ports = {}
+
+    def received(place: str) -> bool:
+        from wama.common.services.process_pipeline import receives_cut
+        if not ports:
+            ports.update({use['place']: use['port'] for use in card_uses(card)})
+        return bool(ports.get(place)) and receives_cut(card, ports[place])
+    return received
+
+
+def port_cuts(card) -> Dict[str, List[List[float]]]:
+    """La coupe de chaque PORT d'entrée d'une card qui en masque quelque chose : `{port: plages
+    masquées}` (le fichier de rang 0) — ce que photographie un process qui reçoit ce port coupé
+    (`AppPipeline.cut_of`). {} sans masque : une requête, aucun fichier lu."""
+    cuts = card_cuts(card)
+    if not cuts:
+        return {}
+    return {use['port']: cuts[use['place']] for use in card_uses(card)
+            if use['port'] is not None and use['rank'] == 0 and use['place'] in cuts}
+
+
+def card_cut(card, port: str, rank: int = 0) -> dict:
+    """L'entrée du port `port` telle que la card l'EMPLOIE : `{'rel', 'hidden'}` — le fichier
+    (chemin relatif aux médias) et les plages que la card en masque ([] : entier). {} quand le
+    port ne garde pas un média qu'une piste décrit. Lu par le traitement (`media_cut.cut_input`)."""
+    use = next((one for one in card_uses(card)
+                if one['port'] == port and one['rank'] == rank), None)
+    if use is None:
+        return {}
+    return {'rel': use['rel'], 'hidden': card_cuts(card).get(use['place'], [])}
 
 
 # ── LIRE PAR PAGES — l'assistant et la page, un seul corps ─────────────────────────────────────
@@ -470,7 +556,7 @@ def light_mark(mark: dict) -> dict:
 def marks_answer(result: dict, holder, name: str, track: str = '', start=None, end=None,
                  within_track: str = '', within_mark=None, limit=None, offset=0, *,
                  tracks=None, facts=None, limits: Tuple[int, int] = (50, 100),
-                 light: bool = False, edits=None) -> dict:
+                 light: bool = False, edits=None, received=None) -> dict:
     """La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
     par pages — pour un porteur quel qu'il soit : une card et ses pistes (`card_tracks`), un
     fichier et ses pistes dites sur place (`media_tracks`). `result` porte l'adresse du porteur,
@@ -479,11 +565,21 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
     `light` : chaque marque allégée (`light_mark`). `edits` : `{clé: liste de gestes}` — ces
     pistes se lisent DÉRIVÉES (la source rejouée par les gestes de la card, `card_edits`) : c'est
     la dérivée qu'on montre à la place de sa source, et l'index comme la page d'une piste disent
-    combien de gestes elle porte (`edited`). Ne lève jamais : un refus se dit (`error`)."""
+    combien de gestes elle porte (`edited`). Et la COUPE qu'ils font (`cuts_of`) : l'index dit
+    celle de chaque fichier masqué (`cuts` : `{place: {'hidden', 'received'}}`), la piste d'un
+    fichier celle du sien (`cut`, `hidden` vide quand rien n'y est masqué) ; `received` (une
+    fonction `(place) -> bool`, `cut_receiver`) dit si un traitement la reçoit. Ne lève jamais :
+    un refus se dit (`error`)."""
     import logging
 
     from wama.common.catalog import marks
     edits = {key: list(value) for key, value in (edits or {}).items() if value}
+
+    def cuts():
+        found = cuts_of(holder, tracks, edits) if edits else {}
+        return {place: {'hidden': hidden,
+                        **({'received': bool(received(place))} if received else {})}
+                for place, hidden in found.items()}
 
     def read(key):
         return (marks.read_derived(holder, key, edits[key], tracks)[0] if key in edits
@@ -522,6 +618,9 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
                      **({'edited': len(edits[key])} if key in edits else {}),
                      **({'in_span': len(in_span[key])} if ranged else {})}
                     for key, said in marks.outline(holder, tracks, edits).items()]
+                masked = cuts()
+                if masked:
+                    result['cuts'] = masked
                 return result
             entries = in_span[track] if ranged else [
                 {'rank': rank, 'mark': mark} for rank, mark in enumerate(read(track))]
@@ -537,6 +636,14 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
     result.update(track=track, marks=page, total=len(entries), returned=len(page))
     if track in edits:
         result['edited'] = len(edits[track])
+    if PLACE_SEP in track:
+        # La piste d'un FICHIER : ce que la card masque de ce fichier, toutes pistes confondues.
+        place = track.rpartition(PLACE_SEP)[0]
+        try:
+            result['cut'] = cuts().get(place) or {
+                'hidden': [], **({'received': bool(received(place))} if received else {})}
+        except Exception:
+            result['cut'] = {'hidden': []}
     if offset + len(page) < len(entries):
         result['next_offset'] = offset + len(page)
     return result

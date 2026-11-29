@@ -1075,7 +1075,10 @@ def unified_marks(request, app_name: str, pk):
             facts={key: {name: state[name] for name in ('status', 'on_demand') if name in state}
                    for key, state in states.items()},
             limits=(MARKS_PAGE, MARKS_PAGE_MAX), light=True,
-            edits=media_marks.card_edits(instance))
+            edits=media_marks.card_edits(instance),
+            # … et la COUPE qu'ils font du fichier : ce que l'aperçu saute, reçue ou non par un
+            # traitement (la zone relit sa ligne après chaque geste, la coupe vient avec).
+            received=media_marks.cut_receiver(instance))
     except Exception as e:
         logger.error(f"Error reading marks for {app_name}/{pk}: {e}")
         return JsonResponse({**result, 'error': str(e)}, status=500)

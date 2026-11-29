@@ -69,12 +69,14 @@ register(FunctionSpec(
 
 #: `watched` : les champs HORS schéma. La conversion surveille son entrée et la DEMANDE d'un
 #: post-traitement (elle décide où va la conversion) ; les RÉGLAGES déclarent eux-mêmes ce
-#: qu'ils périment (`Param.stales`, params.py).
+#: qu'ils périment (`Param.stales`, params.py). `cut_inputs` : la conversion reçoit son entrée
+#: telle que la card l'a COUPÉE sur la zone temporelle de son aperçu — elle EXPORTE le média
+#: réagencé (`ROUTE §10.7.14 ⑱`).
 PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('convert', label='Conversion', watched=('input_file', 'ai_postprocess_requested'),
                 share=3, eta='converter.tasks:convert_eta',
                 # La conversion brute quand un post-traitement suit, la sortie sinon.
-                outputs=('converted_file', 'output_file')),
+                outputs=('converted_file', 'output_file'), cut_inputs=('work',)),
     ProcessSpec('enhance', label='Post-traitement IA', depends_on=('convert',), applies=enhances,
                 gpu=True, share=2, eta='converter.tasks:enhance_eta', outputs=('output_file',)),
 ), label='Converter — conversion, post-traitement IA',

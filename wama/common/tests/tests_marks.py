@@ -628,6 +628,31 @@ class DerivedTrackTest(SimpleTestCase):
         self.assertEqual([{'rank': 1, 'mark': {'time': 2.0}}],
                          marks.effective_line([{'time': 1.0, 'masked': True}, {'time': 2.0}]))
 
+    def test_the_cut_is_what_the_tracks_of_a_holder_mask_and_what_is_left_of_it(self):
+        """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the CUT of a holder is the time its tracks mask —
+        whichever track it was masked on —, as sorted ranges that never overlap ; what is left is
+        what a processing receives. Nothing is read from the marks but their bounds."""
+        shots = [{'start': 0, 'end': 4, 'masked': True}, {'start': 4, 'end': 10},
+                 {'start': 10, 'end': 14, 'masked': True}, {'start': 20, 'end': None, 'masked': True}]
+        parts = [{'start': 3.98, 'end': 6, 'masked': True}, {'start': 12, 'end': 16, 'masked': True},
+                 {'time': 8.0, 'masked': True}, {'start': 16, 'end': 18}]
+        before = copy.deepcopy((shots, parts))
+        self.assertEqual([[0.0, 6.0], [10.0, 16.0]], marks.hidden_ranges([shots, parts]),
+                         'two tracks, one cut : ranges that touch or overlap are one ; an instant '
+                         'has no extent ; an open segment whose end nobody gave is not counted')
+        self.assertEqual([[0.0, 6.0], [10.0, 16.0], [20.0, 30.0]],
+                         marks.hidden_ranges([shots, parts], end=30),
+                         'closed at the end of its holder, the open segment masks to that end')
+        self.assertEqual([], marks.hidden_ranges([[{'start': 0, 'end': 4}], []]))
+        self.assertEqual(before, (shots, parts), 'a reading : the marks are not changed')
+        self.assertEqual([[6.0, 10.0], [16.0, 30.0]], marks.kept_ranges([[0, 6], [10, 16]], 30))
+        self.assertEqual([[0.0, 30.0]], marks.kept_ranges([], 30), 'no mask : the whole holder')
+        self.assertEqual([], marks.kept_ranges([[0, 30]], 30), 'all masked : nothing is left')
+        self.assertEqual([[0.0, 10.0]], marks.kept_ranges([[10, 29.99], [29.99, 45]], 30),
+                         'a range beyond the end stops at it')
+        self.assertEqual([[20.0, 30.0]], marks.kept_ranges([[0, 5], [5.02, 20]], 30),
+                         'a sliver under the tolerance is not something left')
+
     def test_a_mark_added_finds_its_parent_and_the_constraint_is_checked_on_the_derived_track(self):
         tracks = (Track('up', 'Up', source=lambda holder: holder['up']),
                   Track('down', 'Down', source=lambda holder: holder['down'], parent='up',

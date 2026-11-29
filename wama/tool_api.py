@@ -3422,6 +3422,11 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
     overflows it (a speaker turn around the sentence). Marks that only touch the range are not
     in it. Nothing is cut or computed: this is what the item's timeline shows.
 
+    What the item MASKED on the tracks of an input file is its CUT of that file: the list of
+    tracks comes with `cuts` (per place: `hidden`, the masked time ranges, and `received` — true
+    when the app's processing gets the file without them; false when only the preview skips
+    them and the processing still reads the whole file), and the track of a file with `cut`.
+
     Args:
         app:          app id the item belongs to (as returned by `list_my_items`).
         pk:           item id.
@@ -3471,7 +3476,8 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
                          within_mark, limit, offset, tracks=tracks,
                          facts={key: {name: state[name] for name in ('status', 'on_demand')
                                       if name in state} for key, state in states.items()},
-                         edits=media_marks.card_edits(instance))
+                         edits=media_marks.card_edits(instance),
+                         received=media_marks.cut_receiver(instance))
 
 
 def _marked_item(app: str, pk):
@@ -3500,7 +3506,7 @@ def _marked_item(app: str, pk):
 
 
 def _marks_answer(result: dict, holder, name: str, track, start, end, within_track, within_mark,
-                  limit, offset, tracks=None, facts=None, edits=None) -> dict:
+                  limit, offset, tracks=None, facts=None, edits=None, received=None) -> dict:
     """La réponse d'une lecture de marques pour un porteur quel qu'il soit : une card et ses pistes
     (`get_item_marks`), un fichier et ses pistes dites sur place (`get_file_marks`). Le corps est
     COMMUN à la page (`media_marks.marks_answer`, que lit aussi la zone temporelle d'une card) ;
@@ -3508,7 +3514,8 @@ def _marks_answer(result: dict, holder, name: str, track, start, end, within_tra
     from wama.common.utils import media_marks
     return media_marks.marks_answer(result, holder, name, track, start, end, within_track,
                                     within_mark, limit, offset, tracks=tracks, facts=facts,
-                                    limits=(MARKS_LIMIT, MARKS_LIMIT_MAX), edits=edits)
+                                    limits=(MARKS_LIMIT, MARKS_LIMIT_MAX), edits=edits,
+                                    received=received)
 
 
 @tool_effect(WRITE)
@@ -3517,11 +3524,12 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
                     start: float = None, end: float = None, time: float = None, to: float = None,
                     note: str = '', confirm: bool = False) -> dict:
     """
-    Make one gesture on a track of an item's input media file — mask a segment (the item will
-    skip it), split one, merge several, label one, retime it — or undo the last gesture, or
-    reset the track. The file itself and what WAMA detected in it are never modified: the item
-    keeps its own list of gestures, replayed each time the track is read, so two items can cut
-    the same file differently.
+    Make one gesture on a track of an item's input media file — mask a segment (the item's
+    preview skips it, and its processing does not receive it where the app takes the cut:
+    `get_item_marks` says `received`), split one, merge several, label one, retime it — or undo
+    the last gesture, or reset the track. The file itself and what WAMA detected in it are never
+    modified: the item keeps its own list of gestures, replayed each time the track is read, so
+    two items can cut the same file differently.
 
     Read the track first (`get_item_marks`): `mark` is the rank of the mark AS THE ITEM SHOWS IT
     (after the gestures already made). Only a track of an INPUT file that states gestures takes
