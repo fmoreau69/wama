@@ -1,6 +1,12 @@
 <!-- WAMA:GENERE(dev-briques) — généré par « python manage.py doc_facts » depuis le plan de wama/common/docs_catalog.py ; ne pas éditer -->
 # Briques communes — API
 
+### Page « Direct » (onglet d’arrivée)
+
+Premier onglet de toute page d'app (`app_modern_base.html`) : la card d'entrée — la MÊME brique que dans la file — le suit (montré : posée dans Direct ; la file montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné (`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)
+
+- **Domicile** : `wama/common/static/common/js/wama-direct.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
+
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
 **251 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
