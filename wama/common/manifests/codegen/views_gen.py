@@ -90,15 +90,14 @@ def content_port_of(body: dict, typed: str) -> str:
     principal) : elle-même quand c'est un contenu (jeton de `kind: 'text'`, rôle `travail` —
     `work_text`), ou le port dont elle est l'ANCIEN NOM (`inspector.port_aliases` : le texte à dire
     de l'avatarizer, renommé `work_text` le 2026-11-29 et lu sous `prompt` tant que son catalogue
-    le dit). '' pour une consigne. Lu au vocabulaire, comme `port_fields.typed_content_port`."""
-    from wama.common.utils.app_modes import INPUT_TYPES
+    le dit). '' pour une consigne. La règle du vocabulaire, `app_registry.is_content_token`."""
+    from wama.common.app_registry import is_content_token
     if not typed:
         return ''
     item = (body.get('processing') or {}).get('item_model') or ''
     aliases = ((body.get('inspector') or {}).get('port_aliases') or {}).get(item) or {}
     port = aliases.get(typed) or typed
-    spec = INPUT_TYPES.get(port) or {}
-    return port if spec.get('kind') == 'text' and spec.get('port') == 'travail' else ''
+    return port if is_content_token(port) else ''
 
 
 def page_domains(body: dict) -> list:

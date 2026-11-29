@@ -708,11 +708,12 @@ def received_content(request, user, app_name: str, *legacy: str, domain: str = N
 def _content_ports(app_name: str, domain: str = None) -> list:
     """Les ids des ports de CONTENU texte (rôle `travail`, `kind: 'text'`) : ceux que la card de
     `app_name` déclare pour ce domaine, puis ceux du vocabulaire (`app_modes.INPUT_TYPES`)."""
-    from wama.common.app_registry import is_text_port, ports_for_domain, studio_node_ports
+    from wama.common.app_registry import (is_content_token, is_text_port, ports_for_domain,
+                                          studio_node_ports)
     from wama.common.utils.app_modes import INPUT_TYPES
     ports = ports_for_domain(app_name, domain, (studio_node_ports(app_name) or {}).get('inputs') or [])
     declared = [p['id'] for p in ports if p.get('id') and p.get('group') == 'travail' and is_text_port(p)]
-    vocabulary = [t for t, d in INPUT_TYPES.items() if d.get('port') == 'travail' and d.get('kind') == 'text']
+    vocabulary = [t for t in INPUT_TYPES if is_content_token(t)]
     return list(dict.fromkeys(declared + vocabulary))
 
 

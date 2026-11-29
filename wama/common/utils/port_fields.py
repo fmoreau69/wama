@@ -401,11 +401,11 @@ def typed_content_port(model) -> str:
     que le modèle d'élément RANGE : déclaré (`register_port_fields`, colonne ou table), sinon
     homonyme. '' quand il n'en range aucun. Lu à la déclaration de l'app, jamais au catalogue : il
     vaut sans modèle installé."""
+    from wama.common.app_registry import is_content_token
     from wama.common.utils.app_modes import INPUT_TYPES
     model = model if isinstance(model, type) else type(model)
     held = {*port_field_map(model), *table_ports(model), *_field_names(model)}
-    return next((token for token, spec in INPUT_TYPES.items()
-                 if spec.get('kind') == 'text' and spec.get('port') == 'travail' and token in held), '')
+    return next((token for token in INPUT_TYPES if is_content_token(token) and token in held), '')
 
 
 def typed_content_cache(model) -> str:

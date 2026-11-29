@@ -380,8 +380,7 @@ def _domain_text_port(app_id):
     return next(({'id': token, 'label': spec.get('label', token), 'group': 'travail',
                   'types': content_types(spec.get('accept'), app_id), 'multi': bool(spec.get('multi')),
                   'description': spec.get('description', '')}
-                 for token, spec in _domain_tokens(app_id)
-                 if spec.get('port') == 'travail' and spec.get('kind') == 'text'), None)
+                 for token, spec in _domain_tokens(app_id) if is_content_token(token)), None)
 
 
 def _domain_tokens(app_id) -> list:
@@ -790,6 +789,17 @@ def app_ports_carried_elsewhere(app_id) -> dict:
     Le port reste au STUDIO dans les deux cas.
     """
     return dict((APP_CATALOG.get(app_id) or {}).get('ports_carried_elsewhere') or {})
+
+
+def is_content_token(token) -> bool:
+    """Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
+    `travail` au vocabulaire des entrées : `work_text`), par opposition à une consigne ? LA règle
+    (2026-11-29), lue par le repli des ports (`_domain_text_port`), la réception d'un dépôt
+    (`media_paths._content_ports`), le lecteur des ports (`port_fields.typed_content_port`) et le
+    générateur (`views_gen.content_port_of`) — elle était écrite chez chacun."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    spec = INPUT_TYPES.get(token) or {}
+    return spec.get('kind') == 'text' and spec.get('port') == 'travail'
 
 
 def is_text_port(port) -> bool:

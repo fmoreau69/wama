@@ -3905,7 +3905,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (50) :
+- **API publique** (52) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -3924,6 +3924,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
+  - `is_content_token(token) -> bool` — Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
   - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
   - `principal_text_port(ports) -> str` — L'id du port TEXTE principal d'une card : la cellule de saisie, l'entrée « texte » d'un nœud
   - `entry_form(ports) -> dict` — La FORME D'ENTRÉE d'une card, DÉDUITE de l'obligation que chaque port porte (2026-10-19).
@@ -4453,7 +4454,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (50) :
+- **API publique** (52) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -4472,6 +4473,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
   - `app_ports_carried_elsewhere(app_id) -> dict` — Ports que la card d'ENTRÉE de l'app ne montre pas, parce qu'un AUTRE geste les porte —
+  - `is_content_token(token) -> bool` — Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
   - `is_text_port(port) -> bool` — Le port porte un TEXTE — une consigne (groupe `prompt`) ou un contenu à traiter (jeton de
   - `principal_text_port(ports) -> str` — L'id du port TEXTE principal d'une card : la cellule de saisie, l'entrée « texte » d'un nœud
   - `entry_form(ports) -> dict` — La FORME D'ENTRÉE d'une card, DÉDUITE de l'obligation que chaque port porte (2026-10-19).
