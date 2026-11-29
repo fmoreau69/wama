@@ -1801,59 +1801,47 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual('plan.out', plan.output_summary.get('label'))
         self.assertIsNone(process_runs.line(item), 'a pipeline card has no « main » line')
 
-    def test_a_glue_reads_its_input_as_the_card_cut_it_only_where_the_process_states_so(self):
-        """2026-11-29 (`ROUTE §10.7.14 ⑱`) : `ctx.input_path(port)` gives the file of the port —
-        and, for a process that states the port in `cut_inputs`, the file MADE by the common step
-        (`media_cut`) when the card masks a part of it : said in the console, made once per
-        process, gone as soon as the process returned. The next process, that states nothing,
-        reads the whole file. A port without a file is said."""
+    def test_a_glue_reads_what_the_card_keeps_only_where_the_process_states_so(self):
+        """2026-11-29 (`ROUTE §10.7.14 ⑱`) : for a process that states the port in `cut_inputs`,
+        `ctx.kept_ranges(port)` gives the ranges the card KEEPS of it (`media_cut.card_kept`),
+        said in the console — no file is made, the glue hands them to its engine. The next
+        process, that states nothing, gets [] : the whole file. A cut that cannot be received
+        fails the process, saying why."""
         from wama.common.utils import media_cut
         self.pipeline = AppPipeline(self.app, (
             ProcessSpec('plan', cut_inputs=('work',)), ProcessSpec('render', depends_on=('plan',)),
         ), label='Demo')
         item = self._element('pipeline_cut_input')
-        original = mock.Mock(path='/media/clip.mp4')
-        original.name = 'clip.mp4'
-        made, read = [], {}
-
-        def cut_input(card, port, rank=0, *, folder):
-            path = os.path.join(folder, 'clip.cut.mkv')
-            Path(path).write_bytes(b'cut')
-            made.append(path)
-            return {'path': path, 'kept': [[0.0, 3.0]], 'duration': 7.0, 'kept_duration': 3.0}
+        read = {}
+        cut = {'kept': [[0.0, 3.0], [5.0, 7.0]], 'duration': 9.0, 'kept_duration': 5.0}
 
         def glue(key):
             def run(element, ctx):
-                read[key] = [ctx.input_path('work'), ctx.input_path('work')]
-                read[key + '_there'] = os.path.isfile(read[key][0]) if key == 'plan' else None
-                if key == 'render':
-                    with self.assertRaisesMessage(ValueError, 'aucun fichier'):
-                        ctx.input_path('voice')
+                read[key] = ctx.kept_ranges('work')
                 return {'label': f'{key}.out'}
             return run
 
-        files = {'work': [original]}
-        with mock.patch.object(media_cut, 'cut_input', side_effect=cut_input), \
-                mock.patch('wama.common.utils.port_fields.port_files',
-                           side_effect=lambda element, port: files.get(port, [])), \
+        with mock.patch.object(media_cut, 'card_kept', return_value=cut) as asked, \
                 mock.patch('wama.common.utils.port_fields.canonical_port',
                            side_effect=lambda element, port: port), \
                 mock.patch('wama.common.utils.task_skeleton.TaskContext.console') as console:
             done = self._run(item, plan=glue('plan'), render=glue('render'))
-        self.addCleanup(lambda: [shutil.rmtree(os.path.dirname(path), True) for path in made])
         self.assertEqual('SUCCESS', done.status)
-        self.assertEqual(1, len(made), 'made once for the process that asked twice')
-        self.assertEqual([made[0], made[0]], read['plan'])
-        self.assertTrue(read['plan_there'])
-        folder = os.path.dirname(made[0])
-        self.assertTrue(os.path.basename(folder).startswith(media_cut.WORK_PREFIX + '_'),
-                        'made in a working folder of its own (`work_dir`), outside the media')
-        self.assertFalse(os.path.exists(folder), 'the folder made for a process leaves with it')
-        self.assertEqual(['/media/clip.mp4'] * 2, read['render'],
-                         'a process that states nothing reads the whole file')
+        self.assertEqual([[0.0, 3.0], [5.0, 7.0]], read['plan'])
+        self.assertEqual([], read['render'], 'a process that states nothing reads the whole file')
+        self.assertEqual(1, asked.call_count, 'read for the process that states the port only')
         said = [call.args[0] for call in console.call_args_list if 'coupée' in str(call.args[0])]
         self.assertEqual(1, len(said), said)
-        self.assertIn('1 plage(s) gardée(s)', said[0])
+        self.assertIn('2 plage(s) gardée(s)', said[0])
+        # A cut that cannot be received : the process fails, its reason said.
+        refused = self._element('pipeline_cut_refused')
+        with mock.patch.object(media_cut, 'card_kept',
+                               side_effect=media_cut.CutRefused('tout le fichier est masqué')), \
+                mock.patch('wama.common.utils.port_fields.canonical_port',
+                           side_effect=lambda element, port: port):
+            failed = self._run(refused, plan=glue('plan'), render=glue('render'))
+        self.assertEqual('FAILURE', failed.status)
+        self.assertIn('tout le fichier est masqué', process_runs.line(failed, 'plan').error_message)
 
     def test_a_notice_is_kept_on_its_line_and_an_empty_list_clears_it(self):
         """The line keeps its summary from one render to the next (`succeed` completes it) : a
@@ -2485,8 +2473,8 @@ class EveryAppPipelineTest(SimpleTestCase):
 
     def test_a_process_that_receives_a_cut_input_reads_it_through_the_skeleton(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) : a process that states `cut_inputs` gets the cut only
-        if its glue reads the port through the skeleton (`ctx.input_path`) — a glue that opens
-        the field itself would process the whole file while the page says the cut is received.
+        if its glue reads the kept ranges of the port through the skeleton (`ctx.kept_ranges`) —
+        a glue that does not would process the whole file while the page says the cut is received.
         Each stated port is one the app declares ; a twin follows at its next regeneration."""
         import ast
         import sys
@@ -2512,7 +2500,7 @@ class EveryAppPipelineTest(SimpleTestCase):
             read = sorted({
                 node.args[0].value for node in ast.walk(ast.parse(source))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'input_path' and node.args
+                and node.func.attr == 'kept_ranges' and node.args
                 and isinstance(node.args[0], ast.Constant)})
             measured += 1
             self.assertEqual(stated, read, f'{app} : stated in `cut_inputs` vs read by its glue')

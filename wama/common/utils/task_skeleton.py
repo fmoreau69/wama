@@ -191,56 +191,32 @@ class TaskContext:
         self._seen = {}
         self._checked_at = 0.0
         #: Les ports que le process en cours reçoit tels que la card les a COUPÉS
-        #: (`ProcessSpec.cut_inputs`, posé par le squelette) et les fichiers matérialisés pour
-        #: lui (`input_path`), dans SON dossier de travail (`work_dir`, ouvert à la première
-        #: coupe), refermé dès qu'il a rendu (`release_inputs`).
+        #: (`ProcessSpec.cut_inputs`, posé par le squelette) — lus par `kept_ranges`.
         self.cut_inputs = ()
-        self._cut_files = {}
-        self._cut_work = None
 
     # ── L'ENTRÉE telle que la card l'EMPLOIE (2026-11-29, `ROUTE §10.7.14 ⑱`) ───────────────
-    def input_path(self, port: str, rank: int = 0) -> str:
-        """Le CHEMIN du fichier d'entrée du port `port` (rang `rank`) que la glu doit lire : le
-        fichier de la card — et, pour un process qui déclare ce port dans `cut_inputs`, quand la
-        card en MASQUE une partie, le fichier matérialisé par l'étape commune (`media_cut` : les
-        plages gardées, bout à bout), dit dans la console et retiré à la fin du process. La glu
-        ne sait pas s'il est coupé. C'est l'entrée DE LA CARD : un process qui peut lire la sortie
-        d'un amont la demande d'abord au pipeline (`AppPipeline.upstream_output` — une sortie
-        d'amont n'a pas de coupe). Lève `ValueError` quand le port ne porte aucun fichier, ou
-        que sa coupe ne peut pas se préparer (tout est masqué) : l'échec du process, en le disant."""
-        from wama.common.utils.port_fields import canonical_port, port_files
+    def kept_ranges(self, port: str, rank: int = 0) -> list:
+        """Les plages `[[début, fin], …]` (secondes de la source, dans son ordre) que le process
+        GARDE de l'entrée du port `port` (rang `rank`) — pour un process qui déclare ce port dans
+        `cut_inputs`, quand la card en MASQUE une partie (`media_cut.card_kept`), dites dans la
+        console. [] : le fichier se traite entier (rien de masqué, ou un port que le process ne
+        reçoit pas coupé). La coupe reste VIRTUELLE : aucun fichier n'est fabriqué, la glu passe
+        ces plages à son moteur, qui les taille dans sa propre commande. À lire une fois par
+        process. Lève `ValueError` quand la coupe ne peut pas se recevoir (tout est masqué, durée
+        illisible) : l'échec du process, en le disant."""
+        from wama.common.utils.port_fields import canonical_port
         port = canonical_port(self.item, port)
-        if (port, rank) in self._cut_files:
-            return self._cut_files[(port, rank)]
-        files = port_files(self.item, port)
-        if not 0 <= rank < len(files) or not getattr(files[rank], 'name', ''):
-            raise ValueError(f"Le port « {port} » ne porte aucun fichier.")
-        path = files[rank].path
         if port not in self.cut_inputs:
-            return path
-        from contextlib import ExitStack
-
+            return []
         from wama.common.utils import media_cut
         from wama.common.utils.durations import format_duration
-        from wama.common.utils.work_dir import work_dir
-        if self._cut_work is None:
-            stack = ExitStack()
-            self._cut_work = (stack, str(stack.enter_context(work_dir(media_cut.WORK_PREFIX))))
-        made = media_cut.cut_input(self.item, port, rank, folder=self._cut_work[1])
-        if not made:
-            return path
-        self._cut_files[(port, rank)] = made['path']
-        self.console(f"Entrée coupée : {len(made['kept'])} plage(s) gardée(s), "
-                     f"{format_duration(made['kept_duration'])} sur "
-                     f"{format_duration(made['duration'])}.")
-        return made['path']
-
-    def release_inputs(self) -> None:
-        """Referme le dossier de travail des fichiers matérialisés pour le process qui vient de
-        rendre (ou de lever) : il part avec eux (`work_dir`)."""
-        work, self._cut_work, self._cut_files = self._cut_work, None, {}
-        if work is not None:
-            work[0].close()
+        said = media_cut.card_kept(self.item, port, rank)
+        if not said:
+            return []
+        self.console(f"Entrée coupée : {len(said['kept'])} plage(s) gardée(s), "
+                     f"{format_duration(said['kept_duration'])} sur "
+                     f"{format_duration(said['duration'])}.")
+        return said['kept']
 
     # ── La MÉMOIRE DU LANCEMENT (2026-10-21, transcriber #2522) ─────────────────────────────
     # Le squelette RE-LIVRE la tâche quand un process change de file (`_hand_over_to`) ou attend
@@ -1180,12 +1156,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     res, node = {}, None      # rien à refermer en succès pour ce process
                     continue
                 finally:
-                    # Le process a rendu (ou levé) : il ne tient plus la carte, ni ses entrées
-                    # matérialisées (`ctx.input_path`).
+                    # Le process a rendu (ou levé) : il ne tient plus la carte.
                     if token:
                         gov.task_finished(token)
                         token = None
-                    ctx.release_inputs()
                 used += [k for k in (res.get('models') or []) if k and k not in used]
                 written.update(res.get('fields') or {})
                 if res.get('label'):

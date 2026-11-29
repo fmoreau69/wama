@@ -26,9 +26,15 @@ _AUDIO_PRESETS = {  # wama:redondance-ok — préréglages ffmpeg par format (in
 
 def convert_audio(input_path: str, output_path: str, output_format: str,
                   options: dict = None,
-                  progress_callback: Optional[Callable[[int], None]] = None) -> None:
+                  progress_callback: Optional[Callable[[int], None]] = None,
+                  kept: Optional[list] = None) -> None:
     """
     Convert an audio file using FFmpeg.
+
+    `kept` : les plages `[[début, fin], …]` de la source que la card GARDE (sa coupe,
+    `ROUTE §10.7.14 ⑱`) — taillées dans CETTE commande (`media_cut.cut_graph`), la
+    normalisation à la suite dans le même graphe ; l'avancement se suit sur la durée gardée.
+    None : la source entière.
 
     Args:
         input_path: Source audio file path.
@@ -56,6 +62,11 @@ def convert_audio(input_path: str, output_path: str, output_format: str,
         raise ValueError(f"Format audio non supporté : {output_format}")
 
     cmd = [ffmpeg, '-y', '-i', input_path]
+    af_parts = ['loudnorm=I=-23:TP=-1:LRA=7'] if options.get('normalize') else []
+    if kept:
+        # La coupe : les plages gardées, et la normalisation dans le MÊME graphe.
+        from wama.common.utils.media_cut import cut_graph
+        cmd += cut_graph(kept, video=False, audio=True, audio_filters=af_parts)
 
     # Audio codec
     cmd += ['-c:a', preset['acodec']]
@@ -76,11 +87,8 @@ def convert_audio(input_path: str, output_path: str, output_format: str,
     if options.get('channels'):
         cmd += ['-ac', str(options['channels'])]
 
-    # Loudness normalization (EBU R128)
-    af_parts = []
-    if options.get('normalize'):
-        af_parts.append('loudnorm=I=-23:TP=-1:LRA=7')
-    if af_parts:
+    # Loudness normalization (EBU R128) — dans le graphe de la coupe quand il y en a une
+    if af_parts and not kept:
         cmd += ['-af', ','.join(af_parts)]
 
     # No video stream
@@ -91,15 +99,19 @@ def convert_audio(input_path: str, output_path: str, output_format: str,
     cmd.append(output_path)
 
     logger.info(f"FFmpeg audio commande : {' '.join(cmd)}")
-    _run_ffmpeg_audio(cmd, input_path, progress_callback)
+    from wama.common.utils.intervals import total_length
+    _run_ffmpeg_audio(cmd, input_path, progress_callback,
+                      duration=total_length(kept) if kept else None)
     logger.info(f"Audio converti : {input_path} → {output_path} [{fmt_key.upper()}]")
 
 
 def _run_ffmpeg_audio(cmd: list, input_path: str,
-                      progress_callback: Optional[Callable[[int], None]]) -> None:
-    """Execute FFmpeg for audio, parsing stderr for progress."""
+                      progress_callback: Optional[Callable[[int], None]],
+                      duration: Optional[float] = None) -> None:
+    """Execute FFmpeg for audio, parsing stderr for progress. `duration` : celle de la SORTIE
+    quand elle n'est pas celle de la source (une coupe) ; sinon la source est sondée."""
     import re
-    duration_sec = _probe_audio_duration(input_path)
+    duration_sec = duration or _probe_audio_duration(input_path)
 
     proc = subprocess.Popen(
         cmd,

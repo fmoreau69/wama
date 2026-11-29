@@ -9358,7 +9358,8 @@ permet) sur l'axe de la source — ② (« une source, des pointages ») et ⑤ 
   l'aperçu.
 - Chaque app TRAITE son entrée telle que coupée : une étape COMMUNE matérialise la coupe avant le
   traitement (une fois, au commun, jamais par app) ; le Converter, dont c'est le métier, exporte
-  le média réagencé. Dans le monde Data c'est déjà la règle (« calculer sur la restriction »).
+  le média réagencé. *(Réalisé autrement le 2026-11-29 : rien ne se matérialise — le commun dit
+  les plages gardées, le moteur les taille dans sa propre commande ; §10.7.14 ⑱ ci-dessous.)* Dans le monde Data c'est déjà la règle (« calculer sur la restriction »).
 - Le fichier source n'est jamais modifié ; retirer la coupe rend le média entier.
 ✅ Décidé le 2026-11-25 : l'emploi d'un fichier par une card s'écrit dans la table commune des
 ENTRÉES (`INPUT_MODEL_MATCHING §6.13` : une entrée = un fichier + sa coupe), même convention
@@ -9883,43 +9884,45 @@ logique »*).
       plaçant. La face la pose sur l'axe de son média même zone repliée (`media-preview.js`) ; la
       zone la tient à jour à chaque ligne relue et DIT, sous ses lignes, le temps masqué et qui
       en tient compte (`WamaTimeZone.cutSaid`).
-    - *Le traitement la reçoit là où il le déclare* (`ProcessSpec.cut_inputs` : des ports). Sa
-      glu lit le port par `ctx.input_path(port)` : le squelette rend le fichier de la card, ou —
-      quand elle en masque une partie — le fichier MATÉRIALISÉ par l'étape commune
-      (`common/utils/media_cut.py` : les plages gardées bout à bout, image et son ensemble, par
-      ffmpeg `trim` + `concat` ; un fichier de travail sans perte visible, dans un dossier
-      temporaire retiré dès que le process a rendu — rien ne s'accumule à côté des médias). La
-      glu ne sait pas s'il est coupé. La coupe entre dans la PHOTO du process (`CUT_KEY`) :
+    - *Le traitement la reçoit là où il le déclare* (`ProcessSpec.cut_inputs` : des ports), et
+      elle RESTE VIRTUELLE : aucun fichier coupé n'est fabriqué. La glu lit les plages GARDÉES du
+      port par `ctx.kept_ranges(port)` (`common/utils/media_cut.py`, `card_kept` ; [] quand rien
+      n'est masqué) et les passe à son moteur (`kept=`), qui les taille dans SA PROPRE commande
+      (`media_cut.cut_graph` : ffmpeg `trim` + `concat`, image et son ensemble, les filtres de la
+      conversion à la suite dans le même graphe) — un seul encodage, l'avancement suivi sur la
+      durée gardée. La coupe entre dans la PHOTO du process (`CUT_KEY`) :
       masquer un segment le périme, lever le masque retrouve la photo d'avant ; une card sans
       coupe garde la photo qu'elle avait. Tout masquer est refusé en le disant.
     - *Premier process : la conversion du Converter* (`cut_inputs=('work',)`) — elle EXPORTE le
-      média réagencé, le métier que ⑱ lui donnait. Le générateur rend la déclaration
-      (`function_specs_gen`, `pipeline_decl`), le manifeste du pipeline la porte.
+      média réagencé, le métier que ⑱ lui donnait : ses moteurs vidéo (GIF compris, dans ses deux
+      passes) et audio acceptent `kept=` (contrat de `converter/backends/__init__.py`). Le
+      générateur rend la déclaration (`function_specs_gen`, `pipeline_decl`), le manifeste du
+      pipeline la porte.
     - *Ailleurs, la page le DIT* : sous une coupe que le traitement de l'app ne reçoit pas, la
       zone écrit « le traitement de cette application lit encore le fichier entier ».
     - *⏳ Restes de la coupe* : les apps dont le résultat se DATE sur l'axe de la source
       (transcription, détections, légendes) ne doivent pas recevoir un fichier raccourci — leurs
       marques ne tomberaient plus sous l'aperçu : elles recevront les PLAGES gardées (le
       Transcriber sait déjà transcrire une plage, `_transcribe_span`) ; à décider avec Fabien,
-      app par app. Les autres apps à média rendu (Enhancer, Avatarizer) : un port à déclarer et
-      une ligne de glu chacune. Réordonner n'est pas rendu (la matérialisation suit l'ordre de
-      la source). Le Converter réencode deux fois (la coupe, puis la conversion) : il pourrait
-      tailler dans sa propre commande. La visionneuse a son axe : elle ne saute pas encore.
-      Relevé à la revérification du même soir (lecture du code livré) : la matérialisation garde
-      l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à sous-titres perd
-      les autres une fois coupée ; « Comparer » joue ses deux vidéos sur un axe à lui, sans la
+      app par app. Les autres apps à média rendu (Enhancer, Avatarizer) : un port à déclarer, et
+      leur moteur qui reçoit `kept=` comme celui du Converter. Réordonner n'est pas rendu (les
+      plages gardées suivent l'ordre de la source). La visionneuse a son axe : elle ne saute pas
+      encore. Relevé à la revérification du même soir (lecture du code livré) : le graphe de la
+      coupe garde l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à
+      sous-titres perd les autres une fois coupée (la conversion entière n'en garde pas plus :
+      ffmpeg choisit une image et un son) ; « Comparer » joue ses deux vidéos sur un axe à lui, sans la
       coupe — sous une conversion coupée, l'entrée entière et la sortie raccourcie ne s'y
       répondent plus dans le temps ; la photo du process ne prend que le fichier de rang 0 d'un
       port (aucun process ne reçoit encore un port à plusieurs fichiers coupés).
-      Seconde revérification (même soir), trois écarts ramenés : le fichier coupé se fabrique
-      dans le dossier de TRAVAIL du process (`work_dir`, que le squelette ouvre à la première
-      coupe et referme quand le process a rendu — il avait son propre `mkdtemp` et son propre
-      retrait, sans l'échappatoire de diagnostic `WAMA_GARDER_WORK_DIR`) ; la zone dit le temps
-      masqué par `WamaDurations.duration`, la jumelle de la ligne de console (`format_duration`),
-      sans repli à elle ; le Converter apprend son temps de conversion sur la taille du fichier
-      DE LA CARD, celle dont sa vue de progression le prédit — il l'apprenait sur l'entrée
-      coupée. Reste relevé : la fabrication de la coupe ne publie aucun avancement (la barre
-      attend à l'entrée du process, la console dit la coupe une fois faite).
+      Seconde revérification (même soir) : la zone dit le temps masqué par
+      `WamaDurations.duration`, la jumelle de la ligne de console (`format_duration`), sans repli
+      à elle. ✅ **Puis la coupe est restée VIRTUELLE jusqu'au moteur** (décision de Fabien, le
+      même soir : « si on peut faire sans et qu'on a une solution, pourquoi ce fichier
+      intermédiaire ? ») : la première livraison FABRIQUAIT le fichier coupé (une vidéo
+      réencodée sans perte visible, dans un dossier temporaire) que la conversion réencodait
+      ensuite — deux encodages, un fichier de travail, une barre muette pendant la fabrication,
+      et un temps de conversion appris sur la taille du fichier coupé. Retiré (`REMOVAL_LEDGER
+      R258`) : les plages vont au moteur, qui taille sa propre commande.
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

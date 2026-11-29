@@ -3933,11 +3933,11 @@ MECHANISMS = (
               "`setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; "
               "posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y "
               "plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE "
-              "(`ProcessSpec.cut_inputs` : des ports) : sa glu lit le port par "
-              "`ctx.input_path(port)` (`task_skeleton`), et le squelette lui rend le fichier "
-              "MATÉRIALISÉ par cette brique — les plages gardées, bout à bout, image et son "
-              "ensemble (ffmpeg `trim` + `concat`, fichier de travail sans perte visible), dans "
-              "le dossier de travail du process (`work_dir`), refermé dès qu'il a rendu. La "
+              "(`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port "
+              "par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son "
+              "moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, "
+              "image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe "
+              "reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La "
               "coupe entre dans la "
               "photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page "
               "dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le "
@@ -3947,7 +3947,7 @@ MECHANISMS = (
               "fichier raccourci ; réordonner ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
-              depends_on=('media_marks', 'task_skeleton', 'media_axis', 'work_dir')),
+              depends_on=('media_marks', 'task_skeleton', 'media_axis')),
     Mechanism('media_paths', 'Chemins média',
               "Emplacements canoniques des entrées/sorties par app et par utilisateur "
               "(`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la "

@@ -72,9 +72,8 @@ def is_browser_compatible_codec(codec: Optional[str]) -> bool:
 def _transcode(source: str, target: str, args: list, *, timeout: int) -> bool:
     """Réencode `source` vers `target` avec les options ffmpeg `args`, par un fichier temporaire
     voisin qui ne remplace `target` qu'une fois complet — un échec ne laisse ni demi-fichier ni
-    `target` abîmé. Rend True si `target` est écrit. Partagé par `ensure_h264`, la copie de
-    lecture et la coupe d'une entrée (`media_cut.materialize`) : chacun garde SA recette, le geste
-    d'écriture n'existe qu'une fois."""
+    `target` abîmé. Rend True si `target` est écrit. Partagé par `ensure_h264` et la copie de
+    lecture : chacun garde SA recette, le geste d'écriture n'existe qu'une fois."""
     tmp = target + '.tmp.mp4'
     try:
         from wama.common.utils.ffmpeg_utils import adapt_path_for_ffmpeg, get_ffmpeg_exe

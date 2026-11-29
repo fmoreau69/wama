@@ -1,52 +1,40 @@
-"""LA COUPE MATÉRIALISÉE — l'entrée d'une card telle qu'elle l'a coupée, pour un traitement.
+"""LA COUPE D'UNE ENTRÉE — ce qu'un traitement garde d'un média que la card a coupé.
 
 `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ⑱` (marche ②fonc, 2026-11-29) : ce qu'une card MASQUE d'un
 média sur la zone temporelle de son aperçu sort de son entrée. L'aperçu le saute (l'axe,
-`wama-axis.js`) ; un traitement le reçoit par cette étape COMMUNE, écrite une fois : elle fabrique
-le fichier que la card emploie réellement — les plages gardées, bout à bout, dans l'ordre de la
-source — et le rend à la glu qui le demande (`TaskContext.input_path`, pour un process qui déclare
-`ProcessSpec.cut_inputs`). Le fichier source n'est jamais modifié ; retirer les masques rend le
-média entier.
+`wama-axis.js`) ; un traitement le reçoit en PLAGES : la coupe reste virtuelle jusqu'au bout, aucun
+fichier n'est fabriqué. Un process qui la déclare (`ProcessSpec.cut_inputs`) lit les plages
+gardées du port par `TaskContext.kept_ranges` (`card_kept` ici) et les passe à son moteur, qui
+taille sa PROPRE commande — ffmpeg garde les plages dans l'encodage même qu'il fait déjà
+(`cut_graph`) : un seul encodage, l'avancement suivi sur la durée gardée.
 
 La coupe se LIT (`media_marks.card_cut` : les gestes de l'emploi du fichier, rejoués) ; rien ne se
-range. Le fichier matérialisé est un fichier de TRAVAIL du lancement : écrit dans le dossier de
-travail que l'appelant lui donne (`work_dir` — le squelette en ouvre un par process et le referme
-dès que le process a rendu) — il ne s'accumule pas à côté des médias, et une coupe changée ne
-laisse rien derrière elle.
+range. Le fichier source n'est jamais modifié ; retirer les masques rend le média entier.
 
-Ce module ne connaît ni app ni piste. Une app dont le résultat se DATE sur l'axe de la source (une
-transcription, des détections) ne passe pas par lui : ses marques ne tomberaient plus sous
-l'aperçu — elle recevra les plages gardées elles-mêmes (reste nommé à la route).
+Ce module ne connaît ni app ni piste. (Jusqu'au soir du 2026-11-29 il FABRIQUAIT le fichier coupé,
+que le moteur réencodait ensuite : deux encodages, un fichier de travail, une barre muette pendant
+la fabrication — retiré à la demande de Fabien, `REMOVAL_LEDGER R258`.)
 """
 from __future__ import annotations
 
 import os
-from typing import Iterable, List
-
-#: La recette ffmpeg d'une vidéo coupée : un fichier de TRAVAIL, que le traitement relit — H.264
-#: sans perte visible (CRF 14), son sans perte (FLAC), en Matroska (tout codec, toute cadence).
-VIDEO_CUT_ARGS = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-c:a', 'flac',
-                  '-f', 'matroska']
-#: … et d'un audio coupé : FLAC, sans perte.
-AUDIO_CUT_ARGS = ['-c:a', 'flac', '-f', 'flac']
-#: L'extension du fichier matérialisé, par nature.
-CUT_EXTENSIONS = {'video': '.mkv', 'audio': '.flac'}
-#: Le préfixe du dossier de travail (`work_dir`) où le squelette fait matérialiser les coupes.
-WORK_PREFIX = 'wama_cut'
-#: Durée max de la fabrication (une vidéo de deux heures se réencode en entier).
-TIMEOUT_S = 4 * 3600
+from typing import Iterable, List, Sequence
 
 
 class CutRefused(ValueError):
-    """Une coupe qui ne peut pas se matérialiser — sa raison se DIT sur la card (le squelette en
-    fait l'échec du process)."""
+    """Une coupe qui ne peut pas se recevoir — sa raison se DIT sur la card (le squelette en fait
+    l'échec du process)."""
 
 
-def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool) -> List[str]:
+def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
+              video_filters: Sequence[str] = (), audio_filters: Sequence[str] = ()) -> List[str]:
     """Les arguments ffmpeg qui gardent les plages `kept` (`[[début, fin], …]`, secondes de la
     source) bout à bout — pure. Chaque plage est taillée dans son flux (`trim` / `atrim`, début
     compris, fin exclue) et remise à zéro, puis les morceaux se suivent (`concat`) : l'image et le
-    son d'une plage restent ensemble, quelle que soit la cadence de la source."""
+    son d'une plage restent ensemble, quelle que soit la cadence de la source. Les filtres que le
+    moteur poserait par `-vf` / `-af` (taille, rotation, normalisation…) suivent dans le MÊME
+    graphe (`video_filters`, `audio_filters`) : ffmpeg refuse `-vf` à côté d'un graphe. Les sorties
+    s'appellent `[v]` et `[a]`, et sont mappées."""
     kept = [[float(low), float(high)] for low, high in kept]
     if not kept or not (video or audio):
         raise CutRefused("Rien à garder : tout le fichier est masqué.")
@@ -59,60 +47,41 @@ def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool) -> L
         if audio:
             chains.append(f'[0:a:0]atrim={span},asetpts=PTS-STARTPTS[a{index}]')
             joined += f'[a{index}]'
-    outs = ('[v]' if video else '') + ('[a]' if audio else '')
-    chains.append(f'{joined}concat=n={len(kept)}:v={int(video)}:a={int(audio)}{outs}')
+    joined_v = ('[cv]' if video_filters else '[v]') if video else ''
+    joined_a = ('[ca]' if audio_filters else '[a]') if audio else ''
+    chains.append(f'{joined}concat=n={len(kept)}:v={int(video)}:a={int(audio)}{joined_v}{joined_a}')
+    if video and video_filters:
+        chains.append(f"[cv]{','.join(video_filters)}[v]")
+    if audio and audio_filters:
+        chains.append(f"[ca]{','.join(audio_filters)}[a]")
     maps = (['-map', '[v]'] if video else []) + (['-map', '[a]'] if audio else [])
     return ['-filter_complex', ';'.join(chains), *maps]
 
 
-def _streams(source: str, nature: str) -> tuple:
-    """`(a une image, a un son, durée)` du fichier, par les sondes communes (`media_probe`). Un
-    audio ne garde que son son (la pochette d'un MP3 est un flux d'image)."""
-    from .media_probe import probe_audio, probe_audio_format, probe_video, probe_video_format
-    has_audio = bool(probe_audio_format(source))
-    if nature == 'audio':
-        return False, has_audio, float(probe_audio(source).get('duration') or 0)
-    has_video = bool(probe_video_format(source))
-    duration = float((probe_video(source) if has_video else probe_audio(source)).get('duration') or 0)
-    return has_video, has_audio, duration
-
-
-def materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str, folder: str,
-                timeout: int = TIMEOUT_S) -> dict:
-    """Fabrique le fichier `source` SANS ses plages `hidden` (`[[début, fin], …]`, triées) :
-    `{'path', 'kept', 'duration', 'kept_duration'}` — le chemin du fichier écrit dans `folder`
-    (le dossier de TRAVAIL de l'appelant, `work_dir` : il part avec lui), les plages gardées, la
-    durée de la source et celle de ce qui reste. `nature` : `video` ou `audio`
-    (`app_registry.category_of_path`). Lève `CutRefused` : nature sans axe de temps, durée
-    illisible, tout masqué, ou ffmpeg en échec — sans rien laisser dans `folder`."""
-    from ..catalog.marks import kept_ranges
-    from .intervals import total_length
-    from .video_compat import _transcode
-    if nature not in CUT_EXTENSIONS:
-        raise CutRefused(f"Une entrée « {nature or 'inconnue'} » ne se coupe pas dans le temps.")
-    has_video, has_audio, duration = _streams(source, nature)
-    if duration <= 0:
-        raise CutRefused("La durée de l'entrée est illisible : sa coupe ne peut pas se préparer.")
-    kept = kept_ranges(hidden, duration)
-    recipe = cut_graph(kept, video=has_video, audio=has_audio) + (
-        VIDEO_CUT_ARGS if has_video else AUDIO_CUT_ARGS)
-    stem = os.path.splitext(os.path.basename(source))[0]
-    target = os.path.join(folder, f"{stem}.cut{CUT_EXTENSIONS['video' if has_video else 'audio']}")
-    if not _transcode(source, target, recipe, timeout=timeout):
-        raise CutRefused("La coupe de l'entrée n'a pas pu se préparer (ffmpeg en échec).")
-    return {'path': target, 'kept': kept, 'duration': duration, 'kept_duration': total_length(kept)}
-
-
-def cut_input(card, port: str, rank: int = 0, *, folder: str) -> dict:
-    """L'entrée du port `port` de la card, MATÉRIALISÉE dans `folder` telle qu'elle l'a coupée
-    (`materialize`), ou {} quand la card n'en masque rien (le fichier se lit tel quel). Lève
-    `CutRefused`."""
+def card_kept(card, port: str, rank: int = 0) -> dict:
+    """Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
+    les plages gardées (secondes de la source, dans son ordre), la durée de la source et celle de
+    ce qui reste. {} quand la card n'en masque rien (le fichier se lit entier). Lève `CutRefused` :
+    nature sans axe de temps, durée illisible, tout masqué."""
     from django.conf import settings
 
     from ..app_registry import category_of_path
+    from ..catalog.marks import kept_ranges
+    from .intervals import total_length
     from .media_marks import card_cut
+    from .media_probe import probe_audio, probe_video, probe_video_format
     said = card_cut(card, port, rank)
     if not said.get('hidden'):
         return {}
+    nature = category_of_path(said['rel'])
+    if nature not in ('video', 'audio'):
+        raise CutRefused(f"Une entrée « {nature or 'inconnue'} » ne se coupe pas dans le temps.")
     source = os.path.join(str(settings.MEDIA_ROOT), said['rel'])
-    return materialize(source, said['hidden'], nature=category_of_path(said['rel']), folder=folder)
+    probe = probe_video if nature == 'video' and probe_video_format(source) else probe_audio
+    duration = float(probe(source).get('duration') or 0)
+    if duration <= 0:
+        raise CutRefused("La durée de l'entrée est illisible : sa coupe ne peut pas se recevoir.")
+    kept = kept_ranges(said['hidden'], duration)
+    if not kept:
+        raise CutRefused("Rien à garder : tout le fichier est masqué.")
+    return {'kept': kept, 'duration': duration, 'kept_duration': total_length(kept)}

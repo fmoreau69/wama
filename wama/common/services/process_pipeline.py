@@ -365,10 +365,10 @@ class ProcessSpec:
                   une fonction. Jamais déclaré en code : seul `extended` le pose.
       cut_inputs  les PORTS d'entrée dont le process reçoit le fichier TEL QUE LA CARD L'A COUPÉ
                   (`ROUTE §10.7.14 ⑱`, 2026-11-29) : ce que la card masque d'un média sur la zone
-                  temporelle de son aperçu n'arrive pas à ce process. Sa glu lit alors le port par
-                  `ctx.input_path(port)` — le squelette lui rend le fichier matérialisé par l'étape
-                  commune (`common/utils/media_cut`), ou le fichier lui-même quand rien n'est
-                  masqué —, la coupe entre dans sa photo (`CUT_KEY` : la changer le périme), et la
+                  temporelle de son aperçu n'arrive pas à ce process. Sa glu lit alors les plages
+                  GARDÉES du port par `ctx.kept_ranges(port)` (`common/utils/media_cut` ; [] quand
+                  rien n'est masqué) et les passe à son moteur, qui les taille dans sa propre
+                  commande — aucun fichier coupé n'est fabriqué —, la coupe entre dans sa photo (`CUT_KEY` : la changer le périme), et la
                   page dit qu'elle est reçue (`receives_cut`). Vide : le process lit le fichier
                   entier, et la page le dit sous une coupe. À ne déclarer que pour un process dont
                   le résultat ne se DATE pas sur l'axe de la source (un média rendu) : des marques

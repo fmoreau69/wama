@@ -646,10 +646,11 @@ class GetFileMarksTest(TestCase):
 
 
 class MediaCutTest(SimpleTestCase):
-    """2026-11-29 (`ROUTE §10.7.14 ⑱`) — the COMMON step that makes the input of a card as it cut
-    it (`common/utils/media_cut.py`) : the kept ranges, end to end, picture and sound together ;
-    a working file in a folder of its own, that leaves with it. Real files, by the ffmpeg WAMA
-    resolves."""
+    """2026-11-29 (`ROUTE §10.7.14 ⑱`) — what a process KEEPS of an input its card cut
+    (`common/utils/media_cut.py`) : the kept ranges, and the piece of ffmpeg command an engine
+    puts in ITS OWN encoding to keep them end to end, picture and sound together, its filters
+    after them in the same graph. No file is made. (The engines that play it on real files :
+    `converter/tests_pipeline.CutEnginesTest`.)"""
 
     def setUp(self):
         self.folder = tempfile.mkdtemp()
@@ -673,39 +674,40 @@ class MediaCutTest(SimpleTestCase):
             with self.assertRaises(media_cut.CutRefused):
                 media_cut.cut_graph(kept, **streams)
 
-    def test_a_video_is_made_without_what_is_masked_in_the_working_folder_it_is_given(self):
-        from wama.common.tests.helpers import media_streams, video_with_sound
+    def test_the_filters_of_the_engine_follow_the_cut_in_the_same_graph(self):
+        """ffmpeg refuses `-vf` / `-af` beside a graph : what the engine would filter (size,
+        rotation, loudness) follows the joined ranges, and the outputs keep their names."""
         from wama.common.utils import media_cut
-        from wama.common.utils.work_dir import work_dir
-        source = video_with_sound(self.folder, 'clip.mp4', 'aac')
-        before = os.path.getsize(source)
-        with work_dir(media_cut.WORK_PREFIX) as folder:
-            made = media_cut.materialize(source, [[1.0, 2.5]], nature='video', folder=str(folder))
-            self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
-                             (made['kept'], round(made['duration'], 1),
-                              round(made['kept_duration'], 2)))
-            self.assertEqual(os.path.join(str(folder), 'clip.cut.mkv'), made['path'])
-            self.assertEqual(['clip.cut.mkv'], os.listdir(folder), 'nothing else is left there')
-            _container, streams = media_streams(made['path'])
-            self.assertEqual({'video', 'audio'}, set(streams), 'picture and sound are kept together')
-            for kind, stream in streams.items():
-                self.assertAlmostEqual(1.5, float(stream['duration']), delta=0.15, msg=kind)
-        self.assertEqual(before, os.path.getsize(source), 'the source is never modified')
-        self.assertFalse(os.path.exists(made['path']), 'it leaves with its working folder')
-        self.assertTrue(os.path.isfile(source))
+        both = media_cut.cut_graph([[0, 1]], video=True, audio=True,
+                                   video_filters=['scale=64:-2', 'hflip'],
+                                   audio_filters=['loudnorm'])
+        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
+                          '[v0][a0]concat=n=1:v=1:a=1[cv][ca]',
+                          '[cv]scale=64:-2,hflip[v]', '[ca]loudnorm[a]'], both[1].split(';'))
+        self.assertEqual(['-map', '[v]', '-map', '[a]'], both[2:])
+        sound = media_cut.cut_graph([[0, 1]], video=False, audio=True, video_filters=['hflip'])
+        self.assertNotIn('hflip', sound[1], 'a filter of a stream that is not kept is not written')
 
-    def test_what_cannot_be_cut_is_refused_with_its_reason(self):
+    def test_what_a_card_keeps_is_read_from_its_cut_and_what_cannot_be_kept_is_said(self):
         from wama.common.tests.helpers import video_with_sound
-        from wama.common.utils import media_cut
-        source = video_with_sound(self.folder, 'clip.mp4', 'aac')
-        for hidden, nature, said in (([[0, 9]], 'video', 'tout le fichier est masqué'),
-                                     ([[0, 1]], 'image', 'ne se coupe pas'),
-                                     ([[0, 1]], 'document', 'ne se coupe pas')):
-            with self.subTest(nature=nature, hidden=hidden),                     self.assertRaisesMessage(media_cut.CutRefused, said):
-                media_cut.materialize(source, hidden, nature=nature, folder=self.folder)
-        empty = os.path.join(self.folder, 'empty.mp4')
-        open(empty, 'wb').close()
-        with self.assertRaisesMessage(media_cut.CutRefused, 'illisible'):
-            media_cut.materialize(empty, [[0, 1]], nature='video', folder=self.folder)
-        self.assertEqual(['clip.mp4', 'empty.mp4'], sorted(os.listdir(self.folder)),
-                         'a refusal leaves nothing behind')
+        from wama.common.utils import media_cut, media_marks
+        video_with_sound(self.folder, 'clip.mp4', 'aac')
+        open(os.path.join(self.folder, 'empty.mp4'), 'wb').close()
+        open(os.path.join(self.folder, 'page.png'), 'wb').close()
+
+        def kept(rel, hidden):
+            with self.settings(MEDIA_ROOT=self.folder), mock.patch.object(
+                    media_marks, 'card_cut', return_value={'rel': rel, 'hidden': hidden}):
+                return media_cut.card_kept(object(), 'work')
+        said = kept('clip.mp4', [[1.0, 2.5]])
+        self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
+                         (said['kept'], round(said['duration'], 1), round(said['kept_duration'], 2)))
+        self.assertEqual({}, kept('clip.mp4', []), 'nothing masked : the whole file')
+        for rel, hidden, reason in (('clip.mp4', [[0, 9]], 'tout le fichier est masqué'),
+                                    ('page.png', [[0, 1]], 'ne se coupe pas'),
+                                    ('empty.mp4', [[0, 1]], 'illisible')):
+            with self.subTest(rel=rel), self.assertRaisesMessage(media_cut.CutRefused, reason):
+                kept(rel, hidden)
+        self.assertEqual(['clip.mp4', 'empty.mp4', 'page.png'], sorted(os.listdir(self.folder)),
+                         'nothing is made')

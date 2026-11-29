@@ -843,10 +843,10 @@ natures est exclu aussi : décision du 2026-09-30, le vocabulaire des rôles sui
    - *Remplacer le fichier d'un port retire ses gestes* (`store_port_inputs`, colonne ou table).
    - *La COUPE se lit de la ligne, et un traitement la reçoit par le squelette (2026-11-29)* : ce
      que la card masque du fichier d'un port (`media_marks.card_cut(card, port)`) n'arrive pas au
-     process qui déclare ce port dans `ProcessSpec.cut_inputs`, quand sa glu le lit par
-     `ctx.input_path(port)` — jamais par le champ ni par la ligne. Une app qui déplace une colonne
-     vers la table n'a rien à faire de plus : l'accesseur lit le port au lecteur commun
-     (`port_files`). Détail : `ROUTE §10.7.14 ㉑`, « la COUPE ».
+     process qui déclare ce port dans `ProcessSpec.cut_inputs`, quand sa glu en lit les plages
+     gardées par `ctx.kept_ranges(port)` et les passe à son moteur — jamais par la ligne. Une app
+     qui déplace une colonne vers la table n'a rien à faire de plus : la coupe se lit par l'emploi
+     du port, où qu'il soit rangé. Détail : `ROUTE §10.7.14 ㉑`, « la COUPE ».
    ⏳ Hors de l'emploi : les gestes sur la piste d'un RÉSULTAT (`audio_output` n'est pas un port —
    refusés et dits) ; l'avis du concile était d'en faire la même table avec un côté entrée /
    sortie, à décider.

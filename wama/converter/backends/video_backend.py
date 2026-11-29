@@ -104,9 +104,15 @@ def rendering_encoding(fmt: str, source_audio_codec: str = ''):
 
 def convert_video(input_path: str, output_path: str, output_format: str,
                   options: dict = None,
-                  progress_callback: Optional[Callable[[int], None]] = None) -> None:
+                  progress_callback: Optional[Callable[[int], None]] = None,
+                  kept: Optional[list] = None) -> None:
     """
     Convert a video file using FFmpeg.
+
+    `kept` : les plages `[[début, fin], …]` de la source que la card GARDE (sa coupe,
+    `ROUTE §10.7.14 ⑱`) — taillées dans CETTE commande (`media_cut.cut_graph`), image et son
+    ensemble, les filtres de la conversion à la suite dans le même graphe ; l'avancement se suit
+    sur la durée gardée. None : la source entière.
 
     Args:
         input_path: Source video file path.
@@ -133,10 +139,19 @@ def convert_video(input_path: str, output_path: str, output_format: str,
         options = {}
 
     if fmt_key == 'gif':
-        _convert_to_gif(ffmpeg, input_path, output_path, options, progress_callback)
+        _convert_to_gif(ffmpeg, input_path, output_path, options, progress_callback, kept)
         return
 
     cmd = [ffmpeg, '-y', '-i', input_path]
+    vf_parts = _build_vf(options)
+    if kept:
+        # La coupe : les plages gardées, et les filtres de la conversion dans le MÊME graphe.
+        from wama.common.utils.media_cut import cut_graph
+        from wama.common.utils.media_probe import probe_audio_format
+        with_audio = (bool(preset['acodec']) and not options.get('no_audio')
+                      and bool(probe_audio_format(input_path)))
+        cmd += cut_graph(kept, video=bool(preset['vcodec']), audio=with_audio,
+                         video_filters=vf_parts if preset['vcodec'] else ())
 
     # Video codec
     if preset['vcodec']:
@@ -165,9 +180,8 @@ def convert_video(input_path: str, output_path: str, output_format: str,
     if options.get('fps'):
         cmd += ['-r', str(options['fps'])]
 
-    # Resolution
-    vf_parts = _build_vf(options)
-    if vf_parts:
+    # Resolution (dans le graphe de la coupe quand il y en a une)
+    if vf_parts and not kept:
         cmd += ['-vf', ','.join(vf_parts)]
 
     # Extra container flags
@@ -176,31 +190,39 @@ def convert_video(input_path: str, output_path: str, output_format: str,
     cmd.append(output_path)
 
     logger.info(f"FFmpeg commande : {' '.join(cmd)}")
-    _run_ffmpeg(cmd, input_path, progress_callback)
+    _run_ffmpeg(cmd, input_path, progress_callback, duration=_kept_duration(kept))
     logger.info(f"Vidéo convertie : {input_path} → {output_path} [{fmt_key.upper()}]")
 
 
 def _convert_to_gif(ffmpeg: str, input_path: str, output_path: str,
-                    options: dict, progress_callback):
-    """Two-pass GIF conversion: palette generation + dithering."""
+                    options: dict, progress_callback, kept: Optional[list] = None):
+    """Two-pass GIF conversion: palette generation + dithering. `kept` : la coupe de la card,
+    taillée dans les deux passes (la palette ne lit que ce qui est gardé)."""
     import tempfile, os
     fps   = options.get('gif_fps', 12)
     width = options.get('gif_width', 480)
-    vf_palette = f"fps={fps},scale={width}:-1:flags=lanczos,palettegen"
-    vf_gif     = f"fps={fps},scale={width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer"
+    look = [f"fps={fps}", f"scale={width}:-1:flags=lanczos"]
+    vf_palette = ','.join([*look, 'palettegen'])
+    vf_gif     = f"{','.join(look)}[x];[x][1:v]paletteuse=dither=bayer"
 
     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
         palette_path = f.name
 
     try:
+        if kept:
+            from wama.common.utils.media_cut import cut_graph
+            pass1 = cut_graph(kept, video=True, audio=False, video_filters=[*look, 'palettegen'])
+            graph = cut_graph(kept, video=True, audio=False, video_filters=look)[1]
+            pass2 = ['-filter_complex', f'{graph};[v][1:v]paletteuse=dither=bayer[g]', '-map', '[g]']
+        else:
+            pass1, pass2 = ['-vf', vf_palette], ['-lavfi', vf_gif]
         # Pass 1: generate palette
-        cmd1 = [ffmpeg, '-y', '-i', input_path, '-vf', vf_palette, palette_path]
+        cmd1 = [ffmpeg, '-y', '-i', input_path, *pass1, palette_path]
         _run_ffmpeg(cmd1, input_path, None)
 
         # Pass 2: apply palette
-        cmd2 = [ffmpeg, '-y', '-i', input_path, '-i', palette_path,
-                '-lavfi', vf_gif, output_path]
-        _run_ffmpeg(cmd2, input_path, progress_callback)
+        cmd2 = [ffmpeg, '-y', '-i', input_path, '-i', palette_path, *pass2, output_path]
+        _run_ffmpeg(cmd2, input_path, progress_callback, duration=_kept_duration(kept))
     finally:
         if os.path.exists(palette_path):
             os.unlink(palette_path)
@@ -257,14 +279,24 @@ def _build_vf(options: dict) -> list:
     return parts
 
 
+def _kept_duration(kept: Optional[list]) -> Optional[float]:
+    """La durée de ce que la coupe garde (la sortie), None sans coupe — l'avancement s'y lit."""
+    if not kept:
+        return None
+    from wama.common.utils.intervals import total_length
+    return total_length(kept)
+
+
 def _run_ffmpeg(cmd: list, input_path: str,
-                progress_callback: Optional[Callable[[int], None]]) -> None:
-    """Execute FFmpeg, streaming stderr for progress parsing."""
+                progress_callback: Optional[Callable[[int], None]],
+                duration: Optional[float] = None) -> None:
+    """Execute FFmpeg, streaming stderr for progress parsing. `duration` : celle de la SORTIE
+    quand elle n'est pas celle de la source (une coupe) ; sinon la source est sondée."""
     import re
     # Brique commune (audio_decode) : passe par ffmpeg_utils (exe centralisé + adaptation
     # de chemin WSL2), là où la copie locale supprimée faisait un shutil.which brut.
     from wama.common.utils.audio_decode import probe_duration_seconds
-    duration_sec = probe_duration_seconds(input_path)
+    duration_sec = duration or probe_duration_seconds(input_path)
 
     proc = subprocess.Popen(
         cmd,

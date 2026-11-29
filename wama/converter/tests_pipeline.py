@@ -13,6 +13,7 @@ What is held here, and why each point:
   * a failed post-processing fails the card (it was asked) but the conversion stays ;
   * the launcher no longer erases the output at the click ; a process has its own ▶.
 """
+import os
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -136,7 +137,7 @@ class ConversionRunTest(_Jobs):
         learned = [call.kwargs['size_bytes'] for call in eta.call_args_list
                    if 'size_bytes' in call.kwargs]
         self.assertEqual([size], learned, 'the time is learned on the file of the card, the one '
-                                          'its progress view predicts from — not on the cut input')
+                                          'its progress view predicts from')
         self.assertEqual(('SUCCESS', {'convert': JOB_SUCCESS}), (job.status, self._states(job)),
                          job.error_message)
         _container, streams = media_streams(str(self.root / job.output_file.name))
@@ -244,3 +245,52 @@ class ViewsTest(_Jobs):
                                                 args=[job.pk, 'enhance']))
         self.assertEqual(200, response.status_code, response.content)
         self.assertEqual({'process': 'enhance'}, launch.call_args.kwargs['kwargs'])
+
+
+class CutEnginesTest(SimpleTestCase):
+    """2026-11-29 (`ROUTE §10.7.14 ⑱`, decision of Fabien : « si on peut faire sans […] pourquoi
+    ce fichier intermédiaire ? ») — the engines of the converter receive what the card KEEPS
+    (`kept=`) and cut it in their OWN command : one encoding, no intermediate file, their own
+    filters after the cut in the same graph, the progress followed on the kept duration. Real
+    files, by the ffmpeg WAMA resolves."""
+
+    def setUp(self):
+        from wama.common.tests.helpers import video_with_sound
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, self.folder, True)
+        self.source = video_with_sound(self.folder, 'clip.mp4', 'aac')
+        self.size = Path(self.source).stat().st_size
+
+    def _check(self, out, kinds, duration, seen):
+        from wama.common.tests.helpers import media_streams
+        _container, streams = media_streams(out)
+        self.assertTrue(set(kinds) <= set(streams), streams)
+        for kind in kinds:
+            self.assertAlmostEqual(duration, float(streams[kind]['duration']), delta=0.3, msg=kind)
+        self.assertGreaterEqual(max(seen or [0]), 90, 'the progress is read on the kept duration')
+        self.assertEqual(sorted(['clip.mp4', Path(out).name]), sorted(os.listdir(self.folder)),
+                         'no intermediate file')
+        self.assertEqual(self.size, Path(self.source).stat().st_size, 'the source is never modified')
+        return streams
+
+    def test_a_video_keeps_its_ranges_and_its_own_filters_in_one_encoding(self):
+        from wama.converter.backends.video_backend import convert_video
+        out, seen = str(Path(self.folder) / 'out.mp4'), []
+        convert_video(self.source, out, 'mp4', options={'resize_w': 32, 'flip_h': True},
+                      progress_callback=seen.append, kept=[[0.0, 1.0], [2.0, 3.0]])
+        streams = self._check(out, ('video', 'audio'), 2.0, seen)
+        self.assertEqual(32, int(streams['video']['width']), 'the size of the conversion is applied')
+
+    def test_a_sound_keeps_its_ranges_and_its_loudness_in_one_encoding(self):
+        from wama.converter.backends.audio_backend import convert_audio
+        out, seen = str(Path(self.folder) / 'out.mp3'), []
+        convert_audio(self.source, out, 'mp3', options={'normalize': True},
+                      progress_callback=seen.append, kept=[[0.5, 2.0]])
+        self._check(out, ('audio',), 1.5, seen)
+
+    def test_an_animated_gif_keeps_its_ranges_in_both_passes(self):
+        from wama.converter.backends.video_backend import convert_video
+        out, seen = str(Path(self.folder) / 'out.gif'), []
+        convert_video(self.source, out, 'gif', options={'gif_fps': 10, 'gif_width': 32},
+                      progress_callback=seen.append, kept=[[1.0, 2.0]])
+        self._check(out, ('video',), 1.0, seen)

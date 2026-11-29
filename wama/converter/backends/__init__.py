@@ -7,6 +7,10 @@
 #:     callable(input_path, output_path, output_format, options=dict, progress_callback=fn)
 #: `options` = valeurs EFFECTIVES lues des colonnes (modèle événementiel §23.2quater) ;
 #: `progress_callback` accepté partout (ignoré par les conversions quasi instantanées).
+#: `kept=[[début, fin], …]` (vidéo, audio — les natures qui ont un axe de temps) : les plages de
+#: la source que la card GARDE (`ProcessSpec.cut_inputs`, `TaskContext.kept_ranges`) ; le moteur
+#: les taille dans sa propre commande (`media_cut.cut_graph`). Passé seulement quand la card
+#: masque quelque chose (2026-11-29, `ROUTE §10.7.14 ⑱`).
 #:
 #: Chemins EN CHAÎNES (pas d'imports) : la déclaration se lit sans rien charger (extracteur
 #: de manifeste), et la jumelle qui copie `backends/` résout vers SES copies via son propre

@@ -119,8 +119,10 @@ def _convert(job, ctx):
                          "⚙ Paramètres, puis relancer.")
 
     ctx.console(f"Conversion démarrée : {job.input_filename} → .{job.output_format}")
-    # L'entrée telle que la card l'EMPLOIE : coupée si elle en masque une partie (`cut_inputs`).
-    input_path = ctx.input_path('work')
+    input_path = job.input_file.path
+    # Ce que la card GARDE de son entrée (`cut_inputs`) : des plages, que le moteur taille dans sa
+    # propre commande — la coupe reste virtuelle, un seul encodage. [] : l'entrée entière.
+    kept = ctx.kept_ranges('work')
     then_enhance = enhances(job)
 
     if then_enhance:
@@ -185,7 +187,8 @@ def _convert(job, ctx):
         from wama.common.backends.manager import route_for_nature
         convert = route_for_nature(__package__, job.media_type)
         convert(input_path, output_path, job.output_format, options=eff_opts,
-                progress_callback=lambda p: ctx.progress(int(p)))
+                progress_callback=lambda p: ctx.progress(int(p)),
+                **({'kept': kept} if kept else {}))
     except Exception:
         # Remove the in-place temp file so no partial output lingers.
         if in_place:
@@ -219,9 +222,7 @@ def _convert(job, ctx):
     return {
         'fields': fields,
         'output_ref': rel_path,
-        # Le temps s'apprend sur le fichier DE LA CARD, celui dont la vue de progression le
-        # prédit — jamais sur l'entrée coupée, que la prédiction ne connaît pas.
-        'eta': converter_eta_key_size(job, size_bytes=os.path.getsize(job.input_file.path)),
+        'eta': converter_eta_key_size(job, size_bytes=os.path.getsize(input_path)),
         'label': output_name,
     }
 

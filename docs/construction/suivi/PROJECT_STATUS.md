@@ -33677,6 +33677,9 @@ tout retiré ; 0 erreur JS, 0 ligne d'emploi laissée.
   par `ctx.input_path(port)`, le squelette rend le fichier matérialisé par l'étape commune
   (`common/utils/media_cut.py` — ffmpeg `trim` + `concat`, dossier temporaire retiré à la fin du
   process). La coupe entre dans la photo du process (`CUT_KEY`) : la changer le périme.
+  *(Remplacé le soir même, décision de Fabien — `REMOVAL_LEDGER R258` : aucun fichier n'est plus
+  fabriqué ; la glu lit les plages gardées par `ctx.kept_ranges(port)` et le moteur les taille
+  dans sa propre commande, un seul encodage.)*
 - *Premier process : la conversion du Converter* — elle exporte le média réagencé. Le générateur
   rend la déclaration, le manifeste du pipeline la porte.
 - *Ailleurs la page le dit* : « le traitement de cette application lit encore le fichier entier ».
