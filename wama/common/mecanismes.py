@@ -2921,15 +2921,21 @@ MECHANISMS = (
               "dépliée, elle monte la ligne de temps commune sans onde (`wama-timeline.js`, "
               "`cfg.tracks` : une ligne par piste, dessinée sur canevas ; la couleur de chaque "
               "marque est celle que sa piste DÉCLARE — `color_by`, `scale`, `steps` ; un clic "
-              "choisit un segment et y place la lecture, Ctrl+clic ou le sélecteur « plusieurs » "
+              "choisit un segment et y place la lecture, Ctrl+clic ou la CASE du segment "
               "en ajoute, Maj+clic prend la plage — la sélection est celle de l'AXE, que la boucle "
               "parcourt ; Ctrl+molette, pincer et boutons zooment) et lit les lignes de chaque "
               "piste montrée par la route de marques de l'élément (`media_marks`, "
               "`common:unified_marks`), entière ou par la fenêtre montrée quand elle dépasse une "
               "page. Montée par l'afficheur de faces commun sous toute face qui nomme des pistes "
               "(card détaillée, volet, échange de l'assistant) ; le repli se retient par "
-              "navigateur. Geste nocturne `common.preview_time_zone`. ⏳ la visionneuse, une "
-              "surface, les gestes (masquer, scinder : après leur rangement)",
+              "navigateur. Les GESTES de la card (2026-11-29) : là où l'index dit qu'elle peut en "
+              "ranger (`editable`) et où l'aperçu a dit l'adresse d'action à qui peut modifier "
+              "(`marks.edit_url`), la vue offre ce que la piste déclare et que la sélection permet "
+              "(`WamaTimeline.offered` : masquer, scinder à la tête de lecture, fusionner, nommer, "
+              "défaire — le geste du segment choisi, sinon le dernier de la piste —, tout "
+              "retirer) ; la zone POSTE (`WamaApp.postSettings`) puis relit la ligne, le serveur "
+              "seul calcule la piste. Geste nocturne `common.preview_time_zone`. ⏳ la "
+              "visionneuse, une surface, retailler / réordonner / extraire à l'écran",
               'wama/common/static/common/js/wama-time-zone.js',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/css/wama-timeline.css',),
@@ -3893,8 +3899,10 @@ MECHANISMS = (
               "lignes ALLÉGÉES par pages ou par fenêtre — le corps de l'outil de l'assistant "
               "(`marks_answer`), lu par la zone temporelle d'une card (`time_zone`). Les GESTES "
               "(2026-11-29) : ce qu'une card fait de la piste d'un de ses fichiers d'entrée — "
-              "masquer, scinder, fusionner, étiqueter ; défaire le dernier, tout retirer — se pose "
-              "par `edit_card_track` (la porte des gestes de `marks`, daté et signé), se range "
+              "masquer, scinder, fusionner, étiqueter ; défaire le dernier (ou le dernier qui a "
+              "touché UNE marque), tout retirer — se pose "
+              "par `edit_card_track` (la liste d'après : `revised_edits`, par la porte des gestes "
+              "de `marks` ; daté et signé), se range "
               "dans l'emploi du port (`port_fields`), et la piste se lit alors DÉRIVÉE, telle que "
               "la card la montre (`card_edits`) ; la piste du fichier n'est jamais modifiée. "
               "Outil `edit_item_marks`, route d'action `common:api_marks_edit`",

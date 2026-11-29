@@ -1041,10 +1041,14 @@ def check_preview_navigation():
 #: face nomme — trois « parties » (la principale) et des « repères » (des événements, à déplier).
 _ZONE_ITEM = '/common/preview/zone_probe/1/'
 _ZONE_MARKS = '/common/marks/zone_probe/1/'
+_ZONE_EDIT = '/common/api/marks/zone_probe/1/edit/'
 _ZONE_SECONDS = 6
+#: Les gestes que la piste « parties » déclare (ceux que l'écran sait poser), et sa clé.
+_ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('label', 'mask', 'merge', 'split')
 _ZONE_TRACKS = {
     'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
                    'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True,
+                   'gestures': sorted(_ZONE_GESTURES), 'edits': 'derived', 'editable': True,
                    'marks': [{'start': 0.0, 'end': 2.0, 'label': 'intro'},
                              {'start': 2.0, 'end': 4.0, 'label': 'couplet'},
                              {'start': 4.0, 'end': 6.0, 'label': 'refrain'}]},
@@ -1083,6 +1087,10 @@ JS_ZONE_STATE = """() => {
             key: l.dataset.lane, label: l.querySelector('.wama-timeline-lane-label').textContent.trim() })),
         chips: Array.from(zone.querySelectorAll('.wama-time-zone-chip')).map(c => c.textContent.trim()),
         tools: Array.from(zone.querySelectorAll('.wama-timeline-tools [data-timeline]')).map(b => b.dataset.timeline),
+        // Les gestes OFFERTS à cet instant : les boutons montrés et actifs, hors zoom et boucle.
+        offered: Array.from(zone.querySelectorAll('.wama-timeline-tools button[data-timeline]'))
+            .filter(b => !b.hidden && !b.disabled && !/^(zoom|loop)/.test(b.dataset.timeline))
+            .map(b => b.dataset.timeline),
         axis: !!axis, selection: axis ? axis.selection() : null, looping: axis ? axis.looping() : null,
         time: axis ? Math.round(axis.time() * 100) / 100 : null,
         overview: box('.wama-timeline-axis'), ranges: zone.querySelectorAll('.wama-timeline-axis-range').length,
@@ -1092,23 +1100,53 @@ JS_ZONE_STATE = """() => {
 }"""
 
 
-def _zone_payload(url: str, video_url: str) -> dict:
+def _zone_parts_track():
+    """La piste « parties » de l'élément fictif, DÉCLARÉE comme celle d'un fichier : c'est par
+    elle que le serveur fictif rejoue les gestes, avec le corps du vrai (`media_marks`)."""
+    from wama.common.catalog import marks
+    return marks.Track(_ZONE_PARTS, 'Parties', attributes=('label',), color_by='label',
+                       scale=marks.CATEGORY, gestures=_ZONE_GESTURES, edits=marks.DERIVED, main=True)
+
+
+def _zone_payload(url: str, video_url: str, edits: list = None) -> dict:
     """Ce que sert `page.route` pour l'élément fictif : sa face (une vidéo et l'index de ses pistes,
     forme de `media_marks.card_face_marks`), ou les lignes d'une piste (forme de
-    `media_marks.marks_answer`, marques allégées)."""
+    `media_marks.marks_answer`, marques allégées) — celles des « parties » REJOUÉES par les gestes
+    que la page a posés (`edits`), par le lecteur du vrai serveur (`catalog/marks.apply_edits`)."""
     from urllib.parse import parse_qs, urlparse
+
+    from wama.common.catalog.marks import apply_edits
+    from wama.common.utils.media_marks import light_mark
     asked = parse_qs(urlparse(url).query)
     if '/marks/' in url:
         key = (asked.get('track') or [''])[0]
         marks = _ZONE_TRACKS[key]['marks']
-        return {'track': key, 'marks': [{'rank': rank, 'mark': mark} for rank, mark in enumerate(marks)],
-                'total': len(marks), 'returned': len(marks)}
+        said = {}
+        if key == _ZONE_PARTS and edits:
+            marks, said = apply_edits(_zone_parts_track(), marks, edits)[0], {'edited': len(edits)}
+        return {'track': key, 'total': len(marks), 'returned': len(marks), **said,
+                'marks': [{'rank': rank, 'mark': light_mark(mark)} for rank, mark in enumerate(marks)]}
     index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'}}
              for key, said in _ZONE_TRACKS.items()]
     return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
             'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
             'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index,
-                      'url': _ZONE_MARKS}}
+                      'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT}}
+
+
+def _zone_edit(body: dict, edits: list) -> tuple:
+    """La réponse du serveur fictif à un geste posté par la page — `(statut, réponse, la liste
+    d'après)` — par le corps du vrai serveur (`media_marks.revised_edits`) : un geste refusé y est
+    refusé pour la même raison."""
+    from wama.common.utils import media_marks
+    details = {name: body[name] for name in media_marks.EDIT_FIELDS if name in body}
+    try:
+        kept = media_marks.revised_edits(
+            _zone_parts_track(), _ZONE_TRACKS[_ZONE_PARTS]['marks'], edits,
+            str(body.get('gesture')), body.get('mark'), **details)
+    except media_marks.EditRefused as refused:
+        return 400, {'error': str(refused)}, edits
+    return 200, {'track': body.get('track'), 'gesture': body.get('gesture'), 'edits': len(kept)}, kept
 
 
 def time_zone_fault(step: str, state, **want) -> str:
@@ -1125,8 +1163,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     """La ZONE TEMPORELLE sous l'aperçu d'une card (`wama-time-zone.js`, 2026-11-28), geste par
     geste : repliée elle ne lit rien et ne crée rien ; dépliée, la ligne complète et la ligne de la
     piste principale, SOUS le média ; une autre piste se déplie d'un geste ; un clic choisit un
-    segment et y place la lecture, Ctrl+clic en ajoute un, Maj+clic prend la plage, un clic sur la
-    ligne complète lève la sélection ; la boucle est celle de l'axe. Élément fictif servi par la
+    segment et y place la lecture, Ctrl+clic ou sa CASE en ajoute un, Maj+clic prend la plage, un
+    clic sur la ligne complète lève la sélection ; la boucle est celle de l'axe. Puis les GESTES
+    de la card sur la piste (2026-11-29) : la vue n'offre que ce que la sélection permet ; masquer,
+    défaire le geste d'un segment, scinder à la tête de lecture, fusionner, nommer, tout retirer
+    sont POSTÉS à l'adresse que l'aperçu a dite et la ligne RELUE — le serveur fictif rejoue la
+    liste par le corps du vrai (`_zone_edit`). Élément fictif servi par la
     page (`page.route`), aucun traitement. `shot` : où garder une capture. `mutations` : la
     CONTRE-ÉPREUVE — `{fin du nom d'un script: (ancien, nouveau)}`, le script servi à la page avec
     ce texte remplacé, rien n'étant changé sur le disque. (ok, détail)."""
@@ -1147,6 +1189,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     with open(os.path.join(folder, 'zone.mp4'), 'wb') as out:
         out.write(_in_plain_thread(_witness_video, _ZONE_SECONDS))
     faults, steps, asked = [], 0, []
+    posted, edits = [], []          # les gestes que la page poste ; la liste que le serveur garde
 
     def check(fault):
         nonlocal steps
@@ -1171,9 +1214,19 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     if '/marks/' in route.request.url:
                         asked.append(route.request.url.split('track=')[-1])
                     route.fulfill(content_type='application/json', body=json.dumps(
-                        _zone_payload(route.request.url, f'{base}zone.mp4')))
+                        _zone_payload(route.request.url, f'{base}zone.mp4', edits)))
+
+                def edit(route):
+                    try:
+                        body = json.loads(route.request.post_data or '{}')
+                    except ValueError:
+                        body = {}
+                    posted.append(body)
+                    status, answer, edits[:] = _zone_edit(body, list(edits))
+                    route.fulfill(status=status, content_type='application/json', body=json.dumps(answer))
                 page.route(f'**{_ZONE_ITEM}**', serve)
                 page.route(f'**{_ZONE_MARKS}**', serve)
+                page.route(f'**{_ZONE_EDIT}**', edit)
                 for script, (old, new) in (mutations or {}).items():
                     def mutated(route, _request, old=old, new=new, script=script):
                         body = route.fetch().text()
@@ -1213,7 +1266,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     opened = state()
                     check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Repères 2'],
                                           lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
-                                          tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'multi']))
+                                          tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'mask', 'split',
+                                                 'merge', 'label', 'undo', 'reset'],
+                                          offered=['split']))
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
                           else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')
@@ -1243,17 +1298,110 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.keyboard.up('Shift')
                     # Maj+clic : du dernier segment cliqué (« couplet ») jusqu'à celui-ci.
                     check(time_zone_fault('Maj+clic jusqu’à « intro »', state(), selection=[[0, 4]]))
-                    page.click('#wamaZoneProbe [data-timeline="multi"]')
-                    page.mouse.click(*at(1))
-                    check(time_zone_fault('sélecteur « plusieurs » : un clic retire « intro »', state(),
-                                          selection=[[2, 4]]))
+                    # La CASE d'un segment (à son bord gauche) l'ajoute ou le retire, sans clavier.
+                    box = lambda seconds: (at(seconds)[0] + 7, at(seconds)[1])       # noqa: E731
+                    page.mouse.click(*box(4))
+                    check(time_zone_fault('case de « refrain » : il s’ajoute', state(), selection=[[0, 6]]))
+                    page.mouse.click(*box(0))
+                    check(time_zone_fault('case de « intro » : il se retire', state(), selection=[[2, 6]]))
                     page.click('#wamaZoneProbe [data-timeline="loop"]')
                     check(time_zone_fault('bouton de boucle', state(), looping=True))
+                    page.click('#wamaZoneProbe [data-timeline="loop"]')
+                    overview = state()['overview']
+
+                    def seek(seconds):      # un clic sur la ligne complète : y aller, sélection levée
+                        page.mouse.click(overview['x'] + overview['w'] * seconds / _ZONE_SECONDS,
+                                         overview['y'] + overview['h'] / 2)
+
+                    seek(1.5)
+                    check(time_zone_fault('clic sur la ligne complète', state(), selection=[], time=1.5, ranges=0))
+
+                    # ── Les GESTES de la card sur la piste ──
+                    read_before = [0]
+
+                    def tool(name):
+                        read_before[0] = len(asked)
+                        page.click(f'#wamaZoneProbe [data-timeline="{name}"]')
+
+                    def settled(label, count):
+                        """Le geste est posté et la ligne RELUE (une lecture de plus), son titre le dit."""
+                        for _ in range(200):
+                            if len(asked) > read_before[0]:
+                                break
+                            page.wait_for_timeout(40)
+                        page.wait_for_function(
+                            "(want) => document.querySelector('#wamaZoneProbe .wama-timeline-lane-label')"
+                            ".textContent.trim() === want", arg=label, timeout=8000)
+                        return '' if len(posted) == count else f"{len(posted)} geste(s) posté(s), attendu {count}"
+
+                    def answer(value=None):
+                        """Répond à la question commune (`WamaApp.ask`) : un nom, ou une confirmation."""
+                        # La boîte est OUVERTE quand elle a posé le curseur (`shown.bs.modal`) : une
+                        # réponse donnée pendant son ouverture ne la refermerait pas.
+                        page.wait_for_function(
+                            "() => document.activeElement && document.activeElement.matches("
+                            "'.wama-confirm [data-confirm-input], .wama-confirm [data-confirm-ok]')",
+                            timeout=5000)
+                        if value is not None:
+                            page.fill('.wama-confirm [data-confirm-input]', value)
+                        page.evaluate("() => document.querySelector('.wama-confirm [data-confirm-ok]').click()")
+
+                    page.mouse.click(*at(3))
+                    check(time_zone_fault('« couplet » choisi : ce qui s’offre', state(), selection=[[2, 4]],
+                                          offered=['mask', 'split', 'label']))
+                    tool('mask')
+                    check(settled('Parties · 3 · retouchée', 1))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1}
+                          else f"masquer : posté {posted[-1]}")
+                    # Masqué, il reste choisi mais ne se joue plus ; son geste se défait.
+                    check(time_zone_fault('« couplet » masqué', state(), selection=[],
+                                          offered=['split', 'label', 'undo', 'reset']))
+                    tool('undo')
+                    check(settled('Parties · 3', 2))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}
+                          else f"défaire le geste du segment : posté {posted[-1]}")
+
+                    seek(3)
+                    tool('split')
+                    check(settled('Parties · 4 · retouchée', 3))
+                    cut = posted[-1]
+                    check('' if (cut.get('gesture'), cut.get('mark')) == ('split', 1)
+                          and abs((cut.get('at') or 0) - 3) < 0.05
+                          else f"scinder à la tête de lecture : posté {cut}")
+                    check(time_zone_fault('après la coupe', state(),
+                                          title='Ligne de temps — Parties · 4 · + 1 piste'))
+                    page.mouse.click(*at(2.5))
+                    page.keyboard.down('Control')
+                    page.mouse.click(*at(3.5))
+                    page.keyboard.up('Control')
+                    check(time_zone_fault('les deux moitiés choisies', state(), selection=[[2, 4]],
+                                          offered=['mask', 'split', 'merge', 'label', 'undo', 'reset']))
+                    tool('merge')
+                    check(settled('Parties · 3 · retouchée', 4))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'merge', 'mark': 1, 'count': 2}
+                          else f"fusionner : posté {posted[-1]}")
+                    check(time_zone_fault('après la fusion : la sélection ne désigne plus rien', state(),
+                                          selection=[]))
+
+                    page.mouse.click(*at(5))
+                    tool('label')
+                    answer('final')
+                    check(settled('Parties · 3 · retouchée', 5))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'label', 'mark': 2,
+                                               'set': {'label': 'final'}}
+                          else f"nommer : posté {posted[-1]}")
+                    shown = _zone_payload(f'{_ZONE_MARKS}?track={_ZONE_PARTS}', '', edits)['marks']
+                    check('' if [one['mark'].get('label') for one in shown] == ['intro', 'couplet', 'final']
+                          else f"la piste relue : {shown}")
                     if shot:
                         page.locator('#wamaZoneProbe').screenshot(path=shot)
-                    overview = state()['overview']
-                    page.mouse.click(overview['x'] + overview['w'] * 0.25, overview['y'] + overview['h'] / 2)
-                    check(time_zone_fault('clic sur la ligne complète', state(), selection=[], time=1.5, ranges=0))
+
+                    tool('reset')
+                    answer()
+                    check(settled('Parties · 3', 6))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'reset'} and not edits
+                          else f"tout retirer : posté {posted[-1]}, {len(edits)} geste(s) gardé(s)")
+                    check(time_zone_fault('piste du fichier retrouvée', state(), offered=['split']))
 
                     page.click('#wamaZoneProbe .wama-time-zone-head')
                     check(time_zone_fault('zone repliée de nouveau', state(), open=False))
@@ -1273,8 +1421,10 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     if faults:
         return False, f"{steps} gestes : " + ' ; '.join(faults)
     return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
-                  "piste principale), piste dépliée à la demande, clic / Ctrl+clic / Maj+clic / sélecteur "
-                  "« plusieurs », boucle de l'axe, sélection levée par la ligne complète")
+                  "piste principale), piste dépliée à la demande, clic / Ctrl+clic / Maj+clic / case du "
+                  "segment, boucle de l'axe, sélection levée par la ligne complète ; gestes offerts selon "
+                  "la sélection, masquer / défaire / scinder / fusionner / nommer / tout retirer postés "
+                  "puis la ligne relue")
 
 
 #: L'élément FICTIF « en cours » du geste de la face Pendant, servi par la page (`page.route`).
@@ -1809,8 +1959,10 @@ def register_preview_scenarios():
         id="common.preview_time_zone", app="common", stage="ui",
         description=("Zone temporelle sous l'aperçu d'une card : repliée elle ne lit rien ; dépliée, "
                      "la ligne complète et la piste principale sous le média, une autre piste à la "
-                     "demande ; clic, Ctrl+clic, Maj+clic et sélecteur « plusieurs » posent la "
-                     "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève — "
+                     "demande ; clic, Ctrl+clic, Maj+clic et la case d'un segment posent la "
+                     "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève ; les "
+                     "gestes de la card (masquer, scinder, fusionner, nommer, défaire, tout retirer) "
+                     "s'offrent selon la sélection, sont postés et la ligne relue — "
                      "élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_time_zone(),
         timeout_s=180, vram_gb=0.0,

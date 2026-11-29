@@ -124,7 +124,11 @@ un lot ne faisait rien, et un lot sélectionné ignorait les flèches).
   titre : « Ligne de temps — Parties · 12 · + 3 pistes »), le transport restant celui de l'aperçu ;
   dépliée, la ligne complète, la piste principale, et les autres pistes à la demande. Elle n'a
   PAS de mode de densité à elle : elle est dans l'hôte de l'aperçu, donc là où il est montré
-  (card détaillée, volet, échange de l'assistant) et absente là où il est masqué. Domicile :
+  (card détaillée, volet, échange de l'assistant) et absente là où il est masqué. Chaque segment
+  assez large porte une petite CASE (l'ajouter à la sélection, l'en retirer — comme la case d'une
+  card dans la file) ; et, sur la piste d'un fichier d'ENTRÉE, qui peut modifier la card y pose
+  ses gestes depuis les outils de la zone (2026-11-29) : masquer, scinder à la tête de lecture,
+  fusionner, nommer, défaire, tout retirer — le fichier et sa piste ne changent jamais. Domicile :
   `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` ; brique `wama-time-zone.js` (mécanisme `time_zone`).
 
 ## 2. Boutons d'action — ordre + code couleur (schéma CONVERTER, adopté)

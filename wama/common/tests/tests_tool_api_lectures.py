@@ -623,6 +623,49 @@ class CardFileTracksTest(TestCase):
                          'nothing is noted for the owner')
         self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
+    def test_the_gesture_of_one_mark_is_undone_and_the_face_says_where_gestures_are_kept(self):
+        """2026-11-29, the gestures on screen : `undo` with a mark removes the last gesture that
+        touched THAT mark — lifting the mask of a segment without undoing what was done since
+        elsewhere, the later gestures naming their target by its place — ; and the face of the
+        preview says where the item can keep gestures (`editable` : the track of an INPUT that
+        states some), counting the track as the item shows it."""
+        image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        for rel in (image, video):
+            self.assertTrue(self.mm.make_media_marks(rel, self.KEY))
+        port = dict((rel, place) for place, rel in self.mm.card_media(self.item))[image]
+        key = f'{port}.{self.KEY}'
+
+        def said(rel):
+            (track,) = self.mm.card_face_marks(self.item, rel)['tracks']
+            return track.get('editable'), track['count'], track.get('edited')
+
+        self.assertEqual(((True, 2, None), (None, 2, None)), (said(image), said(video)),
+                         'gestures are kept with the use of an input, never on the track of a result')
+
+        def edit(gesture, **more):
+            return T.edit_item_marks(self.moi, 'imager', self.item.pk, key, gesture, **more)
+        edit('mask', mark=0)
+        edit('split', mark=1, at=5)
+        self.assertEqual((True, 3, 2), said(image), 'the face counts the track as the item shows it')
+        lifted = edit('undo', mark=0)
+        self.assertEqual((1, 3, 0, []), tuple(lifted.get(n) for n in ('edits', 'count', 'masked', 'skipped')),
+                         'the mask is lifted, the cut made after it stays')
+        for expected, got in (('cette marque', edit('undo', mark=0)), ('rang', edit('undo', mark=9))):
+            self.assertIn(expected, got.get('error', ''), got)
+        joined = edit('undo', mark=2)
+        self.assertEqual((0, 2), (joined.get('edits'), joined.get('count')),
+                         'one half of a cut : the cut is undone')
+        self.assertEqual((True, 2, None), said(image))
+        # The list after a request is computed apart from where it is kept (`revised_edits`) — the
+        # list given is never changed.
+        track = next(t for t in self.mm.card_tracks(self.item) if t.key == key)
+        source = self.marks.read_track(self.item, key, self.mm.card_tracks(self.item))
+        kept = self.mm.revised_edits(track, source, [], 'mask', 1)
+        self.assertEqual(([], 1), (self.mm.revised_edits(track, source, kept, 'undo'), len(kept)))
+        with self.assertRaises(self.mm.EditRefused):
+            self.mm.revised_edits(track, source, kept, 'delete', 0)
+
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
         self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')
         self.assertEqual([], self.mm.card_media(self.item))

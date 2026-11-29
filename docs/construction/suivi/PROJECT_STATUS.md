@@ -33605,3 +33605,48 @@ regarde » que `preview_utils._viewer` nomme désormais.
 (aside), `tests_mecanismes_scan` (`tool_api.py` compté par plusieurs mécanismes),
 `tests_mcp_server` (`blur_depth_span`, anonymizer). La base de test partagée ne se monte toujours
 pas (jumelle `converter_01`) : tout a tourné sur une base de test à part.
+
+---
+
+## §PALIER — 2026-11-29 (après-midi), les GESTES À L'ÉCRAN dans la zone temporelle, la CASE de chaque segment
+
+> Suite de l'ordre validé par Fabien (« tu peux vérifier que tout fonctionne et poursuivre »).
+> Domicile : `ROUTE §10.7.14 ㉑`, « les gestes À L'ÉCRAN ».
+
+**Vérifié EN SERVICE d'abord** (gunicorn relancé à 12:34, workers à 12:36 — mesuré, après
+`98c6e05a0` de 04:16) : le scénario `common.preview_time_zone` vert contre le port 8000 ; sur la
+page réelle du Converter (card de test #54), la zone s'ouvre sous l'onglet Entrée, et un geste
+posé PAR LA ROUTE de la page est rangé, relu masqué, refusé s'il est inconnu (400), défait — la
+table des entrées revenue à son état (0 ligne avant, 0 après).
+
+**Livré.**
+- *La case* (Fabien : « une petite case directement sur chaque segment ») : chaque segment d'au
+  moins 24 px porte une case à son bord gauche — y cliquer l'ajoute à la sélection ou l'en retire,
+  comme la case d'une card dans la file. Elle REMPLACE le sélecteur « plusieurs » du 28/11 (retiré
+  avec son option `multi` ; Ctrl+clic et Maj+clic restent).
+- *Les gestes* : là où l'index dit que la card peut en ranger (`editable`, la règle
+  `media_marks._takes_edits` qu'oppose aussi `edit_card_track`) et où l'aperçu a dit l'adresse à
+  qui peut modifier (`marks.edit_url`), les outils de la zone offrent masquer, scinder à la tête
+  de lecture, fusionner, nommer, défaire, tout retirer — actifs selon la sélection
+  (`WamaTimeline.offered`). La zone poste par l'écriture commune (`WamaApp.postSettings`), demande
+  par la question commune (`WamaApp.ask`), puis RELIT la ligne : rien n'est rejoué dans la page.
+- *Défaire le geste d'un segment* : `undo` avec `mark` retire le dernier geste qui a touché cette
+  marque (lever un masque sans défaire le reste) — corps `media_marks.revised_edits`, par la route
+  comme par l'outil `edit_item_marks`.
+- *L'index d'une face* compte une piste retouchée telle que la card la montre, et le dit
+  (`edited`) ; un nom posé par un geste s'écrit dans le segment.
+
+**Vu au navigateur.** `common.preview_time_zone` : 35 gestes (15 avant), son serveur fictif
+rejouant la liste par le corps du vrai ; 17 contre-épreuves rouges sur 17 (script servi modifié à
+la volée). Et sur la PAGE RÉELLE (serveur jetable, card de test #54) : plan choisi → masqué
+(« Plans · 3 · retouchée », hachuré) → rétabli par « défaire » → scindé à la tête de lecture
+(« Plans · 4 ») → tout retiré ; 0 erreur JS, 0 ligne d'emploi laissée.
+
+**⚠ En service dès maintenant, sans relance** : les scripts de `staticfiles/` sont servis tels
+qu'ils sont sur le disque — la case des segments est donc déjà visible ; les BOUTONS de geste
+n'apparaîtront qu'après relance de gunicorn (c'est le Python neuf qui dit `editable`).
+
+**⏳ Restes.** `retime`, `reorder`, `extract` à l'écran ; Ctrl+Z au clavier ; dire à l'écran les
+gestes plus anciens qui ne s'appliquent plus après un retrait (`skipped`) ; la coupe lue par
+l'aperçu et reçue par le traitement (un segment masqué est encore traité et joué) ; la zone dans
+la visionneuse et les surfaces.

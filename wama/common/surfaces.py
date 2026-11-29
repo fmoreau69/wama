@@ -1215,7 +1215,8 @@ register_brick(UIBrick(
                 "créer dans un silence). Les plages que d'autres briques MARQUENT (écriture à la "
                 "lecture) s'y dessinent. Le module commun sait aussi, hors surface, dessiner UNE "
                 "LIGNE PAR PISTE de marques et la ligne complète de l'axe (2026-11-28 : la zone "
-                "temporelle sous l'aperçu d'une card, `wama-time-zone.js`).",
+                "temporelle sous l'aperçu d'une card, `wama-time-zone.js`), et y offrir les gestes "
+                "que la piste d'une ligne permet (2026-11-29, `cfg.act` : la page les pose).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
     consumes=('audio', 'segments'), emits=('segments',),

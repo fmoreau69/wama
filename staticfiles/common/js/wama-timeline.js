@@ -30,8 +30,8 @@
  * `cfg.tracks()` la vue dessine UNE LIGNE PAR PISTE de marques sous les noms communs (`start`,
  * `end` — nul = ouvert —, ou `time` ; `catalog/marks`), colorées selon ce que la piste DÉCLARE
  * (`color_by`, `scale`, `steps` : catégorie, sévérité, intensité — `colorOf`), sur la même fenêtre
- * que l'onde. Un clic sur un segment le CHOISIT et y place la lecture ; Ctrl+clic (ou le sélecteur
- * « plusieurs ») l'ajoute ou le retire, Maj+clic prend la plage depuis le précédent ; la sélection
+ * que l'onde. Un clic sur un segment le CHOISIT et y place la lecture ; Ctrl+clic (ou sa CASE,
+ * `checks`) l'ajoute ou le retire, Maj+clic prend la plage depuis le précédent ; la sélection
  * est celle de l'AXE (`axis.setSelection`), que la boucle parcourt. Options de plus :
  *   wave: false   pas d'onde (un aperçu la montre déjà)
  *   overview      la LIGNE COMPLÈTE : toute la durée, la tête de lecture, la sélection, la fenêtre
@@ -39,11 +39,21 @@
  *                 fenêtre
  *   window: 'all' ouvrir sur toute la durée (défaut : 240 s)      minView  fenêtre la plus étroite
  *   wheel: 'ctrl' la molette ne zoome qu'avec Ctrl (une file de cards défile sous le pointeur)
- *   loop, multi   les boutons « boucle » et « plusieurs » dans les outils
+ *   loop          le bouton « boucle » dans les outils
+ *   checks        une petite CASE sur chaque segment assez large : y cliquer l'ajoute à la
+ *                 sélection ou l'en retire (le Ctrl+clic de qui n'a pas de clavier)
  * `cfg.tracks()` rend `[{key, label, kind, entries: [{rank, mark}], total, color_by, scale, steps,
- * note}]` (les lignes montrées, dans l'ordre) ; `cfg.duration()` la durée connue avant que l'axe
- * ait la sienne ; `cfg.windowed(début, fin)` est appelé quand la fenêtre change (une piste trop
- * longue se lit par fenêtre).
+ * note, gestures, edited}]` (les lignes montrées, dans l'ordre) ; `cfg.duration()` la durée connue
+ * avant que l'axe ait la sienne ; `cfg.windowed(début, fin)` est appelé quand la fenêtre change
+ * (une piste trop longue se lit par fenêtre).
+ *
+ * Les GESTES (2026-11-29, `ROUTE §10.7.14 ㉑`) : avec `cfg.act(clé, corps)` la vue offre, dans ses
+ * outils, ce que la piste de la ligne choisie PERMET (`gestures` : ceux que la card peut y poser)
+ * parmi ceux que l'écran sait poser — masquer, scinder à la tête de lecture, fusionner, nommer —,
+ * défaire (le dernier geste du segment choisi s'il a été retouché, sinon le dernier de la piste)
+ * et tout retirer. La vue dit QUOI (`offered` : les corps à envoyer) ; la page POSE (`cfg.act`
+ * rend la promesse de vrai une fois le geste rangé et la ligne relue, faux s'il est refusé) —
+ * le calcul est au serveur (`media_marks.edit_card_track`), la vue ne rejoue rien.
  */
 (function (global) {
     'use strict';
@@ -151,7 +161,7 @@
 
     /** La SÉLECTION d'une ligne après un clic sur la marque de rang `rank` (`current` : les rangs
      *  choisis) : `'single'` — elle seule, ou plus rien si elle l'était déjà seule ; `'toggle'`
-     *  (Ctrl+clic, le sélecteur « plusieurs ») — ajoutée ou retirée ; `'range'` (Maj+clic) — de
+     *  (Ctrl+clic, la case du segment) — ajoutée ou retirée ; `'range'` (Maj+clic) — de
      *  l'ancre `anchor` (le dernier clic) jusqu'à elle. Rend les rangs, triés. */
     function picked(current, rank, how, anchor) {
         current = current || [];
@@ -196,13 +206,83 @@
     }
 
     /** Le texte qu'un segment assez large porte : la valeur de l'attribut que sa piste DÉCLARE
-     *  colorer (`color_by` : le nom d'une partie, un locuteur) — rien d'autre. Une piste qui n'en
-     *  déclare pas n'a pas de libellé à montrer : ses autres valeurs (la force d'une coupe, une
-     *  confiance) se lisent au survol, elles ne nomment pas le segment. */
+     *  colorer (`color_by` : le nom d'une partie, un locuteur), sinon l'ÉTIQUETTE qu'un geste y a
+     *  posée (`label`, le nom commun d'une étiquette — `catalog/marks.LABEL`) — rien d'autre. Les
+     *  autres valeurs d'une marque (la force d'une coupe, une confiance) se lisent au survol,
+     *  elles ne nomment pas le segment. */
     function captionOf(track, mark) {
         var by = track && track.color_by;
-        return by && mark[by] != null && mark[by] !== '' ? String(mark[by]) : '';
+        if (by && mark[by] != null && mark[by] !== '') return String(mark[by]);
+        return mark.label != null && mark.label !== '' ? String(mark.label) : '';
     }
+
+    /** La CASE d'un segment (2026-11-29, Fabien : « une petite case directement sur chaque
+     *  segment ») : son côté, la portée du clic depuis le bord du segment, et la largeur en deçà
+     *  de laquelle un segment n'en porte pas. */
+    var CHECK_PX = 9, CHECK_REACH_PX = 15, CHECK_MIN_PX = 24;
+
+    /** Le pointeur (au temps `t`) est-il sur la CASE d'un segment ? Elle tient au bord gauche de
+     *  ce qu'on VOIT du segment dans la fenêtre ; un segment trop étroit, un événement n'en ont
+     *  pas (Ctrl+clic, ou zoomer). `width` : la largeur de la ligne, en pixels. */
+    function onCheck(mark, t, viewStart, viewDur, width, duration) {
+        var at = placeOf(mark, viewStart, viewDur, duration);
+        if (!at || mark.time != null || at.width * width < CHECK_MIN_PX) return false;
+        var px = ((t - viewStart) / viewDur - at.left) * width;
+        return px >= 0 && px <= CHECK_REACH_PX;
+    }
+
+    /** Un point de coupe se tient à plus que la tolérance des marques (`catalog/marks.TOLERANCE`,
+     *  0,05 s) des bornes du segment : en deçà le serveur le refuse. */
+    var SPLIT_MARGIN = 0.06;
+
+    /** Ce que la vue OFFRE de faire sur une ligne : pour chaque geste que l'écran sait poser, les
+     *  CORPS à envoyer à la route d'action, dans l'ordre — liste vide : rien à faire. D'après les
+     *  gestes que la card peut poser sur la piste (`track.gestures`), les segments choisis
+     *  (`ranks`), la tête de lecture (`time`) et ce que la piste porte déjà de gestes
+     *  (`track.edited`). Masquer et nommer prennent chaque segment choisi (aucun ne déplace le
+     *  rang des suivants) ; fusionner, des segments qui se SUIVENT ; scinder, le segment sous la
+     *  tête de lecture ; défaire, le dernier geste du segment choisi s'il est seul et retouché,
+     *  sinon le dernier de la piste. */
+    function offered(track, ranks, time, duration) {
+        var can = {}, byRank = {};
+        var entries = (track && track.entries) || [];
+        ((track && track.gestures) || []).forEach(function (g) { can[g] = true; });
+        entries.forEach(function (e) { byRank[e.rank] = e.mark; });
+        var sel = (ranks || []).filter(function (r) { return byRank[r] && byRank[r].time == null; })
+            .sort(function (a, b) { return a - b; });
+        var out = { mask: [], split: [], merge: [], label: [], undo: [], reset: [] };
+        if (can.mask) {
+            out.mask = sel.filter(function (r) { return !byRank[r].masked; })
+                .map(function (r) { return { gesture: 'mask', mark: r }; });
+        }
+        if (can.label) out.label = sel.map(function (r) { return { gesture: 'label', mark: r }; });
+        var follow = sel.length >= 2 && sel.every(function (r, i) { return i === 0 || r === sel[i - 1] + 1; });
+        if (can.merge && follow) out.merge = [{ gesture: 'merge', mark: sel[0], count: sel.length }];
+        if (can.split && time != null) {
+            var i = entryAt(entries, time, duration, 0);
+            var b = i < 0 ? null : boundsOf(entries[i].mark, duration);
+            if (b && time > b[0] + SPLIT_MARGIN && time < b[1] - SPLIT_MARGIN) {
+                out.split = [{ gesture: 'split', mark: entries[i].rank, at: Math.round(time * 1000) / 1000 }];
+            }
+        }
+        // Défaire et tout retirer ne s'offrent que là où des gestes se posent.
+        if (track && track.edited && (track.gestures || []).length) {
+            var one = sel.length === 1 && byRank[sel[0]].touched;
+            out.undo = [one ? { gesture: 'undo', mark: sel[0] } : { gesture: 'undo' }];
+            out.reset = [{ gesture: 'reset' }];
+        }
+        return out;
+    }
+
+    /** Les outils de geste, dans l'ordre des boutons : `[nom, icône, ce qu'il fait]`. */
+    var EDIT_TOOLS = [
+        ['mask', 'fa-eye-slash', 'Masquer les segments choisis — l’élément les passera'],
+        ['split', 'fa-scissors', 'Scinder le segment à la tête de lecture'],
+        ['merge', 'fa-object-group', 'Fusionner les segments choisis (ils se suivent)'],
+        ['label', 'fa-tag', 'Nommer les segments choisis'],
+        ['undo', 'fa-rotate-left', 'Défaire — le dernier geste du segment choisi s’il a été retouché, sinon le dernier de la piste'],
+        ['reset', 'fa-eraser', 'Revenir à la piste du fichier : retirer tous les gestes'],
+    ];
 
     /** Noir ou blanc, selon la teinte qui le porte (une teinte `#rrggbb` ; blanc sinon). */
     function inkOn(color) {
@@ -279,27 +359,32 @@
             tools.appendChild(toolBtn);
             toolBtn.addEventListener('click', function () { setBoundaryTool(!boundaryTool); });
         }
-        // La BOUCLE de l'axe (la sélection, sinon tout l'axe) et le sélecteur « plusieurs » — le
-        // Ctrl+clic de qui n'a pas de clavier —, quand la vue porte des pistes.
-        var loopBtn = null, multiBtn = null, multi = false;
+        // La BOUCLE de l'axe (la sélection, sinon tout l'axe), quand la vue porte des pistes.
+        var loopBtn = null;
         if (o.loop) {
             loopBtn = button('loop', 'fa-repeat', 'Lecture en boucle — les segments choisis, sinon toute la ligne de temps');
             loopBtn.setAttribute('aria-pressed', 'false');
             tools.appendChild(loopBtn);
             loopBtn.addEventListener('click', function () { axis.toggleLoop(); });
         }
-        if (o.multi) {
-            multiBtn = button('multi', 'fa-list-check', 'Choisir plusieurs segments (comme Ctrl+clic) — Maj+clic : toute une plage');
-            multiBtn.setAttribute('aria-pressed', 'false');
-            tools.appendChild(multiBtn);
-            multiBtn.addEventListener('click', function () { multi = !multi; syncTools(); });
+        // Les GESTES de la card sur la piste de la ligne choisie, quand la page sait les poser
+        // (`cfg.act`) : un bouton par geste que l'écran connaît, montré si la piste le permet.
+        var editBtns = {}, busy = false;
+        if (cfg.act) {
+            EDIT_TOOLS.forEach(function (tool, i) {
+                var b = editBtns[tool[0]] = button(tool[0], tool[1], tool[2]);
+                b.hidden = true;
+                if (!i) b.classList.add('ms-2');
+                tools.appendChild(b);
+                b.addEventListener('click', function () { act(tool[0]); });
+            });
         }
         function pressed(btn, on) {
             if (!btn) return;
             btn.classList.toggle('active', !!on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        function syncTools() { pressed(loopBtn, axis && axis.looping()); pressed(multiBtn, multi); }
+        function syncTools() { pressed(loopBtn, axis && axis.looping()); syncEdit(); }
 
         // ── Fenêtre de l'onde ───────────────────────────────────────────────────────────────
         var peaks = null, peaksDur = 0, peaksReady = false;
@@ -521,7 +606,7 @@
                 if (lanesHost.children[i] !== row.box) lanesHost.insertBefore(row.box, lanesHost.children[i] || null);
                 row.track = track;
                 row.label.textContent = track.label + (track.total != null ? ' · ' + track.total : '')
-                    + (track.note ? ' — ' + track.note : '');
+                    + (track.edited ? ' · retouchée' : '') + (track.note ? ' — ' + track.note : '');
             });
             Object.keys(laneRows).forEach(function (key) {
                 if (kept[key]) return;
@@ -559,12 +644,28 @@
                 ctx.fillRect(x, 1, body, H - 2);
                 if (entry.mark.masked) { ctx.fillStyle = hatchPattern(ctx); ctx.fillRect(x, 1, body, H - 2); }
                 ctx.globalAlpha = 1;
-                var caption = w >= 26 ? captionOf(track, entry.mark) : '';
+                // La CASE du segment (`checks`) : vide, ou pleine et cochée quand il est choisi.
+                var boxed = o.checks && w >= CHECK_MIN_PX, ink = inkOn(color);
+                if (boxed) {
+                    var top = Math.round((H - CHECK_PX) / 2);
+                    ctx.globalAlpha = entry.mark.masked ? 0.55 : 0.9;
+                    ctx.strokeStyle = ink; ctx.lineWidth = 1;
+                    ctx.strokeRect(x + 3.5, top + 0.5, CHECK_PX - 1, CHECK_PX - 1);
+                    if (isChosen[entry.rank]) {
+                        ctx.fillStyle = ink; ctx.fillRect(x + 3, top, CHECK_PX, CHECK_PX);
+                        ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+                        ctx.beginPath(); ctx.moveTo(x + 5, top + 4.5); ctx.lineTo(x + 7, top + 6.5);
+                        ctx.lineTo(x + 10.5, top + 2.5); ctx.stroke();
+                    }
+                    ctx.globalAlpha = 1;
+                }
+                var inset = boxed ? CHECK_PX + 7 : 4;
+                var caption = w >= 22 + inset ? captionOf(track, entry.mark) : '';
                 if (caption) {
                     ctx.save();
-                    ctx.beginPath(); ctx.rect(x + 3, 0, body - 5, H); ctx.clip();
-                    ctx.fillStyle = inkOn(color);
-                    ctx.fillText(caption, x + 4, H / 2 + 0.5);
+                    ctx.beginPath(); ctx.rect(x + inset - 1, 0, body - inset - 1, H); ctx.clip();
+                    ctx.fillStyle = ink;
+                    ctx.fillText(caption, x + inset, H / 2 + 0.5);
                     ctx.restore();
                 }
                 if (isChosen[entry.rank]) {
@@ -630,7 +731,8 @@
             if (i < 0) { axis.seek(Math.max(0, at.t)); return; }      // entre deux marques : y aller
             var entry = entries[i], b = boundsOf(entry.mark, D);
             if (b[0] === b[1]) { axis.seek(b[0]); return; }           // un événement : s'y placer
-            var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || multi) ? 'toggle' : 'single';
+            var boxed = o.checks && onCheck(entry.mark, at.t, viewStart, viewDur, at.width, D);
+            var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || boxed) ? 'toggle' : 'single';
             var same = chosen.track === key;
             var ranks = picked(same ? chosen.ranks : [], entry.rank, how, same ? chosen.anchor : null);
             choose(key, ranks, entry.rank);
@@ -638,6 +740,81 @@
             // y repart de lui-même quand la lecture en est sortie (`setSelection`).
             if (how === 'single' && ranks.length && !(axis.looping() && axis.playing())) axis.seek(b[0]);
         }
+        // ── Les gestes de la card sur une piste (`cfg.act`) ─────────────────────────────────────
+        /** La ligne que les gestes visent : celle de la sélection si sa piste en permet, sinon la
+         *  première ligne montrée qui en permet. */
+        function editRow() {
+            var own = laneRows[chosen.track];
+            if (own && (own.track.gestures || []).length) return own;
+            var first = shownTracks().filter(function (t) { return (t.gestures || []).length; })[0];
+            return (first && laneRows[first.key]) || null;
+        }
+        function offer(row) {
+            return offered(row.track, chosen.track === row.track.key ? chosen.ranks : [],
+                           axis ? axis.time() : null, fullDur());
+        }
+        function syncEdit() {
+            if (!cfg.act) return;
+            var row = editRow(), can = row ? offer(row) : null;
+            Object.keys(editBtns).forEach(function (name) {
+                var b = editBtns[name];
+                var stated = !!row && (name === 'undo' || name === 'reset'
+                                       || row.track.gestures.indexOf(name) >= 0);
+                b.hidden = !stated;
+                // Scinder dépend de la tête de lecture, qui bouge sans que les outils soient
+                // revus : le bouton reste offert, et dit au clic ce qui manque.
+                b.disabled = busy || !stated || (name !== 'split' && !can[name].length);
+            });
+        }
+        function ask(opts) {
+            var App = global.WamaApp;
+            return App && App.ask ? App.ask(opts)
+                : Promise.resolve({ ok: global.confirm(opts.text), value: '' });
+        }
+        /** Pose le geste `name` : la vue dit quoi (`offered`), la page le range (`cfg.act`). */
+        function act(name) {
+            var row = editRow();
+            if (!row || busy) return;
+            var key = row.track.key, bodies = offer(row)[name];
+            if (!bodies.length) {
+                toast(name === 'split' ? 'Placer la tête de lecture à l’intérieur d’un segment pour le scinder'
+                                       : 'Choisir d’abord un segment de la piste', 'warning');
+                return;
+            }
+            var ready = Promise.resolve(true);
+            if (name === 'label') {
+                var named = (row.track.entries || []).filter(function (e) { return e.rank === bodies[0].mark; })[0];
+                ready = ask({ text: bodies.length > 1 ? 'Nommer les ' + bodies.length + ' segments choisis'
+                                                      : 'Nommer le segment', okLabel: 'Nommer', danger: false,
+                              input: { label: 'Nom (vide : le retirer)',
+                                       value: (named && named.mark.label) || '' } })
+                    .then(function (said) {
+                        bodies.forEach(function (body) { body.set = { label: said.value || '' }; });
+                        return said.ok;
+                    });
+            } else if (name === 'reset') {
+                ready = ask({ text: 'Revenir à la piste du fichier ? Les gestes posés sur « '
+                                    + row.track.label + ' » seront retirés.', okLabel: 'Tout retirer' })
+                    .then(function (said) { return said.ok; });
+            }
+            ready.then(function (go) {
+                if (!go) return null;
+                busy = true; syncEdit();
+                // Un à un, dans l'ordre ; un refus arrête la suite.
+                return bodies.reduce(function (done, body) {
+                    return done.then(function (ok) { return ok === false ? false : cfg.act(key, body); });
+                }, Promise.resolve(true)).then(function () {
+                    busy = false;
+                    redrawWindow();                 // la ligne relue
+                    // Masquer et nommer gardent les rangs : la sélection reste (ses plages sont
+                    // relues, un segment masqué ne se joue plus) ; sinon elle ne désigne plus rien.
+                    var keep = (name === 'mask' || name === 'label') && chosen.track === key;
+                    choose(keep ? key : '', keep ? chosen.ranks : [], keep ? chosen.anchor : null);
+                    redrawWindow();
+                });
+            }).catch(function () { busy = false; redrawWindow(); });
+        }
+
         function hoverLane(row, e) {
             var D = fullDur(); if (!D) return;
             var at = laneTime(row.bar, e.clientX), entries = row.track.entries || [];
@@ -833,8 +1010,8 @@
 
         var help = 'Ligne de temps : clic = y aller, glisser = défiler, molette = zoom' +
                    (toolBtn ? ' · outil Bornes : glisser une borne, cliquer pour couper ou créer dans un blanc' : '') +
-                   (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, Ctrl+clic = en choisir '
-                                + 'plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '');
+                   (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, sa case ou Ctrl+clic = '
+                                + 'en choisir plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '');
 
         return {
             load: load,
@@ -852,7 +1029,7 @@
         mount: mount,
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
-        rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf,
+        rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };
 })(window);

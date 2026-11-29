@@ -399,7 +399,8 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
       • les pistes du FICHIER montré (`face_marks`), sous `<place>.<piste>` quand ce fichier est
         l'un de ceux que la card porte (`held` : ses lignes se lisent par la card) ; sinon sous
         leurs clés de fichier, `held` faux — l'index se montre, les lignes ne se lisent pas par
-        elle ;
+        elle. Une piste où la card peut RANGER des gestes le dit (`editable` : la règle de
+        `_takes_edits`, celle qu'oppose `edit_card_track`) — la page n'en offre que là ;
       • quand la face montre l'AXE de la card (`axis` : le média de son entrée), les pistes que
         son app DÉCLARE — dites sans être lues (`describe`) : une transcription porte des dizaines
         de milliers de mots, et un aperçu se demande pour chaque card d'une file. Leur nombre vient
@@ -410,9 +411,23 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
     from wama.common.catalog.marks import describe, tracks_of
     try:
         said = face_marks(rel) if rel else {}
-        place = next((at for at, held in card_media(card) if held == said.get('file')), None)
+        use = next((one for one in card_uses(card) if one['rel'] == said.get('file')), None)
+        place = use['place'] if use else None
         prefix = f'{place}{PLACE_SEP}' if place is not None else ''
-        filed = [{**track, 'key': prefix + track['key']} for track in said.get('tracks', ())]
+        takes = {p.key for p in producers_for(said['file']) if _takes_edits(use, p)} if use else set()
+        filed = [{**track, 'key': prefix + track['key'],
+                  **({'editable': True} if track['key'] in takes else {})}
+                 for track in said.get('tracks', ())]
+        # Une piste que la card a retouchée se compte telle qu'elle la MONTRE (sa dérivée), et le
+        # dit (`edited`) — une requête quand elle ne l'a pas été (`card_edits`).
+        edits = card_edits(card) if takes else {}
+        if edits:
+            from wama.common.catalog.marks import read_derived
+            stated = card_tracks(card)
+            for track in filed:
+                if track['key'] in edits:
+                    shown = read_derived(card, track['key'], edits[track['key']], stated)[0]
+                    track.update(extent(shown), edited=len(edits[track['key']]))
         declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
         if not (filed or declared):
             return {}
@@ -548,6 +563,10 @@ EDITS_LIMIT, NOTE_LIMIT = 1000, 500
 #: les retirer tous (revenir à la piste du fichier).
 UNDO, RESET = 'undo', 'reset'
 
+#: Ce qu'une porte LIT du corps d'un geste, en plus de sa piste, de son nom et de sa marque : ce
+#: que les gestes demandent (`catalog/marks.EDIT_DETAILS`) et le mot qu'on y joint.
+EDIT_FIELDS = ('at', 'count', 'set', 'start', 'end', 'time', 'to', 'note')
+
 
 def card_edits(card) -> Dict[str, List[dict]]:
     """Les gestes que la card a posés, par clé de piste de CARD (`<place>.<piste>`) — ce que
@@ -564,6 +583,16 @@ def card_edits(card) -> Dict[str, List[dict]]:
         return {}
 
 
+def _takes_edits(use: dict, producer: Producer) -> bool:
+    """Une card peut-elle RANGER des gestes sur cette piste d'un de ses fichiers ? Il faut que la
+    piste en déclare, dans une dérivée, et que le fichier soit une ENTRÉE de la card (un port : la
+    liste se range dans son emploi). La règle de structure — dite à la page par l'index d'une face
+    (`card_face_marks`, `editable`), opposée à un geste par `_edited_use`."""
+    from wama.common.catalog.marks import DERIVED
+    return bool(producer.track.gestures) and producer.track.edits == DERIVED \
+        and use.get('port') is not None
+
+
 def _edited_use(card, key: str):
     """L'EMPLOI et le producteur de la piste de card `key`, quand des gestes peuvent s'y ranger ;
     sinon `EditRefused`, avec la raison."""
@@ -574,7 +603,7 @@ def _edited_use(card, key: str):
                 continue
             if producer.track.edits != DERIVED or not producer.track.gestures:
                 raise EditRefused(f"La piste « {key} » ne déclare aucun geste.")
-            if use['port'] is None:
+            if not _takes_edits(use, producer):
                 raise EditRefused(f"La piste « {key} » est celle d'un RÉSULTAT de l'élément : "
                                   f"les gestes se posent sur les pistes de ses entrées.")
             if producer.derived.state(use['rel'], schedule=False)['status'] != 'ready':
@@ -588,11 +617,50 @@ def _edited_use(card, key: str):
                       f"La piste « {key} » ne range pas ses gestes ici.")
 
 
+def revised_edits(track, source, current, gesture: str, mark: Optional[int] = None,
+                  **details) -> List[dict]:
+    """La liste des gestes d'une piste APRÈS une demande — `current` n'est pas modifiée, rien n'est
+    rangé (`edit_card_track` le fait, la card verrouillée). `source` : les marques de la piste du
+    fichier ; `mark` : un rang dans la piste telle qu'elle se montre (`source` rejouée par
+    `current`). Un geste s'AJOUTE, contrôlé (`catalog/marks.extend_edits`) ; `undo` retire le
+    dernier geste de la piste — ou, avec `mark`, le dernier qui a touché CETTE marque (lever le
+    masque d'un segment sans défaire ce qui s'est fait depuis ailleurs : les gestes d'après
+    désignent leur cible par sa place, ils se rejouent) ; `reset` les retire tous. Lève
+    `EditRefused`, avec la raison."""
+    from wama.common.catalog import marks
+    current = list(current or ())
+    if gesture == RESET:
+        return []
+    if gesture == UNDO:
+        if not current:
+            raise EditRefused(f"Aucun geste à défaire sur la piste « {track.key} ».")
+        if mark is None:
+            return current[:-1]
+        shown, _reports = marks.apply_edits(track, source, current)
+        if isinstance(mark, bool) or not isinstance(mark, int) or not 0 <= mark < len(shown):
+            raise EditRefused(f"La piste « {track.key} » n'a pas de marque de rang {mark!r}.")
+        touched = shown[mark].get('touched') or ()
+        if not touched:
+            raise EditRefused(f"Aucun geste à défaire sur cette marque de la piste « {track.key} ».")
+        return current[:max(touched)] + current[max(touched) + 1:]
+    if len(current) >= EDITS_LIMIT:
+        raise EditRefused(f"La piste « {track.key} » porte déjà {EDITS_LIMIT} gestes : en défaire, "
+                          f"ou revenir à la piste du fichier (`reset`).")
+    asked = {name: value for name, value in details.items() if value is not None and value != ''}
+    if isinstance(asked.get('note'), str):
+        asked['note'] = asked['note'][:NOTE_LIMIT]
+    try:
+        return marks.extend_edits(track, source, current, gesture, mark, **asked)
+    except marks.InvalidEdit as refused:
+        raise EditRefused(str(refused))
+
+
 def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *, user=None,
                     **details) -> dict:
     """Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
-    dernier (`undo`), ou les retire tous (`reset`). `mark` : le rang de la marque visée DANS LA
-    PISTE TELLE QU'ELLE SE MONTRE (dérivée comprise) ; `details` : ce que le geste demande
+    dernier (`undo` ; avec `mark`, le dernier qui a touché cette marque), ou les retire tous
+    (`reset`) : la liste d'après est celle de `revised_edits`. `mark` : le rang de la marque visée
+    DANS LA PISTE TELLE QU'ELLE SE MONTRE (dérivée comprise) ; `details` : ce que le geste demande
     (`catalog/marks.EDIT_DETAILS` : `at`, `count`, `set`, `start`, `end`, `time`, `to`) et `note`.
     `user` : qui le fait — il signe le geste (`by`), et le geste ABOUTI d'un collaborateur sur la
     card d'un autre est noté au journal des faits (`regle`, la trace d'attribution des réglages —
@@ -616,27 +684,10 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     with transaction.atomic():
         type(card).objects.select_for_update().filter(pk=card.pk).first()
         current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
-        if gesture == UNDO:
-            if not current:
-                raise EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
-            kept = current[:-1]
-        elif gesture == RESET:
-            kept = []
-        else:
-            if len(current) >= EDITS_LIMIT:
-                raise EditRefused(f"La piste « {key} » porte déjà {EDITS_LIMIT} gestes : en défaire, "
-                                  f"ou revenir à la piste du fichier (`reset`).")
-            asked = {name: value for name, value in details.items()
-                     if value is not None and value != ''}
-            if isinstance(asked.get('note'), str):
-                asked['note'] = asked['note'][:NOTE_LIMIT]
-            asked['on'] = timezone.now().isoformat(timespec='seconds')
-            if getattr(user, 'username', ''):
-                asked['by'] = user.username
-            try:
-                kept = marks.extend_edits(track, source, current, gesture, mark, **asked)
-            except marks.InvalidEdit as refused:
-                raise EditRefused(str(refused))
+        # Qui, quand : la trace d'un geste (`EDIT_TRACE`) — une demande de défaire n'en garde pas.
+        signed = dict(details, on=timezone.now().isoformat(timespec='seconds'),
+                      by=getattr(user, 'username', '') or None)
+        kept = revised_edits(track, source, current, gesture, mark, **signed)
         try:
             store_port_edits(card, use['port'], producer.key, kept, use['rank'])
         except ValueError as refused:

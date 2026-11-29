@@ -3534,8 +3534,10 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
         gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add" or
                  "delete" — among those the track states; "undo" removes the last gesture made on
-                 this track; "reset" removes them all (back to the file's own track).
-        mark:    rank of the mark the gesture is made on (not for "add", "undo", "reset").
+                 this track — or, with `mark`, the last one that touched that mark (e.g. lift
+                 the mask of one segment); "reset" removes them all (back to the file's own track).
+        mark:    rank of the mark the gesture is made on (not for "add", "reset"; optional for
+                 "undo").
         at:      "split": where to cut, on the track's axis (seconds).
         count:   "merge": how many marks to merge, from `mark` on (default 2).
         values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}.

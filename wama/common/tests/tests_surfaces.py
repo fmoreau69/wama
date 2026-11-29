@@ -3789,6 +3789,76 @@ class TrackLanesTest(SimpleTestCase):
         self.assertEqual([[[0, 10], [30, 50], [50, 60]], [[50, 60]], []], out[8:],
                          'what the axis plays in a loop : neither an event nor a masked mark')
 
+    def test_the_box_of_a_segment_sits_at_its_visible_left_edge_when_it_is_wide_enough(self):
+        """2026-11-29 (Fabien : « une petite case directement sur chaque segment ») : a click on
+        the box adds the segment to the selection or takes it away — the Ctrl+click of who has no
+        keyboard, as on the cards of a queue."""
+        out = self._eval('''
+            var on = function (mark, t, start, shown, width) { return T.onCheck(mark, t, start, shown, width, 60); };
+            return [on(PARTS[1].mark, 10.5, 0, 60, 600), on(PARTS[1].mark, 12, 0, 60, 600),
+                    on(PARTS[1].mark, 20.3, 20, 20, 600), on(PARTS[0].mark, 0.5, 0, 60, 100),
+                    on({time: 5}, 5, 0, 60, 600), on(PARTS[2].mark, 10.5, 0, 60, 600)];
+        ''')
+        self.assertEqual([True, False], out[:2], 'within reach of the left edge of the segment')
+        self.assertTrue(out[2], 'a segment cut by the window : the box is where the segment shows')
+        self.assertEqual([False, False, False], out[3:],
+                         'too narrow a segment, an event, another segment : no box under the pointer')
+
+    def test_the_view_offers_what_the_track_allows_on_the_chosen_segments(self):
+        """The gestures of an item on a track, on screen : the view says WHAT to post (`offered`,
+        the bodies of the action route) from the gestures the item can make there, the chosen
+        segments and the playhead — the server alone computes the track."""
+        out = self._eval('''
+            var cut = [{rank: 0, mark: {start: 0, end: 10, label: 'intro', masked: true, touched: true}},
+                       {rank: 1, mark: {start: 10, end: 30}}, {rank: 2, mark: {start: 30, end: 50}},
+                       {rank: 3, mark: {time: 55}}];
+            var track = function (gestures, edited) { return {gestures: gestures, entries: cut, edited: edited}; };
+            var all = ['label', 'mask', 'merge', 'split'];
+            var names = function (o) { return Object.keys(o).filter(function (k) { return o[k].length; }); };
+            return [T.offered(track(all, 0), [], 20, 60), T.offered(track(all, 2), [0, 1, 2, 3], 10.02, 60),
+                    names(T.offered(track(all, 2), [0, 2], 5, 60)),
+                    T.offered(track(all, 2), [0], 99, 60).undo, T.offered(track(all, 2), [1], 99, 60).undo,
+                    names(T.offered(track(['mask'], 0), [1, 2], 20, 60)),
+                    names(T.offered(track([], 3), [1], 20, 60)), names(T.offered(null, [1], 20, 60))];
+        ''')
+        self.assertEqual({'mask': [], 'split': [{'gesture': 'split', 'mark': 1, 'at': 20}], 'merge': [],
+                          'label': [], 'undo': [], 'reset': []}, out[0],
+                         'nothing chosen : only the cut under the playhead')
+        self.assertEqual({'mask': [{'gesture': 'mask', 'mark': 1}, {'gesture': 'mask', 'mark': 2}],
+                          'split': [],
+                          'merge': [{'gesture': 'merge', 'mark': 0, 'count': 3}],
+                          'label': [{'gesture': 'label', 'mark': rank} for rank in (0, 1, 2)],
+                          'undo': [{'gesture': 'undo'}], 'reset': [{'gesture': 'reset'}]}, out[1],
+                         'each chosen segment not yet masked ; segments that follow merge ; no cut '
+                         'on a bound ; an event takes no gesture')
+        self.assertEqual(['mask', 'split', 'label', 'undo', 'reset'], out[2],
+                         'two segments apart do not merge')
+        self.assertEqual([[{'gesture': 'undo', 'mark': 0}], [{'gesture': 'undo'}]], out[3:5],
+                         'the last gesture of the one segment chosen when it was changed, else of the track')
+        self.assertEqual([['mask'], [], []], out[5:],
+                         'only what the track allows ; nothing where no gesture is made')
+
+    def test_a_lane_takes_gestures_only_where_the_item_keeps_them_and_was_told_where(self):
+        out = self._eval('''
+            var song = {main: 'a.parts', held: true, edit_url: '/edit/', tracks: [
+                {key: 'a.parts', label: 'Parties', gestures: ['mask', 'split'], editable: true, edited: 2, count: 4},
+                {key: 'a.bars', label: 'Mesures', gestures: ['mask'], status: 'ready'}]};
+            var said = function (rows) { return Z.lanes(song, {'a.bars': true}, rows || {}).map(function (l) {
+                return [l.key, l.gestures, l.edited]; }); };
+            var writable = said(), reread = said({'a.parts': {entries: PARTS, total: 4, edited: 0}});
+            delete song.edit_url;
+            return [writable, reread, said(),
+                    T.captionOf({}, {start: 0, end: 1, label: 'final'}),
+                    T.captionOf({color_by: 'speaker'}, {start: 0, end: 1, speaker: 'A', label: 'final'})];
+        ''')
+        self.assertEqual([['a.parts', ['mask', 'split'], 2], ['a.bars', [], 0]], out[0],
+                         'the gestures the track states, where the item can keep some (`editable`)')
+        self.assertEqual(0, out[1][0][2], 'the lane read again says what it carries now')
+        self.assertEqual([['a.parts', [], 2], ['a.bars', [], 0]], out[2],
+                         'a reader of the item was told no address : nothing to make')
+        self.assertEqual(['final', 'A'], out[3:],
+                         'a label a gesture set names the segment, after what the track states')
+
     def test_the_zone_is_worth_showing_only_when_a_track_has_rows(self):
         out = self._eval('''
             var parts = {key: 'audio.parts', label: 'Parties', count: 12, end: 180.5, status: 'ready'};

@@ -1085,7 +1085,8 @@ def unified_marks(request, app_name: str, pk):
 @require_POST
 def unified_marks_edit(request, app_name: str, pk):
     """Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
-    scinder, en fusionner, l'étiqueter —, ou défaire le dernier (`undo`), ou les retirer tous
+    scinder, en fusionner, l'étiqueter —, ou défaire le dernier (`undo` ; avec `mark`, le dernier
+    qui a touché cette marque), ou les retirer tous
     (`reset`) : la route d'action de la zone temporelle, jumelle de l'outil `edit_item_marks` sur
     le même corps (`media_marks.edit_card_track`). POST, corps JSON `{track, gesture, mark?, at?,
     count?, set?, start?, end?, time?, to?, note?}`. Adressée comme l'aperçu ; il faut pouvoir
@@ -1112,8 +1113,7 @@ def unified_marks_edit(request, app_name: str, pk):
     if not isinstance(asked, dict) or not asked.get('track') or not asked.get('gesture'):
         return JsonResponse({'error': "Corps attendu : {track, gesture, …}."}, status=400)
     result = {'app': app_name, 'id': instance.pk}
-    details = {name: asked[name] for name in ('at', 'count', 'set', 'start', 'end', 'time', 'to', 'note')
-               if name in asked}
+    details = {name: asked[name] for name in media_marks.EDIT_FIELDS if name in asked}
     try:
         done = media_marks.edit_card_track(
             instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),

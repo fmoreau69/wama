@@ -716,11 +716,12 @@ class TimeZoneScenarioTest(SimpleTestCase):
         gives it : the scenario plays the brick against the contract, not against a shape of its
         own."""
         from wama.common.catalog import marks
-        from wama.common.services.ui_smoke_preview import (_ZONE_ITEM, _ZONE_MARKS, _ZONE_TRACKS,
-                                                           _zone_payload)
+        from wama.common.services.ui_smoke_preview import (_ZONE_EDIT, _ZONE_ITEM, _ZONE_MARKS,
+                                                           _ZONE_TRACKS, _zone_payload)
         face = _zone_payload(_ZONE_ITEM + '?side=output', '/media/zone.mp4')['marks']
-        self.assertEqual({'file', 'main', 'held', 'tracks', 'url'}, set(face))
-        self.assertEqual(_ZONE_MARKS, face['url'], 'the page reads the rows where the face says')
+        self.assertEqual({'file', 'main', 'held', 'tracks', 'url', 'edit_url'}, set(face))
+        self.assertEqual((_ZONE_MARKS, _ZONE_EDIT), (face['url'], face['edit_url']),
+                         'the page reads the rows, and posts a gesture, where the face says')
         stated = set(marks.describe(marks.Track('k', 'K'))) - {'parent', 'constraint', 'rows', 'axis',
                                                                'gestures', 'edits'}
         for track in face['tracks']:
@@ -729,6 +730,31 @@ class TimeZoneScenarioTest(SimpleTestCase):
         rows = _zone_payload(_ZONE_MARKS + '?track=work.parts', '')
         self.assertEqual((3, [0, 1, 2]), (rows['total'], [m['rank'] for m in rows['marks']]))
         self.assertEqual(_ZONE_TRACKS['work.parts']['marks'], [m['mark'] for m in rows['marks']])
+
+    def test_the_item_served_replays_the_gestures_by_the_body_of_the_server(self):
+        """2026-11-29 : a gesture the page posts is answered by `media_marks.revised_edits`, the
+        track read again by the reader of the server — the scenario has no rule of its own, and
+        the track it states takes the gestures the screen knows."""
+        from wama.common.services.ui_smoke_preview import (_ZONE_GESTURES, _ZONE_MARKS, _ZONE_PARTS,
+                                                           _ZONE_TRACKS, _zone_edit, _zone_parts_track,
+                                                           _zone_payload)
+        self.assertEqual((sorted(_ZONE_GESTURES), 'derived', True),
+                         tuple(_ZONE_TRACKS[_ZONE_PARTS][n] for n in ('gestures', 'edits', 'editable')))
+        self.assertEqual(tuple(sorted(_ZONE_GESTURES)), _zone_parts_track().gestures)
+        status, _answer, edits = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1}, [])
+        status_2, _answer, edits = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'split', 'mark': 2,
+                                               'at': 5}, edits)
+        self.assertEqual((200, 200, 2), (status, status_2, len(edits)))
+        rows = _zone_payload(f'{_ZONE_MARKS}?track={_ZONE_PARTS}', '', edits)
+        self.assertEqual((4, 2, [None, True, None, None], [None, True, True, True]),
+                         (rows['total'], rows['edited'], [m['mark'].get('masked') for m in rows['marks']],
+                          [m['mark'].get('touched') for m in rows['marks']]))
+        refused = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'delete', 'mark': 0}, edits)
+        self.assertEqual((400, edits), (refused[0], refused[2]), 'a gesture the track does not allow')
+        self.assertIn('ne le permet pas', refused[1]['error'])
+        _status, _answer, lifted = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}, edits)
+        self.assertEqual(['split'], [one['gesture'] for one in lifted],
+                         'the gesture of ONE mark is undone, the cut made since stays')
 
     def test_the_scenario_is_registered_without_gpu(self):
         from wama.common.services.nightly_tests import REGISTRY

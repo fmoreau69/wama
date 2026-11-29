@@ -11,8 +11,13 @@
  *
  * Ce qu'elle reçoit (`cfg`) :
  *   marks     l'index des pistes de la face, dit par l'aperçu (`media_marks.card_face_marks`) :
- *             `{main, held, tracks: [{key, label, kind, count?, status?, on_demand?, color_by,
- *             scale, steps}]}`
+ *             `{main, held, url, edit_url?, tracks: [{key, label, kind, count?, status?,
+ *             on_demand?, color_by, scale, steps, gestures, editable?, edited?}]}` — `edit_url` :
+ *             la route d'action des gestes, dite à qui peut MODIFIER l'élément ; `editable` : la
+ *             card peut ranger des gestes sur cette piste. Les deux réunis, la vue offre les
+ *             gestes que la piste déclare (`wama-timeline.js`, `cfg.act`) : la zone les POSTE
+ *             (`WamaApp.postSettings`, qui dit un refus) puis relit la ligne — le serveur seul
+ *             calcule la piste telle que la card la montre
  *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
  *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
@@ -92,8 +97,12 @@
 
     /** Les LIGNES montrées, dans l'ordre de l'index : la principale, puis les pistes dépliées
      *  (`shown` : `{clé: vrai}`) — chacune avec ses lignes lues (`rows[clé]` : `{entries, total,
-     *  status, partial}`) et ce qu'elle dit en attendant. */
+     *  status, partial, edited}`) et ce qu'elle dit en attendant. `gestures` : ceux que la page
+     *  peut y POSER — ceux que la piste déclare, quand la card peut en ranger sur elle
+     *  (`editable`) et que l'aperçu a dit où (`edit_url`, à qui peut modifier) ; `edited` : ce
+     *  qu'elle porte déjà de gestes (la ligne relue, sinon l'index). */
     function lanes(marks, shown, rows) {
+        var writable = !!(marks && marks.edit_url);
         var main = mainOf(marks);
         return ((marks && marks.tracks) || []).filter(function (t) {
             return (main && t.key === main.key) || (shown && shown[t.key]);
@@ -103,6 +112,8 @@
             return {
                 key: t.key, label: t.label, kind: t.kind, color_by: t.color_by, scale: t.scale,
                 steps: t.steps, entries: read.entries || [],
+                gestures: writable && t.editable ? (t.gestures || []) : [],
+                edited: (read.edited != null ? read.edited : t.edited) || 0,
                 total: read.total != null ? read.total : (t.count != null ? t.count : null),
                 note: read.error ? 'illisible' : (read.partial ? 'zoomer pour tout voir'
                                                   : (read.entries ? '' : (note(state) || 'lecture…'))),
@@ -132,7 +143,7 @@
         cfg = cfg || {};
         var marks = cfg.marks || {};
         if (!host || !worth(marks) || !cfg.url || !global.WamaTimeline) return null;
-        var rows = {}, shown = {}, timeline = null, alive = true, windowTimer = null;
+        var rows = {}, shown = {}, timeline = null, alive = true, windowTimer = null, span = null;
 
         var root = el('div', 'wama-time-zone', { 'data-time-zone': '' });
         var head = el('button', 'wama-time-zone-head', { type: 'button', 'aria-expanded': 'false',
@@ -161,11 +172,11 @@
         function redraw() { if (timeline) timeline.redraw(); }
 
         /** Lit les lignes d'une piste : entière si elle tient dans une page, sinon la fenêtre
-         *  montrée ; une analyse en file se redemande. */
+         *  montrée ; une analyse en file se redemande. Rend la promesse de la lecture faite. */
         function read(key, span, tries) {
             // Une face remplacée emporte sa zone : plus rien ne se relit pour elle.
-            if (!alive || root.isConnected === false) return;
-            fetch(cfg.url + query(key, span, !!span || (tries || 0) > 0), { credentials: 'same-origin' })
+            if (!alive || root.isConnected === false) return Promise.resolve();
+            return fetch(cfg.url + query(key, span, !!span || (tries || 0) > 0), { credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!alive) return;
@@ -182,7 +193,7 @@
                     // Plus de marques qu'une page n'en rend : la piste se lit par FENÊTRE, et dit
                     // qu'elle n'est pas entière tant que la fenêtre en tient davantage.
                     var windowed = kept.windowed || (!span && d.next_offset != null);
-                    rows[key] = { entries: d.marks || [], windowed: windowed,
+                    rows[key] = { entries: d.marks || [], windowed: windowed, edited: d.edited || 0,
                                   total: span ? kept.total : d.total, partial: d.next_offset != null };
                     marks.tracks.forEach(function (t) {
                         if (t.key === key && !span) { t.count = d.total; delete t.status; }
@@ -191,6 +202,21 @@
                     redraw();
                 })
                 .catch(function () { if (alive) { rows[key] = { error: true }; redraw(); } });
+        }
+
+        /** POSE un geste de la card sur la piste `key` (`body` : ce que dit la vue, `offered`) :
+         *  l'écriture commune d'un réglage (`WamaApp.postSettings` — le refus du serveur est dit),
+         *  puis la ligne RELUE telle que la card la montre. Promesse de vrai, faux si refusé. */
+        function act(key, body) {
+            var App = global.WamaApp;
+            if (!App || !App.postSettings) return Promise.resolve(false);
+            return App.postSettings(marks.edit_url, JSON.stringify(Object.assign({ track: key }, body)))
+                .then(function (done) {
+                    if (!done) return false;
+                    // Une piste lue par fenêtre se relit par la fenêtre montrée.
+                    var kept = rows[key] || {};
+                    return read(key, kept.windowed ? span : null).then(function () { return true; });
+                });
         }
 
         function chip(track) {
@@ -216,11 +242,14 @@
             var main = mainOf(marks);
             timeline = global.WamaTimeline.mount(view, {
                 axis: axis,
-                options: { wave: false, overview: true, zoom: true, loop: true, multi: true,
+                options: { wave: false, overview: true, zoom: true, loop: true, checks: true,
                            window: 'all', minView: 0.5, wheel: 'ctrl' },
                 tracks: function () { return lanes(marks, shown, rows); },
                 duration: function () { return extentOf(marks, cfg.duration); },
+                // Les gestes ne s'offrent qu'à qui l'aperçu a dit où les poser.
+                act: marks.edit_url ? act : null,
                 windowed: function (start, end) {
+                    span = [start, end];
                     clearTimeout(windowTimer);
                     windowTimer = setTimeout(function () {
                         Object.keys(rows).forEach(function (key) {

@@ -9749,11 +9749,14 @@ logique »*).
       assez large, ses bornes et ses attributs au survol ; `overview` — la LIGNE COMPLÈTE (l'axe :
       durée, tête de lecture, plages choisies, fenêtre du zoom ; y cliquer place la lecture et
       LÈVE la sélection, y glisser promène la fenêtre) ; `wave: false`, `window: 'all'`,
-      `minView`, `wheel: 'ctrl'` (dans une file la molette fait défiler la page), boutons
-      « boucle » et « plusieurs ».
+      `minView`, `wheel: 'ctrl'` (dans une file la molette fait défiler la page), bouton
+      « boucle », `checks` (la case de chaque segment).
     - *La sélection.* Un clic choisit un segment et y place la lecture (un second clic sur le
-      seul segment choisi le lève) ; Ctrl+clic — ou le sélecteur « plusieurs », pour qui n'a pas
-      de clavier — l'ajoute ou le retire ; Maj+clic prend la plage depuis le dernier clic. C'est
+      seul segment choisi le lève) ; Ctrl+clic — ou la CASE du segment, pour qui n'a pas de
+      clavier : une petite case à son bord gauche, comme celle des cards d'une file (29/11,
+      Fabien : « une petite case directement sur chaque segment » ; elle remplace le sélecteur
+      « plusieurs » du 28/11 ; un segment de moins de 24 px n'en porte pas — zoomer) — l'ajoute
+      ou le retire ; Maj+clic prend la plage depuis le dernier clic. C'est
       la sélection de l'AXE (`setSelection`) : la boucle la parcourt, avec les règles du 28/11.
       Une sélection vit sur UNE ligne à la fois.
     - *La brique* (`wama-time-zone.js`, mécanisme `time_zone`) : un titre replié (« Ligne de
@@ -9775,8 +9778,8 @@ logique »*).
       gardé par compte ; lancer une analyse à modèle depuis la zone (le concile la veut au
       volet) ; la piste principale d'une transcription n'est pas colorée (`sentences` ne déclare
       pas `color_by`) ; la ligne complète ne montre pas encore la piste principale en fond ; une
-      piste de plus de 2 000 marques ouvre sur ses 2 000 premières ; les gestes (masquer,
-      scinder, étiqueter) et Ctrl+Z, après leur rangement.
+      piste de plus de 2 000 marques ouvre sur ses 2 000 premières ; ~~les gestes (masquer,
+      scinder, étiqueter), après leur rangement~~ → livrés le 29/11, plus bas.
   - **✅ 2026-11-29 — les GESTES rangés dans l'emploi du fichier (proposition (a'), fonctionnel)**.
     - *Le rangement* (`INPUT_MODEL_MATCHING §6.13`, « La ligne est l'EMPLOI d'un port ») : la
       ligne d'`ElementInput` gagne `edits` — `{'file', 'tracks': {clé de piste: [gestes]}}`. Les
@@ -9813,11 +9816,43 @@ logique »*).
       peut modifier). Et deux durcissements du corps : la card est verrouillée le temps d'un geste
       (deux gestes simultanés s'écrasaient), la liste d'une piste est bornée (1 000 gestes, note
       de 500 caractères — une coupe, pas un journal).
-    - *⏳ Restes* : les gestes À L'ÉCRAN (la zone les dessine déjà — hachuré, « retouché » — mais
-      n'offre encore aucun bouton) ; la COUPE matérialisée avant un traitement et lue par l'aperçu
+    - *⏳ Restes* : la COUPE matérialisée avant un traitement et lue par l'aperçu
       (②fonc : aujourd'hui un segment masqué reste traité et joué) ; les gestes sur la piste d'un
       résultat (un côté entrée / sortie de la table, à décider) ; `extract` (une card dérivée
       ajustée au segment) ; le monde Data (`.wdat` de travail).
+  - **✅ 2026-11-29 — les gestes À L'ÉCRAN, dans la zone temporelle (fonctionnel)**.
+    - *Qui en voit.* L'index d'une face dit, piste par piste, où la card peut RANGER des gestes
+      (`editable` — la règle de structure de `media_marks._takes_edits` : la piste en déclare,
+      dans une dérivée, et le fichier est une entrée ; c'est celle qu'oppose `edit_card_track`),
+      et l'aperçu ne dit l'adresse d'action (`marks.edit_url`) qu'à qui peut modifier l'élément.
+      Les deux réunis, la ligne reçoit les gestes que sa piste déclare (`WamaTimeZone.lanes`) ;
+      sinon la zone reste en lecture seule, sans un bouton.
+    - *Ce qui s'offre* (`WamaTimeline.offered`, sans page) : parmi les gestes que l'écran sait
+      poser — MASQUER les segments choisis, SCINDER le segment sous la tête de lecture,
+      FUSIONNER des segments choisis qui se suivent, NOMMER (la question commune `WamaApp.ask` ;
+      vide : retirer le nom) —, DÉFAIRE et TOUT RETIRER (confirmé). Un bouton n'est actif que si
+      la sélection le permet ; scinder dit au clic ce qui manque. La vue dit QUOI (les corps de
+      la route d'action), la zone POSTE (`WamaApp.postSettings`, l'écriture commune qui dit un
+      refus) puis RELIT la ligne : la piste telle que la card la montre n'est calculée qu'au
+      serveur. Masquer et nommer gardent la sélection (un segment masqué quitte les plages que la
+      boucle joue) ; scinder, fusionner, défaire la lèvent — ses rangs ne désignent plus les
+      mêmes segments.
+    - *Défaire le geste d'UN segment* (`media_marks.revised_edits`) : `undo` avec `mark` retire le
+      dernier geste qui a TOUCHÉ cette marque — lever le masque d'un segment sans défaire ce qui
+      s'est fait depuis ailleurs (les gestes d'après désignent leur cible par sa place, ils se
+      rejouent). Sans marque, le dernier de la piste (Ctrl+Z). À l'écran : le segment choisi s'il
+      est seul et retouché, sinon la piste. Même demande par l'outil `edit_item_marks`.
+    - *Ce qui se voit* : la ligne dit « retouchée » ; l'index d'une face compte une piste
+      retouchée telle que la card la montre (`edited`) ; le NOM posé par un geste (`label`, le
+      nom commun d'une étiquette) s'écrit dans le segment quand sa piste ne déclare pas d'autre
+      libellé (des plans).
+    - *Vu au navigateur* : `common.preview_time_zone` porte les gestes (35 gestes) — son serveur
+      fictif rejoue la liste par le corps du vrai (`revised_edits`, `apply_edits`), il n'a pas de
+      règle à lui ; chaque verdict tombe sous sa mutation.
+    - *⏳ Restes de l'écran* : `retime`, `reorder`, `extract` (déclarés par des pistes, pas encore
+      offerts) ; Ctrl+Z au clavier ; les gestes plus anciens qui ne s'appliquent plus après un
+      retrait (`skipped`) ne sont pas dits à l'écran (l'outil les rend) ; fusionner un segment
+      masqué et un segment gardé est refusé par le serveur, la vue l'offre et le refus se lit.
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage
