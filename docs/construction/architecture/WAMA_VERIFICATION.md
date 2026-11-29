@@ -2195,6 +2195,14 @@ pour ce que `themes.py` déclare autrement.
    `tests_touch`, `tests_wama_params_options`). Ils viennent du travail non commité d'autres
    instances dans l'arbre de ce jour-là : JS/CSS du commun et leurs copies servies, outils de
    création de l'assistant. Non attribués plus avant ici.
+   ✅ *Et par la campagne HEBDOMADAIRE du 2026-11-29* (`logs/nightly_tests/nightly_20261129_103439.json`,
+   revérification du jour) : les **5 tranches ont chacune rendu leur verdict** — 1 514, 1 454,
+   1 456, 1 522 et 1 454 tests, soit 7 400, en 824 à 1 027 s chacune (scénarios de 930 à
+   1 104 s, plafond 2 400). Première fois depuis le 26/10 que toute la suite du commun parle.
+   Rouge : 18 échecs et 2 erreurs en tout, nommés dans le détail de chaque tranche, non
+   attribués ici. La campagne totalise 84 rouges sur 446 scénarios, dont les suites des
+   jumelles `_01` (anonymizer, avatarizer, composer, converter, describer, enhancer, imager,
+   reader, synthesizer, transcriber) — hors du découpage.
 2. **`--parallel`** : le levier le plus gros à portée (16 cœurs). ⚠ La base de test est PARTAGÉE
    entre instances (`/cloture §2a`) : Django clone la base par processus (`test_<nom>_1…N`) —
    compatible si chaque lanceur garde son nom de base ; à éprouver sur une base à part.
@@ -2247,6 +2255,11 @@ pour ce que `themes.py` déclare autrement.
   délai ». Garde : `tests_operations.NightlyReportsTest` (dépassement signalé et scénario vert,
   contre-épreuve dans le délai). Les suites du stage `suite` gardent leur délai de
   sous-processus, qui les arrête (rien à couper proprement dans un `manage.py test` détaché).
+  Ce que le signal montrera, rejoué sur les rapports réels (délais du registre contre durées
+  mesurées, revérification du 2026-11-29) : 2 scénarios hors délai le 26/11 (`common.contrast`
+  1 036 s pour 600 ; `composer.ui` 120,5 s pour 120), 1 le 28/11 (`common.contrast`, 928 s), 1 à
+  l'hebdomadaire du 29/11 (`translator_01.ui`, 172 s pour 120). Contre-épreuve : calcul neutralisé
+  → la garde rougit (`(15.0, 10) != (0.0, 10)`).
   ② **La suite du commun n'a rendu aucun verdict de novembre** : « dépassé 2400 s » les 1ᵉʳ, 8,
   15 et 22/11 — c'est le point 1 de 11.3, toujours ouvert. Le 22/11, la campagne hebdomadaire a
   aussi eu **406 échecs sur 442** (surtout des erreurs 500 sur les pages des jumelles) ; le
