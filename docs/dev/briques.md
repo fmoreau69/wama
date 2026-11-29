@@ -3270,7 +3270,7 @@ Ce que l'app DÉCLARE (résumé, fonctionnalités, aide propre — jamais un nom
 
 ### Page « Direct » (onglet d’arrivée)
 
-Premier onglet de toute page d'app (`app_modern_base.html`) : la card d'entrée — la MÊME brique que dans la file — le suit (montré : posée dans Direct ; la file montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné (`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)
+Premier onglet de toute page d'app (`app_modern_base.html`) : les briques DÉCLARÉES qu'il reçoit (`volet.DIRECT_BRICKS` — la card d'entrée, la MÊME brique que dans la file) le suivent (montré : posées dans Direct ; la file montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné (`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)
 
 - **Domicile** : `wama/common/static/common/js/wama-direct.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
