@@ -33444,6 +33444,14 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   commité — le tableau porte un chantier d'une autre session, hunk mêlé ; l'imager poste
   `width` / `height` deux fois (volet et page, mêmes valeurs) : à trancher avec la décision sur les
   réglages hors schéma.
+- ✅ Revérification du 29/11 (`1729d03b3`) : suite du commun en cinq tranches et suites de douze
+  apps. Trois rouges de ma main, ramenés :
+  - `tests_tool_api_twins` réécrit sur le créateur dérivé ;
+  - le port de travail de `translator_01` relu comme port secondaire (`views_gen`, le téléversement
+    consommé deux fois) ;
+  - `card_creator` compté par son nom dans trois fichiers déjà possédés (`tests_mecanismes_scan`).
+  Les autres rouges (17 tests, plus `enhancer.test_nothing_calls_them_any_more`, rouge depuis le
+  26/11) sont étrangers : aucun ne nomme une ligne de mes fichiers.
 
 ---
 
