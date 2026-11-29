@@ -804,8 +804,10 @@ natures est exclu aussi : décision du 2026-09-30, le vocabulaire des rôles sui
    (`ui_smoke._purge_created`, 2026-11-29) : il effaçait les cards que ses scénarios laissent par
    `QuerySet.delete()`, aveugle à la table — mesuré ce jour-là, 61 lignes sans card sur deux
    comptes témoins (37 textes, 24 avatars), et des `unlink` à la main qui n'épargnaient pas un
-   fichier seulement désigné. Les 61 lignes et les 37 `.txt` encore sur le disque attendent la
-   décision de Fabien (rien n'est purgé à la main). ✅
+   fichier seulement désigné. Les 61 lignes (comptes `wama_nightly_test` et `wama_nightly_dev`,
+   aucune card vivante) sont purgées le même soir avec l'accord de Fabien, par la règle de la purge
+   commune : 37 `.txt` effacés, les 24 lignes d'avatar n'avaient plus de fichier ; les avatars des
+   six jobs réels, relus ensuite, sont intacts. ✅
    La consigne de la vue générée va au champ que l'app déclare pour son port de consigne
    (`views_gen.prompt_port_field`) : `avatarizer_01.add`, `avatarizer_01.attach_lot`,
    `synthesizer_01.add` passent au vert — les rouges d'origine de ce chantier. ⏳ Deux portes
@@ -1129,6 +1131,12 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   réexportation de celui de l'app, la régénération d'`avatarizer_01`), puis le retrait de l'alias.
   D'ici là la card garde son port `prompt` et tout se range déjà sous `work_text` : mesuré, photos
   avec le catalogue de la base — 0 écart sur une card.
+  ✅ Bascule faite le soir même, la relance (22:33) servant ce code : TalkingHead dit `work_text`
+  dans sa découverte et son manifeste. ⚠ La base ne la reçoit qu'à la synchro d'un processus qui
+  porte ce code (au démarrage complet, `model_manager/apps.py:144`, ou la tâche périodique des
+  workers relancés après elle) ; la relance de 22:33 n'a redémarré que les workers de gunicorn et de
+  Celery — le maître gunicorn datait du 27/11, et `start_wama_prod.sh` (qui joue `migrate`, l.194)
+  n'a pas été repassé : `avatarizer/0028` attend un démarrage COMPLET.
   (3) *Un contenu ne se VERSE que dans une app qui déclare ses formats* — trouvé aux photos : le
   catalogue synchronisé, la card de l'avatarizer gagnait un onglet « Texte de travail » ouvert à
   tout fichier, que sa vue ne lit pas. La nature du jeton (`document`) ne tient que si l'APP
@@ -1158,9 +1166,9 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   `TheCommonTableKeepsAPortWithoutColumnTest.test_a_renamed_port_of_the_table_is_stored_and_read_
   under_its_name`, `tests_catalogues` (un contenu ne se verse que dans une app qui déclare ses
   formats), et la vue de l'app (`avatarizer.tests_named_avatar`).
-  ⏳ Restent, après la relance : TalkingHead dit `work_text` (découverte, manifeste), le manifeste
-  de l'app réexporté, `avatarizer_01` régénérée, puis l'alias `prompt` retiré ; translator, paroles
-  du composer.
+  ⏳ Restent, après un démarrage COMPLET (migration `0028`, synchro du catalogue) : mesurer que la
+  base dit `work_text`, réexporter le manifeste de l'app, régénérer `avatarizer_01`, retirer l'alias
+  `prompt` ; puis translator, paroles du composer.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

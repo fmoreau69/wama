@@ -4098,13 +4098,16 @@ class ModelRegistry:
                     # Le RÔLE (`work_object3d`) et les ATTRIBUTS exigés de l'objet (nature A′) :
                     # un maillage TripoSR a le bon rôle mais ni squelette ni visage — il est
                     # refusé AVEC sa raison, jamais accepté pour sortir une bouche immobile.
-                    # Le texte (`prompt`) donne les mots, donc les lèvres ; il est optionnel : sans
-                    # lui, l'audio est transcrit (brique commune `whisper_utils`).
+                    # Le texte à dire (`work_text`, un CONTENU — le jeton des moteurs de voix ; c'était
+                    # `prompt` jusqu'au 2026-11-29, `INPUT_MODEL_MATCHING §6.13`) donne les mots, donc
+                    # les lèvres ; il est optionnel : sans lui, l'audio est transcrit (brique commune
+                    # `whisper_utils`). Basculé APRÈS la relance qui sert le code qui le lit (la
+                    # découverte écrit en base sans attendre la relance, leçon du 26/11).
                     capabilities={
                         'task': 'lip-sync',
                         'modalities': ['3d', 'audio', 'video'],
                         'inputs_required': ['work_object3d', 'work_audio'],
-                        'inputs_optional': ['prompt'],
+                        'inputs_optional': ['work_text'],
                         'input_attributes': {'work_object3d': {
                             'require': {'rigged': True, 'face_rig': 'arkit'},
                             'prefer': {'visemes': 'oculus'}}},

@@ -13,7 +13,7 @@
         }
       },
       "inputs_optional": [
-        "prompt"
+        "work_text"
       ],
       "inputs_required": [
         "work_object3d",
