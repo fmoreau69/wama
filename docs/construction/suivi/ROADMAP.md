@@ -9181,3 +9181,309 @@ formats et qualités.
   qu'elles en sont ; la relation n'a pas de profondeur (film, séquences, plans). Dossiers dans les
   files : rejetés. ⏳ Rendre le lot dérivé sous une source qui est la fille d'un vrai lot ; les
   familles d'avant passent par `manage.py split_family_lots --apply`.
+
+---
+
+## 33. App **Bibliographer** — explorer l'état de l'art en constellation (ouvert le 2026-11-26, demande de Fabien) 💡
+
+> **Statut : cadrage et plan d'attaque. RIEN n'est implémenté, rien n'est décidé hors mention.**
+> Demande de Fabien : une app, au bac à sable d'abord, qui part d'une consigne, de fichiers ou
+> d'adresses pour interroger des sources de publications scientifiques et rendre une
+> **constellation** des publications, avec des facteurs de proximité réglables ; un clic donne la
+> fiche (résumé, auteurs, lien d'accès, téléchargement) ; une publication ou une zone sélectionnée
+> part vers une autre app (Describer, Writer, future app de vulgarisation). Interface simple, le
+> reste délégué à d'autres apps. Construite par la route de génération, pour l'éprouver.
+> Précédent déjà écrit : « la recherche, le dédoublonnage et les citations sont un pipeline déclaré
+> dans WAMA » (§21.5, décision 5).
+>
+> **Domicile** : cette section, comme le Writer au §21 avant sa naissance. Quand l'app existera, son
+> `README.md` deviendra la référence du domaine (ligne à ajouter alors à la table d'`AGENTS.md` et à
+> `docs_catalog.py`).
+>
+> **Sources** : le code de WAMA lu le 26/11 (lignes citées) et trois recherches web du même jour.
+> Marques des faits externes : **[V]** page officielle lue · **[3P]** source tierce seule ·
+> **[NV]** non vérifié, à recontrôler avant de coder (liste au 33.9).
+>
+> **Consignations liées** (ajoutées à la revérification du 2026-11-29 — la première version de
+> cette section ne les citait pas) :
+> - l'intention vit dans la vision : « ⏳ une source SAVANTE parmi les outils » de l'assistant et de
+>   ses sous-agents (`WAMA_VISION_COMPLET` Partie 5, « Plusieurs agents pour une demande ») ;
+> - `WAMA_HARNESS §7.4` : un sous-agent n'a aujourd'hui aucune source savante, et « l'outil de
+>   lecture d'une source savante s'y rattachera, pas à côté » ; le même jour que cette section, un
+>   agent **bibliographe** est entré au concile (`c343c4274`, rôle `bibliography`) : il n'a que le
+>   web et recevra l'outil de la marche M1 sans câblage, parce que les outils d'un sous-agent
+>   dérivent des marques de lecture (`tool_api.sub_agent_tools`, `tool_api.py:193`) ;
+> - la file des chantiers de la clôture du 2026-10-29 portait déjà « une source SAVANTE pour la
+>   bibliographie (OpenAlex / HAL / arXiv) » (`PROJECT_STATUS`, point 5 de cette file) : la marche
+>   M1 est ce chantier.
+
+### 33.1 Ce que l'app EST — et ce que le premier cadrage avait de faux
+
+Une card = **une exploration**. Ses entrées sont des **amorces** : elles servent à comprendre ce
+qu'on cherche (thème, auteurs, méthodes, équipements), pas à être traitées. La matière vient des
+**sources externes connectées**. Une publication fournie en amorce peut figurer dans la
+constellation, marquée comme amorce.
+
+Un premier brouillon de consigne, rédigé par le concile de WAMA, s'écartait de la route sur cinq
+points — gardés ici pour qu'ils ne reviennent pas :
+
+| ce qu'il disait | ce que dit le code |
+|---|---|
+| le corpus déposé est l'entrée de TRAVAIL | les amorces sont des ports `reference` et `prompt` ; aucune entrée n'est transformée |
+| app du monde Data, dans `wama_data/bibliographer/` | le monde Data porte les données expérimentales et le `.wdat` (vision §2.1) ; le Writer, app de documents née de zéro, déclare `world: media` (`manifests/app_drafts/writer.json:320`) ; une app née d'un manifeste est créée sous `wama/<clé>_NN` (`app_sandbox.py:988-990`) |
+| constellation par `AppPipeline.graph()` ou `wama-axis.js` | la brique est `wama/common/scenes.py` + `common/js/wama-constellation.js` (mécanisme `proximity_scenes`) |
+| fiche par `_about_models.html` et `identity.publications` | ce sont les publications rattachées à un MODÈLE du catalogue (`common/services/model_publications.py`) |
+| livrable `bibliographer.manifest.json` | la route lit `manifests/app_drafts/<clé>.json`, ou la sortie du rôle `app` (`ROUTE §10.5`) |
+
+### 33.2 Les entrées acceptables (amorces)
+
+| amorce | ce qu'on en tire | par quoi | fiabilité |
+|---|---|---|---|
+| consigne libre | thème, mots-clés et synonymes FR ↔ EN, bornes (années, langue, type), auteurs, méthodes et équipements nommés | un LLM vers un schéma fixe ; la cible de prompt commune (`PROMPT_TARGETS`) pour traduire et enrichir | bonne pour amorcer ; une équation booléenne écrite par un LLM a un rappel plus faible qu'une équation d'expert [V] → toujours combinée à la recherche par le sens et à la remontée des citations |
+| DOI, adresse arXiv / HAL / PubMed | la notice complète | négociation de contenu `doi.org`, API de la source | très bonne ; fusionner prépublication et version publiée |
+| page d'éditeur | balises `citation_*`, Dublin Core, JSON-LD, sinon le DOI trouvé dans la page | **à écrire** : `web_search.read_web_page` ne rend que le texte LISIBLE de la page (`web_search.py:122`), les balises d'en-tête y sont perdues, et il refuse ce qui n'est ni HTML ni texte (`:97`) — donc aussi le JSON d'une API. La lecture des balises part de la page gardée telle quelle (`url_ingest.fetch_html_page`), sous `url_guard` | moyenne (blocage des robots) |
+| PDF d'un article | titre, auteurs, résumé, DOI, références | lecture commune des documents (`reference_comprehension`), puis résolution du DOI — la notice de l'API prime sur ce qui est lu dans le PDF | bonne dès que le DOI est trouvé |
+| fichier de références (BibTeX, RIS, CSL-JSON, export Zotero ou EndNote) | toutes les notices, les étiquettes et collections de l'utilisateur | `bibtexparser` 2.1 et `rispy` (MIT) [V] — par la route `library` | très bonne ; une entrée sans DOI reste VISIBLE (un outil existant les perd en silence) |
+| bibliothèque Zotero | une collection | API Zotero, clé de l'utilisateur au profil | très bonne |
+| nom d'auteur, ORCID | ses travaux | OpenAlex, ORCID ; les homonymes sont PROPOSÉS, l'utilisateur choisit | moyenne sans ORCID |
+| laboratoire, établissement | ses travaux, ses unités | ROR, structures HAL | lacunes d'affiliation |
+| dépôt GitHub | `CITATION.cff`, DOI Zenodo, articles cités | API GitHub (source `github_api` déjà déclarée) | variable |
+| jeu de données | les articles qui le citent | DataCite, OpenAIRE | liens rares |
+| card d'une autre app (transcription d'un exposé, description d'un document, texte en cours d'écriture au Writer) | son texte sert de consigne | « Envoyer vers » (`send_to`) | à éprouver |
+| texte d'un appel à projets | thèmes, méthodes attendues, financeur | comme une consigne | à éprouver |
+| profil Google Scholar | rien : ni API, ni droit de collecte | demander l'ORCID à la place | — |
+
+### 33.3 Les sources à connecter
+
+**Ce que WAMA a déjà pour cela** — rien à inventer côté clés :
+- le registre `wama/common/external_sources.py` : adresse, proxy selon la portée, sonde, page
+  d'obtention de la clé (`api_key_help_url`), plafonds déclarés (`Quota`, lus par
+  `common/services/source_quota.py`) ;
+- la clé de CHACUN : une source déclarée `user_key=True` reçoit son champ au profil sans liste à
+  tenir (`accounts/api_keys.py:35-54`), chiffrée ; règle du 2026-09-15 : un utilisateur n'emploie
+  que sa clé ;
+- deux familles de connecteurs « un adaptateur par source derrière un contrat » :
+  `common/search_engines/base.py` et `media_library/providers/base.py`.
+
+**Ce qui manque** : une famille de sources (clé proposée : `publications`, dans `KINDS`) et un
+contrat de connecteur — recherche, lecture d'une notice, références, citations. C'est la troisième
+famille de même forme : extraire le socle commun d'abord, ou écrire une troisième base (décision
+D5).
+
+**Trois règles tirées de la recherche** :
+1. une clé personnelle ne sert que si le quota est attaché à la CLÉ. Pour arXiv, HAL, Europe PMC,
+   OpenCitations, DataCite, INSPIRE, Zenodo, ROR, DOAJ, Wikidata et PubMed sans clé, la limite est
+   par adresse IP : il faut un ralentisseur côté serveur, par source, quel que soit l'utilisateur ;
+2. l'épine dorsale des identifiants : le **DOI normalisé** d'abord, l'identifiant OpenAlex ensuite ;
+   Crossref pour retrouver un DOI depuis un titre ; l'API de HAL pour les dépôts sans DOI — le cas
+   qui compte le plus pour un laboratoire français ;
+3. ce qu'on garde d'une notice suit les conditions de la source : les résumés peuvent être sous
+   droit d'auteur (Crossref), HAL interdit l'usage commercial des données extraites [V], Semantic
+   Scholar interdit de redistribuer son API [V], arXiv de stocker et resservir un article sans que
+   sa licence le permette [V]. Une constellation privée ne pose pas de question ; la publier en
+   pose une (D10).
+
+**Palier 1 — ouvertes, sans clé : le premier jet**
+
+| source | ce qu'elle apporte | limite | particularité |
+|---|---|---|---|
+| Crossref | autorité des DOI, titre → DOI, références déposées, financeurs | 1 requête/s en liste ; 3/s avec une adresse de contact [V] | depuis juillet 2026 la limite « polie » est comptée PAR adresse de contact [V] : une adresse par utilisateur répartit le quota — mais c'est une donnée personnelle envoyée à un tiers, donc un champ que l'utilisateur remplit lui-même (D11) |
+| HAL | recherche française, sciences humaines, littérature grise, thèses ; mots-clés FR et EN ; aucune donnée de citation | aucun quota publié [V] | pas d'usage commercial des données [V] |
+| arXiv | physique, mathématiques, informatique ; résumé et PDF ; aucune citation | 1 requête toutes les 3 s, pour toutes nos machines [V] | métadonnées CC0 |
+| Europe PMC, PubMed | biomédical ; résumés, MeSH, références et citations (Europe PMC) | ~10/s (Europe PMC, [3P]) ; 3/s sans clé, 10/s avec (PubMed) | clé NCBI gratuite au profil |
+| OpenCitations | arêtes de citation en CC0 | 180/min par IP [V] | — |
+| DataCite, Zenodo | jeux de données et logiciels, liens vers les articles | 500 à 1 000 par 5 min ; 30/min [V] | — |
+| ROR, ORCID | organisations ; personnes et leurs travaux | 2 000 par 5 min ; 25 000 lectures/jour par IP | ORCID : usage non commercial |
+| theses.fr | thèses françaises : résumé, jury, établissement | plafond de 100 000 résultats [V] | Licence Ouverte 2.0 |
+| DBLP, INSPIRE-HEP, DOAJ | informatique ; physique des hautes énergies ; revues en accès ouvert | 15 par 5 s (INSPIRE), 2/s (DOAJ) [V] | selon la discipline du laboratoire |
+| `doi.org` | toute notice, et la citation mise en forme dans un style donné | 1 000 par 5 min (DataCite) [V] | — |
+
+**Palier 2 — clé gratuite, posée par chacun au profil**
+
+| source | ce qu'elle apporte | quota avec clé | à savoir |
+|---|---|---|---|
+| **OpenAlex** | l'index ouvert le plus large : identifiants croisés, ORCID, ROR, thèmes, accès ouvert et lien PDF, références, travaux proches | 1 $ d'usage par jour : lecture d'UNE notice gratuite, liste 0,10 $ les 1 000, recherche 1 $ les 1 000 [V] | clés annoncées en février 2026 ; la doc du 23/11 dit qu'on peut s'en passer pour un dixième du budget [V] — c'est LA source qui justifie la clé de chacun. Résumé absent pour 40 à 55 % des travaux selon l'année [V] |
+| Semantic Scholar | citations avec contexte et intention (contexte, méthode, résultat), recommandations, vecteurs SPECTER2 | 1 requête/s par clé [V] | clé sur formulaire, délai d'obtention [NV] ; redistribution interdite |
+| CORE | texte intégral en accès ouvert des archives | 1 000 à 5 000 jetons/jour [3P] | — |
+| NASA ADS | astrophysique : références, citations, « similaires » | ~5 000/jour [V] | jeton obligatoire |
+| OpenAIRE | projets européens, liens article ↔ données ↔ logiciel | 7 200/h [V] | jeton d'une heure |
+| Zotero | la bibliothèque de l'utilisateur, en entrée | — | la voie d'import naturelle |
+| GitHub, Hugging Face | code, modèles et jeux de données liés à un article | 5 000/h ; 1 000 par 5 min [V] | `github_api` existe déjà au registre |
+| Unpaywall | statut d'accès ouvert et lien PDF | — | intégré à OpenAlex en 2026 [V] |
+
+**Palier 3 — clé d'établissement ou payante, fournie par l'utilisateur** : Scopus et ScienceDirect
+(clé + réseau de l'établissement abonné), Web of Science Starter, IEEE Xplore, Springer Nature,
+Dimensions (son programme gratuit exclut les tableaux de bord et produits dérivés [V] — à demander
+avant), Lens (articles et brevets), ISTEX en texte intégral (réseau de l'établissement ; ses
+métadonnées sont libres), brevets de l'OEB. Littérature grise : les moteurs de recherche à clé
+déjà déclarés (Exa, Staan, SearXNG).
+
+**Palier 4 — pas de connecteur** : Google Scholar (aucune API, conditions qui interdisent la
+collecte, procès en cours contre un collecteur [3P]), ResearchGate et Academia (aucune API
+trouvée), SSRN (passer par Crossref et OpenAlex), Papers with Code (fermé en juillet 2025 [3P]),
+Mendeley (statut ambigu). La demande citait ResearchGate : la réponse est OpenAlex et HAL, qui
+couvrent les mêmes travaux par une voie permise.
+
+**À ajouter selon les disciplines** [NV] : ISIDORE (sciences humaines), IdRef (autorités d'auteurs),
+Persée, OpenEdition et Cairn (moisson OAI-PMH, métadonnées seules), scanR.
+
+### 33.4 Les facteurs de proximité
+
+Constat de la recherche : dans les comparaisons publiées, le **mélange texte + citations** classe
+mieux que l'un ou l'autre seul [V], et aucun outil grand public n'offre un mélange pondéré par
+l'utilisateur — ils font choisir UN algorithme (Litmaps : citations, auteurs ou texte) ou n'en
+exposent aucun (Connected Papers). Les curseurs « Ce qui rapproche » de la brique de WAMA sont donc
+ce qui distinguerait l'app.
+
+Familles de facteurs que la brique sait calculer (`wama-constellation.js:373-396`) : `relation`
+(liens comptés entre deux nœuds), `groups`, `hierarchy`, `jaccard` (ensembles portés par chaque
+nœud), `same` (même valeur), `closeness` (écart de deux nombres).
+
+| # | facteur | données | famille de la brique |
+|---|---|---|---|
+| 1 | **similarité du titre + résumé** (vecteurs) | le service de vecteurs de WAMA (espace `text`, qwen3-embedding, multilingue) — pas la recherche par le sens d'OpenAlex, anglophone et facturée | **aucune : à ajouter** (une valeur de similarité par paire, servie pour les k plus proches voisins) |
+| 2 | **références communes** | listes de références (OpenAlex, Crossref, OpenCitations) | `jaccard` ; la pondération des références rares demanderait la famille du n°1 |
+| 3 | **citation directe** dans le corpus | idem | `relation` — et un lien orienté dessiné |
+| 4 | **co-citation** (cités ensemble) | listes des citants, plafonnées par article | `jaccard` ; faible pour un article récent, à dire |
+| 5 | **auteurs communs** | identifiants d'auteur OpenAlex, ORCID | `jaccard` |
+| 6 | **thèmes** | hiérarchie OpenAlex (domaine > champ > sous-champ > thème), mots-clés, MeSH, catégories arXiv | `hierarchy` |
+| 7 | **organisation et financement** | ROR, financeur, contrat (le plus fort) | `groups` — des sphères |
+| 8 | revue, langue, type · année | — | `same` · `closeness` — en couleur, en filtre ou en axe plutôt qu'en force |
+
+**Second étage — demande le texte intégral ou une extraction par LLM** : méthodes, **équipements
+et dispositifs** (simulateur de conduite, oculomètre, capteur), jeux de données, logiciels,
+population et tâche étudiées ; intention de citation (Semantic Scholar) ; similarité de la seule
+section « méthodes ». ⚠ Aucun banc d'évaluation général n'existe pour les instruments, et
+l'extraction d'entités scientifiques plafonne vers 60 à 80 % [V] : ce sont des étiquettes
+**proposées et corrigeables**, jamais des faits, mesurées sur un petit jeu de référence du
+laboratoire (50 à 100 articles) — par le système de mesure commun (`WAMA_QUALITE §10`).
+
+**Troisième étage** : proximité par chemins (PageRank personnalisé, pour « à découvrir » plutôt que
+pour la distance), jugement d'un LLM sur les seuls voisins, citations « qui appuient / qui
+contredisent », brevets et normes. Les signaux d'usage (co-lecture, altmétriques) ne sont plus
+accessibles en ouvert en 2026 [V].
+
+**Réglage de départ proposé** (ordre de grandeur donné par la recherche, à éprouver) : texte 40 %,
+références communes 30 %, citation directe 15 %, co-citation 10 %, auteurs 5 % ; un facteur absent
+pour une paire (pas de résumé, pas de références) sort du calcul de cette paire, et la fiche le
+DIT. Trois préréglages lisibles — Contenu, Citations, Personnes — au-dessus des curseurs.
+
+### 33.5 Ce qu'on reprend des outils existants
+
+**LitUbik** (cité par Fabien) n'est pas un outil de carte : c'est un atelier de **revue
+systématique** auto-hébergé, du protocole enregistré au diagramme PRISMA, publié en v1.0.0 fin
+octobre 2026 sous copyright de notre université, licence **AGPL-3.0** [V]. Il est complémentaire :
+le Bibliographer explore, LitUbik cadre la revue. La passerelle juste est un export (RIS, BibTeX)
+d'une sélection ; aucun code repris sans décision (D6).
+
+| idée | d'où | pour le Bibliographer |
+|---|---|---|
+| couleur par statut : amorce, retenu, écarté, suggéré | LitUbik | une coloration de la scène |
+| rien n'est appliqué d'office : chaque proposition de l'IA porte sa raison et un seuil réglable ; journal de l'usage de l'IA | LitUbik | règle de l'extraction du second étage |
+| bascule constellation ⇄ frise (année × citations) | ResearchRabbit, Litmaps, PUREsuggest | le remède à la pelote : ResearchRabbit a RETIRÉ son graphe libre en 2025 |
+| taille = citations, couleur = année ou groupe | Connected Papers | conventions de départ |
+| groupes NOMMÉS automatiquement (mots les plus distinctifs, puis une étiquette courte par LLM) | Open Knowledge Maps, Scholar Inbox | nom des sphères |
+| « travaux fondateurs » et « travaux dérivés », repères « très cité » et « revue de littérature » | Connected Papers, PUREsuggest | listes du volet |
+| **« ce qui manque »** : ce que la sélection cite le plus sans le contenir | Local Citation Network | geste d'élargissement |
+| dire **pourquoi** une publication est là (quelle amorce, quel facteur, quelle source) | PUREsuggest | le volet « les plus proches, et pourquoi » de la brique le fait déjà |
+| préciser la question d'abord, puis dire **combien du sujet est couvert** | Undermind | étape de compréhension ; arrêt quand un tour n'apporte presque plus rien |
+| chemin entre deux publications ou deux groupes | Inciteful | plus tard |
+| veille : rejouer une exploration, signaler les nouveautés | Litmaps, Elicit | `scheduled_actions` existe |
+| lien d'accès résolu au clic (accès ouvert, résolveur de l'établissement) | PaperQA2, ResearchRabbit | la fiche |
+| état partageable, exports BibTeX / RIS | PUREsuggest | sorties |
+
+**Pièges relevés** : la pelote ; la similarité opaque et changeante ; les 100 premiers résultats
+présentés comme tout le champ ; les trous de couverture (livres, sciences humaines, hors anglais) ;
+les doublons prépublication / version publiée ; la dépendance à UNE source amont (Microsoft
+Academic fermé en 2021, OpenAlex devenu payant à l'usage en 2026) ; les revues générées qui
+manquent la moitié des références d'experts [3P].
+
+**2D ou 3D** : l'étude de référence (816 nuages de points) trouve que la 3D interactive aide
+rarement à séparer des groupes, et que la 2D suffit le plus souvent [V]. La brique de WAMA est 3D.
+À trancher (D3).
+
+### 33.6 Ce que WAMA a déjà, et ce qui manque
+
+| besoin | ce qui existe | ce qui manque |
+|---|---|---|
+| sources, clés au profil, quotas | `external_sources`, `api_keys`, `source_quota`, `network_retry`, `url_guard` | la famille `publications` et ses connecteurs (33.3) |
+| comprendre une consigne | pipeline de prompts, `llm_utils.chat_with_catalog_model`, `auto_model.resolve_model_choice` | le schéma des facettes de recherche |
+| lire un PDF, une page | `reference_comprehension`, `web_search.read_web_page`, `source_ingest` | la résolution vers un identifiant, le dédoublonnage |
+| lien d'une publication depuis son identifiant | `model_publications.publication_links` : arXiv et DOI → adresse, pour les publications des MODÈLES du catalogue ; ses trois adresses sont écrites dans le module (`model_publications.py:22-26`) | UNE lecture « identifiant → notice et lien » pour les deux usages, adresses au registre des sources — pas une seconde à côté |
+| vecteurs | service de vecteurs commun : `vectors/service_client.embed(space_key, items)` (`:34`), espace `text` en qwen3-embedding, 1024 dimensions (`vectors/spaces.py:46-50`) | le calcul des voisins entre les textes d'UNE exploration (cosinus sur les vecteurs rendus) ; aucune réduction de dimension dans le dépôt (aucun `umap`, `sklearn` ni `TSNE` hors code vendorisé, relevé du 29/11) |
+| constellation | `scenes.py`, `wama-constellation.js` : curseurs, sphères, liens, volet, filtres par la légende, mains | ① une scène liée à UN élément — aujourd'hui `data(user)`, une scène par page (`scenes.py:52-54`, `scene_views.py:42-45`) ; ② la famille de facteur « similarité » ; ③ la **sélection** de plusieurs nœuds (clic, zone, groupe entier) — la brique ne tient qu'UN nœud choisi (`wama-constellation.js:208`, `:543-547`) ; ④ la bascule frise |
+| brique de page | registre des briques UI `common/surfaces.py` (`register_brick`) | une brique « constellation » qu'une surface d'app déclare |
+| envoyer plus loin | `send_to`, `source_ingest.download_to_user` (une adresse → un fichier du compte), `rag_gesture`, lots | l'envoi d'une SÉLECTION de publications |
+| étapes d'une card | `process_pipeline` (`register_app_pipeline`), `task_skeleton` | la déclaration des étapes de l'app |
+| assistant, API, MCP | `tool_api` | les outils de l'app et un outil « chercher des publications » (règle du 2026-11-02) |
+| naissance de l'app | rôle `app`, `app_sandbox create --from-manifest`, rôle `codegen`, `app_sandbox glue` | — |
+
+### 33.7 Plan d'attaque — deux étages, pour éprouver la route sans tout faire reposer sur elle
+
+Le substrat s'écrit en briques communes, par petites marches vérifiables seules ; l'app naît
+ensuite par la route. Chaque marche a sa preuve.
+
+- **M0 — décisions de cadrage** (33.8), puis le manifeste de départ.
+- **M1 — la famille de sources** : `publications` au registre ; le contrat d'un connecteur (une
+  notice normalisée : identifiants, titre, auteurs, année, résumé, références, accès) ; premiers
+  connecteurs Crossref, HAL, arXiv (sans clé) et OpenAlex (clé de chacun) ; ralentisseur par source ;
+  sonde ; l'outil de l'assistant, marqué LECTURE (`@tool_effect(READ)`, comme `search_web`,
+  `tool_api.py:831`) pour que le bibliographe du concile le reçoive ; sa consigne
+  (`prompt_skills/assistant-bibliography.md`) nomme alors l'outil. *Preuve* : l'assistant trouve
+  des publications et cite leur source ; un `/concile` réel emploie l'outil ; la garde générique
+  des sources tient les nouvelles.
+- **M2 — résoudre et dédoublonner** : amorce → identifiant (négociation `doi.org`, titre → DOI,
+  BibTeX et RIS par la route `library`), fusion des versions, élargissement par les références et
+  les citations (un tour, annulable en bloc). *Preuve* : un fichier `.bib` réel du laboratoire,
+  compté — résolus, non résolus, doublons.
+- **M3 — la brique constellation étendue**, pour toutes les scènes : scène liée à un élément,
+  facteur de similarité, sélection, frise. *Preuve* : aucune régression des scènes existantes
+  (utilisateurs, licences, modèles) — leurs scénarios nocturnes (`common.scene.<clé>.ui`,
+  `accounts.constellation.ui`) restent verts, et la parité visuelle se remesure comme le 2026-10-21
+  (`WAMA_SCENES_3D §4`).
+- **M4 — l'app par la route** : manifeste proposé par le rôle `app`, jugé ; naissance de
+  `bibliographer_01` au bac à sable ; glu par `codegen` sur les modèles de WAMA ; juges du bac à
+  sable et gestes nocturnes. Étapes à DÉCLARER — leçon du Writer : aucun modèle ne devine une
+  intention absente de sa matière (`ROUTE §10.5`) : ① comprendre les amorces → ② interroger les
+  sources → ③ résoudre et dédoublonner → ④ relier (références, citations, vecteurs) → ⑤ placer,
+  grouper, nommer. Chaque étape garde sa sortie : changer un curseur ne réinterroge aucune source.
+- **M5 — déléguer** : une publication ou une sélection → Describer (résumé d'un lot), Writer (revue
+  de littérature : ses sources sont des cards, §21.5), RAG ; exports BibTeX et RIS.
+- **M6 — second étage** : texte intégral en accès ouvert, extraction des méthodes et équipements,
+  étiquettes corrigeables, jeu de référence du laboratoire.
+- **M7 — veille et complétude** : exploration rejouée à date fixe, « ce qui manque », part du sujet
+  couverte.
+
+**Ce que M4 mesure de la route, que ni le Writer ni le Translator n'ont mesuré** : des ports de
+RÉFÉRENCE multiples (le Writer n'a déjà aucun port de travail, mais ses deux références sont
+simples ; le Translator a un port de travail multiple — `manifests/app_drafts/`) ; un résultat qui
+est un GRAPHE (quelle nature de sortie le déclare : à mesurer au manifeste) ; une surface dont la brique
+principale est une scène ; des étapes sans GPU dont la durée dépend de quotas externes (attendre un
+quota n'est pas échouer) ; cinq étapes déclarées au lieu de deux. Chaque refus d'un générateur est
+un manque de gabarit à combler DANS la route, jamais à côté.
+
+### 33.8 Décisions à prendre (Fabien)
+
+| # | question | proposition |
+|---|---|---|
+| D1 | nom et clé | `bibliographer` |
+| D2 | monde | `media`, comme le Writer et le Translator (les deux brouillons nés de zéro le déclarent) ; le monde ne change aucun mécanisme (vision §2.2) |
+| D3 | 2D ou 3D | garder la constellation 3D, cohérente avec le reste de WAMA, et ajouter la frise à la brique ; mesurer à l'usage |
+| D4 | sources du premier jet | Crossref, HAL, arXiv, OpenAlex ; puis Semantic Scholar, Europe PMC, OpenCitations |
+| D5 | troisième famille de connecteurs | extraire d'abord le socle commun aux moteurs de recherche et aux banques de médias, si la mesure le confirme |
+| D6 | LitUbik | passerelle par export ; prendre contact avec ses auteurs ; aucun code repris (AGPL) |
+| D7 | lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger) | pas au premier jet : le DOI puis l'API suffisent ; à rouvrir avec M6 |
+| D8 | Google Scholar, ResearchGate | pas de connecteur |
+| D9 | qui écrit quoi | le substrat (M1 à M3) en session de développement ; l'app (M4) par les rôles de WAMA |
+| D10 | durée de garde des notices, partage d'une constellation | notices gardées avec le résultat de la card, privé ; publication : à instruire avec les conditions des sources |
+| D11 | adresse de contact envoyée à Crossref | un champ au profil, rempli par l'utilisateur, jamais son adresse de compte d'office |
+| D12 | une publication est-elle un objet à part (table commune, réutilisable d'une exploration à l'autre) ou une ligne du résultat d'une card ? | ligne du résultat d'abord ; table commune si le RAG ou le Writer en ont besoin |
+
+### 33.9 À recontrôler avant de coder (non vérifié le 26/11)
+
+Délai et politique d'attribution des clés Semantic Scholar, licence de ses vecteurs ; page de
+politique d'Elsevier et quotas exacts ; limites de CORE ; licence nommée des métadonnées de HAL ;
+conditions d'Europe PMC ; jeton d'ISTEX ; API actuelle de scanR ; budget d'OpenAlex sans clé et
+tarifs (annoncés provisoires) ; points d'accès « articles » de Hugging Face ; lequel des modèles de
+vecteurs classe le mieux un corpus scientifique français + anglais (aucune comparaison publiée
+trouvée : mesure locale).

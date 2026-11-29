@@ -622,7 +622,10 @@ question, conclus par un vote, par un décideur, ou par une relecture croisée o
 avis anonymes des autres avant le décideur (le « LLM Council » de Karpathy) ; l'arbitre se choisit,
 Claude par l'abonnement compris, qui juge alors sans aucun outil. ⏳ une source SAVANTE parmi
 les outils — aujourd'hui seuls le web et les documents de WAMA (bibliographie en pipeline :
-`ROADMAP §21.5`).
+`ROADMAP §21.5`). ⏳ *2026-11-26* : cadrage consigné, rien d'implémenté — une famille de sources
+de publications à clé de chacun, et une app d'exploration en constellation, le Bibliographer
+(`ROADMAP §33`) ; un agent bibliographe au concile, sur le web seul en attendant
+(`WAMA_HARNESS §7.4`).
 
 ---
 
