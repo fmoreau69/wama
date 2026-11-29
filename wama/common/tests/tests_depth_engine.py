@@ -37,9 +37,10 @@ class DepthModelDeclarationTest(SimpleTestCase):
         reg._models = {}
         reg._discover_depth_models()
         for key, spec in depth_engine.DEPTH_MODELS.items():
-            info = reg._models.get(f'huggingface:{key}')
+            info = reg._models.get(depth_engine.catalog_key(key))
             self.assertIsNotNone(info, key)
             self.assertEqual(info.platform_ref, spec['platform_ref'])
+        self.assertIn(depth_engine.catalog_key(), reg._models, 'the default has its catalogue line')
 
 
 class DepthModelLoadingTest(SimpleTestCase):

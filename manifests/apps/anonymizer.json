@@ -3838,7 +3838,7 @@
         "add_to_anonymizer": {
           "args": {
             "blur_class_thresholds": "mapping — Une plaque et un visage n'ont pas la même confiance : un seuil propre à une classe remplace le seuil commun pour elle. [0.05–1] (défaut : {})",
-            "blur_depth_span": "interval — Les objets situés dans cette plage sont floutés, les autres restent nets. Les repères sous le curseur sont les objets trouvés. [0–100%] (défaut : {})",
+            "blur_depth_span": "interval — Les objets situés dans cette plage sont floutés, les autres restent nets. Les repères sous le curseur sont les objets trouvés. [0–100%] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout (défaut : {})",
             "blur_invert": "toggle — Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net. (défaut : False)",
             "blur_mode": "radio — Flou, pixellisation ou masque plein (noir) : la zone, ses bords et son fondu restent les mêmes. (choix : blur | pixelate | mask) (défaut : 'blur')",
             "blur_ratio": "range — Taille du noyau gaussien (impaire) ; en pixellisation, des blocs de sa moitié. [1–99] (défaut : 75)",

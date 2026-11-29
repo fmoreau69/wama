@@ -1378,26 +1378,18 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False) -> dict
             return {}
     if not isinstance(raw, dict):
         return {}
-    lowest = float(bounds[0]) if bounds[0] is not None else None
-    highest = float(bounds[1]) if bounds[1] is not None else None
-
-    def bounded(value, default):
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            number = default
-        if number is None or number != number:      # ni borne, ni défaut ; ou NaN
-            return None
-        if lowest is not None:
-            number = max(lowest, number)
-        if highest is not None:
-            number = min(highest, number)
-        return int(number) if float(number).is_integer() else round(number, 3)
-
-    low, high = bounded(raw.get('low'), lowest), bounded(raw.get('high'), highest)
-    if low is None or high is None:
-        return {}
-    low, high = min(low, high), max(low, high)
+    lowest, highest = bounds
+    if lowest is None or highest is None:
+        return {}                 # une plage se déclare bornée : sans étendue, rien à borner
+    # Chaque borne est un NOMBRE du schéma : la borne unique (`coerce_params`) — une borne absente
+    # ou illisible vaut le bout de l'étendue.
+    ends = coerce_params([{'name': 'low', 'type': 'number', 'min': lowest, 'max': highest,
+                           'default': lowest},
+                          {'name': 'high', 'type': 'number', 'min': lowest, 'max': highest,
+                           'default': highest}], raw)
+    low, high = (int(v) if float(v).is_integer() else round(v, 3)
+                 for v in sorted((ends['low'], ends['high'])))
+    lowest, highest = float(lowest), float(highest)
     outside = bool(invertible and raw.get('outside') in (True, 1, '1', 'true'))
     if not outside and low == lowest and high == highest:
         return {}

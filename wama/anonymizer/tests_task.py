@@ -211,18 +211,34 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         depth[:32, :32] = 2.0
         return depth
 
+    def _depth_line(self):
+        """The catalogue line of a depth model, as the registry declares it : the COMMON door of
+        backends (`backend_instance_for_key`) reads its engine and its task."""
+        from wama.common.backends import manager
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='huggingface:depthpro', name='Apple Depth Pro',
+                               model_type='vision', source='huggingface', is_downloaded=True,
+                               composition={'runtime': {'engine': 'transformers'}},
+                               capabilities={'task': 'depth-estimation'})
+        self.addCleanup(setattr, manager, '_INSTANCES_BY_CLASS', None)   # no instance kept loaded
+
     def test_a_depth_span_blurs_again_only_and_leaves_sharp_what_is_outside_it(self):
         """2026-11-28 (`ROADMAP §17quater` step 4) : the depth is estimated by the model the card
-        DESIGNATES (a catalogue key, made ready by the route) ; a span of depth then replays the
-        blur alone, and the object outside it stays sharp — inverted, the other one."""
+        DESIGNATES (a catalogue key, served by its backend at the common contract, made ready by
+        the route) ; a span of depth then replays the blur alone, and the object outside it stays
+        sharp — inverted, the other one."""
+        self._depth_line()
         with mock.patch('wama.common.backends.depth_engine.estimate_depth',
                         return_value=(self._depth_map(), None)) as estimated, \
+                mock.patch('wama.common.backends.depth_engine.load') as loaded, \
                 mock.patch('wama.common.utils.model_readiness.ensure_installed') as readied:
             self._run(engine=self._two_faces, qualify_objects=True, qualify_depth=True,
                       depth_model='huggingface:depthpro')
         self.assertEqual('SUCCESS', self.media.status, self.media.error_message)
         self.assertEqual('huggingface:depthpro', readied.call_args.args[0])
         self.assertEqual('depthpro', estimated.call_args.kwargs['model_key'])
+        self.assertEqual('depthpro', loaded.call_args.kwargs['model_key'],
+                         'loaded by its backend : the resource governor sees it')
         qualified = detections.read(os.path.join(self.root, self.media.qualified_file.name))
         self.assertEqual([0, 100], detections.depth_positions(qualified))
         original = cv2.imread(str(self.input))
@@ -259,9 +275,10 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
             self.assertEqual('huggingface:zoedepth-kitti', tasks.depth_model_key(media))
 
-    def test_a_depth_model_the_engine_does_not_serve_fails_its_step_and_says_which(self):
+    def test_a_depth_model_no_backend_serves_fails_its_step_and_says_which(self):
         """No silent replacement by another model : the qualification step fails and names the
-        model ; it is an OPTIONAL step, so the card still blurs what was detected."""
+        model (the common door, `ModelNotServed`) ; it is an OPTIONAL step, so the card still
+        blurs what was detected."""
         with mock.patch('wama.common.utils.model_readiness.ensure_installed') as readied:
             self._run(engine=self._two_faces, qualify_objects=True, qualify_depth=True,
                       depth_model='huggingface:some-other-depth')

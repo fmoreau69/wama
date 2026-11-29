@@ -84,6 +84,28 @@ class SchemaArgumentsTest(SimpleTestCase):
                         self.assertTrue(set(prop['enum']) <= set(choice_values(index.get(arg))))
         self.assertGreater(vus, 0, "aucun enum mesuré : la garde tournerait à vide")
 
+    def test_a_span_setting_announces_an_object_and_says_its_shape(self):
+        """2026-11-28 (the `interval` type, a span between two bounds) : whatever the tool, an
+        argument of that type is announced as an OBJECT and its line says the shape of the value —
+        without it a model guesses ; the inversion is named only where the setting declares it."""
+        from wama.tool_api import tool_param_schema
+        seen = 0
+        for name in TOOL_REGISTRY:
+            spans = [p for p in tool_param_schema(name) if p.get('type') == 'interval']
+            if not spans:
+                continue
+            properties = tool_input_schema(name)['properties']
+            # Only the tools that ANNOUNCE the setting (the creator of the app's card) : a tool
+            # of the same app with its own arguments has the schema, not the argument.
+            for p in (p for p in spans if p['name'] in properties):
+                seen += 1
+                with self.subTest(tool=name, argument=p['name']):
+                    prop = properties[p['name']]
+                    self.assertEqual('object', prop.get('type'))
+                    self.assertIn('{"low": n, "high": n}', prop['description'])
+                    self.assertEqual(bool(p.get('invertible')), '"outside"' in prop['description'])
+        self.assertGreater(seen, 0, 'no span setting measured : the guard would run empty')
+
     def test_the_union_of_schemas_opens_a_setting_open_in_any_domain_whatever_the_order(self):
         """The rule itself, on declared schemas : the counter-proof of the catalogue test stayed
         green — in the enhancer the OPEN domain comes first, so a union keeping the first

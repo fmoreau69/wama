@@ -62,8 +62,9 @@ def qualify_eta(media):
         # Un modèle DÉSIGNÉ a sa propre clé (2026-11-28) : deux modèles de profondeur n'ont pas la
         # même durée (ZoeDepth 1,1 s par image, Depth Pro 6,7 s) ; « auto » garde la clé d'avant.
         from wama.common.utils.auto_model import is_auto
+        from wama.common.utils.model_keys import model_id
         chosen = getattr(media, 'depth_model', '')
-        named = '' if is_auto(chosen) else f"{str(chosen).split(':', 1)[-1]}:"
+        named = '' if is_auto(chosen) else f"{model_id(chosen)}:"
         return (f'anonymizer:qualify:depth:{named}{kind}', size, unit, None, 0.0)
     return (f'anonymizer:qualify:{kind}', size, unit, True, 0.0)
 
@@ -79,7 +80,7 @@ def depth_model_key(media) -> str:
     from .utils.model_config import DEPTH_TASK
     return (model_for_task(DEPTH_TASK, getattr(media, 'depth_model', ''), item=media,
                            quality_intent=quality_intent_of(media, 'anonymizer'))
-            or f'huggingface:{depth_engine.DEFAULT_DEPTH_MODEL}')
+            or depth_engine.catalog_key())
 
 
 def _record_output(media, written):
@@ -834,17 +835,18 @@ def _qualify(media, ctx):
     user = media.user
     depth, depth_key = None, ''
     if media.qualify_depth:
+        # Le backend qui SERT la clé choisie, par la porte commune (`backend_instance_for_key` :
+        # gardé chargé, vu du gouverneur de ressources) — une clé que rien ne sert arrête l'étape
+        # en la nommant (`ModelNotServed`), jamais un autre modèle à sa place.
         from wama.common.backends import depth_engine
+        from wama.common.backends.manager import backend_instance_for_key
         depth_key = depth_model_key(media)
-        key = depth_engine.engine_key(depth_key)
-        if not key:
-            raise RuntimeError(f"Qualification : le modèle de profondeur « {depth_key} » n'est pas "
-                               "servi par le moteur de profondeur — en choisir un autre.")
+        backend = backend_instance_for_key(depth_key, user)
         ctx.ensure_model(depth_key)
-        _console(user.id, "Qualification — profondeur par "
-                          f"{depth_engine.depth_model_spec(key)['label']}")
-        depth = lambda image: depth_engine.estimate_depth(image, model_key=key)[0]   # noqa: E731
-        doc['depth_metric'] = bool(depth_engine.depth_model_spec(key)['metric_scale'])
+        declared = depth_engine.depth_model_spec(backend.MODEL_KEY)
+        _console(user.id, f"Qualification — profondeur par {declared['label']}")
+        depth = lambda image: backend.process(frame_bgr=image)[0]   # noqa: E731
+        doc['depth_metric'] = bool(declared['metric_scale'])
     video = doc.get('media') == 'video'
     frame_numbers = [frame['i'] for frame in doc.get('frames') or []]
     _console(user.id, f"Qualification — {len(frame_numbers)} image(s) à qualifier…")
@@ -887,7 +889,8 @@ SKIPPED_ATTRIBUTES = {'blur_skip_colors': 'color', 'blur_skip_sizes': 'size'}
 
 def _said_depth_span(span) -> str:
     """La plage de profondeur d'une card, dite à la console (« profondeur 20–60 % »)."""
-    text = f"profondeur {span.get('low', 0):g}–{span.get('high', 100):g} %"
+    from wama.common.utils.detections import DEPTH_SCALE
+    text = f"profondeur {span.get('low', 0):g}–{span.get('high', DEPTH_SCALE):g} %"
     return f"hors de la {text}" if span.get('outside') else text
 
 

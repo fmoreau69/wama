@@ -4865,14 +4865,19 @@ sont souvent les mêmes »*) ; puis B.
     0049 additive) : un select du catalogue (tâche `depth-estimation`, `model_config.DEPTH_SPEC`),
     « auto » en tête ; au lancement, `tasks.depth_model_key` rend le modèle désigné, sinon le
     tirage du sélecteur commun (`auto_model.model_for_task`) au curseur de la card
-    (`precision_level`, celui que la prévision sous le select lit aussi). Le moteur dit s'il sert
-    la clé (`depth_engine.engine_key`) : une ligne du catalogue qu'il ne sait pas charger fait
-    échouer l'étape en la nommant, jamais un autre modèle à sa place. La durée apprise d'un modèle
-    désigné a sa clé (`qualify_eta`).
+    (`precision_level`, celui que la prévision sous le select lit aussi). Le modèle est chargé par
+    le backend qui SERT sa clé, pris à la porte commune (`backends.manager.backend_instance_for_key`
+    → `DepthProBackend` / `ZoeDepthBackend`, donc vu du gouverneur de ressources) : une clé que
+    rien ne sert fait échouer l'étape en la nommant (`ModelNotServed`), jamais un autre modèle à sa
+    place. La durée apprise d'un modèle désigné a sa clé (`qualify_eta`).
     ⚠ **Ce que le tirage rend aujourd'hui, MESURÉ (base réelle, 2026-11-28)** : deux modèles
-    installés, aucun noté — l'échelle des signaux n'a que la taille (`STAGE_LABELS['vram']`), donc
-    ZoeDepth sous 50 et Depth Pro à partir de 50, la position par défaut du curseur (44 cards sur
-    54). Or le banc du 25/11 les donne à égalité pour CLASSER (96,2 % contre 96,3 %), Depth Pro
+    installés, aucun noté — l'échelle des signaux n'a que la taille (`STAGE_LABELS['vram']`), donc,
+    carte graphique LIBRE (22,5 Go, le 28 à 17 h), ZoeDepth sous 50 et Depth Pro à partir de 50,
+    la position par défaut du curseur (44 cards sur 54). *(Précisé à la revérification du
+    2026-11-29 : carte OCCUPÉE — 0 Go libre, mesuré à 2 h —, le budget écarte Depth Pro et le
+    tirage rend ZoeDepth jusqu'à 79, Depth Pro à partir de 80, le seuil où le budget cesse de
+    borner ; la prévision servie sous le select disait alors ZoeDepth à 20 comme à 50.)* Or le
+    banc du 25/11 les donne à égalité pour CLASSER (96,2 % contre 96,3 %), Depth Pro
     six fois plus lent (6,7 s contre 1,1 s par image, une image par seconde de vidéo). Aucune card
     réelle n'emploie encore la profondeur (0 sur 54). Le tirage n'est pas touché (la mesure
     interne est le système qui doit le dire, `WAMA_QUALITE §10`) ; la prévision sous le select dit
@@ -4895,6 +4900,25 @@ sont souvent les mêmes »*) ; puis B.
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;
+  **Revérification (2026-11-29)** — quatre écarts de ma main ramenés à leur domicile : la
+  profondeur a ses backends au contrat depuis septembre (`depth_backend.py`), et la glu de
+  qualification appelait le moteur en direct depuis le 24/11 — donc hors du gouverneur — pendant
+  qu'une fonction neuve, `depth_engine.engine_key`, redisait « ce modèle est-il servi ? » à côté
+  de la porte commune : la glu passe par `backend_instance_for_key`, `engine_key` est retirée
+  (née et retirée dans la même étape) ; la clé de catalogue se lit par la brique des clés
+  (`model_keys.model_id`, au lieu d'un `split` réécrit dans `qualify_eta`),
+  `depth_engine.catalog_key` rend la clé du défaut ; les deux bornes d'une plage passent par la
+  borne unique du schéma
+  (`param_schema.coerce_params`, au lieu d'un bornage écrit à part dans `_coerce_interval`) ;
+  l'outil de l'assistant DIT la forme de la valeur d'une plage (`tool_api._arg_text`, type JSON
+  `object`, garde générique `tests_mcp_server` — sans elle « interval [0–100%] » se devinait).
+  Le serveur rechargé sert bien l'étape (page lue : la plage, le select, quatre réglages
+  inversibles, plus aucun « Plans floutés » ; la route des options rend les deux modèles et sa
+  prévision). ⏳ Relevé pour la session du cam_analyzer, rien touché : son
+  `depth_estimator.depth_model_for` lit une clé de MOTEUR dans la session et retombe en silence
+  sur le défaut pour une clé inconnue, et appelle le moteur en direct, là où la card de
+  l'anonymizer porte une clé de catalogue servie par la porte commune des backends — deux formes
+  du même choix ;
 - « Quoi afficher » (`show_preview`, `show_boxes`, `show_labels`, `show_conf`) quitte les réglages
   de la card : l'aperçu « Pendant » est toujours là, et boîtes / libellés / confiance deviennent
   des options d'AFFICHAGE de l'aperçu quand il montre des boîtes ;

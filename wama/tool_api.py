@@ -6636,6 +6636,11 @@ def _arg_text(entry, sig_param):
             bits.append('(choix : ' + ' | '.join(vals[:8]) + (' …' if len(vals) > 8 else '') + ')')
         if entry.get('min') is not None or entry.get('max') is not None:
             bits.append('[%s–%s%s]' % (entry.get('min'), entry.get('max'), entry.get('unit') or ''))
+        if entry.get('type') == 'interval':
+            # La FORME de la valeur d'une plage (2026-11-28) : sans elle un modèle la devine.
+            bits.append('— valeur {"low": n, "high": n}'
+                        + (', "outside": true pour garder ce qui est hors de la plage'
+                           if entry.get('invertible') else '') + ' ; {} : tout')
         default = entry.get('default')
     else:
         ann = getattr(sig_param, 'annotation', inspect.Parameter.empty) if sig_param else None
@@ -6709,7 +6714,7 @@ def _tool_arg_names(fn, index) -> tuple:
 #: Type JSON par type de champ du schéma d'app (`param_schema.Param.type`).
 _PARAM_JSON_TYPES = {'toggle': 'boolean', 'number': 'number', 'range': 'number',
                      'select': 'string', 'radio': 'string', 'text': 'string',
-                     'textarea': 'string'}
+                     'textarea': 'string', 'interval': 'object'}
 #: Type JSON par annotation de signature, quand le schéma d'app ne dit rien.
 _ANNOTATION_JSON_TYPES = {int: 'integer', float: 'number', bool: 'boolean', str: 'string',
                           list: 'array', dict: 'object'}
