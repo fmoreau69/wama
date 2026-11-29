@@ -565,6 +565,42 @@ class AHookNamedInAnotherModuleGetsItsHoleThereTest(_Rendered):
         self.assertIn('TROU DE GLU', specs.split('def can_edit_score(item):')[1].split('def ')[0])
 
 
+class WhatAStringNamesIsDefinedByItsGeneratedModuleTest(_Rendered):
+    """Every function a manifest names by a dotted string — the `derive` of an ingest, the `eta`,
+    `result` or `from_selection` of a process, a surface hook — is DEFINED by the generated module
+    it names, whichever it is: tasks, function_specs, surfaces or views (2026-11-29: the ingest of
+    one app names a function of its VIEWS; the generated views did not carry it, the copied model
+    of the twin pointed nowhere and every regeneration of its views went back to the copy)."""
+
+    def test_each_generated_module_defines_the_functions_named_in_it(self):
+        from wama.common.manifests.codegen.function_specs_gen import render_function_specs
+        from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
+        from wama.common.manifests.codegen.surfaces_gen import render_surfaces
+        from wama.common.manifests.codegen.tasks_gen import declared_glue, render_tasks
+        from wama.common.manifests.codegen.views_gen import render_views
+        # `None`: the task modules of the app, the copied ones the generated `tasks.py` replaces.
+        renderers = {'tasks': (render_tasks, None),
+                     'function_specs': (render_function_specs, {'function_specs'}),
+                     'surfaces': (render_surfaces, {'surfaces'}),
+                     'views': (render_views, {'views'})}
+        missing, measured = {}, set()
+        for app, manifest in self.manifests.items():
+            pipeline, _ = declared_pipeline(app)
+            specs = process_specs(pipeline) if pipeline else []
+            for module, (render, modules) in renderers.items():
+                names = {name for name, _role in declared_glue(manifest, specs, modules)}
+                source = render(manifest)[0] if names else None
+                if not source:
+                    continue
+                measured.add(module)
+                lost = names - _defined(source)
+                if lost:
+                    missing[f'{app}.{module}'] = sorted(lost)
+        self.assertEqual({}, missing)
+        self.assertEqual(set(renderers), measured,
+                         'a generated module no manifest names a function in: nothing measured there')
+
+
 class TheModelSpineIsNamedOnBothPathsTest(_Rendered):
     """⑦: the introspected `models.py` names its item like the skeleton does, and re-emits the
     literal constants of the source module."""

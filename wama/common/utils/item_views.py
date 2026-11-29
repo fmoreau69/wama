@@ -342,7 +342,7 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                     queryset=None, progress_key: str = '', queue_settings=None,
                     apply_settings=None, on_queue_settings=None, on_delete=None,
                     batch_model=None, items_related: str = 'items', on_stop=None,
-                    item_settings=None, item_empty_is_value=None, settings_file: str = ''):
+                    item_settings=None, settings_file: str = ''):
     """Les vues `start(request, pk)`, `start_all(request)` et `clear_all(request)` d'une app.
 
     Args:
@@ -385,10 +385,6 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         item_settings   : callable(élément, réglages)->champs touchés | None — l'écrivain de la
                           route d'UN élément quand elle pose PLUS que la ⚙ de lot (transcriber :
                           titre, date, intervenants, propres à une card). Défaut : celui du lot.
-        item_empty_is_value : PLUS LU depuis le 2026-11-25 — le vide qui est une valeur se lit du
-                          TYPE du réglage (`param_schema.emptied_values`) ; le format « Automatique »
-                          du converter vaut `auto`. Gardé à la signature pour les jumelles pas
-                          encore régénérées (`REMOVAL_LEDGER`) ; ne plus le passer.
         settings_file   : le champ FICHIER qu'un enregistrement de réglages peut recevoir, téléversé
                           ou désigné (synthesizer : `voice_reference`) — refusé, rien n'est écrit ;
                           reçu, il remplace l'ancien, qui est LIBÉRÉ.

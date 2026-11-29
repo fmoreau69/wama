@@ -9,8 +9,8 @@ l'enhancer ne rejoignait jamais le lot de l'original, l'avatarizer et le describ
 lot d'un, le changeant en lot de deux).
 
 Le 2026-11-02, les sept autres apps (`ROUTE §11 #42` ④, suite) : ce qu'elles avaient de propre
-passe par quatre crochets déclarés (`on_stop`, `item_settings`, `item_empty_is_value`,
-`settings_file`) et par la déclaration du lot (`list_settings`, `batch_extra`). Avant, mesuré :
+passe par quatre crochets déclarés (`on_stop`, `item_settings`, `item_empty_is_value` — retiré
+depuis, `REMOVAL_LEDGER R248` —, `settings_file`) et par la déclaration du lot (`list_settings`, `batch_extra`). Avant, mesuré :
 quatre règles de placement de la copie pour dix apps — sœur dans tout lot (describer, synthesizer,
 avatarizer), sœur dans un vrai lot seulement (transcriber, composer), jamais dans le lot (audio de
 l'enhancer), aucun lot (reader, anonymizer, converter, imager) ; trois ⏹ (en échec, en attente,

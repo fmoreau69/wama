@@ -456,6 +456,23 @@ def render_views(manifest: dict) -> tuple:
                 for ep in (body.get('processing') or {}).get('endpoints') or [])
         src += (f'\n\n# ══ Élément du domaine à routes propres `{prefix}` — surface `{surface}` '
                 f'(`views_gen.element_bodies`) ══\n\n' + prefixed_names(own, prefix) + '\n')
+    # Les fonctions qu'une AUTRE déclaration nomme par chaîne DANS LES VUES de l'app (le `derive`
+    # d'un ingest : `wama.composer.views._ingested_name`) : un trou de glu chacune, le geste de
+    # `tasks_gen`, `function_specs_gen` et `surfaces_gen` pour leurs modules. Sans lui, le modèle
+    # d'une jumelle nommait une fonction que ses vues générées n'avaient pas, et toute
+    # régénération de ses vues revenait à la copie (`composer_01` recréée, 2026-11-29). Ce que
+    # le module expose déjà se lit comme le juge de substitution le lit (`sandbox.exposed_names`).
+    import ast
+    from wama.common.sandbox import exposed_names
+    from ..builtin.app import _GEN_MARK
+    from .pipeline_decl import declared_pipeline, process_specs
+    from .tasks_gen import declared_glue_holes
+    pipeline, _ = declared_pipeline(app)
+    holes = declared_glue_holes(manifest, process_specs(pipeline) if pipeline else [],
+                                _GEN_MARK.format(app_id=app), exposed_names(ast.parse(src)),
+                                modules={'views'})
+    if holes:
+        src = src.rstrip('\n') + '\n' + '\n'.join(holes) + '\n'
     return src, None
 
 

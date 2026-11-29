@@ -9099,6 +9099,31 @@ Les questions posées, telles quelles :
   (`relation "converter_01_conversionbatch" already exists`), pour toutes les sessions. Réparé
   sur la seule base de test (`migrate converter_01 0001 --fake` puis `zero`). ⏳ Le retrait
   devrait VÉRIFIER qu'il ne reste aucune table `<label>_%` dans la base de test.
+  ✅ *2026-11-29 (accord de Fabien : « recréer les quatre autres jumelles ») :* `anonymizer_01`,
+  `enhancer_01`, `reader_01` et `composer_01` sont RECRÉÉES, témoins frais. Mesuré avant le
+  retrait : leurs tables étaient vides (base réelle et base de test), aucun fichier touché hors
+  substitution ; seules partent neuf révisions de `reader_01`, d'un même compte, sur des éléments
+  déjà retirés. La base de test est restée propre après chaque retrait (aucune table, aucune
+  migration enregistrée — vérifié avant chaque création). État rendu, celui d'avant :
+  `anonymizer_01`, `enhancer_01` et `reader_01` entièrement générées (apps, schéma, urls, vues,
+  gabarits, tâches, `function_specs`, modèle, static ; `surfaces` pour le reader) ; `composer_01` :
+  apps, schéma, urls, vues, gabarits et static générés, ses tâches, `function_specs` et modèle
+  restant la copie (trous de glu : ne pas les régénérer tant que le générateur ne sait pas écrire
+  ses glus, relevé du 19/11).
+  ⚠ *Trouvé à la recréation de `composer_01` — une copie PÉRIMÉE cachait un trou du générateur.*
+  Son groupe schéma + urls + vues + gabarits, généré depuis le 26/11, est d'abord revenu à la
+  copie : le modèle du composer déclare depuis le 07/11 le `derive` de son ingest dans ses VUES
+  (`wama.composer.views._ingested_name`), que les vues générées ne portaient pas — l'ancienne
+  jumelle ne tenait que parce que sa copie du modèle datait du 06/11. Comblé dans le générateur
+  (`views_gen.render_views` pose le trou de glu d'une fonction nommée dans les vues, comme
+  `tasks_gen`, `function_specs_gen` et `surfaces_gen` pour leurs modules — `ROUTE §S`), garde
+  générique `tests_codegen_agreement.WhatAStringNamesIsDefinedByItsGeneratedModuleTest` ; rejouée,
+  la substitution tient.
+  ✅ *Fin de R248 le même jour :* plus aucun fichier, témoin compris, ne passe
+  `item_empty_is_value` — il est retiré de la signature de `make_item_views`.
+  ⏳ Les deux défauts d'`app_sandbox` relevés le 28/11 restent tels quels (un échec rend le
+  témoin du jour de création ; le retrait ne vérifie pas la base de test) : les six témoins sont
+  frais au 29/11, ils vieilliront de nouveau.
 - **Les profils de réglages de l'utilisateur, et leur ÉDITION** : l'alignement n'est peut-être pas
   terminé. *Mesuré :* la table commune `common.UserAppSetting` (avec `ElementPreference`) cohabite
   avec TROIS modèles propres à une app — `converter.ConversionProfile`, `cam_analyzer.AnalysisProfile`,
