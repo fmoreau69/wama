@@ -1927,6 +1927,12 @@ résultats DÉCLARÉS — le ZIP des résultats d'un lot de pistes était vide. 
 `has_output` chez l'avatarizer (sortie vidéo), seconde règle « a une sortie » à côté de celle du
 suivi (`status_counts`) ; les partitions servies en ABC (MusicXML / MIDI au téléchargement : à
 décider).
+⚠ **Régression rattrapée le 2026-11-29** : avec ses trois lignes de plus, le menu d'un lot (archive,
+contenus, fichier unique : ~455 px) n'avait plus la place ni au-dessus ni en dessous d'une card en
+milieu d'écran ; Popper le laissait vers le bas et ses dernières lignes sortaient de la zone qui
+défile (`common.lot.output_menu` rouge depuis le 28/11). Tout menu déroulant ouvert se montre
+désormais ENTIER — les conteneurs défilent juste assez (`wama-app-base.js`, `shown.bs.dropdown`
+→ `scrollIntoView({block: 'nearest'})`, sans effet sur un menu déjà visible).
 
 **Variante « un seul fichier » — ✅ 2026-11-10 (décision de Fabien, après l'inventaire mesuré des
 files et le concile du 2026-11-09).** Le lot garde sa règle : N éléments, le même traitement une

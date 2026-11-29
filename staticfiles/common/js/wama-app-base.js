@@ -973,6 +973,22 @@
     if (pane) loadAboutModels(pane.querySelector('[data-about-models]'));
   });
 
+  // ── Un menu déroulant OUVERT se montre ENTIER (2026-11-29) ─────────────────────
+  // Popper retourne un menu qui manque de place d'un côté, pas celui qui n'en a d'AUCUN : le ⬇
+  // d'une card mère (archive, contenus au choix, fichier unique) s'ouvrait alors vers le bas et ses
+  // dernières lignes sortaient de la zone qui défile (scénario `common.lot.output_menu`, rouge
+  // depuis l'ajout des contenus au choix le 2026-11-27). Les conteneurs défilent juste assez pour le
+  // montrer, comme un menu natif ; un menu déjà visible entier ne fait rien bouger (`nearest`).
+  // Une image de rendu d'abord : Popper place le menu APRÈS l'événement `shown`.
+  document.addEventListener('shown.bs.dropdown', function (event) {
+    const toggle = event.target;
+    const menu = toggle && toggle.parentElement && toggle.parentElement.querySelector('.dropdown-menu.show');
+    if (!menu || typeof menu.scrollIntoView !== 'function') return;
+    requestAnimationFrame(function () {
+      if (menu.classList.contains('show')) menu.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
   // ── Fichiers SERVEUR → File(s) du formulaire ──────────────────────────────────
   // Le geste commun de MediaPicker, du drag depuis l'explorateur et de tout canal à venir :
   // matérialiser un chemin serveur (temp utilisateur, MONTAGE) en `File`, puis le poser dans
