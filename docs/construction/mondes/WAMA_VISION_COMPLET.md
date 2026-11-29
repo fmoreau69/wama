@@ -681,7 +681,13 @@ batch orchestré) et par un cas d'usage laboratoire nommé — voir non-objectif
 > existants, avis du concile et décisions (D1 à D14, validées le jour même) :
 > `WAMA_APP_GENERATION_ROUTE.md §10.7`. ✅ Livré
 > ce jour, son préalable : le rangement des cards dérivées à toute profondeur
-> (`MODES_QUEUE_UX §5quater`). 🔄 Marche 1 lancée : un lecteur commun des marques.
+> (`MODES_QUEUE_UX §5quater`). 🔄 Au 2026-11-29 (`§10.7.14`) : ✅ le lecteur commun des marques et
+> les pistes déclarées (Transcriber, cam_analyzer, Describer, fichiers de données), les pistes
+> AUTOMATIQUES d'un média (plans d'une vidéo, structure d'un morceau), la boucle sur les segments
+> choisis, la zone temporelle en lecture seule sous l'aperçu de chaque card, et les gestes d'une
+> card (masquer, scinder, étiqueter) rangés dans son emploi du fichier ; ⏳ les gestes à l'écran,
+> la coupe lue par l'aperçu et reçue par le traitement, le film en séquences et plans, le
+> Segmenter universel.
 
 ## 6.4 Pédagogie, enseignement et entraînement ⏳ — volet ouvert le 2026-11-19 `[INGÉNIERIE]`
 

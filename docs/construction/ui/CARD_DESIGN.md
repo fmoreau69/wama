@@ -118,6 +118,14 @@ un lot ne faisait rien, et un lot sélectionné ignorait les flèches).
 - S'articule avec le **cycle avant/pendant/après** de la preview (`preview_utils`, faces
   Entrée/Comparer/Sortie) — c'est CE mécanisme qui remplace la drop zone du volet droit
   (décision 2026-07-25).
+- **La ZONE TEMPORELLE, sous l'aperçu (2026-11-28, décisions de Fabien)** : quand la face montrée
+  porte des pistes de marques (les plans d'une vidéo, les parties d'un morceau, les phrases d'une
+  transcription), une brique autonome se pose SOUS le média — repliée par défaut (une ligne de
+  titre : « Ligne de temps — Parties · 12 · + 3 pistes »), le transport restant celui de l'aperçu ;
+  dépliée, la ligne complète, la piste principale, et les autres pistes à la demande. Elle n'a
+  PAS de mode de densité à elle : elle est dans l'hôte de l'aperçu, donc là où il est montré
+  (card détaillée, volet, échange de l'assistant) et absente là où il est masqué. Domicile :
+  `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` ; brique `wama-time-zone.js` (mécanisme `time_zone`).
 
 ## 2. Boutons d'action — ordre + code couleur (schéma CONVERTER, adopté)
 

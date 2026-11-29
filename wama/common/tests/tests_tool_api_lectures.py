@@ -479,6 +479,12 @@ class CardFileTracksTest(TestCase):
         waiting = self.client.get(url, {'track': port})
         self.assertEqual((200, 'pending'), (waiting.status_code, waiting.json()['status']))
         self.assertNotIn('marks', waiting.json())
+        # An analysis that FAILED is tried again by a page that OPENS, never by a poll (the zone
+        # asking again for a queued track, or reading a window) — the rule of the fine peaks.
+        place = port[:-len(self.KEY) - 1]
+        self.mm.mark_failed(dict(self.mm.card_media(self.item))[place], self.KEY)
+        self.assertEqual('failed', self.client.get(url, {'track': port, 'poll': '1'}).json()['status'])
+        self.assertEqual('pending', self.client.get(url, {'track': port}).json()['status'])
         self.assertEqual(400, self.client.get(url, {'track': 'absent'}).status_code)
         self.client.force_login(_utilisateur('autre_card_tracks'))
         self.assertEqual(403, self.client.get(url).status_code, 'the rule of the preview')
@@ -514,7 +520,6 @@ class CardFileTracksTest(TestCase):
         row of its port, the track read as the item shows it — and the file's own track, like
         another item that uses the same file, stays whole. The assistant's tool and the page's
         route are one body."""
-        from unittest import mock
         from django.urls import reverse
         image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
         video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
@@ -563,6 +568,20 @@ class CardFileTracksTest(TestCase):
         self.assertEqual((0, 0), tuple(post(gesture='reset').json()[n] for n in ('edits', 'masked')))
         self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
+        # A cut, not a journal : the list a track keeps is bounded, a note is cut, each gesture is
+        # signed and dated.
+        from unittest import mock
+        from wama.common.utils.port_fields import port_edits
+        with mock.patch.object(self.mm, 'EDITS_LIMIT', 1):
+            self.assertEqual(1, T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask',
+                                                  mark=0, note='n' * 900).get('edits'))
+            self.assertIn('porte déjà', T.edit_item_marks(self.moi, 'imager', self.item.pk, key,
+                                                          'mask', mark=1).get('error', ''))
+        (kept,) = port_edits(self.item, port, 0)[self.KEY]
+        self.assertEqual((self.mm.NOTE_LIMIT, self.moi.username, True),
+                         (len(kept['note']), kept['by'], bool(kept['on'])))
+        self.assertEqual(0, T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'undo')['edits'])
+
         # What cannot be done is said, and changes nothing.
         said = [T.edit_item_marks(self.moi, 'imager', self.item.pk, f'output_video.{self.KEY}',
                                   'mask', mark=0).get('error', ''),
@@ -581,13 +600,27 @@ class CardFileTracksTest(TestCase):
         self.assertEqual('forbidden', T.edit_item_marks(stranger, 'imager', self.item.pk, key,
                                                         'mask', mark=0).get('error'))
         self.client.force_login(stranger)
-        self.assertIn(post(gesture='mask', mark=0).status_code, (403, 404))
-        # Seeing an item is not editing it : a viewer who may open its preview is refused the gesture.
-        from wama.common.utils import preview_utils
-        with mock.patch.object(preview_utils.PreviewRegistry, 'check_permission', return_value=True):
-            self.assertEqual(200, self.client.get(
-                reverse('common:unified_marks', args=['imager', self.item.pk])).status_code)
-            self.assertEqual(403, post(gesture='mask', mark=0).status_code)
+        self.assertEqual(404, post(gesture='mask', mark=0).status_code)
+        # Seeing an item is not editing it — the rule of every write on an item
+        # (`scoping.editable_or_404`) : a reader of a shared item reads its tracks and is refused
+        # the gesture ; a COLLABORATOR makes it, and it is traced to them (E4).
+        from wama.common.models import ObjectGrant, RunOutcome
+        from wama.common.services.access_requests import entry_of
+        from wama.common.services.sharing import partager
+        partager(self.moi, self.item, 'public')
+        self.assertEqual(200, self.client.get(
+            reverse('common:unified_marks', args=['imager', self.item.pk])).status_code)
+        self.assertEqual(404, post(gesture='mask', mark=0).status_code)
+        entry = entry_of(self.item)
+        ObjectGrant.objects.create(object_type=entry._meta.label, object_id=entry.pk,
+                                   beneficiary=stranger, level='collaborate', state='granted')
+        self.assertEqual(1, post(gesture='mask', mark=0).json()['edits'])
+        traced = RunOutcome.objects.filter(signal='regle', user=stranger, object_id=self.item.pk)
+        self.assertEqual(1, traced.count(), 'the gesture of a collaborator is traced, once done')
+        self.assertEqual(0, T.edit_item_marks(stranger, 'imager', self.item.pk, key, 'undo').get('edits'))
+        self.assertEqual(2, traced.count(), 'by the assistant as by the page : one body')
+        self.assertFalse(RunOutcome.objects.filter(signal='regle', user=self.moi).exists(),
+                         'nothing is noted for the owner')
         self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):

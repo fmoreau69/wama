@@ -719,7 +719,8 @@ class TimeZoneScenarioTest(SimpleTestCase):
         from wama.common.services.ui_smoke_preview import (_ZONE_ITEM, _ZONE_MARKS, _ZONE_TRACKS,
                                                            _zone_payload)
         face = _zone_payload(_ZONE_ITEM + '?side=output', '/media/zone.mp4')['marks']
-        self.assertEqual({'file', 'main', 'held', 'tracks'}, set(face))
+        self.assertEqual({'file', 'main', 'held', 'tracks', 'url'}, set(face))
+        self.assertEqual(_ZONE_MARKS, face['url'], 'the page reads the rows where the face says')
         stated = set(marks.describe(marks.Track('k', 'K'))) - {'parent', 'constraint', 'rows', 'axis',
                                                                'gestures', 'edits'}
         for track in face['tracks']:

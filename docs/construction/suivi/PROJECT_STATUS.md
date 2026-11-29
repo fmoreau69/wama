@@ -33559,3 +33559,41 @@ table des entrées n'était plus active (close le 28/11 au soir, arbre propre) :
 **⏳ Restes.** Les gestes À L'ÉCRAN (la zone les dessine, aucun bouton encore) ; la coupe
 MATÉRIALISÉE avant un traitement et lue par l'aperçu (un segment masqué reste traité et joué) ; les
 gestes sur la piste d'un résultat ; `extract`. **🔚 Suite** : les gestes sur la card.
+
+---
+
+## §PALIER — 2026-11-29, REVÉRIFICATION de la zone temporelle et des gestes rangés (`c8a3c65e9`, `64b5bd94d`, `0159e0715`)
+
+> Demandée par Fabien (« poursuivre puis /reverif »). Détail des écarts ramenés : `ROUTE §10.7.14
+> ㉑`, « Ramené à la revérification du 29/11 ».
+
+**Trouvé à la lecture, ramené.** Trois règles que WAMA avait déjà et que j'avais écrites en
+variante : (1) un SONDAGE de la zone relançait une analyse en échec — la règle des pics fins
+(`retry_failed=not poll`) ; (2) la route d'action jugeait le droit à sa façon (403, sans trace) —
+elle passe par `scoping.editable_or_404`, et le geste abouti d'un collaborateur est tracé par le
+corps (`regle`), pour l'outil comme pour la route ; (3) la page reconstruisait l'adresse de la
+route de marques — l'aperçu la dit avec l'index (`marks.url`, `marks.edit_url` pour qui peut
+modifier). Deux durcissements : la card verrouillée le temps d'un geste (deux gestes simultanés
+s'écrasaient), la liste d'une piste bornée (1 000 gestes, note de 500 caractères). Un défaut de
+rendu vu sur la page réelle : un segment affichait la force de sa coupe comme un libellé — il ne
+porte un texte que si sa piste déclare l'attribut à montrer.
+
+**Mesuré sur le réel (lecture seule).** `card_media` avant / après le passage à `card_uses`, sur
+787 cards : 0 différence, même coût (0,65 s / 0,66 s) ; 507 emplois tenus d'un port (ils peuvent
+recevoir des gestes), 183 hors port (résultats). Table des entrées après la migration : 6 lignes,
+0 sans fichier, 0 avec gestes — rien de perdu.
+
+**Vu au navigateur.** Le scénario `common.preview_time_zone` (15 gestes) et ses 7 contre-épreuves,
+rejoués après corrections ; et la zone sur une PAGE RÉELLE (`/converter/`, card de test #54, face
+Entrée : « Ligne de temps — Plans · 3 », aucune marque lue avant l'ouverture, une lecture après).
+
+**Écarts CONSIGNÉS, pas ramenés.** Les teintes des marques sont écrites à DEUX endroits (palette
+des locuteurs de l'aperçu, bande de qualité des segments ↔ `wama-timeline.js`), tenues égales par
+un test : l'unification est le ⏳ de `§10.7.13 ⑭`. Le verrou d'un geste n'a pas de test (une
+concurrence ne se joue pas dans un test de Django). `unified_detail` recopie l'expression « qui
+regarde » que `preview_utils._viewer` nomme désormais.
+
+**Rouges d'autres sessions, hors de mes fichiers** (établis par leur nom) : `tests_volet`
+(aside), `tests_mecanismes_scan` (`tool_api.py` compté par plusieurs mécanismes),
+`tests_mcp_server` (`blur_depth_span`, anonymizer). La base de test partagée ne se monte toujours
+pas (jumelle `converter_01`) : tout a tourné sur une base de test à part.

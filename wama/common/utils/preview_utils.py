@@ -12,6 +12,7 @@ import logging
 from django.http import HttpResponseForbidden, HttpResponseNotFound, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.encoding import iri_to_uri
+from django.views.decorators.http import require_POST
 from django.contrib.auth.models import User
 
 from .preview_registry import PreviewRegistry
@@ -998,6 +999,11 @@ def _downloads(app_name, instance, ready) -> list:
             for e in entries_for_app(app_name, available_formats(app_name, instance))]
 
 
+def _viewer(request):
+    """Qui regarde : le compte connecté, sinon le compte anonyme de WAMA (il a ses propres cards)."""
+    return request.user if request.user.is_authenticated else get_or_create_anonymous_user()
+
+
 def _viewed_item(request, app_name: str, pk):
     """L'élément qu'une route d'aperçu désigne, pour qui a le droit de le VOIR : `(élément, None)`,
     ou `(None, le refus)` — surface inconnue, élément absent, accès refusé. La règle de l'aperçu,
@@ -1013,8 +1019,7 @@ def _viewed_item(request, app_name: str, pk):
     except Exception as e:
         logger.error(f"Error fetching {app_name} instance {pk}: {e}")
         return None, HttpResponseNotFound(f"Instance not found")
-    viewer = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    if not PreviewRegistry.check_permission(app_name, instance, viewer):
+    if not PreviewRegistry.check_permission(app_name, instance, _viewer(request)):
         return None, HttpResponseForbidden("You do not have access to this file.")
     return instance, None
 
@@ -1036,7 +1041,9 @@ def unified_marks(request, app_name: str, pk):
     pages (`offset`, `limit`), bornées à une fenêtre (`start`, `end`, en secondes) quand la page en
     montre une. Une piste de fichier pas encore analysée répond `status` (`pending`, `failed`,
     `none`) : une page qui s'ouvre met une RÈGLE en file ; une analyse à MODÈLE (`on_demand`) ne
-    part pas d'un dépliage — elle se demande."""
+    part pas d'un dépliage — elle se demande. Un SONDAGE (`poll`, la zone qui redemande une piste
+    en file ou relit une fenêtre) ne relance pas un échec : seule une page qui s'OUVRE le fait —
+    la règle des pics fins de l'onde (`surface_views`, `dense_peaks(retry_failed=not poll)`)."""
     instance, refusal = _viewed_item(request, app_name, pk)
     if refusal is not None:
         return refusal
@@ -1055,7 +1062,7 @@ def unified_marks(request, app_name: str, pk):
         tracks = media_marks.card_tracks(instance)
         if not tracks:
             return JsonResponse({**result, 'tracks': []})
-        states = media_marks.card_marks_state(instance, retry_failed=True)
+        states = media_marks.card_marks_state(instance, retry_failed=not request.GET.get('poll'))
         if track in states and states[track]['status'] != 'ready':
             return JsonResponse({**result, 'track': track,
                                  **{name: states[track][name] for name in ('status', 'on_demand')
@@ -1075,26 +1082,29 @@ def unified_marks(request, app_name: str, pk):
     return JsonResponse(answer, status=400 if 'error' in answer else 200)
 
 
+@require_POST
 def unified_marks_edit(request, app_name: str, pk):
     """Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
     scinder, en fusionner, l'étiqueter —, ou défaire le dernier (`undo`), ou les retirer tous
     (`reset`) : la route d'action de la zone temporelle, jumelle de l'outil `edit_item_marks` sur
     le même corps (`media_marks.edit_card_track`). POST, corps JSON `{track, gesture, mark?, at?,
     count?, set?, start?, end?, time?, to?, note?}`. Adressée comme l'aperçu ; il faut pouvoir
-    MODIFIER l'élément (son propriétaire, ou un collaborateur — `scoping.can_edit`), le voir ne
-    suffit pas. Le fichier et sa piste ne sont jamais modifiés : la card garde sa liste de gestes,
-    dans la ligne d'emploi de son port (`port_fields.store_port_edits`)."""
+    MODIFIER l'élément — la règle de toute écriture sur un élément (`scoping.editable_or_404` : le
+    sien, ou en collaboration ; 404 sinon, le voir ne suffit pas), le geste abouti d'un
+    collaborateur étant tracé par le corps. Le fichier et sa piste ne sont jamais modifiés : la
+    card garde sa liste de gestes, dans la ligne d'emploi de son port
+    (`port_fields.store_port_edits`)."""
     import json
 
     from . import media_marks
-    from .scoping import can_edit
-    if request.method != 'POST':
-        return JsonResponse({'error': 'POST attendu'}, status=405)
-    instance, refusal = _viewed_item(request, app_name, pk)
-    if refusal is not None:
-        return refusal
-    if not can_edit(request.user, instance):
-        return HttpResponseForbidden("Cet élément n'est pas modifiable par ce compte.")
+    from .scoping import editable_or_404
+    if not PreviewRegistry.is_registered(app_name):
+        return HttpResponseNotFound(f"App '{app_name}' not registered for preview")
+    model_class = PreviewRegistry.get_model(app_name)
+    if not model_class:
+        return HttpResponseNotFound(f"Model not found for app '{app_name}'")
+    viewer = _viewer(request)
+    instance = editable_or_404(model_class, viewer, pk=pk)
     try:
         asked = json.loads(request.body or b'{}')
     except ValueError:
@@ -1107,7 +1117,7 @@ def unified_marks_edit(request, app_name: str, pk):
     try:
         done = media_marks.edit_card_track(
             instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),
-            by=getattr(request.user, 'username', '') or '', **details)
+            user=viewer, **details)
     except media_marks.EditRefused as refused:
         return JsonResponse({**result, 'error': str(refused)}, status=400)
     except Exception as e:
@@ -1226,6 +1236,13 @@ def unified_preview(request, app_name: str, pk: int):
             entered = _media_rel(preview_data.get('url')) if has_input else None
             marks = card_face_marks(instance, shown, axis=shown == entered)
             if marks:
+                # Où la page lit leurs lignes — et, pour qui peut MODIFIER l'élément, où elle pose
+                # un geste : l'adresse se DIT, la page ne la reconstruit pas.
+                from django.urls import reverse
+                from .scoping import can_edit
+                marks['url'] = reverse('common:unified_marks', args=[app_name, pk])
+                if can_edit(_viewer(request), instance):
+                    marks['edit_url'] = reverse('common:api_marks_edit', args=[app_name, pk])
                 data['marks'] = marks
         _add_server_peaks(data)
         with_playback_copy(data, request)

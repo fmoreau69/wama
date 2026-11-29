@@ -3566,7 +3566,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         return _unconfirmed("Retirer tous les gestes de la piste", app=app, id=pk, track=track)
     try:
         done = media_marks.edit_card_track(
-            instance, track, gesture, mark, by=getattr(user, 'username', '') or '',
+            instance, track, gesture, mark, user=user,
             at=at, count=count, set=values, start=start, end=end, time=time, to=to, note=note)
     except media_marks.EditRefused as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}

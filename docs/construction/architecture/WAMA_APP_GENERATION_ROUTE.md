@@ -9801,7 +9801,18 @@ logique »*).
       requête de plus.
     - *Les deux portes, un corps* : l'outil `edit_item_marks` de l'assistant et la route d'action
       `common:api_marks_edit` (`POST /common/api/marks/<surface>/<clé>/edit/`) ; il faut pouvoir
-      MODIFIER l'élément (`scoping.can_edit`), le voir ne suffit pas.
+      MODIFIER l'élément — la règle de toute écriture sur un élément (`scoping.editable_or_404`
+      pour la route, `can_edit` pour l'outil : le sien, ou en collaboration ; le voir ne suffit
+      pas) —, et le geste abouti d'un COLLABORATEUR est tracé par le corps (`regle`, E4).
+    - *Ramené à la revérification du 29/11* (trois règles que WAMA avait déjà, écrites d'abord en
+      variante) : un SONDAGE de la zone ne relance pas une analyse en échec, seule l'ouverture
+      d'une piste le fait (`poll`, la règle des pics fins — `surface_views`,
+      `retry_failed=not poll`) ; la route d'action jugeait le droit à sa façon (403, sans trace) ;
+      la page reconstruisait l'adresse de la route de marques à partir de celle de l'aperçu —
+      l'aperçu la DIT désormais avec l'index des pistes (`marks.url`, et `marks.edit_url` pour qui
+      peut modifier). Et deux durcissements du corps : la card est verrouillée le temps d'un geste
+      (deux gestes simultanés s'écrasaient), la liste d'une piste est bornée (1 000 gestes, note
+      de 500 caractères — une coupe, pas un journal).
     - *⏳ Restes* : les gestes À L'ÉCRAN (la zone les dessine déjà — hachuré, « retouché » — mais
       n'offre encore aucun bouton) ; la COUPE matérialisée avant un traitement et lue par l'aperçu
       (②fonc : aujourd'hui un segment masqué reste traité et joué) ; les gestes sur la piste d'un

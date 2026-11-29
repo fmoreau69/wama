@@ -195,15 +195,13 @@
             + (mark.masked ? ' (masqué)' : (mark.touched ? ' (retouché)' : ''));
     }
 
-    /** Le texte qu'un segment assez large porte : ce que sa piste colore, sinon son premier
-     *  attribut textuel court. */
+    /** Le texte qu'un segment assez large porte : la valeur de l'attribut que sa piste DÉCLARE
+     *  colorer (`color_by` : le nom d'une partie, un locuteur) — rien d'autre. Une piste qui n'en
+     *  déclare pas n'a pas de libellé à montrer : ses autres valeurs (la force d'une coupe, une
+     *  confiance) se lisent au survol, elles ne nomment pas le segment. */
     function captionOf(track, mark) {
         var by = track && track.color_by;
-        if (by && mark[by] != null && mark[by] !== '') return String(mark[by]);
-        var names = Object.keys(mark).filter(function (k) {
-            return DRAWN.indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
-        });
-        return names.length ? String(mark[names[0]]) : '';
+        return by && mark[by] != null && mark[by] !== '' ? String(mark[by]) : '';
     }
 
     /** Noir ou blanc, selon la teinte qui le porte (une teinte `#rrggbb` ; blanc sinon). */

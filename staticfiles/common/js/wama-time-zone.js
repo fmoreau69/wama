@@ -13,7 +13,8 @@
  *   marks     l'index des pistes de la face, dit par l'aperçu (`media_marks.card_face_marks`) :
  *             `{main, held, tracks: [{key, label, kind, count?, status?, on_demand?, color_by,
  *             scale, steps}]}`
- *   url       la route de marques de l'élément (`common:unified_marks`) — les LIGNES d'une piste
+ *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
+ *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
  *             déplie ; une piste trop longue pour une page se lit par la fenêtre montrée
  *   axis()    l'axe du média montré, demandé à l'ouverture (un son n'est posé sur un axe qu'alors)
@@ -21,7 +22,7 @@
  *
  * Le repli se retient par navigateur (`localStorage`, une préférence pour toutes les zones).
  * Rend `{open(), close(), destroy()}`. Le calcul sans page (`worth`, `headline`, `lanes`, `note`,
- * `extentOf`) est gardé sous V8 (`tests_surfaces`).
+ * `extentOf`, `query`) est gardé sous V8 (`tests_surfaces`).
  */
 (function (global) {
     'use strict';
@@ -109,6 +110,15 @@
         });
     }
 
+    /** La demande des lignes d'une piste à la route de marques : la piste, la fenêtre montrée
+     *  (`span` : `[début, fin]`), et `poll` quand la zone REDEMANDE — une piste en file qu'elle
+     *  attend, une fenêtre qu'elle relit. Seule l'ouverture d'une piste relance une analyse en
+     *  échec (la règle des pics fins de l'onde : un sondage ne relance rien). */
+    function query(key, span, again) {
+        return '?track=' + encodeURIComponent(key)
+            + (span ? '&start=' + span[0] + '&end=' + span[1] : '') + (again ? '&poll=1' : '');
+    }
+
     // ══ La brique ═══════════════════════════════════════════════════════════════════════════════
 
     function remembered() {
@@ -155,9 +165,7 @@
         function read(key, span, tries) {
             // Une face remplacée emporte sa zone : plus rien ne se relit pour elle.
             if (!alive || root.isConnected === false) return;
-            var query = '?track=' + encodeURIComponent(key)
-                + (span ? '&start=' + span[0] + '&end=' + span[1] : '');
-            fetch(cfg.url + query, { credentials: 'same-origin' })
+            fetch(cfg.url + query(key, span, !!span || (tries || 0) > 0), { credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!alive) return;
@@ -262,6 +270,6 @@
     global.WamaTimeZone = {
         mount: mount,
         worth: worth, mainOf: mainOf, headline: headline, lanes: lanes, note: note,
-        extentOf: extentOf, readable: readable,
+        extentOf: extentOf, readable: readable, query: query,
     };
 })(window);

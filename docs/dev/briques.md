@@ -4199,7 +4199,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `marks_answer(result: dict, holder, name: str, track: str='', start=None, end=None, within_track: str='', within_mark=None, limit=None, offset=0, *, tracks=None…` — La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
   - `class EditRefused(ValueError)` — Un geste qui ne peut pas se poser sur cette piste de la card — sa raison se DIT à qui l'a
   - `card_edits(card) -> Dict[str, List[dict]]` — Les gestes que la card a posés, par clé de piste de CARD (`<place>.<piste>`) — ce que
-  - `edit_card_track(card, key: str, gesture: str, mark: Optional[int]=None, *, by: str='', **details) -> dict` — Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
+  - `edit_card_track(card, key: str, gesture: str, mark: Optional[int]=None, *, user=None, **details) -> dict` — Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
   - `make_media_marks(rel: str, key: str, params: Optional[dict]=None) -> bool` — Analyse un média et range sa piste `key` — idempotent : ce qui est rangé et à jour reste,
   - `mark_failed(rel: str, key: str) -> None` — Dit l'ÉCHEC de l'analyse de la piste `key` pour cette version du média quand elle n'a pas
   - `deposit(rel: str, analysis: str, found: Optional[dict]) -> bool` — Range les pistes de l'ANALYSE `analysis` de ce média quand elle a tourné AILLEURS — le

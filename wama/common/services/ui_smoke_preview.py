@@ -1107,7 +1107,8 @@ def _zone_payload(url: str, video_url: str) -> dict:
              for key, said in _ZONE_TRACKS.items()]
     return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
             'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
-            'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index}}
+            'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index,
+                      'url': _ZONE_MARKS}}
 
 
 def time_zone_fault(step: str, state, **want) -> str:

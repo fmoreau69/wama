@@ -133,7 +133,22 @@ class EntryFaceTest(TestCase):
             keys = {t['key'] for t in marks['tracks']}
             self.assertLessEqual({f'audio_output.{key}' for key in
                                   ('structure', 'measures', 'tonality', 'chords')}, keys)
-            listed = self.client.get(f'/common/marks/composer/{gen.pk}/').json()
+            # Where the page reads their rows, and — for who may EDIT the item — where it makes a
+            # gesture : the addresses are SAID with the index, the page rebuilds none.
+            from django.urls import reverse
+            self.assertEqual((reverse('common:unified_marks', args=['composer', gen.pk]),
+                              reverse('common:api_marks_edit', args=['composer', gen.pk])),
+                             (marks.get('url'), marks.get('edit_url')))
+            listed = self.client.get(marks['url']).json()
+            # A reader of a shared item is told where to READ, not where to make a gesture.
+            from wama.common.services.sharing import partager
+            partager(self.user, gen, 'public')
+            reader = get_user_model().objects.create_user('preview_marks_reader', password='x')
+            reader.groups.set(self.user.groups.all())
+            self.client.force_login(reader)
+            seen = self._preview('composer', gen.pk, 'output').get('marks') or {}
+            self.assertEqual((marks['url'], None), (seen.get('url'), seen.get('edit_url')))
+            self.client.force_login(self.user)
             self.assertLessEqual(keys, {t['key'] for t in listed['tracks']},
                                  'what the face names, the route of the item reads')
             self.assertNotIn('marks', self._preview('composer', gen.pk, 'input'),
@@ -272,19 +287,6 @@ class ModalReadsWhatTheServerServesTest(TestCase):
         self.assertFalse(self._showable({'error': 'Aucun aperçu disponible pour cet élément'}))
         self.assertFalse(self._showable({'name': 'x', 'text_content': 'the old key'}),
                          'one key carries inline text — no second spelling')
-
-    def test_the_route_of_marks_of_an_item_is_read_from_its_preview_address(self):
-        """2026-11-28 : the time zone under a face reads the item's marks at the sister route of
-        its preview — same surface, same key (a number or a UUID), whatever the face asked."""
-        import json
-        from django.urls import reverse
-        for key in (12, '0b0f8a5e-0000-4000-8000-000000000001'):
-            preview = reverse('common:unified_preview', args=['composer', key])
-            marks = reverse('common:unified_marks', args=['composer', key])
-            for address in (preview, preview + '?side=output', 'https://wama.test' + preview):
-                found = self.v8.eval(f'window.WamaMediaPreview.marksUrl({json.dumps(address)})')
-                self.assertTrue(found.endswith(marks), (address, found))
-        self.assertEqual('', self.v8.eval("window.WamaMediaPreview.marksUrl('/media/users/1/a.wav')"))
 
     def test_no_reader_of_the_old_text_key_is_left(self):
         readers = {

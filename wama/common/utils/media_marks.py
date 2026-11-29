@@ -540,6 +540,10 @@ class EditRefused(ValueError):
     demandé (la page, l'assistant)."""
 
 
+#: Ce qu'une piste garde au plus de gestes, et la longueur d'une note : la liste se range en base
+#: avec la card et se REJOUE à chaque lecture — elle reste une coupe, pas un journal.
+EDITS_LIMIT, NOTE_LIMIT = 1000, 500
+
 #: Les deux demandes qui ne sont pas des gestes : retirer le DERNIER geste de la piste (Ctrl+Z),
 #: les retirer tous (revenir à la piste du fichier).
 UNDO, RESET = 'undo', 'reset'
@@ -584,15 +588,20 @@ def _edited_use(card, key: str):
                       f"La piste « {key} » ne range pas ses gestes ici.")
 
 
-def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *, by: str = '',
+def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *, user=None,
                     **details) -> dict:
     """Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
     dernier (`undo`), ou les retire tous (`reset`). `mark` : le rang de la marque visée DANS LA
     PISTE TELLE QU'ELLE SE MONTRE (dérivée comprise) ; `details` : ce que le geste demande
     (`catalog/marks.EDIT_DETAILS` : `at`, `count`, `set`, `start`, `end`, `time`, `to`) et `note`.
+    `user` : qui le fait — il signe le geste (`by`), et le geste ABOUTI d'un collaborateur sur la
+    card d'un autre est noté au journal des faits (`regle`, la trace d'attribution des réglages —
+    `access_requests.record_collaborator_gesture`). Le DROIT de modifier la card se juge avant, à
+    la porte (`scoping.editable_or_404`, `can_edit`).
     Rend `{'track', 'gesture', 'edits', 'count', 'masked', 'skipped'}` — le nombre de gestes de la
     piste, ses marques telles qu'elles se montrent, celles qui sont masquées, et les gestes plus
     anciens qui ne s'appliquent plus. Lève `EditRefused`, sans rien avoir changé."""
+    from django.db import transaction
     from django.utils import timezone
 
     from wama.common.catalog import marks
@@ -601,26 +610,40 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     tracks = card_tracks(card)
     track = next(t for t in tracks if t.key == key)
     source = marks.read_track(card, key, tracks)
-    current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
-    if gesture == UNDO:
-        if not current:
-            raise EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
-        kept = current[:-1]
-    elif gesture == RESET:
-        kept = []
-    else:
-        asked = {name: value for name, value in details.items() if value is not None and value != ''}
-        asked['on'] = timezone.now().isoformat(timespec='seconds')
-        if by:
-            asked['by'] = by
+    # Lire la liste, y ajouter, la ranger : UN geste à la fois par card — la card verrouillée le
+    # temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`) ;
+    # sans quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient.
+    with transaction.atomic():
+        type(card).objects.select_for_update().filter(pk=card.pk).first()
+        current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+        if gesture == UNDO:
+            if not current:
+                raise EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
+            kept = current[:-1]
+        elif gesture == RESET:
+            kept = []
+        else:
+            if len(current) >= EDITS_LIMIT:
+                raise EditRefused(f"La piste « {key} » porte déjà {EDITS_LIMIT} gestes : en défaire, "
+                                  f"ou revenir à la piste du fichier (`reset`).")
+            asked = {name: value for name, value in details.items()
+                     if value is not None and value != ''}
+            if isinstance(asked.get('note'), str):
+                asked['note'] = asked['note'][:NOTE_LIMIT]
+            asked['on'] = timezone.now().isoformat(timespec='seconds')
+            if getattr(user, 'username', ''):
+                asked['by'] = user.username
+            try:
+                kept = marks.extend_edits(track, source, current, gesture, mark, **asked)
+            except marks.InvalidEdit as refused:
+                raise EditRefused(str(refused))
         try:
-            kept = marks.extend_edits(track, source, current, gesture, mark, **asked)
-        except marks.InvalidEdit as refused:
+            store_port_edits(card, use['port'], producer.key, kept, use['rank'])
+        except ValueError as refused:
             raise EditRefused(str(refused))
-    try:
-        store_port_edits(card, use['port'], producer.key, kept, use['rank'])
-    except ValueError as refused:
-        raise EditRefused(str(refused))
+    if user is not None:
+        from wama.common.services.access_requests import record_collaborator_gesture
+        record_collaborator_gesture(user, card, 'regle', detail={'track': key, 'gesture': gesture})
     shown, reports = marks.apply_edits(track, source, kept)
     return {'track': key, 'gesture': gesture, 'edits': len(kept), 'count': len(shown),
             'masked': sum(1 for one in shown if one.get('masked')),

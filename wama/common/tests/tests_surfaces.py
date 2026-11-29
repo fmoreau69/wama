@@ -3748,6 +3748,16 @@ class TrackLanesTest(SimpleTestCase):
                          'a bound belongs to the segment it opens ; an event is taken within reach')
         self.assertEqual(['10s – 30s · verse', 'chorus', ''], out[11:])
 
+    def test_a_track_asked_again_is_a_poll_only_its_opening_retries_a_failed_analysis(self):
+        """The rule of the fine peaks (`surface_views`, `retry_failed=not poll`) : the zone that
+        waits for a queued track, or reads the window it shows, POLLS — it says so."""
+        out = self._eval('''
+            return [Z.query('work.parts'), Z.query('a b.cuts', null, true),
+                    Z.query('work.parts', [2, 4.5], true)];
+        ''')
+        self.assertEqual(['?track=work.parts', '?track=a%20b.cuts&poll=1',
+                          '?track=work.parts&start=2&end=4.5&poll=1'], out)
+
     def test_what_a_gesture_wrote_on_a_mark_is_drawn_not_read_as_an_attribute(self):
         """2026-11-29 : a derived track marks what a gesture changed (`masked`, `touched`) — said
         in words at hover, never listed as a value of the mark, never its caption."""
@@ -3755,9 +3765,14 @@ class TrackLanesTest(SimpleTestCase):
             var clock = function (t) { return t + 's'; };
             return [T.titleOf({start: 0, end: 1, touched: true}, clock),
                     T.titleOf({start: 0, end: 1, label: 'intro', masked: true, touched: true}, clock),
-                    T.captionOf({}, {start: 0, end: 1, touched: true, masked: true})];
+                    T.captionOf({}, {start: 0, end: 1, touched: true, masked: true}),
+                    T.captionOf({}, {start: 0, end: 1, score: 9.2}),
+                    T.titleOf({start: 0, end: 1, score: 9.2}, clock)];
         ''')
-        self.assertEqual(['0s – 1s (retouché)', '0s – 1s · intro (masqué)', ''], out)
+        self.assertEqual(['0s – 1s (retouché)', '0s – 1s · intro (masqué)', '', '',
+                          '0s – 1s · 9.2'], out,
+                         'a value the track does not state as its name (the strength of a cut) is '
+                         'read at hover, it never captions the segment')
 
     def test_a_click_selects_one_ctrl_adds_shift_takes_a_range(self):
         out = self._eval('''
