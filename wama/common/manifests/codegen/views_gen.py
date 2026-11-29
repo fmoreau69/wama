@@ -299,8 +299,12 @@ def _donnees(manifest: dict) -> dict:
         field = listed_fields.get(pid) or (pid if pid in champs else '')
         if field and (field == d['input_field'] or field not in champs):
             continue
-        if not field and pid == d['entry'].get('work_port'):
-            continue                     # le principal, reçu dans la colonne d'entrée
+        if pid == d['entry'].get('work_port'):
+            # Le principal, reçu dans la colonne d'entrée (`received_port`) — même quand le modèle
+            # porte aussi un champ de son nom : relu ici, le même téléversement était consommé
+            # deux fois (translator_01 : `work_file` à côté de `source_document`, FileNotFoundError
+            # sur le fichier temporaire, mesuré le 2026-11-29).
+            continue
         d['secondary_fields'][pid] = field
     d['secondary_ports'] = list(d['secondary_fields'])
     d['a_output'] = 'output_file' in champs

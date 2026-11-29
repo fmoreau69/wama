@@ -87,7 +87,8 @@ class ToolApiDesignationTest(TestCase):
         names = [n for n, _ in _file_tools()]
         self.assertGreaterEqual(len(names), 5, f'garde à vide : {names}')
 
-    # Le converter LANCE sa tâche à la création (`auto_start`) : jamais de tâche réelle ici.
+    # Garde-fou : aucune tâche réelle ici (le converter lançait la sienne à la création jusqu'au
+    # 2026-11-26 ; l'outil d'ajout dérivé ne lance plus rien, `R250`).
     @mock.patch('wama.converter.tasks.convert_media_task.delay', **{'return_value.id': 'no-task'})
     def test_each_file_tool_points_a_file_of_the_users_own_space(self, _no_task):
         from wama.common.utils.file_references import direct_references

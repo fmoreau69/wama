@@ -1,10 +1,13 @@
-"""The creation tool of a sandbox TWIN, derived from its source's (2026-10-29, Fabien's decision :
-« le même mécanisme qu'`importer_for` »).
+"""The creation tool of a sandbox TWIN — derived from the twin's OWN card (2026-11-26, `R250`).
 
-What is held : `app_label` is INTERNAL — never announced (description, MCP schema, Studio ports)
-nor accepted from a caller, so no model chooses the app it writes into ; the derivation fixes it to
-the twin's label ; a source whose tool cannot be re-targeted gives no twin tool at all (rather none
-than one writing into the ORIGINAL app) ; every creation tool of the ten apps can be re-targeted.
+Until then a twin received its source's tool RE-TARGETED by a hidden `app_label` (2026-10-29,
+`sandbox.retarget_callable`) : it replayed the source's glue, not the twin's card. Now every app
+that declares its triad gets `tool_api._card_creator(<label>)`, twins included.
+
+What is held : no tool announces nor accepts an app label — a model never chooses the app it
+writes into ; a twin's tool is the derived creator of the TWIN (its label fixed by construction),
+named `add_to_<twin>` ; a twin not installed, without its triad, or whose name is already taken
+gets nothing.
 """
 from unittest import mock
 
@@ -13,22 +16,19 @@ from django.test import TestCase
 from wama import tool_api as T
 
 
-def _source(user, file_path: str, mode: str = 'auto', app_label: str = 'reader', **params):
-    """A stand-in creator : it reports what it was called with."""
-    return {'item_id': 1, 'app_label': app_label, 'file_path': file_path, 'params': params}
-
-
 class AppLabelIsInternalTest(TestCase):
 
-    def test_the_public_signature_hides_app_label(self):
-        names = set(T._tool_signature(T.add_to_reader).parameters)
-        self.assertIn('file_path', names)
-        self.assertNotIn('app_label', names)
+    def test_no_creation_tool_takes_an_app_label(self):
+        for name in sorted(T.TOOL_REGISTRY):
+            if not name.startswith('add_to_'):
+                continue
+            with self.subTest(tool=name):
+                self.assertNotIn('app_label', T._tool_signature(T.TOOL_REGISTRY[name]).parameters)
 
     def test_a_caller_cannot_pass_app_label(self):
-        kept, _ignored = T.sanitize_tool_args('add_to_reader', {'file_path': 'x.pdf',
-                                                                'app_label': 'reader_01'})
-        self.assertEqual('x.pdf', kept['file_path'])
+        port = T.primary_arg_name('add_to_reader')
+        kept, _ignored = T.sanitize_tool_args('add_to_reader', {port: 'x.pdf', 'app_label': 'reader_01'})
+        self.assertEqual('x.pdf', kept[port])
         self.assertNotIn('app_label', kept)
 
     def test_no_description_announces_it(self):
@@ -36,53 +36,41 @@ class AppLabelIsInternalTest(TestCase):
             with self.subTest(tool=name):
                 self.assertNotIn('app_label', described['args'])
 
-    def test_every_creation_tool_of_the_ten_apps_can_be_retargeted(self):
-        import inspect
-        for app in ('anonymizer', 'avatarizer', 'composer', 'converter', 'describer', 'enhancer',
-                    'imager', 'reader', 'synthesizer', 'transcriber'):
-            with self.subTest(app=app):
-                params = inspect.signature(T.TOOL_REGISTRY[f'add_to_{app}']).parameters
-                self.assertIn('app_label', params)
-                self.assertEqual(app, params['app_label'].default)
-
 
 class TwinCreatorIsDerivedTest(TestCase):
 
     def _register(self, registry, entries, installed):
         # The module namespace too : the derivation publishes `add_to_<twin>` there as well, and a
-        # stand-in left behind would be what the NEXT test of the run calls (vécu : the generic
-        # designation guard met this file's `_source` under the name `add_to_reader_01`).
+        # stand-in left behind would be what the NEXT test of the run calls.
         with mock.patch.dict(vars(T)), \
                 mock.patch.dict(T.TOOL_REGISTRY, registry, clear=True), \
                 mock.patch('wama.common.sandbox.load_registry', return_value=entries), \
-                mock.patch('wama.common.sandbox.sandbox_labels', return_value=installed):
+                mock.patch('wama.common.sandbox.sandbox_labels', return_value=installed), \
+                mock.patch.dict(T.TRIAD_SPECS, {'reader_01': T.TRIAD_SPECS.get('reader') or {}}):
             T._register_twin_creators()
             return dict(T.TOOL_REGISTRY)
 
-    def test_the_twin_tool_calls_its_source_with_the_twin_label_fixed(self):
-        registry = self._register({'add_to_reader': _source},
-                                  [{'label': 'reader_01', 'generated_from': 'reader'}],
-                                  ['reader_01'])
+    def test_the_twin_tool_is_the_derived_creator_of_the_twin(self):
+        registry = self._register({}, [{'label': 'reader_01', 'generated_from': 'reader'}], ['reader_01'])
         twin = registry['add_to_reader_01']
         self.assertEqual('add_to_reader_01', twin.__name__)
-        out = twin(None, 'users/1/temp/a.pdf', app_label='reader', language='fr')
-        self.assertEqual(('reader_01', 'users/1/temp/a.pdf', {'language': 'fr'}),
-                         (out['app_label'], out['file_path'], out['params']),
-                         'the label is FIXED, whatever the caller passes')
-        self.assertEqual(set(T._tool_signature(_source).parameters),
-                         set(T._tool_signature(twin).parameters), 'same public surface')
+        self.assertEqual('_card_creator.<locals>.creator', twin.__code__.co_qualname,
+                         'the derived creator, not a re-targeted source tool')
+        self.assertNotIn('app_label', T._tool_signature(twin).parameters)
+        with mock.patch.object(T, '_deposit_on_card', return_value={'item_id': 1}) as deposit:
+            twin(None)
+        self.assertEqual('reader_01', deposit.call_args.args[1],
+                         'it deposits on the TWIN, its label fixed by construction')
 
-    def test_a_source_that_cannot_be_retargeted_gives_no_twin_tool(self):
-        def legacy(user, file_path: str, **params):
+    def test_a_twin_not_installed_or_without_its_triad_gets_nothing(self):
+        registry = self._register({}, [{'label': 'reader_01', 'generated_from': 'reader'},
+                                       {'label': 'nowhere_01', 'generated_from': 'reader'}],
+                                  ['nowhere_01'])
+        self.assertEqual(set(), set(registry), 'reader_01 not installed ; nowhere_01 has no triad')
+
+    def test_a_name_already_taken_is_kept(self):
+        def kept(user, **params):
             return {'item_id': 1}
-        registry = self._register({'add_to_reader': legacy},
-                                  [{'label': 'reader_01', 'generated_from': 'reader'}],
-                                  ['reader_01'])
-        self.assertNotIn('add_to_reader_01', registry)
-
-    def test_a_twin_without_its_package_or_born_from_a_manifest_gets_nothing(self):
-        registry = self._register({'add_to_reader': _source},
-                                  [{'label': 'reader_01', 'generated_from': 'reader'},
-                                   {'label': 'writer_01', 'generated_from': None}],
-                                  ['writer_01'])
-        self.assertEqual({'add_to_reader'}, set(registry))
+        registry = self._register({'add_to_reader_01': kept},
+                                  [{'label': 'reader_01', 'generated_from': 'reader'}], ['reader_01'])
+        self.assertIs(kept, registry['add_to_reader_01'])

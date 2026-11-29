@@ -2214,10 +2214,12 @@ MECHANISMS = (
               "la main, leurs quatre alias et les outils de jumelle re-ciblés (`REMOVAL_LEDGER R250`)",
               'wama/tool_api.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11',
-              annexes=('wama/common/utils/media_paths.py', 'wama/common/utils/user_settings.py',
-                       'wama/common/tests/tests_tool_item_contract.py',
+              # `tool_api.py` is the home of `tool_api` too : this one is counted by its SYMBOL, and
+              # the bricks it reads are relations (`depends_on`), not annexes (one file, one owner).
+              annexes=('wama/common/tests/tests_tool_item_contract.py',
                        'wama/common/tests/tests_birth_settings.py'),
-              depends_on=('item_views',)),
+              symbol='_card_creator',
+              depends_on=('item_views', 'media_paths', 'user_settings')),
     Mechanism('license_audit', 'Audit des licences',
               "Vue dérivée : licences+auteurs des 4 registres, traversée par app. "
               "Un modèle SERVI relève des conditions d'usage de son service, une ligne par "

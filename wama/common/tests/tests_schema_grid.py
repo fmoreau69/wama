@@ -63,7 +63,10 @@ class GridValuesTest(TestCase):
         from wama.accounts.permissions import GROUP_PREFIX
         user = get_user_model().objects.create_user('grid', password='x')
         user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}communication')[0])
+        # The file under the tool's PORT argument (`primary_arg_name`, the card's port since
+        # 2026-11-26) : an unknown name would be dropped before the grid is reached.
         result = T.execute_tool('add_to_anonymizer',
-                                {'file_path': 'users/1/temp/x.jpg', 'blur_ratio': 2}, user)
+                                {T.primary_arg_name('add_to_anonymizer'): 'users/1/temp/x.jpg',
+                                 'blur_ratio': 2}, user)
         self.assertIn('error', result)
         self.assertIn('blur_ratio', result['error'])
