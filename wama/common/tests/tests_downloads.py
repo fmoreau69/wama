@@ -549,6 +549,14 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                                      folder_of=lambda i: given[i.pk])
                 self.assertEqual({'kick', 'Sonate Op.v2'}, {n.split('/')[0] for n, _d in archive.entries})
                 self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
+                # Another account never gets the files of this lot : the lot is read for the accounts
+                # that may see it (`_batch_read` → `scoping.visible_or_404`) before any content is chosen.
+                from wama.common.services.nightly_tests import get_test_dev_user, get_test_user
+                stranger = get_test_dev_user() if account == get_test_user() else get_test_user()
+                self.client.force_login(stranger)
+                for query in ({'content': 'inputs'}, {'content': 'all'}):
+                    self.assertEqual(404, self.client.get(url, query).status_code, query)
+                self.client.force_login(account)
                 # The queue says it : the lot of derived cards shows its ⬇ before any success.
                 from wama.common.utils.batch_common import build_batches_list
                 from wama.common.utils.batch_views import element_declaration
