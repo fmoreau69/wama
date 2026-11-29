@@ -1507,6 +1507,15 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   - le tirage automatique prend DÉJÀ `deepseek-v4-flash` pour l'assistant (plus haut, la mesure
     des outils natifs). Aucune déclaration ne réserve un modèle à une famille de tâches : suivre
     la recommandation de la DINUM est une décision de Fabien ;
+    ✅ **Tranché le 2026-11-28 par Fabien : pas de réservation.** *« WAMA sait le faire […] avec
+    wama-dev-ai, il y a des modèles spécialisés pour le code. »* Le travail sur le code a déjà son
+    lot : le **niveau développement** (`development_models.py`, tirage `benchmark_family='coding'`
+    l.223-226), lu par la surface de développement et par les rôles. Mesuré ce jour sur le compte
+    administrateur : 6 candidats, dont `albert:deepseek-v4-flash-0731` (admis par son rang, sans
+    score coding frais), et le tirage rend `albert:gemma-4-31b-it`. DeepSeek sert donc au code
+    quand sa mesure le place en tête, sans déclaration de plus. ⚠ Rien ne l'écarte de la
+    conversation ordinaire de l'assistant : c'est l'état voulu tant qu'aucune décision ne dit le
+    contraire ;
   - les nouveaux modèles ne répondent pas comme les anciens. Le concile et les rôles qui tiraient
     Mistral Small tireront un autre membre : à relire au premier concile après la bascule.
 - **ILaaS (fédération d'inférence de l'ESR) — déclarée le 2026-10-07**, source `ilaas`

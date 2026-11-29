@@ -2240,6 +2240,13 @@ pour ce que `themes.py` déclare autrement.
   surtout un écart entre délai déclaré et durée réelle. Une forme possible, à décider : dire le
   dépassement au rapport (un scénario hors délai est signalé, sans être tué), plutôt qu'une
   interruption dure.
+  ✅ **Tranché et livré le 2026-11-28** (Fabien : *« Signaler le dépassement, sans tuer »*,
+  `e8bf73348`) : `run_one` pose `over_time_s` (secondes au-delà de `timeout_s`, 0 dans le délai)
+  et `timeout_s` sur chaque résultat, le verdict restant celui du scénario ; le rapport compte
+  `summary.over_time`, `recent_reports` aussi, et la page « Exploitation » affiche « N hors
+  délai ». Garde : `tests_operations.NightlyReportsTest` (dépassement signalé et scénario vert,
+  contre-épreuve dans le délai). Les suites du stage `suite` gardent leur délai de
+  sous-processus, qui les arrête (rien à couper proprement dans un `manage.py test` détaché).
   ② **La suite du commun n'a rendu aucun verdict de novembre** : « dépassé 2400 s » les 1ᵉʳ, 8,
   15 et 22/11 — c'est le point 1 de 11.3, toujours ouvert. Le 22/11, la campagne hebdomadaire a
   aussi eu **406 échecs sur 442** (surtout des erreurs 500 sur les pages des jumelles) ; le
