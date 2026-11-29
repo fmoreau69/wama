@@ -594,6 +594,142 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         self.assertTrue(row.file.name.startswith(app_media_dir(self.app, other.pk, '')),
                         row.file.name)
 
+    # ── L'EMPLOI (2026-11-29, `ROUTE §10.7.14 ㉑`) : la ligne garde ce que la card FAIT du fichier ──
+
+    MASK = {'gesture': 'mask', 'mark': 0, 'was': {'start': 0.0, 'end': 3.0}}
+    SPLIT = {'gesture': 'split', 'mark': 1, 'was': {'start': 3.0, 'end': 7.0}, 'at': 5.0}
+
+    def _column_port(self):
+        """A port of this element model that a FILE column keeps, with a file stored on it."""
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.port_fields import port_field, store_port_inputs
+        kept = next((t for t in sorted(INPUT_TYPES) if INPUT_TYPES[t].get('kind') == 'file'
+                     and port_field(self.model, t)
+                     and self.model._meta.get_field(port_field(self.model, t)).get_internal_type()
+                     == 'FileField'), None)
+        if kept is None:
+            self.skipTest('this element model keeps no file port in a column')
+        store_port_inputs(self.card, kept, [self._received('kept.bin')])
+        self.card.refresh_from_db()
+        return kept
+
+    def test_the_use_of_a_port_keeps_the_gestures_of_the_card_each_list_under_its_track(self):
+        """Fabien, 2026-11-28 : the track belongs to the FILE, what a card does of it belongs to
+        the USE of the file by that card — kept in the row of its port, each list of gestures
+        under the NAME of its track (a file carries several)."""
+        from wama.common.utils.port_fields import (input_rows, port_edits, port_files,
+                                                   store_port_edits, store_port_inputs)
+        self.assertEqual({}, port_edits(self.card, self.port))
+        with self.assertRaises(ValueError):
+            store_port_edits(self.card, self.port, 'cuts', [self.MASK])   # no file : no gesture
+        store_port_inputs(self.card, self.port, [self._received('a.bin'), self._received('b.bin')])
+        store_port_edits(self.card, self.port, 'cuts', [self.MASK])
+        store_port_edits(self.card, self.port, 'parts', [self.MASK, self.SPLIT])
+        store_port_edits(self.card, self.port, 'cuts', [self.SPLIT], rank=1)
+        self.assertEqual({'cuts': [self.MASK], 'parts': [self.MASK, self.SPLIT]},
+                         port_edits(self.card, self.port))
+        self.assertEqual({'cuts': [self.SPLIT]}, port_edits(self.card, self.port, rank=1),
+                         'each file of the port has its own use')
+        self.assertEqual(['a.bin', 'b.bin'], self._names(port_files(self.card, self.port)))
+        self.assertEqual({'parts': [self.MASK, self.SPLIT]},
+                         store_port_edits(self.card, self.port, 'cuts', []))
+        store_port_edits(self.card, self.port, 'parts', [])
+        rows = input_rows(self.card, self.port)
+        self.assertEqual([{}, {'file': rows[1].file.name, 'tracks': {'cuts': [self.SPLIT]}}],
+                         [r.edits for r in rows], 'a row that keeps a file stays, emptied')
+
+    def test_a_port_kept_by_a_column_has_a_use_row_without_file_that_no_file_reader_sees(self):
+        from wama.common.utils.port_fields import (input_rows, port_edits, port_field, port_files,
+                                                   port_value, store_port_edits)
+        kept = self._column_port()
+        name = getattr(self.card, port_field(self.model, kept)).name
+        store_port_edits(self.card, kept, 'cuts', [self.MASK])
+        (row,) = input_rows(self.card, kept)
+        self.assertEqual(('', {'file': name, 'tracks': {'cuts': [self.MASK]}}),
+                         (row.file.name, row.edits))
+        self.assertEqual([name], [f.name for f in port_files(self.card, kept)],
+                         'the file stays read in its column')
+        self.assertEqual(name, port_value(self.card, kept).name)
+        self.assertEqual({'cuts': [self.MASK]}, port_edits(self.card, kept))
+        store_port_edits(self.card, kept, 'cuts', [])
+        self.assertEqual([], input_rows(self.card), 'the last gesture gone, so is the row')
+
+    def test_gestures_made_on_a_file_do_not_outlive_it(self):
+        from wama.common.utils.port_fields import (input_rows, port_edits, port_field,
+                                                   store_port_edits, store_port_inputs)
+        store_port_inputs(self.card, self.port, [self._received('old.bin')])
+        store_port_edits(self.card, self.port, 'cuts', [self.MASK])
+        store_port_inputs(self.card, self.port, [self._received('new.bin')])
+        self.assertEqual({}, port_edits(self.card, self.port))
+        kept = self._column_port()
+        store_port_edits(self.card, kept, 'cuts', [self.MASK])
+        # Replaced by the common gesture : the use row goes with the file it described …
+        store_port_inputs(self.card, kept, [self._received('other.bin')])
+        self.assertEqual([], input_rows(self.card, kept))
+        # … and replaced by any other path (a view that assigns the column) : read as none.
+        self.card.refresh_from_db()
+        store_port_edits(self.card, kept, 'cuts', [self.MASK])
+        field = port_field(self.model, kept)
+        type(self.card).objects.filter(pk=self.card.pk).update(**{field: 'users/0/elsewhere.bin'})
+        self.card.refresh_from_db()
+        self.assertEqual({}, port_edits(self.card, kept))
+
+    def test_a_use_row_without_file_follows_the_card_through_its_gestures(self):
+        """Copied with the card (its gestures with it), forgotten with it, never taken for a file :
+        the removal, its announce, the purge and the transfer go on as before."""
+        from django.contrib.auth import get_user_model
+        from wama.common.models import ElementInput, ReleasedFile
+        from wama.common.services.card_transfer import _hand_over_inputs
+        from wama.common.services.released_files import freed_by
+        from wama.common.services.retention import _purge_instance
+        from wama.common.utils.port_fields import input_rows, port_edits, store_port_edits
+        from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
+        kept = self._column_port()
+        store_port_edits(self.card, kept, 'cuts', [self.MASK])
+        copy = duplicate_instance(self.card)
+        self.assertEqual({'cuts': [self.MASK]}, port_edits(copy, kept), 'a copy keeps the cut')
+        store_port_edits(copy, kept, 'cuts', [self.MASK, self.SPLIT])
+        self.assertEqual({'cuts': [self.MASK]}, port_edits(self.card, kept),
+                         'two cards cut the same file each their own way')
+        self.assertNotIn('', freed_by([self.card]))
+        other = get_user_model().objects.create_user('use_row_heir', password='x')
+        _hand_over_inputs(copy, other)
+        self.assertEqual([other.pk], [r.user_id for r in input_rows(copy)])
+        release_card_files(self.card)
+        self.assertFalse(ElementInput.objects.filter(object_id=str(self.card.pk)).exists())
+        self.assertFalse(ReleasedFile.objects.filter(path='').exists())
+        _purge_instance(copy)
+        self.assertFalse(ElementInput.objects.filter(object_id=str(copy.pk)).exists())
+
+    def test_a_port_that_joins_the_table_brings_its_file_into_its_use_row(self):
+        """The migration condition (the council, 2026-11-26) : the day a column moves to the table,
+        its file enters the use row that already keeps its gestures. The former form of such a
+        migration (« create the row when the port has none ») would have skipped it, and the file
+        would have gone with the column."""
+        from wama.common.models import ElementInput
+        from wama.common.services.process_runs import address
+        from wama.common.utils.media_paths import app_media_dir
+        from wama.common.utils.port_fields import adopt_file, port_edits, port_files
+        name = f"{app_media_dir(self.app, self.user.id, 'input')}/moved.bin"
+        self._received('moved.bin')
+        where = address(self.card)
+        ElementInput.objects.create(**where, port=self.port, rank=0, user=self.user,
+                                    edits={'file': name, 'tracks': {'cuts': [self.MASK]}})
+        self.assertEqual([], port_files(self.card, self.port), 'a use row is not a file')
+        self.assertTrue(ElementInput.objects.filter(**where, port=self.port).exists(),
+                        'the former test of such a migration : it would have created nothing')
+        self.assertTrue(adopt_file(ElementInput, where, self.port, name, user_id=self.user.pk,
+                                   original_name='moved.bin'))
+        self.assertEqual([name], [f.name for f in port_files(self.card, self.port)])
+        self.assertEqual({'cuts': [self.MASK]}, port_edits(self.card, self.port),
+                         'the gestures are still those of this file')
+        self.assertEqual(1, ElementInput.objects.filter(**where, port=self.port).count())
+        self.assertFalse(adopt_file(ElementInput, where, self.port, 'users/0/other.bin',
+                                    user_id=self.user.pk), 'a port that holds a file keeps it')
+        other = {**where, 'object_id': '0'}
+        self.assertTrue(adopt_file(ElementInput, other, self.port, name, user_id=self.user.pk))
+        self.assertEqual(name, ElementInput.objects.get(**other, port=self.port).file.name)
+
     def test_the_generated_add_view_stores_a_port_without_column_in_the_table(self):
         """A model that brings a new nature opens a port that no column keeps : the add view
         generated for a twin receives it and stores it in the table — no migration. Measured on the

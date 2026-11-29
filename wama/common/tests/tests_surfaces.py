@@ -3748,6 +3748,17 @@ class TrackLanesTest(SimpleTestCase):
                          'a bound belongs to the segment it opens ; an event is taken within reach')
         self.assertEqual(['10s – 30s · verse', 'chorus', ''], out[11:])
 
+    def test_what_a_gesture_wrote_on_a_mark_is_drawn_not_read_as_an_attribute(self):
+        """2026-11-29 : a derived track marks what a gesture changed (`masked`, `touched`) — said
+        in words at hover, never listed as a value of the mark, never its caption."""
+        out = self._eval('''
+            var clock = function (t) { return t + 's'; };
+            return [T.titleOf({start: 0, end: 1, touched: true}, clock),
+                    T.titleOf({start: 0, end: 1, label: 'intro', masked: true, touched: true}, clock),
+                    T.captionOf({}, {start: 0, end: 1, touched: true, masked: true})];
+        ''')
+        self.assertEqual(['0s – 1s (retouché)', '0s – 1s · intro (masqué)', ''], out)
+
     def test_a_click_selects_one_ctrl_adds_shift_takes_a_range(self):
         out = self._eval('''
             return [T.picked([], 2, 'single'), T.picked([2], 2, 'single'), T.picked([1, 2], 2, 'single'),

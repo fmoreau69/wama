@@ -1060,16 +1060,60 @@ def unified_marks(request, app_name: str, pk):
             return JsonResponse({**result, 'track': track,
                                  **{name: states[track][name] for name in ('status', 'on_demand')
                                     if name in states[track]}})
+        # La piste se lit telle que la card la MONTRE : rejouée par les gestes qu'elle y a posés
+        # (`unified_marks_edit`), la dérivée à la place de sa source.
         answer = media_marks.marks_answer(
             result, instance, f'{app_name}#{pk}', track, seconds('start'), seconds('end'),
             limit=request.GET.get('limit'), offset=request.GET.get('offset'), tracks=tracks,
             facts={key: {name: state[name] for name in ('status', 'on_demand') if name in state}
                    for key, state in states.items()},
-            limits=(MARKS_PAGE, MARKS_PAGE_MAX), light=True)
+            limits=(MARKS_PAGE, MARKS_PAGE_MAX), light=True,
+            edits=media_marks.card_edits(instance))
     except Exception as e:
         logger.error(f"Error reading marks for {app_name}/{pk}: {e}")
         return JsonResponse({**result, 'error': str(e)}, status=500)
     return JsonResponse(answer, status=400 if 'error' in answer else 200)
+
+
+def unified_marks_edit(request, app_name: str, pk):
+    """Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
+    scinder, en fusionner, l'étiqueter —, ou défaire le dernier (`undo`), ou les retirer tous
+    (`reset`) : la route d'action de la zone temporelle, jumelle de l'outil `edit_item_marks` sur
+    le même corps (`media_marks.edit_card_track`). POST, corps JSON `{track, gesture, mark?, at?,
+    count?, set?, start?, end?, time?, to?, note?}`. Adressée comme l'aperçu ; il faut pouvoir
+    MODIFIER l'élément (son propriétaire, ou un collaborateur — `scoping.can_edit`), le voir ne
+    suffit pas. Le fichier et sa piste ne sont jamais modifiés : la card garde sa liste de gestes,
+    dans la ligne d'emploi de son port (`port_fields.store_port_edits`)."""
+    import json
+
+    from . import media_marks
+    from .scoping import can_edit
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST attendu'}, status=405)
+    instance, refusal = _viewed_item(request, app_name, pk)
+    if refusal is not None:
+        return refusal
+    if not can_edit(request.user, instance):
+        return HttpResponseForbidden("Cet élément n'est pas modifiable par ce compte.")
+    try:
+        asked = json.loads(request.body or b'{}')
+    except ValueError:
+        asked = None
+    if not isinstance(asked, dict) or not asked.get('track') or not asked.get('gesture'):
+        return JsonResponse({'error': "Corps attendu : {track, gesture, …}."}, status=400)
+    result = {'app': app_name, 'id': instance.pk}
+    details = {name: asked[name] for name in ('at', 'count', 'set', 'start', 'end', 'time', 'to', 'note')
+               if name in asked}
+    try:
+        done = media_marks.edit_card_track(
+            instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),
+            by=getattr(request.user, 'username', '') or '', **details)
+    except media_marks.EditRefused as refused:
+        return JsonResponse({**result, 'error': str(refused)}, status=400)
+    except Exception as e:
+        logger.error(f"Error editing marks for {app_name}/{pk}: {e}")
+        return JsonResponse({**result, 'error': str(e)}, status=500)
+    return JsonResponse({**result, **done})
 
 
 def unified_preview(request, app_name: str, pk: int):

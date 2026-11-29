@@ -237,7 +237,9 @@ def port_files(element, port: str) -> list:
     if port_field(element, port):
         value = port_value(element, port)
         return [value] if value else []
-    rows = [row.file for row in input_rows(element, port)]
+    # Une ligne d'EMPLOI sans fichier (elle ne porte que des gestes, `store_port_edits`) n'est pas
+    # un fichier : le port se lit comme si elle n'était pas là.
+    rows = [row.file for row in input_rows(element, port) if row.file]
     if rows:
         return rows
     value = _legacy_value(element, port)
@@ -270,6 +272,9 @@ def store_port_inputs(element, port: str, received) -> int:
     if field:
         if received:
             received[0].assign(element, field)
+            # Le fichier du port est REMPLACÉ : les gestes posés sur l'ancien (sa ligne d'emploi,
+            # sans fichier) n'ont plus d'objet.
+            _rows(element, canonical_port(element, port)).delete()
         return 1 if received else 0
     from wama.common.models import ElementInput
     from wama.common.services.process_runs import address
@@ -323,6 +328,7 @@ def release_inputs(element, port=None) -> int:
     try:
         from wama.common.utils.queue_duplication import release_held_file
         for row in input_rows(element, port):
+            # (Une ligne d'emploi sans fichier ne libère rien : la règle refuse un nom vide.)
             if release_held_file(element, row.file.name, holder=row, holder_field='file',
                                  origin=f'port {row.port}'):
                 released += 1
@@ -345,14 +351,23 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
         from wama.common.models import ElementInput
         from wama.common.services.process_runs import address
         for row in input_rows(source):
+            # La copie garde l'EMPLOI : le fichier et ce que la card en fait (ses gestes).
             new = ElementInput(**address(target), port=row.port, rank=row.rank,
-                               original_name=row.original_name, user_id=target.user_id)
-            if own_files:
+                               original_name=row.original_name, user_id=target.user_id,
+                               edits=dict(row.edits or {}))
+            if own_files and row.file:
                 with row.file.open('rb') as handle:
                     new.file.save(row.original_name or row.file.name.rsplit('/', 1)[-1],
                                   File(handle), save=False)
+                # Le fichier est recopié sous un autre nom : ses gestes le suivent.
+                if new.edits.get('file') == row.file.name:
+                    new.edits['file'] = new.file.name
             else:
                 new.file = row.file.name
+            if not row.file and row.edits and row.edits.get('file') == _use_file(source, row.port, row.rank):
+                # Un port que garde une COLONNE : la copie a la sienne (le même fichier, ou sa
+                # recopie chez un autre propriétaire) — ses gestes désignent celui-là.
+                new.edits['file'] = _use_file(target, row.port, row.rank)
             new.save()
             copied += 1
     except Exception:
@@ -360,3 +375,98 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
         logging.getLogger(__name__).warning('[port_fields] entrées de %s non recopiées', source,
                                             exc_info=True)
     return copied
+
+
+# ── L'EMPLOI : ce que la card FAIT du fichier d'un port (2026-11-29, `ROUTE §10.7.14 ㉑`) ──────────
+# Décision de Fabien du 2026-11-28 (proposition (a'), conditions du concile) : une ligne de la table
+# est l'EMPLOI d'un port par une card — son fichier et les GESTES que la card pose sur ses pistes
+# (`ElementInput.edits`). La piste appartient au fichier (`media_marks`), les gestes à l'emploi :
+# deux cards coupent différemment la même vidéo. Chaque liste de gestes NOMME sa piste (un fichier
+# en porte plusieurs) ; l'unicité (card, port, rang) est celle de la table. Un port que garde une
+# COLONNE reçoit, au premier geste, une ligne SANS fichier, qui ne porte que ses gestes et s'en va
+# avec le dernier ; tout lecteur d'un fichier l'ignore (`port_files`, `release_inputs`,
+# `copy_inputs`, le retrait, la purge, le transfert).
+
+def _use_file(element, port: str, rank: int = 0) -> str:
+    """Le nom du fichier de `port` au rang `rank` sur `element`, '' quand il n'y en a pas."""
+    files = port_files(element, canonical_port(element, port))
+    return (getattr(files[rank], 'name', '') or '') if 0 <= rank < len(files) else ''
+
+
+def _use_row(element, port: str, rank: int = 0):
+    return next((row for row in input_rows(element, canonical_port(element, port))
+                 if row.rank == rank), None)
+
+
+def port_edits(element, port: str, rank: int = 0) -> dict:
+    """Les GESTES que la card a posés sur les pistes du fichier de `port` (rang `rank`) :
+    `{clé de piste du fichier: [geste, …]}`, {} sans geste. Des gestes posés sur un AUTRE fichier
+    que celui que le port porte aujourd'hui (il a été remplacé) ne se lisent plus : ils n'ont plus
+    d'objet. Ne lève jamais."""
+    try:
+        stored = getattr(_use_row(element, port, rank), 'edits', None) or {}
+        name = _use_file(element, port, rank)
+        if not isinstance(stored, dict) or not name or stored.get('file') != name:
+            return {}
+        tracks = stored.get('tracks')
+        return {str(key): list(edits) for key, edits in tracks.items()
+                if isinstance(edits, list) and edits} if isinstance(tracks, dict) else {}
+    except Exception:
+        return {}
+
+
+def store_port_edits(element, port: str, track: str, edits, rank: int = 0) -> dict:
+    """Range la liste `edits` des gestes de la piste `track` du fichier de `port` (rang `rank`) —
+    une liste vide la retire. Rend ce qui est rangé pour cet emploi (`port_edits`). Un port que
+    garde une colonne reçoit sa ligne d'emploi sans fichier ; elle s'en va quand il n'y reste aucun
+    geste (une ligne qui garde un fichier reste, vidée). Lève `ValueError` quand le port ne porte
+    aucun fichier à ce rang : un geste se pose sur un fichier."""
+    from django.db import transaction
+    from wama.common.models import ElementInput
+    from wama.common.services.process_runs import address
+    port = canonical_port(element, port)
+    name = _use_file(element, port, rank)
+    if not name:
+        raise ValueError(f"le port « {port} » ne porte aucun fichier au rang {rank}")
+    with transaction.atomic():
+        kept = port_edits(element, port, rank)        # des gestes périmés ne se reportent pas
+        kept.pop(str(track), None)
+        if edits:
+            kept[str(track)] = list(edits)
+        row = _use_row(element, port, rank)
+        if not kept:
+            if row is not None and not row.file:
+                row.delete()
+            elif row is not None and row.edits:
+                row.edits = {}
+                row.save(update_fields=['edits'])
+            return {}
+        if row is None:
+            row = ElementInput(**address(element), port=port, rank=rank, user_id=element.user_id)
+        row.edits = {'file': name, 'tracks': kept}
+        row.save()
+    return kept
+
+
+def adopt_file(rows, address: dict, port: str, name: str, *, user_id, original_name: str = '') -> bool:
+    """Un port QUITTE sa colonne pour la table : son fichier entre dans la ligne d'emploi qui
+    existe déjà (celle, sans fichier, qui garde ses gestes — ils restent ceux de ce fichier), sinon
+    dans une ligne neuve. `rows` : le modèle des lignes — celui de la MIGRATION qui déplace la
+    colonne (`apps.get_model('common', 'ElementInput')`), d'où des arguments tout en données.
+    Rend False sans rien écrire quand le port porte déjà un fichier dans la table.
+
+    ⚠ La forme d'avant (« créer la ligne si le port n'en a aucune », migration de l'avatar) aurait
+    SAUTÉ un port qui n'avait qu'une ligne d'emploi : son fichier ne serait jamais entré dans la
+    table, et serait parti avec la colonne."""
+    held = rows.objects.filter(**address, port=port)
+    if not name or held.exclude(file='').exists():
+        return False
+    use = held.filter(rank=0).first()
+    if use is None:
+        rows.objects.create(**address, port=port, rank=0, file=name,
+                            original_name=(original_name or '')[:255], user_id=user_id)
+    else:
+        use.file = name
+        use.original_name = (original_name or '')[:255]
+        use.save(update_fields=['file', 'original_name'])
+    return True

@@ -33520,3 +33520,42 @@ transcription ; une piste de plus de 2 000 marques ouvre sur ses 2 000 première
 aucune card réelle n'a encore de piste lisible sur les comptes de test (aucune analyse n'a
 tourné) — le rendu a été vu sur un élément fictif, pas sur un morceau réel.
 **🔚 Suite** : ranger les gestes (a'), puis les gestes sur la card.
+
+---
+
+## §PALIER — 2026-11-29, LES GESTES RANGÉS dans l'emploi du fichier (proposition (a'), fonctionnel)
+
+> Détail : `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` (« les GESTES rangés dans l'emploi du
+> fichier ») et `INPUT_MODEL_MATCHING §6.13` (« La ligne est l'EMPLOI d'un port » — à lire avant de
+> porter une app dans la table des entrées). Commit local, rien poussé.
+
+**Livré.** La ligne d'`ElementInput` est l'EMPLOI d'un port par une card : son fichier et ce que la
+card en fait (`edits` : les gestes posés sur les pistes de ce fichier, chaque liste sous le nom de
+sa piste). Un port que garde une colonne a une ligne SANS fichier le temps de ses gestes ; tout
+lecteur d'un fichier l'ignore ; `port_fields.adopt_file` y fera entrer le fichier le jour où la
+colonne rejoint la table. Poser un geste : `media_marks.edit_card_track` (masquer, scinder,
+fusionner, étiqueter ; `undo` retire le dernier, `reset` tous), par l'outil `edit_item_marks` de
+l'assistant et la route d'action `common:api_marks_edit`, un seul corps. La piste se lit alors
+telle que la card la montre (dérivée), pour l'assistant comme pour la zone temporelle ; la piste
+du fichier n'est jamais modifiée.
+
+**🔴 Migration.** `common/0044_elementinput_edits` (une colonne, défaut gardé en base) est DÉJÀ
+appliquée sur la base en service, le 29/11 — avant que le modèle ne la nomme, pour qu'aucun
+processus ne lise une colonne absente. Rien à jouer à la relance pour elle.
+
+**Vérifié.** Classes touchées : 208 tests verts, puis 48 après retouches ; périmètre élargi 254 sur
+257 (les 3 autres : `blur_depth_span` de l'anonymizer, travail d'une autre session). 18
+contre-épreuves rouges sur 18 (une 19ᵉ, verte, a montré une garde en double, retirée). Sur la base
+RÉELLE, par la porte de l'assistant : geste posé sur `converter#54` (compte de test), ligne d'emploi
+sans fichier créée, piste relue masquée, fichier intact, geste défait, ligne repartie.
+⚠ Cette épreuve a lancé sur place l'analyse des plans de `users/1/anonymizer/input/biovam.mp4`
+(le fichier que cette card de test désigne) : sa piste « plans » est désormais rangée à côté de lui.
+
+**Non couvert.** Un port de la table qui porte PLUSIEURS médias analysés (les gestes de chaque
+rang lus par la card) : tenu au niveau du port, pas au niveau de la card. Le session qui portait la
+table des entrées n'était plus active (close le 28/11 au soir, arbre propre) : l'avis est dans
+`INPUT_MODEL_MATCHING §6.13`.
+
+**⏳ Restes.** Les gestes À L'ÉCRAN (la zone les dessine, aucun bouton encore) ; la coupe
+MATÉRIALISÉE avant un traitement et lue par l'aperçu (un segment masqué reste traité et joué) ; les
+gestes sur la piste d'un résultat ; `extract`. **🔚 Suite** : les gestes sur la card.

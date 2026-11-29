@@ -961,13 +961,18 @@ def extent(marks: Iterable[dict]) -> dict:
     return {'count': count, 'start': low, 'end': None if is_open else high}
 
 
-def outline(card, tracks: Optional[Iterable[Track]] = None) -> Dict[str, dict]:
+def outline(card, tracks: Optional[Iterable[Track]] = None,
+            edits: Optional[Dict[str, Iterable[dict]]] = None) -> Dict[str, dict]:
     """L'INDEX des pistes d'une card, dans l'ordre déclaré : pour chacune ce qu'elle dit
     d'elle-même (`describe`), le nombre de ses marques et leur étendue (`extent`) — de quoi
     afficher « Situations — 69 » ou répondre « que porte cette card ? » sans rendre une marque.
-    `tracks` : des pistes dites sur place, comme pour `read_tracks`."""
+    `tracks` : des pistes dites sur place, comme pour `read_tracks`. `edits` : `{clé: liste de
+    gestes}` — ces pistes se comptent DÉRIVÉES, telles qu'on les montre (`read_derived`)."""
     cache = _context(card, tracks)
-    return {key: {**describe(track), **extent(_read(card, track, cache))}
+    edits = dict(edits or {})
+    return {key: {**describe(track), **extent(
+                _derived(card, track, edits[key], cache, TOLERANCE)[0] if key in edits
+                else _read(card, track, cache))}
             for key, track in cache[_STATED].items()}
 
 

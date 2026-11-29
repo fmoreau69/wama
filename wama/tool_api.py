@@ -3442,28 +3442,9 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
     """
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.catalog import marks
-    from wama.common.services.journal import sources
-
-    # Le modèle des cards de l'app : celui que le journal connaît (les trois mondes y entrent, le
-    # Lab compris), donc l'`app` et l'`id` que `list_my_items` a rendus.
-    known = sources()
-    holders = [s for s in known if s.app == app]
-    stating = ', '.join(sorted({s.app for s in known if marks.tracks_of(s.model)})) or '—'
-    if not holders:
-        return {'error': f"App inconnue : '{app}'. Apps dont les éléments portent des pistes : "
-                         f"{stating}."}
-    # Les pistes DÉCLARÉES le sont par modèle ; celles des FICHIERS qu'une card emploie (les plans
-    # de sa vidéo, la structure de son audio — `media_marks.card_tracks`) se lisent sur la card :
-    # les modèles qui déclarent passent d'abord, aucun n'est écarté.
-    holders.sort(key=lambda s: not marks.tracks_of(s.model))
-    holder = instance = None
-    for holder in holders:
-        instance = holder.model.objects.filter(pk=pk).first()
-        if instance is not None:
-            break
-    if instance is None:
-        return {'error': f"Élément #{pk} introuvable dans '{app}'."}
+    instance, holder, stating, refusal = _marked_item(app, pk)
+    if refusal:
+        return refusal
     if refusal := _foreign_item(user, instance, holder.champ_user):
         return refusal
 
@@ -3484,14 +3465,42 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
                 'hint': "Analyse en file : redemander dans quelques instants."
                         if states[track]['status'] == 'pending' else
                         "L'analyse de ce fichier n'a pas abouti."}
+    # Les GESTES que l'élément a posés sur les pistes de ses fichiers (masquer, scinder… —
+    # `edit_item_marks`) : la piste se lit telle qu'il la montre, la dérivée à la place de sa source.
     return _marks_answer(result, instance, f'{app}#{pk}', track, start, end, within_track,
                          within_mark, limit, offset, tracks=tracks,
                          facts={key: {name: state[name] for name in ('status', 'on_demand')
-                                      if name in state} for key, state in states.items()})
+                                      if name in state} for key, state in states.items()},
+                         edits=media_marks.card_edits(instance))
+
+
+def _marked_item(app: str, pk):
+    """L'élément `pk` de l'app `app` pour une lecture ou un geste sur ses pistes : `(élément, sa
+    source du journal, les apps qui déclarent des pistes, None)`, ou le refus en dernier. Le modèle
+    des cards de l'app est celui que le journal connaît (les trois mondes y entrent, le Lab
+    compris), donc l'`app` et l'`id` que `list_my_items` a rendus. L'accès n'est pas jugé ici."""
+    from wama.common.catalog import marks
+    from wama.common.services.journal import sources
+    known = sources()
+    holders = [s for s in known if s.app == app]
+    stating = ', '.join(sorted({s.app for s in known if marks.tracks_of(s.model)})) or '—'
+    if not holders:
+        return None, None, stating, {
+            'error': f"App inconnue : '{app}'. Apps dont les éléments portent des pistes : "
+                     f"{stating}."}
+    # Les pistes DÉCLARÉES le sont par modèle ; celles des FICHIERS qu'une card emploie (les plans
+    # de sa vidéo, la structure de son audio — `media_marks.card_tracks`) se lisent sur la card :
+    # les modèles qui déclarent passent d'abord, aucun n'est écarté.
+    holders.sort(key=lambda s: not marks.tracks_of(s.model))
+    for holder in holders:
+        instance = holder.model.objects.filter(pk=pk).first()
+        if instance is not None:
+            return instance, holder, stating, None
+    return None, None, stating, {'error': f"Élément #{pk} introuvable dans '{app}'."}
 
 
 def _marks_answer(result: dict, holder, name: str, track, start, end, within_track, within_mark,
-                  limit, offset, tracks=None, facts=None) -> dict:
+                  limit, offset, tracks=None, facts=None, edits=None) -> dict:
     """La réponse d'une lecture de marques pour un porteur quel qu'il soit : une card et ses pistes
     (`get_item_marks`), un fichier et ses pistes dites sur place (`get_file_marks`). Le corps est
     COMMUN à la page (`media_marks.marks_answer`, que lit aussi la zone temporelle d'une card) ;
@@ -3499,7 +3508,69 @@ def _marks_answer(result: dict, holder, name: str, track, start, end, within_tra
     from wama.common.utils import media_marks
     return media_marks.marks_answer(result, holder, name, track, start, end, within_track,
                                     within_mark, limit, offset, tracks=tracks, facts=facts,
-                                    limits=(MARKS_LIMIT, MARKS_LIMIT_MAX))
+                                    limits=(MARKS_LIMIT, MARKS_LIMIT_MAX), edits=edits)
+
+
+@tool_effect(WRITE)
+def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int = None,
+                    at: float = None, count: int = None, values: dict = None,
+                    start: float = None, end: float = None, time: float = None, to: float = None,
+                    note: str = '', confirm: bool = False) -> dict:
+    """
+    Make one gesture on a track of an item's input media file — mask a segment (the item will
+    skip it), split one, merge several, label one, retime it — or undo the last gesture, or
+    reset the track. The file itself and what WAMA detected in it are never modified: the item
+    keeps its own list of gestures, replayed each time the track is read, so two items can cut
+    the same file differently.
+
+    Read the track first (`get_item_marks`): `mark` is the rank of the mark AS THE ITEM SHOWS IT
+    (after the gestures already made). Only a track of an INPUT file that states gestures takes
+    them (in `get_item_marks`, its `gestures` list is not empty and `edits` is "derived"); the
+    track of a result does not, and a transcript is corrected on its editing page.
+
+    Args:
+        app:     app id the item belongs to.
+        pk:      item id.
+        track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
+        gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add" or
+                 "delete" — among those the track states; "undo" removes the last gesture made on
+                 this track; "reset" removes them all (back to the file's own track).
+        mark:    rank of the mark the gesture is made on (not for "add", "undo", "reset").
+        at:      "split": where to cut, on the track's axis (seconds).
+        count:   "merge": how many marks to merge, from `mark` on (default 2).
+        values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}.
+        start, end: "retime", "add": the new bounds.
+        time:    "add" on a track of events: the instant.
+        to:      "move": the new position on the axis; "reorder": the new rank.
+        note:    a word on why, kept with the gesture.
+        confirm: required true for "reset" — it discards every gesture made on the track.
+
+    Returns:
+        {"app","id","track","gesture","edits": gestures now kept for this track,
+         "count": marks the track shows,"masked": how many of them are masked,
+         "skipped": older gestures that no longer apply}
+        or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    instance, _holder, _stating, refusal = _marked_item(app, pk)
+    if refusal:
+        return refusal
+    from wama.common.utils import media_marks
+    from wama.common.utils.scoping import can_edit
+    if not can_edit(user, instance):
+        return {'error': 'forbidden',
+                'hint': "Cet élément n'est pas modifiable par ce compte."}
+    # Tout retirer efface le travail fait sur la piste (chaque geste, lui, se défait) : à confirmer.
+    if gesture == media_marks.RESET and not confirm:
+        return _unconfirmed("Retirer tous les gestes de la piste", app=app, id=pk, track=track)
+    try:
+        done = media_marks.edit_card_track(
+            instance, track, gesture, mark, by=getattr(user, 'username', '') or '',
+            at=at, count=count, set=values, start=start, end=end, time=time, to=to, note=note)
+    except media_marks.EditRefused as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+    return {'app': app, 'id': pk, **done}
 
 
 @tool_effect(READ)
@@ -5287,6 +5358,7 @@ TOOL_REGISTRY = {
     # pistes, puis une piste, bornée ou non à une plage — par le lecteur commun (`catalog/marks`),
     # donc pour toute app qui déclare des pistes, sans une ligne par app.
     'get_item_marks':   get_item_marks,
+    'edit_item_marks':  edit_item_marks,
     'get_file_marks':   get_file_marks,
     # VERBES DE CYCLE — premières ÉCRITURES. 🔴 Transverses par leur nom, donc NI `tool_accessible`
     # NI `AppAccessMiddleware` ne les gardent : la garde d'app est écrite DANS leurs corps
@@ -7340,6 +7412,9 @@ ROUTE_TOOLS = {
     'common:api_process_on_selection': 'start_process_on_items',
     # A step run on every card of a batch (2026-11-18), from the band of its mother card.
     'common:api_process_on_batch': 'start_process_on_batch',
+    # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call
+    # `media_marks.edit_card_track`.
+    'common:api_marks_edit': 'edit_item_marks',
     # Sorting of 2026-11-16 : routes an existing tool already did, body against body — each line
     # names what both sides call.
     'common:api_notifications_list': 'list_my_notifications',     # `notification_list`

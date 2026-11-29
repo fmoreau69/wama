@@ -381,7 +381,8 @@ class CardFileTracksTest(TestCase):
         registry.start()
         self.addCleanup(registry.stop)
         mm.register_producer(mm.Producer(
-            track=marks.Track(self.KEY, 'Cuts', kind=DataType.SEGMENTS, origin=self.KEY),
+            track=marks.Track(self.KEY, 'Cuts', kind=DataType.SEGMENTS, origin=self.KEY,
+                              gestures=('mask', 'split', 'merge'), edits=marks.DERIVED),
             natures=('image', 'video'), detect=f'{__name__}:witness_frames'))
         self.moi = _utilisateur('moi_card_tracks')
         self.item = _item(self.moi)
@@ -506,6 +507,88 @@ class CardFileTracksTest(TestCase):
         self.assertEqual((False, [self.KEY]), (apart['held'], [t['key'] for t in apart['tracks']]))
         self.assertEqual({}, self.mm.card_face_marks(self.item, f'users/{self.moi.pk}/notes.txt'))
         self.assertEqual({}, self.mm.card_face_marks(self.item, ''))
+
+    def test_a_gesture_of_the_item_is_kept_with_its_use_of_the_file_and_replayed(self):
+        """2026-11-29 (Fabien, 2026-11-28 : the track goes with the FILE, the gestures with the
+        USE of the file by the item) : a gesture made on the track of an input file is kept in the
+        row of its port, the track read as the item shows it — and the file's own track, like
+        another item that uses the same file, stays whole. The assistant's tool and the page's
+        route are one body."""
+        from unittest import mock
+        from django.urls import reverse
+        image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
+        for rel in (image, video):
+            self.assertTrue(self.mm.make_media_marks(rel, self.KEY))
+        port = dict((rel, place) for place, rel in self.mm.card_media(self.item))[image]
+        key = f'{port}.{self.KEY}'
+        done = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=0)
+        self.assertEqual((1, 2, 1, []),
+                         (done.get('edits'), done.get('count'), done.get('masked'), done.get('skipped')),
+                         done)
+        read = T.get_item_marks(self.moi, 'imager', self.item.pk, track=key)
+        self.assertEqual(([True, None], 1),
+                         ([m['mark'].get('masked') for m in read['marks']], read['edited']))
+        listed = {t['key']: t for t in T.get_item_marks(self.moi, 'imager', self.item.pk)['tracks']}
+        self.assertEqual((1, None), (listed[key].get('edited'),
+                                     listed[f'output_video.{self.KEY}'].get('edited')))
+        self.assertFalse(any(m.get('masked') for m in self.mm.read_media_tracks(image)[self.KEY]),
+                         'the track of the file is never modified')
+        twin = _item(self.moi)
+        type(twin).objects.filter(pk=twin.pk).update(reference_image=image)
+        other_use = T.get_item_marks(self.moi, 'imager', twin.pk, track=key)
+        self.assertEqual(([None, None], False),
+                         ([m['mark'].get('masked') for m in other_use['marks']], 'edited' in other_use),
+                         'another item cuts the same file its own way')
+
+        self.client.force_login(self.moi)
+        edit = reverse('common:api_marks_edit', args=['imager', self.item.pk])
+
+        def post(**body):
+            return self.client.post(edit, data=json.dumps({'track': key, **body}),
+                                    content_type='application/json')
+        split = post(gesture='split', mark=1, at=5).json()
+        self.assertEqual((2, 3, 1), (split['edits'], split['count'], split['masked']))
+        shown = self.client.get(reverse('common:unified_marks', args=['imager', self.item.pk]),
+                                {'track': key}).json()
+        self.assertEqual([{'start': 0.0, 'end': 3.0, 'masked': True, 'touched': True},
+                          {'start': 3.0, 'end': 5.0, 'touched': True},
+                          {'start': 5.0, 'end': 7.0, 'touched': True}],
+                         [m['mark'] for m in shown['marks']], 'the page draws the derived track')
+        self.assertEqual(2, shown['edited'])
+        counted = {t['key']: t['count'] for t in self.client.get(
+            reverse('common:unified_marks', args=['imager', self.item.pk])).json()['tracks']}
+        self.assertEqual(3, counted[key], 'the index counts the track as the item shows it')
+        self.assertEqual((1, 2), tuple(post(gesture='undo').json()[n] for n in ('edits', 'count')))
+        self.assertEqual((0, 0), tuple(post(gesture='reset').json()[n] for n in ('edits', 'masked')))
+        self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
+
+        # What cannot be done is said, and changes nothing.
+        said = [T.edit_item_marks(self.moi, 'imager', self.item.pk, f'output_video.{self.KEY}',
+                                  'mask', mark=0).get('error', ''),
+                T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'delete', mark=0).get('error', ''),
+                T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'undo').get('error', ''),
+                T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'split', mark=0, at=99).get('error', ''),
+                T.edit_item_marks(self.moi, 'imager', self.item.pk, 'absent', 'mask', mark=0).get('error', ''),
+                T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'reset').get('error', '')]
+        for expected, got in zip(('RÉSULTAT', 'ne le permet pas', 'Aucun geste', 'coupe', 'inconnue',
+                                  'confirm=true'), said):
+            self.assertIn(expected, got)
+        self.assertEqual(400, post(gesture='split', mark=0, at=99).status_code)
+        self.assertEqual(400, self.client.post(edit, data='{}', content_type='application/json').status_code)
+        self.assertEqual(405, self.client.get(edit).status_code)
+        stranger = _utilisateur('autre_gestes')
+        self.assertEqual('forbidden', T.edit_item_marks(stranger, 'imager', self.item.pk, key,
+                                                        'mask', mark=0).get('error'))
+        self.client.force_login(stranger)
+        self.assertIn(post(gesture='mask', mark=0).status_code, (403, 404))
+        # Seeing an item is not editing it : a viewer who may open its preview is refused the gesture.
+        from wama.common.utils import preview_utils
+        with mock.patch.object(preview_utils.PreviewRegistry, 'check_permission', return_value=True):
+            self.assertEqual(200, self.client.get(
+                reverse('common:unified_marks', args=['imager', self.item.pk])).status_code)
+            self.assertEqual(403, post(gesture='mask', mark=0).status_code)
+        self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
         self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')

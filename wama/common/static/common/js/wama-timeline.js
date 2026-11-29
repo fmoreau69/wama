@@ -178,6 +178,10 @@
             .filter(function (b) { return b && b[1] > b[0]; });
     }
 
+    /** Ce qu'une marque porte pour le DESSIN, et non pour être lu : ses bornes, et ce qu'une piste
+     *  dérivée y écrit (masquée, retouchée par un geste). */
+    var DRAWN = ['start', 'end', 'time', 'masked', 'touched'];
+
     /** Ce qu'on LIT d'une marque au survol (jamais la couleur seule) : ses bornes et ce que sa
      *  piste lui fait porter. `clock(secondes)` : l'horloge de l'axe. */
     function titleOf(mark, clock) {
@@ -185,9 +189,10 @@
         var when = mark.time != null ? clock(b[0])
             : clock(b[0]) + ' – ' + (mark.end == null ? '…' : clock(b[1]));
         var said = Object.keys(mark).filter(function (k) {
-            return ['start', 'end', 'time', 'masked'].indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
+            return DRAWN.indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
         }).map(function (k) { return String(mark[k]); });
-        return when + (said.length ? ' · ' + said.join(' · ') : '') + (mark.masked ? ' (masqué)' : '');
+        return when + (said.length ? ' · ' + said.join(' · ') : '')
+            + (mark.masked ? ' (masqué)' : (mark.touched ? ' (retouché)' : ''));
     }
 
     /** Le texte qu'un segment assez large porte : ce que sa piste colore, sinon son premier
@@ -196,7 +201,7 @@
         var by = track && track.color_by;
         if (by && mark[by] != null && mark[by] !== '') return String(mark[by]);
         var names = Object.keys(mark).filter(function (k) {
-            return ['start', 'end', 'time', 'masked'].indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
+            return DRAWN.indexOf(k) < 0 && mark[k] != null && mark[k] !== '';
         });
         return names.length ? String(mark[names[0]]) : '';
     }

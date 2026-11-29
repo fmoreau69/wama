@@ -1710,7 +1710,13 @@ MECHANISMS = (
               "qui l'a quittée (`legacy=`, vidée à l'écriture) ; `store_by_nature` range une "
               "entrée que plusieurs ports se disputent sur celui de sa nature (l'avatar : photo OU "
               "objet 3D), les autres vidés. `element_value` : un NOM de "
-              "déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port",
+              "déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port. "
+              "Une ligne de la table est l'EMPLOI d'un port (2026-11-29, décision de Fabien du "
+              "28/11) : son fichier et ce que la card en fait — `edits`, les gestes posés sur les "
+              "pistes de ce fichier, chaque liste sous le nom de sa piste (`store_port_edits` / "
+              "`port_edits`, périmés quand le fichier change) ; un port que garde une colonne a "
+              "alors une ligne SANS fichier, que tout lecteur d'un fichier ignore, et le jour où "
+              "sa colonne rejoint la table son fichier entre dans cette ligne (`adopt_file`)",
               'wama/common/utils/port_fields.py', 'docs/construction/ui/INPUT_MODEL_MATCHING.md',
               depends_on=('source_ingest',)),
     # Garde de SORTIE, distincte de l'ingest : l'ingest sait CHERCHER, celle-ci dit OÙ il a le
@@ -3883,11 +3889,17 @@ MECHANISMS = (
               "dites sans être lues), et la route `common:unified_marks` "
               "(`/common/marks/<surface>/<clé>/`, adressée et gardée comme l'aperçu) rend leurs "
               "lignes ALLÉGÉES par pages ou par fenêtre — le corps de l'outil de l'assistant "
-              "(`marks_answer`), lu par la zone temporelle d'une card (`time_zone`)",
+              "(`marks_answer`), lu par la zone temporelle d'une card (`time_zone`). Les GESTES "
+              "(2026-11-29) : ce qu'une card fait de la piste d'un de ses fichiers d'entrée — "
+              "masquer, scinder, fusionner, étiqueter ; défaire le dernier, tout retirer — se pose "
+              "par `edit_card_track` (la porte des gestes de `marks`, daté et signé), se range "
+              "dans l'emploi du port (`port_fields`), et la piste se lit alors DÉRIVÉE, telle que "
+              "la card la montre (`card_edits`) ; la piste du fichier n'est jamais modifiée. "
+              "Outil `edit_item_marks`, route d'action `common:api_marks_edit`",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),
-              depends_on=('marks', 'playback_copy')),
+              depends_on=('marks', 'playback_copy', 'port_fields')),
     Mechanism('media_paths', 'Chemins média',
               "Emplacements canoniques des entrées/sorties par app et par utilisateur "
               "(`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la "

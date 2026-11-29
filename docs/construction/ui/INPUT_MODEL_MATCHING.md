@@ -808,6 +808,34 @@ natures est exclu aussi : décision du 2026-09-30, le vocabulaire des rôles sui
    tel port n'a pas d'argument d'outil de l'assistant — il entre dans `UNWIRED_PORTS_BUDGET`, que
    tient une garde. ⏳ Ensuite : une app rejoint la table en
    déplaçant ses colonnes, une à une, derrière le lecteur (`register_port_fields` qui baisse).
+   ✅ **La ligne est l'EMPLOI d'un port : son fichier ET ce que la card en fait (2026-11-29)** —
+   décision de Fabien du 2026-11-28, sur la proposition convenue avec la session de cette table le
+   26/11 (`ROUTE §10.7.14 ㉑`, « ranger les gestes »). `ElementInput.edits` (JSON, défaut EN BASE :
+   le code en service crée des lignes sans connaître la colonne ; migration `common/0044`,
+   additive, appliquée le 29/11) garde les GESTES que la card pose sur les pistes de ce fichier —
+   masquer, scinder, étiqueter : sa coupe — sous la forme `{'file': <le fichier sur lequel ils
+   ont été posés>, 'tracks': {<clé de piste>: [geste, …]}}`. Chaque liste NOMME sa piste (un
+   fichier en porte plusieurs) ; l'unicité (card, port, rang) est celle de la table ; des gestes
+   posés sur un fichier que le port ne porte plus ne se lisent plus. Écrite et lue par
+   `port_fields.store_port_edits` / `port_edits` seuls.
+   **Ce qui change pour qui porte une app dans la table :**
+   - *Un port que garde une COLONNE peut avoir une ligne SANS fichier* (`file` vide) : elle ne
+     porte que ses gestes, naît au premier geste et s'en va avec le dernier. « Une seule vérité par
+     port » tient pour le FICHIER, qui reste lu dans sa colonne. Tout lecteur d'un fichier ignore
+     une telle ligne : `port_files`, `release_inputs`, `copy_inputs` (la copie garde les gestes),
+     le retrait et son annonce, la purge de rétention, le transfert — tenu par
+     `tests_port_fields` (cinq tests de l'emploi).
+   - 🔴 *La migration qui déplace une colonne vers la table passe par
+     `port_fields.adopt_file(lignes, adresse, port, fichier, user_id=…)`* : le fichier ENTRE dans
+     la ligne d'emploi qui existe déjà (ses gestes restent ceux de ce fichier), sinon dans une
+     ligne neuve. La forme de la migration de l'avatar (`avatarizer/0027` : « créer la ligne si le
+     port n'en a aucune ») sauterait un port qui n'a qu'une ligne d'emploi — son fichier ne
+     rejoindrait jamais la table et partirait avec la colonne. `0027` elle-même est sans risque :
+     jouée avant qu'aucun geste n'existe.
+   - *Remplacer le fichier d'un port retire ses gestes* (`store_port_inputs`, colonne ou table).
+   ⏳ Hors de l'emploi : les gestes sur la piste d'un RÉSULTAT (`audio_output` n'est pas un port —
+   refusés et dits) ; l'avis du concile était d'en faire la même table avec un côté entrée /
+   sortie, à décider.
    ✅ **Première app dans la table : l'avatarizer, son AVATAR (2026-11-25)** — choisie sur mesure
    (6 cards portent un avatar ; le seul champ partagé par deux ports, photo de MuseTalk et objet 3D
    de TalkingHead, donc le cas qui motivait la table). Ce qui a été fait, et pourquoi chaque pièce :

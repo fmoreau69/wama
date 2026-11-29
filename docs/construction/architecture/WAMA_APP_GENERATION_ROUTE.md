@@ -3007,9 +3007,9 @@ le passé.*
   **Surface outils courante** (couche factuelle auto-générée, ROADMAP §16.9 ①) :
 
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
-- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **145** — transverses : 78 · apps de WAMA : 35 · surfaces hors catalogue : 32
-- Outils décrits (`tool_descriptions()`, dérivé) : **145/145**
-- Arguments documentés (types/choix/bornes/défauts) : **483**
+- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **146** — transverses : 79 · apps de WAMA : 35 · surfaces hors catalogue : 32
+- Outils décrits (`tool_descriptions()`, dérivé) : **146/146**
+- Arguments documentés (types/choix/bornes/défauts) : **496**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
@@ -9777,6 +9777,36 @@ logique »*).
       pas `color_by`) ; la ligne complète ne montre pas encore la piste principale en fond ; une
       piste de plus de 2 000 marques ouvre sur ses 2 000 premières ; les gestes (masquer,
       scinder, étiqueter) et Ctrl+Z, après leur rangement.
+  - **✅ 2026-11-29 — les GESTES rangés dans l'emploi du fichier (proposition (a'), fonctionnel)**.
+    - *Le rangement* (`INPUT_MODEL_MATCHING §6.13`, « La ligne est l'EMPLOI d'un port ») : la
+      ligne d'`ElementInput` gagne `edits` — `{'file', 'tracks': {clé de piste: [gestes]}}`. Les
+      trois conditions du concile : chaque liste NOMME sa piste ; l'unicité (card, port, rang)
+      est celle de la table ; le test de la migration (`port_fields.adopt_file` : le fichier d'un
+      port qui rejoint la table entre dans la ligne d'emploi existante — la forme d'avant l'aurait
+      sauté). Un port que garde une colonne a une ligne sans fichier, le temps de ses gestes ;
+      tout lecteur d'un fichier l'ignore. Des gestes posés sur un fichier remplacé ne se lisent
+      plus. La copie d'une card garde sa coupe ; deux cards coupent chacune à leur façon le même
+      fichier, dont la piste n'est jamais modifiée.
+    - *Poser un geste* (`media_marks.edit_card_track`) : la piste de card `<place>.<piste>`
+      désigne son emploi (`card_uses` : le port, le rang) ; le geste passe par la porte des gestes
+      (`marks.extend_edits` : refusé s'il ne peut pas se faire, la piste ne le déclare pas, la
+      marque n'est pas là), daté et signé (`on`, `by`) ; `undo` retire le DERNIER geste de la
+      piste (le Ctrl+Z demandé par le concile), `reset` les retire tous. Refusé et DIT : la piste
+      d'un résultat (pas d'emploi), une piste déclarée par l'app (une transcription se corrige
+      sur sa page), une piste pas encore analysée.
+    - *Lire* : la piste se lit telle que la card la MONTRE — `marks_answer(edits=card_edits(…))`,
+      la dérivée à la place de sa source (index compté sur la dérivée, `edited` = nombre de gestes ;
+      marques `masked`, et `touched` pour la marque « retouchée »), pour l'assistant
+      (`get_item_marks`) comme pour la page (`unified_marks`). Une card sans geste coûte une
+      requête de plus.
+    - *Les deux portes, un corps* : l'outil `edit_item_marks` de l'assistant et la route d'action
+      `common:api_marks_edit` (`POST /common/api/marks/<surface>/<clé>/edit/`) ; il faut pouvoir
+      MODIFIER l'élément (`scoping.can_edit`), le voir ne suffit pas.
+    - *⏳ Restes* : les gestes À L'ÉCRAN (la zone les dessine déjà — hachuré, « retouché » — mais
+      n'offre encore aucun bouton) ; la COUPE matérialisée avant un traitement et lue par l'aperçu
+      (②fonc : aujourd'hui un segment masqué reste traité et joué) ; les gestes sur la piste d'un
+      résultat (un côté entrée / sortie de la table, à décider) ; `extract` (une card dérivée
+      ajustée au segment) ; le monde Data (`.wdat` de travail).
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

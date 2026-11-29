@@ -2301,10 +2301,19 @@ class ElementInput(models.Model):
     mieux — un échec d'enregistrement ne fait jamais échouer un import (`utils/provenance.py`) ;
     la valeur d'un port FAIT FOI : la perdre, c'est perdre l'entrée de l'utilisateur.
 
-    UNE SEULE VÉRITÉ PAR PORT : un port que garde une colonne (déclarée, `port_fields`, ou homonyme)
-    ne s'écrit JAMAIS ici ; la table ne porte que les ports sans colonne. Une app rejoindra la
-    table en déplaçant ses colonnes, une à une, derrière le lecteur (`port_fields`) — rien
-    n'est urgent (`ROUTE §10.7.11`, D12).
+    UNE SEULE VÉRITÉ PAR PORT : le FICHIER d'un port que garde une colonne (déclarée, `port_fields`,
+    ou homonyme) ne s'écrit JAMAIS ici ; la table ne porte que les fichiers des ports sans colonne.
+    Une app rejoindra la table en déplaçant ses colonnes, une à une, derrière le lecteur
+    (`port_fields`) — rien n'est urgent (`ROUTE §10.7.11`, D12).
+
+    L'EMPLOI (2026-11-29, `ROUTE §10.7.14 ㉑`, décision de Fabien du 28/11) : une ligne est l'emploi
+    d'un port par une card — son fichier ET ce que la card en fait (`edits` : les GESTES posés sur
+    les pistes de ce fichier, masquer, scinder, étiqueter ; la coupe). La piste appartient au
+    fichier, les gestes à l'emploi : deux cards coupent différemment la même vidéo. Un port que
+    garde une colonne a donc, dès qu'on y pose un geste, une ligne SANS fichier (`file` vide) qui
+    ne porte que ses gestes ; elle disparaît avec le dernier geste, et le jour où la colonne
+    rejoint la table son fichier entre dans CETTE ligne (`port_fields.adopt_file`). Tout lecteur
+    d'un fichier ignore une ligne sans fichier.
 
     Adressage : celui des lignes d'exécution (`process_runs.address` : `app` = label Django du
     modèle de la card, `object_type`, `object_id` en texte) — le même que `PipelineExtension` ;
@@ -2322,7 +2331,15 @@ class ElementInput(models.Model):
     port = models.CharField(max_length=64)
     #: Le rang du fichier sur ce port (0 pour le premier) : N fichiers, N lignes.
     rank = models.PositiveIntegerField(default=0, db_default=0)
-    file = models.FileField(upload_to=element_input_upload_to, max_length=500)
+    #: Vide : la ligne d'emploi d'un port que garde une COLONNE — elle ne porte que ses gestes.
+    file = models.FileField(upload_to=element_input_upload_to, max_length=500, blank=True)
+    #: Ce que la card FAIT de ce fichier : `{'file': <le fichier sur lequel les gestes ont été
+    #: posés>, 'tracks': {<clé de piste du fichier>: [geste, …]}}` — chaque liste nomme SA piste
+    #: (un fichier en porte plusieurs), les gestes sont ceux de `catalog/marks` (rejoués, la piste
+    #: du fichier intacte). `file` : un fichier remplacé rend ses gestes sans objet, ils ne se
+    #: lisent plus (`port_fields.port_edits`). Défaut EN BASE : le code en service crée des lignes
+    #: sans connaître la colonne.
+    edits = models.JSONField(default=dict, db_default={}, blank=True)
     #: Le nom d'origine, tel que l'utilisateur le connaît.
     original_name = models.CharField(max_length=255, blank=True, default='', db_default='')
     #: Le propriétaire de la card — le dossier d'un téléversement, la propriété d'un fichier.

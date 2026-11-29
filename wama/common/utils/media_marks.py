@@ -247,25 +247,49 @@ def card_media(card) -> List[Tuple[str, str]]:
     et le confinement par la règle pure des chemins rangés (`file_references.relative_to_media`) —
     la garde qui résout les liens (`media_rel`) coûte une lecture du disque par dossier du chemin,
     mesuré 7 à 15 ms par fichier sur le disque des médias, et la première fois jusqu'à 15 s."""
+    return [(use['place'], use['rel']) for use in card_uses(card)]
+
+
+def card_uses(card) -> List[dict]:
+    """Les EMPLOIS de fichiers média d'une card — ce que `card_media` nomme, avec ce qu'il faut
+    pour y ranger des gestes : `[{'place', 'rel', 'port', 'rank'}]`. `port` et `rank` disent la
+    ligne d'emploi de la table commune des entrées (`port_fields.port_edits`) ; `port` est None
+    pour un fichier que la card ne tient pas d'un port (un résultat, `audio_output`) — ses gestes
+    n'ont pas encore de rangement. Ne lève jamais."""
+    from wama.common.utils.app_modes import INPUT_TYPES
     from wama.common.utils.file_references import card_files
-    from wama.common.utils.port_fields import input_rows, port_field_map
+    from wama.common.utils.port_fields import (input_rows, port_field, port_field_map, port_value,
+                                               ports_sharing)
     try:
         named = {field: port for port, field in reversed(list(port_field_map(card).items()))}
-        found = [(named.get(field, field), rel) for field, rel in card_files(card)]
-        found += [(row.port, getattr(row.file, 'name', '') or '') for row in input_rows(card)]
+
+        def port_of(field):
+            # Le port dont ce champ garde la valeur : déclaré — celui que la NATURE du fichier
+            # désigne quand plusieurs ports partagent le champ (`port_value`) —, ou homonyme d'un
+            # port du vocabulaire ; None pour un champ qui n'est pas une entrée (un résultat).
+            candidates = ports_sharing(card, field) or (
+                [field] if field in INPUT_TYPES and port_field(card, field) == field else [])
+            return next((port for port in candidates if port_value(card, port)), None)
+
+        found = [(named.get(field, field), rel, field, None) for field, rel in card_files(card)]
+        found += [(row.port, getattr(row.file, 'name', '') or '', None, row)
+                  for row in input_rows(card)]
+        out, seen, counts = [], set(), {}
+        for place, rel, field, row in found:
+            if not rel or not producers_for(rel):
+                continue
+            rel = stored_rel(rel)
+            if not rel or rel in seen:
+                continue
+            seen.add(rel)
+            counts[place] = counts.get(place, 0) + 1
+            # Le port n'est cherché que pour un fichier GARDÉ (un média qu'un producteur analyse).
+            out.append({'place': place if counts[place] == 1 else f'{place}{PLACE_SEP}{counts[place]}',
+                        'rel': rel, 'port': row.port if row is not None else port_of(field),
+                        'rank': row.rank if row is not None else 0})
+        return out
     except Exception:
         return []
-    out, seen, counts = [], set(), {}
-    for place, rel in found:
-        if not rel or not producers_for(rel):
-            continue
-        rel = stored_rel(rel)
-        if not rel or rel in seen:
-            continue
-        seen.add(rel)
-        counts[place] = counts.get(place, 0) + 1
-        out.append((place if counts[place] == 1 else f'{place}{PLACE_SEP}{counts[place]}', rel))
-    return out
 
 
 def _place_label(card, place: str) -> str:
@@ -411,32 +435,45 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
 #: Ce qu'une marque ALLÉGÉE ne garde pas : ce que le lecteur écrit pour suivre une marque (son
 #: origine, sa parenté, d'où elle dérive) — une ligne de temps dessine des bornes et ce que la
 #: piste déclare.
-LIGHT_DROPPED = ('origin', 'parent', 'source_ranks', 'touched')
+LIGHT_DROPPED = ('origin', 'parent', 'source_ranks')
 #: La longueur gardée d'un texte dans une marque allégée (le texte d'une phrase : une infobulle).
 LIGHT_TEXT = 120
 
 
 def light_mark(mark: dict) -> dict:
     """Une marque pour une LIGNE DE TEMPS : ses bornes, ce que sa piste déclare (un texte long
-    coupé), `masked` — rien de ce qui sert à la suivre."""
-    return {name: (value[:LIGHT_TEXT] + '…' if isinstance(value, str) and len(value) > LIGHT_TEXT
-                   else value)
-            for name, value in mark.items() if name not in LIGHT_DROPPED}
+    coupé), `masked`, et `touched` (vrai : un geste l'a changée — la marque « retouchée ») — rien
+    de ce qui sert à la suivre."""
+    out = {name: (value[:LIGHT_TEXT] + '…' if isinstance(value, str) and len(value) > LIGHT_TEXT
+                  else value)
+           for name, value in mark.items() if name not in LIGHT_DROPPED and name != 'touched'}
+    if mark.get('touched'):
+        out['touched'] = True
+    return out
 
 
 def marks_answer(result: dict, holder, name: str, track: str = '', start=None, end=None,
                  within_track: str = '', within_mark=None, limit=None, offset=0, *,
                  tracks=None, facts=None, limits: Tuple[int, int] = (50, 100),
-                 light: bool = False) -> dict:
+                 light: bool = False, edits=None) -> dict:
     """La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
     par pages — pour un porteur quel qu'il soit : une card et ses pistes (`card_tracks`), un
     fichier et ses pistes dites sur place (`media_tracks`). `result` porte l'adresse du porteur,
     `name` le nomme dans un refus ; `facts` ajoute à l'index ce que l'appelant sait de plus de
     chaque piste (où en est son analyse) ; `limits` : la taille d'une page, par défaut et au plus ;
-    `light` : chaque marque allégée (`light_mark`). Ne lève jamais : un refus se dit (`error`)."""
+    `light` : chaque marque allégée (`light_mark`). `edits` : `{clé: liste de gestes}` — ces
+    pistes se lisent DÉRIVÉES (la source rejouée par les gestes de la card, `card_edits`) : c'est
+    la dérivée qu'on montre à la place de sa source, et l'index comme la page d'une piste disent
+    combien de gestes elle porte (`edited`). Ne lève jamais : un refus se dit (`error`)."""
     import logging
 
     from wama.common.catalog import marks
+    edits = {key: list(value) for key, value in (edits or {}).items() if value}
+
+    def read(key):
+        return (marks.read_derived(holder, key, edits[key], tracks)[0] if key in edits
+                else marks.read_track(holder, key, tracks))
+
     stated = [t.key for t in (tracks if tracks is not None else marks.tracks_of(holder))]
     for key in (track, within_track):
         if key and key not in stated:
@@ -458,21 +495,21 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
             except (TypeError, ValueError):
                 raise ValueError(f"plage illisible : {start!r} → {end!r} (des secondes)")
             result['span'] = {'start': low, 'end': high}
-            entries = marks.bounded(marks.read_track(holder, track, tracks), low, high)
+            entries = marks.bounded(read(track), low, high)
         else:
             if ranged:
                 span, in_span = marks.read_span(holder, start, end, key=within_track,
-                                                rank=within_mark, tracks=tracks)
+                                                rank=within_mark, tracks=tracks, edits=edits)
                 result['span'] = span
             if not track:
                 result['tracks'] = [
                     {'key': key, **said, **((facts or {}).get(key) or {}),
+                     **({'edited': len(edits[key])} if key in edits else {}),
                      **({'in_span': len(in_span[key])} if ranged else {})}
-                    for key, said in marks.outline(holder, tracks).items()]
+                    for key, said in marks.outline(holder, tracks, edits).items()]
                 return result
             entries = in_span[track] if ranged else [
-                {'rank': rank, 'mark': mark}
-                for rank, mark in enumerate(marks.read_track(holder, track, tracks))]
+                {'rank': rank, 'mark': mark} for rank, mark in enumerate(read(track))]
     except (IndexError, ValueError) as e:       # un rang sans marque, une plage mal posée
         return {**result, 'error': str(e)}
     except Exception as e:                      # une source ne doit jamais casser la porte
@@ -483,9 +520,111 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
     if light:
         page = [{**entry, 'mark': light_mark(entry['mark'])} for entry in page]
     result.update(track=track, marks=page, total=len(entries), returned=len(page))
+    if track in edits:
+        result['edited'] = len(edits[track])
     if offset + len(page) < len(entries):
         result['next_offset'] = offset + len(page)
     return result
+
+
+# ── LES GESTES d'une card sur les pistes de ses fichiers (2026-11-29, `ROUTE §10.7.14 ㉑`) ────────
+#
+# Décision de Fabien du 2026-11-28 : la piste appartient au FICHIER, ce qu'une card en fait — la
+# masquer, la scinder, l'étiqueter : sa coupe — appartient à l'EMPLOI du fichier par cette card, et
+# se range dans la table commune des entrées (`port_fields.store_port_edits`). Un geste est une
+# DONNÉE (`catalog/marks` : `extend_edits` le contrôle avant qu'il n'entre dans la liste, le lecteur
+# REJOUE la liste, la piste du fichier n'est jamais modifiée) ; défaire, c'est retirer le dernier.
+
+class EditRefused(ValueError):
+    """Un geste qui ne peut pas se poser sur cette piste de la card — sa raison se DIT à qui l'a
+    demandé (la page, l'assistant)."""
+
+
+#: Les deux demandes qui ne sont pas des gestes : retirer le DERNIER geste de la piste (Ctrl+Z),
+#: les retirer tous (revenir à la piste du fichier).
+UNDO, RESET = 'undo', 'reset'
+
+
+def card_edits(card) -> Dict[str, List[dict]]:
+    """Les gestes que la card a posés, par clé de piste de CARD (`<place>.<piste>`) — ce que
+    reçoivent les lecteurs (`marks_answer(edits=)`, `read_span`, `read_derived`). {} sans geste ;
+    une requête quand la card n'en a aucun. Ne lève jamais."""
+    from wama.common.utils.port_fields import input_rows, port_edits
+    try:
+        if not any(getattr(row, 'edits', None) for row in input_rows(card)):
+            return {}
+        return {f"{use['place']}{PLACE_SEP}{key}": edits
+                for use in card_uses(card) if use['port'] is not None
+                for key, edits in port_edits(card, use['port'], use['rank']).items()}
+    except Exception:
+        return {}
+
+
+def _edited_use(card, key: str):
+    """L'EMPLOI et le producteur de la piste de card `key`, quand des gestes peuvent s'y ranger ;
+    sinon `EditRefused`, avec la raison."""
+    from wama.common.catalog.marks import DERIVED, IN_PLACE, tracks_of
+    for use in card_uses(card):
+        for producer in producers_for(use['rel']):
+            if f"{use['place']}{PLACE_SEP}{producer.key}" != key:
+                continue
+            if producer.track.edits != DERIVED or not producer.track.gestures:
+                raise EditRefused(f"La piste « {key} » ne déclare aucun geste.")
+            if use['port'] is None:
+                raise EditRefused(f"La piste « {key} » est celle d'un RÉSULTAT de l'élément : "
+                                  f"les gestes se posent sur les pistes de ses entrées.")
+            if producer.derived.state(use['rel'], schedule=False)['status'] != 'ready':
+                raise EditRefused(f"La piste « {key} » n'est pas encore analysée.")
+            return use, producer
+    stated = next((t for t in tracks_of(card) if t.key == key), None)
+    if stated is None:
+        raise EditRefused(f"Piste inconnue : « {key} ».")
+    raise EditRefused(f"La piste « {key} » se retouche sur la page d'édition de l'élément."
+                      if stated.edits == IN_PLACE else
+                      f"La piste « {key} » ne range pas ses gestes ici.")
+
+
+def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *, by: str = '',
+                    **details) -> dict:
+    """Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
+    dernier (`undo`), ou les retire tous (`reset`). `mark` : le rang de la marque visée DANS LA
+    PISTE TELLE QU'ELLE SE MONTRE (dérivée comprise) ; `details` : ce que le geste demande
+    (`catalog/marks.EDIT_DETAILS` : `at`, `count`, `set`, `start`, `end`, `time`, `to`) et `note`.
+    Rend `{'track', 'gesture', 'edits', 'count', 'masked', 'skipped'}` — le nombre de gestes de la
+    piste, ses marques telles qu'elles se montrent, celles qui sont masquées, et les gestes plus
+    anciens qui ne s'appliquent plus. Lève `EditRefused`, sans rien avoir changé."""
+    from django.utils import timezone
+
+    from wama.common.catalog import marks
+    from wama.common.utils.port_fields import port_edits, store_port_edits
+    use, producer = _edited_use(card, key)
+    tracks = card_tracks(card)
+    track = next(t for t in tracks if t.key == key)
+    source = marks.read_track(card, key, tracks)
+    current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+    if gesture == UNDO:
+        if not current:
+            raise EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
+        kept = current[:-1]
+    elif gesture == RESET:
+        kept = []
+    else:
+        asked = {name: value for name, value in details.items() if value is not None and value != ''}
+        asked['on'] = timezone.now().isoformat(timespec='seconds')
+        if by:
+            asked['by'] = by
+        try:
+            kept = marks.extend_edits(track, source, current, gesture, mark, **asked)
+        except marks.InvalidEdit as refused:
+            raise EditRefused(str(refused))
+    try:
+        store_port_edits(card, use['port'], producer.key, kept, use['rank'])
+    except ValueError as refused:
+        raise EditRefused(str(refused))
+    shown, reports = marks.apply_edits(track, source, kept)
+    return {'track': key, 'gesture': gesture, 'edits': len(kept), 'count': len(shown),
+            'masked': sum(1 for one in shown if one.get('masked')),
+            'skipped': [report for report in reports if not report['applied']]}
 
 
 def _checked_params(producer: Producer, params: Optional[dict]) -> dict:
