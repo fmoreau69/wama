@@ -121,10 +121,6 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     # `"outside": true` quand elle est inversée ; `{}` : tous les plans
     # (`detections.within_depth_span`). Remplace « Plans floutés » (premier plan / arrière-plan).
     blur_depth_span = models.JSONField(blank=True, default=dict, db_default={})
-    # ⚠ `blur_skip_planes` n'est plus LU ni ÉCRIT depuis le 2026-11-28 (remplacé par la plage
-    # ci-dessus ; aucune card ne le portait) : la colonne reste jusqu'à la relance, puis se retire
-    # avec sa migration (`REMOVAL_LEDGER R255`) — ne pas la réemployer.
-    blur_skip_planes = models.JSONField(blank=True, default=list, db_default=[])
     # Domaine DOCUMENT (2026-11-02) — l'étape commune « OCR des scans et des images »
     # (`ocr_process`) : son interrupteur, que le fichier PROPOSE (`Param.default_from`, propriété
     # `needs_ocr` : un PDF scanné le coche), et les lignes qu'elle a lues, relues par la détection
@@ -179,12 +175,11 @@ class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     # « Quoi afficher » a QUITTÉ les réglages de la card (2026-11-28, décision de Fabien,
     # `ROADMAP §17quater` étape 3) : l'aperçu « Pendant » est toujours là, et boîtes / libellés /
     # confiance sont des options d'affichage de la surcouche de l'aperçu (`WamaPreviewOverlay`).
-    # ⚠ Ces quatre colonnes ne sont plus LUES ni ÉCRITES ; elles restent jusqu'à la relance, puis
-    # se retirent avec leur migration (`REMOVAL_LEDGER R254`) — ne pas les réemployer.
-    show_preview = models.BooleanField(default=True)
-    show_boxes = models.BooleanField(default=True)
-    show_labels = models.BooleanField(default=True)
-    show_conf = models.BooleanField(default=True)
+    # Ses quatre champs (`show_preview`, `show_boxes`, `show_labels`, `show_conf`) et celui de
+    # « Plans floutés » (`blur_skip_planes`, remplacé par `blur_depth_span`) ont quitté le modèle
+    # le 2026-11-29 (migration 0050 : défaut en base, puis sortie de l'état seul). ⚠ Leurs COLONNES
+    # restent en base jusqu'à la relance suivante, lues par les processus d'avant : elles se
+    # suppriment alors par leur migration (`REMOVAL_LEDGER R254`, `R255`) — noms à ne pas réemployer.
 
     classes2blur = models.JSONField(
         default=default_classes2blur,

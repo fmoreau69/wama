@@ -400,11 +400,11 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
 
     def test_the_pending_view_of_a_video_is_always_there_and_carries_its_detections_as_data(self):
         """2026-11-28 (Fabien : « Quoi afficher » leaves the card's settings) : a video always
-        has its « during » preview, whatever the retired `show_preview` column says ; its
+        has its « during » preview (the `show_preview` field has left the model) ; its
         detection view is the frame UNTOUCHED with its detections as data — the browser draws
         them (`WamaPreviewOverlay` : display options, dotted under the blur threshold)."""
         self.assertIsNone(tasks._partial_frames(self.media), 'an image has a single frame')
-        video = Media(pk=self.media.pk, user=self.user, file_ext='.mp4', show_preview=False)
+        video = Media(pk=self.media.pk, user=self.user, file_ext='.mp4')
         self.assertIsNotNone(tasks._partial_frames(video))
         image = np.zeros((48, 64, 3), np.uint8)
         found = [detections.detection(box=[4, 4, 20, 20], label='face', conf=0.9)]
