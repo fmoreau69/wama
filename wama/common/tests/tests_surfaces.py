@@ -75,7 +75,7 @@ class RegistryTest(SimpleTestCase):
         review = surface('anonymizer', 'review')
         self.assertIsNotNone(review)
         self.assertEqual(['image_boxes', 'object_list', 'surface_actions', 'revision_history',
-                          'object_tracking'],
+                          'object_tracking', 'item_settings'],
                          [s.brick for s in review.slots])
         self.assertEqual(('detection_corrections', 'blur'), (review.edits, review.reruns))
         self.assertEqual('common/js/wama-detections.js', review.scripts()[0],
@@ -4448,3 +4448,70 @@ class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
         self.assertEqual(set(), named - set(checked) - set(self.READ_THROUGH_THE_TRANSPORT),
                          'a brick names its actions but no literal `WamaKeys.action` reads its table')
         self.assertIn('score_view', checked, 'the rule measures nothing without its first bricks')
+
+
+class SettingsOfAPageTest(SimpleTestCase):
+    """2026-11-29 (`ROADMAP §17quater` step 5, Fabien : « tout réglage d'un process rapide réglable
+    dans la page d'édition ») : the settings a surface declares (`Surface.settings`) are settings
+    of the schema of its app, they reach the page WITH the choices read on the output of the
+    element (`Param.options_from`, as in the ⚙), and the common brick shows them whatever input
+    context the schema keeps them for — the declaration of the surface is the authority."""
+
+    SERVED = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces' / 'brick-item-settings.js'
+
+    def test_every_declared_setting_is_in_the_schema_of_its_app(self):
+        from wama.common.surfaces import load_all
+        from wama.common.utils.param_schema import schema_for_app
+        seen = 0
+        for found in load_all().values():
+            names = found.page_settings()
+            if not names:
+                continue
+            seen += 1
+            known = {p.get('name') for p in schema_for_app(found.app)}
+            self.assertEqual([], sorted(set(names) - known),
+                             f"{found.id} : réglage déclaré absent du schéma de l'app")
+        self.assertGreater(seen, 1, 'more than one surface declares settings')
+
+    def test_the_page_receives_the_choices_read_on_the_output_of_the_element(self):
+        from unittest import mock
+        from wama.common import surface_views
+        found = mock.Mock(app='fake')
+        found.page_settings.return_value = ('kept',)
+        item = mock.Mock(kept=['a'])
+        schema = [{'name': 'kept', 'options_from': {'port': 'p', 'property': 'labels'}},
+                  {'name': 'other'}]
+        resolved = [{'name': 'kept', 'choices': [['a', 'a'], ['b', 'b']]}]
+        with mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=schema),                 mock.patch('wama.common.services.process_pipeline.item_schema_choices',
+                           return_value=resolved) as choices:
+            out = surface_views._settings_of(found, item)
+        choices.assert_called_once_with([schema[0]], item)
+        self.assertEqual(resolved, out['schema'], 'the schema of THIS element, its choices resolved')
+        self.assertEqual({'kept': ['a']}, out['values'])
+
+    def test_the_brick_shows_a_setting_the_schema_keeps_for_one_input_context(self):
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval("""var window = this, rendered = null, mounted = null;
+            var setTimeout = function () { return 0; }, clearTimeout = function () {};
+            function node() { return {classList: {add: function () {}}, setAttribute: function () {},
+                appendChild: function () {}, addEventListener: function () {},
+                querySelectorAll: function () { return []; }}; }
+            var document = {createElement: node};
+            window.WamaParams = {render: function (form, schema, opts) { rendered = {schema: schema, opts: opts}; },
+                                 read: function () { return {}; }};
+            window.WamaSurface = {registerBrick: function (key, def) { mounted = def.mount; }};
+        """ + self.SERVED.read_text(encoding='utf-8'))
+        out = json.loads(engine.eval("""(function () {
+            var declared = [{name: 'what', contexts: ['item']}, {name: 'how'}, {name: 'elsewhere', contexts: ['item']}];
+            mounted(node(), {canEdit: true, settings: function () { return {schema: declared, values: {what: [1]}}; },
+                             context: function () { return {}; }, saveSettings: function () {}},
+                    {fields: ['what', 'how']});
+            return JSON.stringify({names: rendered.schema.map(function (p) { return p.name; }),
+                                   contexts: rendered.schema.map(function (p) { return p.contexts || null; }),
+                                   declared: declared[0].contexts, context: rendered.opts.context});
+        })()"""))
+        self.assertEqual(['what', 'how'], out['names'], 'the fields the slot names, among the declared')
+        self.assertEqual([None, None], out['contexts'], 'no input context hides a declared setting')
+        self.assertEqual(['item'], out['declared'], 'the schema of the page is left as it was')
+        self.assertEqual('surface', out['context'])

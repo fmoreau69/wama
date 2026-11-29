@@ -447,25 +447,6 @@
             },
             {
               "args": [],
-              "class": "django.db.models.JSONField",
-              "kwargs": {
-                "blank": {
-                  "expr": "True",
-                  "imports": []
-                },
-                "db_default": {
-                  "expr": "[]",
-                  "imports": []
-                },
-                "default": {
-                  "expr": "list",
-                  "imports": []
-                }
-              },
-              "name": "blur_skip_planes"
-            },
-            {
-              "args": [],
               "class": "django.db.models.BooleanField",
               "kwargs": {
                 "db_default": {
@@ -766,50 +747,6 @@
                 }
               },
               "name": "max_extrapolation_frames"
-            },
-            {
-              "args": [],
-              "class": "django.db.models.BooleanField",
-              "kwargs": {
-                "default": {
-                  "expr": "True",
-                  "imports": []
-                }
-              },
-              "name": "show_preview"
-            },
-            {
-              "args": [],
-              "class": "django.db.models.BooleanField",
-              "kwargs": {
-                "default": {
-                  "expr": "True",
-                  "imports": []
-                }
-              },
-              "name": "show_boxes"
-            },
-            {
-              "args": [],
-              "class": "django.db.models.BooleanField",
-              "kwargs": {
-                "default": {
-                  "expr": "True",
-                  "imports": []
-                }
-              },
-              "name": "show_labels"
-            },
-            {
-              "args": [],
-              "class": "django.db.models.BooleanField",
-              "kwargs": {
-                "default": {
-                  "expr": "True",
-                  "imports": []
-                }
-              },
-              "name": "show_conf"
             },
             {
               "args": [],
@@ -3664,6 +3601,23 @@
           "track_cursor": "track_cursor",
           "track_results": "track_results"
         },
+        "settings": [
+          "blur_skip_labels",
+          "detection_threshold",
+          "blur_class_thresholds",
+          "blur_skip_colors",
+          "blur_skip_sizes",
+          "blur_depth_span",
+          "blur_mode",
+          "blur_invert",
+          "blur_ratio",
+          "rounded_edges",
+          "roi_enlargement",
+          "progressive_blur",
+          "interpolate_detections",
+          "max_interpolation_frames",
+          "max_extrapolation_frames"
+        ],
         "slots": [
           {
             "brick": "image_boxes",
@@ -3714,6 +3668,18 @@
             "x": 9,
             "y": 19,
             "zone": "grid"
+          },
+          {
+            "brick": "item_settings",
+            "h": 14,
+            "id": "settings",
+            "options": {
+              "title": "Réglages du floutage"
+            },
+            "w": 1,
+            "x": 0,
+            "y": 0,
+            "zone": "panel"
           }
         ],
         "validate": "wama.anonymizer.surfaces.validate_corrections",
@@ -3750,6 +3716,23 @@
           "track_cursor": "track_cursor",
           "track_results": "track_results"
         },
+        "settings": [
+          "blur_skip_labels",
+          "detection_threshold",
+          "blur_class_thresholds",
+          "blur_skip_colors",
+          "blur_skip_sizes",
+          "blur_depth_span",
+          "blur_mode",
+          "blur_invert",
+          "blur_ratio",
+          "rounded_edges",
+          "roi_enlargement",
+          "progressive_blur",
+          "interpolate_detections",
+          "max_interpolation_frames",
+          "max_extrapolation_frames"
+        ],
         "slots": [
           {
             "brick": "image_boxes",
@@ -3821,6 +3804,18 @@
             "x": 9,
             "y": 19,
             "zone": "grid"
+          },
+          {
+            "brick": "item_settings",
+            "h": 14,
+            "id": "settings",
+            "options": {
+              "title": "Réglages du floutage"
+            },
+            "w": 1,
+            "x": 0,
+            "y": 0,
+            "zone": "panel"
           }
         ],
         "validate": "wama.anonymizer.surfaces.validate_corrections",

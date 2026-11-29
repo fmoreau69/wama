@@ -894,24 +894,19 @@ def _said_depth_span(span) -> str:
     return f"hors de la {text}" if span.get('outside') else text
 
 
-def _blur(media, ctx):
-    """GLU du process `blur` (« Floutage », 2026-10-04) : le média réécrit depuis son document de
-    détections — intensité, contour progressif, agrandissement de la zone, interpolation des
-    trous d'une piste. Aucun modèle n'est chargé : changer un réglage de flou ne redétecte pas.
+def blur_selection(media, doc, say=None) -> tuple:
+    """CE QUE le floutage couvre, et COMMENT : `(détections par image, réglages de rendu, document
+    choisi)` — le document `doc` de l'amont passé par les corrections, les seuils, la demande, « ce
+    qu'on floute », la plage de profondeur, puis l'interpolation, avec les réglages de `media`.
 
-    Pendant une vidéo, l'aperçu offre DEUX vues de la frame courante — détections dessinées,
-    frame floutée — entre lesquelles l'inspecteur bascule (variantes de `preview_utils`)."""
+    Une seule écriture pour le FICHIER (`_blur`) et pour l'image qu'une page d'édition demande en
+    direct (`views.render_frame`, 2026-11-29, `ROADMAP §17quater` étape 5) : ce que la page montre
+    est ce que le fichier portera. `media` n'a pas à être enregistré — la page y pose les réglages
+    qu'elle essaie. `say(texte, niveau)` reçoit ce que le floutage en dit (la console, pour une
+    tâche)."""
     from wama.common.utils import detections
-    from wama.common.utils.blur_utils import blur_detections
     from wama.common.utils.detection_attributes import measures_of
-    if not media.file:
-        raise ValueError("Média sans fichier (ni URL rapatriée) : rien à traiter.")
-    # Le plus proche amont qui rend des détections : la QUALIFICATION quand elle a lieu, sinon la
-    # détection (`upstream_output`, 2026-11-24).
-    try:
-        doc = _upstream_detections(media, 'blur')
-    except RuntimeError as exc:
-        raise RuntimeError(f"Floutage : {exc}") from exc
+    tell = say or (lambda text, level='info': None)
     # Les corrections humaines (page de correction, chantier SURFACES) : une couche à part,
     # réappliquée ici à chaque floutage — une détection relancée ne les perd pas.
     doc = detections.apply_corrections(doc, media.detection_corrections)
@@ -921,7 +916,7 @@ def _blur(media, ctx):
     asked = list(dict.fromkeys(detections.common_label(step['concept'])
                                for step in doc.get('plan') or () if measures_of(step)))
     if asked and not doc.get('qualified'):
-        _console(media.user_id, "Floutage : objets non qualifiés — tous les "
+        tell("Floutage : objets non qualifiés — tous les "
                                 + ', '.join(f"« {label} »" for label in asked)
                                 + " sont floutés.", 'warning')
     # Le SEUIL de floutage, un par classe (2026-11-25, `ROADMAP §17quater`) : la détection est
@@ -934,7 +929,7 @@ def _blur(media, ctx):
     # card, 0,25 par défaut.
     reached = floor if floor is not None else Media._meta.get_field('detection_threshold').default
     if lowest < reached:
-        _console(media.user_id, f"Floutage : seuil {lowest:g} sous celui de cette détection "
+        tell(f"Floutage : seuil {lowest:g} sous celui de cette détection "
                  f"({reached:g}{'' if floor is not None else ', détectée avant le plancher commun'})"
                  " — baisser le plancher de détection pour voir en dessous.", 'warning')
     doc = detections.confident(doc, common, own)
@@ -949,24 +944,22 @@ def _blur(media, ctx):
                     for name, attr in SKIPPED_ATTRIBUTES.items()}
     doc = detections.without_attributes(doc, by_attribute)
     skipped += [value for values in by_attribute.values() for value in values]
-    user = media.user
     if skipped:
-        _console(user.id, f"Floutage : laissé net — {', '.join(skipped)}", 'info')
+        tell(f"Floutage : laissé net — {', '.join(skipped)}", 'info')
     # …et le PLAN à flouter (2026-11-28, étape 4) : la plage de profondeur de la card — un objet
     # sans profondeur reste flouté, un document sans plan à choisir reste entier.
     span = getattr(media, 'blur_depth_span', None) or {}
     if span:
         within = detections.within_depth_span(doc, span)
         if within is doc:
-            _console(user.id, "Floutage : plage de profondeur sans effet — les objets n'ont pas "
+            tell("Floutage : plage de profondeur sans effet — les objets n'ont pas "
                               "de profondeur (activer la qualification avec la profondeur).",
                      'warning')
         else:
-            _console(user.id, f"Floutage : {_said_depth_span(span)} — "
+            tell(f"Floutage : {_said_depth_span(span)} — "
                               f"{detections.count(within)} détection(s) sur {detections.count(doc)}.",
                      'info')
         doc = within
-    source = media.file.path   # le fichier de la card, pointé ou non (cf. `_detect`, R104)
     video = doc.get('media') == 'video'
     frames_map = detections.by_frame(
         doc, interpolate=video and media.interpolate_detections,
@@ -979,6 +972,32 @@ def _blur(media, ctx):
                  'progressive_blur': media.progressive_blur,
                  'roi_enlargement': media.roi_enlargement,
                  'mode': getattr(media, 'blur_mode', None) or 'blur', 'invert': invert}
+    return frames_map, settings_, doc
+
+
+def _blur(media, ctx):
+    """GLU du process `blur` (« Floutage », 2026-10-04) : le média réécrit depuis son document de
+    détections — intensité, contour progressif, agrandissement de la zone, interpolation des
+    trous d'une piste. Aucun modèle n'est chargé : changer un réglage de flou ne redétecte pas.
+
+    Pendant une vidéo, l'aperçu offre DEUX vues de la frame courante — détections dessinées,
+    frame floutée — entre lesquelles l'inspecteur bascule (variantes de `preview_utils`)."""
+    from wama.common.utils import detections
+    from wama.common.utils.blur_utils import blur_detections
+    if not media.file:
+        raise ValueError("Média sans fichier (ni URL rapatriée) : rien à traiter.")
+    # Le plus proche amont qui rend des détections : la QUALIFICATION quand elle a lieu, sinon la
+    # détection (`upstream_output`, 2026-11-24).
+    try:
+        doc = _upstream_detections(media, 'blur')
+    except RuntimeError as exc:
+        raise RuntimeError(f"Floutage : {exc}") from exc
+    user = media.user
+    # Ce qui est couvert et comment : la sélection commune à la page d'édition (`blur_selection`).
+    frames_map, settings_, doc = blur_selection(
+        media, doc, say=lambda text, level='info': _console(user.id, text, level))
+    invert = settings_['invert']
+    source = media.file.path   # le fichier de la card, pointé ou non (cf. `_detect`, R104)
 
     def blur_frame(image, found):
         return blur_detections(image, found, **settings_)

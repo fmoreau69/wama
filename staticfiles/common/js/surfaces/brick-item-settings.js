@@ -24,8 +24,13 @@
         options = options || {};
         var wanted = options.fields || [];
         var settings = ctx.settings() || { schema: [], values: {} };
+        // Les réglages que la SURFACE déclare sont ceux d'un élément : ce que le schéma réserve à
+        // un contexte de saisie (`contexts`, la ⚙ d'une card seule) vaut ici aussi — la
+        // déclaration de la surface fait foi (2026-11-29, « ce qu'on floute » de l'anonymizer).
         var schema = (settings.schema || []).filter(function (p) {
             return !wanted.length || wanted.indexOf(p.name) >= 0;
+        }).map(function (p) {
+            return p.contexts ? Object.assign({}, p, { contexts: null }) : p;
         });
         body.classList.add('wama-brick-settings');
         var form = document.createElement('div');

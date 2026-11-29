@@ -20,7 +20,14 @@ Un objet NON détecté se DÉSIGNE d'un clic (2026-11-16, brique `object_trackin
 commune `playhead_follow` le suit par le module de suivi de SAM3 (`tasks.live_track_task`,
 `common/services/object_tracking`), sur toute la séquence d'une vidéo ou sur la seule image, et
 PROPOSE ses zones — acceptées, elles entrent dans la même couche de corrections.
+
+Les RÉGLAGES du floutage sur la page (2026-11-29, `ROADMAP §17quater` étape 5, décision de Fabien :
+« tout réglage d'un process rapide réglable dans la page d'édition ») : la brique commune
+`item_settings`, au volet, montre les réglages qui ne périment QUE l'étape que la page rejoue
+(`BLUR_SETTINGS`, lus du schéma) — ce qu'on floute, les seuils, la plage de profondeur, le rendu.
+Écrits par la route commune des réglages, comme la ⚙ ; « Appliquer » rejoue le floutage.
 """
+from wama.anonymizer.params import PARAMS
 from wama.anonymizer.utils.media_utils import sane_classes
 from wama.common.surfaces import BrickSlot, Surface, register_surface
 
@@ -50,6 +57,15 @@ def validate_corrections(value) -> dict:
 #: Les routes de geste du SUIVI d'un objet désigné (`views.track_cursor`, `track_results`) — ce
 #: que la brique `object_tracking` appelle sans les connaître.
 TRACKING_ROUTES = {'track_cursor': 'track_cursor', 'track_results': 'track_results'}
+
+#: L'étape que la page rejoue (« Appliquer ») et les réglages qui ne périment QU'ELLE — ceux qui se
+#: règlent sur la page sans rien redétecter. Lus du schéma (`Param.stales`) : un réglage neuf du
+#: floutage y entre de lui-même.
+RERUNS = 'blur'
+BLUR_SETTINGS = tuple(p.name for p in PARAMS if tuple(p.stales or ()) == (RERUNS,))
+#: L'emplacement de ces réglages, au volet de la page — la même brique pour l'image et la vidéo.
+SETTINGS_SLOT = BrickSlot('settings', 'item_settings', 0, 0, 1, 14,
+                          {'title': 'Réglages du floutage'}, zone='panel')
 
 
 def _offered_classes(media) -> list:
@@ -90,11 +106,13 @@ register_surface(Surface(
            # Les VERSIONS des corrections (2026-11-16) : chaque enregistrement en garde une.
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
            # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé.
-           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5)),
+           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5),
+           SETTINGS_SLOT),
     reads={'image': 'file', 'detections': 'detections_file'},
     documents=('detections',),
     edits='detection_corrections', validate=validate_corrections,
-    reruns='blur', available=_review_available,
+    reruns=RERUNS, available=_review_available,
+    settings=BLUR_SETTINGS,
     routes=TRACKING_ROUTES,
     only={'media_type': 'image'},
     context={'classes': _offered_classes},
@@ -119,11 +137,13 @@ register_surface(Surface(
            BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
            # Un objet NON détecté, désigné d'un clic : suivi sur toute la séquence, proposé.
-           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5)),
+           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5),
+           SETTINGS_SLOT),
     reads={'video': 'file', 'detections': 'detections_file'},
     documents=('detections',),
     edits='detection_corrections', validate=validate_corrections,
-    reruns='blur', available=_review_available,
+    reruns=RERUNS, available=_review_available,
+    settings=BLUR_SETTINGS,
     routes=TRACKING_ROUTES,
     only={'media_type': 'video'},
     # `chain_gap` : le trou qu'un objet franchit d'une détection à la suivante quand un geste vaut

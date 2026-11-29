@@ -199,6 +199,38 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         original, blurred = cv2.imread(str(self.input)), self._output_pixels()
         self.assertTrue((original == blurred).all(), 'the colour unticked stays sharp')
 
+    def test_the_selection_of_the_blur_is_one_function_a_page_replays_on_settings_it_tries(self):
+        """2026-11-29 (`ROADMAP §17quater` step 5) : what the blur covers and how is ONE function
+        (`tasks.blur_selection`), read by the task and by a page that TRIES settings — posed on the
+        element without saving it. The settings of that page are those of the schema that stale
+        the blur ALONE (`surfaces.BLUR_SETTINGS`) : nothing that detects again."""
+        from wama.anonymizer import surfaces
+        from wama.common.surfaces import surface
+        self._run()
+        doc = tasks._upstream_detections(self.media, 'blur')
+        frames, paint, chosen = tasks.blur_selection(self.media, doc)
+        self.assertEqual((1, 1), (len(frames[0]), detections.count(chosen)))
+        self.assertEqual({'blur_ratio', 'rounded_edges', 'progressive_blur', 'roi_enlargement',
+                          'mode', 'invert'}, set(paint))
+        said = []
+        self.media.blur_skip_labels, self.media.blur_mode = ['face'], 'mask'   # tried, never saved
+        frames, paint, chosen = tasks.blur_selection(
+            self.media, doc, say=lambda text, level='info': said.append((level, text)))
+        self.assertEqual(({}, 0, 'mask'), (frames, detections.count(chosen), paint['mode']))
+        self.assertIn(('info', 'Floutage : laissé net — face'), said,
+                      'what the blur says of it reaches the caller, not the console')
+        self.assertEqual(([], 'blur'), tuple(Media.objects.values_list(
+            'blur_skip_labels', 'blur_mode').get(pk=self.media.pk)), 'the card itself is untouched')
+        declared = set(surfaces.BLUR_SETTINGS)
+        self.assertLessEqual({'blur_skip_labels', 'detection_threshold', 'blur_depth_span',
+                              'blur_mode', 'blur_ratio', 'interpolate_detections'}, declared)
+        self.assertFalse(declared & {'model_to_use', 'detection_floor', 'qualify_depth', 'depth_model'},
+                         'a setting that detects or qualifies again is not set on the page')
+        for key in ('review', 'review_video'):
+            found = surface('anonymizer', key)
+            self.assertEqual((surfaces.BLUR_SETTINGS, 'blur'), (found.settings, found.reruns))
+            self.assertIn('item_settings', [slot.brick for slot in found.slots])
+
     def _two_faces(self, **_kwargs):
         """A near face (top left) and a far one (bottom right) — see `_depth_map`."""
         doc = _document(box=[4, 4, 28, 28])

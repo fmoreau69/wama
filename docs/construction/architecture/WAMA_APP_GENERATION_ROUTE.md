@@ -1210,7 +1210,11 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       relecture, suivi de lecture, reprise d'une version lue), `item_settings` (des réglages de
       l'élément rendus par `WamaParams`, contexte `surface`, écrits par la route commune
       `update_settings` — la même que la modale ⚙ ; elle permettra d'éditer les paroles sur la
-      surface du composer), `speaker_names` (le réglage `mapping` rendu par le moteur commun, ses
+      surface du composer ; 2ᵉ app le 2026-11-29, les réglages du floutage sur les pages de
+      l'anonymizer : un réglage qui lit ses choix sur la sortie de l'élément, `options_from`, les
+      reçoit sur la page comme dans la ⚙ — `surface_views._settings_of` → `item_schema_choices` —,
+      et la déclaration de la surface prime sur le contexte de saisie du schéma, `contexts`),
+      `speaker_names` (le réglage `mapping` rendu par le moteur commun, ses
       clés = les locuteurs des segments, « Identifier automatiquement » par la route de geste).
     - **au noyau des surfaces** (toutes optionnelles, sans effet sur les trois autres surfaces) :
       `value` (la valeur d'ouverture), `autosave`, `finish` + `saved` (le code de `save_correction`

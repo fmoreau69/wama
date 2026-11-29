@@ -103,10 +103,14 @@ def _settings_url(app: str, pk: int) -> str:
 
 def _settings_of(found, item) -> dict:
     """Les réglages que la page lit (`Surface.page_settings`) : leur schéma — celui de l'app,
-    réduit aux noms déclarés — et leurs valeurs sur l'élément."""
+    réduit aux noms déclarés — et leurs valeurs sur l'élément. Un réglage qui lit ses choix sur la
+    sortie d'un process de l'élément (`Param.options_from`) les reçoit ici comme dans la ⚙
+    (`item_schema_choices`, 2026-11-29 : « ce qu'on floute » sur la page de l'anonymizer)."""
+    from wama.common.services.process_pipeline import item_schema_choices
     from wama.common.utils.param_schema import schema_for_app
     names = found.page_settings()
-    schema = [p for p in schema_for_app(found.app) if p.get('name') in names]
+    schema = item_schema_choices(
+        [p for p in schema_for_app(found.app) if p.get('name') in names], item)
     values = {}
     for name in names:
         value = getattr(item, name, None)

@@ -4945,6 +4945,26 @@ sont souvent les mêmes »*) ; puis B.
   d'édition ; la page d'édition ouverte pendant le traitement, au moins aussi complète que
   l'aperçu (Pendant, versions lisibles de la card et de sa card mère, comparaison
   `media-preview.compareView`), tout en briques UI déclarées ;
+  🔄 **Étape 5, marche 1 (2026-11-29) — les réglages du floutage SUR la page d'édition** :
+  - ce que le floutage couvre, et comment, est UNE fonction (`anonymizer.tasks.blur_selection` :
+    corrections, seuils, demande, « ce qu'on floute », plage de profondeur, interpolation, réglages
+    de rendu), sortie de la glu `_blur` qui la lit — la tâche comme une page qui ESSAIE des
+    réglages posés sur l'élément sans l'enregistrer ; la marche suivante (l'image peinte en
+    direct) la lira telle quelle ;
+  - les deux pages (image, vidéo) déclarent les réglages qui ne périment QUE l'étape qu'elles
+    rejouent (`surfaces.BLUR_SETTINGS`, lus du schéma par `Param.stales` : un réglage neuf du
+    floutage y entre de lui-même, un réglage qui redétecte ou requalifie n'y est jamais) et les
+    montrent au volet par la brique commune `item_settings` — écrits par la route commune des
+    réglages, comme la ⚙ ; « Appliquer » rejoue le floutage ;
+  - au commun : les réglages d'une page reçoivent les choix lus sur la sortie de l'élément
+    (`options_from` — `surface_views._settings_of` → `item_schema_choices`, comme la ⚙), et la
+    brique montre un réglage que le schéma réserve à un contexte de saisie (`contexts`) : la
+    déclaration de la surface fait foi.
+  Tenu par `tests_surfaces.SettingsOfAPageTest` (générique : toute surface) et
+  `anonymizer.tests_task`. ⏳ Restent de l'étape 5 : l'image peinte EN DIRECT dans le navigateur
+  depuis ce tri (cible décidée le 25/11, ci-dessous « Le direct pendant la lecture ») ; la page
+  ouverte pendant le traitement ; les versions lisibles de la card et de sa card mère ; la
+  comparaison en brique ;
 - la VITESSE : mesuré sur SEQ08-01 (813 images 1280×720, 13 854 formes) — sélection +
   interpolation 0,3 s pour toute la vidéo ; peinture 36 ms/image (masque plein 34 : le flou n'y est
   pour rien) ; fichier complet 65 s (décodage 3,6, peinture 29,5, encodage ~32). Profil : la moitié

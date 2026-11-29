@@ -454,6 +454,15 @@ def _on_layout_witness(gestures, page_hook=None):
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
 
 
+def _compared(places: dict) -> dict:
+    """Des places telles qu'on les COMPARE à la disposition déclarée : dans la colonne du volet, la
+    hauteur d'un panneau est celle de son CONTENU, jamais la déclarée (la règle que
+    `check_panel_fit` tient) — elle ne se compare donc pas. Vu le 2026-11-29, première surface du
+    scénario à déclarer un emplacement au volet (les réglages du floutage de l'anonymizer)."""
+    return {key: ({**place, 'h': None} if place.get('zone') == 'panel' else place)
+            for key, place in (places or {}).items()}
+
+
 def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_layout`, dans l'ordre ; un geste qui ne peut plus se faire
     (bouton inactif, page qui ne monte pas) est un verdict rouge, pas une exception."""
@@ -471,7 +480,8 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
     try:
         state = open_page()
         verdict(state['static'] and state['frozen'] and state['handles'] == 0
-                and state['freezeText'] == 'Modifier la disposition' and state['places'] == declared,
+                and state['freezeText'] == 'Modifier la disposition'
+                and _compared(state['places']) == _compared(declared),
                 f"ouverture : verrouillée, disposition déclarée ({state})")
 
         page.click('#wamaLayoutToggle')
@@ -521,7 +531,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         state = page.evaluate(_GRID_STATE_JS)
         kept = settle() or {}
-        verdict(state['places'] == declared and kept.get('slots') is None
+        verdict(_compared(state['places']) == _compared(declared) and kept.get('slots') is None
                 and page.evaluate(_MOVED_JS, to_panel) == declared[to_panel]['zone'],
                 f"« Disposition par défaut » : la disposition déclarée, gardée vide, le panneau "
                 f"rendu à sa zone sans être remonté ({kept})")
