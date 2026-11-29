@@ -2365,6 +2365,22 @@ GPU en dernier, le tirage intouché) ; confirmer le domicile du contrat de mesur
 catalogue `common/catalog/` + vue au registre, proposée en 10.11) ; la décision 3. Rien n'est
 implémenté du système de mesure.
 
+**✅ Tranché le 2026-11-29 par Fabien : décisions 1 et 2.** L'ordre de 10.9 est validé, et le
+contrat de mesure vivra dans `common/catalog/`, montré comme un registre (patron du catalogue des
+fonctions). Rien n'est encore implémenté.
+
+**La décision 3, précisée le même jour** (question de Fabien : « les transcriptions sont
+conservées »). Elles le sont : le texte VIVANT d'une card reste en base, et c'est lui que la page
+d'édition corrige. Ce qui n'est pas gardé, c'est le texte des passes PRÉCÉDENTES. Pour une sortie
+texte, la révision ne garde que l'empreinte de la valeur (`revisions.output_references`, `path` vide,
+`revisions.py:104`) ; la copie de `keep_files` ne vaut que pour un fichier (`revisions.py:312`).
+Une relance ou une correction à la main remplace donc le texte : la révision d'avant dit
+seulement « c'était différent », pas en quoi. Pour une mesure de répétabilité, cela suffit à dire
+« identique ou non » ; cela ne suffit pas pour dire de combien deux passes s'écartent (un taux
+d'erreur entre deux transcriptions), ni pour comparer la sortie du modèle à la version corrigée
+à la main. La question : faut-il garder aussi le contenu texte de chaque révision, pour les
+étapes mesurables ?
+
 ---
 
 ## Voir aussi
