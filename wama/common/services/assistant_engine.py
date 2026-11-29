@@ -2233,8 +2233,9 @@ def _refusals_notice(tool_steps: list) -> str:
             last_error.pop(step['tool'], None)
 
     def quoted(late: bool) -> str:
-        return ' ; '.join(f"{tool} (« {error[:160]} »)" for tool, error in last_error.items()
-                          if (tool in succeeded) is late)
+        # La longueur gardée d'un message d'erreur est celle de la trace (`tool_trace.ERROR_CHARS`).
+        return ' ; '.join(f"{tool} (« {error[:tool_trace.ERROR_CHARS]} »)"
+                          for tool, error in last_error.items() if (tool in succeeded) is late)
 
     refused, late = quoted(False), quoted(True)
     return '\n\n'.join(filter(None, (

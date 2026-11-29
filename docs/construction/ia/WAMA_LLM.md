@@ -513,7 +513,10 @@ de Fabien : « purement amélioratif »), **5 ✅ le 26/09** ; seul 3 reste une 
    cette dernière forme, propre à OpenRouter, n'est pas celle que `llm_chat` envoie : si elle seule
    coupait, c'est la déclaration qu'il faudrait étendre, pas un chemin à côté.
 2. ✅ **Prompt réordonné** : base + rôle + annonce + outils (FIXE) puis contexte labo + état des
-   files (DYNAMIQUE) → le préfixe des jetons est stable d'un tour à l'autre.
+   files (DYNAMIQUE) → le préfixe des jetons est stable d'un tour à l'autre. La queue dynamique
+   porte aussi, depuis le 2026-11-28, la page où se trouve l'utilisateur (`_page_line` : la page
+   DÉCLARÉE que `navigation.page_at` tire de l'adresse postée par le chat, jamais l'adresse —
+   `WAMA_HARNESS §9`, S), puis l'heure (`_clock_line`).
 3. ⏳ **Réduire le prompt d'outils** : 71 outils décrits à chaque tour ; ne lister que ceux du
    domaine chargé (`charger_competence`) ou les résumer — c'est l'écart « sous-agents » de
    `WAMA_HARNESS §9` (déclencheur : « le prompt système devient le poste de coût dominant »).
@@ -531,7 +534,10 @@ de Fabien : « purement amélioratif »), **5 ✅ le 26/09** ; seul 3 reste une 
    n'annoncer que ce que le compte peut exécuter — la décision de la porte
    (`permissions.accessible_tools`), un administrateur gardant tout ; ⏳ B2, la recherche d'outils,
    rejouée sur les tours réels avant de basculer. Mesuré ce jour-là : 168 outils à l'exécution, 47 192 caractères
-   de liste.
+   de liste. 🔄 *Première mesure de B2 le 2026-11-28, rien de construit* : une recherche par
+   mots-clés sur le message, avec une base de 20 outils, couvre 61 % des tours réels (95 % exigés)
+   pour une liste réduite de 90 % — le réglage reste « tous les outils » ; deux mesures restent
+   (par le sens, et une base qui suit la page). Détail et chiffres : `WAMA_HARNESS §9`, B2.
 4. ✅ **TTS par phrases** : la première phrase part au service dès qu'elle est complète, la
    suivante est demandée PENDANT la lecture ; l'avatar met les morceaux en file (TalkingHead), le
    canal commun attend la fin d'un morceau avant le suivant. L'attente avant la première parole
