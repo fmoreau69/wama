@@ -19,7 +19,6 @@ CE QU'IL REÇOIT — les ENTRÉES PAR PORT (les ids de `app_input_ports` / `app_
 et les RÉGLAGES par le SCHÉMA de l'app (`schema_model_kwargs`, coercés et bornés) — plus les trois
 réglages Higgs que le schéma ne déclare pas (zone dédiée du gabarit), lus ICI et nulle part ailleurs.
 """
-from django.core.files.base import ContentFile
 
 from wama.common.tts.constants import DEFAULT_TTS_MODEL, tts_catalog_key
 from wama.common.utils.auto_model import read_quality_intent
@@ -52,12 +51,6 @@ def synthesis_settings(params) -> dict:
     return settings
 
 
-def _title_from(text: str, title: str = '') -> str:
-    import re
-    base = (title or ' '.join(text.split()[:5])).strip()
-    return re.sub(r'[^\w\s-]', '', base)[:50].strip() or 'synthesizer'
-
-
 def create_synthesis(user, *, prompt: str = '', work_file=None, reference_voice=None,
                      title: str = '', params=None, wrap: bool = True, app: str = 'synthesizer'):
     """Crée la synthèse (et son lot d'un élément si `wrap`). Rend l'objet ; lève `SynthesisRefused`.
@@ -80,9 +73,11 @@ def create_synthesis(user, *, prompt: str = '', work_file=None, reference_voice=
                                    f"Formats acceptés : {', '.join(TEXT_FILE_EXTENSIONS)}")
         text_file = work_file.value
     else:
-        # Le texte saisi devient le fichier de travail de la card — un `.txt` : ce qu'on lit est
-        # ce qu'on a écrit, sans mise en forme à deviner (le `.docx` d'avant n'apportait rien).
-        text_file = ContentFile(text.encode('utf-8'), name=f'{_title_from(text, title)}.txt')
+        # Le texte saisi devient le fichier de travail de la card — un `.txt` : la règle commune
+        # du contenu saisi (`media_paths.typed_content`, lue aussi par l'avatarizer et les vues
+        # générées depuis le 2026-11-29 ; elle était écrite ici).
+        from wama.common.utils.media_paths import typed_content
+        text_file = typed_content(text, title=title, fallback='synthesizer').value
 
     synthesis = VoiceSynthesis.objects.create(
         user=user, text_file=text_file,

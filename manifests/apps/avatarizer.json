@@ -772,9 +772,13 @@
           "const": "video"
         }
       },
+      "port_aliases": {
+        "AvatarJob": {
+          "prompt": "work_text"
+        }
+      },
       "port_fields": {
         "AvatarJob": {
-          "prompt": "text_content",
           "work_audio": "audio_input"
         }
       },
@@ -783,6 +787,11 @@
           "work_image": "avatar_upload",
           "work_object3d": "avatar_upload"
         }
+      },
+      "port_table": {
+        "AvatarJob": [
+          "work_text"
+        ]
       },
       "preview": {
         "file_field": [
@@ -821,7 +830,7 @@
           "icon": "fa-user-astronaut",
           "id": "avatar",
           "inputs": [
-            "prompt",
+            "work_text",
             "work_audio"
           ],
           "label": "Avatar parlant",

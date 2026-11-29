@@ -1891,6 +1891,33 @@ class AppCardPortsTest(TestCase):
         self.assertIn('.pdf', by_id['work_text']['accept'].split(','))
         self.assertIsNotNone(wama_actions.lot_slot('synthesizer'), 'the lot stays (Fabien: « très important »)')
 
+    def test_a_text_content_is_given_as_a_file_only_where_the_app_lists_formats_of_its_nature(self):
+        """2026-11-29 : the token of a text content (`work_text`) accepts a document, but it is the
+        APP that reads the document — it says so by its formats (`input_extensions`). An app that
+        lists none takes this content by TYPING only (the avatarizer's text to say) : no tab on its
+        card, the cell alone. Measured the day the avatarizer joined : its card was gaining a tab
+        open to any file, that its view does not read. On every app of the catalogue."""
+        from wama.common.app_registry import (APP_CATALOG, category_of_path, is_text_port,
+                                              studio_node_ports, typed_only)
+        from wama.common.templatetags import wama_actions
+        judged = set()
+        for app in sorted(APP_CATALOG):
+            listed = (APP_CATALOG[app] or {}).get('input_extensions') or ()
+            taken = {category_of_path('x' + (e if str(e).startswith('.') else f'.{e}')) for e in listed}
+            tabs = {s['id'] for s in wama_actions.input_slots(app)}
+            for port in (studio_node_ports(app) or {}).get('inputs') or []:
+                if port.get('group') != 'travail' or not is_text_port(port):
+                    continue
+                natures = {t for t in port.get('types') or [] if t != 'prompt'}
+                with self.subTest(app=app, port=port['id']):
+                    self.assertLessEqual(natures, taken, 'a nature the app lists no format for')
+                    self.assertEqual(bool(natures), port['id'] in tabs,
+                                     'a tab only for a content the app reads from a file')
+                    self.assertEqual(not natures, typed_only(port))
+                judged.add(bool(natures))
+        self.assertEqual({True, False}, judged,
+                         'a content given as a file (the synthesizer) and a typed-only one')
+
 
 class PortsForDomainTest(TestCase):
     """Two input cards on one page (imager image/video, enhancer image-video/audio) — each gets the

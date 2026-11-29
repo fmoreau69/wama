@@ -106,3 +106,23 @@ class NamedAvatarTest(TestCase):
         self.assertEqual(200, response.status_code, response.content[:300])
         job = AvatarJob.objects.get(pk=response.json()['id'])
         self.assertEqual(('upload', self.mine), (job.avatar_source, job.avatar_file.name))
+
+    def test_the_text_to_say_typed_on_the_card_becomes_the_txt_of_its_port(self):
+        """Le texte à dire est un CONTENU (`models.TEXT_PORT`, 2026-11-29) : posté sous l'id de son
+        port, il devient un `.txt` de la table commune des entrées ; `text_content` en est le
+        cache. Un job qui apporte son audio n'en reçoit pas."""
+        from wama.avatarizer.models import TEXT_PORT, AvatarJob
+        from wama.common.utils.port_fields import port_files, typed_content_text
+        self._grant_the_app()
+        self.client.force_login(self.me)
+        response = self.client.post('/avatarizer/create/', {TEXT_PORT: 'Bonjour à tous.',
+                                                            'avatar_gallery_name': 'face.png'})
+        self.assertEqual(200, response.status_code, response.content[:300])
+        job = AvatarJob.objects.get(pk=response.json()['id'])
+        self.assertEqual(('pipeline', 'Bonjour à tous.'), (job.mode, job.text_content))
+        files = port_files(job, TEXT_PORT)
+        self.assertEqual(1, len(files))
+        self.assertTrue(files[0].name.endswith('.txt'), files[0].name)
+        self.assertEqual('Bonjour à tous.', typed_content_text(job))
+        # L'ancien nom du port (`prompt`, lu tant que le catalogue le dit) rend le même fichier.
+        self.assertEqual([f.name for f in files], [f.name for f in port_files(job, 'prompt')])

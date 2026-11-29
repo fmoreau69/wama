@@ -491,8 +491,11 @@ def input_slots(app, domain=None):
              one_of=alternatives.get(p.get('id'), p.get('one_of')))
         if p.get('id') in oblig else p for p in ports])
     primary_seen = reference_seen = False
+    from wama.common.app_registry import typed_only
     for port in ports:
-        if port.get('group') == 'prompt':
+        # Une consigne, ou un contenu que l'app ne prend qu'en SAISIE (le texte à dire de
+        # l'avatarizer, 2026-11-29) : la cellule de saisie le porte, il n'a pas d'onglet.
+        if typed_only(port):
             continue
         types = port.get('types') or []
         # Ce que l'app DÉCLARE pour les natures du port — la liste que l'upload vérifie ; pour

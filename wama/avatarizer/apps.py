@@ -28,11 +28,17 @@ class AvatarizerConfig(AppConfig):
         # table commune des entrées depuis le 2026-11-25 — la première app qui y passe. Son ancienne
         # colonne `avatar_upload` (qui gardait les DEUX ports) n'est plus lue qu'en REPLI (`legacy`),
         # le temps que la migration la recopie ; elle se retirera ensuite, avec cette clé.
+        # Le TEXTE À DIRE est un CONTENU (`models.TEXT_PORT`, `work_text`, 2026-11-29) : saisi, il
+        # devient un `.txt` de la table ; `text_content` en est le cache (`source_text` de la spec
+        # ci-dessous). `prompt` est l'ANCIEN NOM de ce port (`aliases`) : lu sous ce nom tant que le
+        # catalogue et le manifeste de l'app le disent encore — à retirer ensuite, comme celui du
+        # synthesizer (`REMOVAL_LEDGER R256`).
         from wama.common.utils.port_fields import register_port_fields
-        from .models import AVATAR_PORTS
-        register_port_fields(AvatarJob, {'prompt': 'text_content', 'work_audio': 'audio_input'},
-                             table=AVATAR_PORTS,
-                             legacy={'work_image': 'avatar_upload', 'work_object3d': 'avatar_upload'})
+        from .models import AVATAR_PORTS, TEXT_PORT
+        register_port_fields(AvatarJob, {'work_audio': 'audio_input'},
+                             table=(*AVATAR_PORTS, TEXT_PORT),
+                             legacy={'work_image': 'avatar_upload', 'work_object3d': 'avatar_upload'},
+                             aliases={'prompt': TEXT_PORT})
 
         # L'aperçu montre l'AVATAR : le premier de ses ports qui porte un fichier (forme « premier
         # non vide » de la spec, lue au lecteur commun — `preview_registry.create_simple_adapter`).
@@ -49,8 +55,9 @@ class AvatarizerConfig(AppConfig):
         # d'ANIMATION (incohérence relevée 2026-08-28) ; le TTS d'un job pipeline apparaît par
         # les réglages du schéma (chip « Modèle TTS »). La sortie est toujours une vidéo parlante.
         # `source_text` (2026-10-18) : le texte à dire est l'entrée-texte de l'élément, comme celle du
-        # synthesizer — aperçu de la face Entrée, et champ que remplit le lien « Texte » d'un nœud
-        # du Studio (`studio/services/graph_flow`, `generic_runner.port_argument_name`).
+        # synthesizer — aperçu de la face Entrée, champ que remplit le lien « Texte » d'un nœud du
+        # Studio (`studio/services/graph_flow`), et CACHE du contenu saisi
+        # (`port_fields.typed_content_cache`, 2026-11-29).
         # La source est l'AVATAR, nommé par ses PORTS (lus au lecteur commun, `spec_value`), à défaut
         # l'audio.
         register_app_detail_spec('avatarizer', AvatarJob, {

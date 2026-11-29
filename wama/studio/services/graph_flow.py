@@ -121,15 +121,6 @@ def _put_nature(values, field, possible):
         values[field] = list(possible)
 
 
-def _is_file_field(model, name) -> bool:
-    """Le champ `name` du modèle est-il un champ FICHIER ?"""
-    from django.db import models as dj
-    try:
-        return isinstance(model._meta.get_field(name), dj.FileField)
-    except Exception:
-        return False
-
-
 def _app_carriers(app_id, inputs, values, provided):
     """Les champs de l'app (`source_type` déclaré, le champ du port de consigne) remplis par ce que reçoit son
     nœud. La nature : celle de l'entrée principale, bornée à ce que le port accepte — connue, une
@@ -148,10 +139,14 @@ def _app_carriers(app_id, inputs, values, provided):
     text_port = principal_text_port((studio_node_ports(app_id) or {}).get('inputs') or []) or 'prompt'
     source_text = ((port_field(model, text_port) or port_field(model, 'prompt') or None)
                    if model is not None else None)
-    if source_text and _is_file_field(model, source_text):
-        # Un CONTENU gardé dans une colonne FICHIER (le `.txt` du synthesizer) : le texte reçu va au
-        # champ que la spec déclare pour le texte de l'entrée (`source_text`, sa version dérivée).
-        source_text = spec.get('source_text') or None
+    from wama.common.utils.port_fields import (canonical_port, typed_content_cache,
+                                               typed_content_port)
+    if model is not None and canonical_port(model, text_port) == typed_content_port(model):
+        # Un CONTENU (`work_text`) n'a pas de colonne TEXTE à lui : sa valeur est un DOCUMENT, dans
+        # une colonne fichier (le `.txt` du synthesizer) ou dans la table commune des entrées
+        # (l'avatarizer, 2026-11-29). Le texte reçu va à son CACHE, le champ que la spec déclare
+        # pour le texte de l'entrée (`source_text`) — `port_fields.typed_content_cache`.
+        source_text = typed_content_cache(model) or None
     text_link = 'prompt' if 'prompt' in inputs else (text_port if text_port in inputs else '')
 
     if isinstance(source_type, str) and app_id in GENERIC_APPS:

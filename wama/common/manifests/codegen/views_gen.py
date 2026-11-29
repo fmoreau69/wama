@@ -60,6 +60,10 @@ def card_entry(body: dict, fields=None) -> dict:
                       Translator, où la consigne seule et le fichier seul suffisent chacun) ;
      'prompt_field' : le champ où la consigne se pose — sa cible de prompt, sinon son port
                       (`prompt_port_field`) ; '' si la card ne la porte pas ;
+     'content_port' : l'id du port de CONTENU texte quand la saisie de la card en est un
+                      (`work_text`) — son texte devient alors un `.txt` rangé sur ce port à l'ajout
+                      (`port_fields.store_typed_content`), le champ ci-dessus en restant le cache ;
+                      '' pour une consigne ;
      'work_port'    : l'id du port de travail PRINCIPAL ('' sans port) — le nom sous lequel la
                       card le connaît, donc celui que nomme un `Param.default_from` (2026-10-29 :
                       le Translator reçoit `work_file` dans son champ `source_document`)}.
@@ -75,7 +79,26 @@ def card_entry(body: dict, fields=None) -> dict:
     return {'work_suffices': form['work_suffices'],
             'adds': bool(form['prompt']) or (bool(form['work']) and not form['work_suffices']),
             'prompt_field': prompt_port_field(body, fields) if form['prompt'] else '',
+            # La saisie de la card est-elle un CONTENU ? Alors son texte devient un `.txt` sur ce
+            # port une fois la card ajoutée (2026-11-29).
+            'content_port': content_port_of(body, form['prompt']),
             'work_port': form['work'] or ''}
+
+
+def content_port_of(body: dict, typed: str) -> str:
+    """Le port de CONTENU texte que remplit la saisie `typed` d'une card (l'id de son port texte
+    principal) : elle-même quand c'est un contenu (jeton de `kind: 'text'`, rôle `travail` —
+    `work_text`), ou le port dont elle est l'ANCIEN NOM (`inspector.port_aliases` : le texte à dire
+    de l'avatarizer, renommé `work_text` le 2026-11-29 et lu sous `prompt` tant que son catalogue
+    le dit). '' pour une consigne. Lu au vocabulaire, comme `port_fields.typed_content_port`."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    if not typed:
+        return ''
+    item = (body.get('processing') or {}).get('item_model') or ''
+    aliases = ((body.get('inspector') or {}).get('port_aliases') or {}).get(item) or {}
+    port = aliases.get(typed) or typed
+    spec = INPUT_TYPES.get(port) or {}
+    return port if spec.get('kind') == 'text' and spec.get('port') == 'travail' else ''
 
 
 def page_domains(body: dict) -> list:
@@ -191,15 +214,16 @@ def prompt_port_field(body: dict, fields=None) -> str:
     targets = (body.get('prompts') or {}).get('targets') or []
     inputs = (body.get('ports') or {}).get('inputs') or []
     ports = [p['id'] for p in inputs if p.get('group') == 'prompt' and p.get('id')]
-    if not ports:
-        # Sans consigne, la saisie est le CONTENU texte (`work_text`, 2026-11-26) : sa colonne est
-        # son DOCUMENT ; le texte saisi va au champ que la spec déclare pour le texte de l'entrée
-        # (`inspector.detail_spec.source_text` — le `text_content` du synthesizer).
-        from wama.common.app_registry import is_text_port
-        if any(is_text_port(p) for p in inputs):
-            text = (((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text') or '')
-            if text and exists(text):
-                return next((t['field'] for t in targets if t.get('field') and exists(t['field'])), text)
+    from wama.common.app_registry import principal_text_port
+    if content_port_of(body, principal_text_port(inputs)):
+        # La saisie est un CONTENU texte (`work_text`, 2026-11-26 — ou une consigne qui en est
+        # l'ancien nom, `content_port_of`) : sa valeur est un DOCUMENT, dans une colonne fichier
+        # ou dans la table des entrées ; le texte saisi va au champ que la spec déclare pour le
+        # texte de l'entrée (`inspector.detail_spec.source_text` — le `text_content` du
+        # synthesizer et de l'avatarizer), son cache.
+        text = (((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text') or '')
+        if text and exists(text):
+            return next((t['field'] for t in targets if t.get('field') and exists(t['field'])), text)
     # Le champ que l'app DÉCLARE pour son port de consigne (`inspector.port_fields`, 2026-11-25 —
     # le lecteur commun `port_fields`) : la consigne d'avatarizer_01 et de synthesizer_01 vit dans
     # `text_content`, que rien ici ne nommait — leur ajout répondait « Rien à ajouter ».
@@ -1018,6 +1042,18 @@ def upload(request):
             att_reglages = (f"\n    _poste = request.POST.copy()\n    _poste.pop('{p_field}', None)"
                             + up_reglages.replace('request.POST', '_poste')
                             + f"\n    kwargs['{p_field}'] = (request.POST.get('{p_field}') or '').strip()")
+        # Un CONTENU saisi (`content_port`, 2026-11-29 — décision de Fabien du 2026-11-26 : la
+        # consigne reste une valeur, le contenu saisi devient un fichier) : une fois la card créée,
+        # son texte devient le `.txt` de son port (`port_fields.store_typed_content` : la colonne du
+        # port, sinon la table commune des entrées) ; le champ de la saisie en reste le cache. Quand
+        # ce port est aussi celui du fichier joint (un document VERSÉ, le synthesizer), le document
+        # prime : il est gardé tel quel.
+        typed_lines = ''
+        if p_field and d['entry'].get('content_port'):
+            alone = 'f is None and ' if d['entry']['content_port'] == work_post else ''
+            typed_lines = (f"\n    if {alone}kwargs.get('{p_field}'):"
+                           "\n        from wama.common.utils.port_fields import store_typed_content"
+                           f"\n        store_typed_content(item, kwargs['{p_field}'])")
         vues['upload'] = f'''@require_POST
 def upload(request):
     """Ajout à la file depuis la card d'entrée : consigne + fichier facultatif (téléversé ou
@@ -1043,7 +1079,7 @@ def upload(request):
                                        'ou joignez un fichier.'}}, status=400)
     item = {item}.objects.create(**kwargs){up_wrap}
     if f is not None:
-        f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ{record_sec}
+        f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ{record_sec}{typed_lines}
     return JsonResponse({{'id': item.id, 'status': item.status, 'warning': _avert}})'''
 
     # RÉSULTAT INSTANTANÉ (2026-10-16, le Translator « à la DeepL » — capacité `instant_preview`,

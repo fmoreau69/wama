@@ -32,6 +32,9 @@ _APP = 'avatarizer'
 _IMPL = 'avatarizer.workers:generate_avatar'
 # Les ports de l'avatar, déclarés UNE fois (`models.AVATAR_PORTS`) — ceux d'`animate` ci-dessous.
 from wama.avatarizer.models import AVATAR_PORTS as _AVATAR_PORTS  # noqa: E402
+# Le port du texte à dire — un CONTENU (`models.TEXT_PORT`), l'entrée de `speak` ci-dessous, comme
+# celle de la synthèse du synthesizer (`synthesizer.generate`).
+from wama.avatarizer.models import TEXT_PORT as _TEXT_PORT  # noqa: E402
 
 
 def _speak_applies(job, model_key) -> bool:
@@ -54,7 +57,7 @@ register(FunctionSpec(
                 "l'audio que l'avatar dira. Sans objet quand la card apporte son audio.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['audio', 'speech', 'tts'],
-    inputs=[PortSpec('prompt', 'prompt', description="Le texte à dire.")],
+    inputs=[PortSpec(_TEXT_PORT, 'document', description="Le texte à dire.")],
     outputs=[PortSpec('audio', 'audio', description="L'audio de la parole.")]))
 
 register(FunctionSpec(

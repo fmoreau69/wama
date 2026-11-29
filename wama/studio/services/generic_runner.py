@@ -246,8 +246,19 @@ def port_argument_name(app_id, port_id, accepted=None):
     if port_id in accepted:
         return port_id
     from wama.common.utils.detail_registry import DetailRegistry
-    from wama.common.utils.port_fields import port_field
+    from wama.common.utils.port_fields import canonical_port, port_field, registered_aliases
     model = (DetailRegistry.get(app_id) or {}).get('model')
+    if model is not None:
+        # Un port RENOMMÉ (`aliases`) : l'outil, dérivé de la card à son chargement, le prend sous
+        # le nom que le catalogue disait ALORS — le nouveau, ou l'ancien tant que le processus n'a
+        # pas été relancé depuis la synchro (le texte à dire de l'avatarizer, 2026-11-29). Le même
+        # port, quel que soit le nom lu ici.
+        current = canonical_port(model, port_id)
+        former = [old for old, port in (registered_aliases().get(model._meta.label) or {}).items()
+                  if port == current]
+        for name in (current, *former):
+            if name in accepted:
+                return name
     field = port_field(model, port_id) if model is not None else ''
     return field if field and field in accepted else None
 
@@ -281,8 +292,9 @@ def _file_arguments(app_id, *, several: bool) -> set:
     ports = _tool_ports(app_id)
     primary = primary_ports(app_id, ports)
     found = set()
+    from wama.common.app_registry import typed_only
     for port in ports:
-        if port.get('group') == 'prompt':
+        if typed_only(port):       # une consigne, un contenu que l'app ne prend qu'en saisie
             continue
         takes_several = port.get('group') == 'travail' and bool(port.get('multi'))
         if takes_several != several:

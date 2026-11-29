@@ -6325,18 +6325,20 @@ def _result_gesture(user, surface: str, item_id, port: str, path: str) -> dict |
 
 
 def _text_as_file(user, app: str, domain: str, port: dict, value: str) -> str:
-    """Le chemin DÉSIGNÉ d'une valeur donnée à un port TEXTE qui prend aussi un FICHIER (son jeton
-    déclare un `accept` : `work_text`, le contenu, en texte saisi ou en document), '' quand la valeur
-    est un texte. Règle accordée avec la session de la table des entrées (2026-11-26,
+    """Le chemin DÉSIGNÉ d'une valeur donnée à un port TEXTE qui prend aussi un FICHIER (`work_text`,
+    le contenu, en texte saisi ou en document — dans une app qui déclare des formats de cette
+    nature), '' quand la valeur est un texte. Règle accordée avec la session de la table des entrées (2026-11-26,
     `INPUT_MODEL_MATCHING §6.13`) : une adresse http(s) est téléchargée dans le mode du port puis
     part en fichier ; un chemin qui passe les gardes de la désignation (`check_designation` : existe,
     lisible par ce compte) part en fichier ; tout le reste est du texte. JAMAIS de résolution par
     NOM d'asset ici — un texte saisi pourrait tomber sur le nom d'un document de la médiathèque.
     Lève `InputRefused` sur une adresse qui ne se télécharge pas."""
-    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.app_registry import typed_only
     from wama.common.utils.media_paths import InputRefused, check_designation
     from wama.common.utils.source_ingest import is_remote, port_mode
-    if not (INPUT_TYPES.get(port.get('id')) or {}).get('accept'):
+    # Un port que l'app ne prend qu'en SAISIE (une consigne ; le texte à dire de l'avatarizer, dont
+    # l'app ne lit aucun document — `app_registry.typed_only`, 2026-11-29) : toujours un texte.
+    if typed_only(port):
         return ''
     if is_remote(value):
         return _local_input(value, user, app, port_mode(app, domain, port.get('types')))

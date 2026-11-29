@@ -83,15 +83,17 @@ class _CardPorts:
 class EveryPortOfACardHasItsFieldTest(SimpleTestCase):
 
     def test_every_port_a_card_offers_has_the_field_that_keeps_its_value(self):
-        from wama.common.utils.port_fields import port_field, table_ports
+        from wama.common.utils.port_fields import canonical_port, port_field, table_ports
         missing, seen, resolved_twins = [], 0, set()
         unresolved_twins = set()
         for app, domain, model, ports, _carried in _CardPorts.rows():
             for port in ports:
                 seen += 1
                 pid = port['id']
-                # Kept by a column, or DECLARED to live in the common inputs table (`table=`).
-                if port_field(model, pid) or pid in table_ports(model) or (app, pid) in GAPS:
+                # Kept by a column, or DECLARED to live in the common inputs table (`table=`) —
+                # under its name, or under the name it was renamed to (`aliases`).
+                if (port_field(model, pid) or canonical_port(model, pid) in table_ports(model)
+                        or (app, pid) in GAPS):
                     continue
                 if app in TWINS_AWAITING_PROJECTION:
                     unresolved_twins.add(app)
@@ -108,12 +110,13 @@ class EveryPortOfACardHasItsFieldTest(SimpleTestCase):
                          'these twins carry the listing now : remove them from the exemption')
 
     def test_an_exemption_is_still_needed(self):
-        from wama.common.utils.port_fields import port_field, table_ports
+        from wama.common.utils.port_fields import canonical_port, port_field, table_ports
         from wama.common.app_registry import APP_CATALOG
         needed = set()
         for app, _domain, model, ports, _carried in _CardPorts.rows():
             needed |= {(app, p['id']) for p in ports
-                       if not port_field(model, p['id']) and p['id'] not in table_ports(model)}
+                       if not port_field(model, p['id'])
+                       and canonical_port(model, p['id']) not in table_ports(model)}
         present = {gap for gap in GAPS if gap[0] in APP_CATALOG}   # a twin may be absent (not versioned)
         self.assertEqual(set(), present - needed, 'these gaps are closed : remove them')
 
@@ -150,15 +153,16 @@ class TheListingNamesRealFieldsTest(SimpleTestCase):
                 if old and old not in names:
                     wrong.append(f'{label}: legacy « {old} » of « {port} » is no field of the model')
         # The OLD NAMES of a renamed port (`aliases`, 2026-11-26) : both are input tokens, and the
-        # port they name is listed (an alias reads that port's column, never a column of its own).
-        from wama.common.utils.port_fields import registered_aliases
+        # port they name is KEPT — listed in a column, or in the common table (the avatarizer's
+        # text to say, 2026-11-29) ; an alias reads that port's value, never a column of its own.
+        from wama.common.utils.port_fields import registered_aliases, table_ports
         for label, aliases in registered_aliases().items():
             model = apps.get_model(label)
             for old, port in aliases.items():
                 if old not in INPUT_TYPES or port not in INPUT_TYPES:
                     wrong.append(f'{label}: alias « {old} » → « {port} » names no input token')
-                if not port_field_map(model).get(port):
-                    wrong.append(f'{label}: alias « {old} » names « {port} », a port no column keeps')
+                if not port_field_map(model).get(port) and port not in table_ports(model):
+                    wrong.append(f'{label}: alias « {old} » names « {port} », a port nothing keeps')
                 if port_field_map(model).get(old):
                     wrong.append(f'{label}: « {old} » is listed in a column AND as an alias')
         self.assertGreater(listed, 10)
@@ -192,6 +196,8 @@ class TheListingNamesRealFieldsTest(SimpleTestCase):
                 for old, port in aliases.items():
                     field = port_field(model, port)
                     self.assertEqual(field, port_field(model, old))
+                    if not field:
+                        continue      # a port of the common table : judged with the table, below
                     element = model()
                     setattr(element, field, 'users/1/texte.docx')
                     self.assertEqual(str(port_value(element, port)), str(port_value(element, old)))
@@ -234,9 +240,17 @@ class TheCopiesThatRemainAgreeTest(SimpleTestCase):
             if isinstance(text, str) and 'prompt' in all_ports:
                 if (DetailRegistry.get(app) or {}).get('model') is model:
                     compared += 1
-                    if port_field(model, 'prompt') != text:
+                    # A typed CONTENT (or the old name of one : the avatarizer's `prompt`,
+                    # renamed `work_text` on 2026-11-29) keeps a document, not a text column : the
+                    # panel names its CACHE, which must be a text column of the element.
+                    from wama.common.utils.port_fields import (canonical_port, typed_content_cache,
+                                                               typed_content_port)
+                    expected = (typed_content_cache(model)
+                                if canonical_port(model, 'prompt') == typed_content_port(model)
+                                else port_field(model, 'prompt'))
+                    if expected != text:
                         disagree.append(f'{app} panel source_text « {text} », reader → '
-                                        f'{port_field(model, "prompt") or "∅"}')
+                                        f'{expected or "∅"}')
             # The panel's INPUT files (`source_file`) are a display CHOICE (an order), not a copy of
             # the link : each still names the field of a port of this element — a port of the card,
             # or one the app lists (a port opened by the models its select offers, `options_ports`,
@@ -384,12 +398,12 @@ class AGeneratedCopyKeepsWhatTheUserGaveTest(TestCase):
         2026-11-26) goes to the field the panel's spec declares for the text of the entry
         (`source_text`) — where the Studio puts a linked text too (`graph_flow`)."""
         from django.apps import apps
-        from django.db import models as dj
         from wama.common.app_registry import APP_CATALOG, principal_text_port
         from wama.common.management.commands.app_sandbox import render_payload
         from wama.common.manifests.codegen.views_gen import _donnees
         from wama.common.manifests.ingest import extract
-        from wama.common.utils.port_fields import port_field, registered
+        from wama.common.utils.port_fields import (canonical_port, port_field, registered,
+                                                   typed_content_cache, typed_content_port)
         checked = 0
         for label in sorted(registered()):
             app = label.split('.')[0]
@@ -400,14 +414,17 @@ class AGeneratedCopyKeepsWhatTheUserGaveTest(TestCase):
             body = (manifest or {}).get('body') or {}
             typed = principal_text_port((body.get('ports') or {}).get('inputs') or [])
             model = apps.get_model(label)
-            column = port_field(model, typed) if typed else ''
+            # A typed CONTENT has no text column of its own — its value is a document, in a file
+            # column (the synthesizer) or in the common table (the avatarizer, 2026-11-29) : the
+            # typed text goes to its cache.
+            content = bool(typed) and canonical_port(model, typed) == typed_content_port(model)
+            column = (typed_content_cache(model) if content
+                      else (port_field(model, typed) if typed else ''))
             if not column or column == typed:
                 continue        # no typed text, or a column named after its port
             d = _donnees(render_payload(manifest, 'views', False))
             if d.get('_raison') or not d['entry'].get('adds'):
                 continue
-            if isinstance(model._meta.get_field(column), dj.FileField):
-                column = ((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text') or ''
             with self.subTest(app=app):
                 self.assertTrue(column)
                 self.assertEqual(column, d['entry']['prompt_field'])
@@ -515,6 +532,25 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         self.assertEqual([0, 1], [r.rank for r in input_rows(self.card, self.port)])
         self.assertEqual(['a.bin', 'b.bin'], self._names(port_files(self.card, self.port)))
         self.assertTrue(port_value(self.card, self.port).name.endswith('a.bin'))
+
+    def test_a_renamed_port_of_the_table_is_stored_and_read_under_its_name(self):
+        """`aliases` on a port the TABLE keeps (the avatarizer's text to say, `prompt` →
+        `work_text`, 2026-11-29) : stored under the old name, the file lands on the port ; read
+        under the old name, the port answers. Judged on an alias POSED here."""
+        from wama.common.utils import port_fields
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.port_fields import (input_rows, port_field, port_files, port_value,
+                                                   store_port_inputs, table_ports)
+        former = next(t for t in sorted(INPUT_TYPES)
+                      if t != self.port and INPUT_TYPES[t].get('kind') == 'file'
+                      and not port_field(self.model, t) and t not in table_ports(self.model))
+        with mock.patch.dict(port_fields._ALIASES, {self.model._meta.label: {former: self.port}}):
+            store_port_inputs(self.card, former, [self._received('renamed.bin')])
+            self.assertEqual([self.port], [r.port for r in input_rows(self.card)])
+            self.assertEqual(['renamed.bin'], self._names(port_files(self.card, former)))
+            self.assertEqual(port_value(self.card, self.port).name,
+                             port_value(self.card, former).name)
+        self.assertEqual([], port_files(self.card, former), 'outside a declaration, nothing')
 
     def test_a_port_with_a_column_never_writes_to_the_table(self):
         from wama.common.utils.app_modes import INPUT_TYPES
@@ -871,3 +907,148 @@ class APortLeavesItsColumnWithoutLosingAnythingTest(TestCase):
         self.assertEqual(path, spec_value(self.card, [self.port, 'no_such_field']).name)
         self.assertEqual({self.port: path}, snapshot(self.card, (self.port,)))
         self.assertIsNone(spec_value(self.card, 'no_such_field'), 'an unknown name stays None')
+
+
+class ATypedContentIsTheFileOfItsPortTest(TestCase):
+    """Decision of 2026-11-26 (`INPUT_MODEL_MATCHING §6.13`) : an instruction stays a value, a TYPED
+    CONTENT (the text to say…) becomes a `.txt` kept on its port (`work_text`) — in the column of
+    that port (the synthesizer) or in the common table (the avatarizer, 2026-11-29). The text field
+    of the element is only its CACHE (`source_text` of the panel's spec) : writing it through a
+    setting rewrites the file, the former one released. Element models chosen from what the apps
+    list, never named."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from django.apps import apps
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.port_fields import typed_content_cache, typed_content_port
+        self.tmp = tempfile.mkdtemp()
+        media = override_settings(MEDIA_ROOT=self.tmp)
+        media.enable()
+        self.addCleanup(media.disable)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.user = get_user_model().objects.create_user('typed_content_owner', password='x')
+        self.models = [m for m in apps.get_models()
+                       if typed_content_port(m) and typed_content_cache(m)
+                       and not (APP_CATALOG.get(m._meta.app_label) or {}).get('generated_from')
+                       and not (APP_CATALOG.get(m._meta.app_label) or {}).get('sandbox')]
+
+    def _card(self, model):
+        from django.db.models.signals import post_save
+        with mock.patch.object(post_save, 'send', return_value=[]):   # no ingest, no hook
+            return model.objects.create(user=self.user)
+
+    def test_a_typed_text_becomes_the_txt_of_its_port(self):
+        from wama.common.utils.port_fields import (port_field, port_files, store_typed_content,
+                                                   typed_content_port, typed_content_text)
+        self.assertGreater(len(self.models), 1, 'two apps keep a typed content, one in a column, '
+                                                'one in the common table')
+        self.assertEqual({True, False}, {bool(port_field(m, typed_content_port(m)))
+                                         for m in self.models}, 'a column AND the table are judged')
+        for model in self.models:
+            with self.subTest(model=model._meta.label):
+                card = self._card(model)
+                port = typed_content_port(model)
+                self.assertFalse(store_typed_content(card, '   '), 'an empty text stores nothing')
+                self.assertEqual([], port_files(card, port))
+                self.assertTrue(store_typed_content(card, 'Bonjour à tous.'))
+                card.refresh_from_db()
+                files = port_files(card, port)
+                self.assertEqual(1, len(files))
+                self.assertTrue(files[0].name.endswith('.txt'), files[0].name)
+                self.assertEqual('Bonjour à tous.', typed_content_text(card))
+
+    def test_writing_the_cache_through_a_setting_rewrites_the_file_and_releases_the_former(self):
+        from wama.common.models import ReleasedFile
+        from wama.common.utils.port_fields import (follow_typed_content, port_files,
+                                                   store_typed_content, typed_content_cache,
+                                                   typed_content_port, typed_content_text)
+        for model in self.models:
+            with self.subTest(model=model._meta.label):
+                card = self._card(model)
+                port, cache = typed_content_port(model), typed_content_cache(model)
+                store_typed_content(card, 'Premier texte.')
+                card.refresh_from_db()
+                former = port_files(card, port)[0].name
+                setattr(card, cache, 'Second texte.')
+                card.save(update_fields=[cache])
+                other = next(f.name for f in model._meta.concrete_fields if f.name != cache)
+                self.assertFalse(follow_typed_content(card, [other]), 'the cache was not written')
+                self.assertTrue(follow_typed_content(card, [cache]))
+                card.refresh_from_db()
+                self.assertEqual('Second texte.', typed_content_text(card))
+                self.assertEqual(1, len(port_files(card, port)), 'the file is replaced, not added')
+                self.assertTrue(ReleasedFile.objects.filter(user=self.user, path=former).exists(),
+                                'the replaced file is released, never dropped silently')
+                self.assertFalse(follow_typed_content(card, [cache]), 'the file already says it')
+                setattr(card, cache, '')
+                self.assertFalse(follow_typed_content(card, None), 'an empty text removes nothing')
+                self.assertEqual('Second texte.', typed_content_text(card))
+
+    def test_the_settings_writer_of_an_app_takes_the_file_along(self):
+        """The ⚙ of a card, the ⚙ of its lot and a step of the Studio write through the writer the
+        app lists (`batch_views.write_element_settings`) : a text typed there reaches the FILE."""
+        from wama.common.utils.batch_views import element_declaration, write_element_settings
+        from wama.common.utils.port_fields import (store_typed_content, typed_content_cache,
+                                                   typed_content_text)
+        judged = 0
+        for model in self.models:
+            cache = typed_content_cache(model)
+            found = element_declaration(model) or {}
+            schema = found.get('schema')
+            card = self._card(model)
+            schema = schema(card) if callable(schema) else schema
+            if cache not in {p.get('name') for p in (schema or []) if isinstance(p, dict)}:
+                continue                      # this app never edits its text through a setting
+            with self.subTest(model=model._meta.label):
+                setattr(card, cache, 'Texte de départ.')
+                card.save(update_fields=[cache])
+                store_typed_content(card, 'Texte de départ.')
+                write_element_settings(card, {cache: 'Texte corrigé.'})
+                card.refresh_from_db()
+                self.assertEqual('Texte corrigé.', getattr(card, cache))
+                self.assertEqual('Texte corrigé.', typed_content_text(card))
+            judged += 1
+        self.assertGreater(judged, 0, 'an app edits its typed content through a setting')
+
+    def test_the_generated_add_view_stores_the_typed_content_on_its_port(self):
+        """The generator follows : the add view rendered from the manifest of an app whose card
+        types a CONTENT stores it on its port once the element is created."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.management.commands.app_sandbox import render_payload
+        from wama.common.manifests.codegen.views_gen import _donnees, render_views
+        from wama.common.manifests.ingest import extract
+        judged = 0
+        for model in self.models:
+            app = model._meta.app_label
+            if app not in APP_CATALOG:
+                continue
+            manifest = render_payload(extract('app', app), 'views', False)
+            data = _donnees(manifest) if manifest else {'_raison': 'no manifest'}
+            if data.get('_raison') or not data['entry'].get('adds'):
+                continue
+            with self.subTest(app=app):
+                self.assertTrue(data['entry'].get('content_port'), 'the card types a content')
+                source, reason = render_views(manifest)
+                self.assertTrue(source, reason)
+                self.assertIn(f"store_typed_content(item, kwargs['{data['entry']['prompt_field']}'])",
+                              source)
+                # … and under its OLD NAME : while the catalogue still calls it an instruction
+                # (`inspector.port_aliases` — the avatarizer's text to say, `prompt` → `work_text`),
+                # the typing goes to the same field and the same port.
+                content, field = data['entry']['content_port'], data['entry']['prompt_field']
+                item = manifest['body']['processing']['item_model']
+                for port in manifest['body']['ports']['inputs']:
+                    if port.get('id') == content:
+                        port.update(id='prompt', group='prompt', types=['prompt'])
+                manifest['body'].setdefault('inspector', {}).setdefault(
+                    'port_aliases', {})[item] = {'prompt': content}
+                renamed = _donnees(manifest)['entry']
+                self.assertEqual((content, field), (renamed['content_port'], renamed['prompt_field']))
+            judged += 1
+        # (Without a catalogue — a test base — a card whose text comes from its MODELS falls back
+        # to the generic work port, whose drop creates : the add form is judged where it renders.)
+        self.assertGreater(judged, 0)

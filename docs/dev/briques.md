@@ -1927,11 +1927,11 @@ Chaque étape d'outil porte son verdict (`ok`) et sa durée (`seconds`), écrits
 
 ### Le champ qui garde la valeur d'un port
 
-Où se range la valeur d'un port d'entrée sur un élément : `register_port_fields` au `ready()` de l'app, rejoué dans celui des jumelles par `apps_gen` (les seuls écarts hérités, liste qui ne doit que baisser), sinon le champ HOMONYME du port (les apps nées d'un manifeste), sinon aucun. `port_value` : un champ partagé par deux ports (l'avatar, photo OU objet 3D) rend le fichier au port que sa nature désigne (`input_match.work_token_for`). Un consommateur ne nomme plus de colonne. Un port SANS colonne garde ses fichiers dans la table commune des entrées (`ElementInput`, 2026-11-25 : un rang par fichier, `store_port_inputs` / `port_files`), libérés au retrait, recopiés à la duplication, suivis au transfert ; une app y DÉCLARE ses ports (`table=`) et lit en repli l'ancienne colonne d'un port qui l'a quittée (`legacy=`, vidée à l'écriture) ; `store_by_nature` range une entrée que plusieurs ports se disputent sur celui de sa nature (l'avatar : photo OU objet 3D), les autres vidés. `element_value` : un NOM de déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port. Une ligne de la table est l'EMPLOI d'un port (2026-11-29, décision de Fabien du 28/11) : son fichier et ce que la card en fait — `edits`, les gestes posés sur les pistes de ce fichier, chaque liste sous le nom de sa piste (`store_port_edits` / `port_edits`, périmés quand le fichier change) ; un port que garde une colonne a alors une ligne SANS fichier, que tout lecteur d'un fichier ignore, et le jour où sa colonne rejoint la table son fichier entre dans cette ligne (`adopt_file`)
+Où se range la valeur d'un port d'entrée sur un élément : `register_port_fields` au `ready()` de l'app, rejoué dans celui des jumelles par `apps_gen` (les seuls écarts hérités, liste qui ne doit que baisser), sinon le champ HOMONYME du port (les apps nées d'un manifeste), sinon aucun. `port_value` : un champ partagé par deux ports (l'avatar, photo OU objet 3D) rend le fichier au port que sa nature désigne (`input_match.work_token_for`). Un consommateur ne nomme plus de colonne. Un port SANS colonne garde ses fichiers dans la table commune des entrées (`ElementInput`, 2026-11-25 : un rang par fichier, `store_port_inputs` / `port_files`), libérés au retrait, recopiés à la duplication, suivis au transfert ; une app y DÉCLARE ses ports (`table=`) et lit en repli l'ancienne colonne d'un port qui l'a quittée (`legacy=`, vidée à l'écriture) ; `store_by_nature` range une entrée que plusieurs ports se disputent sur celui de sa nature (l'avatar : photo OU objet 3D), les autres vidés. `element_value` : un NOM de déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port. Une ligne de la table est l'EMPLOI d'un port (2026-11-29, décision de Fabien du 28/11) : son fichier et ce que la card en fait — `edits`, les gestes posés sur les pistes de ce fichier, chaque liste sous le nom de sa piste (`store_port_edits` / `port_edits`, périmés quand le fichier change) ; un port que garde une colonne a alors une ligne SANS fichier, que tout lecteur d'un fichier ignore, et le jour où sa colonne rejoint la table son fichier entre dans cette ligne (`adopt_file`). Le CONTENU texte SAISI (2026-11-29, décision de Fabien du 26/11 : la consigne reste une valeur, le contenu saisi devient un fichier) : `store_typed_content` en fait le `.txt` du port de contenu que l'app déclare (`media_paths.typed_content`), à l'ajout — la vue générée comprise ; `follow_typed_content` réécrit ce fichier quand un réglage écrit le champ texte qui en est le cache (`source_text` de la spec), appelée par les écrivains de réglages une fois l'élément enregistré (`batch_views.settings_saved`)
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (22) :
+- **API publique** (27) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
   - `canonical_port(model, port: str) -> str` — Le port que désigne `port` — lui-même, ou le port dont il est l'ancien nom (`aliases`).
@@ -1951,6 +1951,11 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `store_by_nature(element, ports, received) -> str` — UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
   - `release_inputs(element, port=None) -> int` — La card part (ou un port est remplacé) : ses lignes de la table s'oublient, et chacun de
   - `copy_inputs(source, target, *, own_files: bool=False) -> int` — La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
+  - `typed_content_port(model) -> str` — Le port de CONTENU texte (jeton de `kind: 'text'`, rôle `travail` — `app_modes.INPUT_TYPES`)
+  - `typed_content_cache(model) -> str` — Le champ TEXTE où l'élément garde le texte de son contenu — un CACHE dérivé de son fichier :
+  - `typed_content_text(element)` — Le texte que DIT le fichier du port de contenu de `element` (lu en UTF-8, blancs de bord
+  - `store_typed_content(element, text, *, title: str='') -> bool` — Le contenu SAISI de `element` (déjà créé) devient le `.txt` de son port de contenu
+  - `follow_typed_content(element, touched=None) -> bool` — Le CACHE texte d'un contenu vient d'être ÉCRIT par un réglage (la ⚙ d'une card, celle de son
   - `port_edits(element, port: str, rank: int=0) -> dict` — Les GESTES que la card a posés sur les pistes du fichier de `port` (rang `rank`) :
   - `store_port_edits(element, port: str, track: str, edits, rank: int=0) -> dict` — Range la liste `edits` des gestes de la piste `track` du fichier de `port` (rang `rank`) —
   - `adopt_file(rows, address: dict, port: str, name: str, *, user_id, original_name: str='') -> bool` — Un port QUITTE sa colonne pour la table : son fichier entre dans la ligne d'emploi qui
@@ -2959,6 +2964,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
   - `columns_snapshot(item) -> dict` — Les colonnes de `item` telles qu'elles sont À CET INSTANT — à prendre juste après l'avoir
   - `columns_changed(item, before: dict) -> list` — Les colonnes que l'écriture des réglages a CHANGÉES depuis `columns_snapshot` — ce que
   - `element_declaration(work_model)` — La déclaration d'élément de `work_model` (`_ELEMENT_DECLARATIONS`), ou None. Inscrite au
+  - `settings_saved(item, touched) -> None` — Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
   - `write_element_settings(item, data) -> list` — Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
   - `element_label(item, item_label=None) -> str` — Le nom LISIBLE d'un élément : celui que l'app déclare (`item_label`), sinon le premier de ses
   - `zip_elements(work_model, items, request, declaration=None)` — Le ZIP des RÉSULTATS de `items` (seuls les éléments réussis y entrent) : `(tampon, format)`.
@@ -3743,6 +3749,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `received_content(request, user, app_name: str, *legacy: str, domain: str=None, subfolder: str='input') -> ReceivedInputs` — Le DOCUMENT versé sur le port de CONTENU texte d'un dépôt (`work_text`, 2026-11-26,
   - `work_posted(request, app_name: str, *legacy: str, domain: str=None) -> bool` — Un fichier de travail est-il POSTÉ (téléversé ou désigné) sur l'un des ports de travail de la
   - `posted_text(request, app_name: str, *legacy: str, domain: str=None, role: str=None) -> str` — Le TEXTE d'un dépôt (consigne, contenu à dire…) : posté sous l'id de l'un des ports texte que
+  - `typed_content(text: str, *, title: str='', fallback: str='text') -> ReceivedInput` — Un CONTENU texte SAISI devient un DOCUMENT : le `.txt` que la card range sur son port de
   - `posted_port(request, port: str, *legacy: str) -> str` — Le TEXTE posté sur un port de consigne ou de contenu : sous l'id du port, sinon sous l'un de
   - `class UploadToUserPath` — Callable class for Django FileField upload_to that generates user-specific paths.
   - `system_asset_relpath(asset_type: str, filename: str) -> str` — Chemin relatif (sous `MEDIA_ROOT`) d'un asset système : un sous-dossier par NATURE.
@@ -3907,7 +3914,8 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `app_capabilities(app_id)` — Capacités déclarées d'une app = les drapeaux `conventions` d'APP_CATALOG, retournés à plat.
   - `app_supports_during_preview(app_id)` — True si l'app déclare la capacité de preview « pendant » : on OBSERVE le média de sortie
   - `studio_node_ports(app_id)` — Dérive les PORTS d'un nœud studio pour une app, métadonnée-driven :
-  - `content_types(accept) -> list` — Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
+  - `content_types(accept, app_id=None) -> list` — Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
+  - `typed_only(port) -> bool` — Le port ne se remplit que par une SAISIE : une consigne, ou un contenu texte que l'app ne
   - `file_ports_for(app_id, category) -> list` — Les ports FICHIER (travail, référence — jamais la consigne) de l'app qui acceptent la nature
   - `app_model_capabilities(app_id) -> list` — Les capacités des modèles DE l'app — l'inventaire UNIQUE dont dérivent ses ports
   - `app_input_ports(app_id, domain=None)` — Ports d'entrée d'une app DÉRIVÉS DES CAPACITÉS DE SES MODÈLES — l'auto-adaptation.
@@ -4454,7 +4462,8 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `app_capabilities(app_id)` — Capacités déclarées d'une app = les drapeaux `conventions` d'APP_CATALOG, retournés à plat.
   - `app_supports_during_preview(app_id)` — True si l'app déclare la capacité de preview « pendant » : on OBSERVE le média de sortie
   - `studio_node_ports(app_id)` — Dérive les PORTS d'un nœud studio pour une app, métadonnée-driven :
-  - `content_types(accept) -> list` — Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
+  - `content_types(accept, app_id=None) -> list` — Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
+  - `typed_only(port) -> bool` — Le port ne se remplit que par une SAISIE : une consigne, ou un contenu texte que l'app ne
   - `file_ports_for(app_id, category) -> list` — Les ports FICHIER (travail, référence — jamais la consigne) de l'app qui acceptent la nature
   - `app_model_capabilities(app_id) -> list` — Les capacités des modèles DE l'app — l'inventaire UNIQUE dont dérivent ses ports
   - `app_input_ports(app_id, domain=None)` — Ports d'entrée d'une app DÉRIVÉS DES CAPACITÉS DE SES MODÈLES — l'auto-adaptation.

@@ -28,6 +28,14 @@ AVATAR_FILE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'glb']
 #: colonne `avatar_upload` n'étant plus lue qu'en repli, le temps que la migration la recopie.
 AVATAR_PORTS = ('work_image', 'work_object3d')
 
+#: Le PORT du TEXTE À DIRE — un CONTENU (`work_text`, décision de Fabien du 2026-11-26,
+#: `INPUT_MODEL_MATCHING §6.13`), et non une consigne : saisi, il devient un `.txt` de la table commune
+#: des entrées (`port_fields.store_typed_content`). `text_content` n'en est que le CACHE — ce que
+#: lisent la voix, la card et la ⚙ ; le modifier par la ⚙ réécrit le fichier
+#: (`port_fields.follow_typed_content`). Nommé UNE fois : la déclaration des ports (`apps.py`), le
+#: process de la voix (`function_specs`) et le tirage du modèle d'animation (`workers`) le lisent ici.
+TEXT_PORT = 'work_text'
+
 
 def avatar_file(job):
     """Le FICHIER de l'avatar d'un job (photo ou objet 3D), lu par la forme « premier non vide » de

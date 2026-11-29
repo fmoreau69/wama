@@ -312,7 +312,10 @@ def _animate(job, ctx):
         avatar_token = work_token_for(image_path)
         if avatar_token not in ANIMATION_FALLBACK:
             raise ValueError("Avatar : une photo (JPG, PNG, WebP) ou un objet 3D riggé (.glb) est attendu.")
-        available = ['work_audio', avatar_token] + (['prompt'] if (job.text_content or '').strip() else [])
+        # Le texte à dire sous le jeton que le modèle déclare (`models.TEXT_PORT` : TalkingHead en
+        # tire les mots, donc les lèvres).
+        from wama.avatarizer.models import TEXT_PORT
+        available = ['work_audio', avatar_token] + ([TEXT_PORT] if (job.text_content or '').strip() else [])
         # Le job porte son CHOIX depuis le 2026-10-03 (`animation_model`) : « auto » tire comme
         # avant, un modèle NOMMÉ est pris tel quel — `resolve_model_choice` le rend sans juger.
         from wama.common.utils.auto_model import is_auto

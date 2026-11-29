@@ -286,6 +286,11 @@ def create(request):
 
     job.save()
     job.set_avatar(avatar_file)
+    # Le texte à dire SAISI devient le `.txt` de son port de contenu (`models.TEXT_PORT`, table
+    # commune des entrées — `port_fields.store_typed_content`, 2026-11-29) ; `text_content`, posé par
+    # la cascade ci-dessus, en est le cache. Rien pour un job qui apporte son audio.
+    from wama.common.utils.port_fields import store_typed_content
+    store_typed_content(job, job.text_content)
     # Provenance de l'audio employé (rien pour un téléversement) — celle de l'avatar, `set_avatar`.
     if mode == 'standalone' and audio_file:
         audio_file.record(job, 'audio_input')
@@ -703,6 +708,9 @@ def batch_create(request):
         job.save()
         if avatar:
             job.set_avatar(avatar)        # table commune des entrées, provenance comprise
+        # Le texte de la ligne (`-p`) : le `.txt` de son port de contenu, comme depuis la card.
+        from wama.common.utils.port_fields import store_typed_content
+        store_typed_content(job, job.text_content)
         attach_line_inputs(job, received, remote)
         return job
 

@@ -368,7 +368,12 @@ APP_MODES = {
              # MuseTalk) ; la galerie d'avatars est sa modalité MÉDIATHÈQUE, ouverte sur la
              # nature « avatar » (décision du 2026-09-28 : une modalité n'est jamais un port).
              # ⚠ Elle passait par `extra_zone_template` avant le passage de l'app en card v4.
-             'inputs': ['prompt', 'work_audio'], 'modes': [],
+             # `work_text` (2026-11-29, `INPUT_MODEL_MATCHING §6.13`) : le texte à dire est un
+             # CONTENU, comme celui du synthesizer — saisi, il devient un `.txt` de la card. L'app
+             # ne déclare aucun format de document : il ne se VERSE pas ici, il se saisit
+             # (`app_registry.typed_only`). ⚠ Son moteur 3D le déclare encore `prompt` jusqu'à la
+             # relance qui sert ce code (ordre de déploiement, même section) : l'ancien nom est lu.
+             'inputs': ['work_text', 'work_audio'], 'modes': [],
              # La NATURE de médiathèque sur laquelle s'ouvre la fenêtre de sélection, par port —
              # une spécificité DÉCLARÉE (`library_nature_for`), lue par la card v4.
              # `work_object3d` (2026-09-30) : l'avatar 3D du moteur TalkingHead s'ouvre sur les

@@ -8,10 +8,10 @@
     "inputs": [
       {
         "cardinality": "one",
-        "data_type": "prompt",
+        "data_type": "document",
         "description": "Le texte à dire.",
         "group": "travail",
-        "key": "prompt",
+        "key": "work_text",
         "optional": false,
         "produced_fields": [],
         "required_fields": []

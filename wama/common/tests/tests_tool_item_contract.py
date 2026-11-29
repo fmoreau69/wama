@@ -318,12 +318,13 @@ class ATextPortThatTakesAFileTest(TestCase):
     PORTS = {'inputs': [{'id': 'work_text', 'group': 'travail', 'types': ['prompt', 'document'],
                          'multi': False}]}
 
-    def _post(self, value):
+    def _post(self, value, ports=None):
         from unittest import mock
         from django.contrib.auth import get_user_model
         from wama.common.utils.media_paths import InputRefused
         user = get_user_model().objects.create_user(f'text_port_{abs(hash(value))}', password='x')
-        with mock.patch('wama.common.app_registry.studio_node_ports', return_value=self.PORTS):
+        with mock.patch('wama.common.app_registry.studio_node_ports',
+                        return_value=ports or self.PORTS):
             creator = tool_api._card_creator('synthesizer')
 
         def designation(path, _user):
@@ -359,6 +360,15 @@ class ATextPortThatTakesAFileTest(TestCase):
 
     def test_a_name_that_matches_nothing_is_text_never_an_asset(self):
         self.assertEqual({'work_text': 'Discours du jeudi'}, self._post('Discours du jeudi'))
+
+    def test_on_a_port_the_app_takes_by_typing_only_a_path_stays_text(self):
+        """2026-11-29 : an app that lists no format of the content's nature (the avatarizer's text
+        to say) takes it by typing only — its port has the text type alone
+        (`app_registry.typed_only`). A value given there is always text, even a readable path."""
+        typed = {'inputs': [{'id': 'work_text', 'group': 'travail', 'types': ['prompt'],
+                             'multi': False}]}
+        self.assertEqual({'work_text': 'users/1/temp/brief.txt'},
+                         self._post('users/1/temp/brief.txt', ports=typed))
 
 
 class ATextThatNamesARefusedFileIsRefusedTest(TestCase):

@@ -622,6 +622,11 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         updated = columns_changed(item, before)
         if updated:
             item.save(update_fields=updated)
+            # Ce qu'un réglage enregistré entraîne hors de l'élément (le fichier d'un contenu texte).
+            from wama.common.utils import batch_views
+            saved_hook = getattr(batch_views, 'settings_saved', None)   # un service lancé avant elle
+            if saved_hook is not None:
+                saved_hook(item, updated)
         if received:
             received[0].record(item, settings_file)
         # Les réglages tels qu'ENREGISTRÉS, lus au schéma de l'élément (le contrat du describer).

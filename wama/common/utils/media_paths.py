@@ -750,6 +750,23 @@ def posted_text(request, app_name: str, *legacy: str, domain: str = None, role: 
     return posted_port(request, *texts, *legacy) if (texts or legacy) else ''
 
 
+def typed_content(text: str, *, title: str = '', fallback: str = 'text') -> ReceivedInput:
+    """Un CONTENU texte SAISI devient un DOCUMENT : le `.txt` que la card range sur son port de
+    contenu (`work_text` — décision de Fabien du 2026-11-26, `INPUT_MODEL_MATCHING §6.13` : la
+    consigne reste une valeur, le contenu saisi devient un fichier). Rendu comme un fichier REÇU
+    (`ReceivedInput`, un téléversement) : il se range, se libère et se recopie par les règles de
+    tout fichier d'entrée (`port_fields.store_port_inputs`). Ce qu'on lit est ce qu'on a écrit —
+    UTF-8, sans mise en forme à deviner. Son nom : `title`, sinon les cinq premiers mots du texte,
+    sinon `fallback`. LA règle, écrite une fois (elle vivait dans `synthesizer/services.py`)."""
+    import re
+
+    from django.core.files.base import ContentFile
+    text = str(text or '')
+    base = (title or ' '.join(text.split()[:5])).strip()
+    stem = re.sub(r'[^\w\s-]', '', base)[:50].strip() or fallback
+    return ReceivedInput(f'{stem}.txt', ContentFile(text.encode('utf-8'), name=f'{stem}.txt'))
+
+
 def posted_port(request, port: str, *legacy: str) -> str:
     """Le TEXTE posté sur un port de consigne ou de contenu : sous l'id du port, sinon sous l'un de
     ses noms historiques (`text_content`…) — la règle de `received_port`, pour un port texte.

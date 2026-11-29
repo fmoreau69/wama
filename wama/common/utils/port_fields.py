@@ -233,7 +233,9 @@ def input_rows(element, port=None) -> list:
 
 def port_files(element, port: str) -> list:
     """Les fichiers de `port` sur `element` : celui de sa colonne quand il en a une (0 ou 1 fichier,
-    `port_value`), sinon ceux de ses lignes dans la table, par rang (N fichiers)."""
+    `port_value`), sinon ceux de ses lignes dans la table, par rang (N fichiers). Un port lu sous
+    son ANCIEN nom (`aliases`) rend ceux du port renommé, colonne ou table."""
+    port = canonical_port(element, port)
     if port_field(element, port):
         value = port_value(element, port)
         return [value] if value else []
@@ -268,9 +270,17 @@ def store_port_inputs(element, port: str, received) -> int:
     de fichiers rangés."""
     from django.db import transaction
     received = [item for item in (received or []) if item is not None]
+    port = canonical_port(element, port)       # un ancien nom range sous le port renommé
     field = port_field(element, port)
     if field:
         if received:
+            # Le fichier que la colonne gardait est REMPLACÉ : libéré comme tout fichier qu'une
+            # card lâche (annoncé, jamais orphelin en silence — la règle de la table ci-dessous,
+            # 2026-11-29 : le contenu saisi d'un port à colonne se réécrit, `follow_typed_content`).
+            held = getattr(getattr(element, field, None), 'name', '') or ''
+            if held and not (received[0].designated and received[0].value == held):
+                from wama.common.utils.queue_duplication import release_card_file
+                release_card_file(element, field)
             received[0].assign(element, field)
             # Le fichier du port est REMPLACÉ : les gestes posés sur l'ancien (sa ligne d'emploi,
             # sans fichier) n'ont plus d'objet.
@@ -375,6 +385,93 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
         logging.getLogger(__name__).warning('[port_fields] entrées de %s non recopiées', source,
                                             exc_info=True)
     return copied
+
+
+# ── LE CONTENU TEXTE SAISI (2026-11-29, `INPUT_MODEL_MATCHING §6.13`) ─────────────────────────────
+# Décision de Fabien du 2026-11-26 : la CONSIGNE reste une valeur en base ; le CONTENU saisi (le
+# texte à dire, à traduire, des paroles) devient un `.txt` rangé sur son port (`work_text`) et traité
+# comme tout document déposé. Le champ texte de l'élément n'en est plus que le CACHE (affichage,
+# recherche, lecture par la tâche) — celui que sa spec de détail déclare pour le texte de son entrée
+# (`source_text`). Deux gestes, pour toute app, sans une ligne chez elle : la NAISSANCE
+# (`store_typed_content`, appelée par la vue d'ajout — celle que le générateur écrit comprise) et
+# l'ÉCRITURE du cache par un réglage (`follow_typed_content`, appelée par les écrivains de réglages).
+
+def typed_content_port(model) -> str:
+    """Le port de CONTENU texte (jeton de `kind: 'text'`, rôle `travail` — `app_modes.INPUT_TYPES`)
+    que le modèle d'élément RANGE : déclaré (`register_port_fields`, colonne ou table), sinon
+    homonyme. '' quand il n'en range aucun. Lu à la déclaration de l'app, jamais au catalogue : il
+    vaut sans modèle installé."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    model = model if isinstance(model, type) else type(model)
+    held = {*port_field_map(model), *table_ports(model), *_field_names(model)}
+    return next((token for token, spec in INPUT_TYPES.items()
+                 if spec.get('kind') == 'text' and spec.get('port') == 'travail' and token in held), '')
+
+
+def typed_content_cache(model) -> str:
+    """Le champ TEXTE où l'élément garde le texte de son contenu — un CACHE dérivé de son fichier :
+    celui que la spec de détail de son app déclare pour le texte de l'entrée (`source_text`), quand
+    c'est une colonne texte du modèle. '' sinon."""
+    from django.db import models as dj
+
+    from wama.common.utils.detail_registry import DetailRegistry
+    model = model if isinstance(model, type) else type(model)
+    surface = DetailRegistry.surface_of(model)
+    name = ((DetailRegistry.get(surface) or {}).get('spec') or {}).get('source_text') if surface else None
+    if not isinstance(name, str):
+        return ''
+    try:
+        field = model._meta.get_field(name)
+    except Exception:
+        return ''
+    return name if isinstance(field, (dj.TextField, dj.CharField)) else ''
+
+
+def typed_content_text(element):
+    """Le texte que DIT le fichier du port de contenu de `element` (lu en UTF-8, blancs de bord
+    retirés) ; None quand le port ne porte rien, ou un document qui ne se lit pas comme un texte
+    brut (un `.pdf`, un `.docx` versés)."""
+    port = typed_content_port(element)
+    value = port_value(element, port) if port else None
+    if not value:
+        return None
+    try:
+        with value.open('rb') as handle:
+            return handle.read().decode('utf-8').strip()
+    except Exception:
+        return None
+
+
+def store_typed_content(element, text, *, title: str = '') -> bool:
+    """Le contenu SAISI de `element` (déjà créé) devient le `.txt` de son port de contenu
+    (`media_paths.typed_content`), rangé comme tout fichier reçu (`store_port_inputs` : dans sa
+    colonne s'il en a une, sinon dans la table commune ; le fichier qu'il remplace est LIBÉRÉ).
+    Rend False sans rien écrire quand l'élément ne range aucun contenu texte, ou que le texte est
+    vide. Le CACHE (`typed_content_cache`) reste l'affaire de l'appelant : il peut en garder une
+    version nettoyée (le synthesizer)."""
+    port = typed_content_port(element)
+    text = str(text or '').strip()
+    if not port or not text or getattr(element, 'pk', None) is None:
+        return False
+    from wama.common.utils.media_paths import typed_content
+    return bool(store_port_inputs(element, port, [typed_content(
+        text, title=title, fallback=type(element)._meta.app_label)]))
+
+
+def follow_typed_content(element, touched=None) -> bool:
+    """Le CACHE texte d'un contenu vient d'être ÉCRIT par un réglage (la ⚙ d'une card, celle de son
+    lot, une étape du Studio) : le fichier de son port le SUIT — un `.txt` neuf remplace l'ancien,
+    libéré. L'édition passe ainsi toujours par le fichier, qui fait foi. `touched` : les champs que
+    l'écriture a changés (None : tous). Ne fait rien quand le cache n'en est pas, quand il est vide
+    (un texte vide ne retire pas l'entrée) ou quand le fichier dit déjà ce texte. Rend True quand
+    le fichier a été réécrit."""
+    cache = typed_content_cache(element)
+    if not cache or (touched is not None and cache not in touched):
+        return False
+    text = str(getattr(element, cache, '') or '').strip()
+    if not text or typed_content_text(element) == text:
+        return False
+    return store_typed_content(element, text)
 
 
 # ── L'EMPLOI : ce que la card FAIT du fichier d'un port (2026-11-29, `ROUTE §10.7.14 ㉑`) ──────────

@@ -219,13 +219,15 @@
             url:       cfg.urls.create,
             csrfToken: csrf,
             button:    btnGenerate,
-            prompt:    { inputId: 'text_content', field: 'prompt' },
+            // Le texte à dire part sous l'id de son port de CONTENU (`work_text`, 2026-11-29 —
+            // `models.TEXT_PORT`), comme celui du synthesizer ; la vue lit tout port texte.
+            prompt:    { inputId: 'text_content', field: 'work_text' },
             // L'audio ET les ports d'avatar sont des ports de la brique (2026-11-18) : plusieurs
             // fichiers sur l'un d'eux = un lot (`CARD_DESIGN §11.11 G`) — plusieurs audios pour
             // un avatar, ou plusieurs avatars pour un audio. Photo OU objet 3D (`keepOnlyAvatar`
             // n'en laisse qu'un rempli) : le serveur dérive le moteur de la nature du fichier.
-            // Chaque port est posté sous son ID (`ports: 'card'`, 2026-11-27 — la consigne sous
-            // `prompt`, l'audio sous `work_audio`, l'avatar sous `work_image` / `work_object3d`),
+            // Chaque port est posté sous son ID (`ports: 'card'`, 2026-11-27 — le texte sous
+            // `work_text`, l'audio sous `work_audio`, l'avatar sous `work_image` / `work_object3d`),
             // le contrat de l'outil d'ajout de l'assistant et du Studio : `audio_input`,
             // `avatar_upload` et `text_content` ne restent lus par la vue que pour un JS en cache.
             ports:     'card',

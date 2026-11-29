@@ -249,6 +249,24 @@ def element_declaration(work_model):
     return found
 
 
+def settings_saved(item, touched) -> None:
+    """Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
+    celle de son lot, une étape du Studio) : ce qu'un réglage entraîne HORS de l'élément, que la
+    fonction de réglage ne peut pas faire (elle sert aussi à vérifier, sans rien écrire). Le
+    fichier d'un contenu texte suit son cache (`port_fields.follow_typed_content`, 2026-11-29).
+    Ne lève jamais : les réglages sont enregistrés, un écart se journalise."""
+    from wama.common.utils import port_fields
+    follow = getattr(port_fields, 'follow_typed_content', None)   # un service lancé avant elle
+    if follow is None:
+        return
+    try:
+        follow(item, None if touched is None else list(touched))
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning('[réglages] contenu texte de %s non suivi', item,
+                                            exc_info=True)
+
+
 def write_element_settings(item, data) -> list:
     """Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
     ⚙ — puis le sauve. Les valeurs sont coercées par le schéma (une chaîne de formulaire comme une
@@ -265,6 +283,7 @@ def write_element_settings(item, data) -> list:
         touched = columns_changed(item, before)
     if touched:
         item.save(update_fields=list(touched))
+        settings_saved(item, touched)
     return touched
 
 
@@ -853,6 +872,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                 item.save()
             else:
                 item.save(update_fields=touched)
+            settings_saved(item, touched)
         for item, body in pipelines:
             card_pipelines.set_added_body(item, body or None,
                                           source={'type': 'batch', 'ref': str(b.pk)})

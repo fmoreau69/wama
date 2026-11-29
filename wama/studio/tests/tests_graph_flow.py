@@ -151,12 +151,26 @@ class AStepNodeIsCarriedByItsElementTest(TestCase):
 
 class TheAvatarSpeaksFromTheStudioTest(TestCase):
 
+    @staticmethod
+    def _text_argument():
+        """The argument of the tool that takes the text to say — read on the tool, derived from the
+        card when it was loaded : `prompt`, or `work_text` once its catalogue says the new name."""
+        from wama import tool_api
+        from wama.common.utils.app_modes import INPUT_TYPES
+        return next(a for a in tool_api.tool_arg_names('add_to_avatarizer')
+                    if (INPUT_TYPES.get(a) or {}).get('kind') == 'text')
+
     def test_the_text_port_arrives_in_the_argument_of_its_name(self):
         """The tool is DERIVED from the card (2026-11-26) : one argument per port, of the same name
-        — the text to say arrives in the text port, the deposit view reads it there."""
+        — the text to say arrives in the text port, the deposit view reads it there. The port was
+        renamed (`prompt` → `work_text`, 2026-11-29) : under either name, a link reaches the ONE
+        argument the tool took when it was derived — never « unplug it » for a rename."""
+        from wama.avatarizer.models import TEXT_PORT
         from wama.studio.services.generic_runner import port_argument_name, unwired_ports
-        self.assertEqual('prompt', port_argument_name('avatarizer', 'prompt'))
-        self.assertNotIn('prompt', unwired_ports('avatarizer'))
+        text = self._text_argument()
+        self.assertEqual(text, port_argument_name('avatarizer', 'prompt'))
+        self.assertEqual(text, port_argument_name('avatarizer', TEXT_PORT))
+        self.assertFalse({'prompt', TEXT_PORT} & set(unwired_ports('avatarizer')))
 
     def test_a_text_alone_runs_the_avatar_without_audio(self):
         """L'app accepte l'audio OU le texte (son mode se dérive des entrées) ; le nœud exigeait
@@ -169,7 +183,7 @@ class TheAvatarSpeaksFromTheStudioTest(TestCase):
                                        {'avatar_gallery_name': 'x'}))
         name, args, _user = tool.call_args[0]
         self.assertEqual('add_to_avatarizer', name)
-        self.assertEqual('Bonjour', args['prompt'])
+        self.assertEqual('Bonjour', args[self._text_argument()])
         self.assertEqual('x', args['work_image'])
         self.assertNotIn('avatar_gallery_name', args)
         self.assertNotIn('work_audio', args)

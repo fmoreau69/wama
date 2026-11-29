@@ -1716,7 +1716,14 @@ MECHANISMS = (
               "pistes de ce fichier, chaque liste sous le nom de sa piste (`store_port_edits` / "
               "`port_edits`, périmés quand le fichier change) ; un port que garde une colonne a "
               "alors une ligne SANS fichier, que tout lecteur d'un fichier ignore, et le jour où "
-              "sa colonne rejoint la table son fichier entre dans cette ligne (`adopt_file`)",
+              "sa colonne rejoint la table son fichier entre dans cette ligne (`adopt_file`). "
+              "Le CONTENU texte SAISI (2026-11-29, décision de Fabien du 26/11 : la consigne reste "
+              "une valeur, le contenu saisi devient un fichier) : `store_typed_content` en fait le "
+              "`.txt` du port de contenu que l'app déclare (`media_paths.typed_content`), à l'ajout "
+              "— la vue générée comprise ; `follow_typed_content` réécrit ce fichier quand un "
+              "réglage écrit le champ texte qui en est le cache (`source_text` de la spec), "
+              "appelée par les écrivains de réglages une fois l'élément enregistré "
+              "(`batch_views.settings_saved`)",
               'wama/common/utils/port_fields.py', 'docs/construction/ui/INPUT_MODEL_MATCHING.md',
               depends_on=('source_ingest',)),
     # Garde de SORTIE, distincte de l'ingest : l'ingest sait CHERCHER, celle-ci dit OÙ il a le

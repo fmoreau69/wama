@@ -1092,6 +1092,69 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   et cinq tests d'arrivée de l'assistant nommaient encore l'argument `work_file` de
   `add_to_synthesizer`, rouges depuis la bascule (ils lisent l'argument déclaré,
   `arrival_arguments`).
+  ✅ **L'AVATARIZER dit son texte comme un contenu, rangé dans la table des entrées
+  (2026-11-29)** — deuxième app après le pilote, et la première dont le contenu n'a AUCUNE colonne
+  fichier : son `.txt` vit dans la table commune, `text_content` en étant le cache. Mesuré avant,
+  base réelle : 8 jobs dont 6 porteurs de texte (21 à 133 caractères), aucun lien du Studio vers
+  un nœud avatarizer par `prompt` (ils arrivent par l'audio), TalkingHead seul à déclarer le texte
+  (entrée facultative : il en tire les mots, donc les lèvres).
+  (1) *La règle « un contenu saisi devient un `.txt` » passe au commun* — elle n'était écrite que
+  dans `synthesizer/services.py` : `media_paths.typed_content` (le fichier reçu : UTF-8, nommé de
+  ses cinq premiers mots) ; `port_fields.store_typed_content` (la NAISSANCE : rangé sur le port de
+  contenu que le modèle d'élément déclare, dans sa colonne ou dans la table) ;
+  `port_fields.follow_typed_content` (le cache ÉCRIT par un réglage : le fichier le suit, l'ancien
+  libéré), appelée par les trois écrivains de réglages une fois l'élément enregistré
+  (`batch_views.settings_saved` : ⚙ d'une card, ⚙ de son lot, étape du Studio — la fonction de
+  réglage d'une app ne peut pas le faire, elle sert aussi à vérifier sans écrire). Le port se lit
+  à la DÉCLARATION de l'app (`typed_content_port`), le cache à sa spec de détail
+  (`typed_content_cache` : `source_text`, déjà lu par le Studio et le générateur pour ce même
+  sens) — aucune déclaration neuve. Le Studio pose le texte d'un lien au cache de tout contenu,
+  colonne fichier ou table (`graph_flow._app_carriers`).
+  (2) *L'avatarizer* : `register_port_fields(AvatarJob, …, table=(*AVATAR_PORTS, TEXT_PORT),
+  aliases={'prompt': TEXT_PORT})` — `prompt` reste l'ANCIEN NOM du port le temps que le catalogue
+  et le manifeste de l'app disent le nouveau ; le domaine déclare `work_text` (lu sans catalogue) ;
+  le process `speak` reçoit `work_text` (nature document), comme la synthèse du synthesizer ; la
+  vue d'ajout et la ligne de lot font naître le fichier ; la page poste sous `work_text`.
+  ⚠ **L'ordre de déploiement, tiré de la leçon du 26/11** (« une déclaration que la DÉCOUVERTE écrit
+  en base n'attend pas la relance ») : TalkingHead garde `prompt` dans sa découverte et son
+  manifeste jusqu'à la relance qui sert ce code — basculé avant, le catalogue ferait rendre au code
+  ENCORE servi un onglet de fichier sur la card (le point 3 ci-dessous n'y est pas). Sa bascule est
+  le geste d'APRÈS la relance (`model_registry._discover_avatarizer_models`, son manifeste, la
+  réexportation de celui de l'app, la régénération d'`avatarizer_01`), puis le retrait de l'alias.
+  D'ici là la card garde son port `prompt` et tout se range déjà sous `work_text` : mesuré, photos
+  avec le catalogue de la base — 0 écart sur une card.
+  (3) *Un contenu ne se VERSE que dans une app qui déclare ses formats* — trouvé aux photos : le
+  catalogue synchronisé, la card de l'avatarizer gagnait un onglet « Texte de travail » ouvert à
+  tout fichier, que sa vue ne lit pas. La nature du jeton (`document`) ne tient que si l'APP
+  déclare des extensions de cette nature (`input_extensions` : c'est elle qui lit le document — le
+  synthesizer `.txt .md .csv .pdf .docx` ; `app_registry.content_types(accept, app)`). Sans elles
+  le port est en SAISIE seule (`app_registry.typed_only`) : pas d'onglet (`input_slots`), pas
+  d'argument d'arrivée de fichiers (`generic_runner._file_arguments`), et une valeur donnée à
+  l'outil d'ajout y est toujours un texte (`tool_api._text_as_file`). Ouvrir le document à
+  l'avatarizer serait donc une déclaration (ses formats, sa vue), pas un effet de bord du jeton.
+  Le geste existant reste : un document déposé sur la cellule de saisie en remplit le texte
+  (`avatarizer:extract_text`).
+  (4) *Le générateur suit* : `views_gen.card_entry` dit `content_port` quand la saisie de la card
+  est un contenu ; la vue d'ajout générée range alors le texte sur son port une fois l'élément
+  créé (un document versé sur ce même port prime, gardé tel quel). `avatarizer_01` (apps, vues) et
+  `synthesizer_01` (vues) régénérées.
+  (5) *Les textes existants* : migration `avatarizer/0028_spoken_text_to_element_inputs` — chaque
+  job porteur de texte reçoit son `.txt` par la même règle (`typed_content`, `adopt_file`) ;
+  `text_content` n'est pas touché. Compté à blanc sur la base réelle : 6 fichiers à écrire pour 6
+  jobs, 0 déjà rangé. **Elle se joue à la relance**, pas à la main.
+  (6) *Deux défauts du lecteur trouvés en chemin, corrigés* : un port renommé (`aliases`) que la
+  TABLE garde ne se lisait ni ne se rangeait sous son ancien nom (`port_files`,
+  `store_port_inputs` ne passaient pas par `canonical_port` — l'alias du synthesizer visait une
+  colonne) ; remplacer le fichier d'un port à COLONNE par `store_port_inputs` ne libérait pas
+  l'ancien (la règle n'était écrite que pour la table).
+  Gardes : `tests_port_fields.ATypedContentIsTheFileOfItsPortTest` (naissance, suivi du cache,
+  écrivain de réglages, vue générée — sur tout modèle qui range un contenu, colonne ET table),
+  `TheCommonTableKeepsAPortWithoutColumnTest.test_a_renamed_port_of_the_table_is_stored_and_read_
+  under_its_name`, `tests_catalogues` (un contenu ne se verse que dans une app qui déclare ses
+  formats), et la vue de l'app (`avatarizer.tests_named_avatar`).
+  ⏳ Restent, après la relance : TalkingHead dit `work_text` (découverte, manifeste), le manifeste
+  de l'app réexporté, `avatarizer_01` régénérée, puis l'alias `prompt` retiré ; translator, paroles
+  du composer.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

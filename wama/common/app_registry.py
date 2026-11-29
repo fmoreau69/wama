@@ -378,7 +378,7 @@ def _domain_text_port(app_id):
     `studio_node_ports`, où il remplace la consigne générique et porte le fichier texte de l'app
     (`app_own_input_ports` lui cède)."""
     return next(({'id': token, 'label': spec.get('label', token), 'group': 'travail',
-                  'types': content_types(spec.get('accept')), 'multi': bool(spec.get('multi')),
+                  'types': content_types(spec.get('accept'), app_id), 'multi': bool(spec.get('multi')),
                   'description': spec.get('description', '')}
                  for token, spec in _domain_tokens(app_id)
                  if spec.get('port') == 'travail' and spec.get('kind') == 'text'), None)
@@ -403,11 +403,31 @@ def _domain_tokens(app_id) -> list:
     return out
 
 
-def content_types(accept) -> list:
+def content_types(accept, app_id=None) -> list:
     """Les TYPES d'un port de CONTENU texte (`work_text`, 2026-11-26) : le type texte du Studio — il
     se saisit, un nœud « Texte » s'y branche — puis la nature de son jeton — il se verse. La règle
-    que partagent l'union des modèles (`app_input_ports`) et le repli (`_domain_text_port`)."""
-    return ['prompt'] + [t for t in (normalize_types([accept]) if accept else []) if t != 'prompt']
+    que partagent l'union des modèles (`app_input_ports`) et le repli (`_domain_text_port`).
+
+    Il ne se VERSE que dans une app qui prend des fichiers de cette nature (2026-11-29) : c'est
+    l'APP qui lit le document et en tire le texte (aucun modèle ne le fera — la raison d'être
+    d'`app_own_input_ports`), et elle le DÉCLARE par ses formats (`input_extensions` : le
+    synthesizer `.txt .md .csv .pdf .docx`). Une app qui n'en déclare aucun ne prend ce contenu
+    qu'en SAISIE (l'avatarizer) : son port n'a que le type texte, donc ni onglet de fichier ni
+    argument de fichier (`typed_only`). `app_id` absent : la nature du jeton, sans cette lecture."""
+    natures = [t for t in (normalize_types([accept]) if accept else []) if t != 'prompt']
+    if app_id is not None:
+        declared = (APP_CATALOG.get(app_id) or {}).get('input_extensions') or ()
+        taken = {category_of_path('x' + (e if str(e).startswith('.') else f'.{e}')) for e in declared}
+        natures = [t for t in natures if t in taken]
+    return ['prompt'] + natures
+
+
+def typed_only(port) -> bool:
+    """Le port ne se remplit que par une SAISIE : une consigne, ou un contenu texte que l'app ne
+    prend pas en fichier (`content_types`) — aucune nature de fichier parmi ses `types`. Lu par la
+    card (pas d'onglet : sa cellule de saisie), l'outil d'ajout (une valeur y est toujours un texte)
+    et les arguments d'arrivée de fichiers du Studio."""
+    return is_text_port(port) and not [t for t in (port.get('types') or []) if t and t != 'prompt']
 
 
 def file_ports_for(app_id, category) -> list:
@@ -621,7 +641,7 @@ def app_input_ports(app_id, domain=None):
         elif spec.get('kind') == 'text':
             # Un CONTENU texte (`work_text`, 2026-11-26) : il se SAISIT — le type texte du Studio,
             # qu'un nœud « Texte » présente à l'autre bout — et se VERSE, dans la nature de son jeton.
-            types = content_types(acc)
+            types = content_types(acc, app_id)
         elif jeton in resultats:
             types = _result_natures(app_id)
         elif groupe == 'reference':
