@@ -265,7 +265,11 @@ class SubstitutionChainTest(SimpleTestCase):
             if result.startswith('rien_'):           # one target of the group has nothing
                 raise CommandError(f'Gabarit {result[5:]} : rien à générer — test')
             for target in group.split('+'):
-                registry['substituted'][target] = {'verdict': result}
+                # `held`: the attempt failed on a file generated and holding — the file given back
+                # is that one, its verdict stays `ok`, the failed attempt is kept beside it.
+                registry['substituted'][target] = (
+                    {'verdict': 'ok', 'last_attempt': {'verdict': 'revert'}} if result == 'held'
+                    else {'verdict': result})
 
         cmd = cmd_sandbox.Command()
         cmd.stdout = cmd.stderr = io.StringIO()
@@ -330,3 +334,10 @@ class SubstitutionChainTest(SimpleTestCase):
         self.assertIn('tasks=ok', out)
         self.assertIn('surfaces=rien', out)
         self.assertIn('models=revert', out, 'nothing held after it: not replayed')
+
+    def test_a_failed_attempt_on_a_file_that_held_is_read_as_reverted(self):
+        """The file given back is the generated one that held, so its verdict stays `ok`; the
+        chain reads the ATTEMPT, and replays the group like any reverted one."""
+        played, out = self._chain({'tasks': ['held', 'held'], 'models': ['ok']})
+        self.assertEqual(['tasks', 'models', 'tasks'], played)
+        self.assertIn('tasks=revert', out)

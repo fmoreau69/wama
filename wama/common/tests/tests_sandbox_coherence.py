@@ -618,7 +618,7 @@ class SupersededTaskModuleTest(SimpleTestCase):
         self.assertEqual(superseded_task_files(manifest, 'tasks.py'), ['workers.py'])
         self.assertEqual(superseded_task_files({'body': {}}, 'tasks.py'), [])
 
-    def test_retiring_keeps_a_witness_and_restoring_brings_the_copy_back(self):
+    def test_retiring_keeps_a_witness_once(self):
         with TemporaryDirectory() as d:
             p = Path(d) / 'jumelle_00'
             p.mkdir()
@@ -632,9 +632,8 @@ class SupersededTaskModuleTest(SimpleTestCase):
                 (p / 'workers.py').write_text('AUTRE = 2\n', encoding='utf-8')
                 cmd_sandbox._withdraw_modules('jumelle_00', ['workers.py'])
                 self.assertEqual((p / 'workers.py.temoin').read_text(encoding='utf-8'), 'COPIE = 1\n')
-                self.assertEqual(cmd_sandbox._restore_retired_modules('jumelle_00', ['workers.py']),
-                                 ['workers.py'])
-                self.assertEqual((p / 'workers.py').read_text(encoding='utf-8'), 'COPIE = 1\n')
+                # Ce qu'un échec ramène n'est pas ce témoin mais le fichier d'avant :
+                # `FailedSubstitutionGivesBackWhatHeldTest`.
 
 
 def _render_stub_tasks(manifest):
@@ -800,6 +799,219 @@ class DeclaredPathsJudgeTest(SimpleTestCase):
         verdict = saved[-1]['substituted']['tasks']
         self.assertEqual('revert', verdict['verdict'])
         self.assertTrue(any('_derive' in line for line in verdict['details']), verdict['details'])
+
+
+class FailedSubstitutionGivesBackWhatHeldTest(SimpleTestCase):
+    """A substitution that fails gives each file back as it was JUST BEFORE it — never the
+    `.temoin`, the copy of the day the twin was created. Measured on 2026-11-28: the witnesses of
+    four twins passed a keyword the common code had dropped since, and going back to them left the
+    twin failing at import; a file generated and holding was thrown away with it. The witness stays
+    the reference of the diff, and where an explicit `revert` goes. Nothing real runs: extraction,
+    renderers and sub-processes are neutralised, the package is temporary."""
+
+    HELD = '"""[manifest-gen] the generated file that held"""\n'
+
+    def _package(self, root, files):
+        p = Path(root) / 'jumelle_00'
+        (p / 'migrations').mkdir(parents=True)
+        (p / 'templates' / 'jumelle_00').mkdir(parents=True)
+        for name, text in files.items():
+            (p / name).write_text(text, encoding='utf-8')
+        return p
+
+    def _play(self, root, target, substituted, judge_code=1, manifest=None):
+        import io
+        import subprocess
+        saved = []
+        ok = subprocess.CompletedProcess([], 0, 'No changes detected', '')
+        judged = subprocess.CompletedProcess([], judge_code, 'JUDGE-STAGE check\nJUDGE-STAGE page\n500\n', '')
+        entry = {'label': 'jumelle_00', 'generated_from': 'appfictive', 'stage': 'S1',
+                 'substituted': substituted}
+        with patch.object(cmd_sandbox, 'WAMA_DIR', Path(root)), \
+             patch.object(cmd_sandbox, 'load_registry', return_value=[entry]), \
+             patch.object(cmd_sandbox, '_save_entry', side_effect=saved.append), \
+             patch.object(cmd_sandbox, '_manage', return_value=ok), \
+             patch.object(cmd_sandbox, '_judge', return_value=judged), \
+             patch.dict(cmd_sandbox._SUBSTITUTABLE,
+                        {'tasks': ('tasks.py', __name__, '_render_stub_tasks'),
+                         'templates': ('templates/', __name__, '_render_stub_index')}), \
+             patch('wama.common.manifests.ingest.extract',
+                   return_value=manifest or {'key': 'appfictive', 'body': {}}):
+            cmd = cmd_sandbox.Command()
+            cmd.stdout = cmd.stderr = io.StringIO()
+            cmd._substitute('jumelle_00', target)
+        return saved[-1]['substituted']
+
+    def test_a_failed_regeneration_gives_back_the_generated_file_that_held(self):
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'tasks.py': self.HELD, 'tasks.py.temoin': 'STALE_COPY = 1\n'})
+            record = self._play(d, 'tasks', {'tasks': {'verdict': 'ok', 'at': 'earlier'}})['tasks']
+            self.assertEqual(self.HELD, (p / 'tasks.py').read_text(encoding='utf-8'))
+            self.assertEqual('STALE_COPY = 1\n', (p / 'tasks.py.temoin').read_text(encoding='utf-8'))
+        # The registry follows the disk: the file is still the generated one that held, and the
+        # attempt that failed is kept beside it.
+        self.assertEqual(('ok', 'earlier'), (record['verdict'], record['at']))
+        self.assertEqual('revert', record['last_attempt']['verdict'])
+        # Counter-check: the same attempt, holding, replaces the file and keeps no failed attempt.
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'tasks.py': self.HELD, 'tasks.py.temoin': 'STALE_COPY = 1\n'})
+            record = self._play(d, 'tasks', {'tasks': {'verdict': 'ok', 'at': 'earlier',
+                                                       'last_attempt': {'verdict': 'revert'}}},
+                                judge_code=0)['tasks']
+            self.assertEqual(_render_stub_tasks({})[0], (p / 'tasks.py').read_text(encoding='utf-8'))
+        self.assertEqual('ok', record['verdict'])
+        self.assertNotIn('last_attempt', record)
+
+    def test_a_copy_edited_since_its_witness_is_given_back_edited(self):
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'tasks.py': 'EDITED = 2\n', 'tasks.py.temoin': 'COPIED = 1\n'})
+            record = self._play(d, 'tasks', {})['tasks']
+            self.assertEqual('EDITED = 2\n', (p / 'tasks.py').read_text(encoding='utf-8'))
+        self.assertEqual('revert', record['verdict'])
+        self.assertNotIn('last_attempt', record)
+
+    def test_a_withdrawn_task_module_comes_back_as_it_was(self):
+        manifest = {'key': 'appfictive', 'body': {'processing': {'tasks': [
+            {'file': 'workers.py', 'function': 'run'}]}}}
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'workers.py': 'EDITED = 2\n', 'workers.py.temoin': 'COPIED = 1\n'})
+            self._play(d, 'tasks', {}, manifest=manifest)
+            self.assertEqual('EDITED = 2\n', (p / 'workers.py').read_text(encoding='utf-8'))
+            self.assertFalse((p / 'tasks.py').exists(), 'a file that was not there is removed')
+
+    def test_templates_that_fail_leave_a_generated_couple_as_it_held(self):
+        views = '"""[manifest-gen] views"""\n'
+        index = 'templates/jumelle_00/index.html'
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'views.py': views, 'views.py.temoin': 'COPIED_VIEWS = 1\n',
+                                  'templates/jumelle_00/base.html': 'COPIED',
+                                  index: self.HELD, index + '.temoin': 'STALE'})
+            substituted = self._play(d, 'templates', {'views': {'verdict': 'ok'},
+                                                      'templates': {'verdict': 'ok'}})
+            self.assertEqual(self.HELD, (p / index).read_text(encoding='utf-8'))
+            self.assertEqual(views, (p / 'views.py').read_text(encoding='utf-8'))
+        self.assertEqual('ok', substituted['views']['verdict'])
+        # Counter-check: templates that never held are COPIES again — generated views cannot serve
+        # them (card in 500, composer_01, 2026-09-22), so the views go back with them.
+        with TemporaryDirectory() as d:
+            p = self._package(d, {'views.py': views, 'views.py.temoin': 'COPIED_VIEWS = 1\n',
+                                  'templates/jumelle_00/base.html': 'COPIED', index: 'COPIED INDEX'})
+            substituted = self._play(d, 'templates', {'views': {'verdict': 'ok'}})
+            self.assertEqual('COPIED INDEX', (p / index).read_text(encoding='utf-8'))
+            self.assertEqual('COPIED_VIEWS = 1\n', (p / 'views.py').read_text(encoding='utf-8'))
+        self.assertEqual('reverted-couple', substituted['views']['verdict'])
+
+
+class RemovalLeavesNothingInTheTestDatabaseTest(SimpleTestCase):
+    """`remove` undoes the twin in the test database kept by `--keepdb`, CHECKS that nothing of it
+    is left there, and does so before touching anything else. Measured on 2026-11-28: the test
+    database carried the three tables of `converter_01` without their migration recorded —
+    `migrate zero` answered 0 and removed nothing, the twin was recreated, and every suite of every
+    session failed at mount (`relation … already exists`)."""
+
+    def _clear(self, readings):
+        """The `manage.py` calls of the test-database step, given the successive readings of what
+        that database still carries of the twin (`None`: no such database)."""
+        import io
+        import subprocess
+        readings = list(readings)
+        with TemporaryDirectory() as d:
+            migrations = Path(d) / 'jumelle_00' / 'migrations'
+            migrations.mkdir(parents=True)
+            for name in ('__init__.py', '0002_more.py', '0001_initial.py'):
+                (migrations / name).write_text('', encoding='utf-8')
+            with patch.object(cmd_sandbox, 'WAMA_DIR', Path(d)), \
+                 patch.object(cmd_sandbox, '_test_database_name', return_value='test_base'), \
+                 patch.object(cmd_sandbox, '_test_database_leftovers',
+                              side_effect=lambda label: readings.pop(0)), \
+                 patch.object(cmd_sandbox, '_manage',
+                              return_value=subprocess.CompletedProcess([], 0, '', '')) as manage:
+                cmd = cmd_sandbox.Command()
+                cmd.stdout = cmd.stderr = io.StringIO()
+                cmd._clear_test_database('jumelle_00')
+        self.assertTrue(all(call.kwargs.get('env') == {'WAMA_DB_NAME': 'test_base'}
+                            for call in manage.call_args_list), 'every call aims at the TEST database')
+        return [' '.join(call.args[0][2:]) for call in manage.call_args_list]
+
+    def test_the_step_plays_what_the_test_database_needs_and_no_more(self):
+        table, name = ['jumelle_00_item'], ['0001_initial']
+        for case, readings, played in (
+                ('no such database', [None], []),
+                ('nothing of the twin', [([], [])], []),
+                ('applied as usual', [(table, name), ([], [])], ['zero --skip-checks']),
+                ('tables without their migration recorded', [(table, []), ([], [])],
+                 ['0001_initial --fake --skip-checks', 'zero --skip-checks']),
+                ('the record goes, the tables stay', [(table, name), (table, []), ([], [])],
+                 ['zero --skip-checks', '0001_initial --fake --skip-checks', 'zero --skip-checks'])):
+            with self.subTest(case=case):
+                self.assertEqual(played, self._clear(readings))
+
+    def test_leftovers_that_stay_stop_the_removal_and_are_named(self):
+        with self.assertRaises(CommandError) as raised:
+            self._clear([(['jumelle_00_item'], []), (['jumelle_00_item'], [])])
+        self.assertIn('jumelle_00_item', str(raised.exception))
+        self.assertIn('test_base', str(raised.exception))
+
+    def _remove(self, clear_effect=None, real_leftovers=([], [])):
+        import io
+        import subprocess
+        with TemporaryDirectory() as d:
+            migrations = Path(d) / 'jumelle_00' / 'migrations'
+            migrations.mkdir(parents=True)
+            (migrations / '0001_initial.py').write_text('', encoding='utf-8')
+            with patch.object(cmd_sandbox, 'WAMA_DIR', Path(d)), \
+                 patch.object(cmd_sandbox, 'load_registry', return_value=[{'label': 'jumelle_00'}]), \
+                 patch.object(cmd_sandbox.Command, '_clear_test_database',
+                              side_effect=clear_effect) as clear, \
+                 patch.object(cmd_sandbox, '_twin_leftovers', return_value=real_leftovers), \
+                 patch.object(cmd_sandbox, '_drop_entry') as drop, \
+                 patch.object(cmd_sandbox, '_manage',
+                              return_value=subprocess.CompletedProcess([], 0, '', '')) as manage:
+                cmd = cmd_sandbox.Command()
+                cmd.stdout = cmd.stderr = io.StringIO()
+                with self.assertRaises(CommandError) as raised:
+                    cmd._remove('jumelle_00')
+            self.assertTrue(migrations.exists(), 'the package is still there')
+        drop.assert_not_called()
+        return str(raised.exception), clear, manage
+
+    def test_the_test_database_is_cleared_before_anything_else_is_touched(self):
+        _message, clear, manage = self._remove(clear_effect=CommandError('leftovers'))
+        clear.assert_called_once_with('jumelle_00')
+        manage.assert_not_called()
+
+    def test_tables_left_in_the_real_database_stop_the_removal_too(self):
+        message, _clear, manage = self._remove(real_leftovers=(['jumelle_00_item'], []))
+        self.assertEqual(1, manage.call_count)
+        self.assertIn('jumelle_00_item', message)
+
+
+class TwinLeftoversTest(TestCase):
+    """What a database still carries of ONE twin: its tables and its recorded migrations."""
+
+    def test_the_tables_and_recorded_migrations_of_one_twin_are_named(self):
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute('CREATE TABLE "zz_99_item" (id integer)')
+            cursor.execute('CREATE TABLE "zz_990_other" (id integer)')
+            cursor.execute("INSERT INTO django_migrations (app, name, applied) "
+                           "VALUES ('zz_99', '0001_initial', now())")
+        self.assertEqual((['zz_99_item'], ['0001_initial']),
+                         cmd_sandbox._twin_leftovers(connection, 'zz_99'))
+        self.assertEqual((['zz_990_other'], []), cmd_sandbox._twin_leftovers(connection, 'zz_990'))
+        self.assertEqual(([], []), cmd_sandbox._twin_leftovers(connection, 'zz_98'))
+
+    def test_the_other_database_is_read_through_a_connection_of_its_own(self):
+        """The connection apart is OPENED for real here — mocked everywhere else, it was built on
+        `django.db.connection`, a relay and not a connection, and raised at first use (found by
+        playing it, 2026-11-29). An existing database answers; one that does not exist is `None`."""
+        from django.db import connection
+        with patch.object(cmd_sandbox, '_test_database_name',
+                          return_value=connection.settings_dict['NAME']):
+            self.assertEqual(([], []), cmd_sandbox._test_database_leftovers('zz_98'))
+        with patch.object(cmd_sandbox, '_test_database_name',
+                          return_value='wama_no_such_database_zz'):
+            self.assertIsNone(cmd_sandbox._test_database_leftovers('zz_98'))
 
 
 class DeclaredGlueHolesTest(SimpleTestCase):

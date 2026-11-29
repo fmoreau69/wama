@@ -9145,9 +9145,26 @@ Les questions posées, telles quelles :
   la substitution tient.
   ✅ *Fin de R248 le même jour :* plus aucun fichier, témoin compris, ne passe
   `item_empty_is_value` — il est retiré de la signature de `make_item_views`.
-  ⏳ Les deux défauts d'`app_sandbox` relevés le 28/11 restent tels quels (un échec rend le
-  témoin du jour de création ; le retrait ne vérifie pas la base de test) : les six témoins sont
-  frais au 29/11, ils vieilliront de nouveau.
+  ✅ *2026-11-29, le soir (accord de Fabien : « corriger les deux défauts d'`app_sandbox` ») :*
+  **① un échec rend le fichier d'AVANT la substitution**, plus le `.temoin` : ce que portait
+  chaque fichier est lu juste avant d'écrire (`_held_before`) et rendu tel quel (`_give_back`) —
+  un fichier généré qui tenait reste généré, une copie retouchée depuis sa création revient
+  retouchée, un module de tâches retiré revient, un fichier neuf est retiré. Le registre suit le
+  disque : la cible qui tenait garde son verdict `ok`, l'essai manqué est gardé à côté
+  (`last_attempt`), et c'est lui que lit la chaîne pour rejouer un groupe. Des gabarits qui
+  tenaient générés ne ramènent plus les vues à leur copie (le couple tient). Le témoin reste la
+  référence du diff et la destination d'un `revert` DEMANDÉ — qui, lui, rend toujours la copie du
+  jour de création et dit si elle ne rend plus.
+  **② le retrait LIT la base de test** (`_twin_leftovers` : tables `<label>_…` et migrations
+  enregistrées, par une connexion à part) et la traite EN PREMIER (`_clear_test_database`) :
+  `migrate zero` si une migration y est enregistrée ; des tables sans leur migration sont
+  rattachées à la première (`--fake`) puis défaites — le geste fait à la main le 28/11 ; s'il
+  reste quoi que ce soit, le retrait s'arrête en le nommant, AVANT d'avoir touché la base réelle,
+  le registre ou le paquet. La base réelle est lue aussi après son `migrate zero` (elle ne se
+  répare pas d'office : le retrait s'arrête et nomme). Gardes :
+  `tests_sandbox_coherence.FailedSubstitutionGivesBackWhatHeldTest`,
+  `RemovalLeavesNothingInTheTestDatabaseTest`, `TwinLeftoversTest` ;
+  `tests_boot_cost.SubstitutionChainTest` (la chaîne lit l'essai).
 - **Les profils de réglages de l'utilisateur, et leur ÉDITION** : l'alignement n'est peut-être pas
   terminé. *Mesuré :* la table commune `common.UserAppSetting` (avec `ElementPreference`) cohabite
   avec TROIS modèles propres à une app — `converter.ConversionProfile`, `cam_analyzer.AnalysisProfile`,

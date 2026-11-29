@@ -3553,6 +3553,10 @@ outillé avant d'ouvrir cette marche.
   > apps,urls+views+templates,tasks+function_specs,params,surfaces,models` — dont chaque groupe
   > (séparé par une virgule) est une substitution, et **une seconde passe** qui rejoue une fois un
   > groupe revenu au témoin si un groupe placé APRÈS lui a tenu (`Command._substitute_chain`).
+  > ⚠ **Depuis le 2026-11-29, un groupe qui échoue revient à ce qu'il était JUSTE AVANT**
+  > (`_give_back`), plus à son `.temoin` — la copie du jour de création, qui vieillit : un fichier
+  > généré qui tenait reste généré (verdict `ok` gardé, l'essai manqué en `last_attempt`, que lit
+  > la chaîne). Seul un `revert` demandé rend encore le témoin (`ROADMAP §31.7`).
   > Mesurés sur la flotte relancée, deux compléments le même jour : une cible qui n'a RIEN à
   > générer sort de son groupe et le reste se joue (`function_specs` d'une app sans pipeline
   > privait `tasks` de l'enhancer et du reader de toute tentative) ; et une **troisième

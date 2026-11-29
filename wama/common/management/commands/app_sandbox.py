@@ -659,7 +659,8 @@ def _dead_copied_templates(label: str) -> list:
 
 def _withdraw_modules(label: str, files: list) -> list:
     """Retire de la jumelle les modules `files` (copies remplacées), témoin `.temoin`
-    préservé une fois — le geste inverse est `_restore_retired_modules`. Rend les retirés."""
+    préservé une fois — un échec les ramène par `_give_back`, un `revert` depuis leur témoin.
+    Rend les retirés."""
     withdrawn = []
     for f in files:
         p = WAMA_DIR / label / f
@@ -673,16 +674,24 @@ def _withdraw_modules(label: str, files: list) -> list:
     return withdrawn
 
 
-def _restore_retired_modules(label: str, files: list) -> list:
-    """Ramène les modules retirés par `_retire_modules` depuis leur témoin. Rend les restaurés."""
-    restaures = []
-    for f in files:
-        p = WAMA_DIR / label / f
-        t = p.with_name(p.name + '.temoin')
-        if t.exists() and not p.exists():
-            shutil.copy2(t, p)
-            restaures.append(f)
-    return restaures
+def _held_before(paths) -> dict:
+    """Ce que portent ces fichiers À L'INSTANT — leurs octets, `None` pour un fichier absent.
+    Pris avant qu'une substitution n'écrive ou ne retire quoi que ce soit ; `_give_back` le rend."""
+    return {p: (p.read_bytes() if p.is_file() else None) for p in paths}
+
+
+def _give_back(held: dict) -> None:
+    """Rend chaque fichier tel que `_held_before` l'a lu ; un fichier qui n'existait pas est retiré.
+
+    Un échec rendait le fichier à son `.temoin`, la copie du jour de la CRÉATION de la jumelle :
+    un fichier généré qui tenait était jeté avec l'essai manqué, et un témoin vieilli (mot-clé
+    retiré du commun depuis) laissait la jumelle en erreur d'import — mesuré le 2026-11-28 sur
+    quatre jumelles. Le témoin reste la référence du diff et la destination d'un `revert` demandé."""
+    for path, content in held.items():
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(content)
 
 
 def _last_cause(stdout: str, stderr: str, width: int = 200) -> str:
@@ -737,6 +746,40 @@ def _test_database_name() -> str:
     — celui que Django calcule lui-même (`TEST.NAME`, sinon `test_<NAME>`)."""
     from django.db import connection
     return connection.creation._get_test_db_name()
+
+
+def _twin_leftovers(conn, label: str) -> tuple:
+    """Ce que la base de `conn` porte encore d'une jumelle : ses tables (`<label>_…`) et ses
+    migrations enregistrées. Lu par le curseur de CETTE connexion — `MigrationRecorder` interroge
+    par alias, et sur une connexion à part il lirait la base réelle."""
+    from django.db.migrations.recorder import MigrationRecorder
+    recorder_table = MigrationRecorder.Migration._meta.db_table
+    with conn.cursor() as cursor:
+        names = conn.introspection.table_names(cursor)
+        recorded = []
+        if recorder_table in names:
+            cursor.execute(f'SELECT name FROM {conn.ops.quote_name(recorder_table)} WHERE app = %s '
+                           'ORDER BY name', [label])
+            recorded = [row[0] for row in cursor.fetchall()]
+    return sorted(n for n in names if n.startswith(f'{label}_')), recorded
+
+
+def _test_database_leftovers(label: str):
+    """`_twin_leftovers` sur la base de TEST, par une connexion À PART (la forme de
+    `BaseDatabaseWrapper._nodb_cursor` : le même réglage, une autre base). `None` quand elle
+    n'existe pas ou ne se laisse pas joindre — il n'y a alors rien à y retirer."""
+    from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections
+    # La connexion RÉELLE du processus, pas `django.db.connection`, qui n'en est que le relais :
+    # c'est sa classe qu'on instancie sur l'autre base.
+    current = connections[DEFAULT_DB_ALIAS]
+    probe = type(current)({**current.settings_dict, 'NAME': _test_database_name()},
+                          alias='twin_test_database')
+    try:
+        return _twin_leftovers(probe, label)
+    except DatabaseError:
+        return None
+    finally:
+        probe.close()
 
 
 def replace_glue_hole(source: str, function: str, code: str) -> str:
@@ -1190,7 +1233,10 @@ class Command(BaseCommand):
                     self.stderr.write(f'{joined} : {exc}')
                     return 'rien' if empty else 'refus'
                 entry = next((e for e in load_registry() if e['label'] == label), {})
-                return ((entry.get('substituted') or {}).get(targets[0]) or {}).get('verdict') or '?'
+                record = (entry.get('substituted') or {}).get(targets[0]) or {}
+                # L'ESSAI qu'on vient de jouer : `last_attempt` quand il a échoué sur un fichier
+                # qui tenait (le fichier d'avant est rendu, son verdict reste `ok`).
+                return (record.get('last_attempt') or record).get('verdict') or '?'
             return 'rien'
 
         for group in groups:
@@ -1232,8 +1278,9 @@ class Command(BaseCommand):
     def _substitute(self, label: str, requested: str):
         """Remplace UN fichier copié de la jumelle par sa version GÉNÉRÉE (gabarit codegen
         sur le manifeste extrait LIVE de la SOURCE), puis re-mesure. Le fichier copié est
-        préservé en `.temoin` (= la référence du diff copie↔généré). ÉCHEC → auto-revert :
-        jamais une jumelle morte. Verdicts journalisés au registre (stage S2)."""
+        préservé en `.temoin` (= la référence du diff copie↔généré). ÉCHEC → chaque fichier
+        revient tel qu'il était JUSTE AVANT (`_give_back`) : jamais une jumelle morte, et jamais
+        un fichier qui tenait perdu. Verdicts journalisés au registre (stage S2)."""
         import importlib
 
         # PLUSIEURS cibles d'un coup (`urls+views`, 2026-09-24) : quand la SOURCE renomme une
@@ -1266,6 +1313,10 @@ class Command(BaseCommand):
         born = not src
         if born and not entry.get('from_manifest'):
             raise CommandError(f"{label} n'a ni source ni manifeste d'origine au registre.")
+        # Les cibles qui TIENNENT générées avant cet essai : s'il échoue, leur fichier d'avant
+        # revient et leur verdict reste.
+        held_records = {c: record for c in targets
+                        if (record := (entry.get('substituted') or {}).get(c) or {}).get('verdict') == 'ok'}
 
         # ⚠ COUPLE views↔templates (mesuré par Fabien sur describer_01, 2026-09-03) : l'index
         # GÉNÉRÉ inclut la card générique et attend le contexte des vues GÉNÉRÉES ; des vues
@@ -1306,6 +1357,7 @@ class Command(BaseCommand):
         #    un DICT nom→contenu (multi-fichiers, ex. templates : index + card générique).
         temoin = None
         ecrits = []
+        before = {}        # ce que portait chaque fichier juste avant : ce qu'un échec rend
         for c, fname_c, rendered in renders:
             fichiers = rendered if isinstance(rendered, dict) else {fname_c: rendered}
             for nom, contenu in fichiers.items():
@@ -1317,6 +1369,8 @@ class Command(BaseCommand):
                 else:
                     dest_path = WAMA_DIR / label / nom
                 dest_path.parent.mkdir(parents=True, exist_ok=True)
+                if dest_path not in before:
+                    before.update(_held_before([dest_path]))
                 t = dest_path.with_name(dest_path.name + '.temoin')
                 if dest_path.exists() and not t.exists():
                     shutil.copy2(dest_path, t)   # référence du diff, préservée UNE fois
@@ -1333,12 +1387,14 @@ class Command(BaseCommand):
         verdict, details = 'ok', []
         # `tasks` généré REMPLACE le module de tâches copié que le manifeste déclare sous un
         # autre nom (`workers.py`) — sinon deux enregistrements Celery de la même tâche, et un
-        # import mort vers les vues copiées (cf. `tasks_gen.superseded_task_files`). Restauré au
-        # revert.
+        # import mort vers les vues copiées (cf. `tasks_gen.superseded_task_files`). Un échec le
+        # ramène tel qu'il était (`before`).
         from wama.common.manifests.codegen.tasks_gen import superseded_task_files
-        withdrawn = (_withdraw_modules(label, superseded_task_files(
-                         manifest, _SUBSTITUTABLE['tasks'][0]))
-                     if 'tasks' in targets else [])
+        superseded = (superseded_task_files(manifest, _SUBSTITUTABLE['tasks'][0])
+                      if 'tasks' in targets else [])
+        before.update(_held_before(p for p in (WAMA_DIR / label / f for f in superseded)
+                                   if p not in before))
+        withdrawn = _withdraw_modules(label, superseded)
         if withdrawn:
             details.append(f'module de tâches COPIÉ remplacé par le généré, retiré : {withdrawn}')
         # Juge GÉNÉRIQUE avant tout sous-process : chaque symbole intra-paquet importé par
@@ -1433,20 +1489,16 @@ class Command(BaseCommand):
             if dead:
                 details.append(f'gabarits copiés que plus rien ne nomme, mis en témoin : {dead}')
 
-        # 5. Échec → RETOUR AU TÉMOIN (jamais une jumelle morte) ; sinon journal.
-        # Multi-fichiers : chaque fichier revient à SON témoin ; un fichier NEUF (sans
-        # témoin) est retiré.
+        # 5. Échec → chaque fichier revient tel qu'il était JUSTE AVANT (jamais une jumelle
+        # morte) ; sinon journal. Un fichier NEUF est retiré, un module de tâches retiré revient.
+        # Ce n'est plus le `.temoin` (2026-11-29) : voir `_give_back`.
         if verdict == 'revert':
-            for _dest_path, _t in ecrits:
-                if _t.exists():
-                    shutil.copy2(_t, _dest_path)
-                else:
-                    _dest_path.unlink(missing_ok=True)
-            if withdrawn:
-                _restore_retired_modules(label, withdrawn)
+            _give_back(before)
             # Le COUPLE se défait ensemble : des templates qui échouent laissaient des vues
             # GÉNÉRÉES servir des templates COPIÉS — card_html en 500 (composer_01, 22/09).
-            if 'templates' in targets and 'views' not in targets:
+            # Des templates qui TENAIENT générés reviennent générés : le couple tient, les vues
+            # restent.
+            if 'templates' in targets and 'views' not in targets and not templates_ok:
                 v_path = WAMA_DIR / label / 'views.py'
                 v_temoin = v_path.with_name('views.py.temoin')
                 if v_temoin.exists() and 'manifest-gen' in v_path.read_text(
@@ -1467,7 +1519,10 @@ class Command(BaseCommand):
                     (mig_dir / n).unlink(missing_ok=True)
                 details.append(f'migrations divergentes désappliquées/retirées : {nouvelles}')
             self.stderr.write(self.style.ERROR(
-                f'ÉCHEC — {fname} REVENU au témoin. TROU documenté : ' + ' ; '.join(details)))
+                f'ÉCHEC — {fname} REVENU à ce qu\'il était avant'
+                + (f' ({", ".join(sorted(held_records))} : la version générée qui tenait reste)'
+                   if held_records else '')
+                + '. TROU documenté : ' + ' ; '.join(details)))
         else:
             self.stdout.write(self.style.SUCCESS(
                 f'{requested} : GÉNÉRÉ tient ({" ; ".join(details) or "aucun écart"})'))
@@ -1479,10 +1534,15 @@ class Command(BaseCommand):
                 moved = sorted(k for k, v in facts.items() if entry.get(k) != v)
                 entry.update(facts)
                 self.stdout.write(f"registre relu du manifeste : {', '.join(moved) or 'inchangé'}")
+        attempt = {'verdict': verdict, 'details': details,
+                   'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
         for c in targets:
-            entry.setdefault('substituted', {})[c] = {
-                'verdict': verdict, 'details': details,
-                'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+            # Le registre suit le DISQUE : une cible qui tenait générée et dont le nouvel essai
+            # échoue reste générée (son verdict `ok` d'avant), l'essai manqué gardé à côté
+            # (`last_attempt`, que lit la chaîne) ; un essai qui tient l'efface.
+            held = held_records.get(c) if verdict == 'revert' else None
+            entry.setdefault('substituted', {})[c] = (
+                {**held, 'last_attempt': attempt} if held else dict(attempt))
         if not born:    # une app née d'un manifeste garde son stade de naissance (`S2-de-zero`)
             entry['stage'] = ('S2-partiel'
                               if any(v.get('verdict') == 'ok'
@@ -1664,6 +1724,50 @@ class Command(BaseCommand):
             f'smoke /{label}/ {state}. ⚠ Recharger gunicorn pour servir la copie.'))
 
     # ── remove ─────────────────────────────────────────────────────────────────
+    def _clear_test_database(self, label: str) -> None:
+        """Défait la jumelle dans la base de TEST conservée (`--keepdb`), puis VÉRIFIE qu'il
+        n'y reste rien d'elle — ni table, ni migration enregistrée ; sinon `CommandError`.
+
+        Cette base porte aussi les tables de la jumelle : recréée sous le même label, elle y
+        garderait l'ANCIEN schéma (2026-10-05, `writer_01` recréé avec `draft_file` —
+        `file_references` interroge toutes les tables à champ fichier, la colonne manquait, les
+        tests d'AUTRES apps tombaient). Et `migrate zero` seul ne suffisait pas : devant des
+        tables SANS leur migration enregistrée il répond 0 et ne retire rien (2026-11-28,
+        `converter_01` — recréée, toute suite de toute session échouait au montage, `relation …
+        already exists`). Ces tables sont alors rattachées à la première migration (`--fake`),
+        celle qui les crée, puis défaites par la même route. Sans base de test, rien à faire."""
+        name = _test_database_name()
+        env = {'WAMA_DB_NAME': name}    # la variable que `settings.py` lit pour le nom de la base
+
+        def migrate(*target):
+            r = _manage(['migrate', label, *target, '--skip-checks'], env=env)
+            self.stdout.write(f'  base de test ({name}) : migrate {label} {" ".join(target)} → '
+                              f'rc={r.returncode}')
+            if r.returncode != 0:
+                for line in (r.stderr or r.stdout or '').strip().splitlines()[-3:]:
+                    self.stdout.write(f'    {line}')
+
+        left = _test_database_leftovers(label)
+        if left is None:
+            self.stdout.write(f'  base de test ({name}) : absente ou injoignable — rien à y retirer')
+            return
+        tables, recorded = left
+        if recorded:
+            migrate('zero')
+            tables, recorded = _test_database_leftovers(label) or (tables, recorded)
+        if tables and not recorded:
+            first = sorted(p.stem for p in (WAMA_DIR / label / 'migrations').glob('0*.py'))[:1]
+            if first:
+                migrate(first[0], '--fake')
+                migrate('zero')
+                tables, recorded = _test_database_leftovers(label) or (tables, recorded)
+        if tables or recorded:
+            raise CommandError(
+                f'la base de test {name} porte encore {label} — tables {tables}, migrations '
+                f'enregistrées {recorded}. Rien retiré : recréée ainsi, la jumelle ferait échouer '
+                'au montage toute suite lancée avec `--keepdb`.')
+        self.stdout.write(f'  base de test ({name}) : rien de {label}')
+
     def _remove(self, label: str):
         if not LABEL_RE.match(label):
             raise CommandError(f'Label jumeau invalide : {label} (attendu <app>_NN).')
@@ -1679,6 +1783,12 @@ class Command(BaseCommand):
         # vécu le 2026-09-30 sur la 1ʳᵉ app de zéro, modèle refusé par le check) : aucune table
         # à retirer, et `migrate zero` buterait sur le même check système. Rien à désappliquer.
         has_migrations = any((WAMA_DIR / label / 'migrations').glob('0*.py'))
+        # 0. La base de TEST d'abord (`_clear_test_database`) : si elle garde quelque chose de la
+        # jumelle, le retrait s'arrête là, AVANT d'avoir touché la base réelle, le registre ou le
+        # paquet. L'ordre inverse laissait une jumelle enregistrée sans ses tables réelles ; dans
+        # celui-ci, un échec plus bas laisse une base de test que le prochain `--keepdb` remonte.
+        if has_migrations:
+            self._clear_test_database(label)
         r = (_manage(['migrate', label, 'zero', '--skip-checks']) if has_migrations
              else subprocess.CompletedProcess([], 0, '', ''))
         self.stdout.write(f'  manage.py migrate {label} zero → '
@@ -1687,17 +1797,16 @@ class Command(BaseCommand):
             for line in (r.stderr or r.stdout).strip().splitlines()[-5:]:
                 self.stdout.write(f'    {line}')
             raise CommandError('migrate zero a échoué — rien retiré (relancer après correction).')
-        # 1 ter. La base de TEST conservée (`--keepdb`) porte aussi les tables de la jumelle, et
-        # sa migration `0001` y reste marquée appliquée : une jumelle RECRÉÉE sous le même label
-        # y garderait l'ANCIEN schéma. Mesuré le 2026-10-05 (writer_01 recréé avec `draft_file`) :
-        # `file_references` interroge toutes les tables à champ fichier, la colonne manquait, et
-        # les tests d'AUTRES apps tombaient en ERROR. Non bloquant : sans base de test, rien à faire.
+        # `migrate zero` répond 0 quand il n'a rien à défaire — y compris devant des tables dont
+        # la migration n'est pas enregistrée. La base réelle se LIT donc aussi ; elle ne se répare
+        # pas d'office (ce sont des données) : le retrait s'arrête et les nomme.
         if has_migrations:
-            # `WAMA_DB_NAME` est la variable que `settings.py` lit pour le nom de la base.
-            rt = _manage(['migrate', label, 'zero', '--skip-checks'],
-                         env={'WAMA_DB_NAME': _test_database_name()})
-            self.stdout.write(f'  base de test ({_test_database_name()}) : migrate {label} zero → '
-                              f'{"rc=0" if rt.returncode == 0 else "ignoré (base absente ou refus)"}')
+            from django.db import connection
+            tables, recorded = _twin_leftovers(connection, label)
+            if tables or recorded:
+                raise CommandError(
+                    f'la base réelle porte encore {label} après `migrate zero` — tables {tables}, '
+                    f'migrations enregistrées {recorded}. Registre et paquet laissés en place.')
 
         # 1 bis. Révisions de ses éléments (`common.ItemRevision`, désignées par app + type +
         # numéro) : sans cette purge, la jumelle RECRÉÉE sous le même label repart à l'élément
