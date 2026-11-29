@@ -443,7 +443,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `sweep_test_witnesses() -> int` — Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
   - `free_vram() -> None` — Téardown VRAM best-effort entre scénarios (réutilise le cleaner du model_manager).
   - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`), '' sinon.
-  - `run_one(sc: Scenario, ctx: dict) -> ScenarioResult` — Exécute UN scénario (timing + capture d'exception). NB : timeout dur = TODO prod
+  - `run_one(sc: Scenario, ctx: dict) -> ScenarioResult` — Exécute UN scénario (timing + capture d'exception).
   - `run_all(scenarios: Optional[List[Scenario]]=None, write: bool=True, cadence: Optional[str]=None) -> dict` — Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
   - `build_report(results: List[ScenarioResult]) -> dict`
   - `reports_dir() -> Path` — Le dossier des rapports nocturnes — LE chemin, pour qui les écrit et qui les relit.
