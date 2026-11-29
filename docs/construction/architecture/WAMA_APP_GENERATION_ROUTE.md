@@ -9901,6 +9901,12 @@ logique »*).
       une ligne de glu chacune. Réordonner n'est pas rendu (la matérialisation suit l'ordre de
       la source). Le Converter réencode deux fois (la coupe, puis la conversion) : il pourrait
       tailler dans sa propre commande. La visionneuse a son axe : elle ne saute pas encore.
+      Relevé à la revérification du même soir (lecture du code livré) : la matérialisation garde
+      l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à sous-titres perd
+      les autres une fois coupée ; « Comparer » joue ses deux vidéos sur un axe à lui, sans la
+      coupe — sous une conversion coupée, l'entrée entière et la sortie raccourcie ne s'y
+      répondent plus dans le temps ; la photo du process ne prend que le fichier de rang 0 d'un
+      port (aucun process ne reçoit encore un port à plusieurs fichiers coupés).
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage
