@@ -1816,8 +1816,7 @@ class SkeletonRunsThePipelineTest(TestCase):
         original.name = 'clip.mp4'
         made, read = [], {}
 
-        def cut_input(card, port, rank=0):
-            folder = tempfile.mkdtemp(prefix=media_cut.TEMP_PREFIX)
+        def cut_input(card, port, rank=0, *, folder):
             path = os.path.join(folder, 'clip.cut.mkv')
             Path(path).write_bytes(b'cut')
             made.append(path)
@@ -1841,25 +1840,20 @@ class SkeletonRunsThePipelineTest(TestCase):
                            side_effect=lambda element, port: port), \
                 mock.patch('wama.common.utils.task_skeleton.TaskContext.console') as console:
             done = self._run(item, plan=glue('plan'), render=glue('render'))
-        self.addCleanup(lambda: [media_cut.release(path) for path in made])
+        self.addCleanup(lambda: [shutil.rmtree(os.path.dirname(path), True) for path in made])
         self.assertEqual('SUCCESS', done.status)
         self.assertEqual(1, len(made), 'made once for the process that asked twice')
         self.assertEqual([made[0], made[0]], read['plan'])
         self.assertTrue(read['plan_there'])
-        self.assertFalse(os.path.exists(os.path.dirname(made[0])),
-                         'the file made for a process leaves with it')
+        folder = os.path.dirname(made[0])
+        self.assertTrue(os.path.basename(folder).startswith(media_cut.WORK_PREFIX + '_'),
+                        'made in a working folder of its own (`work_dir`), outside the media')
+        self.assertFalse(os.path.exists(folder), 'the folder made for a process leaves with it')
         self.assertEqual(['/media/clip.mp4'] * 2, read['render'],
                          'a process that states nothing reads the whole file')
         said = [call.args[0] for call in console.call_args_list if 'coupée' in str(call.args[0])]
         self.assertEqual(1, len(said), said)
         self.assertIn('1 plage(s) gardée(s)', said[0])
-        # What is released is the folder the common step made — never a file kept elsewhere.
-        elsewhere = tempfile.mkdtemp(prefix='kept_elsewhere_')
-        self.addCleanup(shutil.rmtree, elsewhere, True)
-        kept = os.path.join(elsewhere, 'clip.mkv')
-        Path(kept).write_bytes(b'x')
-        media_cut.release(kept)
-        self.assertTrue(os.path.isfile(kept))
 
     def test_a_notice_is_kept_on_its_line_and_an_empty_list_clears_it(self):
         """The line keeps its summary from one render to the next (`succeed` completes it) : a

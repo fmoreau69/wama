@@ -128,9 +128,15 @@ class ConversionRunTest(_Jobs):
             media_type='video', output_format='mp4', status='RUNNING')
         self.assertTrue(mm.make_media_marks('in/clip.mp4', 'thirds'))
         mm.edit_card_track(job, 'work.thirds', 'mask', 1, user=self.user)
-        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(tasks, 'converter_eta_key_size',
+                                  wraps=tasks.converter_eta_key_size) as eta:
             tasks.convert_media_task.run(job.pk, None)
         job.refresh_from_db()
+        learned = [call.kwargs['size_bytes'] for call in eta.call_args_list
+                   if 'size_bytes' in call.kwargs]
+        self.assertEqual([size], learned, 'the time is learned on the file of the card, the one '
+                                          'its progress view predicts from — not on the cut input')
         self.assertEqual(('SUCCESS', {'convert': JOB_SUCCESS}), (job.status, self._states(job)),
                          job.error_message)
         _container, streams = media_streams(str(self.root / job.output_file.name))

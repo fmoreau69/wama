@@ -3937,7 +3937,8 @@ MECHANISMS = (
               "`ctx.input_path(port)` (`task_skeleton`), et le squelette lui rend le fichier "
               "MATÉRIALISÉ par cette brique — les plages gardées, bout à bout, image et son "
               "ensemble (ffmpeg `trim` + `concat`, fichier de travail sans perte visible), dans "
-              "un dossier temporaire retiré dès que le process a rendu. La coupe entre dans la "
+              "le dossier de travail du process (`work_dir`), refermé dès qu'il a rendu. La "
+              "coupe entre dans la "
               "photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page "
               "dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le "
               "fichier source n'est jamais modifié. Premier process : la conversion du Converter "
@@ -3946,7 +3947,7 @@ MECHANISMS = (
               "fichier raccourci ; réordonner ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
-              depends_on=('media_marks', 'task_skeleton', 'media_axis')),
+              depends_on=('media_marks', 'task_skeleton', 'media_axis', 'work_dir')),
     Mechanism('media_paths', 'Chemins média',
               "Emplacements canoniques des entrées/sorties par app et par utilisateur "
               "(`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la "

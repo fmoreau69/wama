@@ -9,9 +9,10 @@ source — et le rend à la glu qui le demande (`TaskContext.input_path`, pour u
 média entier.
 
 La coupe se LIT (`media_marks.card_cut` : les gestes de l'emploi du fichier, rejoués) ; rien ne se
-range. Le fichier matérialisé est un fichier de TRAVAIL du lancement : écrit dans un dossier
-temporaire, retiré par le squelette dès que le process a rendu — il ne s'accumule pas à côté des
-médias, et une coupe changée ne laisse rien derrière elle.
+range. Le fichier matérialisé est un fichier de TRAVAIL du lancement : écrit dans le dossier de
+travail que l'appelant lui donne (`work_dir` — le squelette en ouvre un par process et le referme
+dès que le process a rendu) — il ne s'accumule pas à côté des médias, et une coupe changée ne
+laisse rien derrière elle.
 
 Ce module ne connaît ni app ni piste. Une app dont le résultat se DATE sur l'axe de la source (une
 transcription, des détections) ne passe pas par lui : ses marques ne tomberaient plus sous
@@ -20,7 +21,7 @@ l'aperçu — elle recevra les plages gardées elles-mêmes (reste nommé à la 
 from __future__ import annotations
 
 import os
-from typing import Iterable, List, Optional
+from typing import Iterable, List
 
 #: La recette ffmpeg d'une vidéo coupée : un fichier de TRAVAIL, que le traitement relit — H.264
 #: sans perte visible (CRF 14), son sans perte (FLAC), en Matroska (tout codec, toute cadence).
@@ -30,8 +31,8 @@ VIDEO_CUT_ARGS = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-c:a'
 AUDIO_CUT_ARGS = ['-c:a', 'flac', '-f', 'flac']
 #: L'extension du fichier matérialisé, par nature.
 CUT_EXTENSIONS = {'video': '.mkv', 'audio': '.flac'}
-#: Le préfixe du dossier temporaire d'une coupe matérialisée.
-TEMP_PREFIX = 'wama_cut_'
+#: Le préfixe du dossier de travail (`work_dir`) où le squelette fait matérialiser les coupes.
+WORK_PREFIX = 'wama_cut'
 #: Durée max de la fabrication (une vidéo de deux heures se réencode en entier).
 TIMEOUT_S = 4 * 3600
 
@@ -76,16 +77,14 @@ def _streams(source: str, nature: str) -> tuple:
     return has_video, has_audio, duration
 
 
-def materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str,
-                folder: Optional[str] = None, timeout: int = TIMEOUT_S) -> dict:
+def materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str, folder: str,
+                timeout: int = TIMEOUT_S) -> dict:
     """Fabrique le fichier `source` SANS ses plages `hidden` (`[[début, fin], …]`, triées) :
-    `{'path', 'kept', 'duration', 'kept_duration'}` — le chemin du fichier écrit (dans `folder`,
-    sinon un dossier temporaire neuf, à retirer par l'appelant : `release`), les plages gardées,
-    la durée de la source et celle de ce qui reste. `nature` : `video` ou `audio`
+    `{'path', 'kept', 'duration', 'kept_duration'}` — le chemin du fichier écrit dans `folder`
+    (le dossier de TRAVAIL de l'appelant, `work_dir` : il part avec lui), les plages gardées, la
+    durée de la source et celle de ce qui reste. `nature` : `video` ou `audio`
     (`app_registry.category_of_path`). Lève `CutRefused` : nature sans axe de temps, durée
-    illisible, tout masqué, ou ffmpeg en échec."""
-    import tempfile
-
+    illisible, tout masqué, ou ffmpeg en échec — sans rien laisser dans `folder`."""
     from ..catalog.marks import kept_ranges
     from .intervals import total_length
     from .video_compat import _transcode
@@ -97,7 +96,6 @@ def materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str,
     kept = kept_ranges(hidden, duration)
     recipe = cut_graph(kept, video=has_video, audio=has_audio) + (
         VIDEO_CUT_ARGS if has_video else AUDIO_CUT_ARGS)
-    folder = folder or tempfile.mkdtemp(prefix=TEMP_PREFIX)
     stem = os.path.splitext(os.path.basename(source))[0]
     target = os.path.join(folder, f"{stem}.cut{CUT_EXTENSIONS['video' if has_video else 'audio']}")
     if not _transcode(source, target, recipe, timeout=timeout):
@@ -105,9 +103,10 @@ def materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str,
     return {'path': target, 'kept': kept, 'duration': duration, 'kept_duration': total_length(kept)}
 
 
-def cut_input(card, port: str, rank: int = 0) -> dict:
-    """L'entrée du port `port` de la card, MATÉRIALISÉE telle qu'elle l'a coupée (`materialize`),
-    ou {} quand la card n'en masque rien (le fichier se lit tel quel). Lève `CutRefused`."""
+def cut_input(card, port: str, rank: int = 0, *, folder: str) -> dict:
+    """L'entrée du port `port` de la card, MATÉRIALISÉE dans `folder` telle qu'elle l'a coupée
+    (`materialize`), ou {} quand la card n'en masque rien (le fichier se lit tel quel). Lève
+    `CutRefused`."""
     from django.conf import settings
 
     from ..app_registry import category_of_path
@@ -116,17 +115,4 @@ def cut_input(card, port: str, rank: int = 0) -> dict:
     if not said.get('hidden'):
         return {}
     source = os.path.join(str(settings.MEDIA_ROOT), said['rel'])
-    return materialize(source, said['hidden'], nature=category_of_path(said['rel']))
-
-
-def release(path: str) -> None:
-    """Retire un fichier matérialisé AVEC le dossier temporaire que `materialize` lui a créé —
-    reconnu à son préfixe : un fichier rangé ailleurs (un dossier donné par l'appelant, un
-    original) n'est jamais touché. Ne lève jamais."""
-    import shutil
-    try:
-        folder = os.path.dirname(os.path.abspath(path))
-        if os.path.basename(folder).startswith(TEMP_PREFIX):
-            shutil.rmtree(folder, ignore_errors=True)
-    except Exception:
-        pass
+    return materialize(source, said['hidden'], nature=category_of_path(said['rel']), folder=folder)

@@ -9911,6 +9911,15 @@ logique »*).
       coupe — sous une conversion coupée, l'entrée entière et la sortie raccourcie ne s'y
       répondent plus dans le temps ; la photo du process ne prend que le fichier de rang 0 d'un
       port (aucun process ne reçoit encore un port à plusieurs fichiers coupés).
+      Seconde revérification (même soir), trois écarts ramenés : le fichier coupé se fabrique
+      dans le dossier de TRAVAIL du process (`work_dir`, que le squelette ouvre à la première
+      coupe et referme quand le process a rendu — il avait son propre `mkdtemp` et son propre
+      retrait, sans l'échappatoire de diagnostic `WAMA_GARDER_WORK_DIR`) ; la zone dit le temps
+      masqué par `WamaDurations.duration`, la jumelle de la ligne de console (`format_duration`),
+      sans repli à elle ; le Converter apprend son temps de conversion sur la taille du fichier
+      DE LA CARD, celle dont sa vue de progression le prédit — il l'apprenait sur l'entrée
+      coupée. Reste relevé : la fabrication de la coupe ne publie aucun avancement (la barre
+      attend à l'entrée du process, la console dit la coupe une fois faite).
 - **⏳ Restes** : les temps (`beat.lab`) ne sont pas gardés en piste (les mesures le
   sont) ; les noms de parties sont ceux du moteur, en anglais ; aucune pièce classique sur le
   disque pour dire ce que vaut ce découpage hors de la chanson ; relance des services et passage

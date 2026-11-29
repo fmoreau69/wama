@@ -3788,16 +3788,15 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 ### Coupe d'une entrée (le média tel que la card l'emploie)
 
-Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit le port par `ctx.input_path(port)` (`task_skeleton`), et le squelette lui rend le fichier MATÉRIALISÉ par cette brique — les plages gardées, bout à bout, image et son ensemble (ffmpeg `trim` + `concat`, fichier de travail sans perte visible), dans un dossier temporaire retiré dès que le process a rendu. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ⏳ les apps dont le résultat se DATE sur l'axe de la source (transcription, détections) recevront les plages gardées, pas un fichier raccourci ; réordonner ; la visionneuse
+Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit le port par `ctx.input_path(port)` (`task_skeleton`), et le squelette lui rend le fichier MATÉRIALISÉ par cette brique — les plages gardées, bout à bout, image et son ensemble (ffmpeg `trim` + `concat`, fichier de travail sans perte visible), dans le dossier de travail du process (`work_dir`), refermé dès qu'il a rendu. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ⏳ les apps dont le résultat se DATE sur l'axe de la source (transcription, détections) recevront les plages gardées, pas un fichier raccourci ; réordonner ; la visionneuse
 
 - **Domicile** : `wama/common/utils/media_cut.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : LA COUPE MATÉRIALISÉE — l'entrée d'une card telle qu'elle l'a coupée, pour un traitement.
-- **API publique** (5) :
+- **API publique** (4) :
   - `class CutRefused(ValueError)` — Une coupe qui ne peut pas se matérialiser — sa raison se DIT sur la card (le squelette en
   - `cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool) -> List[str]` — Les arguments ffmpeg qui gardent les plages `kept` (`[[début, fin], …]`, secondes de la
-  - `materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str, folder: Optional[str]=None, timeout: int=TIMEOUT_S) -> dict` — Fabrique le fichier `source` SANS ses plages `hidden` (`[[début, fin], …]`, triées) :
-  - `cut_input(card, port: str, rank: int=0) -> dict` — L'entrée du port `port` de la card, MATÉRIALISÉE telle qu'elle l'a coupée (`materialize`),
-  - `release(path: str) -> None` — Retire un fichier matérialisé AVEC le dossier temporaire que `materialize` lui a créé —
+  - `materialize(source: str, hidden: Iterable[Iterable[float]], *, nature: str, folder: str, timeout: int=TIMEOUT_S) -> dict` — Fabrique le fichier `source` SANS ses plages `hidden` (`[[début, fin], …]`, triées) :
+  - `cut_input(card, port: str, rank: int=0, *, folder: str) -> dict` — L'entrée du port `port` de la card, MATÉRIALISÉE dans `folder` telle qu'elle l'a coupée
 
 ### Données d'annuaire choisies par la personne, rôle demandé
 

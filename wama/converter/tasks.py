@@ -219,7 +219,9 @@ def _convert(job, ctx):
     return {
         'fields': fields,
         'output_ref': rel_path,
-        'eta': converter_eta_key_size(job, size_bytes=os.path.getsize(input_path)),
+        # Le temps s'apprend sur le fichier DE LA CARD, celui dont la vue de progression le
+        # prédit — jamais sur l'entrée coupée, que la prédiction ne connaît pas.
+        'eta': converter_eta_key_size(job, size_bytes=os.path.getsize(job.input_file.path)),
         'label': output_name,
     }
 

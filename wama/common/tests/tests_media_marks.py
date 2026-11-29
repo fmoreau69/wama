@@ -673,24 +673,25 @@ class MediaCutTest(SimpleTestCase):
             with self.assertRaises(media_cut.CutRefused):
                 media_cut.cut_graph(kept, **streams)
 
-    def test_a_video_is_made_without_what_is_masked_and_leaves_with_its_folder(self):
+    def test_a_video_is_made_without_what_is_masked_in_the_working_folder_it_is_given(self):
         from wama.common.tests.helpers import media_streams, video_with_sound
         from wama.common.utils import media_cut
+        from wama.common.utils.work_dir import work_dir
         source = video_with_sound(self.folder, 'clip.mp4', 'aac')
         before = os.path.getsize(source)
-        made = media_cut.materialize(source, [[1.0, 2.5]], nature='video')
-        self.addCleanup(media_cut.release, made['path'])
-        self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
-                         (made['kept'], round(made['duration'], 1), round(made['kept_duration'], 2)))
-        self.assertEqual('clip.cut.mkv', os.path.basename(made['path']))
-        self.assertTrue(os.path.basename(os.path.dirname(made['path'])).startswith(media_cut.TEMP_PREFIX))
-        _container, streams = media_streams(made['path'])
-        self.assertEqual({'video', 'audio'}, set(streams), 'picture and sound are kept together')
-        for kind, stream in streams.items():
-            self.assertAlmostEqual(1.5, float(stream['duration']), delta=0.15, msg=kind)
+        with work_dir(media_cut.WORK_PREFIX) as folder:
+            made = media_cut.materialize(source, [[1.0, 2.5]], nature='video', folder=str(folder))
+            self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
+                             (made['kept'], round(made['duration'], 1),
+                              round(made['kept_duration'], 2)))
+            self.assertEqual(os.path.join(str(folder), 'clip.cut.mkv'), made['path'])
+            self.assertEqual(['clip.cut.mkv'], os.listdir(folder), 'nothing else is left there')
+            _container, streams = media_streams(made['path'])
+            self.assertEqual({'video', 'audio'}, set(streams), 'picture and sound are kept together')
+            for kind, stream in streams.items():
+                self.assertAlmostEqual(1.5, float(stream['duration']), delta=0.15, msg=kind)
         self.assertEqual(before, os.path.getsize(source), 'the source is never modified')
-        media_cut.release(made['path'])
-        self.assertFalse(os.path.exists(os.path.dirname(made['path'])))
+        self.assertFalse(os.path.exists(made['path']), 'it leaves with its working folder')
         self.assertTrue(os.path.isfile(source))
 
     def test_what_cannot_be_cut_is_refused_with_its_reason(self):

@@ -33701,7 +33701,9 @@ TheDerivationTest.test_settings_come_first…` (attend la liste d'avant `cover_f
 18/11 ; rouge seul) ; `tests_surfaces.RegistryTest.test_the_anonymizer_review_surface…`,
 `tests_port_fields` ×5, `tests_endpoints` et un test du Converter (`typed_only` absent
 d'`app_registry`) : travail en cours d'autres sessions dans l'arbre. `check_docs` : la référence
-cassée `ROUTE` → `utils/model_manager.py:317` et la périmée de `PROJECT_STATUS`, inchangées.
+cassée de la ROUTE (la ligne « Scan disque », vers un module de model_manager qui n'existe plus)
+et la périmée de `PROJECT_STATUS`, inchangées. *(Reformulé à la seconde revérification : la
+référence recopiée ici en toutes lettres était comptée comme une seconde cassée.)*
 
 **⚠ Un worker gunicorn recyclé à 17:51** a chargé le code en cours de ce palier (les deux autres
 servent encore celui d'avant) : sans danger, mais une relance complète remet tout d'aplomb.

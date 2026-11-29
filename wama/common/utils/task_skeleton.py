@@ -192,9 +192,11 @@ class TaskContext:
         self._checked_at = 0.0
         #: Les ports que le process en cours reçoit tels que la card les a COUPÉS
         #: (`ProcessSpec.cut_inputs`, posé par le squelette) et les fichiers matérialisés pour
-        #: lui (`input_path`), retirés dès qu'il a rendu (`release_inputs`).
+        #: lui (`input_path`), dans SON dossier de travail (`work_dir`, ouvert à la première
+        #: coupe), refermé dès qu'il a rendu (`release_inputs`).
         self.cut_inputs = ()
         self._cut_files = {}
+        self._cut_work = None
 
     # ── L'ENTRÉE telle que la card l'EMPLOIE (2026-11-29, `ROUTE §10.7.14 ⑱`) ───────────────
     def input_path(self, port: str, rank: int = 0) -> str:
@@ -216,9 +218,15 @@ class TaskContext:
         path = files[rank].path
         if port not in self.cut_inputs:
             return path
+        from contextlib import ExitStack
+
         from wama.common.utils import media_cut
         from wama.common.utils.durations import format_duration
-        made = media_cut.cut_input(self.item, port, rank)
+        from wama.common.utils.work_dir import work_dir
+        if self._cut_work is None:
+            stack = ExitStack()
+            self._cut_work = (stack, str(stack.enter_context(work_dir(media_cut.WORK_PREFIX))))
+        made = media_cut.cut_input(self.item, port, rank, folder=self._cut_work[1])
         if not made:
             return path
         self._cut_files[(port, rank)] = made['path']
@@ -228,11 +236,11 @@ class TaskContext:
         return made['path']
 
     def release_inputs(self) -> None:
-        """Retire les fichiers matérialisés pour le process qui vient de rendre (ou de lever)."""
-        from wama.common.utils import media_cut
-        for path in self._cut_files.values():
-            media_cut.release(path)
-        self._cut_files = {}
+        """Referme le dossier de travail des fichiers matérialisés pour le process qui vient de
+        rendre (ou de lever) : il part avec eux (`work_dir`)."""
+        work, self._cut_work, self._cut_files = self._cut_work, None, {}
+        if work is not None:
+            work[0].close()
 
     # ── La MÉMOIRE DU LANCEMENT (2026-10-21, transcriber #2522) ─────────────────────────────
     # Le squelette RE-LIVRE la tâche quand un process change de file (`_hand_over_to`) ou attend

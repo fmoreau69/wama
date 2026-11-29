@@ -132,8 +132,7 @@
         var hidden = (cut && cut.hidden) || [];
         if (!hidden.length) return '';
         var total = hidden.reduce(function (sum, r) { return sum + (Number(r[1]) - Number(r[0])); }, 0);
-        var D = global.WamaDurations;
-        return 'Coupe : ' + (D ? D.clock(total) : Math.floor(total) + ' s') + ' masqué — l\'aperçu le saute, '
+        return 'Coupe : ' + global.WamaDurations.duration(total) + ' masqué — l\'aperçu le saute, '
             + (cut.received ? 'le traitement ne le reçoit pas.'
                             : 'le traitement de cette application lit encore le fichier entier.');
     }
