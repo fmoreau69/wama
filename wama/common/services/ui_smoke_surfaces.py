@@ -1224,7 +1224,7 @@ _DIRECT_STATE = """() => {
             seen: seen.map(c => c.getAttribute('data-wama-brick-domain') || ''),
             domain: (document.querySelector('.tab-pane[data-domain].active') || {dataset: {}}).dataset.domain || '',
             same: cards.every(c => c.__wamaMark === 1),
-            selected: Array.from(document.querySelectorAll('.wama-card'))
+            selected: Array.from((document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card'))
                 .filter(c => Array.from(c.classList).some(k => /selected/.test(k))).map(c => c.dataset.id)};
 }"""
 

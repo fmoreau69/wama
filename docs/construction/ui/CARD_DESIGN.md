@@ -1226,6 +1226,10 @@ Trois pièges, tous rencontrés :
    d'attente, la file ne change pas » ; « on reste sur Direct » après un ajout) — en briques, rien de
    réinventé :
    - l'onglet « Direct » en tête du socle (`app_modern_base.html`), pour toute app et ses jumelles ;
+   - ce que Direct REÇOIT est DÉCLARÉ, au domicile des briques d'une page d'app (`volet.py`,
+     `DIRECT_BRICKS`, à côté de `PANEL_SLOTS` et `CENTRE_BRICKS`) : des briques du centre connues du
+     registre, une case chacune rendue par le socle — aujourd'hui la card d'entrée ; en ajouter une
+     est une clé (revérification du 2026-11-29 : la case et le sélecteur étaient écrits en dur) ;
    - la card d'entrée est la MÊME brique que dans la file : elle SUIT l'onglet montré
      (`wama-direct.js`, le geste de la disposition commune qui déplace ses briques sans les
      recopier) — ses identifiants, ses fichiers joints, sa consigne et son temps réel la suivent ;

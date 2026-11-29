@@ -32,6 +32,7 @@ from django.urls import reverse
 from wama.common import app_registry
 from wama.common.services.mecanismes_scan import code_only
 from wama.common.templatetags.wama_actions import queue_context
+from wama.common.utils.volet import direct_bricks
 from wama.common.tests.tests_cap_from_js import FAKE_DOM
 from wama.common.tests.tests_poller_js import HARNESS
 from wama.common.utils.app_modes import get_domains
@@ -423,6 +424,18 @@ class TheServedPageCarriesTheDomainsTest(TestCase):
                 self.assertRegex(html, r'class="nav-link active" id="direct-tab"')
                 self.assertRegex(html, r'class="tab-pane fade show active" id="direct-pane"')
                 self.assertIn('common/js/wama-direct.js', html)
+                # Ce que Direct reçoit vient de la DÉCLARATION (`volet.DIRECT_BRICKS`), une case par brique.
+                for brick in direct_bricks():
+                    self.assertIn(f'data-direct-slot="{brick}"', html)
+
+    def test_direct_receives_only_centre_bricks_of_the_registry(self):
+        """Une clé inconnue du registre, ou une section du volet (sans marque à suivre), n'a pas de
+        case : seules les briques du CENTRE se prêtent à Direct."""
+        from unittest import mock
+        from wama.common.utils import volet
+        self.assertEqual(['entry_card'], direct_bricks())
+        with mock.patch.object(volet, 'DIRECT_BRICKS', ('entry_card', 'no_such_brick', 'item_preview')):
+            self.assertEqual(['entry_card'], volet.direct_bricks())
 
     def test_the_account_or_the_address_names_the_tab_a_page_opens_on(self):
         """L'onglet d'arrivée : l'adresse (`?tab=`), sinon le réglage du compte, sinon « Direct » —

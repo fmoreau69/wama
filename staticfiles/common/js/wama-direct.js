@@ -4,6 +4,9 @@
  * du 28/11 : la card d'entrée vit dans Direct ET dans la file, qui ne change pas ; après un ajout,
  * on reste sur Direct). Spec : `CARD_DESIGN §11.8` exigence 6.
  *
+ * Ce que Direct reçoit est DÉCLARÉ (`volet.DIRECT_BRICKS`, une case par brique rendue par le socle) :
+ * des briques du centre, suivies par leur marque `data-wama-brick` — aujourd'hui la card d'entrée.
+ *
  * UNE card, pas deux : la card d'entrée est une BRIQUE (`data-wama-brick="entry_card"`), qu'une
  * page ne rend qu'une fois — ses identifiants sont ceux que le JS de l'app et la voie d'import
  * attendent. Elle SUIT l'onglet montré : posée dans Direct quand Direct est montré, rendue à sa
@@ -26,8 +29,9 @@
     var queuePane = document.getElementById('queue-pane');
     var queueTab = document.getElementById('queue-tab');
     if (!pane || !tab || !queuePane || !queueTab) return;
-    var slot = pane.querySelector('[data-direct-slot="entry_card"]');
-    var CARD = '[data-wama-brick="entry_card"]';
+    // Les CASES de Direct, une par brique DÉCLARÉE (`volet.DIRECT_BRICKS`, rendues par le socle) :
+    // chacune reçoit les éléments que leur pièce commune marque `data-wama-brick="<clé>"`.
+    var slots = Array.prototype.slice.call(pane.querySelectorAll('[data-direct-slot]'));
     var MEMORY = 'wama.tab.' + (pane.getAttribute('data-page') || global.location.pathname);
 
     /** La page est-elle disposée, ou va-t-elle l'être au chargement ? La déclaration que lit la
@@ -45,13 +49,25 @@
         return active ? active.getAttribute('data-domain') || '' : '';
     }
 
-    function cards() { return Array.prototype.slice.call(document.querySelectorAll(CARD)); }
+    /** Les briques que Direct reçoit, chacune avec sa case : `[{card, slot}]`, dans l'ordre déclaré. */
+    function placed() {
+        var out = [];
+        slots.forEach(function (slot) {
+            var key = slot.getAttribute('data-direct-slot');
+            document.querySelectorAll('[data-wama-brick="' + key + '"]').forEach(function (card) {
+                out.push({ card: card, slot: slot });
+            });
+        });
+        return out;
+    }
+    function cards() { return placed().map(function (p) { return p.card; }); }
 
-    /** Les cards dans Direct : celle du domaine montré seulement, les autres masquées. */
+    /** Les briques dans Direct : celles du domaine montré seulement, les autres masquées. */
     function toDirect() {
-        if (!slot || arranged()) return;
+        if (arranged()) return;
         var domain = shownDomain();
-        cards().forEach(function (card) {
+        placed().forEach(function (p) {
+            var card = p.card, slot = p.slot;
             if (!slot.contains(card)) {
                 var home = document.createComment('wama-direct-home');
                 card.parentNode.insertBefore(home, card);

@@ -178,7 +178,8 @@
         <!-- Onglet Direct : la page d'arrivée, en briques (la card d'entrée y est PRÊTÉE par la file) -->
         <div class="tab-pane fade{% if landing_tab != 'queue' %} show active{% endif %}" id="direct-pane" role="tabpanel" data-page="{{ current_app }}">
             <div class="wama-direct" data-wama-direct>
-                <div data-direct-slot="entry_card"></div>
+                {% comment %}Une case par brique que Direct REÇOIT, déclarée (`volet.DIRECT_BRICKS`).{% endcomment %}
+                {% for brick in direct_bricks %}<div data-direct-slot="{{ brick }}"></div>{% endfor %}
                 <p class="small text-muted mb-2" data-direct-arranged hidden>
                     <i class="fas fa-table-cells-large me-1"></i>Votre disposition de la page range la card d'entrée dans la grille : elle est dans l'onglet
                     <a href="#" data-direct-to-queue>File d'attente</a>.

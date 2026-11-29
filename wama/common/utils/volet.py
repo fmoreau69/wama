@@ -144,6 +144,21 @@ CENTRE_BRICKS = (
 )
 
 
+#: Les briques que la page « DIRECT » REÇOIT (2026-11-28, `CARD_DESIGN §11.8` exigence 6), par leur
+#: clé au registre des briques (`surfaces.BRICKS`) : des briques DU CENTRE, marquées par leur pièce
+#: commune (`data-wama-brick`), que Direct emprunte à la file le temps où il est montré — la même
+#: brique, déplacée, jamais recopiée (`wama-direct.js`). Ajouter une brique à Direct = une clé ici.
+DIRECT_BRICKS = ('entry_card',)
+
+
+def direct_bricks() -> list:
+    """Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
+    registre (une clé inconnue, ou une section du volet, n'a pas de marque à suivre)."""
+    from wama.common.surfaces import BRICKS
+    centre = {kind for kind, _h, _fit in CENTRE_BRICKS}
+    return [key for key in DIRECT_BRICKS if key in BRICKS and key in centre]
+
+
 def centre_slots(page: str) -> tuple:
     """Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
     (onglets de l'imager, de l'enhancer — `<kind>-<domaine>`), sinon un seul. Toute la largeur de

@@ -224,10 +224,14 @@ def user_role(request):
     # défaut, la file d'attente si l'adresse ou le compte la nomme. Absent (erreur, page hors app) :
     # le socle ouvre « Direct ».
     landing_tab = 'direct'
+    direct_bricks = []
     if current_app:
         try:
             from wama.common.services.navigation import landing_tab as _landing_tab
             landing_tab = _landing_tab(request)
+            # Les briques que Direct reçoit, DÉCLARÉES (`volet.DIRECT_BRICKS`).
+            from wama.common.utils.volet import direct_bricks as _direct_bricks
+            direct_bricks = _direct_bricks()
         except Exception:
             logging.getLogger('wama.nav').warning('Onglet d\'arrivée non résolu', exc_info=True)
 
@@ -286,6 +290,7 @@ def user_role(request):
         'current_app': current_app,
         'page_domain': current_page_domain,
         'landing_tab': landing_tab,
+        'direct_bricks': direct_bricks,
         'current_app_color': current_app_color,
         'current_app_spec': current_app_spec,
         'converter_output_formats_json': converter_output_formats_json,
