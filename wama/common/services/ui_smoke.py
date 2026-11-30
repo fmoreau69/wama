@@ -1531,9 +1531,12 @@ _ADD_PROBE = """(() => {
         const prompt = card.querySelector('textarea');
         // Câblé par la voie d'import : le port PRINCIPAL requis est celui que le dépôt remplissait
         // (`_fill_required_ports` ne vise que les autres) — le geste le remplit avant de cliquer.
+        // Requis « l'un OU l'autre » (l'enhancer : audio OU image-vidéo), le premier du groupe
+        // (`is-one-of-first`), la règle de `_fill_required_ports`.
         let work = '';
         if (btn.dataset.entryAdd === 'import') {
-            const pane = [...card.querySelectorAll('.wama-port-pane.is-required[data-port-kind="file"]')]
+            const pane = [...card.querySelectorAll('.wama-port-pane.is-required[data-port-kind="file"],'
+                                                   + '.wama-port-pane.is-one-of-first[data-port-kind="file"]')]
                 .find(p => !p.querySelector('[data-port-import-self]'));
             work = pane ? (pane.dataset.portInput || '') : '';
         }
@@ -3269,8 +3272,10 @@ def check_app_attach_lot(app: str, url_path: str):
         created = list(model.objects.exclude(id__in=known).order_by('id'))
         if len(created) != 2:
             return False, f"« {main['id']} » : 2 fichiers → {len(created)} élément(s) en base", len(several)
-        lots = {item.batch_id: item.batch.total for item in
-                (getattr(work, 'batch_item', None) for work in created) if item}
+        # Le lot de chaque élément par la lecture commune (`batch_of`) : la liaison `batch_item`
+        # des apps comme la clé directe du converter, qui laissait la sonde voir « aucun lot ».
+        from wama.common.utils.batch_common import batch_of
+        lots = {batch.id: batch.total for batch in map(batch_of, created) if batch is not None}
         if list(lots.values()) != [2]:
             return False, (f"« {main['id']} » : 2 éléments, mais les lots sont {lots} "
                            f"(attendu : un lot de 2)"), len(several)

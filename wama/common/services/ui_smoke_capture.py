@@ -4,8 +4,9 @@ Pourquoi au navigateur : la brique n'agit que dans une page servie, sur un vrai 
 tests V8 (`tests_capture`) tiennent le contrat ; ce scénario tient les CONSOMMATEURS, avec la caméra
 et le micro SIMULÉS de Chromium :
   1. la DICTÉE de l'assistant (accueil) ouvre UN micro, l'arrêt le rend ;
-  2. le SPEAK du transcriber écoute, ENREGISTRE (même flux) et envoie l'audio à `save_realtime` à
-     l'arrêt — envoi intercepté et refusé : aucune card n'est créée ;
+  2. le SPEAK du transcriber écoute et ENREGISTRE (même flux) ; l'arrêt remplit le port « En direct »
+     de la card sans rien envoyer, « Ajouter à la file » envoie l'audio à `save_realtime` (geste
+     explicite, 2026-11-29) — envoi intercepté et refusé : aucune card n'est créée ;
   3. le temps réel du FACE ANALYZER liste les caméras par leur nom, s'y connecte avec UN seul flux
      (la demande des noms ne reste plus ouverte) et le rend en quittant la page (`pagehide`).
 Les transcriptions sont rendues vides sans atteindre le service vocal. Zéro erreur JS.
@@ -90,20 +91,35 @@ def check_capture():
                     steps.append('dictée : un micro ouvert puis rendu')
                 page.close()
 
-                # 2. Le Speak du transcriber : écouter, enregistrer, envoyer à l'arrêt.
+                # 2. Le Speak du transcriber : écouter, enregistrer — l'arrêt REMPLIT le port « En
+                # direct » sans rien envoyer (le geste explicite, 2026-11-29) ; « Ajouter à la file »
+                # de la card envoie l'enregistrement.
                 page, wrong = open_page('transcriber')
                 if wrong:
                     return wrong
+                add = ("document.getElementById('transcriber-speak-btn')"
+                       ".closest('[data-wama-ports]').querySelector('[data-entry-add]')")
+                empty_add = page.evaluate(f"({add}).disabled")
                 page.evaluate("document.getElementById('transcriber-speak-btn').click()")
                 page.wait_for_timeout(2500)
                 during = page.evaluate(JS_STREAMS)
                 page.evaluate("document.getElementById('transcriber-speak-btn').click()")
                 page.wait_for_timeout(3000)
                 after = page.evaluate(JS_STREAMS)
-                if during != {'calls': 1, 'live': 1} or after['live'] or not (saved and saved[-1] > 1000):
-                    faults.append(f"Speak : flux {during} puis {after}, envoi à l'arrêt {saved}")
+                sent_at_stop = list(saved)
+                held_add = page.evaluate(f"({add}).disabled")
+                page.evaluate(f"({add}).click()")
+                page.wait_for_timeout(2000)
+                if during != {'calls': 1, 'live': 1} or after['live'] or sent_at_stop \
+                        or not empty_add or held_add or not (saved and saved[-1] > 1000):
+                    faults.append(f"Speak : flux {during} puis {after}, envoi à l'arrêt {sent_at_stop}, "
+                                  f"« Ajouter » grisé vide {empty_add} / rempli {held_add}, "
+                                  f"envoi au clic {saved[len(sent_at_stop):]}")
                 else:
-                    steps.append(f"Speak : enregistrement envoyé à l'arrêt ({saved[-1]} octets), micro rendu")
+                    steps.append(f"Speak : rien d'envoyé à l'arrêt, « Ajouter » actif une fois "
+                                 f"enregistré, envoi au clic ({saved[-1]} octets), micro rendu")
+                # La réponse simulée refuse l'ajout : la card dit son échec en toast (une erreur
+                # « console » n'en vient pas), aucune card n'est créée.
                 page.close()
 
                 # 3. Le temps réel du Face Analyzer.
@@ -142,7 +158,8 @@ def register_capture_scenarios():
     register(
         id='common.capture.ui', app='common', stage='ui',
         description=("Capture caméra / micro (brique commune) : la dictée de l'assistant, le Speak du "
-                     "transcriber (enregistrement envoyé à l'arrêt) et le Face Analyzer ouvrent leur "
+                     "transcriber (l'arrêt remplit la card, « Ajouter à la file » envoie) et le Face "
+                     "Analyzer ouvrent leur "
                      "périphérique simulé et le rendent — un seul flux chacun, zéro erreur JS"),
         run=lambda ctx: check_capture(),
         timeout_s=240, vram_gb=0.0,

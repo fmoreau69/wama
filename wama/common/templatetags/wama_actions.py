@@ -572,6 +572,12 @@ def input_slots(app, domain=None):
             'description': "Capture en direct au lieu d'un fichier. Le clic ARME, ▶ démarre.",
             'modalities': ['arm'],
         })
+        # Une SOURCE ALTERNATIVE au fichier de travail : elle remplit la même obligation (2026-11-29,
+        # le geste explicite — l'enregistrement remplit la card, « Ajouter à la file » la crée).
+        work = slots.entry.get('work')
+        if work:
+            slots.entry = dict(slots.entry, needs=[group + ['live'] if work in group else group
+                                                   for group in slots.entry.get('needs') or []])
     return slots
 
 

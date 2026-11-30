@@ -1313,6 +1313,9 @@
    *                  son serveur range le lot, et les pages d'un seul document s'y réunissent) ;
    *    afterAdded:   function (ids, réponses) — la suite propre à l'app après un ajout (la voie
    *                  d'import y passe la sienne, `afterImport`) ; prime sur `onAdded`.
+   *    — LE PORT « EN DIRECT » (2026-11-29) : la capture que la card tient (`WamaInputSlots.holdLive`)
+   *    part à SA route, avec les champs de l'envoi (réglages, `extraFields`), quand aucun fichier
+   *    n'est joint ; un fichier ET une capture sont refusés avant tout envoi.
    *  }
    *  La consigne postée est l'ORIGINALE quand `WamaPromptEnrich` l'a enrichie à l'écran
    *  (invariant `WAMA_LLM` : l'enrichi se recalcule à l'ingestion, jamais figé à la création).
@@ -1404,7 +1407,15 @@
       return { fd: fd, refusal: refusal || (typeof opts.validate === 'function' ? opts.validate(fd) : '') };
     }
 
+    // La capture que tient le port « En direct » de la card (`WamaInputSlots.holdLive`) : une SOURCE
+    // à la place du fichier de travail, postée à la route qu'elle désigne (2026-11-29).
+    const liveHeld = function () {
+      const slots = global.WamaInputSlots;
+      return (card && slots && slots.heldLive) ? slots.heldLive(card) : null;
+    };
+
     function clear() {
+      if (liveHeld()) global.WamaInputSlots.holdLive(card, null);
       const promptEl = opts.prompt && document.getElementById(opts.prompt.inputId);
       if (promptEl) promptEl.value = '';
       portsOf().forEach(function (port) {
@@ -1432,15 +1443,17 @@
       return held ? held.inputId : '';
     };
 
-    function send(fd, progress) {
+    function send(fd, progress, url) {
       // Avec la progression d'ENVOI quand le navigateur la donne (`postWithProgress`) : un fichier
-      // lourd ne reste pas muet. Le même contrat de réponse que `fetch`.
+      // lourd ne reste pas muet. Le même contrat de réponse que `fetch`. `url` : la route d'une
+      // capture en direct, à la place de la vue d'ajout.
+      const target = url || opts.url;
       const zone = progress && zoneOf(progress.inputId);
       const post = (zone && typeof XMLHttpRequest !== 'undefined')
-        ? postWithProgress(opts.url, fd, token(), function (loaded, size) {
+        ? postWithProgress(target, fd, token(), function (loaded, size) {
             uploadProgress(zone, loaded, size, progress.file, progress.index, progress.total);
           })
-        : csrfFetch(opts.url, token(), { method: 'POST', body: fd });
+        : csrfFetch(target, token(), { method: 'POST', body: fd });
       return post
         // Un refus porte son motif en JSON (`{error}`, quel que soit le statut — 400, 403, 409…) :
         // le lire, pas le remplacer. Sans motif lisible (page HTML d'un 502/504), l'explication
@@ -1554,6 +1567,12 @@
               + 'les apparier. Gardez un fichier sur l’une d’elles.', 'error');
         return Promise.resolve(null);
       }
+      // Une capture en direct ET un fichier de travail : deux sources pour un seul élément.
+      const live = liveHeld();
+      if (live && (lots.length || firstHeld())) {
+        toast('La card tient un fichier et un enregistrement en direct : gardez l’un des deux.', 'error');
+        return Promise.resolve(null);
+      }
       active = (launching && launchButton) ? launchButton : button;
       const idle = active ? active.innerHTML : '';
       [button, launchButton].forEach(function (b) { if (b) b.disabled = true; });
@@ -1570,10 +1589,15 @@
       // Tous les fichiers en UNE requête (`together`) : le serveur range le lot lui-même.
       const fd = (lots.length && opts.together) ? build({ inputId: lots[0].inputId, entries: lots[0].entries }).fd
                                                 : built.fd;
+      if (live) {
+        (live.fields || []).forEach(function (field) {
+          if (field[2]) fd.append(field[0], field[1], field[2]); else fd.append(field[0], field[1]);
+        });
+      }
       const held = lots.length ? lots[0].inputId : firstHeld();
       const progress = held ? { inputId: held, file: inputEntries(document.getElementById(held))[0],
                                 index: 0, total: 1 } : null;
-      return send(fd, progress)
+      return send(fd, progress, live ? live.url : '')
         .then(function (data) {
           if (!data || data.error) {
             toast((data && data.error) || 'Ajout refusé.', 'error');

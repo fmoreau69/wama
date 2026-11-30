@@ -1255,8 +1255,23 @@ Trois pièges, tous rencontrés :
    (9 gestes ; contre-épreuve : module bloqué → rouge).
    ⏳ Marches suivantes : d'autres briques dans Direct (le temps réel en premier plan, l'aperçu du
    traitement en cours dans la page plutôt que le volet, les combinaisons d'apps par le pipeline) ;
-   le réglage de l'onglet d'arrivée dans le profil (lu, pas encore réglable à l'écran) ; le Speak
-   ramené à « Ajouter à la file ».
+   le réglage de l'onglet d'arrivée dans le profil (lu, pas encore réglable à l'écran).
+   ✅ **Le Speak ramené à « Ajouter à la file » — 2026-11-29** : l'arrêt de la capture REMPLIT le
+   port « En direct » de la card (audio, texte entendu, phrases horodatées), il ne crée plus rien ;
+   le bouton commun « Ajouter à la file » l'envoie à la route que la capture désigne
+   (`save_realtime`). Une SOURCE à la place du fichier de travail, donc la même obligation :
+   `input_slots` ajoute le port `live` au groupe du port de travail (`needs`), la brique des ports
+   tient la capture (`WamaInputSlots.holdLive` / `heldLive`, `portFilled`), et
+   `WamaApp.addToQueue` la poste avec les champs de l'envoi quand aucun fichier n'est joint — un
+   fichier ET une capture sont refusés avant tout envoi. Une nouvelle prise remplace la
+   précédente ; l'état se dit aussi sous Speak, dans la card, qui suit l'onglet « Direct ». Gardes :
+   `tests_catalogues.LivePortComesFromAnAppCapabilityTest` (obligation), `tests_designation_js`
+   (capture tenue puis vidée), `tests_card_lot_from_files.AddToQueueTest` (route de la capture,
+   refus des deux sources) — quatre contre-épreuves rouges ; scénario `common.capture.ui` (rien
+   d'envoyé à l'arrêt, « Ajouter » actif une fois enregistré, envoi au clic). ⏳ La zone du texte
+   en direct (`#transcriberLive`) reste écrite par la page du transcriber, sous la file : sur
+   Direct, seule l'indication de la card se voit — elle rejoindra la card avec « le temps réel en
+   premier plan ».
 7. **Les fichiers injectés d'une card doivent pouvoir se REMPLACER** (4ᵉ message, 30/08) :
    aujourd'hui on ne peut remplacer ni le fichier de travail ni la référence d'une card
    existante — dupliquer permet « mêmes entrées, autres réglages » mais JAMAIS « autres
@@ -2187,7 +2202,14 @@ requête de détection (`media-probe/`) ne l'est pas —, `.add` et
   recevoir l'URL comme tout port (`WAMA_INGEST`) — c'est le contrat « chaque port sous son id » que
   le chantier des entrées écrit (`fileField`, `received_work`, 2026-11-27) : la suite de ce
   chantier, pas une voie à part.
-- ⏳ La page « Direct » (§11.8 exigence 6), le Speak ramené à « Ajouter à la file ».
+- ✅ La page « Direct » (§11.8 exigence 6, marche 1, 2026-11-28) ; le Speak ramené à « Ajouter à la
+  file » (2026-11-29, même §).
+- ✅ 2026-11-29 — deux gestes nocturnes rouges depuis la première nuit du geste explicite (sautés
+  avant : le dépôt créait) : `enhancer.add` (la sonde ne remplissait que le port `is-required` ; un
+  port requis « l'un OU l'autre » se remplit par son premier, `is-one-of-first`, la règle de
+  `_fill_required_ports`) et `converter.attach_lot` (le lot lu par `batch_item`, que la clé
+  directe du converter n'a pas : lu par `batch_common.batch_of`). Deux défauts d'INSTRUMENT, les
+  apps faisaient le geste.
 
 > **L'aperçu de voix du synthesizer ne passe par AUCUN chemin commun côté lecture, ni par le
 > chemin de la synthèse côté serveur** (mesuré le 2026-09-28, `synthesizer/views.py::voice_preview`

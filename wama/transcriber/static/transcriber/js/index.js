@@ -586,11 +586,19 @@ document.addEventListener('DOMContentLoaded', function () {
     let starting = false;
     let text = '';
 
+    // L'état se dit AUSSI dans la card (son indication, sous Speak) : la card d'entrée suit l'onglet
+    // « Direct », la zone du texte reste sous la file.
+    const speakHint = document.getElementById('transcriber-speak-hint');
+    function say(msg) {
+      liveStatus.textContent = msg;
+      if (speakHint) speakHint.textContent = msg;
+    }
+
     function setIdle(msg) {
       session = null;
       speakButton.classList.remove('active');
       speakButton.innerHTML = '<i class="fas fa-microphone"></i> Speak';
-      if (msg) liveStatus.textContent = msg;
+      if (msg) say(msg);
     }
 
     function showText() {
@@ -601,19 +609,21 @@ document.addEventListener('DOMContentLoaded', function () {
     async function startAll() {
       text = '';
       starting = true;
+      // Une nouvelle prise remplace celle que la card tenait.
+      if (window.WamaInputSlots && WamaInputSlots.holdLive) WamaInputSlots.holdLive(speakButton, null);
       // Révèle la zone de transcription live (masquée par défaut depuis sa fusion dans la card d'entrée)
       var liveBox = document.getElementById('transcriberLive');
       if (liveBox) { liveBox.style.display = ''; liveBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       speakButton.classList.add('active');
       speakButton.innerHTML = '<i class="fas fa-stop"></i> Stop';
-      liveStatus.textContent = 'Ouverture du micro…';
+      say('Ouverture du micro…');
       try {
         session = await listen.capture({
-          record: true,                               // l'audio complet devient la card
-          onPhase: (phase) => { if (PHASES[phase]) liveStatus.textContent = PHASES[phase]; },
+          record: true,                               // l'audio complet remplit le port
+          onPhase: (phase) => { if (PHASES[phase]) say(PHASES[phase]); },
           onText: (phrase) => { text = text ? text + '\n' + phrase : phrase; showText(); },
-          onError: (message) => { liveStatus.textContent = message; },
-          onEnd: uploadRealtime,
+          onError: (message) => { say(message); },
+          onEnd: holdRecording,
         });
         showText();
       } catch (err) {
@@ -624,33 +634,33 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function stopAll() {
       if (!session) return;
-      liveStatus.textContent = 'Fin de la transcription…';
-      session.stop();                             // → onEnd → uploadRealtime (sauve la card)
+      say('Fin de la transcription…');
+      session.stop();                             // → onEnd → holdRecording (remplit le port)
     }
 
-    // À l'arrêt : l'audio + le texte entendu → une card « temps réel » dans la file.
-    function uploadRealtime(result) {
+    // À l'arrêt : l'audio + le texte entendu REMPLISSENT le port « En direct » de la card — rien
+    // n'est créé (le geste explicite, CARD_DESIGN §11.8 exigence 6) ; « Ajouter à la file » en fait
+    // une card « temps réel » (`save_realtime`, par `WamaApp.addToQueue`), et c'est tout.
+    function holdRecording(result) {
       const blob = result && result.recording;
-      if (!blob || !blob.size || !config.saveRealtimeUrl) {
+      const slots = window.WamaInputSlots;
+      if (!blob || !blob.size || !config.saveRealtimeUrl || !slots || !slots.holdLive) {
         setIdle(result && result.text ? 'Session terminée' : 'En attente...');
         return;
       }
-      setIdle('Enregistrement dans la file…');
-      const fd = new FormData();
       const ext = (blob.type.indexOf('ogg') >= 0) ? 'ogg' : 'webm';
-      fd.append('audio', blob, 'realtime.' + ext);
-      fd.append('text', result.text || '');
-      // Les phrases horodatées : la page de correction les montre sans retranscrire.
-      fd.append('segments', JSON.stringify(result.segments || []));
-      fd.append('language', (result.language || 'fr').slice(0, 2));
-      fd.append('engine', result.engine || '');
-      fetch(config.saveRealtimeUrl, { method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body: fd })
-        .then(r => r.json())
-        .then(d => {
-          if (d && d.ok) { liveStatus.textContent = 'Ajouté à la file ✓'; setTimeout(() => location.reload(), 400); }
-          else { liveStatus.textContent = 'Échec de l\'enregistrement dans la file'; }
-        })
-        .catch(() => { liveStatus.textContent = 'Erreur réseau'; });
+      slots.holdLive(speakButton, {
+        url: config.saveRealtimeUrl,
+        fields: [
+          ['audio', blob, 'realtime.' + ext],
+          ['text', result.text || ''],
+          // Les phrases horodatées : la page de correction les montre sans retranscrire.
+          ['segments', JSON.stringify(result.segments || [])],
+          ['language', (result.language || 'fr').slice(0, 2)],
+          ['engine', result.engine || ''],
+        ],
+      });
+      setIdle('Enregistré — « Ajouter à la file » en fait une card ; Speak recommence.');
     }
 
     speakButton.addEventListener('click', () => {

@@ -63,6 +63,32 @@
         return kept;
     }
 
+    /** Le port « En direct » de la card (`data-port-kind="live"`), ou null. */
+    function livePane(node) {
+        var card = !node ? null : node.closest ? node.closest('[data-wama-ports]') : node;
+        return (card && card.querySelector) ? card.querySelector('[data-port-pane][data-port-kind="live"]') : null;
+    }
+
+    /** CE QUE LE PORT « EN DIRECT » TIENT (2026-11-29, le geste explicite) : une capture terminée
+     *  REMPLIT le port, comme un fichier déposé remplit le sien — rien n'est créé ; « Ajouter à la
+     *  file » l'envoie (`WamaApp.addToQueue`). `held` = `{url, fields: [[nom, valeur, nom de
+     *  fichier?]]}` — la route que la capture désigne et ce qu'elle y poste ; `null` le vide. Rend le
+     *  pane, ou null sans port « En direct ». */
+    function holdLive(node, held) {
+        var pane = livePane(node);
+        if (!pane) return null;
+        pane._wamaLive = (held && held.url) ? held : null;
+        pane.classList.toggle('is-filled', !!pane._wamaLive);
+        checkReady(pane.closest('[data-wama-ports]'));
+        return pane;
+    }
+
+    /** La capture que le port « En direct » de la card tient (`holdLive`), ou null. */
+    function heldLive(node) {
+        var pane = livePane(node);
+        return (pane && pane._wamaLive) || null;
+    }
+
     function inputOf(pane) {
         var id = pane.dataset.portInput;
         return (id && document.getElementById(id)) || pane.querySelector('input[type="file"]');
@@ -330,6 +356,8 @@
      *  Un CONTENU texte (`work_text`, 2026-11-26) a les deux : la saisie ET son onglet de fichiers —
      *  l'un OU l'autre le remplit. */
     function portFilled(card, id) {
+        var live = card.querySelector('[data-port-pane="' + id + '"][data-port-kind="live"]');
+        if (live) return !!live._wamaLive;
         var prompt = card.querySelector('[data-port-prompt="' + id + '"]');
         if (prompt && (prompt.value || '').trim()) return true;
         var pane = card.querySelector('[data-port-pane="' + id + '"][data-port-kind="file"]');
@@ -429,5 +457,6 @@
     // (la garde `data-slots-wired` empêche un second câblage).
     global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
-                              refresh: refresh, checkReady: checkReady };
+                              refresh: refresh, checkReady: checkReady,
+                              holdLive: holdLive, heldLive: heldLive };
 })(window);

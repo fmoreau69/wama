@@ -327,6 +327,30 @@ class DesignationJsTest(SimpleTestCase):
         self.assertTrue(ctx.eval("typed.value = ''; elements.fi.files = [{name: 'texte.docx'}];"
                                  "WamaInputSlots.checkReady(content)"), 'versé')
 
+    def test_a_held_capture_fills_the_live_port_and_its_release_empties_it(self):
+        """Le port « En direct » (2026-11-29) : une SOURCE à la place du fichier de travail — sa
+        capture tenue (`holdLive`) remplit l'obligation `[work_audio, live]`, comme un fichier ;
+        la vider la retire. Rien n'est envoyé : la brique n'envoie jamais."""
+        ctx = self._ready_card()
+        ctx.eval("var live = {dataset: {portPane: 'live', portKind: 'live'}, classList: {on: false,"
+                 "  toggle: function (c, v) { this.on = v; }}, closest: function () { return speak; }};"
+                 "var speak = {getAttribute: function (k) { return k === 'data-wama-needs' ? '[[\"work_audio\", \"live\"]]' : null; },"
+                 "  querySelector: function (sel) {"
+                 "    if (sel === '[data-entry-add=\"import\"]') return add;"
+                 "    if (sel === '[data-port-pane=\"work_audio\"][data-port-kind=\"file\"]') return pane;"
+                 "    if (sel === '[data-port-pane=\"live\"][data-port-kind=\"live\"]') return live;"
+                 "    if (sel === '[data-port-pane][data-port-kind=\"live\"]') return live;"
+                 "    return null; },"
+                 "  querySelectorAll: function () { return [add, launch]; }};"
+                 "var button = {closest: function () { return speak; }};")
+        self.assertFalse(ctx.eval('WamaInputSlots.checkReady(speak)'), 'ni fichier ni capture')
+        ctx.eval("WamaInputSlots.holdLive(button, {url: '/live/', fields: [['text', 'bonjour']]});")
+        self.assertEqual([False, True, '/live/'], json.loads(ctx.eval(
+            "JSON.stringify([add.disabled, live.classList.on, WamaInputSlots.heldLive(button).url])")))
+        ctx.eval("WamaInputSlots.holdLive(button, null);")
+        self.assertEqual([True, None], json.loads(ctx.eval(
+            "JSON.stringify([add.disabled, WamaInputSlots.heldLive(button)])")))
+
     def test_a_page_that_judges_its_own_add_is_left_alone(self):
         """Contre-épreuve : `data-entry-add="page"` (l'appariement de l'imager) — rien n'est touché."""
         ctx = self._ready_card(owner='page')

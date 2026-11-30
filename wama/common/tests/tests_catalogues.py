@@ -1789,6 +1789,20 @@ class LivePortComesFromAnAppCapabilityTest(TestCase):
         self.assertEqual(['arm'], slots['live']['modalities'], 'the click ARMS, ▶ starts')
         self.assertFalse(slots['live']['required'])
 
+    def test_the_live_port_fills_the_obligation_of_the_work_file(self):
+        """A SOURCE in place of the work file (2026-11-29, the explicit gesture): a held capture
+        activates « Ajouter à la file » as a file does — the live port joins the group of the work
+        port in `needs`, nowhere else."""
+        from wama.common.templatetags import wama_actions
+        with self._catalog():
+            silent = wama_actions.input_slots(self.APP).entry
+        with self._catalog(has_live_input=True):
+            declared = wama_actions.input_slots(self.APP).entry
+        work = declared['work']
+        self.assertTrue(work)
+        self.assertEqual([g + ['live'] if work in g else g for g in silent['needs']], declared['needs'])
+        self.assertTrue(any(work in g and 'live' in g for g in declared['needs']))
+
     def test_the_v3_card_shows_speak_only_when_declared(self):
         from django.template.loader import render_to_string
         context = {'drop_zone_id': 'dz', 'file_input_id': 'fi', 'live_btn_id': 'speakBtn',

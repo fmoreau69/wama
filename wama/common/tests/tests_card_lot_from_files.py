@@ -331,6 +331,32 @@ class AddToQueueTest(SimpleTestCase):
         self.assertEqual(['/add/'], [c[0] for c in calls])
         self.assertEqual(['FILE:a.mp3', 'FILE:b.mp3'], [v for k, v in calls[0][1] if k == 'work_audio'])
 
+    # ── LE PORT « EN DIRECT » (2026-11-29) : la capture que la card tient part à SA route ─────────
+    LIVE = ("var fakeCard = {dataset: {}, querySelector: function () { return null; }};"
+            "el('btn'); elements.btn.closest = function () { return fakeCard; };"
+            "window.WamaInputSlots = {held: {url: '/live/', fields: [['audio', {name: 'realtime.webm'},"
+            " 'realtime.webm'], ['text', 'bonjour']]}, heldLive: function () { return this.held; },"
+            " holdLive: function (node, held) { this.held = held; }, refresh: function () {}};")
+
+    def test_a_held_capture_goes_to_its_route_with_the_fields_of_the_card(self):
+        ctx = self._submit(self.LIVE, ", button: elements.btn")
+        calls = self._calls(ctx)
+        self.assertEqual(['/live/'], [c[0] for c in calls], "la capture part à sa route, pas à la vue d'ajout")
+        fields = dict(map(tuple, calls[0][1]))
+        self.assertEqual('FILE:realtime.webm', fields['audio'])
+        self.assertEqual('bonjour', fields['text'])
+        self.assertEqual('m', fields['model'], 'avec les réglages de la card')
+        self.assertTrue(ctx.eval('window.WamaInputSlots.held === null'), 'le port est vidé après l’ajout')
+        self.assertTrue(ctx.eval('window.added === true'))
+
+    def test_a_capture_and_a_file_together_post_nothing_and_say_why(self):
+        """Contre-épreuve : deux sources pour un élément — refusé avant tout envoi, la capture gardée."""
+        ctx = self._submit(self.LIVE + "elements.work.files = [{name: 'a.mp3'}];", ", button: elements.btn")
+        self.assertEqual([], self._calls(ctx))
+        errors = [m for level, m in json.loads(ctx.eval('JSON.stringify(toasts)')) if level == 'error']
+        self.assertEqual(1, len(errors))
+        self.assertTrue(ctx.eval('window.WamaInputSlots.held !== null'))
+
     def test_after_added_receives_the_ids_whatever_the_view_answers(self):
         """La suite de la voie d'import (`afterImport`) reçoit les identifiants lus TOLÉRANTS
         (`responseIds`) : `job_id` du converter, `created` du reader."""
