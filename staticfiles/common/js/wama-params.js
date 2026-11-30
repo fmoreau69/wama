@@ -1361,7 +1361,7 @@
     _bindMultiselect(container);
     _bindInterval(container);
     _bindModelHelp(container, schema, ctx);
-    _bindCapFrom(container, schema, ctx);
+    _bindCapFrom(container, schema, ctx, values);
     _bindProcessNeeds(container, schema, ctx);
     _bindProcessSwitches(container);
     _bindWriteFrom(container);
@@ -1775,6 +1775,8 @@
   //   • mode 'voices'  : un select de VOIX (`options_source: 'voices'`) ne garde que celles que
   //     le modèle choisi peut dire — la règle commune `WamaModelCaps.cloneVoiceFilter` (voix
   //     clonées, voix propres d'un moteur), jamais une copie ici (2026-10-28).
+  //   • mode 'sizes'   : le CHOIX DE TAILLE d'un couple largeur × hauteur (`pair`), rempli des
+  //     tailles que le modèle accepte, lues au serveur (`_bindSizes`, 2026-11-29).
   // Modèle « auto » ou sans la capacité → champ du schéma, intact (dégradation douce).
   var _capsBySource = {};
   // `query` (2026-09-29) : domaine d'un select peuplé du CATALOGUE (`_optionQuery` du param
@@ -2349,16 +2351,121 @@
     return (Array.isArray(cf) ? cf : [cf]).filter(Boolean);
   }
 
-  function _bindCapFrom(container, schema, ctx) {
+  // `values` : les valeurs du rendu — une liaison peut lire ce que l'ÉLÉMENT porte (`sizes` : la
+  // taille de l'image d'entrée qui le guide, `reference_size`).
+  function _bindCapFrom(container, schema, ctx, values) {
     // Les bornes de CE rendu, rejouables : `apply()` pose des valeurs par programme, sans
     // `change` — le modèle d'une modale de lot changeait sans que la borne suive (2026-10-02).
     container._wpCapApply = [];
     (schema || []).forEach(function (p) {
-      _capBindings(p).forEach(function (cf) { _bindOneCap(container, schema, ctx, p, cf); });
+      _capBindings(p).forEach(function (cf) { _bindOneCap(container, schema, ctx, p, cf, values); });
     });
   }
 
-  function _bindOneCap(container, schema, ctx, p, cf) {
+  // ── Le CHOIX DE TAILLE d'un couple largeur × hauteur (`cap_from` de mode `sizes`, 2026-11-29) ──
+  // Le réglage porteur (la largeur) déclare `{field: <champ modèle>, mode: 'sizes', pair: <la
+  // hauteur>}` : un select de tailles se pose au-dessus des deux champs, rempli des tailles que le
+  // modèle choisi accepte — la règle du SERVEUR (`common:api_model_sizes`,
+  // `model_capabilities.recommended_sizes` : la native d'abord, la seule sous une taille FIXE, celle
+  // de l'image d'entrée en tête quand l'élément en porte une), jamais une table recopiée ici. Choisir
+  // une taille écrit les DEUX réglages ; une taille de l'élément qui tient dans les bornes reste la
+  // sienne (« personnalisée »), une taille hors bornes ou une taille fixe laisse la première. Né du
+  // widget de l'imager écrit trois fois à la main (gabarit, volet, ⚙), hors du schéma.
+  var _sizesCache = {};
+  function _modelSizes(model, app, ref) {
+    var u = '/common/api/model-sizes/?model=' + encodeURIComponent(model || '') +
+      (app ? '&app=' + encodeURIComponent(app) : '') + (ref ? '&ref=' + encodeURIComponent(ref) : '');
+    if (!_sizesCache[u]) {
+      _sizesCache[u] = fetch(u, { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .catch(function () { return {}; });
+    }
+    return _sizesCache[u];
+  }
+
+  /** La taille à MONTRER pour l'élément : la sienne si elle est offerte, ou si elle tient dans les
+   *  bornes d'un modèle qui n'impose pas la sienne ; sinon la première offerte. Pure (V8). */
+  function sizeChoice(sizes, config, width, height) {
+    var cur = width + 'x' + height, cfg = config || {};
+    var offered = (sizes || []).some(function (s) { return s.key === cur; });
+    var w = Number(width), h = Number(height), side = Math.max(w, h);
+    var fits = w > 0 && h > 0 && !cfg.fixed && (!cfg.min_size || side >= cfg.min_size) &&
+      (!cfg.max_size || side <= cfg.max_size);
+    var keep = offered || fits;
+    return { key: keep ? cur : ((sizes || [])[0] || {}).key, own: keep && !offered };
+  }
+
+  function _bindSizes(container, schema, ctx, p, cf, el, sel, row, app, values) {
+    var pairP = (schema || []).filter(function (q) { return q.name === cf.pair; })[0];
+    var pair = pairP && container.querySelector(
+      '#' + CSS.escape(perCtx(pairP.dom_id, ctx) || ('wp-' + ctx + '-' + pairP.name)));
+    if (!pair || !row || !row.parentNode) {
+      if (global.console) console.warn('[WamaParams] cap_from « sizes » de « ' + p.name +
+        ' » : son couple « ' + cf.pair + ' » n\'est pas dans ce rendu (' + ctx + ') — choix de taille absent');
+      return;
+    }
+    var wrap = document.createElement('div');
+    wrap.className = 'wama-param mb-2 wama-size-picker';
+    var pid = (el.id || p.name) + '-sizes';
+    wrap.innerHTML = '<label class="form-label small mb-1" for="' + esc(pid) + '">' +
+      (p.icon ? '<i class="fas ' + esc(p.icon) + ' me-1"></i>' : '') + esc(cf.label || 'Taille') +
+      '</label><select class="form-select form-select-sm" id="' + esc(pid) + '"></select>' +
+      '<div class="wama-cap-note small mt-1"></div>';
+    row.parentNode.insertBefore(wrap, row);
+    var picker = wrap.querySelector('select'), note = wrap.querySelector('.wama-cap-note');
+    var ref = values && Array.isArray(values.reference_size) && values.reference_size.length === 2
+      ? values.reference_size[0] + 'x' + values.reference_size[1] : '';
+    var last = null, seq = 0;
+
+    function write(key, gesture) {
+      var parts = String(key || '').split('x');
+      if (parts.length !== 2) return;
+      el.value = parts[0];
+      pair.value = parts[1];
+      [el, pair].forEach(function (f) {
+        f.dispatchEvent(gesture ? gestureEvent('input') : new Event('input', { bubbles: true }));
+        f.dispatchEvent(gesture ? gestureEvent('change') : new Event('change', { bubbles: true }));
+      });
+    }
+    // Les champs ont bougé (frappe, valeurs posées) : le select montre leur taille.
+    function sync() {
+      if (!last) return;
+      var choice = sizeChoice(last.sizes, last.config, el.value, pair.value);
+      var opts = last.sizes.slice();
+      if (choice.own) opts.push({ key: choice.key, label: choice.key + ' (personnalisée)' });
+      picker.innerHTML = opts.map(function (s) {
+        return '<option value="' + esc(s.key) + '">' + esc(s.label || s.key) + '</option>';
+      }).join('');
+      picker.value = choice.key;
+      return choice;
+    }
+    function apply() {
+      var mine = ++seq;
+      _modelSizes(sel.value, app, ref).then(function (d) {
+        if (mine !== seq) return;                    // la DERNIÈRE demande seule
+        var sizes = (d && d.sizes) || [], cfg = (d && d.config) || {};
+        // Route injoignable : le choix se tait, les deux champs restent ce qu'ils sont.
+        wrap.hidden = !sizes.length;
+        if (!sizes.length) { last = null; return; }
+        last = { sizes: sizes, config: cfg };
+        var choice = sync();
+        if (choice && choice.key !== el.value + 'x' + pair.value) write(choice.key, false);
+        // Une taille FIXE est imposée : les deux champs verrouillés, la raison dite.
+        el.disabled = pair.disabled = !!cfg.fixed;
+        note.textContent = cfg.fixed ? 'Taille imposée par le modèle : ' + sizes[0].key
+          : (ref ? 'Le ratio de l\'image d\'entrée est conservé : la taille choisie fixe le plus ' +
+                   'grand côté.' : '');
+      });
+    }
+    picker.addEventListener('change', function () { write(picker.value, true); });
+    [el, pair].forEach(function (f) { f.addEventListener('input', sync); });
+    container._wpCapApply.push(apply);
+    sel.addEventListener('change', apply);
+    sel.addEventListener('wama:options-filled', apply);
+    apply();
+  }
+
+  function _bindOneCap(container, schema, ctx, p, cf, values) {
       if (!cf || !cf.field || !cf.capability) return;
       if (p.contexts && p.contexts.indexOf(ctx) === -1) return;
       var el = container.querySelector('#' + CSS.escape(perCtx(p.dom_id, ctx) || ('wp-' + ctx + '-' + p.name)));
@@ -2380,6 +2487,7 @@
         return;
       }
       var row = el.closest('.wama-param');
+      if (cf.mode === 'sizes') { _bindSizes(container, schema, ctx, p, cf, el, sel, row, source, values); return; }
       var note = document.createElement('div');
       note.className = 'wama-cap-note small mt-1';
       (row || el.parentNode).appendChild(note);
@@ -3170,6 +3278,8 @@
                         // …et son CÂBLAGE (champ modèle absent du rendu → dit ; valeurs posées
                         // par `apply` → borne rejouée), pour la même garde.
                         bindCapFrom: _bindCapFrom,
+                        // La taille montrée par le choix de taille (`cap_from` de mode `sizes`).
+                        sizeChoice: sizeChoice,
                         bindProcessNeeds: _bindProcessNeeds,
                         bindProcessSwitches: _bindProcessSwitches,
                         bindModelHelp: _bindModelHelp,

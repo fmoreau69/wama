@@ -276,9 +276,10 @@ def new_generation_settings(user, mode, post=None, model=None, app='imager', inp
     SD 1.5) ← réglages retenus de l'auteur ← ce qui est posté. Avant, chacun des six modes lisait
     le POST champ par champ, avec ses défauts écrits dans la vue (la vidéo : 5 s, 16 i/s, 480p,
     50 étapes, guidance 5 — le schéma en déclarait d'autres), et le format de sortie se posait
-    après coup (`_apply_posted_output`, retiré). Largeur et hauteur ne sont pas des réglages du
-    schéma : l'appelant les lit (POST, sinon défauts du modèle). `model`/`app` : une jumelle de
-    bac à sable passe les siens."""
+    après coup (`_apply_posted_output`, retiré). Largeur et hauteur sont des réglages du schéma
+    image depuis le 2026-11-29 : la taille native DÉCLARÉE du modèle est leur préréglage (la vue
+    les lisait à part, `_dimensions`, retirée). `model`/`app` : une jumelle de bac à sable passe
+    les siens."""
     from wama.common.utils.user_settings import new_element_settings
     item_model = model or ImageGeneration
     schema = _born_schema(mode, item_model)
@@ -288,19 +289,16 @@ def new_generation_settings(user, mode, post=None, model=None, app='imager', inp
     # Le MODÈLE est lui-même un réglage : on le lit par la cascade, puis ses défauts déclarés
     # deviennent le préréglage de la cascade complète.
     chosen = new_element_settings(user, app, schema, item_model, **kwargs).get('model') or 'auto'
+    # Le préréglage ne vaut que pour les réglages du schéma du MODE : la vidéo n'a ni largeur ni
+    # hauteur au sien (sa résolution est un préréglage, `ImageGeneration.save`).
+    from wama.common.utils.param_schema import _pget
+    names = {_pget(p, 'name') for p in schema}
     preset = {k: v for k, v in get_model_defaults(chosen).items()
-              if k in ('steps', 'guidance_scale')}
+              if k in ('steps', 'guidance_scale', 'width', 'height') and k in names}
     values = new_element_settings(user, app, schema, item_model, preset=preset, **kwargs)
     if 'negative_prompt' in values:
         values['negative_prompt'] = str(values['negative_prompt'] or '').strip()
     return values
-
-
-def _dimensions(post, model):
-    """Largeur et hauteur d'une génération d'IMAGE : postées, sinon les défauts déclarés du modèle."""
-    defaults = get_model_defaults(model or 'auto')
-    return {'width': int((post or {}).get('width') or defaults['width']),
-            'height': int((post or {}).get('height') or defaults['height'])}
 
 
 def handle_txt2img(request, user):
@@ -317,7 +315,6 @@ def handle_txt2img(request, user):
     # Create generation object
     generation = ImageGeneration.objects.create(
         **settings_values,
-        **_dimensions(request.POST, settings_values.get('model')),
         user=user,
         generation_mode='txt2img',
         prompt=prompt,
@@ -398,11 +395,8 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
         """Les réglages de naissance d'une ligne, au schéma de SON mode (une image guidée lit sa
         force) — calculés une fois par mode."""
         if line_mode not in bases:
-            base = new_generation_settings(user, line_mode, post=r, model=ImageGeneration,
-                                           app=app_label)
-            if domain == 'image':
-                base.update(_dimensions(r, base.get('model')))
-            bases[line_mode] = base
+            bases[line_mode] = new_generation_settings(user, line_mode, post=r,
+                                                       model=ImageGeneration, app=app_label)
         return bases[line_mode]
 
     prompts = parse_prompt_file(str(chemin))
@@ -576,7 +570,6 @@ def handle_describe2img(request, user):
     # Create generation with placeholder prompt
     generation = ImageGeneration.objects.create(
         **settings_values,
-        **_dimensions(request.POST, settings_values.get('model')),
         user=user,
         generation_mode='describe2img',
         prompt='[Generating prompt from image...]',
@@ -644,7 +637,6 @@ def handle_img2img(request, user, mode):
     # Create generation
     generation = ImageGeneration.objects.create(
         **settings_values,
-        **_dimensions(request.POST, settings_values.get('model')),
         user=user,
         generation_mode=mode,
         prompt=prompt or '[No prompt - pure img2img]',
@@ -1018,15 +1010,11 @@ def _apply_generation_settings(generation, data):
 
     # Graine VIDE = un tirage neuf : le lecteur commun la rend `None` (type `seed`, 2026-10-22),
     # posée comme toute valeur — elle était remise à la main ici.
+    # La taille de l'image (`width`/`height`) est au schéma image depuis le 2026-11-29 : elle passe
+    # ici comme tout réglage (elle était posée à part, hors schéma).
     touched = apply_item_settings(
         generation, {k: v for k, v in data.items() if k != 'prompt'},
         params_fields=[n for n in names if n != 'prompt'])
-
-    # HORS schéma : résolution image (widget à présets par modèle).
-    for name in ('width', 'height'):
-        if data.get(name):
-            setattr(generation, name, int(data[name]))
-            touched.append(name)
     return None if whole else touched
 
 
@@ -1153,12 +1141,11 @@ def get_generation_settings(request, generation_id):
             'prompt_keywords': generation.prompt_keywords or [],
             'prompt_trace': generation.prompt_trace or {},
             'auto_prompt': generation.auto_prompt or '',
-            # HORS schéma (widgets d'app) : résolution image à présets + aperçu de référence.
-            'width': generation.width,
-            'height': generation.height,
+            # Aperçu de l'image de référence (zone d'app de la ⚙). La taille (`width`/`height`)
+            # vient du schéma image, plus d'une ligne écrite ici (2026-11-29).
             'reference_image_url': generation.reference_image.url if generation.reference_image else None,
-            # Guidée par une image, la sortie en suit le RATIO (`tasks._output_size`) : la modale
-            # propose sa taille et le dit.
+            # Guidée par une image, la sortie en suit le RATIO (`tasks._output_size`) : le choix de
+            # taille (`cap_from` de mode `sizes`) propose la sienne en tête et le dit.
             'reference_size': _reference_size(generation),
         })
 
@@ -1203,11 +1190,8 @@ def api_model_resolutions(request):
             ]
         }
     """
-    from .models import (
-        get_model_resolution_config,
-        get_recommended_resolutions,
-        IMAGE_RESOLUTION_PRESETS
-    )
+    from wama.common.utils.model_capabilities import IMAGE_SIZE_PRESETS
+    from .models import get_model_resolution_config, get_recommended_resolutions
 
     # La valeur du select est une CLÉ de catalogue (route F4b) : tailles, pas et guidage se
     # lisent sur les CAPACITÉS du catalogue (2026-09-30), donc pour un modèle de n'importe quelle
@@ -1244,7 +1228,7 @@ def api_model_resolutions(request):
         'model': model_name,
         'config': config,
         'resolutions': resolutions,
-        'all_presets': IMAGE_RESOLUTION_PRESETS,
+        'all_presets': IMAGE_SIZE_PRESETS,
         # Flattened for JS compatibility
         'recommended': [r['key'] for r in resolutions],
         'default': config.get('default', '512x512'),
@@ -1266,18 +1250,18 @@ def api_all_resolutions(request):
 
     Returns all resolution presets grouped by ratio.
     """
-    from .models import IMAGE_RESOLUTION_PRESETS
+    from wama.common.utils.model_capabilities import IMAGE_SIZE_PRESETS
 
     # Group by ratio
     by_ratio = {}
-    for key, preset in IMAGE_RESOLUTION_PRESETS.items():
+    for key, preset in IMAGE_SIZE_PRESETS.items():
         ratio = preset['ratio']
         if ratio not in by_ratio:
             by_ratio[ratio] = []
         by_ratio[ratio].append({'key': key, **preset})
 
     return JsonResponse({
-        'presets': IMAGE_RESOLUTION_PRESETS,
+        'presets': IMAGE_SIZE_PRESETS,
         'by_ratio': by_ratio,
     })
 

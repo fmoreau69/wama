@@ -888,9 +888,10 @@ class ResolutionFromCapabilitiesTest(TestCase):
         self.assertNotIn('2048x2048', keys, 'beyond the declared maximum')
 
     def test_a_model_without_bounds_keeps_the_historical_default(self):
-        from wama.imager.models import DEFAULT_RESOLUTION_BOUNDS, get_model_resolution_config
+        from wama.common.utils.model_capabilities import DEFAULT_SIZE_BOUNDS
+        from wama.imager.models import get_model_resolution_config
         config = get_model_resolution_config('huggingface:Org/Unknown')
-        self.assertEqual((DEFAULT_RESOLUTION_BOUNDS['min'], DEFAULT_RESOLUTION_BOUNDS['max'],
+        self.assertEqual((DEFAULT_SIZE_BOUNDS['min'], DEFAULT_SIZE_BOUNDS['max'],
                           '512x512'), (config['min_size'], config['max_size'], config['default']))
 
     def test_the_endpoint_says_fixed_and_reads_the_recommended_sampling(self):
@@ -926,9 +927,15 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
                                              'guidance_scale': 1.5}):
             born = views.new_generation_settings(self.user, 'txt2img', {'model': 'some-model'})
             self.assertEqual((8, 1.5), (born['steps'], born['guidance_scale']))
-            given = views.new_generation_settings(self.user, 'txt2img',
-                                                  {'model': 'some-model', 'steps': '20'})
+            # The SIZE too, a schema setting since 2026-11-29 (the view read it apart, `_dimensions`).
+            self.assertEqual((1024, 1024), (born['width'], born['height']))
+            given = views.new_generation_settings(
+                self.user, 'txt2img',
+                {'model': 'some-model', 'steps': '20', 'width': '1344', 'height': '768'})
             self.assertEqual(20, given['steps'], 'what is posted wins over the model defaults')
+            self.assertEqual((1344, 768), (given['width'], given['height']))
+            video = views.new_generation_settings(self.user, 'txt2vid', {'model': 'some-model'})
+            self.assertNotIn('width', video, "the video schema has no size: `video_resolution` sets it")
 
     def test_an_empty_seed_stays_random_even_with_a_remembered_one(self):
         from wama.common.utils.user_settings import save_panel_settings

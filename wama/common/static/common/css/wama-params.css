@@ -76,6 +76,8 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
    comme la référence Uniformisation (Paramètres de floutage). 1 colonne sous 500 px. */
 .wama-param-group-cols-2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.25rem; }
 @media (max-width: 500px) { .wama-param-group-cols-2 { grid-template-columns: 1fr; } }
+/* Le choix de taille (`cap_from` de mode `sizes`) couvre la largeur, ses deux champs sous lui. */
+.wama-param-group-cols-2 > .wama-size-picker { grid-column: 1 / -1; }
 
 /* ── Réglage BORNÉ PAR LA CAPACITÉ DU MODÈLE (`cap_from`, 2026-09-23) ──
    Piste du curseur en deux zones : bleue = fonctionnement NATIF du modèle, rouge = au-delà,

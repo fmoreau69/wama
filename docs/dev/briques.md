@@ -3489,11 +3489,11 @@ Les thèmes DÉCLARÉS (`THEMES` : clé, libellé, mode natif de Bootstrap), pas
 
 ### Vocabulaire des capacités
 
-Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; `category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en optgroups (`options_group="category"`, 2026-09-29) ; bornes de TAILLE (`native_resolution`/`min_resolution`/`max_resolution`, `resolution_bounds`) pour l'image comme la vidéo — les tailles proposées en dérivent (2026-09-30) ; la TEMPÉRATURE d'un modèle qui tire, quel que soit son type (2026-10-21) : `params` ∋ `temperature`, `recommended_temperature` (Ollama : son fichier de modèle), `max_temperature` ; la graine et le top_p (2026-10-22) : `params` ∋ `seed` / `top_p`, `recommended_top_p`, déclarés par le moteur (`reads_seed`, `default_top_p`)
+Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; `category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en optgroups (`options_group="category"`, 2026-09-29) ; bornes de TAILLE (`native_resolution`/`min_resolution`/`max_resolution`, `resolution_bounds`) pour l'image comme la vidéo — les tailles proposées en dérivent (2026-09-30), règle COMMUNE depuis le 2026-11-29 (`IMAGE_SIZE_PRESETS`, `size_config`, `recommended_sizes`, route `common:api_model_sizes`) que lit le choix de taille d'un couple largeur × hauteur du schéma (`cap_from` de mode `sizes`) ; la TEMPÉRATURE d'un modèle qui tire, quel que soit son type (2026-10-21) : `params` ∋ `temperature`, `recommended_temperature` (Ollama : son fichier de modèle), `max_temperature` ; la graine et le top_p (2026-10-22) : `params` ∋ `seed` / `top_p`, `recommended_top_p`, déclarés par le moteur (`reads_seed`, `default_top_p`)
 
 - **Domicile** : `wama/common/utils/model_capabilities.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Vocabulaire CANONIQUE des capacités modèle (`AIModel.capabilities`) — SOURCE UNIQUE.
-- **API publique** (24) :
+- **API publique** (26) :
   - `is_language_tag(value) -> bool` — Vrai pour un code de langue du vocabulaire (`fr`, `yue`, `zh-cn`) ou `ANY_LANGUAGE`.
   - `languages_outside_vocabulary(caps) -> Dict[str, list]` — `{clé: valeurs refusées}` des clés de langue de `caps` — une valeur qui n'est pas une liste
   - `reads_temperature(caps: Dict[str, Any]) -> bool` — La fiche dit-elle que le modèle LIT la température ? (son nom dans `params`).
@@ -3504,6 +3504,8 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
   - `video_caps_from_declaration(config: Dict[str, Any], tokens=()) -> Dict[str, Any]` — Les capacités VIDÉO tirées d'une déclaration d'app (`fps`, `max_frames`, `resolution`
   - `resolution_caps_from_declaration(config: Dict[str, Any]) -> Dict[str, Any]` — `native_resolution` / `min_resolution` / `max_resolution` tirés d'une déclaration (image
   - `resolution_bounds(caps: Dict[str, Any]) -> Dict[str, Any]` — Les bornes de taille d'un modèle, lues UNE fois : `{native: (L, H) | None, min, max,
+  - `size_config(caps: Dict[str, Any]) -> Dict[str, Any]` — `{min_size, max_size, default, fixed}` d'un modèle, tirés de ses CAPACITÉS
+  - `recommended_sizes(caps: Dict[str, Any], reference_size=None) -> List[Dict[str, Any]]` — Les tailles qu'un modèle accepte : la NATIVE d'abord, puis les préréglages dont le PLUS
   - `video_limits(caps: Dict[str, Any]) -> Dict[str, Any]` — Les limites vidéo d'un modèle, lues UNE fois : `{fps, max_frames, max_duration_s,
   - `get_languages(caps: Dict[str, Any]) -> List[str]` — Langues gérées, ou [] si non déclaré (le repli par type est géré par lang_routing).
   - `is_multilingual(caps: Dict[str, Any]) -> bool` — Vrai si le modèle gère >1 langue ou est agnostique ('*'). Remplace l'ex-clé `multilingual`.

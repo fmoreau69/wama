@@ -1292,6 +1292,7 @@ tâche serveur) et règle le champ, sur TOUTES les surfaces (modale, volet) sans
 | `fixed` | la capacité IMPOSE la valeur : champ verrouillé, raison dite | `video_fps` ← `fps` |
 | `note` | la capacité est rappelée sous le champ | `video_resolution` ← `native_resolution` |
 | `reads` (2026-10-13) | le champ est GRISÉ, raison dite, quand le modèle ne le LIT pas — capacité liste `params` (appartenance du nom) ou booléenne `supports_*` ; inconnue → intact | reader `mode`/`language` ← `params` ; transcriber `hotwords` ← `supports_hotwords` ; enhancer mode/force/NFE ← `params` |
+| `sizes` (2026-11-29) | le CHOIX DE TAILLE d'un couple largeur × hauteur (`pair`) : un select des tailles que le modèle accepte, servies par `common:api_model_sizes` ; choisir écrit les deux réglages ; taille FIXE → les deux verrouillés, raison dite | imager `width` (+ `height`) ← `native_resolution` / `min_resolution` / `max_resolution` |
 
 **Plusieurs capacités pour un réglage (2026-10-21)** : `cap_from` accepte une LISTE de liaisons
 (`param_schema.cap_bindings`, jumeau `WamaParams.capBindings`), une note par liaison. Premier usage,
@@ -1371,8 +1372,25 @@ mécanique qu'un rôle de manifeste lit dans les configs racine du dépôt (`ima
 (`models.get_recommended_resolutions` : la native d'abord, puis les préréglages dont le plus
 grand côté tient dans les bornes), et son endpoint lit aussi `recommended_steps`/`_guidance` au
 catalogue. Un modèle FIXE ne propose que sa taille ; le volet grise les autres, avec la raison.
-⏳ Le widget de résolution image reste un widget d'app (préréglages) et non un `cap_from` : le
-porter au schéma est un chantier de l'imager, pas un manque de la capacité.
+~~⏳ Le widget de résolution image reste un widget d'app (préréglages) et non un `cap_from` : le
+porter au schéma est un chantier de l'imager, pas un manque de la capacité.~~
+✅ *2026-11-29, porté au schéma* (demande de Fabien : « Pour l'Imager, il faut aligner »).
+`width`/`height` sont deux réglages du schéma image — les colonnes que la tâche lit — et leur choix
+par préréglages est la liaison commune `cap_from` de mode **`sizes`** sur la largeur, `pair:
+"height"` (table ci-dessus) : `WamaParams._bindSizes` pose un select « Taille » au-dessus des deux
+champs, rempli par la route commune `common:api_model_sizes` sur la règle déplacée au commun
+(`model_capabilities.IMAGE_SIZE_PRESETS` / `size_config` / `recommended_sizes` — la native d'abord, la
+seule sous une taille FIXE, champs verrouillés et raison dite ; celle de l'image d'entrée en tête
+quand l'élément en porte une, `reference_size` de la ⚙). Choisir une taille écrit les deux réglages ;
+une taille propre à l'élément qui tient dans les bornes reste la sienne (« personnalisée »), une
+taille hors bornes laisse la première. La naissance commune la reçoit (préréglage : la taille
+DÉCLARÉE du modèle), la ⚙ et le lot la posent comme tout réglage, l'outil d'ajout de l'assistant et
+le Studio la prennent du schéma, la jumelle générée aussi. Retraits : `REMOVAL_LEDGER R260` (trois
+copies du widget, le second envoi de la card, la pose à part dans les vues). Gardes :
+`tests_cap_from_js.SizesBindingTest`, `tests_cap_from_declared` (liaison et route).
+⏳ Reste propre à l'imager : les pas et le guidage RECOMMANDÉS posés au changement de modèle
+(`index.js::bindModelSampling`) — un mode `cap_from` qui APPLIQUE la valeur recommandée au geste
+serait sa forme commune (`note` ne fait que la rappeler).
 
 **2026-11-02 — guidée par une image, la sortie garde le RATIO de l'entrée.** Constat de Fabien :
 « Comparer » confrontait l'entrée à une sortie d'un autre ratio (cards #47 et #58 — une photo

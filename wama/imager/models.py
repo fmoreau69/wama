@@ -17,41 +17,8 @@ from wama.common.utils.param_schema import NONE
 
 
 # =============================================================================
-# Resolution Presets Configuration
+# Tailles d'image
 # =============================================================================
-
-# Image resolution presets by aspect ratio
-IMAGE_RESOLUTION_PRESETS = {
-    # Square (1:1)
-    "512x512": {"width": 512, "height": 512, "label": "512x512 (1:1)", "ratio": "1:1"},
-    "768x768": {"width": 768, "height": 768, "label": "768x768 (1:1)", "ratio": "1:1"},
-    "1024x1024": {"width": 1024, "height": 1024, "label": "1024x1024 (1:1)", "ratio": "1:1"},
-    "2048x2048": {"width": 2048, "height": 2048, "label": "2048x2048 (1:1) 2K", "ratio": "1:1"},
-
-    # Landscape 16:9
-    "896x512": {"width": 896, "height": 512, "label": "896x512 (16:9)", "ratio": "16:9"},
-    "1344x768": {"width": 1344, "height": 768, "label": "1344x768 (16:9)", "ratio": "16:9"},
-    "1920x1088": {"width": 1920, "height": 1088, "label": "1920x1088 (16:9) HD", "ratio": "16:9"},
-    "2048x1152": {"width": 2048, "height": 1152, "label": "2048x1152 (16:9) 2K", "ratio": "16:9"},
-
-    # Portrait 9:16
-    "512x896": {"width": 512, "height": 896, "label": "512x896 (9:16)", "ratio": "9:16"},
-    "768x1344": {"width": 768, "height": 1344, "label": "768x1344 (9:16)", "ratio": "9:16"},
-    "1088x1920": {"width": 1088, "height": 1920, "label": "1088x1920 (9:16) HD", "ratio": "9:16"},
-    "1152x2048": {"width": 1152, "height": 2048, "label": "1152x2048 (9:16) 2K", "ratio": "9:16"},
-
-    # Landscape 4:3
-    "680x512": {"width": 680, "height": 512, "label": "680x512 (4:3)", "ratio": "4:3"},
-    "1024x768": {"width": 1024, "height": 768, "label": "1024x768 (4:3)", "ratio": "4:3"},
-
-    # Portrait 3:4
-    "512x680": {"width": 512, "height": 680, "label": "512x680 (3:4)", "ratio": "3:4"},
-    "768x1024": {"width": 768, "height": 1024, "label": "768x1024 (3:4)", "ratio": "3:4"},
-
-    # Cinematic 21:9
-    "1192x512": {"width": 1192, "height": 512, "label": "1192x512 (21:9)", "ratio": "21:9"},
-    "2048x880": {"width": 2048, "height": 880, "label": "2048x880 (21:9) 2K", "ratio": "21:9"},
-}
 
 # Tailles proposées PAR MODÈLE — DÉRIVÉES des capacités du catalogue (2026-09-30).
 # La table `MODEL_RESOLUTION_CONFIG` qui vivait ici redéclarait, par identifiant NU, ce que les
@@ -60,9 +27,10 @@ IMAGE_RESOLUTION_PRESETS = {
 # 256, se voyait proposer 896×512 (constat Fabien). Les bornes sont désormais des capacités
 # canoniques (`native_resolution`, `min_resolution`, `max_resolution`), quelle que soit leur
 # source : déclaration d'app, manifeste d'un modèle installé.
-
-#: Bornes d'un modèle qui n'en déclare AUCUNE — celles de l'ancienne table par défaut.
-DEFAULT_RESOLUTION_BOUNDS = {"min": 256, "max": 1024, "native": (512, 512)}
+# La RÈGLE (préréglages, bornes par défaut, tailles recommandées) est au commun depuis le
+# 2026-11-29 (`model_capabilities.recommended_sizes`) : la taille est un réglage du schéma, que la
+# route commune `common:api_model_sizes` sert à toute surface. Ne restent ici que les lectures par
+# CLÉ de modèle de l'imager (endpoint `api_model_resolutions`, outil `get_image_resolutions`).
 
 
 def _catalog_caps(model_key: str) -> dict:
@@ -78,43 +46,17 @@ def _catalog_caps(model_key: str) -> dict:
 
 
 def get_model_resolution_config(model_key: str) -> dict:
-    """`{min_size, max_size, default, fixed}` du modèle, tirés de ses CAPACITÉS."""
-    from wama.common.utils.model_capabilities import resolution_bounds
-    bounds = resolution_bounds(_catalog_caps(model_key))
-    lo = bounds["min"] or DEFAULT_RESOLUTION_BOUNDS["min"]
-    hi = bounds["max"] or (max(bounds["native"]) if bounds["native"]
-                           else DEFAULT_RESOLUTION_BOUNDS["max"])
-    native = bounds["native"] or ((hi, hi) if bounds["fixed"] else DEFAULT_RESOLUTION_BOUNDS["native"])
-    return {"min_size": lo, "max_size": hi, "default": f"{native[0]}x{native[1]}",
-            "fixed": bounds["fixed"]}
+    """`{min_size, max_size, default, fixed}` du modèle, tirés de ses CAPACITÉS (règle commune
+    `model_capabilities.size_config`)."""
+    from wama.common.utils.model_capabilities import size_config
+    return size_config(_catalog_caps(model_key))
 
 
 def get_recommended_resolutions(model_key: str, reference_size=None) -> list:
-    """Préréglages de taille que le modèle accepte : la taille NATIVE d'abord, puis les
-    préréglages dont le PLUS GRAND côté tient dans ses bornes. Un modèle à résolution FIXE ne
-    se propose qu'à sa taille — même si aucun préréglage ne la porte (256×256).
-
-    `reference_size` (L, H) : la card est guidée par une image — la taille de l'image d'ENTRÉE
-    est proposée en tête, ramenée aux bornes du modèle par la même règle que la tâche
-    (`size_following_reference`, 2026-11-02)."""
-    config = get_model_resolution_config(model_key)
-    lo, hi, default = config["min_size"], config["max_size"], config["default"]
-    w, _, h = default.partition("x")
-    native = {"key": default, "width": int(w), "height": int(h),
-              "label": f"{w}x{h} (natif)", "ratio": ""}
-    if config["fixed"]:
-        return [native]
-    presets = [{"key": key, **p} for key, p in IMAGE_RESOLUTION_PRESETS.items()
-               if lo <= max(p["width"], p["height"]) <= hi]
-    rest = [p for p in presets if p["key"] != default]
-    first = next((p for p in presets if p["key"] == default), native)
-    if not reference_size:
-        return [first] + rest
-    from wama.common.backends.image_generation_base import size_following_reference
-    rw, rh = size_following_reference(reference_size, reference_size, min_side=lo, max_side=hi)
-    from_input = {"key": f"{rw}x{rh}", "width": rw, "height": rh, "ratio": "",
-                  "label": f"{rw}x{rh} (taille de l'image d'entrée)", "reference": True}
-    return [from_input] + [p for p in [first] + rest if p["key"] != from_input["key"]]
+    """Les tailles que le modèle accepte, la native d'abord — la règle commune
+    (`model_capabilities.recommended_sizes`) sur les capacités du modèle de cette clé."""
+    from wama.common.utils.model_capabilities import recommended_sizes
+    return recommended_sizes(_catalog_caps(model_key), reference_size)
 
 
 class ImageGeneration(ProcessingTimeMixin, NativeOutputsMixin, PromptScoped, ScopedVisibility):

@@ -42,6 +42,27 @@ def api_intent_effect(request, source):
     return JsonResponse({'effect': source_effect(source, carriers, request.GET.get('position'))})
 
 
+@require_GET
+def api_model_sizes(request):
+    """Les TAILLES d'image que propose le modèle choisi — lues par la liaison `cap_from` de mode
+    `sizes` (`WamaParams`, 2026-11-29), qui en remplit le choix de taille d'un couple de réglages
+    largeur × hauteur, sur toute surface. `model` : la valeur du select de modèle (clé du
+    catalogue ; un identifiant nu se lit dans l'espace de `app`) ; `ref=LxH` : l'image d'entrée qui
+    guide l'élément, dont la taille vient en tête. Règle : `model_capabilities.recommended_sizes`,
+    sur les capacités du catalogue ; « auto » ou un modèle inconnu → les bornes par défaut."""
+    from wama.common.utils.model_capabilities import recommended_sizes, size_config
+    from wama.common.utils.model_keys import AUTO, auto_task, resolve_catalog_key
+    from wama.model_manager.models import AIModel
+    key = resolve_catalog_key(request.GET.get('model') or '', request.GET.get('app') or '')
+    row = (AIModel.objects.filter(model_key=key).only('capabilities').first()
+           if key and key != AUTO and not auto_task(key) else None)
+    caps = dict(row.capabilities or {}) if row else {}
+    ref_w, _, ref_h = (request.GET.get('ref') or '').partition('x')
+    reference = (int(ref_w), int(ref_h)) if ref_w.isdigit() and ref_h.isdigit() else None
+    return JsonResponse({'config': size_config(caps),
+                         'sizes': recommended_sizes(caps, reference)})
+
+
 @require_POST
 def api_enrich_prompt(request):
     """Enrichissement de prompt À LA DEMANDE (bouton ✨ des apps, éditeur de nœud du studio) —

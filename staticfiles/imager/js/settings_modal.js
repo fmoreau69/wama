@@ -11,8 +11,10 @@
  *
  * Exceptions app-spécifiques (déclarées en tête de params.py, PAS des champs du schéma) :
  *   • prompt        : entrée primaire de la card ; ici éditable, à deux états (WamaPromptEnrich)
- *   • width/height  : résolution à PRÉSETS par modèle (endpoint api_model_resolutions)
  *   • image de référence : aperçu seul (le fichier se change depuis la card)
+ * La taille de l'image (`width`/`height`) est au schéma depuis le 2026-11-29 : son choix par
+ * préréglages est la liaison commune `cap_from` de mode `sizes`, qui lit `reference_size` dans
+ * les valeurs de l'élément — la zone écrite ici (`appendResolutionZone`) est retirée.
  */
 (function () {
     'use strict';
@@ -80,60 +82,6 @@
         body.appendChild(wrap);
     }
 
-    // ── Résolution à PRÉSETS (image) — hors schéma, dans le groupe « Sortie » ──
-    function appendResolutionZone(host, data) {
-        const body = groupBody(host, 'sortie') || host;
-        const wrap = document.createElement('div');
-        wrap.className = 'wama-param mb-2';
-        wrap.innerHTML =
-            '<label class="form-label small mb-1"><i class="fas fa-expand me-1"></i>Résolution</label>' +
-            '<select class="form-select form-select-sm" id="msResolution"></select>' +
-            '<input type="hidden" name="width" value="' + esc(data.width) + '">' +
-            '<input type="hidden" name="height" value="' + esc(data.height) + '">' +
-            // Guidée par une image : la sortie garde le RATIO de l'entrée, la taille choisie en
-            // fixe le plus grand côté (tâche `_output_size`, 2026-11-02).
-            (data.reference_size
-                ? '<div class="form-text">Le ratio de l\'image d\'entrée est conservé : la taille ' +
-                  'choisie fixe le plus grand côté.</div>' : '');
-        body.appendChild(wrap);
-
-        const sel = wrap.querySelector('select');
-        const w = wrap.querySelector('[name="width"]');
-        const h = wrap.querySelector('[name="height"]');
-        // Meme piege que fillModelChoices ci-dessus : la surface generee par WamaParams n'a pas
-        // de `name` — `[name="model"]` seul renvoyait null, donc le listener `change` ne se
-        // posait jamais et changer de modele ne rafraichissait pas la liste des resolutions.
-        const modelSel = host.querySelector('[name="model"], [data-param="model"]');
-
-        function load() {
-            const model = (modelSel && modelSel.value) || data.model || '';
-            const ref = data.reference_size
-                ? '&ref=' + data.reference_size[0] + 'x' + data.reference_size[1] : '';
-            fetch(CFG().urls.modelResolutions + '?model=' + encodeURIComponent(model) + ref)
-                .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
-                .then(function (res) {
-                    const list = res.resolutions || [];
-                    if (!list.length) { wrap.style.display = 'none'; return; }
-                    wrap.style.display = '';
-                    sel.innerHTML = list.map(function (r) {
-                        return '<option value="' + r.width + 'x' + r.height + '">' +
-                            esc(r.label || (r.width + '×' + r.height)) + '</option>';
-                    }).join('');
-                    const cur = data.width + 'x' + data.height;
-                    if (list.some(r => (r.width + 'x' + r.height) === cur)) sel.value = cur;
-                    apply();
-                })
-                .catch(function () { wrap.style.display = 'none'; });
-        }
-        function apply() {
-            const parts = (sel.value || '').split('x');
-            if (parts.length === 2) { w.value = parts[0]; h.value = parts[1]; }
-        }
-        sel.addEventListener('change', apply);
-        if (modelSel) modelSel.addEventListener('change', load);
-        load();
-    }
-
     // ── Ouverture : l'app ne déclare que ses spécificités ──
     function openSettingsModal(id) {
         return fetch(WamaApp.getUrl(CFG().urls.getSettings, id))
@@ -155,19 +103,11 @@
                     decorate: function (host, d) {
                         appendPromptZone(host, d, domain, id);
                         appendReferencePreview(host, d);
-                        if (!video) appendResolutionZone(host, d);
                     },
-                    collect: function (fd, host) {
-                        // Prompt à deux états : le texte AFFICHÉ (lu avec les autres champs) et son
-                        // état (`prompt_state`) sont postés par le cycle commun
-                        // (`WamaParams.settingsModal`, 2026-11-24) ; `apply_prompt_state` choisit
-                        // le champ. ⚠ Posté jusqu'au 2026-10-04 : l'ORIGINAL sous l'état
-                        // `processed` — enregistrer une card enrichie remplaçait l'enrichi.
-                        // Résolution (hors schéma) : champs cachés de la zone d'app.
-                        host.querySelectorAll('input[type="hidden"][name]').forEach(function (i) {
-                            fd.set(i.name, i.value);
-                        });
-                    },
+                    // Rien à recueillir à part : le prompt à deux états (texte affiché et son état
+                    // `prompt_state`) est posté par le cycle commun (`WamaParams.settingsModal`,
+                    // 2026-11-24), `apply_prompt_state` choisit le champ ; la taille est au schéma
+                    // (2026-11-29) — les champs cachés recopiés ici sont retirés.
                     onSaved: function (gid, restart) {
                         if (restart) {
                             WamaApp.csrfFetch(WamaApp.getUrl(CFG().urls.restart, gid), CFG().csrfToken,

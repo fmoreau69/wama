@@ -1609,16 +1609,16 @@ def import_to_imager(source_path, user, app_label='imager'):
         }
     else:
         # For reference images, create a describe2img generation — née comme la card
-        # `describe2img` (`handle_describe2img`, 2026-10-29) : la cascade de l'app, les dimensions
-        # du modèle, et ce que l'image PROPOSE. Elle naissait sur les défauts du modèle.
+        # `describe2img` (`handle_describe2img`, 2026-10-29) : la cascade de l'app (la taille de
+        # l'image comprise, réglage du schéma depuis le 2026-11-29), et ce que l'image PROPOSE.
+        # Elle naissait sur les défauts du modèle.
         from wama.common.utils.user_settings import inputs_by_port
-        from wama.imager.views import _dimensions, new_generation_settings
+        from wama.imager.views import new_generation_settings
         settings_values = new_generation_settings(
             user, generation_mode, model=ImageGeneration, app=app_label,
             inputs=inputs_by_port(app_label, str(dest_path)))
         generation = ImageGeneration.objects.create(
             **settings_values,
-            **_dimensions({}, settings_values.get('model')),
             user=user,
             generation_mode=generation_mode,
             prompt='[Awaiting prompt generation]',

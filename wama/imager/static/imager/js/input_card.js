@@ -1,8 +1,9 @@
 /**
  * Imager — card d'entrée commune (une instance PAR DOMAINE : image / vidéo).
  *
- * Principe (INPUT_MODEL_MATCHING.md) : AUCUN radio de mode — le `generation_mode`
- * legacy est DÉRIVÉ des entrées fournies + du modèle, le backend reste inchangé :
+ * Principe (INPUT_MODEL_MATCHING.md) : AUCUN radio de mode — le `generation_mode` est DÉRIVÉ AU
+ * SERVEUR des entrées données (`imager/views._derived_mode`, 2026-11-27) ; la card ne poste que son
+ * DOMAINE (cf. « Le generation_mode se DÉRIVE au serveur » plus bas) :
  *   image : réf + prompt → img2img · réf sans prompt → describe2img · prompt seul → txt2img
  *   vidéo : réf → img2vid · sinon txt2vid
  * Appariement entrée↔modèle : WamaInputMatch (capacités catalogue inputs_required/
@@ -40,8 +41,9 @@
         // visait un élément ABSENT — le fichier déposé allait nulle part, sans une erreur. La v3
         // (les 10 apps en place) rend encore les deux, et garde donc exactement son comportement.
         // On RÉSOUT au lieu de supposer : la référence si la card l'offre, le port de travail
-        // sinon. Le champ POSTé reste `reference_image` — c'est la frontière des DONNÉES, et le
-        // backend s'en sert déjà comme image source de l'i2v (`imager/tasks.py`).
+        // sinon. Le fichier part sous l'id de son PORT (`ports: 'card'`, `work_image`, 2026-11-27 —
+        // plus bas) ; la COLONNE qui le reçoit reste `reference_image`, frontière des DONNÉES que
+        // la tâche lit comme image source de l'i2v (`imager/tasks.py`).
         const refInput = document.getElementById(d.refInputId)
                       || document.getElementById(d.fileInputId);
         const refInputId = (refInput && refInput.id) || d.refInputId;
@@ -168,8 +170,9 @@
         // repli (un fichier joint prime ; `ensure_local_input` la télécharge au lancement), le
         // bouton « Envoi… » et le rechargement — la card PENDING est rendue côté serveur, et
         // l'insérer sans recharger suppose de savoir dans quel lot la ranger.
-        // Ce qui reste ICI est propre à l'imager : la résolution image (largeur/hauteur hors
-        // schéma) et la garde d'appariement.
+        // Ce qui reste ICI est propre à l'imager : la garde d'appariement. La taille de l'image
+        // (`width`/`height`) est un réglage du schéma depuis le 2026-11-29 : elle part avec le
+        // volet (`paramsHostId`) — la card la postait une seconde fois, hors schéma.
         const portOptions = {};
         portOptions[refInputId] = { urlField: 'source_url', urlInputId: d.urlInputId };
         WamaApp.addToQueue({
@@ -185,13 +188,6 @@
             extraFields: function (fd) {
                 if (d.domain && !fd.has('domain')) fd.append('domain', d.domain);
                 if (!fd.has('model')) fd.append('model', select.value || 'auto');
-                // Résolution image : hors schéma (widget à présets) → width/height calculés.
-                const wEl = document.getElementById('width');
-                const hEl = document.getElementById('height');
-                if (d.domain !== 'video' && wEl && hEl) {
-                    fd.append('width', wEl.value);
-                    fd.append('height', hEl.value);
-                }
             },
             // Garde de dernier recours (le bouton est déjà gaté par l'appariement).
             validate: function () {

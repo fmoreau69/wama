@@ -223,6 +223,11 @@ class Param:
                                                 # (`supports_*`) ; inconnue ou « auto » → intact.
                                                 # "mode": "voices" (2026-10-28, `voices_of`) — un select
                                                 # de voix ne garde que celles du modèle choisi.
+                                                # "mode": "sizes" (2026-11-29) — le CHOIX DE TAILLE
+                                                # d'un couple largeur × hauteur, déclaré sur la
+                                                # largeur avec `"pair": "<la hauteur>"` : un select
+                                                # des tailles que le modèle accepte (route
+                                                # `common:api_model_sizes`) écrit les deux réglages.
     display_format: str = ""                    # FORMAT d'affichage de la valeur (2026-10-04) : "duration"
                                                 # (secondes → « 3:30 ») | "size" (octets → « 3,8 Go »).
                                                 # Remplace le suffixe nu `unit` partout où la valeur se LIT :

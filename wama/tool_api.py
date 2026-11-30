@@ -2092,7 +2092,9 @@ def get_image_resolutions(user, model: str = '') -> dict:
     (its minimum, maximum and default size); without it, every size preset grouped by ratio.
 
     Read from the imager's own routes (`imager:api_model_resolutions`, `imager:api_all_resolutions`),
-    for an account that may use the imager.
+    for an account that may use the imager — on the common rule of the sizes a model offers
+    (`model_capabilities.recommended_sizes`), the one the size choice of the settings reads too.
+    The size of a new image is then given to `add_to_imager` as `width` and `height`.
 
     Args:
         model: an imager model id (e.g. 'hunyuan-image-2.1'); empty = every preset.
@@ -7515,6 +7517,9 @@ ROUTE_TOOLS = {
     'common:intent_effect': 'get_slider_effect',
     'imager:api_model_resolutions': 'get_image_resolutions',      # `model=…`
     'imager:api_all_resolutions': 'get_image_resolutions',        # no model : every preset
+    # The sizes a model offers to a size choice (`cap_from` mode `sizes`, 2026-11-29) : the same
+    # common rule (`model_capabilities.recommended_sizes`) the imager's route reads.
+    'common:api_model_sizes': 'get_image_resolutions',            # `model=…`
     # The avatars a user may NAME (`system_assets.nameable_avatars`) : the media library's
     # avatar assets they see — the tool that lists them, by nature.
     'avatarizer:api_avatar_gallery': 'list_media_assets',         # `asset_type='avatar'`

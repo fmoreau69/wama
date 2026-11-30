@@ -37,17 +37,8 @@
 
         // Select modèle : peuplé par WamaParams depuis le CATALOGUE (schéma `options_source:
         // "catalog"`, route F4b, 2026-09-29) avec la valeur du volet — plus de remplissage ici.
-
-        // Zone HORS SCHÉMA (résolution image à présets, cf. docstring params.py) greffée dans
-        // le groupe « Sortie » — même échappatoire que la modale d'item (settings_modal.js).
-        // Repli explicite : si le groupe n'existe pas, la zone reste en place et VISIBLE —
-        // jamais masquée, sinon la résolution disparaîtrait silencieusement du volet.
-        var zone = document.getElementById('panelResolutionZone');
-        if (!zone) return;
-        var imgHost = document.getElementById('imagePanelParams');
-        var body = imgHost && imgHost.querySelector('[data-group="sortie"] .wama-param-group-body');
-        zone.hidden = false;
-        if (body) body.appendChild(zone);
+        // La TAILLE de l'image est au schéma (`width`/`height`, 2026-11-29) : son choix de taille
+        // est la liaison commune `cap_from` de mode `sizes` — la zone greffée ici est retirée.
     }
 
     // ── Inspecteur CONTEXTUEL (brique commune) ───────────────────────────────────────────
@@ -101,7 +92,7 @@
         // `_global_progress.html`), qui démarrent seules (2026-11-01).
         renderRightPanel();
         initInspector();          // après renderRightPanel : le volet doit exister
-        initializeResolutionSelectors();
+        bindModelSampling();
 
         // Flag active processing for file manager (bg-warning = RUNNING status)
         if (document.querySelector('#generationsQueue .badge.bg-warning, #videoGenerationsQueue .badge.bg-warning')) {
@@ -143,19 +134,12 @@
         const resetBtn = document.getElementById('resetOptions');
         if (resetBtn) {
             resetBtn.addEventListener('click', function() {
-                // Reset model to first option
+                // Modèle sur sa première option : le DIRE (`change`) — le choix de taille commun
+                // (`cap_from` de mode `sizes`) se remplit alors pour ce modèle et pose sa taille.
                 const modelSelect = document.getElementById('model');
                 if (modelSelect) {
                     modelSelect.selectedIndex = 0;
-                    // Trigger resolution update for new model
-                    updateResolutionsForModel(modelSelect.value);
-                }
-
-                // Reset resolution
-                const resolutionSelect = document.getElementById('resolution');
-                if (resolutionSelect) {
-                    resolutionSelect.value = '512x512';
-                    updateWidthHeightFromResolution(resolutionSelect.value, 'width', 'height');
+                    modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
                 }
 
                 // Reset num images
@@ -255,164 +239,34 @@
 
 
     /**
-     * Initialize resolution selectors
-     * Handles resolution dropdown changes and model-specific resolution recommendations
+     * Pas et guidage RECOMMANDÉS du modèle, posés dans le volet quand l'UTILISATEUR change de
+     * modèle (capacités `recommended_steps` / `_guidance`, lues par `api_model_resolutions`).
+     * Seul reste de l'ancien `updateResolutionsForModel` : le choix de TAILLE est au schéma depuis
+     * le 2026-11-29 (`cap_from` de mode `sizes`), avec ses préréglages, sa taille native et sa
+     * taille fixe — la liste, les ★ et les champs cachés tenus ici sont retirés.
+     * ⚠ Un geste seulement (`isTrusted`) — deux dégâts mesurés le 2026-08-07 : sélectionner une
+     * card dans l'inspecteur posait son `model` puis dispatchait `change`, et la réponse effaçait
+     * ses pas ; le chargement de la page écrasait les réglages retenus de l'utilisateur.
      */
-    function initializeResolutionSelectors() {
-        // Main panel resolution selector
-        const resolutionSelect = document.getElementById('resolution');
-        if (resolutionSelect) {
-            resolutionSelect.addEventListener('change', function() {
-                updateWidthHeightFromResolution(this.value, 'width', 'height');
-            });
-            // Initialize with current value
-            updateWidthHeightFromResolution(resolutionSelect.value, 'width', 'height');
-        }
-
-        // Settings modal resolution selector
-        const settingsResolutionSelect = document.getElementById('settings_resolution');
-        if (settingsResolutionSelect) {
-            settingsResolutionSelect.addEventListener('change', function() {
-                updateWidthHeightFromResolution(this.value, 'settings_width', 'settings_height');
-            });
-        }
-
-        // Model change triggers resolution update
+    function bindModelSampling() {
         const modelSelect = document.getElementById('model');
-        if (modelSelect) {
-            modelSelect.addEventListener('change', function (e) {
-                // `isTrusted` distingue un vrai geste utilisateur d'un dispatchEvent
-                // programmatique (inspecteur, restauration de réglages…).
-                updateResolutionsForModel(this.value, 'resolution', 'resolution_warning',
-                                          e && e.isTrusted === true);
-            });
-            // Initialisation : on rafraîchit les résolutions recommandées, mais SANS toucher
-            // aux steps/guidance — ce sont les réglages persistés de l'utilisateur.
-            updateResolutionsForModel(modelSelect.value, 'resolution', 'resolution_warning', false);
-        }
-
-        // Settings modal model change
-        const settingsModelSelect = document.getElementById('settings_model');
-        if (settingsModelSelect) {
-            settingsModelSelect.addEventListener('change', function() {
-                updateResolutionsForModel(this.value, 'settings_resolution', 'settings_resolution_warning');
-            });
-        }
-    }
-
-    /**
-     * Update hidden width/height fields from resolution value
-     */
-    function updateWidthHeightFromResolution(resolution, widthId, heightId) {
-        const parts = resolution.split('x');
-        if (parts.length === 2) {
-            const widthField = document.getElementById(widthId);
-            const heightField = document.getElementById(heightId);
-            if (widthField) widthField.value = parts[0];
-            if (heightField) heightField.value = parts[1];
-        }
-    }
-
-    /**
-     * Update resolution options based on model selection
-     * Fetches recommended resolutions from API and highlights them
-     */
-    // `applyModelDefaults` : n'imposer les steps/guidance du MODÈLE que si le changement vient
-    // de l'UTILISATEUR. Cette fonction répond en ASYNCHRONE et écrasait sans distinction —
-    // deux dégâts mesurés le 2026-08-07 :
-    //   • inspecteur : sélectionner une card posait son `model` puis dispatchait `change` ;
-    //     la réponse arrivait APRÈS la boucle d'application et effaçait les steps de la card ;
-    //   • chargement de page : l'appel d'initialisation écrasait les réglages utilisateur
-    //     persistés (brique user_settings) par les défauts du modèle.
-    function updateResolutionsForModel(modelName, resolutionSelectId = 'resolution',
-                                       warningId = 'resolution_warning',
-                                       applyModelDefaults = true) {
-        const resolutionSelect = document.getElementById(resolutionSelectId);
-        const warningEl = document.getElementById(warningId);
-
-        if (!resolutionSelect) return;
-
-        // Fetch model-specific resolutions from API
-        const url = config.urls.modelResolutions + '?model=' + encodeURIComponent(modelName);
-
-        fetch(url)
-            .then(response => response.json())
-            .then(data => {
-                if (data.error) {
-                    console.warn('Error fetching resolutions:', data.error);
-                    return;
-                }
-
-                const recommendedKeys = data.recommended || [];
-                const defaultResolution = data.default || '512x512';
-                const vramWarning = data.vram_warning || '';
-
-                // Update warning message
-                if (warningEl) {
-                    if (vramWarning) {
-                        warningEl.textContent = vramWarning;
-                        warningEl.style.display = 'block';
-                    } else {
-                        warningEl.style.display = 'none';
-                    }
-                }
-
-                // La taille NATIVE du modèle peut manquer à la liste statique (Supra2-IMG : 256×256
-                // fixe, 2026-09-30) : on l'ajoute plutôt que de laisser le select sans valeur.
-                if (defaultResolution && !resolutionSelect.querySelector(
-                        'option[value="' + defaultResolution + '"]')) {
-                    const opt = document.createElement('option');
-                    opt.value = defaultResolution;
-                    opt.textContent = defaultResolution + ' (natif)';
-                    resolutionSelect.insertBefore(opt, resolutionSelect.firstChild);
-                }
-                // Résolution FIXE : les autres tailles restent LISTÉES mais grisées, avec la raison
-                // (lister n'est pas pouvoir choisir) — le backend les ignorerait.
-                const fixedSize = !!(data.config && data.config.fixed);
-
-                // Highlight recommended options and set default
-                const options = resolutionSelect.querySelectorAll('option');
-                options.forEach(option => {
-                    const isRecommended = recommendedKeys.includes(option.value);
-                    option.disabled = fixedSize && !isRecommended;
-                    option.title = option.disabled
-                        ? 'Ce modèle ne génère qu\'en ' + defaultResolution + ' (résolution fixe)' : '';
-                    // Add visual indicator for recommended resolutions
-                    if (isRecommended) {
-                        if (!option.textContent.includes('★')) {
-                            option.textContent = '★ ' + option.textContent;
-                        }
-                        option.style.fontWeight = 'bold';
-                    } else {
-                        option.textContent = option.textContent.replace('★ ', '');
-                        option.style.fontWeight = 'normal';
-                    }
-                });
-
-                // Set default resolution for this model if current value is not recommended
-                if (recommendedKeys.length > 0 && !recommendedKeys.includes(resolutionSelect.value)) {
-                    resolutionSelect.value = defaultResolution;
-                    // Update hidden fields
-                    if (resolutionSelectId === 'resolution') {
-                        updateWidthHeightFromResolution(defaultResolution, 'width', 'height');
-                    }
-                }
-
-                // Update guidance scale and steps when model changes (main panel only)
-                if (resolutionSelectId === 'resolution' && applyModelDefaults) {
-                    if (data.default_guidance_scale !== undefined) {
-                        const guidanceSlider = document.getElementById('guidance_scale');
-                        if (guidanceSlider) { guidanceSlider.value = data.default_guidance_scale; }
-                    }
-                    if (data.default_steps !== undefined) {
-                        const stepsSlider = document.getElementById('steps');
-                        if (stepsSlider) { stepsSlider.value = data.default_steps; }
-                    }
-                }
-            })
-            .catch(error => {
-                console.warn('Error fetching model resolutions:', error);
-            });
+        if (!modelSelect || !config.urls.modelResolutions) return;
+        modelSelect.addEventListener('change', function (e) {
+            if (!(e && e.isTrusted === true)) return;
+            fetch(config.urls.modelResolutions + '?model=' + encodeURIComponent(this.value))
+                .then(function (r) { return r.ok ? r.json() : {}; })
+                .then(function (data) {
+                    [['guidance_scale', data.default_guidance_scale], ['steps', data.default_steps]]
+                        .forEach(function (pair) {
+                            const el = document.getElementById(pair[0]);
+                            if (el && pair[1] !== undefined && pair[1] !== null) {
+                                el.value = pair[1];
+                                el.dispatchEvent(new Event('input', { bubbles: true }));
+                            }
+                        });
+                })
+                .catch(function (error) { console.warn('[imager] pas et guidage du modèle :', error); });
+        });
     }
 
 

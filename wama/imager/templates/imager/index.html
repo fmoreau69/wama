@@ -19,9 +19,9 @@ Les `dom_id` du schéma reprennent les IDs LEGACY de ce volet (#model, #steps, #
 #panel_video_*…), donc le JS existant continue de les lire inchangé — recette
 common/README.md §3.1.
 
-HORS SCHÉMA volontairement (widget à présets, pas un champ scalaire) : la RÉSOLUTION image.
-Elle reste écrite ici et index.js la greffe dans le groupe « Sortie » — même échappatoire que
-la modale d'item (settings_modal.js, hook `decorate` + groupBody).
+La TAILLE de l'image est au schéma depuis le 2026-11-29 (`width`/`height`, groupe « Sortie ») : son
+choix par préréglages est la liaison commune `cap_from` de mode `sizes`. La zone écrite ici à la
+main (liste des préréglages, champs cachés, greffe par index.js) est retirée.
 {% endcomment %}
 <div id="imageSettings" data-domain-settings="image">
     <h6 class="text-body-emphasis mb-3 border-bottom border-secondary pb-2">
@@ -29,51 +29,6 @@ la modale d'item (settings_modal.js, hook `decorate` + groupBody).
     </h6>
 
     <div class="wama-params" id="imagePanelParams"></div>
-
-    {% comment %}Greffée dans le groupe « Sortie » par index.js après rendu.{% endcomment %}
-    <div id="panelResolutionZone" hidden>
-        <div class="mb-3">
-            <label for="resolution" class="form-label small fw-bold text-body-emphasis">
-                <i class="fas fa-expand"></i> Résolution
-            </label>
-            <select class="form-select form-select-sm bg-body text-body-emphasis border-secondary" id="resolution" name="resolution">
-                <optgroup label="Carré (1:1)">
-                    <option value="512x512" selected>512x512 (1:1)</option>
-                    <option value="768x768">768x768 (1:1)</option>
-                    <option value="1024x1024">1024x1024 (1:1)</option>
-                    <option value="2048x2048">2048x2048 (1:1) 2K</option>
-                </optgroup>
-                <optgroup label="Paysage (16:9)">
-                    <option value="896x512">896x512 (16:9)</option>
-                    <option value="1344x768">1344x768 (16:9)</option>
-                    <option value="1920x1088">1920x1088 (16:9) HD</option>
-                    <option value="2048x1152">2048x1152 (16:9) 2K</option>
-                </optgroup>
-                <optgroup label="Portrait (9:16)">
-                    <option value="512x896">512x896 (9:16)</option>
-                    <option value="768x1344">768x1344 (9:16)</option>
-                    <option value="1088x1920">1088x1920 (9:16) HD</option>
-                    <option value="1152x2048">1152x2048 (9:16) 2K</option>
-                </optgroup>
-                <optgroup label="Paysage (4:3)">
-                    <option value="680x512">680x512 (4:3)</option>
-                    <option value="1024x768">1024x768 (4:3)</option>
-                </optgroup>
-                <optgroup label="Portrait (3:4)">
-                    <option value="512x680">512x680 (3:4)</option>
-                    <option value="768x1024">768x1024 (3:4)</option>
-                </optgroup>
-                <optgroup label="Cinématique (21:9)">
-                    <option value="1192x512">1192x512 (21:9)</option>
-                    <option value="2048x880">2048x880 (21:9) 2K</option>
-                </optgroup>
-            </select>
-            <small class="text-warning" id="resolution_warning" style="display: none;"></small>
-        </div>
-        {% comment %}Champs calculés par le JS depuis le préset choisi.{% endcomment %}
-        <input type="hidden" id="width" name="width" value="512">
-        <input type="hidden" id="height" name="height" value="512">
-    </div>
 
     <button class="btn btn-outline-secondary btn-sm w-100" id="resetOptions">
         <i class="fas fa-undo"></i> Réinitialiser

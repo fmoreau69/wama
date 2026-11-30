@@ -395,6 +395,144 @@ class CapFromBindingTest(SimpleTestCase):
         self.assertEqual(0, self.v8.eval('warned.length'))
 
 
+#: A width × height pair bound by « sizes » (2026-11-29), a model select, and a stand-in for the
+#: common route `common:api_model_sizes` : `app:fixed` imposes 256×256, any other model offers its
+#: native 1024×1024 first, then 1344×768, within 512-1536.
+FAKE_SIZES = """
+var warned = [], asked = [];
+var console = {warn: function (m) { warned.push(String(m)); }};
+window.console = console;
+var CSS = {escape: function (s) { return s; }};
+window.MutationObserver = null;
+function fetch(u) {
+  asked.push(u);
+  var fixed = u.indexOf('model=app%3Afixed') >= 0;
+  var payload = fixed
+    ? {config: {min_size: 256, max_size: 256, fixed: true}, sizes: [{key: '256x256', label: '256x256 (natif)'}]}
+    : {config: {min_size: 512, max_size: 1536, fixed: false},
+       sizes: [{key: '1024x1024', label: '1024x1024 (natif)'}, {key: '1344x768', label: '1344x768 (16:9)'}]};
+  return Promise.resolve({ok: true, json: function () { return payload; }});
+}
+function listening(el) {
+  var listeners = {};
+  el.dispatched = [];
+  el.addEventListener = function (type, f) { (listeners[type] = listeners[type] || []).push(f); };
+  el.dispatchEvent = function (e) {
+    el.dispatched.push(e.type + (e.wamaGesture ? '!' : ''));
+    (listeners[e.type] || []).forEach(function (f) { f(e); });
+  };
+  return el;
+}
+var inserted = [];
+var body = {insertBefore: function (node) { inserted.push(node); }};
+var row = {parentNode: body};
+function numberField(id, value) {
+  return listening({id: id, value: String(value), disabled: false, dataset: {},
+                    closest: function () { return row; }});
+}
+var picker, pickerNote;
+document.createElement = function () {
+  picker = listening({innerHTML: '', value: ''});
+  pickerNote = {textContent: ''};
+  return {className: '', hidden: false, innerHTML: '',
+          querySelector: function (sel) { return sel === 'select' ? picker : pickerNote; }};
+};
+var SIZES_SCHEMA = [
+  {name: 'model', type: 'select', help_source: 'app', dom_id: {panel: 'm'}},
+  {name: 'width', type: 'number', dom_id: {panel: 'w'},
+   cap_from: {field: 'model', capability: 'native_resolution', mode: 'sizes', pair: 'height'}},
+  {name: 'height', type: 'number', dom_id: {panel: 'h'}}];
+var w, h, m, box;
+function bindSizes(model, width, height, values, schema) {
+  w = numberField('w', width); h = numberField('h', height);
+  m = listening({value: model});
+  var fields = {w: w, h: h, m: m};
+  box = {querySelector: function (sel) { return fields[sel.slice(1)] || null; },
+         querySelectorAll: function () { return []; }, addEventListener: function () {}};
+  window.WamaParams.bindCapFrom(box, schema || SIZES_SCHEMA, 'panel', values || {});
+}
+"""
+
+
+@skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
+class SizesBindingTest(SimpleTestCase):
+    """The SIZE CHOICE of a width × height pair (`cap_from` mode `sizes`, 2026-11-29) — the
+    imager's hand-written widget, three copies off the schema, ported to the common binding."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(FAKE_DOM)
+        self.v8.eval(FAKE_SIZES)
+        self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
+
+    def _state(self):
+        return self.v8.eval("""({w: String(w.value), h: String(h.value), pick: String(picker.value),
+            locked: [w.disabled, h.disabled], options: picker.innerHTML, note: pickerNote.textContent,
+            written: w.dispatched.concat(h.dispatched), asked: asked.slice()})""")
+
+    def test_an_offered_size_is_shown_and_nothing_is_written(self):
+        self.v8.eval("bindSizes('app:free', 1344, 768);")
+        st = self._state()
+        self.assertEqual(('1344', '768', '1344x768'), (st['w'], st['h'], st['pick']))
+        self.assertEqual([], list(st['written']))
+        self.assertIn('1024x1024 (natif)', st['options'])
+
+    def test_choosing_a_size_writes_both_settings_as_a_gesture(self):
+        self.v8.eval("bindSizes('app:free', 1344, 768);")
+        self.v8.eval("picker.value = '1024x1024'; picker.dispatchEvent(new Event('change'));")
+        st = self._state()
+        self.assertEqual(('1024', '1024'), (st['w'], st['h']))
+        self.assertEqual(['input!', 'change!', 'input!', 'change!'], list(st['written']))
+
+    def test_the_elements_own_size_within_the_bounds_stays_its_own(self):
+        """A size the assistant or the Studio posted (1000×600) is no preset: kept, offered as
+        « personnalisée » — the modal used to replace it by the first preset at save."""
+        self.v8.eval("bindSizes('app:free', 1000, 600);")
+        st = self._state()
+        self.assertEqual(('1000', '600', '1000x600'), (st['w'], st['h'], st['pick']))
+        self.assertIn('1000x600 (personnalisée)', st['options'])
+        self.assertEqual([], list(st['written']))
+
+    def test_a_size_beyond_the_bounds_gives_way_to_the_first_offered(self):
+        self.v8.eval("bindSizes('app:free', 2048, 2048);")
+        st = self._state()
+        self.assertEqual(('1024', '1024', '1024x1024'), (st['w'], st['h'], st['pick']))
+        self.assertEqual(['input', 'change', 'input', 'change'], list(st['written']),
+                         'written by program, not as a gesture')
+
+    def test_a_fixed_size_is_imposed_locked_and_said_then_released(self):
+        self.v8.eval("bindSizes('app:fixed', 1024, 1024);")
+        st = self._state()
+        self.assertEqual(('256', '256', [True, True]), (st['w'], st['h'], list(st['locked'])))
+        self.assertIn('256x256', st['note'])
+        self.v8.eval("m.value = 'app:free'; m.dispatchEvent(new Event('change'));")
+        st = self._state()
+        self.assertEqual([False, False], list(st['locked']), 'another model frees the pair')
+        self.assertEqual('', st['note'])
+
+    def test_values_set_by_program_replay_the_choice(self):
+        """The inspector shows a card in the panel through `apply` — no `change` on the model."""
+        self.v8.eval("bindSizes('app:free', 1344, 768);")
+        self.v8.eval("m.value = 'app:fixed'; window.WamaParams.apply(box, {});")
+        self.assertEqual(('256', '256'), (self._state()['w'], self._state()['h']))
+
+    def test_the_input_image_of_the_element_goes_to_the_route(self):
+        self.v8.eval("bindSizes('app:free', 1344, 768, {reference_size: [1600, 1200]});")
+        st = self._state()
+        self.assertTrue(any('ref=1600x1200' in u for u in st['asked']), st['asked'])
+        self.assertIn("ratio de l'image d'entrée", st['note'])
+
+    def test_a_pair_missing_from_the_render_says_so(self):
+        """Counter-test: the carrier rendered without its pair — no choice, and the console says it."""
+        self.v8.eval("bindSizes('app:free', 1344, 768, {}, SIZES_SCHEMA.slice(0, 2).concat("
+                     "[{name: 'height', type: 'number', dom_id: {panel: 'absent'}}]));")
+        warned = list(self.v8.eval('warned'))
+        self.assertEqual(1, len(warned), warned)
+        self.assertIn('choix de taille absent', warned[0])
+        self.assertEqual(0, self.v8.eval('inserted.length'))
+
+
 #: The composer's processes as the page receives them (`WAMA_APP_PROCESSES`), with what each one
 #: requires from the model of the card (`ProcessSpec.needs`, 2026-11-05). The full score of the
 #: INPUT requires a MUSIC model since 2026-11-07 (no longer a model taking a cover : the render is

@@ -60,7 +60,26 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
                 if cf.get('extension'):
                     self.assertIn(cf['extension'], CANONICAL_CAPABILITIES)
                 self.assertIn(cf.get('mode', 'range'),
-                              ('range', 'fixed', 'note', 'reads', 'min', 'voices'))
+                              ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes'))
+
+    def test_a_sizes_binding_pairs_two_number_columns_of_its_schema(self):
+        """« sizes » (2026-11-29) writes the size chosen into TWO settings — the carrier and its
+        `pair`. Both must be number settings of the same schema, rendered on the same surfaces,
+        and columns of the app's model: a pair missing from the render, or a carrier that is no
+        column, would offer sizes that nothing stores."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        sizes = [(app, schema, p) for app, _attr, schema, p in _declared_bindings()
+                 if p['cap_from'].get('mode') == 'sizes']
+        self.assertTrue(sizes, 'no app declares a size choice')
+        for app, schema, p in sizes:
+            with self.subTest(app=app, param=p['name']):
+                cf = p['cap_from']
+                pair = next((q for q in schema if q.get('name') == cf.get('pair')), None)
+                self.assertIsNotNone(pair, f"`{cf.get('pair')}` is not a field of this schema")
+                self.assertEqual(('number', 'number'), (p['type'], pair['type']))
+                self.assertEqual(set(p.get('contexts') or ()), set(pair.get('contexts') or ()))
+                columns = {f.name for f in DetailRegistry.get(app)['model']._meta.concrete_fields}
+                self.assertLessEqual({p['name'], pair['name']}, columns)
 
     def test_a_voices_binding_filters_a_voice_select_by_the_voices_capability(self):
         """« voices » (2026-10-28) keeps the voices the chosen model can say: it binds a select fed
@@ -86,6 +105,62 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
                 capability = p['cap_from']['capability']
                 self.assertTrue(capability == 'params' or capability.startswith('supports_'),
                                 capability)
+
+
+class TheSizesRouteServesTheModelsSizesTest(TestCase):
+    """`common:api_model_sizes` — what a « sizes » binding offers, read on the catalogue
+    capabilities by the common rule (`model_capabilities.recommended_sizes`, 2026-11-29)."""
+
+    def _model(self, key, **caps):
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key=key, name=key, model_type='diffusion',
+                               source=key.split(':')[0], vram_gb=1.0, is_available=True,
+                               is_downloaded=True, is_proposed=False,
+                               capabilities={'task': 'text-to-image', **caps})
+
+    def _sizes(self, **query):
+        from django.urls import reverse
+        rep = self.client.get(reverse('common:api_model_sizes'), query)
+        self.assertEqual(200, rep.status_code, rep.content[:200])
+        return rep.json()
+
+    def test_a_fixed_size_model_offers_its_size_alone(self):
+        """Fixed at 1024 : three presets have 1024 as their longest side (1024×768, 768×1024) —
+        they are not offered. At 256 no preset reaches it, and the rule was blind (counter-proof
+        of 2026-11-29)."""
+        for side in (256, 1024):
+            with self.subTest(side=side):
+                key = f'huggingface:Org/Fixed{side}'
+                self._model(key, native_resolution=f'{side}x{side}', min_resolution=side,
+                            max_resolution=side)
+                data = self._sizes(model=key)
+                self.assertEqual(([f'{side}x{side}'], True),
+                                 ([s['key'] for s in data['sizes']], data['config']['fixed']))
+
+    def test_the_native_size_first_then_the_presets_within_the_bounds(self):
+        self._model('huggingface:Org/Bounded', native_resolution='1024x1024', min_resolution=512,
+                    max_resolution=1536)
+        keys = [s['key'] for s in self._sizes(model='huggingface:Org/Bounded')['sizes']]
+        self.assertEqual('1024x1024', keys[0])
+        self.assertIn('1344x768', keys)
+        self.assertNotIn('2048x2048', keys, 'beyond the declared maximum')
+
+    def test_the_input_image_size_comes_first_when_it_guides_the_element(self):
+        self._model('huggingface:Org/Bounded', native_resolution='1024x1024', min_resolution=256,
+                    max_resolution=1024)
+        first = self._sizes(model='huggingface:Org/Bounded', ref='1600x1200')['sizes'][0]
+        self.assertEqual(('1024x768', True), (first['key'], first.get('reference')))
+
+    def test_auto_or_an_unknown_model_gets_the_default_bounds(self):
+        """Counter-test: nothing known about the model — the historical 256-1024, 512×512 first."""
+        from wama.common.utils.model_capabilities import DEFAULT_SIZE_BOUNDS
+        for model in ('auto', 'huggingface:Org/Unknown', ''):
+            with self.subTest(model=model):
+                data = self._sizes(model=model)
+                self.assertEqual((DEFAULT_SIZE_BOUNDS['min'], DEFAULT_SIZE_BOUNDS['max'],
+                                  '512x512', False),
+                                 (data['config']['min_size'], data['config']['max_size'],
+                                  data['sizes'][0]['key'], data['config']['fixed']))
 
 
 class DurationCapabilityFromDeclarationTest(SimpleTestCase):

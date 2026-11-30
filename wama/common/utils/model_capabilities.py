@@ -337,6 +337,84 @@ def resolution_bounds(caps: Dict[str, Any]) -> Dict[str, Any]:
             "fixed": bool(lo and hi and lo == hi)}
 
 
+# ── Les TAILLES qu'un modèle d'image accepte (2026-11-29) ─────────────────────────────────────
+# Le choix de taille d'une image générée, lu des bornes ci-dessus. La règle vivait dans l'imager
+# (`imager/models.py`, `get_recommended_resolutions`, 2026-09-30) et ne servait que son widget écrit
+# à la main ; elle est ici depuis que la taille est un réglage du SCHÉMA (`width`/`height`, liaison
+# `cap_from` de mode `sizes`) : la route commune `common:api_model_sizes` la sert à toute surface
+# (volet, ⚙, Studio), et l'imager la lit encore pour son endpoint et l'outil de l'assistant.
+
+#: Préréglages de taille, par ratio — `{« LxH »: {width, height, label, ratio}}`.
+IMAGE_SIZE_PRESETS = {
+    # Carré (1:1)
+    "512x512": {"width": 512, "height": 512, "label": "512x512 (1:1)", "ratio": "1:1"},
+    "768x768": {"width": 768, "height": 768, "label": "768x768 (1:1)", "ratio": "1:1"},
+    "1024x1024": {"width": 1024, "height": 1024, "label": "1024x1024 (1:1)", "ratio": "1:1"},
+    "2048x2048": {"width": 2048, "height": 2048, "label": "2048x2048 (1:1) 2K", "ratio": "1:1"},
+    # Paysage 16:9
+    "896x512": {"width": 896, "height": 512, "label": "896x512 (16:9)", "ratio": "16:9"},
+    "1344x768": {"width": 1344, "height": 768, "label": "1344x768 (16:9)", "ratio": "16:9"},
+    "1920x1088": {"width": 1920, "height": 1088, "label": "1920x1088 (16:9) HD", "ratio": "16:9"},
+    "2048x1152": {"width": 2048, "height": 1152, "label": "2048x1152 (16:9) 2K", "ratio": "16:9"},
+    # Portrait 9:16
+    "512x896": {"width": 512, "height": 896, "label": "512x896 (9:16)", "ratio": "9:16"},
+    "768x1344": {"width": 768, "height": 1344, "label": "768x1344 (9:16)", "ratio": "9:16"},
+    "1088x1920": {"width": 1088, "height": 1920, "label": "1088x1920 (9:16) HD", "ratio": "9:16"},
+    "1152x2048": {"width": 1152, "height": 2048, "label": "1152x2048 (9:16) 2K", "ratio": "9:16"},
+    # Paysage 4:3
+    "680x512": {"width": 680, "height": 512, "label": "680x512 (4:3)", "ratio": "4:3"},
+    "1024x768": {"width": 1024, "height": 768, "label": "1024x768 (4:3)", "ratio": "4:3"},
+    # Portrait 3:4
+    "512x680": {"width": 512, "height": 680, "label": "512x680 (3:4)", "ratio": "3:4"},
+    "768x1024": {"width": 768, "height": 1024, "label": "768x1024 (3:4)", "ratio": "3:4"},
+    # Cinématique 21:9
+    "1192x512": {"width": 1192, "height": 512, "label": "1192x512 (21:9)", "ratio": "21:9"},
+    "2048x880": {"width": 2048, "height": 880, "label": "2048x880 (21:9) 2K", "ratio": "21:9"},
+}
+
+#: Bornes d'un modèle qui n'en déclare AUCUNE — celles de l'ancienne table de l'imager.
+DEFAULT_SIZE_BOUNDS = {"min": 256, "max": 1024, "native": (512, 512)}
+
+
+def size_config(caps: Dict[str, Any]) -> Dict[str, Any]:
+    """`{min_size, max_size, default, fixed}` d'un modèle, tirés de ses CAPACITÉS
+    (`resolution_bounds`) ; les bornes par défaut pour un modèle qui n'en déclare aucune."""
+    bounds = resolution_bounds(caps)
+    lo = bounds["min"] or DEFAULT_SIZE_BOUNDS["min"]
+    hi = bounds["max"] or (max(bounds["native"]) if bounds["native"] else DEFAULT_SIZE_BOUNDS["max"])
+    native = bounds["native"] or ((hi, hi) if bounds["fixed"] else DEFAULT_SIZE_BOUNDS["native"])
+    return {"min_size": lo, "max_size": hi, "default": f"{native[0]}x{native[1]}",
+            "fixed": bounds["fixed"]}
+
+
+def recommended_sizes(caps: Dict[str, Any], reference_size=None) -> List[Dict[str, Any]]:
+    """Les tailles qu'un modèle accepte : la NATIVE d'abord, puis les préréglages dont le PLUS
+    GRAND côté tient dans ses bornes. Un modèle à résolution FIXE ne se propose qu'à sa taille —
+    même si aucun préréglage ne la porte (256×256).
+
+    `reference_size` (L, H) : l'élément est guidé par une image — la taille de l'image d'ENTRÉE
+    est proposée en tête, ramenée aux bornes du modèle par la même règle que la tâche
+    (`size_following_reference`, 2026-11-02)."""
+    config = size_config(caps)
+    lo, hi, default = config["min_size"], config["max_size"], config["default"]
+    w, _, h = default.partition("x")
+    native = {"key": default, "width": int(w), "height": int(h),
+              "label": f"{w}x{h} (natif)", "ratio": ""}
+    if config["fixed"]:
+        return [native]
+    presets = [{"key": key, **p} for key, p in IMAGE_SIZE_PRESETS.items()
+               if lo <= max(p["width"], p["height"]) <= hi]
+    rest = [p for p in presets if p["key"] != default]
+    first = next((p for p in presets if p["key"] == default), native)
+    if not reference_size:
+        return [first] + rest
+    from wama.common.backends.image_generation_base import size_following_reference
+    rw, rh = size_following_reference(reference_size, reference_size, min_side=lo, max_side=hi)
+    from_input = {"key": f"{rw}x{rh}", "width": rw, "height": rh, "ratio": "",
+                  "label": f"{rw}x{rh} (taille de l'image d'entrée)", "reference": True}
+    return [from_input] + [p for p in [first] + rest if p["key"] != from_input["key"]]
+
+
 def video_limits(caps: Dict[str, Any]) -> Dict[str, Any]:
     """Les limites vidéo d'un modèle, lues UNE fois : `{fps, max_frames, max_duration_s,
     extension}` (valeurs None si non déclarées). Lecteur commun de la tâche et des tests —

@@ -57,11 +57,11 @@ register(FunctionSpec(
 
 
 #: Ce que la GÉNÉRATION surveille HORS schéma : le prompt et ses mots-clés, le mode, l'image de
-#: référence, la taille. Les RÉGLAGES déclarent eux-mêmes ce qu'ils périment (`Param.stales`,
-#: params.py, 2026-10-05) ; `PIPELINE.watched_of(spec)` réunit les deux. Les réglages de sortie
-#: n'y sont pas — c'est le sens du découpage.
-GENERATE_WATCHED = ('prompt', 'prompt_keywords', 'generation_mode', 'reference_image',
-                    'width', 'height')
+#: référence. Les RÉGLAGES déclarent eux-mêmes ce qu'ils périment (`Param.stales`, params.py,
+#: 2026-10-05) — la taille de l'image compris, au schéma depuis le 2026-11-29 ; la vidéo dérive la
+#: sienne de `video_resolution`, qui périme elle aussi. `PIPELINE.watched_of(spec)` réunit les deux.
+#: Les réglages de sortie n'y sont pas — c'est le sens du découpage.
+GENERATE_WATCHED = ('prompt', 'prompt_keywords', 'generation_mode', 'reference_image')
 
 PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('generate', label='Génération', watched=GENERATE_WATCHED, gpu=True, share=9,

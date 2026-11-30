@@ -14,11 +14,11 @@ portage. Gabarit : reader/params.py, transcriber/params.py.
 
 Exceptions app-spécifiques VOLONTAIREMENT hors schéma (widgets bespoke, pas des champs scalaires) :
   • `prompt` : entrée primaire de la card (pas un « réglage »).
-  • résolution image : widget à PRÉSETS (`#settings_resolution` → width/height cachés), pas un
-    champ modèle direct → reste géré par le JS imager. Ses tailles sont DÉRIVÉES des capacités
-    du modèle (`native_resolution` / `min_resolution` / `max_resolution`, 2026-09-30).
   • `generation_mode` : c'est le MODE (badge lecture seule dans la modale) → piloté par WamaModes,
     pas un paramètre éditable.
+La TAILLE de l'image (`width` / `height`) est au schéma depuis le 2026-11-29 : son choix par
+préréglages est la liaison commune `cap_from` de mode `sizes` (le widget écrit à la main qui la
+tenait hors schéma est retiré).
 Sélecteurs de MODÈLE (route F4b, 2026-09-29) : options tirées du CATALOGUE par tâche
 (`options_source="catalog"`), valeurs = CLÉS entières, aide et `cap_from` lus sur le même domaine
 (`WamaParams._catalogDomain`) — plus aucune liste ni remplissage propre à l'imager.
@@ -33,8 +33,7 @@ from wama.imager.models import ImageGeneration
 
 # ── Groupes de la modale ⚙ (ParamGroup, brique commune) ──────────────────────
 # Sections communes aux deux domaines : Modèle → Qualité → Cadrage/Sortie.
-# La RÉSOLUTION image reste HORS schéma (widget à présets par modèle, cf. docstring) :
-# elle est rendue par la zone d'app de la modale, dans le groupe 'sortie'.
+# La taille de l'image (`width`/`height`) est dans le groupe 'sortie', avec son choix de taille.
 IMAGE_GROUPS = [
     ParamGroup("modele", "Modèle", icon="fa-microchip"),
     ParamGroup("qualite", "Qualité de génération", icon="fa-sliders", columns=2),
@@ -52,7 +51,7 @@ VIDEO_GROUPS = [
 IMAGE_PARAMS = derive_from_model(
     ImageGeneration,
     include=[
-        "model", "quality_intent", "negative_prompt", "num_images",
+        "model", "quality_intent", "negative_prompt", "num_images", "width", "height",
         "steps", "guidance_scale", "seed",
         "image_strength",
     ],
@@ -99,6 +98,31 @@ IMAGE_PARAMS = derive_from_model(
             choices=[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")],
             chip=True, chip_label="img",
             help="Nombre d'images à générer en une passe.",
+        ),
+        # La TAILLE de l'image : deux réglages du schéma, les colonnes que la tâche lit (2026-11-29).
+        # Hors schéma jusque-là (un widget à préréglages écrit trois fois — gabarit, volet, ⚙ —,
+        # posté deux fois par la card), elle n'atteignait ni l'outil d'ajout de l'assistant, ni le
+        # Studio, ni la jumelle générée. Le CHOIX par préréglages est la liaison commune `cap_from`
+        # de mode `sizes` : les tailles que le modèle choisi accepte (`common:api_model_sizes`,
+        # `model_capabilities.recommended_sizes` — la native d'abord, la seule sous une taille
+        # FIXE, celle de l'image d'entrée en tête quand elle guide l'élément), écrites dans la
+        # largeur ET la hauteur (`pair`). Guidée par une image, la sortie garde le ratio de
+        # l'entrée et la taille en fixe le plus grand côté (`tasks._output_size`).
+        "width": dict(
+            type="number", label="Largeur", icon="fa-expand", unit="px",
+            dom_id={"item": "settings_width", "panel": "width"},
+            min=64, max=2048, step=1,
+            group="sortie",
+            help="Largeur de l'image en pixels, bornée par le modèle choisi.",
+            cap_from={"field": "model", "capability": "native_resolution", "mode": "sizes",
+                      "pair": "height", "label": "Taille"},
+        ),
+        "height": dict(
+            type="number", label="Hauteur", icon="fa-expand", unit="px",
+            dom_id={"item": "settings_height", "panel": "height"},
+            min=64, max=2048, step=1,
+            group="sortie",
+            help="Hauteur de l'image en pixels, bornée par le modèle choisi.",
         ),
         "steps": dict(
             type="range", label="Steps", icon="fa-shoe-prints",

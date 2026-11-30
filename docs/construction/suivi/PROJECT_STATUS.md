@@ -33452,6 +33452,16 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   - `card_creator` compté par son nom dans trois fichiers déjà possédés (`tests_mecanismes_scan`).
   Les autres rouges (17 tests, plus `enhancer.test_nothing_calls_them_any_more`, rouge depuis le
   26/11) sont étrangers : aucun ne nomme une ligne de mes fichiers.
+- ✅ 29→30/11, la TAILLE de l'imager portée au schéma (demande de Fabien : « Pour l'Imager, il faut
+  aligner ») — le « double envoi » du point ⚠ ci-dessus et les « réglages hors schéma » du 26/11
+  pour l'imager. `width`/`height` sont des réglages du schéma image ; leur choix par préréglages est
+  la liaison commune `cap_from` de mode `sizes` (`WamaParams._bindSizes`, route
+  `common:api_model_sizes`, règle déplacée dans `model_capabilities.recommended_sizes`). Trois copies
+  du widget, le second envoi et la pose à part des vues retirés (`REMOVAL_LEDGER R260`) ; `imager_01`
+  régénérée (params, vues, page, `function_specs`, static, tests). Domicile :
+  `INPUT_MODEL_MATCHING §7`. ⏳ Restent hors schéma (mesuré le 30/11) : `emotion_intensity` du
+  synthesizer (`synthesizer/views.py:420`), `classes2blur` de l'anonymizer (`anonymizer/params.py:20`) ;
+  et les pas/guidage recommandés que l'imager pose au changement de modèle (`index.js::bindModelSampling`).
 
 ---
 
