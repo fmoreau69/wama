@@ -27,7 +27,6 @@ Les RÉGLAGES du floutage sur la page (2026-11-29, `ROADMAP §17quater` étape 5
 (`BLUR_SETTINGS`, lus du schéma) — ce qu'on floute, les seuils, la plage de profondeur, le rendu.
 Écrits par la route commune des réglages, comme la ⚙ ; « Appliquer » rejoue le floutage.
 """
-from wama.anonymizer.params import PARAMS
 from wama.anonymizer.utils.media_utils import sane_classes
 from wama.common.surfaces import BrickSlot, Surface, register_surface
 
@@ -59,10 +58,20 @@ def validate_corrections(value) -> dict:
 TRACKING_ROUTES = {'track_cursor': 'track_cursor', 'track_results': 'track_results'}
 
 #: L'étape que la page rejoue (« Appliquer ») et les réglages qui ne périment QU'ELLE — ceux qui se
-#: règlent sur la page sans rien redétecter. Lus du schéma (`Param.stales`) : un réglage neuf du
-#: floutage y entre de lui-même.
+#: règlent sur la page sans rien redétecter. Lus par l'accesseur commun de ce que chaque réglage
+#: périme (`process_pipeline.declared_stales`, celui de `AppPipeline.watched_of`) : un réglage neuf
+#: du floutage y entre de lui-même, un réglage qui périme aussi une autre étape n'y entre jamais.
 RERUNS = 'blur'
-BLUR_SETTINGS = tuple(p.name for p in PARAMS if tuple(p.stales or ()) == (RERUNS,))
+
+
+def _settings_staling_only(process: str) -> tuple:
+    from wama.common.services.process_pipeline import declared_stales
+    stales = declared_stales('anonymizer')
+    elsewhere = {name for key, names in stales.items() if key != process for name in names}
+    return tuple(name for name in stales.get(process, ()) if name not in elsewhere)
+
+
+BLUR_SETTINGS = _settings_staling_only(RERUNS)
 #: L'emplacement de ces réglages, au volet de la page — la même brique pour l'image et la vidéo.
 SETTINGS_SLOT = BrickSlot('settings', 'item_settings', 0, 0, 1, 14,
                           {'title': 'Réglages du floutage'}, zone='panel')

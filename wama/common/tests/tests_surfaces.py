@@ -4541,7 +4541,7 @@ class SettingsOfAPageTest(SimpleTestCase):
         schema = [{'name': 'kept', 'options_from': {'port': 'p', 'property': 'labels'}},
                   {'name': 'other'}]
         resolved = [{'name': 'kept', 'choices': [['a', 'a'], ['b', 'b']]}]
-        with mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=schema),                 mock.patch('wama.common.services.process_pipeline.item_schema_choices',
+        with mock.patch('wama.common.utils.app_modes.element_schema', return_value=schema),                 mock.patch('wama.common.services.process_pipeline.item_schema_choices',
                            return_value=resolved) as choices:
             out = surface_views._settings_of(found, item)
         choices.assert_called_once_with([schema[0]], item)

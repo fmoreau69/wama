@@ -4952,17 +4952,26 @@ sont souvent les mêmes »*) ; puis B.
     réglages posés sur l'élément sans l'enregistrer ; la marche suivante (l'image peinte en
     direct) la lira telle quelle ;
   - les deux pages (image, vidéo) déclarent les réglages qui ne périment QUE l'étape qu'elles
-    rejouent (`surfaces.BLUR_SETTINGS`, lus du schéma par `Param.stales` : un réglage neuf du
-    floutage y entre de lui-même, un réglage qui redétecte ou requalifie n'y est jamais) et les
+    rejouent (`surfaces.BLUR_SETTINGS`, lus par l'accesseur commun `process_pipeline.declared_stales`
+    — celui de `AppPipeline.watched_of` — : un réglage neuf du floutage y entre de lui-même, un
+    réglage qui périme aussi une autre étape n'y est jamais) et les
     montrent au volet par la brique commune `item_settings` — écrits par la route commune des
     réglages, comme la ⚙ ; « Appliquer » rejoue le floutage ;
   - au commun : les réglages d'une page reçoivent les choix lus sur la sortie de l'élément
-    (`options_from` — `surface_views._settings_of` → `item_schema_choices`, comme la ⚙), et la
+    (`options_from` — `surface_views._settings_of` → `item_schema_choices`, sur le schéma de
+    l'élément `app_modes.element_schema`, la lecture de la ⚙), et la
     brique montre un réglage que le schéma réserve à un contexte de saisie (`contexts`) : la
     déclaration de la surface fait foi.
   Tenu par `tests_surfaces.SettingsOfAPageTest` (générique : toute surface) et
-  `anonymizer.tests_task`. ⏳ Restent de l'étape 5 : l'image peinte EN DIRECT dans le navigateur
-  depuis ce tri (cible décidée le 25/11, ci-dessous « Le direct pendant la lecture ») ; la page
+  `anonymizer.tests_task`. *Revérifié le 2026-11-29 au soir : deux lectures écrites à part
+  ramenées à leur accesseur commun (`declared_stales` au lieu d'une relecture de `Param.stales`,
+  `element_schema` au lieu du schéma principal de l'app).* ⏳ Restent de l'étape 5 : l'image
+  peinte EN DIRECT depuis ce tri — **forme décidée par Fabien le 2026-11-29 (« on verra à
+  l'usage »)** : le SERVEUR recalcule le tri à chaque réglage changé (`blur_selection`, 0,3 s
+  mesuré sur SEQ08-01) et rend la géométrie par image, le NAVIGATEUR peint (flou, pixellisation,
+  masque), sans aller-retour pendant la lecture — les règles du tri restent écrites une seule
+  fois, en Python (l'écart à la cible du 25/11, « aucun aller-retour à chaque réglage », est
+  voulu) ; la page
   ouverte pendant le traitement ; les versions lisibles de la card et de sa card mère ; la
   comparaison en brique ;
 - la VITESSE : mesuré sur SEQ08-01 (813 images 1280×720, 13 854 formes) — sélection +

@@ -1212,7 +1212,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       `update_settings` — la même que la modale ⚙ ; elle permettra d'éditer les paroles sur la
       surface du composer ; 2ᵉ app le 2026-11-29, les réglages du floutage sur les pages de
       l'anonymizer : un réglage qui lit ses choix sur la sortie de l'élément, `options_from`, les
-      reçoit sur la page comme dans la ⚙ — `surface_views._settings_of` → `item_schema_choices` —,
+      reçoit sur la page comme dans la ⚙ — `surface_views._settings_of` → `item_schema_choices`, sur
+      le schéma de l'élément `app_modes.element_schema` —,
       et la déclaration de la surface prime sur le contexte de saisie du schéma, `contexts`),
       `speaker_names` (le réglage `mapping` rendu par le moteur commun, ses
       clés = les locuteurs des segments, « Identifier automatiquement » par la route de geste).
@@ -3013,7 +3014,7 @@ le passé.*
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
 - Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **146** — transverses : 79 · apps de WAMA : 35 · surfaces hors catalogue : 32
 - Outils décrits (`tool_descriptions()`, dérivé) : **146/146**
-- Arguments documentés (types/choix/bornes/défauts) : **496**
+- Arguments documentés (types/choix/bornes/défauts) : **498**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
