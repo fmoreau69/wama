@@ -1722,8 +1722,9 @@ MECHANISMS = (
               "`.txt` du port de contenu que l'app déclare (`media_paths.typed_content`), à l'ajout "
               "— la vue générée comprise ; `follow_typed_content` réécrit ce fichier quand un "
               "réglage écrit le champ texte qui en est le cache (`source_text` de la spec), "
-              "appelée par les écrivains de réglages une fois l'élément enregistré "
-              "(`batch_views.settings_saved`)",
+              "pour un contenu que l'app ne prend qu'en saisie (`app_registry.typed_only` : un "
+              "document versé garde son original), appelée par les écrivains de réglages une fois "
+              "l'élément enregistré (`batch_views.settings_saved`)",
               'wama/common/utils/port_fields.py', 'docs/construction/ui/INPUT_MODEL_MATCHING.md',
               depends_on=('source_ingest',)),
     # Garde de SORTIE, distincte de l'ingest : l'ingest sait CHERCHER, celle-ci dit OÙ il a le

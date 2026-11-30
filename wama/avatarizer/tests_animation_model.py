@@ -35,7 +35,7 @@ def _register_models():
         is_available=True, is_downloaded=True, vram_gb=0.2,
         composition={'runtime': {'engine': 'talkinghead'}},
         capabilities={'task': 'lip-sync', 'inputs_required': ['work_object3d', 'work_audio'],
-                      'inputs_optional': ['prompt']}))
+                      'inputs_optional': ['work_text']}))   # le texte à dire, un contenu (2026-11-29)
 
 
 class NamedAnimationModelTest(TestCase):

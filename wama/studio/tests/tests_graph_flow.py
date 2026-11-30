@@ -154,7 +154,7 @@ class TheAvatarSpeaksFromTheStudioTest(TestCase):
     @staticmethod
     def _text_argument():
         """The argument of the tool that takes the text to say — read on the tool, derived from the
-        card when it was loaded : `prompt`, or `work_text` once its catalogue says the new name."""
+        card : `work_text` since 2026-11-29 (its former name `prompt` is retired, R259)."""
         from wama import tool_api
         from wama.common.utils.app_modes import INPUT_TYPES
         return next(a for a in tool_api.tool_arg_names('add_to_avatarizer')
@@ -162,20 +162,20 @@ class TheAvatarSpeaksFromTheStudioTest(TestCase):
 
     def test_the_text_port_arrives_in_the_argument_of_its_name(self):
         """The tool is DERIVED from the card (2026-11-26) : one argument per port, of the same name
-        — the text to say arrives in the text port, the deposit view reads it there. The port was
-        renamed (`prompt` → `work_text`, 2026-11-29) : under either name, a link reaches the ONE
-        argument the tool took when it was derived — never « unplug it » for a rename."""
+        — the text to say arrives in the text port (`work_text` since 2026-11-29), the deposit view
+        reads it there."""
         from wama.avatarizer.models import TEXT_PORT
         from wama.studio.services.generic_runner import port_argument_name, unwired_ports
-        text = self._text_argument()
-        self.assertEqual(text, port_argument_name('avatarizer', 'prompt'))
-        self.assertEqual(text, port_argument_name('avatarizer', TEXT_PORT))
-        self.assertFalse({'prompt', TEXT_PORT} & set(unwired_ports('avatarizer')))
+        self.assertEqual(self._text_argument(), port_argument_name('avatarizer', TEXT_PORT))
+        self.assertNotIn(TEXT_PORT, unwired_ports('avatarizer'))
 
     def test_a_text_alone_runs_the_avatar_without_audio(self):
         """L'app accepte l'audio OU le texte (son mode se dérive des entrées) ; le nœud exigeait
         l'audio et refusait tout lien texte (« débranchez-le »). L'avatar NOMMÉ par le réglage du
-        nœud remplit le port image (`param_ports`) : les pipelines enregistrés le portent ainsi."""
+        nœud remplit le port image (`param_ports`) : les pipelines enregistrés le portent ainsi.
+        Le texte arrive sous `prompt` — le nom sous lequel le Studio porte le texte d'une entrée —
+        et atteint le port texte principal du nœud (`_canonical_inputs`, 2026-11-29 : le contenu
+        `work_text` ; c'était l'ancien nom de port de l'avatarizer qui le rattrapait)."""
         from wama.studio.services.generic_runner import build_generic_runner
         create = build_generic_runner('avatarizer')['create']
         with mock.patch('wama.tool_api.execute_tool', return_value={'item_id': 7}) as tool:

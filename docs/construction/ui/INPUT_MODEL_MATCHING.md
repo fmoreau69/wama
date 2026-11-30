@@ -1117,7 +1117,13 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   à la DÉCLARATION de l'app (`typed_content_port`), le cache à sa spec de détail
   (`typed_content_cache` : `source_text`, déjà lu par le Studio et le générateur pour ce même
   sens) — aucune déclaration neuve. Le Studio pose le texte d'un lien au cache de tout contenu,
-  colonne fichier ou table (`graph_flow._app_carriers`).
+  colonne fichier ou table (`graph_flow._app_carriers`). Le fichier ne SUIT le cache que pour un
+  contenu que l'app ne prend qu'en saisie (`typed_only`, point 3) : un document VERSÉ n'est jamais
+  remplacé par un `.txt` au gré d'un réglage (décision du 26/11 : il garde son original) — trouvé à
+  la revérification ; aujourd'hui seul l'avatarizer expose son texte dans ses réglages. Le
+  synthesizer range désormais ses entrées par ce même chemin (`create_synthesis` : l'élément naît,
+  puis `store_port_inputs` pour un document versé et la voix de référence, `store_typed_content`
+  pour un texte saisi) — il posait ses fichiers lui-même à la création, seconde façon de ranger.
   (2) *L'avatarizer* : `register_port_fields(AvatarJob, …, table=(*AVATAR_PORTS, TEXT_PORT),
   aliases={'prompt': TEXT_PORT})` — `prompt` reste l'ANCIEN NOM du port le temps que le catalogue
   et le manifeste de l'app disent le nouveau ; le domaine déclare `work_text` (lu sans catalogue) ;
@@ -1166,9 +1172,28 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   `TheCommonTableKeepsAPortWithoutColumnTest.test_a_renamed_port_of_the_table_is_stored_and_read_
   under_its_name`, `tests_catalogues` (un contenu ne se verse que dans une app qui déclare ses
   formats), et la vue de l'app (`avatarizer.tests_named_avatar`).
-  ⏳ Restent, après un démarrage COMPLET (migration `0028`, synchro du catalogue) : mesurer que la
-  base dit `work_text`, réexporter le manifeste de l'app, régénérer `avatarizer_01`, retirer l'alias
-  `prompt` ; puis translator, paroles du composer.
+  ✅ Après le démarrage complet du 29/11 au soir (mesuré) : `0028` jouée — les 5 jobs porteurs de
+  texte ont chacun leur `.txt`, qui dit leur texte (le 6ᵉ compté à blanc, un job témoin des gestes,
+  avait été retiré entre-temps) ; la base dit `work_text` pour TalkingHead ; les cards avec le
+  catalogue réel sont celles que la simulation en mémoire annonçait (0 écart). L'ancien nom
+  `prompt` est retiré (`REMOVAL_LEDGER R259`), le manifeste de l'app reporté (ses ports, sa
+  déclaration), `avatarizer_01` régénérée. ⚠ Trouvé au retrait : le Studio porte le texte d'une
+  entrée (la card universelle, un lien enregistré) sous le nom `prompt` (`studio/services/entries`),
+  que `graph_flow` lit déjà comme le texte du nœud ; `generic_runner.create` ne le lisait que pour
+  une app dont l'entrée principale est le texte — pour l'avatarizer (entrée principale : l'audio),
+  c'était l'ancien nom de port qui le rattrapait. Règle du Studio, posée au seul endroit qui
+  normalise les entrées d'un nœud (`generic_runner._canonical_inputs`) : un texte reçu sous `prompt`
+  arrive au port texte PRINCIPAL du nœud (`principal_text_port`) quand le nœud n'a pas de port de ce
+  nom — garde `studio.tests_graph_flow.TheAvatarSpeaksFromTheStudioTest`, contre-épreuve rouge.
+  ⏳ Restent : translator, paroles du composer.
+  ⚠ **Chemin parallèle relevé à la revérification, consigné (non corrigé)** : lire le TEXTE d'un
+  document versé a DEUX extracteurs du même nom, `synthesizer/utils/text_extractor.extract_text_from_file`
+  (PyPDF2, CSV joint par lignes ; importé depuis l'APP par l'avatarizer et par le commun,
+  `common/utils/preview_utils.py:65`) et `describer/backends/text_backend.extract_text_from_file`
+  (PyMuPDF puis pdfplumber, CSV brut, HTML par `url_ingest.html_to_readable_text`). Le translator,
+  prochaine marche, en a besoin aussi. Les ramener à UNE brique commune change le texte que lit le
+  synthesizer (autre moteur PDF) : chantier `/brique`, mesuré avant/après sur les documents réels
+  des cards, pas un geste de revérification.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

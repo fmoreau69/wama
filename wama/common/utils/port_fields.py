@@ -464,9 +464,21 @@ def follow_typed_content(element, touched=None) -> bool:
     libéré. L'édition passe ainsi toujours par le fichier, qui fait foi. `touched` : les champs que
     l'écriture a changés (None : tous). Ne fait rien quand le cache n'en est pas, quand il est vide
     (un texte vide ne retire pas l'entrée) ou quand le fichier dit déjà ce texte. Rend True quand
-    le fichier a été réécrit."""
+    le fichier a été réécrit.
+
+    Seulement pour un contenu que l'app ne prend qu'en SAISIE (`app_registry.typed_only` — le texte
+    à dire de l'avatarizer) : son fichier est toujours un `.txt` qu'elle a écrit. Un contenu qui se
+    VERSE garde son document d'origine (décision du 2026-11-26) — un réglage n'en remplace jamais un
+    `.pdf` par un `.txt` ; l'éditer est l'affaire d'une révision du document, pas d'un réglage."""
     cache = typed_content_cache(element)
     if not cache or (touched is not None and cache not in touched):
+        return False
+    from wama.common.app_registry import content_types, typed_only
+    from wama.common.utils.app_modes import INPUT_TYPES
+    port = typed_content_port(element)
+    accept = (INPUT_TYPES.get(port) or {}).get('accept')
+    if not typed_only({'id': port, 'group': 'travail',
+                       'types': content_types(accept, element._meta.app_label)}):
         return False
     text = str(getattr(element, cache, '') or '').strip()
     if not text or typed_content_text(element) == text:

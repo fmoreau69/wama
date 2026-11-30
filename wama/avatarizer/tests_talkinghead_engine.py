@@ -100,7 +100,7 @@ class EngineFromAvatarNatureTest(TestCase):
             is_available=True, is_downloaded=True,
             composition={'runtime': {'engine': 'talkinghead'}},
             capabilities={'task': 'lip-sync', 'inputs_required': ['work_object3d', 'work_audio'],
-                          'inputs_optional': ['prompt'],
+                          'inputs_optional': ['work_text'],     # le texte à dire (2026-11-29)
                           'input_attributes': {'work_object3d': {
                               'require': {'rigged': True, 'face_rig': 'arkit'},
                               'prefer': {'visemes': 'oculus'}}}}))

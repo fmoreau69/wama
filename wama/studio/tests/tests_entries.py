@@ -23,14 +23,17 @@ HAS_V8 = importlib.util.find_spec('py_mini_racer') is not None
 
 #: The ports of the avatarizer node as the REAL catalogue gives them (measured on 2026-10-20) — the
 #: test database has no model, so `studio_node_ports` would fall back to its generic derivation.
+# The avatarizer's ports in the order its catalogue gives them (measured 2026-11-29) — the text to
+# say LAST, a CONTENT taken by typing only (`work_text`, types ['prompt'] ; it was the instruction
+# port `prompt`, first, before).
 AVATAR_PORTS = [
-    {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt', 'types': ['prompt'], 'required': False,
-     'one_of': ['work_audio']},
     {'id': 'work_audio', 'label': 'Audio', 'group': 'travail', 'types': ['audio'],
-     'required': False, 'one_of': ['prompt']},
+     'required': False, 'one_of': ['work_text']},
     {'id': 'work_image', 'label': 'Image', 'group': 'travail', 'types': ['image'], 'required': True},
     {'id': 'work_object3d', 'label': 'Objet 3D', 'group': 'travail', 'types': ['3d'],
      'required': False},
+    {'id': 'work_text', 'label': 'Texte de travail', 'group': 'travail', 'types': ['prompt'],
+     'required': False, 'one_of': ['work_audio']},
 ]
 
 
@@ -182,7 +185,8 @@ class LineToPortsTest(SimpleTestCase):
         ports, settings_ = line_to_ports(
             {'input': 'a.wav', 'reference': 'avatar.png', 'prompt': 'salut',
              'options': {'quality_mode': 'high'}, 'line_num': 3}, AVATAR_PORTS)
-        self.assertEqual({'work_audio': 'a.wav', 'work_image': 'avatar.png', 'prompt': 'salut'},
+        # The text (`-p`) goes to the card's principal text port : the avatarizer's content.
+        self.assertEqual({'work_audio': 'a.wav', 'work_image': 'avatar.png', 'work_text': 'salut'},
                          ports)
         self.assertEqual({'quality_mode': 'high'}, settings_, 'other options are SETTINGS')
 

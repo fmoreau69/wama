@@ -396,17 +396,28 @@ def port_arguments(app_id, inputs) -> dict:
 
 def _canonical_inputs(app_id, inputs) -> dict:
     """Les entrées reçues d'un nœud, sous le nom ACTUEL de leur port : un lien sur l'ancien nom
-    d'un port renommé (`port_fields.canonical_port`) arrive au port — le nom actuel prime."""
+    d'un port renommé (`port_fields.canonical_port`) arrive au port — le nom actuel prime.
+
+    Et le TEXTE reçu sous `prompt` — le nom sous lequel le Studio porte le texte d'une entrée
+    (`entries`, la card universelle ; un lien enregistré), celui que `graph_flow` lit déjà comme
+    le texte du nœud — arrive au port texte PRINCIPAL du nœud quand celui-ci n'a pas de port de ce
+    nom (`principal_text_port` : le contenu `work_text` de l'avatarizer, 2026-11-29). Une règle du
+    Studio, pas un ancien nom par app : sans elle, le texte d'une card « audio + texte » branchée
+    sur un nœud dont l'entrée principale n'est pas le texte était perdu."""
+    from wama.common.app_registry import principal_text_port
     from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.port_fields import canonical_port
     model = (DetailRegistry.get(app_id) or {}).get('model')
-    if model is None:
-        return dict(inputs or {})
     out = {}
     for port, value in (inputs or {}).items():
-        name = canonical_port(model, port)
+        name = canonical_port(model, port) if model is not None else port
         if name not in out or name == port:
             out[name] = value
+    if 'prompt' in out and app_id in GENERIC_APPS:
+        ports = _node_ports(app_id)
+        text = principal_text_port(ports)
+        if text and text != 'prompt' and text not in out and 'prompt' not in {p['id'] for p in ports}:
+            out[text] = out.pop('prompt')
     return out
 
 

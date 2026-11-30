@@ -30,15 +30,13 @@ class AvatarizerConfig(AppConfig):
         # le temps que la migration la recopie ; elle se retirera ensuite, avec cette clé.
         # Le TEXTE À DIRE est un CONTENU (`models.TEXT_PORT`, `work_text`, 2026-11-29) : saisi, il
         # devient un `.txt` de la table ; `text_content` en est le cache (`source_text` de la spec
-        # ci-dessous). `prompt` est l'ANCIEN NOM de ce port (`aliases`) : lu sous ce nom tant que le
-        # catalogue et le manifeste de l'app le disent encore — à retirer ensuite, comme celui du
-        # synthesizer (`REMOVAL_LEDGER R256`).
+        # ci-dessous). Son ancien nom `prompt` (déclaration de transition `aliases`) est retiré le
+        # même soir, le catalogue et le corpus disant `work_text` (`REMOVAL_LEDGER R259`).
         from wama.common.utils.port_fields import register_port_fields
         from .models import AVATAR_PORTS, TEXT_PORT
         register_port_fields(AvatarJob, {'work_audio': 'audio_input'},
                              table=(*AVATAR_PORTS, TEXT_PORT),
-                             legacy={'work_image': 'avatar_upload', 'work_object3d': 'avatar_upload'},
-                             aliases={'prompt': TEXT_PORT})
+                             legacy={'work_image': 'avatar_upload', 'work_object3d': 'avatar_upload'})
 
         # L'aperçu montre l'AVATAR : le premier de ses ports qui porte un fichier (forme « premier
         # non vide » de la spec, lue au lecteur commun — `preview_registry.create_simple_adapter`).

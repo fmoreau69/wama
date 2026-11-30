@@ -990,12 +990,43 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                 self.assertTrue(files[0].name.endswith('.txt'), files[0].name)
                 self.assertEqual('Bonjour à tous.', typed_content_text(card))
 
+    @staticmethod
+    def _typed_only(model):
+        """The app takes this content by typing only (no document format of its nature)."""
+        from wama.common.app_registry import content_types, typed_only
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.port_fields import typed_content_port
+        port = typed_content_port(model)
+        return typed_only({'id': port, 'group': 'travail', 'types': content_types(
+            (INPUT_TYPES.get(port) or {}).get('accept'), model._meta.app_label)})
+
+    def test_a_content_that_is_given_as_a_document_is_never_replaced_by_a_setting(self):
+        """A content the app also takes as a DOCUMENT keeps its original (decision of 2026-11-26) :
+        writing its cache through a setting never turns a versed `.pdf` into a `.txt`."""
+        from wama.common.utils.port_fields import (follow_typed_content, port_files,
+                                                   store_typed_content, typed_content_cache,
+                                                   typed_content_port)
+        versed = [m for m in self.models if not self._typed_only(m)]
+        self.assertTrue(versed, 'an app takes its content as a document too (the synthesizer)')
+        for model in versed:
+            with self.subTest(model=model._meta.label):
+                card = self._card(model)
+                store_typed_content(card, 'Texte versé.')
+                card.refresh_from_db()
+                kept = port_files(card, typed_content_port(model))[0].name
+                setattr(card, typed_content_cache(model), 'Autre texte.')
+                self.assertFalse(follow_typed_content(card, None))
+                card.refresh_from_db()
+                self.assertEqual(kept, port_files(card, typed_content_port(model))[0].name)
+
     def test_writing_the_cache_through_a_setting_rewrites_the_file_and_releases_the_former(self):
         from wama.common.models import ReleasedFile
         from wama.common.utils.port_fields import (follow_typed_content, port_files,
                                                    store_typed_content, typed_content_cache,
                                                    typed_content_port, typed_content_text)
-        for model in self.models:
+        typed = [m for m in self.models if self._typed_only(m)]
+        self.assertTrue(typed, 'an app takes its content by typing only (the avatarizer)')
+        for model in typed:
             with self.subTest(model=model._meta.label):
                 card = self._card(model)
                 port, cache = typed_content_port(model), typed_content_cache(model)

@@ -772,11 +772,6 @@
           "const": "video"
         }
       },
-      "port_aliases": {
-        "AvatarJob": {
-          "prompt": "work_text"
-        }
-      },
       "port_fields": {
         "AvatarJob": {
           "work_audio": "audio_input"
@@ -1768,18 +1763,6 @@
     "ports": {
       "inputs": [
         {
-          "description": "La consigne écrite. C'est elle que le modèle exécute.",
-          "group": "prompt",
-          "id": "prompt",
-          "label": "Prompt",
-          "multi": false,
-          "one_of": [],
-          "required": false,
-          "types": [
-            "prompt"
-          ]
-        },
-        {
           "description": "L'audio que l'app TRAITE : c'est de lui que part le résultat (transcrit, amélioré, animé, repris en cover…).",
           "group": "travail",
           "id": "work_audio",
@@ -1817,6 +1800,18 @@
           "required": false,
           "types": [
             "3d"
+          ]
+        },
+        {
+          "description": "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, il devient un document `.txt` ; versé, le document est gardé tel quel.",
+          "group": "travail",
+          "id": "work_text",
+          "label": "Texte de travail",
+          "multi": true,
+          "one_of": [],
+          "required": false,
+          "types": [
+            "prompt"
           ]
         }
       ],

@@ -371,8 +371,7 @@ APP_MODES = {
              # `work_text` (2026-11-29, `INPUT_MODEL_MATCHING §6.13`) : le texte à dire est un
              # CONTENU, comme celui du synthesizer — saisi, il devient un `.txt` de la card. L'app
              # ne déclare aucun format de document : il ne se VERSE pas ici, il se saisit
-             # (`app_registry.typed_only`). ⚠ Son moteur 3D le déclare encore `prompt` jusqu'à la
-             # relance qui sert ce code (ordre de déploiement, même section) : l'ancien nom est lu.
+             # (`app_registry.typed_only`) ; son moteur 3D le déclare sous ce même jeton.
              'inputs': ['work_text', 'work_audio'], 'modes': [],
              # La NATURE de médiathèque sur laquelle s'ouvre la fenêtre de sélection, par port —
              # une spécificité DÉCLARÉE (`library_nature_for`), lue par la card v4.

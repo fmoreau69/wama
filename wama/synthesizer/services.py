@@ -71,22 +71,21 @@ def create_synthesis(user, *, prompt: str = '', work_file=None, reference_voice=
         if ext not in TEXT_FILE_EXTENSIONS:
             raise SynthesisRefused(f"Format non supporté ({ext or 'sans extension'}). "
                                    f"Formats acceptés : {', '.join(TEXT_FILE_EXTENSIONS)}")
-        text_file = work_file.value
-    else:
-        # Le texte saisi devient le fichier de travail de la card — un `.txt` : la règle commune
-        # du contenu saisi (`media_paths.typed_content`, lue aussi par l'avatarizer et les vues
-        # générées depuis le 2026-11-29 ; elle était écrite ici).
-        from wama.common.utils.media_paths import typed_content
-        text_file = typed_content(text, title=title, fallback='synthesizer').value
 
-    synthesis = VoiceSynthesis.objects.create(
-        user=user, text_file=text_file,
-        voice_reference=reference_voice.value if reference_voice is not None else None,
-        **synthesis_settings(params))
+    # L'élément naît, puis ses ENTRÉES se rangent par le lecteur commun des ports — le chemin de
+    # toute app (2026-11-29, `INPUT_MODEL_MATCHING §6.13`) : le texte à dire (`work_text`, gardé dans
+    # `text_file`) versé tel quel (`store_port_inputs`), ou SAISI, qui devient un `.txt`
+    # (`store_typed_content`, la règle que lisent aussi l'avatarizer et les vues générées) ; la voix
+    # de référence (`reference_voice`, `voice_reference`). Provenance comprise
+    # (`ReceivedInput.assign`). Le synthesizer posait ces fichiers lui-même à la création.
+    from wama.common.utils.port_fields import store_port_inputs, store_typed_content
+    synthesis = VoiceSynthesis.objects.create(user=user, **synthesis_settings(params))
     if work_file is not None:
-        work_file.record(synthesis, 'text_file')
+        store_port_inputs(synthesis, 'work_text', [work_file])
+    else:
+        store_typed_content(synthesis, text, title=title)
     if reference_voice is not None:
-        reference_voice.record(synthesis, 'voice_reference')
+        store_port_inputs(synthesis, 'reference_voice', [reference_voice])
 
     try:
         from .utils.text_extractor import clean_text_for_tts, extract_text_from_file
