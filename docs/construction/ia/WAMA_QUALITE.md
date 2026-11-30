@@ -2228,6 +2228,14 @@ jumelle qui a perdu `register_evaluation`) disparaît : il n'y a plus de déclar
 - ⏳ À mesurer : combien de telles paires existent en base, et pour quelles apps. Le contenu des
   sorties n'est gardé que pour les apps qui le déclarent (`keep_outputs`, le Writer d'abord) ; la
   dispersion au-delà de « identique ou non » demande donc de les rejouer.
+- ⚠ *Corrigé le 2026-11-30, mesuré en base (lecture seule)* : ce gisement est en partie FAUX. Les
+  sorties d'une révision sont les champs que la glu rend dans `fields`, pas forcément le résultat.
+  Le transcriber écrit son texte directement (`workers.py:764`) et ne rend que
+  `{'finished_at': …}` (`workers.py:797`) : ses 204 révisions portent l'empreinte d'une DATE
+  (112), plus celles de l'audio et de la référence, qui sont des entrées (84 chacune). Elles ne
+  disent donc rien du déterminisme. L'empreinte réelle de la transcription va à la ligne de
+  process (`output_fingerprint`, `workers.py:801`). Même défaut ailleurs, au moins pour
+  `completed_at` (imager) et `output_file_size` (enhancer).
 
 ### 10.9 Concile relancé sur le §10 complet (2026-11-19)
 
@@ -2245,7 +2253,7 @@ ce ne sont pas des décisions de Fabien.
 | point du concile | lecture |
 |---|---|
 | **Q1** — la règle du producteur est juste, unanime. Elle a trois bords : une mesure de RELATION (l'accord) lit plusieurs producteurs ; une étape sans modèle produit aussi ; la VALEUR dépend du corpus | ✅ Tout est retenu. La mesure doit pouvoir déclarer qu'elle lit PLUSIEURS lignes d'étapes. L'étape sans modèle est déjà la règle 2 (le producteur peut être un process). La capacité est au producteur, la valeur au couple (producteur, population) : c'est la règle de population du §4.1, inchangée |
-| **Q2** — la RÉVISION est le support de « ce que le producteur a rendu », unanime. Condition : en garder le CONTENU pour toute étape mesurable ; puis surveiller le volume | ✅ C'est la condition de faisabilité, et elle n'est pas remplie aujourd'hui : le contenu n'est gardé que pour les apps qui déclarent `keep_outputs`, et seulement s'il est un FICHIER. Le texte d'une transcription n'en est pas un. La purge existe déjà (les `keep` dernières révisions et les publiées gardent leurs fichiers, `revisions.py:9-13`) |
+| **Q2** — la RÉVISION est le support de « ce que le producteur a rendu », unanime. Condition : en garder le CONTENU pour toute étape mesurable ; puis surveiller le volume | ✅ C'est la condition de faisabilité, et elle n'est pas remplie aujourd'hui : le contenu n'est gardé que pour les apps qui déclarent `keep_outputs`, et seulement s'il est un FICHIER. ~~Le texte d'une transcription n'en est pas un.~~ *(Corrigé le 2026-11-30 : exemple mal choisi. La sortie du modèle et la correction à la main du transcriber sont gardées toutes les deux, voir 10.11.)* La purge existe déjà (les `keep` dernières révisions et les publiées gardent leurs fichiers, `revisions.py:9-13`) |
 | **Q3** — stocker la mesure PRIMAIRE (`ResultEvaluation` contre référence, la ligne d'étape sans référence), CALCULER à la lecture ce qui se dérive (accord, agrégats, caractérisation). Trois avis contre un | ✅ C'est le patron d'`internal_scores` (calculé à la lecture, rien d'écrit au catalogue). L'avis isolé qui voulait tout stocker n'est pas retenu |
 | **Q3 bis** — les indicateurs du Lab sont des mesures SANS référence ; pas de magasin à part pour eux | ✅ Ils iraient sur la ligne de leur étape, comme les `checks` ; aujourd'hui ils restent dans `results_summary`. Aucun magasin à part n'avait été proposé : le décideur prête cette idée à tort |
 | **Q4** — unir les mondes par un CONTRAT commun dans le substrat (famille, sens, unité, incertitude, agrégation, lecture, population, coût, protocole versionné). La facette estimateur (Lab, Data) et la déclaration des Médias en deviennent des adoptants. « On n'unit pas les mondes, on unit le contrat » ; les calculs ne s'unifient pas | ✅ Juste. Le domicile reste à vérifier : `common/catalog/` (la glu inter-mondes) ou un registre de plus dans `registries_builtin`, qui en compte dix-neuf sans aucun de mesures (10.3). C'est une décision de Fabien. ⚠ *Corrigé le 2026-11-26* : ce n'est pas une alternative, le patron existant fait les deux. Le catalogue des fonctions se déclare dans `common/catalog/function_catalog.py` et se montre comme registre `functions` (`registries_builtin.py:202`, nature redéclaration). Voir 10.11 |
@@ -2369,17 +2377,26 @@ implémenté du système de mesure.
 contrat de mesure vivra dans `common/catalog/`, montré comme un registre (patron du catalogue des
 fonctions). Rien n'est encore implémenté.
 
-**La décision 3, précisée le même jour** (question de Fabien : « les transcriptions sont
-conservées »). Elles le sont : le texte VIVANT d'une card reste en base, et c'est lui que la page
-d'édition corrige. Ce qui n'est pas gardé, c'est le texte des passes PRÉCÉDENTES. Pour une sortie
-texte, la révision ne garde que l'empreinte de la valeur (`revisions.output_references`, `path` vide,
-`revisions.py:104`) ; la copie de `keep_files` ne vaut que pour un fichier (`revisions.py:312`).
-Une relance ou une correction à la main remplace donc le texte : la révision d'avant dit
-seulement « c'était différent », pas en quoi. Pour une mesure de répétabilité, cela suffit à dire
-« identique ou non » ; cela ne suffit pas pour dire de combien deux passes s'écartent (un taux
-d'erreur entre deux transcriptions), ni pour comparer la sortie du modèle à la version corrigée
-à la main. La question : faut-il garder aussi le contenu texte de chaque révision, pour les
-étapes mesurables ?
+**La décision 3, revue le 2026-11-30 contre le code et la base** (question de Fabien : « les
+transcriptions sont conservées » ; « on n'a pas encore mis en place les versions de cards »).
+La version du 29/11 de ce paragraphe était fausse sur trois points :
+1. **Les versions de cards n'existent pas.** Seule la capture automatique existe (`ItemRevision`,
+   marche 8a, depuis le 2026-09-30) : 799 lignes en base, **0 publiée**, ni historique affiché ni
+   restauration (`revisions.py:7-8`). Une révision est une trace invisible, pas une version.
+2. **Le transcriber garde déjà la sortie du modèle ET la correction** : `segments_json` reste
+   intact, la correction vit à part (`corrected_segments_json`, `transcriber/models.py:151-155`).
+   La comparaison modèle contre correction est déjà mesurée (`run_outcome.is_real_correction`,
+   signal `corrige` ; `manage.py divergence_asr`). Rien n'y manque.
+3. **Les révisions ne disent pas le déterminisme** (correction de 10.8 ci-dessus) : celles du
+   transcriber portent l'empreinte de `finished_at`, pas du texte.
+
+Ce qui se perd vraiment : une RELANCE réécrit `segments_json` (`workers.py:764`), donc la passe
+d'avant du même modèle. Cela ne compte que pour mesurer la répétabilité, et l'empreinte gardée
+à la ligne de process suffit à dire « identique ou non ». **La décision 3 est donc retirée telle
+qu'elle était posée** ; il reste un défaut de construction, pas une décision : la révision doit
+noter l'empreinte du RÉSULTAT (celle que la glu déclare déjà en `output_fingerprint`), pas une
+date (⏳, rien changé). Les révisions d'une card supprimée relèvent du chantier des versions
+(`WAMA_COLLABORATION §7.1`), pas de la mesure.
 
 ---
 
