@@ -3107,7 +3107,10 @@ MECHANISMS = (
               "quand l'obligation est remplie (`entry_form.needs`, `WamaInputSlots.checkReady`) ; "
               "câblés par la page (`data-entry-add=\"page\"`) ou par la voie d'import avec ses "
               "réglages d'envoi (`WamaImport`, `data-entry-add=\"import\"`) — progression d'envoi, "
-              "identifiants tolérants et envoi groupé (`together`) partagés",
+              "identifiants tolérants et envoi groupé (`together`) partagés. Le port « En direct » "
+              "(2026-11-29) : la capture arrêtée REMPLIT la card (`WamaInputSlots.holdLive`), une "
+              "source à la place du fichier de travail (même groupe de `needs`), postée à SA route "
+              "par l'ajout — le Speak ne crée plus rien à l'arrêt",
               'wama/common/static/common/js/wama-app-base.js', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/manifests/codegen/templates_gen.py',
                        'wama/common/manifests/codegen/views_gen.py'),
