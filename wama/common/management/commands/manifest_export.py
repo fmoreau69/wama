@@ -146,6 +146,55 @@ def _gone_model_keys(keys) -> set:
     return (keys - present) | uninstalled
 
 
+def _cited_model_keys(manifest) -> set:
+    """Les modèles qu'un manifeste CITE : ses `requires` de kind `model` (à toute profondeur) et
+    les `catalog_keys` de sa facette `models` (`builtin.app._models`)."""
+    cited = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get('kind') == 'model' and isinstance(node.get('key'), str):
+                cited.add(node['key'])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(manifest)
+    cited.update(((manifest.get('body') or {}).get('models') or {}).get('catalog_keys') or [])
+    return cited
+
+
+def _without_uninstalled_models(manifest):
+    """`manifest` sans ses citations des modèles DÉSINSTALLÉS (`uninstalled_q`) — le fichier actuel
+    tel que la garde des pertes doit le lire (revérification du 2026-12-01).
+
+    Une désinstallation retire le modèle des choix et son manifeste du corpus (`_gone_model_keys`),
+    puis réexporte les apps qui le citaient (`corpus.follow_apps`). La garde des deux sens
+    (`manifests/losses.py`, 2026-11-08) tenait sa citation retirée pour une PERTE et refusait
+    d'écrire : `huggingface:unsloth/flux-3-image-klein-GGUF`, désinstallé par la route le 12/11 avec
+    l'accord de Fabien, restait requis par le manifeste de l'imager — qui ne suivait plus rien de
+    l'app depuis. Le retrait est DÉCLARÉ (la ligne porte `uninstalled_at`) : ce n'est pas une perte.
+    ⚠ Une ligne ABSENTE du catalogue n'est pas concernée : une base qui a perdu des lignes est
+    exactement ce que la garde existe pour voir."""
+    from wama.model_manager.models import AIModel, uninstalled_q
+    cited = _cited_model_keys(manifest)
+    gone = set(AIModel.objects.filter(uninstalled_q(), model_key__in=cited)
+               .values_list('model_key', flat=True)) if cited else set()
+    if not gone:
+        return manifest
+
+    def scrub(node):
+        if isinstance(node, dict):
+            return {k: scrub(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [scrub(v) for v in node
+                    if not ((isinstance(v, str) and v in gone) or (isinstance(v, dict) and v.get('kind') == 'model'
+                                          and v.get('key') in gone))]
+        return node
+    return scrub(manifest)
+
+
 def _nom_fichier(cle: str, connues=()) -> str:
     """Nom de fichier assaini : les clés modèle portent `:` (interdit sous Windows) et les
     snapshots HF un `/` d'organisation (`huggingface:Org/Nom`, 2026-08-27) qui créerait un
@@ -392,7 +441,9 @@ class Command(BaseCommand):
             if actuel is not None:
                 from wama.common.manifests.losses import describe, lost_facts
                 try:
-                    losses = lost_facts(json.loads(actuel), json.loads(texte))
+                    # Un modèle désinstallé quitte le manifeste qui le citait : retrait déclaré.
+                    losses = lost_facts(_without_uninstalled_models(json.loads(actuel)),
+                                        json.loads(texte))
                     lifted = tuple(o.get('lifted') or ())
                     losses = [x for x in losses if not any(
                         x['path'] == p or x['path'].startswith(p + '.') for p in lifted)]

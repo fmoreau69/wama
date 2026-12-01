@@ -150,6 +150,63 @@ class ExportRefusesALossTest(TestCase):
             self.assertIn('audio', self._export(out)['body']['capabilities']['modalities'])
 
 
+class AnUninstalledModelLeavesTheAppsThatCitedItTest(TestCase):
+    """2026-12-01 : `huggingface:unsloth/flux-3-image-klein-GGUF`, uninstalled by the route on
+    11-12, stayed required by the imager's manifest — the export following the uninstall
+    (`corpus.follow_apps`) refused its removal as a LOSS, and the imager's manifest stopped following
+    the app. A declared uninstall (`uninstalled_at`) is no loss ; a row gone from the catalogue
+    still is."""
+
+    APP = 'converter'
+    GONE = 'huggingface:Org/Uninstalled'
+
+    def setUp(self):
+        AIModel.objects.create(model_key=self.GONE, name='Uninstalled', model_type='diffusion',
+                               source='huggingface', is_downloaded=False,
+                               extra_info={'uninstalled_at': '2026-11-12T00:00:00+00:00'})
+        # The registries' side is the corpus file as it is : an app's extraction costs two
+        # minutes cold, and the guard under test is the export's, not the extraction's.
+        from wama.common.manifests.corpus import corpus_folder
+        self.extracted = json.loads((corpus_folder('app') / f'{self.APP}.json')
+                                    .read_text(encoding='utf-8'))
+
+    def _export(self, out):
+        with mock.patch('wama.common.manifests.ingest.extract',
+                        side_effect=lambda kind, key: json.loads(json.dumps(self.extracted))):
+            call_command('manifest_export', self.APP, kind='app', out=out, verbosity=0,
+                         stdout=mock.MagicMock())
+        return Path(out) / f'{self.APP}.json'
+
+    def _cite(self, path, key):
+        manifest = json.loads(path.read_text(encoding='utf-8'))
+        manifest.setdefault('requires', []).append({'kind': 'model', 'key': key})
+        path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + '\n',
+                        encoding='utf-8')
+
+    def test_the_file_is_read_without_the_uninstalled_models_it_cites(self):
+        from wama.common.management.commands.manifest_export import _without_uninstalled_models
+        kept = 'huggingface:Org/Kept'
+        manifest = {'requires': [{'kind': 'model', 'key': self.GONE}, {'kind': 'model', 'key': kept},
+                                 {'kind': 'library', 'key': self.GONE}],
+                    'body': {'models': {'catalog_keys': [kept, self.GONE]}}}
+        self.assertEqual({'requires': [{'kind': 'model', 'key': kept},
+                                       {'kind': 'library', 'key': self.GONE}],
+                          'body': {'models': {'catalog_keys': [kept]}}},
+                         _without_uninstalled_models(manifest))
+
+    def test_the_citation_of_an_uninstalled_model_goes_and_an_absent_row_is_still_guarded(self):
+        with tempfile.TemporaryDirectory() as out:
+            path = self._export(out)
+            self._cite(path, self.GONE)
+            text = self._export(out).read_text(encoding='utf-8')
+            self.assertNotIn(self.GONE, text, 'the declared removal is written')
+            # Counter-proof : a model with NO row (a base that lost it) is still a loss.
+            self._cite(path, 'huggingface:Org/NoRowAnyMore')
+            with self.assertRaises(CommandError):
+                self._export(out)
+            self.assertIn('huggingface:Org/NoRowAnyMore', path.read_text(encoding='utf-8'))
+
+
 class ApplyRefusesALossTest(TestCase):
     """Manifest → registries: a manifest written before a change would revert it."""
 
