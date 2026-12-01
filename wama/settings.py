@@ -923,6 +923,9 @@ if ENABLE_CELERY:
         # Vectorisation du RAG et des souvenirs (2026-10-16) : embeddings dans l'Ollama hôte, même
         # carte — même règle que la passe ci-dessus, sérialisée derrière les traitements.
         'common.reindex_memory': {'queue': 'gpu', 'priority': _prio('_memory_reindex')},
+        # Propositions de souvenirs en fin d'échange (2026-12-01, `WAMA_HARNESS §9` E2) : le modèle
+        # de conversation du compte peut être local — même carte, même palier que la passe ci-dessus.
+        'common.propose_thread_memories': {'queue': 'gpu', 'priority': _prio('_memory_reindex')},
         # Indexation des médias de la file par contenu (2026-10-19, `WAMA_MEMORY §7sexies`) : même
         # carte, même règle — sérialisée derrière les traitements, au palier le plus bas.
         'common.index_media': {'queue': 'gpu', 'priority': _prio('_media_index')},
@@ -1060,6 +1063,15 @@ if ENABLE_CELERY:
         'memory-reindex-nightly': {
             'task': 'common.reindex_memory',
             'schedule': crontab(hour=1, minute=45),
+        },
+        # Les échanges retombés relus pour proposer des souvenirs (2026-12-01, E2) : la période EST
+        # le silence qui clôt un échange (`thread_proposals.IDLE`), d'où chaque fil relu une fois.
+        'thread-memory-proposals': {
+            'task': 'common.propose_thread_memories',
+            'schedule': 30 * 60.0,
+            # Une passe restée en file derrière un traitement EXPIRE avant la suivante : rejouées
+            # d'affilée, elles reliraient les mêmes fils.
+            'options': {'expires': 25 * 60},
         },
         # …puis les images des éléments de file (2026-10-19, `WAMA_MEMORY §7sexies`) : ce qu'une
         # recherche n'a pas déjà fait indexer, les fichiers changés, la purge des éléments

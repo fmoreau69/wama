@@ -727,7 +727,10 @@ def review_queue(user):
 
     from ..models import MemoryItem, ScopedVisibility
 
-    pending = MemoryItem.objects.filter(approved_at__isnull=True, superseded_by__isnull=True)
+    # `valid_to` : un souvenir REJETÉ (invalidé, `forget` — geste `memories_reject`, 2026-12-01)
+    # quitte la file ; sans ce filtre il y restait, et le rejet ne changeait rien à l'écran.
+    pending = MemoryItem.objects.filter(approved_at__isnull=True, superseded_by__isnull=True,
+                                        valid_to__isnull=True)
     if not getattr(user, 'is_authenticated', False):
         return pending.none()
     if is_admin_tier(user):

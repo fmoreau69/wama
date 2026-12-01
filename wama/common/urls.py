@@ -287,6 +287,9 @@ urlpatterns = [
     # Le geste de VALIDATION (WAMA_MEMORY §6). Il n'existait nulle part avant le 2026-09-09 :
     # la règle était écrite, la file se remplissait, et rien ne permettait de la vider.
     path('api/memories/approve/', views.memories_approve, name='memories_approve'),
+    # …et son contraire (2026-12-01, E2) : une proposition dont on ne veut pas s'INVALIDE
+    # (`store.forget`), elle ne reste pas « À valider » pour toujours.
+    path('api/memories/reject/', views.memories_reject, name='memories_reject'),
     path('api/rag/ajouter/', views.rag_ajouter, name='rag_ajouter'),
     path('api/rag/retirer/', views.rag_retirer, name='rag_retirer'),
     # Le NIVEAU d'un document déjà au RAG (2026-11-26) : privé ↔ labo, sans relire ni réindexer.

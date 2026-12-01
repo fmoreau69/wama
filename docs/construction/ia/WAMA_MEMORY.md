@@ -242,6 +242,38 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > (toute page de la section « à moi » du menu du compte, sous une politique des Registres
 > réservée à un rôle). ⏳ « Mon RAG », la jumelle, est dans le même cas et reste fermée :
 > décision de Fabien (écart listé dans la garde, `OWN_PAGES_STILL_CLOSED`).
+>
+> ✅ **2026-12-01 — un second producteur `assistant` : les propositions de fin d'échange (E2,
+> `WAMA_HARNESS §9`).** Décision de Fabien : oui, *« si ce n'est pas trop énervant à l'usage et pas
+> trop sollicitant »*. `common/memory/thread_proposals.py` : quand un fil est retombé (30 min de
+> silence), une passe périodique (`common.propose_thread_memories`, file GPU au palier le plus bas,
+> comme la vectorisation) fait relire la SÉANCE en cours au modèle de conversation DU COMPTE
+> (`resolve_turn_model` : son réglage, ses clés, son profil cloud) et écrit au plus trois
+> propositions par `store.remember` — les règles 1, 2 et 4 ci-dessus sans exception : provenance
+> `assistant`, non approuvées, privées, `embed=False`, source = le fil. Rien n'apparaît dans le
+> fil : elles attendent dans « Mes souvenirs », section « À valider » (`review_queue`, E1).
+> Seulement ce que l'utilisateur a dit ou confirmé, jamais un secret ni un tiers, rien de ce qu'il
+> a déjà (ses souvenirs sont montrés au modèle) ; zéro est la réponse normale. Un réglage du
+> compte les coupe (`assistant.memory_proposals`, allumé par défaut) ; un compte de test ou un
+> visiteur ne déclenche rien. Chaque fil retombé est relu une fois, sans marque en base (fenêtre
+> de la passe = durée du silence). Gardes : `tests_memories.ThreadProposalsTest`.
+>
+> **Ce que la relecture au contexte neuf (`/reverif §0 bis`, même jour) a fait corriger avant le
+> commit** : un geste **« Rejeter »** sur la page (`memories_reject` : la même file que la
+> validation, le souvenir est INVALIDÉ par `store.forget`, jamais effacé) — sans lui, une
+> proposition dont on ne veut pas restait « À valider » pour toujours ; les souvenirs rejetés sont
+> montrés au modèle avec les autres, pour qu'il ne les repropose pas ; une passe à la fois
+> (verrou), une passe en retard qui EXPIRE au lieu de s'empiler (elles reliraient les mêmes fils),
+> les comptes qui n'en veulent pas écartés avant le plafond (5 fils relus par passe), chaque appel
+> au modèle borné (120 s, 600 jetons) — la file GPU n'attend pas indéfiniment un modèle distant.
+>
+> ⚠ **Décision de Fabien** : la file d'un ADMINISTRATEUR est non scopée (E1, pour les souvenirs
+> sans propriétaire) — il y voit donc aussi les propositions tirées des fils PRIVÉS des autres
+> comptes, et peut les partager. C'était déjà vrai des souvenirs que `remember_fact` écrit à la
+> demande ; E2 en produit davantage. Proposition : retirer de la file d'un administrateur les
+> souvenirs d'un AUTRE compte qui viennent d'un fil (`source_object_type='conversation'`) — seul
+> leur propriétaire les valide.
+> ⏳ un compteur hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
 
 ## 7. Producteurs, consommateurs, substrat
 

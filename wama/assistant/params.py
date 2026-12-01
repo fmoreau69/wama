@@ -94,6 +94,19 @@ PARAMS = [
           help="Le modèle qui tranche quand l'assistant réunit plusieurs agents sur une question. "
                "« Automatique » : le meilleur modèle disponible, hors de ceux qui ont donné un "
                "avis. Choisir l'abonnement Claude le fait arbitrer, sans aucun outil."),
+    # Les PROPOSITIONS DE SOUVENIRS en fin d'échange (2026-12-01, `WAMA_HARNESS §9` E2 — Fabien :
+    # « si ce n'est pas trop énervant à l'usage et pas trop sollicitant ») : rien dans le fil, au
+    # plus trois propositions rangées « À valider » (`common/memory/thread_proposals.py`). Allumé
+    # par défaut ; ce réglage les coupe.
+    Param(name='memory_proposals', type='toggle', label='Proposer des souvenirs',
+          icon='fa-brain', default=True,
+          dom_id={'panel': 'ai-memory-proposals', 'item': 'ai-memory-proposals-modal'},
+          contexts=SURFACES,
+          help="Quand un échange retombe, l'assistant peut proposer jusqu'à trois choses à retenir "
+               "de vous (souvent aucune). Elles attendent dans « Mes souvenirs », section « À "
+               "valider » : rien n'est utilisé avant que vous les validiez, et une proposition "
+               "rejetée n'est pas reproposée. Le modèle de l'assistant relit l'échange une fois "
+               "— un appel de plus, facturé s'il est distant et payant."),
     # L'AVATAR PARLANT est une préférence DURABLE de l'assistant (2026-09-22, demande de Fabien) :
     # jusque-là « affiché / masqué » n'était qu'un état de la page d'accueil, perdu au premier
     # changement de page. `contexts=()` : ces deux réglages ne sont rendus dans AUCUN panneau de

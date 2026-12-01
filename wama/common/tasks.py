@@ -336,6 +336,49 @@ def reindex_memory_task(user_id=None):
     return summary
 
 
+#: Fils RELUS au plus par passe (chacun un appel au modèle, borné par `CALL_TIMEOUT_S`) : une
+#: passe ne tient pas le worker GPU plus de quelques minutes.
+THREAD_PROPOSALS_PER_PASS = 5
+#: Une passe à la fois ; sa durée borne une passe interrompue sans relâcher le verrou.
+THREAD_PROPOSALS_LOCK = 'common.propose_thread_memories.lock'
+THREAD_PROPOSALS_LOCK_SECONDS = 1800
+
+
+@shared_task(name='common.propose_thread_memories')
+def propose_thread_memories_task():
+    """Propose des souvenirs pour les échanges RETOMBÉS depuis la passe précédente (`WAMA_HARNESS
+    §9` E2, décision de Fabien du 2026-12-01 ; `common/memory/thread_proposals.py`). Passe
+    `thread-memory-proposals`, toutes les `IDLE` ; file GPU au palier le plus bas, comme la
+    vectorisation : le modèle de conversation du compte peut être local, la passe attend derrière
+    tout traitement. Une passe en retard EXPIRE au lieu de s'empiler (`expires` du beat) : des
+    passes rejouées d'affilée reliraient les mêmes fils. Les fils d'un compte qui n'en veut pas
+    (réglage, compte de test) sont écartés AVANT le plafond. Un fil qui échoue n'arrête pas les
+    autres."""
+    from django.core.cache import cache
+
+    from wama.common.memory.thread_proposals import due_conversations, enabled_for, propose
+
+    if not cache.add(THREAD_PROPOSALS_LOCK, 1, timeout=THREAD_PROPOSALS_LOCK_SECONDS):
+        return {'skipped': 'en cours'}
+    proposed = read = 0
+    try:
+        for conversation in due_conversations().iterator():
+            if read >= THREAD_PROPOSALS_PER_PASS:
+                break
+            if not enabled_for(conversation.user):
+                continue
+            read += 1
+            try:
+                proposed += len(propose(conversation))
+            except Exception:
+                logger.exception("[memory] propositions du fil #%s impossibles", conversation.pk)
+    finally:
+        cache.delete(THREAD_PROPOSALS_LOCK)
+    if proposed:
+        logger.info("[memory] %s souvenir(s) proposé(s) sur %s fil(s) relu(s)", proposed, read)
+    return {'read': read, 'proposed': proposed}
+
+
 #: Verrou de l'indexation des médias : une passe à la fois (deux recherches qui se suivent, le lot
 #: de nuit pendant une recherche). Sa durée borne une passe interrompue sans le relâcher.
 MEDIA_INDEX_LOCK = 'common.index_media.lock'

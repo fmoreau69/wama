@@ -125,8 +125,9 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
     {% else %}
     <h2><i class="fas fa-clock me-1"></i> À valider — {{ attente|length }} souvenir{{ attente|length|pluralize }} noté{{ attente|length|pluralize }} par l'assistant</h2>
     <p class="hint">
-      L'assistant les a notés à votre demande. Il ne s'en sert qu'une fois que vous les avez
-      validés, et ils restent privés.
+      L'assistant les a notés à votre demande, ou proposés à la fin d'un échange. Il ne s'en sert
+      qu'une fois que vous les avez validés, et ils restent privés. Rejeter une proposition
+      l'écarte pour de bon.
     </p>
     {% endif %}
     {% for s in attente %}
@@ -160,6 +161,9 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
         {% endif %}
         <button type="button" class="btn btn-sm btn-outline-success" data-souv-valider>
           <i class="fas fa-check me-1"></i>Valider
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-souv-rejeter>
+          <i class="fas fa-xmark me-1"></i>Rejeter
         </button>
         <span class="souv-retour"></span>
       </div>
@@ -210,6 +214,33 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
             ligne.style.opacity = '.45';
             retour.textContent = choix ? 'Validé — portée : ' + res.d.visibilite
                                        : 'Validé — l’assistant s’en servira.';
+            retour.className = 'souv-retour souv-ok';
+          })
+          .catch(function (e) {
+            bouton.disabled = false;
+            retour.textContent = 'Échec : ' + e.message;
+            retour.className = 'souv-retour souv-alerte';
+          });
+      });
+    });
+    // REJETER (2026-12-01, E2) : le souvenir est invalidé, jamais effacé, et ne sera pas reproposé.
+    document.querySelectorAll('[data-souv-rejeter]').forEach(function (bouton) {
+      bouton.addEventListener('click', function () {
+        const ligne = bouton.closest('[data-souv-id]');
+        const retour = ligne.querySelector('.souv-retour');
+        const corps = new FormData();
+        corps.append('id', ligne.dataset.souvId);
+        bouton.disabled = true;
+        retour.textContent = '…';
+        retour.className = 'souv-retour';
+        window.WamaApp.csrfFetch('{% url "common:memories_reject" %}', jeton,
+                                 { method: 'POST', body: corps })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (res) {
+            if (!res.ok) { throw new Error(res.d.erreur || 'refus'); }
+            ligne.style.opacity = '.45';
+            ligne.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+            retour.textContent = 'Rejeté — il ne sera pas reproposé.';
             retour.className = 'souv-retour souv-ok';
           })
           .catch(function (e) {

@@ -112,7 +112,10 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: existing tool already did ; the 152 left are sorted there (to extend, to write, the screen's own).
 #: 152 → 148 the same day : `list_media_assets` and `list_user_files` extended to what the page reads.
 #: 148 → 144 on 2026-11-17 : the option sources of the converter, the imager and the avatarizer.
-ROUTES_WITHOUT_TOOL_BUDGET = 144
+#: 144 → 145 on 2026-12-01 : `common:memories_reject`, the twin of `memories_approve` — a gesture of
+#: the account on « Mes souvenirs », deliberately without a tool like it : the assistant is told
+#: THAT a memory waits, never what it says (`WAMA_MEMORY §6`, E1), so it cannot name one to reject.
+ROUTES_WITHOUT_TOOL_BUDGET = 145
 
 
 def factory_gestures(path: str, function: str) -> set:

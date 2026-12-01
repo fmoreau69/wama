@@ -920,9 +920,12 @@ MECHANISMS = (
               # `dev_ai` (reprise de memory.json) n'ont de sens QUE par le magasin — les déclarer
               # à part gonflerait la carte de trois entrées qu'on ne consulte jamais seules.
               # Le domicile reste `store.py`, point d'entrée des 5 opérations.
+              # `thread_proposals` (2026-12-01, E2) : un PRODUCTEUR de propositions qui n'écrit que
+              # par `remember` — même règle d'annexe.
               annexes=('wama/common/memory/embed.py',
                        'wama/common/memory/index.py',
-                       'wama/common/memory/dev_ai.py'),
+                       'wama/common/memory/dev_ai.py',
+                       'wama/common/memory/thread_proposals.py'),
               depends_on=('vector_service',)),
     Mechanism('vector_service', 'Service de vectorisation',
               "Un ESPACE de vecteurs par nature de média — `text` (qwen3-embedding, celui du RAG) "

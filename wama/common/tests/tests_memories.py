@@ -15,6 +15,8 @@ Ce que ces tests protègent, et pourquoi chacun existe :
 3. **Un non approuvé ne doit JAMAIS entrer dans la liste active** — c'est la gouvernance
    `WAMA_MEMORY §6`, et son coût est mesuré (4 affirmations fausses sur 6 audits).
 """
+import json
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -275,3 +277,158 @@ class ApprobationTest(TestCase):
         r = self.client.post(reverse('common:memories_approve'),
                              {'id': item.pk, 'visibility': 'public'})
         self.assertEqual(404, r.status_code)
+
+
+class ThreadProposalsTest(TestCase):
+    """E2 (`WAMA_HARNESS §9`, décision de Fabien du 2026-12-01) : à la fin d'un échange, le modèle
+    du compte PROPOSE au plus trois souvenirs, qui attendent dans la file du propriétaire — rien
+    dans le fil, rien d'actif avant sa validation, rien pour un compte de test ou un réglage coupé.
+    Le modèle est remplacé par un faux qui dit ce qu'on lui a montré."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from ..models import Conversation, ConversationTurn
+        User = get_user_model()
+        cls.owner = User.objects.create_user('proposals_owner', password='x')
+        cls.conversation = Conversation.objects.create(user=cls.owner, surface='web',
+                                                       thread_key='e2')
+        now = timezone.now()
+        for minutes, role, content in ((120, 'user', "Ancienne séance : j'aime le jazz."),
+                                       (20, 'user', "Je dirige l'équipe vision du labo."),
+                                       (19, 'assistant', "Noté, l'équipe vision.")):
+            turn = ConversationTurn.objects.create(conversation=cls.conversation, role=role,
+                                                   content=content)
+            ConversationTurn.objects.filter(pk=turn.pk).update(
+                created_at=now - timezone.timedelta(minutes=minutes))
+
+    def _chat(self, answer):
+        seen = []
+
+        def chat(user, messages):
+            seen.append(messages)
+            return answer, None
+        return chat, seen
+
+    def _propose(self, answer):
+        from ..memory.thread_proposals import propose
+        chat, seen = self._chat(answer)
+        return propose(self.conversation, chat=chat), seen
+
+    def test_a_proposal_waits_unapproved_in_the_owner_queue(self):
+        from ..memory.store import review_queue
+        from ..models import ScopedVisibility
+        written, _ = self._propose('[{"content": "Fabienne dirige l\'équipe vision du labo.", '
+                                   '"kind": "semantic", "subject": "équipe"}]')
+        (item,) = written
+        self.assertIsNone(item.approved_at)
+        self.assertEqual((MemoryItem.PROV_ASSISTANT, ScopedVisibility.VIS_PRIVATE, 'conversation',
+                          self.conversation.pk),
+                         (item.provenance, item.visibility, item.source_object_type,
+                          item.source_object_id))
+        self.assertIn(item.pk, set(review_queue(self.owner).values_list('pk', flat=True)))
+
+    def test_at_most_three_readable_proposals_pass(self):
+        answer = json.dumps([{'content': f'Fait {i}.', 'kind': 'semantic'} for i in range(5)]
+                            + [{'content': '', 'kind': 'semantic'},
+                               {'content': 'Genre inventé.', 'kind': 'context'}])
+        written, _ = self._propose('Voici : ' + answer)
+        self.assertEqual(['Fait 0.', 'Fait 1.', 'Fait 2.'], [m.content for m in written])
+
+    def test_an_answer_without_a_list_writes_nothing(self):
+        for answer in ('Rien à retenir.', '[]', '[{"content": "x"'):
+            with self.subTest(answer=answer):
+                self.assertEqual([], self._propose(answer)[0])
+
+    def test_only_the_current_session_is_read_and_known_memories_are_shown(self):
+        MemoryItem.objects.create(content='Préfère les exports PDF.', content_hash='k1',
+                                  kind='semantic', provenance='assistant', user=self.owner)
+        _, (messages,) = self._propose('[]')
+        sent = messages[-1]['content']
+        self.assertIn("Je dirige l'équipe vision du labo.", sent)
+        self.assertNotIn('jazz', sent)
+        self.assertIn('Préfère les exports PDF.', sent)
+
+    def test_the_account_setting_and_a_test_account_turn_it_off(self):
+        from ..memory.thread_proposals import SETTING, propose
+        from ..models import Conversation
+        from ..utils.user_settings import save_user_app_settings
+        chat, seen = self._chat('[{"content": "x.", "kind": "semantic"}]')
+        # Les réglages d'un compte vivent AUSSI dans le cache, que le retour arrière d'un test ne
+        # défait pas : le réglage coupé gagnait le test suivant (vu au premier passage).
+        save_user_app_settings(self.owner, 'assistant', {SETTING: False})
+        try:
+            self.assertEqual([], propose(self.conversation, chat=chat))
+        finally:
+            save_user_app_settings(self.owner, 'assistant', {SETTING: True})
+        tester = get_user_model().objects.create_user('wama_proposals_probe', password='x')
+        other = Conversation.objects.create(user=tester, surface='web', thread_key='e2t')
+        self.assertEqual([], propose(other, chat=chat))
+        self.assertEqual([], seen)
+
+    def test_each_quiet_thread_is_due_once(self):
+        from ..memory.thread_proposals import IDLE, due_conversations
+        from ..models import Conversation
+        now = timezone.now()
+        for minutes, expected in ((10, False), (45, True), (75, False)):
+            with self.subTest(minutes=minutes):
+                Conversation.objects.filter(pk=self.conversation.pk).update(
+                    updated_at=now - timezone.timedelta(minutes=minutes))
+                due = set(due_conversations(now).values_list('pk', flat=True))
+                self.assertEqual(expected, self.conversation.pk in due)
+        self.assertEqual(timezone.timedelta(minutes=30), IDLE)
+
+    def test_the_pass_runs_every_idle_period_on_the_gpu_queue(self):
+        from django.conf import settings
+
+        from ..memory.thread_proposals import IDLE
+        beat = next(e for e in settings.CELERY_BEAT_SCHEDULE.values()
+                    if e['task'] == 'common.propose_thread_memories')
+        self.assertEqual(IDLE.total_seconds(), float(beat['schedule']))
+        self.assertEqual('gpu', settings.CELERY_TASK_ROUTES['common.propose_thread_memories']['queue'])
+
+    def test_a_rejected_proposal_leaves_the_queue_and_is_never_proposed_again(self):
+        from ..memory.store import review_queue
+        (item,) = self._propose('[{"content": "Aime les réunions du lundi.", '
+                                '"kind": "semantic"}]')[0]
+        intruder = get_user_model().objects.create_user('proposals_intruder', password='x')
+        self.client.force_login(intruder)
+        self.assertEqual(404, self.client.post(reverse('common:memories_reject'),
+                                               {'id': item.pk}).status_code)
+        self.client.force_login(self.owner)
+        self.assertEqual(200, self.client.post(reverse('common:memories_reject'),
+                                               {'id': item.pk}).status_code)
+        item.refresh_from_db()
+        self.assertIsNotNone(item.valid_to)
+        self.assertNotIn(item.pk, set(review_queue(self.owner).values_list('pk', flat=True)))
+        _, (messages,) = self._propose('[]')
+        self.assertIn('Aime les réunions du lundi.', messages[-1]['content'].split('CONVERSATION:')[0])
+
+    def test_the_pass_skips_unwilling_accounts_before_its_cap_and_never_runs_twice(self):
+        from unittest import mock
+
+        from django.core.cache import cache
+
+        from .. import tasks
+        from ..models import Conversation
+        User = get_user_model()
+        now = timezone.now()
+        for i in range(tasks.THREAD_PROPOSALS_PER_PASS + 2):
+            tester = User.objects.create_user(f'wama_proposals_pass_{i}', password='x')
+            Conversation.objects.create(user=tester, surface='web', thread_key=f'p{i}')
+        Conversation.objects.all().update(updated_at=now - timezone.timedelta(minutes=45))
+        calls = []
+        with mock.patch('wama.common.memory.thread_proposals._chat',
+                        lambda user, messages: calls.append(user.pk) or ('[]', None)):
+            self.assertEqual({'read': 1, 'proposed': 0}, tasks.propose_thread_memories_task())
+            self.assertEqual([self.owner.pk], calls)
+            cache.add(tasks.THREAD_PROPOSALS_LOCK, 1, timeout=60)
+            try:
+                self.assertEqual({'skipped': 'en cours'}, tasks.propose_thread_memories_task())
+            finally:
+                cache.delete(tasks.THREAD_PROPOSALS_LOCK)
+
+    def test_a_late_pass_expires_instead_of_piling_up(self):
+        from django.conf import settings
+        beat = next(e for e in settings.CELERY_BEAT_SCHEDULE.values()
+                    if e['task'] == 'common.propose_thread_memories')
+        self.assertLess(beat['options']['expires'], float(beat['schedule']))

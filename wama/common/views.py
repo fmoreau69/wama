@@ -2064,6 +2064,27 @@ def memories_approve(request):
     return JsonResponse({'approuve': resultat.pk, 'visibilite': resultat.visibility})
 
 
+@login_required
+@require_POST
+def memories_reject(request):
+    """REJETTE un souvenir de la file de revue (2026-12-01, E2 — `WAMA_HARNESS §9`) : sans ce
+    geste, une proposition de fin d'échange dont on ne veut pas restait « À valider » pour
+    toujours. La même file que la validation (`store.review_queue`) dit ce qu'un compte peut
+    rejeter ; le souvenir est INVALIDÉ (`store.forget`), jamais effacé — il ne sera ni rappelé ni
+    reproposé (`thread_proposals` montre au modèle aussi ce qui a été rejeté)."""
+    from .memory.store import forget, review_queue
+
+    try:
+        pk = int(request.POST.get('id') or 0)
+    except (TypeError, ValueError):
+        return JsonResponse({'erreur': 'id invalide'}, status=400)
+    item = review_queue(request.user).filter(pk=pk).first()
+    if item is None:
+        return JsonResponse({'erreur': 'souvenir introuvable ou déjà traité'}, status=404)
+    forget(item, reason=f"rejeté par {request.user.get_username()}")
+    return JsonResponse({'rejete': item.pk})
+
+
 def unites_partageables(profile):
     """Les unités vers lesquelles CE profil peut réellement partager — `[{code, nom}]`.
 
