@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from wama.common.catalog.function_catalog import PORT_GROUPS
 from wama.common.manifests.builtin.pipeline import function_key, node_kind
 #: Clé du process « Sortie » COMMUN : il n'est pas une glu d'app — `function_specs` le déclare
 #: par `output_spec`, sa glu est `output_step`.
@@ -149,7 +150,7 @@ def process_specs(pipeline: dict) -> list:
             'writes': list(declared.get('writes') or []),
             'from_selection': declared.get('from_selection', ''),
             'cut_inputs': list(declared.get('cut_inputs') or []),
-            'composes_derived': bool(declared.get('composes_derived')),
+            'composes_derived': str(declared.get('composes_derived') or ''),
         })
     return out
 
@@ -186,4 +187,4 @@ def input_ports(spec: dict, functions: dict) -> list:
     body = process_function(spec, functions).get('body') or {}
     return [p for p in body.get('inputs') or []
             if p.get('key') and p.get('data_type') != 'prompt'
-            and p.get('group', 'travail') in ('travail', 'reference')]
+            and p.get('group', PORT_GROUPS[0]) in PORT_GROUPS]

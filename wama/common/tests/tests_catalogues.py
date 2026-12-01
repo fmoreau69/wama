@@ -45,6 +45,8 @@ from django.conf import settings
 from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 
+from wama.common.catalog.function_catalog import INPUT_GROUPS
+
 
 def _base() -> Path:
     return Path(settings.BASE_DIR)
@@ -1475,7 +1477,7 @@ class VocabulaireDesEntreesTest(TestCase):
     intention — sans lui, le prochain jeton hors-axe rentrera aussi silencieusement.
     """
 
-    PORTS_VALIDES = {'travail', 'prompt', 'reference'}
+    PORTS_VALIDES = INPUT_GROUPS
 
     def test_chaque_jeton_declare_un_port_VALIDE(self):
         from wama.common.utils.app_modes import INPUT_TYPES
@@ -1613,7 +1615,7 @@ class UnionDesEntreesDeModelesTest(TestCase):
                               'description'},
                              set(p), f'forme de port inattendue : {p}')
             self.assertIn(p['id'], INPUT_TYPES)
-            self.assertIn(p['group'], {'travail', 'prompt', 'reference'})
+            self.assertIn(p['group'], INPUT_GROUPS)
             self.assertTrue(p['description'], f"port sans texte explicatif : {p['id']}")
         # Le prompt vient EN TÊTE : c'est la consigne, et la card v4 la rend au-dessus des onglets.
         self.assertEqual('prompt', ports[0]['id'])

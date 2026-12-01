@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from wama.common.catalog.function_catalog import PORT_GROUPS
+
 # Libellés canoniques du vocabulaire de statuts (contrat F5) — une app neuve part de là.
 # ⚠ Ils ne s'écrivent plus ICI : ils VIENNENT du vocabulaire commun (`common/models.py`),
 # sinon chaque app générée naît avec un vocabulaire à elle. Mesuré le 2026-09-17 (marche P2,
@@ -591,7 +593,7 @@ def render_models(manifest: dict) -> tuple:
         # fichier pouvait se ranger deux fois (`INPUT_MODEL_MATCHING §6.13`).
         ports = [port_columns.get(p['id']) or p['id']
                  for p in ((body.get('ports') or {}).get('inputs') or [])
-                 if p.get('group') in ('travail', 'reference') and p.get('id')
+                 if p.get('group') in PORT_GROUPS and p.get('id')
                  and p['id'] not in port_tabled]
         ports = [n for n in ports if n not in have and n not in step_outputs]
         if step_outputs or ports:

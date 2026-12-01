@@ -61,6 +61,12 @@ class ParamSpec:
 #: `travail` = la donnée transformée ; `reference` = ce qui SERT à la transformer (référentiel
 #: routier, trace ego…) sans être transformé.
 PORT_GROUPS = ('travail', 'reference')
+#: Tous les RÔLES d'un port d'entrée d'une CARD : ceux d'un process (un FICHIER), plus la consigne
+#: saisie (`prompt`), qui n'en est jamais un. UNE déclaration (2026-12-02) — le vocabulaire de
+#: `app_modes.INPUT_TYPES[*]['port']`, que le kind `app` valide, que le rôle `app` sert au modèle et
+#: que le générateur lit ; il vivait aussi dans `builtin/app.py` (`APP_INPUT_GROUPS`), en dur dans
+#: trois générateurs et dans deux tests. Ordre de l'ancienne liste : messages inchangés.
+INPUT_GROUPS = (PORT_GROUPS[0], 'prompt') + PORT_GROUPS[1:]
 
 #: ⚠ Le vocabulaire ADMIS pour le `data_type` d'un port ne vit PAS ici : un port peut nommer une
 #: nature média ou un jeton de rôle autant qu'un type de donnée, et ce vocabulaire-là appartient

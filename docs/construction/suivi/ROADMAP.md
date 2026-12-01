@@ -9081,6 +9081,63 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      - **Gardes** : `tests_skill_provenance.PromotionRequestTest` (7) ; contre-épreuves rouges :
        tous prévenus, demande jamais close, `source` traitée en trace, cloche ouverte à tous,
        model manager sans volet.
+   - **6c. 🔄 Revérification des VOIES DE VALIDATION (2026-12-01→02, demande de Fabien)** : *« Il
+     y a les modèles, les backends, les librairies, les app qui utilisent déjà la validation. Les
+     souvenirs et le partage aussi. […] vérifier qu'on n'a pas trop de réinventions. »* Inventaire
+     relu à la ligne (relecteur au contexte neuf, puis lecture) — treize voies : manifeste proposé
+     (`Manifest.promotion_requested_at`), backend (`outputs/backend_*.json`), droit d'installer une
+     librairie (`Library.is_allowed`), candidat de prospection (`AIModel.is_proposed`), app / glu /
+     tâche d'un rôle (`outputs/`, ligne de commande), souvenir (`MemoryItem.approved_at`,
+     `store.review_queue`), partage proposé (`ObjectGrant` `offered`), demande d'accès
+     (`ObjectGrant` `requested`), promotion d'un élément d'auteur (`ObjectGrant` `system`), accès à
+     une app du bac à sable et rôle métier (`accounts.AccessGrant`), compte en attente. Déjà
+     communs : la réponse (`access_requests.close_request`), les destinataires
+     (`permissions.administrators`), le partage et les demandes portés par la même ligne.
+     - **Doublons relevés** : D1 la demande de promotion d'un manifeste garde sa colonne, quand 6b
+       a fait de toute demande de promotion une ligne `ObjectGrant` (`0036` ne l'a retirée que des
+       skills et thèmes) — d'où une notification sans Valider/Refuser dans la cloche
+       (`notification_panel._REQUEST_URL`) ; D2 l'état « en attente → appliquée » d'une sortie de
+       rôle est écrit trois fois, et diverge (`backend_proposals.apply` trace qui et quand ;
+       `app_sandbox glue` admet de ré-appliquer une sortie APPLIED, l.1188 ; `run_task.apply_output`
+       ne trace ni qui ni quand et n'a pas de refus) ; D3 valider un souvenir écrit sa portée sans
+       le partage commun (`store.approve`, l.719-739), là où son jumeau le RAG passe par
+       `sharing` (date, cible vérifiée, « Mes partages »).
+     - **Trous** : la file des souvenirs ne prévient personne (0 `notify_in_app` dans
+       `common/memory/`) ; l'assistant n'a pas d'outil pour demander un accès ou une promotion,
+       ni pour y répondre (seul `answer_offer`, `tool_api.py:4984`) ; aucun geste ne trace le
+       passage d'une app du bac à sable en app réelle.
+     - **Soldé sans décision** (`356b526c8`) : la description du registre `memories` disait
+       « tout pour un administrateur », périmée depuis la décision du 2026-12-01
+       (`store.py:765-768`). Puis les GROUPES de ports (`travail` / `prompt` / `reference`), écrits
+       à sept endroits, ont un domicile : `function_catalog.INPUT_GROUPS` à côté de `PORT_GROUPS`,
+       dans la glu des ports typés — `builtin/app.py` (ex-`APP_INPUT_GROUPS`), trois générateurs,
+       deux tests et le rôle `app` le lisent ; valeurs identiques, sorties inchangées.
+     - **Accord a priori de Fabien (2026-12-01) : D1**, la promotion d'un manifeste devient une
+       ligne `ObjectGrant` `system`. Sous-décisions proposées, à trancher : (1a) le demandeur d'une
+       proposition de rôle = le compte qui l'a lancé, sinon aucun (`beneficiary` est nullable) ;
+       (1b) la page de décision = `/common/requests/<pk>/`, qui montre le plan (comblés,
+       divergences, erreurs), la file du model manager lisant ces demandes ; (1c) les backends
+       restent hors de D1 (des fichiers, pas des lignes : `object_id` est un entier) ; (1d) une
+       migration recopie les demandes en attente, la colonne reste lisible jusqu'à la relance, puis
+       se retire (`REMOVAL_LEDGER`).
+     - **Avis du concile du 2026-12-02 sur D2** (six chapeaux, Albert + ILaaS ; 4 chapeaux sur 5 —
+       le vert en échec, modèle `mistral-small-3-2-24b-instruct-2506` introuvable chez Albert (404) ;
+       l'arbitre, `llama-3.1-8b`, a appelé un outil inexistant et n'a pas conclu : la synthèse est
+       la mienne). Blanc : C (les sorties deviennent des lignes, forme `ObjectGrant`). Rouge : pas
+       d'option, la rigueur contre la peur de perdre la simplicité du terminal. Jaune : C, en
+       gardant la garde de B (voir et refuser au web, appliquer en ligne de commande pour la glu et
+       la tâche ; le backend garde son bouton) — « A seule crée un second état à côté
+       d'`ObjectGrant` ». Noir : A, extraite de `backend_proposals` (rien à réécrire), qui porte
+       aussi la politique de ré-application ; C mélangerait une DEMANDE (accès, partage) et une
+       PROPOSITION de code. Réserves communes : une sortie n'est pas une ligne (le coût réel de
+       C), l'agent ne doit jamais pouvoir passer sa propre sortie à APPLIED. **Décision de Fabien
+       attendue.**
+     - **Restent à trancher** : D3 (passer par le partage ; le « partageur » d'un souvenir porté au
+       commun) ; une page DÉRIVÉE du vocabulaire des ports à la carte des registres (critère ④ de
+       `WAMA_DATA_WORLD §9quinquies.2`, précédent `media_formats`) — un registre à ajout MANUEL est
+       écarté (second domicile d'`INPUT_TYPES`, contournement du refus d'un jeton inconnu) ; la
+       cadence d'une notification de la file des souvenirs. Les outils de l'assistant pour les
+       demandes viennent APRÈS D1 (règle 5 d'`AGENTS.md`, précédent `answer_share_offer`).
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne

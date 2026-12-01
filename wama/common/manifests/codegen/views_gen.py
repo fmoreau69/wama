@@ -43,6 +43,7 @@ Jusqu'au 22/09 la seconde forme était un « trou déclaré » : `describer_01`,
 from __future__ import annotations
 
 from wama.common.app_registry import MEDIA_CATEGORIES
+from wama.common.catalog.function_catalog import PORT_GROUPS
 from wama.common.manifests.codegen.urls_gen import ROUTE_ALIASES, alias_fits, route_variants
 
 
@@ -321,7 +322,7 @@ def _donnees(manifest: dict) -> dict:
     d['secondary_fields'] = {}
     for p in ((body.get('ports') or {}).get('inputs') or []):
         pid = p.get('id')
-        if not pid or p.get('group') not in ('travail', 'reference'):
+        if not pid or p.get('group') not in PORT_GROUPS:
             continue
         field = '' if pid in tabled else (listed_fields.get(pid) or (pid if pid in champs else ''))
         if field and (field == d['input_field'] or field not in champs):

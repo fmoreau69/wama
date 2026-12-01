@@ -28,6 +28,8 @@ from typing import Any, Optional
 
 from django.db import transaction
 
+from wama.common.catalog.function_catalog import INPUT_GROUPS
+
 from ..kinds import ManifestKind, register_kind
 
 logger = logging.getLogger(__name__)
@@ -45,8 +47,8 @@ APP_FACETS = ('identity', 'ports', 'capabilities', 'modes', 'params', 'data', 'i
 # depuis A1 (2026-08-11), `processing.endpoints` porte les routes RÉELLES lues de l'URLconf
 # (codegen/urls_gen.app_routes) — la vraie convention mesurée vit dans ROUTE_TABLE.
 #: Groupes d'un port d'ENTRÉE d'app — le vocabulaire FERMÉ que le validateur applique et que le
-#: rôle `app` de wama-dev-ai sert au modèle (une seule déclaration, 2026-10-15).
-APP_INPUT_GROUPS = ('travail', 'prompt', 'reference')
+#: rôle `app` de wama-dev-ai sert au modèle : `INPUT_GROUPS`, déclaré dans la glu des ports typés
+#: (`catalog/function_catalog.py`, 2026-12-02 — il vivait ici depuis le 2026-10-15).
 
 STANDARD_ENDPOINTS = ['index', 'upload', 'start', 'status', 'download', 'delete', 'duplicate',
                       'update', 'start_all', 'clear_all', 'download_all', 'global_progress']
@@ -86,9 +88,9 @@ def validate_app_body(body: dict) -> list[str]:
             if side == 'inputs':
                 for p in plist:
                     g = isinstance(p, dict) and p.get('group')
-                    if g and g not in APP_INPUT_GROUPS:
+                    if g and g not in INPUT_GROUPS:
                         errs.append(f"ports.inputs group '{g}' invalide "
-                                    f"({'|'.join(APP_INPUT_GROUPS)})")
+                                    f"({'|'.join(INPUT_GROUPS)})")
     if 'params' in body:
         p = body['params']
         if isinstance(p, list):

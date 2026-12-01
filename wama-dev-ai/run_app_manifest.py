@@ -139,11 +139,11 @@ def catalog_context() -> str:
 
 def vocabularies() -> str:
     from wama.common.app_registry import known_port_types
-    from wama.common.manifests.builtin.app import APP_INPUT_GROUPS
+    from wama.common.catalog.function_catalog import INPUT_GROUPS
     from wama.common.models import job_status_values
     return (f"port types : {sorted(known_port_types())}\n"
             f"statuses (processing.statuses, this exact list) : {list(job_status_values())}\n"
-            f"input groups : {' | '.join(APP_INPUT_GROUPS)}")
+            f"input groups : {' | '.join(INPUT_GROUPS)}")
 
 
 def enforce_envelope(manifest: dict, key: str, refs: list, concerns: list) -> dict:
