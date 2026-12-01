@@ -878,6 +878,19 @@ class ResolutionFromCapabilitiesTest(TestCase):
         self.assertEqual(['256x256'], [r['key'] for r in get_recommended_resolutions(
             'huggingface:Org/Fixed')])
 
+    def test_a_qwen_model_recommends_what_its_engine_table_says(self):
+        """The Qwen-Image sampling was copied by hand from the engine's table, and the copy of
+        qwen-image-edit had drifted (50 steps, 40 at the engine — revérification of 2026-12-01)."""
+        from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
+        from wama.common.utils.model_capabilities import sampling_caps_from_declaration
+        from wama.imager.utils.model_config import IMAGER_MODELS
+        for name, engine in SUPPORTED_MODELS.items():
+            with self.subTest(model=name):
+                self.assertEqual(
+                    {'recommended_steps': engine['default_steps'],
+                     'recommended_guidance': engine['default_true_cfg']},
+                    sampling_caps_from_declaration(IMAGER_MODELS[name]))
+
     def test_a_provenance_reads_the_row_it_designates(self):
         """The select may hold a provenance (`huggingface:org/name`, written by the assistant) :
         the endpoint reads the row it designates, as the common size route and the birth do

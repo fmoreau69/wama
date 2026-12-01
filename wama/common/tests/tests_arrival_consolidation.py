@@ -215,7 +215,7 @@ class ArrivalThroughTheAssistantTest(_ArrivalMedia, TestCase):
         out = self._add(json.dumps([self._temp('a.txt', b'A.'), self._temp('b.txt', b'B.')]))
         self.assertEqual(2, out.get('count'), out)
 
-    def test_a_refused_file_is_named_and_the_others_are_created(self):
+    def test_a_file_the_account_cannot_receive_is_named_and_the_others_are_created(self):
         # The work port of this card is a text CONTENT (`work_text`) : a value that names NO file is
         # a text to say (`tool_api._text_as_file`), so the refused one is a file the account cannot
         # receive — a connected folder that is not theirs, a form that is never a text.
@@ -253,7 +253,7 @@ class ArrivalThroughTheAssistantTest(_ArrivalMedia, TestCase):
         self.assertIn('`start_audio_enhancer`', out['next_step_hint'])
 
 
-class ArrivalArgumentsAreDeclaredTest(TestCase):
+class ArrivalArgumentsComeFromTheWorkPortsTest(TestCase):
     """Les arguments qui prennent plusieurs fichiers sont ceux où arrive un fichier de TRAVAIL de la
     card (`tool_api.arrival_arguments`, le contrat port → argument du Studio) — annoncés comme une
     liste au modèle, dans le schéma JSON comme dans la liste texte, et eux seuls."""

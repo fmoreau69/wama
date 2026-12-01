@@ -32027,7 +32027,7 @@ fonctionnement diffère »). Confronté au code :
 - Doc : `CARD_DESIGN §11.11 G`, `WAMA_LLM` point 7, `mecanismes.py` (`queue_manipulation`),
   `docs/dev/briques.md` régénérée (mes hunks seuls).
 - Gardes : `tests_card_lot_from_files.AddToQueueTest` (+2), `tests_score_input` (jeton, `multiple`
-  rendu), `tests_arrival_consolidation.ArrivalArgumentsAreDeclaredTest` (+2),
+  rendu), `tests_arrival_consolidation.ArrivalArgumentsComeFromTheWorkPortsTest` (+2),
   `tests_born_app_tools` (consigne en liste). Contre-épreuves en processus : 7 neutralisations,
   7 rouges.
 

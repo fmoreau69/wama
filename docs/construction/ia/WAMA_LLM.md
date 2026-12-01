@@ -3138,7 +3138,7 @@ Fabien. Mesuré d'abord :
    la table commune des entrées (`INPUT_MODEL_MATCHING §6.13`), en cours dans une autre session ;
    ce qu'il touche est consigné à `PROJECT_STATUS §PALIER 2026-11-24, « LES CRÉATEURS DE
    L'ASSISTANT »`. Gardes : `tests_arrival_consolidation.ArrivalThroughTheAssistantTest`,
-   `ArrivalArgumentsAreDeclaredTest`, `tests_card_lot_from_files`, `tests_score_input`,
+   `ArrivalArgumentsComeFromTheWorkPortsTest` (renommée le 2026-12-01), `tests_card_lot_from_files`, `tests_score_input`,
    `tests_born_app_tools` (une consigne en liste).
    ✅ **Porté le 2026-11-25** (la session de la table des entrées l'a rendu : il ne touche pas
    ses tables ; `REMOVAL_LEDGER R246`). `add_to_enhancer` est le seul créateur de l'enhancer :

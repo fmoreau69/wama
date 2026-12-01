@@ -939,7 +939,7 @@ class Command(BaseCommand):
                             help=f"substitute/revert : {sorted(_SUBSTITUTABLE)} — fichier à passer "
                                  "en GÉNÉRÉ ; substitute static : recopier le static/ de la "
                                  "source ; substitute tests : recopier ses tests (l'oracle de "
-                                 "convergence) ; glue : sortie du rôle codegen à appliquer")
+                                 "convergence) ; substitute utils : recopier son utils/ ; glue : sortie du rôle codegen à appliquer")
         parser.add_argument('--from-manifest', default='',
                             help="create : crée l'app DE ZÉRO depuis un manifeste `app` FICHIER "
                                  "(ex. manifests/app_drafts/writer.json) — sans app source "
@@ -987,6 +987,8 @@ class Command(BaseCommand):
             self._resync_tests(app)
         elif action == 'substitute' and opts.get('target') == 'static':
             self._resync_static(app)
+        elif action == 'substitute' and opts.get('target') == 'utils':
+            self._resync_utils(app)
         elif action == 'substitute':
             self._substitute(app, opts.get('target'))
         elif action == 'revert':
@@ -1613,19 +1615,7 @@ class Command(BaseCommand):
         couvre `static/`, il n'y a pas de gabarit JS. Le JS d'une jumelle restait la copie du jour
         de sa création — `reader_01` interceptait encore le double-clic que le reader avait rendu
         à la visionneuse commune. Une jumelle née d'un manifeste n'a pas de source à suivre."""
-        entry = next((e for e in load_registry() if e['label'] == label), None)
-        if not entry:
-            raise CommandError(f'{label} absent du registre.')
-        src = entry.get('generated_from')
-        if not src:
-            raise CommandError(f"{label} est née d'un manifeste : son static/ n'a pas de source "
-                               "à suivre.")
-        twin_static = WAMA_DIR / label / 'static'
-        before = {p for p in twin_static.rglob('*') if p.is_file()} if twin_static.is_dir() else set()
-        written = set(_copy_package(src, label, only='static'))
-        orphans = sorted(before - written)
-        for path in orphans:
-            path.unlink()
+        entry, src, written, orphans = self._follow_source(label, 'static', 'son static/')
         # L'écho servi (`staticfiles/<label>/`) est retiré puis recollecté : `collectstatic` copie
         # sans retirer, un fichier disparu de la source y resterait servi.
         echo = BASE_DIR / 'staticfiles' / label
@@ -1653,22 +1643,7 @@ class Command(BaseCommand):
         `synthesizer_01` importait encore `tool_api.synthesize_text`, retiré de la source le
         2026-11-26 (`REMOVAL_LEDGER R250`) — la distance mesurée mêlait la jumelle et un oracle
         périmé. Une jumelle née d'un manifeste n'a pas de source à suivre."""
-        from wama.common.sandbox import is_test_module
-        entry = next((e for e in load_registry() if e['label'] == label), None)
-        if not entry:
-            raise CommandError(f'{label} absent du registre.')
-        src = entry.get('generated_from')
-        if not src:
-            raise CommandError(f"{label} est née d'un manifeste : ses tests n'ont pas de source "
-                               "à suivre.")
-        twin_dir = WAMA_DIR / label
-        before = {p for p in twin_dir.rglob('*.py')
-                  if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(twin_dir).parts)
-                  and is_test_module(p.relative_to(twin_dir).parts)}
-        written = set(_copy_package(src, label, only='tests'))
-        orphans = sorted(before - written)
-        for path in orphans:
-            path.unlink()
+        entry, src, written, orphans = self._follow_source(label, 'tests', 'ses tests')
         details = [f'{len(written)} module(s) de test recopié(s) de {src}',
                    f'{len(orphans)} copie(s) orpheline(s) retirée(s)']
         entry.setdefault('substituted', {})['tests'] = {
@@ -1676,6 +1651,49 @@ class Command(BaseCommand):
             'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
         _save_entry(entry)
         self.stdout.write(self.style.SUCCESS('tests : ' + ' ; '.join(details)))
+
+    def _resync_utils(self, label: str):
+        """Le `utils/` COPIÉ d'une jumelle SUIT sa source, comme son `static/` et ses tests : aucun
+        gabarit ne l'écrit (`model_config`, `auto_model`…), aucun geste n'y écrit (la glu va aux
+        tâches). Pourquoi (2026-12-01, revérification de l'alignement de l'imager) : `imager_01`
+        gardait la copie du 06/11 — `get_model_defaults` et la table des tailles, retirés de la
+        source (`REMOVAL_LEDGER R260`, `R261`). Une jumelle née d'un manifeste n'a pas de source."""
+        entry, src, written, orphans = self._follow_source(label, 'utils', 'son utils/')
+        details = [f'{len(written)} fichier(s) recopié(s) de {src}',
+                   f'{len(orphans)} copie(s) orpheline(s) retirée(s)']
+        entry.setdefault('substituted', {})['utils'] = {
+            'verdict': 'ok', 'details': details,
+            'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+        _save_entry(entry)
+        self.stdout.write(self.style.SUCCESS('utils : ' + ' ; '.join(details)))
+
+    def _follow_source(self, label: str, only: str, what: str):
+        """La part COPIÉE `only` d'une jumelle (`static`, `tests`, `utils`) recopiée depuis sa
+        source avec le renommage de sa création (`_copy_package(only=…)`, depuis le texte de la
+        SOURCE, donc jamais renommée deux fois), et les copies dont la source a disparu retirées.
+        Rend `(entrée du registre, source, écrits, orphelins)` — le corps commun des trois cibles."""
+        from wama.common.sandbox import is_test_module
+        entry = next((e for e in load_registry() if e['label'] == label), None)
+        if not entry:
+            raise CommandError(f'{label} absent du registre.')
+        src = entry.get('generated_from')
+        if not src:
+            raise CommandError(f"{label} est née d'un manifeste : {what} n'a pas de source "
+                               "à suivre.")
+        twin_dir = WAMA_DIR / label
+
+        def followed(path):
+            rel = path.relative_to(twin_dir).parts
+            if any(part in SKIP_DIRS for part in rel):
+                return False
+            return (path.suffix == '.py' and is_test_module(rel)) if only == 'tests' else rel[0] == only
+        before = ({p for p in twin_dir.rglob('*') if p.is_file() and followed(p)}
+                  if twin_dir.is_dir() else set())
+        written = set(_copy_package(src, label, only=only))
+        orphans = sorted(before - written)
+        for path in orphans:
+            path.unlink()
+        return entry, src, written, orphans
 
     def _revert(self, label: str, target: str):
         """Ramène UNE cible substituée à sa copie témoin (`.temoin`) — le geste qu'aucun

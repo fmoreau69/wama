@@ -1313,6 +1313,29 @@ class TwinStaticFollowsItsSourceTest(SimpleTestCase):
             with self.assertRaisesRegex(CommandError, 'manifeste'):
                 cmd_sandbox.Command()._resync_tests('writer_01')
 
+    def test_the_copied_utils_follow_their_source_and_a_retired_copy_goes(self):
+        """2026-12-01 : `imager_01/utils/model_config.py` kept the copy of its creation day —
+        `get_model_defaults`, retired from the source (`R261`). `substitute utils` copies the
+        folder again ; a copy whose source is gone is removed, nothing outside `utils/` moves."""
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'app' / 'utils').mkdir(parents=True)
+            (root / 'app' / 'utils' / 'model_config.py').write_text(
+                "from wama.app.models import X\n", encoding='utf-8')
+            (root / 'app_01' / 'utils').mkdir(parents=True)
+            (root / 'app_01' / 'utils' / 'retired.py').write_text('old = 1\n', encoding='utf-8')
+            (root / 'app_01' / 'views.py').write_text('kept = 1\n', encoding='utf-8')
+            registry = [{'label': 'app_01', 'generated_from': 'app'}]
+            with patch.object(cmd_sandbox, 'WAMA_DIR', root), \
+                    patch.object(cmd_sandbox, 'load_registry', return_value=registry):
+                _entry, src, written, orphans = cmd_sandbox.Command()._follow_source(
+                    'app_01', 'utils', 'son utils/')
+            self.assertEqual(('app', [root / 'app_01' / 'utils' / 'retired.py']), (src, orphans))
+            self.assertEqual({root / 'app_01' / 'utils' / 'model_config.py'}, written)
+            self.assertIn('wama.app_01.models', next(iter(written)).read_text(encoding='utf-8'))
+            self.assertFalse((root / 'app_01' / 'utils' / 'retired.py').exists())
+            self.assertEqual('kept = 1\n', (root / 'app_01' / 'views.py').read_text(encoding='utf-8'))
+
 
 class DeadCopiedCardsTest(SimpleTestCase):
     """Generated templates that hold left the COPIED cards on disk, included by nothing — they

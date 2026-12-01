@@ -449,6 +449,14 @@ STABLE_DIFFUSION_MODELS = {
 # Apache 2.0 — #1 open source (AI Arena), text rendering, 2K natif, character consistency
 # HF IDs : Qwen/Qwen-Image-2512 (20B, gen), Qwen/Qwen-Image-Edit-2511 (editing)
 # Backend : qwen_image_backend.py (diffusers-compatible)
+def _qwen_sampling(name: str) -> dict:
+    """Pas et guidage d'un modèle Qwen-Image, lus dans la table de SON moteur — une seule
+    déclaration (revérification du 2026-12-01 : la recopie de qwen-image-edit avait dérivé)."""
+    from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
+    spec = SUPPORTED_MODELS[name]
+    return {'default_steps': spec['default_steps'], 'default_guidance_scale': spec['default_true_cfg']}
+
+
 QWEN_IMAGE_MODELS = {
     'qwen-image-2': {
         'model_id': 'qwen-image-2',
@@ -470,13 +478,13 @@ QWEN_IMAGE_MODELS = {
         'composition': _pipeline_composition(transformer=True, text_encoder=True, vae=False),
         # 1024 natif par défaut, jusqu'à 2K (la forme entière `2048` disait le seul maximum).
         'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 2048,
-        # Alignés sur qwen_image_backend.SUPPORTED_MODELS (default_steps / default_true_cfg) :
-        # Qwen attend 50 étapes et un true_cfg de 4.0, PAS les 30/7.5 de l'ère SD. Ces clés
-        # deviennent les capacités `recommended_steps` / `_guidance` (`sampling_caps_from_declaration`),
-        # que l'écran écrit au choix du modèle et que la naissance d'un élément reçoit
-        # (`param_schema.model_presets`, 2026-12-01).
-        'default_steps': 50,
-        'default_guidance_scale': 4.0,
+        # LUS dans la table du moteur (`qwen_image_backend.SUPPORTED_MODELS`, `default_steps` /
+        # `default_true_cfg`) — recopiés à la main jusqu'au 2026-12-01, la copie de qwen-image-edit
+        # avait dérivé (50 ici, 40 au moteur). Qwen attend 50 étapes et un true_cfg de 4.0, PAS les
+        # 30/7.5 de l'ère SD. Ces clés deviennent les capacités `recommended_steps` / `_guidance`
+        # (`sampling_caps_from_declaration`), que l'écran écrit au choix du modèle et que la
+        # naissance d'un élément reçoit (`param_schema.model_presets`).
+        **_qwen_sampling('qwen-image-2'),
         'description': 'Qwen Image 2 (20B) — #1 open source, text rendering, native 2K',
         'description_long': "Qwen-Image 2 (Alibaba, 20B): among the best open-source image models, "
                             "remarkable rendering of text in the image and native 2K. Quality close "
@@ -502,8 +510,7 @@ QWEN_IMAGE_MODELS = {
         'composition': _pipeline_composition(transformer=True, text_encoder=True, vae=False),
         'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 2048,
         # Idem qwen-image-2 : valeurs du backend Qwen, pas celles de SD.
-        'default_steps': 50,
-        'default_guidance_scale': 4.0,
+        **_qwen_sampling('qwen-image-edit'),   # 40 pas au moteur (la copie disait 50)
         'description': 'Qwen Image Edit — multi-image editing, 14 images, 2K',
         'description_long': "Qwen-Image-Edit (Alibaba): instruction-guided image editing — "
                             "retouching, merging and composing up to 14 reference images, 2K "
