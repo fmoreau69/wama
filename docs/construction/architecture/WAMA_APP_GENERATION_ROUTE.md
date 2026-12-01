@@ -8955,6 +8955,16 @@ de mots et une piste d'oculométrie).
 >   convient pas — la règle de tout WAMA.
 > - *Ordre* : désactiver une card (✅ ci-dessus, cards dérivées), extraire une séquence en card, la
 >   synchronisation, puis les effets.
+>
+> **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
+> - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait
+>   les pistes du Composer (parties, mesures, tonalités, accords) à 0 — « des informations
+>   décorrélées de l'usage ». Une face ne montre une analyse à modèle qu'à l'app qui la DÉCLARE
+>   (`Producer.apps`, une jumelle par sa source), ou une fois analysée ; les règles toujours
+>   (`media_marks.asked_by`, la règle de l'analyse à l'arrivée, ramenée en une fonction). L'assistant
+>   la lit et la demande toujours (`card_tracks`).
+> - ⏳ *La zone temporelle dans la visionneuse et en plein écran* : elle ne se monte que sous
+>   l'aperçu de la card.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 

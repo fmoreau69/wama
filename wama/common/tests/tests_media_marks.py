@@ -544,6 +544,13 @@ class ArrivalAndFaceTest(TestCase):
         self.assertEqual({True}, {t.get('on_demand') for t in said['tracks']})
         self.assertEqual([], _WitnessTask.sent, 'a face that opens does not run a model')
         self.assertEqual({}, mm.face_marks('users/7/notes.txt'))
+        # 2026-12-01 (Fabien : the Composer's tracks at 0 under a Transcriber's input, « décorrélées
+        # de l'usage ») : a card's face shows a model analysis only to the app that asks it
+        # (`Producer.apps`), or once it was analysed — the rule tracks always.
+        self.assertTrue(mm.face_marks(song, app='imager')['tracks'])
+        self.assertEqual({}, mm.face_marks(song, app='transcriber'), 'not asked, not analysed')
+        self.assertEqual([self.RULE],
+                         [t['key'] for t in mm.face_marks(video, app='transcriber')['tracks']])
 
     def test_one_main_track_per_nature_and_apps_only_for_a_model(self):
         rival = mm.Producer(track=Track('witness_other', 'Other', kind=DataType.SEGMENTS,

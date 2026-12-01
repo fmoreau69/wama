@@ -172,6 +172,18 @@ def producers_for(rel: str) -> List[Producer]:
     return [p for p in producers().values() if nature in p.natures]
 
 
+def asked_by(producer: Producer, app: str) -> bool:
+    """Une card de l'app `app` DEMANDE-t-elle cette analyse ? Toute RÈGLE (sans modèle) ; une
+    analyse à modèle, pour les apps qui la déclarent (`Producer.apps` — une jumelle par sa source,
+    `sandbox.declaring_app`). La règle de l'analyse à l'arrivée d'un fichier, et celle de ce qu'une
+    face MONTRE (2026-12-01, Fabien : les pistes du Composer à 0 sous l'entrée d'une card du
+    Transcriber, « des informations décorrélées de l'usage qu'il a dans le Transcriber »)."""
+    if not producer.on_demand:
+        return True
+    from wama.common.sandbox import declaring_app
+    return bool(app) and declaring_app(app) in producer.apps
+
+
 def media_tracks(rel: str) -> Tuple[Track, ...]:
     """Les pistes automatiques d'un média (chemin relatif à MEDIA_ROOT), dites sur place — à
     passer avec lui au lecteur commun (`marks.read_tracks(rel, media_tracks(rel))`, `outline`,
@@ -357,7 +369,7 @@ def schedule_on_arrival(rel, app: str = '') -> List[str]:
     try:
         # Pur d'abord (la nature, ce que l'app demande) : un enregistrement de card sans média à
         # analyser — la plupart, une progression — ne lit rien du disque.
-        wanted = [p for p in producers_for(rel) if not p.on_demand or app in p.apps]
+        wanted = [p for p in producers_for(rel) if asked_by(p, app)]
         rel = stored_rel(rel) if wanted else ''
         # Prête, ou en échec (un échec se retente quand une page s'ouvre) : rien ne repart. Une
         # analyse partagée ne part qu'une fois — sous la clé de sa première piste.
@@ -368,20 +380,28 @@ def schedule_on_arrival(rel, app: str = '') -> List[str]:
         return []
 
 
-def face_marks(rel) -> dict:
+def face_marks(rel, app: str = None) -> dict:
     """Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
     `{'file', 'main', 'tracks': [{key, label, kind, count, start, end, status, on_demand?…}]}`, ou
     {} pour un fichier qu'aucun producteur n'analyse (2026-11-26, Fabien : « la piste doit suivre
     le média concerné par la preview »). `main` : la piste principale du FICHIER, que montre la
     ligne segmentée. Une face qui s'ouvre est une page qui s'ouvre : une règle se met en file, un
-    échec se retente ; une analyse à modèle ne part pas (elle se demande). Ne lève jamais."""
+    échec se retente ; une analyse à modèle ne part pas (elle se demande). Ne lève jamais.
+
+    `app` : l'app de la card qui montre la face (2026-12-01, Fabien : « ne s'afficher que quand le
+    fichier d'entrée en a besoin ») — une piste d'analyse à modèle que cette app ne demande pas
+    (`asked_by`) n'y est montrée que si elle a déjà été analysée ; elle reste lisible et
+    demandable ailleurs (l'assistant, `card_tracks`). None : toutes."""
     from wama.common.catalog.marks import outline
     try:
         rel = stored_rel(rel) if producers_for(rel) else ''
-        tracks = media_tracks(rel) if rel else ()
+        states = marks_state(rel, retry_failed=True) if rel else {}
+        tracks = tuple(
+            replace(p.track, source=_rows_of(p)) for p in (producers_for(rel) if rel else ())
+            if app is None or asked_by(p, app)
+            or (states.get(p.key) or {}).get('status') == 'ready')
         if not tracks:
             return {}
-        states = marks_state(rel, retry_failed=True)
         index = outline(rel, tracks)
         return {'file': rel, 'main': next((t.key for t in tracks if t.main), ''),
                 'tracks': [{'key': key, **said,
@@ -411,7 +431,7 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
     celle du fichier. {} quand la face n'a aucune piste. Ne lève jamais."""
     from wama.common.catalog.marks import describe, tracks_of
     try:
-        said = face_marks(rel) if rel else {}
+        said = face_marks(rel, app=card._meta.app_label) if rel else {}
         use = next((one for one in card_uses(card) if one['rel'] == said.get('file')), None)
         place = use['place'] if use else None
         prefix = f'{place}{PLACE_SEP}' if place is not None else ''
