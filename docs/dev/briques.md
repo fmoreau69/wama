@@ -3758,7 +3758,6 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
 - **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce qui la compose — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 ».
 - **API publique** (6) :
   - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` (même modèle) qui sont DÉSACTIVÉES — UNE
-  - `preload(items) -> None` — Lit en UNE requête l'état de chaque card de `items` et le retient sur l'instance — la page
   - `is_active(item) -> bool` — La card est-elle active ? Une card sans identifiant, ou sans ligne, l'est.
   - `set_active(item, active: bool) -> bool` — Active ou désactive la card. Rend True quand son état a changé. Lève `RuntimeError` quand
   - `inactive_roles(source) -> list` — Les rôles (`derived_role`, triés) des cards DÉRIVÉES de `source` qui sont désactivées — ce
@@ -3898,7 +3897,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
   - `decode_kept(path, target_sr: int, kept, channels: int=1)` — Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
   - `native_audio(path) -> tuple` — `(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
-  - `write_kept(path, kept, dest, rate: int=None, channels: int=None) -> str` — Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
+  - `write_kept(path, kept, dest, rate: int=None, channels: int=None, timeout: float=None) -> str` — Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
   - `kept_window_decoder(kept)` — Un `decode(path, sr, start, duration)` — la forme de `decode_window`, que les sondes de
   - `decode_for_pyannote(path, target_sr: int=16000)` — Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`
 
@@ -4265,6 +4264,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `producers() -> Dict[str, Producer]` — Tous les producteurs inscrits, par clé. Un producteur s'inscrit depuis le module DÉCLARANT
   - `media_rel(path) -> str` — Le chemin RELATIF à MEDIA_ROOT d'un média donné absolu ou relatif — par LA garde de
   - `producers_for(rel: str) -> List[Producer]` — Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit.
+  - `asked_by(producer: Producer, app: str) -> bool` — Une card de l'app `app` DEMANDE-t-elle cette analyse ? Toute RÈGLE (sans modèle) ; une
   - `media_tracks(rel: str) -> Tuple[Track, ...]` — Les pistes automatiques d'un média (chemin relatif à MEDIA_ROOT), dites sur place — à
   - `read_media_tracks(rel: str) -> Dict[str, List[dict]]` — Les marques des pistes automatiques d'un média, par le lecteur COMMUN et sous ses noms.
   - `marks_state(rel: str, *, schedule: bool=True, retry_failed: bool=False, asked: Tuple[str, ...]=()) -> Dict[str, dict]` — Où en est l'analyse de chaque piste automatique de ce média : `{clé: {'status': 'ready',
@@ -4275,7 +4275,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `card_tracks(card) -> Tuple[Track, ...]` — TOUTES les pistes qu'une card montre : celles que son app déclare (`marks.tracks_of`), puis
   - `card_marks_state(card, *, schedule: bool=True, retry_failed: bool=False, asked: Tuple[str, ...]=()) -> Dict[str, dict]` — Où en est l'analyse des pistes des fichiers d'une card, sous leurs clés de card
   - `schedule_on_arrival(rel, app: str='') -> List[str]` — Un fichier ARRIVE sur une card de l'app `app` (une entrée déposée, un résultat rendu) : ses
-  - `face_marks(rel) -> dict` — Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
+  - `face_marks(rel, app: str=None) -> dict` — Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
   - `card_face_marks(card, rel, axis: bool=False) -> dict` — Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
   - `cuts_of(holder, tracks, edits) -> Dict[str, List[List[float]]]` — La COUPE de chaque fichier d'un porteur : `{place: [[début, fin], …]}` — les plages
   - `card_cuts(card) -> Dict[str, List[List[float]]]` — La coupe de chaque fichier d'entrée d'une card (`cuts_of`) ; {} sans masque — une requête
