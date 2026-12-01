@@ -267,6 +267,23 @@ def _speak(job, ctx):
                 pass
 
 
+def _kept_audio(audio_path: str, kept, folder) -> str:
+    """Le son que la card GARDE (`kept`, sa coupe), bout à bout, écrit en WAV dans `folder` (le
+    dossier de travail du process) à la fréquence et aux canaux d'origine — décodé en un passage
+    par la brique commune (`audio_decode.decode_kept`). Pour un moteur qui ne lit qu'un fichier."""
+    import soundfile as sf
+    from wama.common.utils.audio_decode import decode_kept
+    from wama.common.utils.media_probe import probe_audio
+    probe = probe_audio(audio_path)
+    rate, channels = probe.get('sample_rate'), probe.get('channels')
+    if not rate or not channels:
+        raise ValueError("La fréquence ou les canaux de l'audio sont illisibles : sa coupe ne peut "
+                         "pas se décoder.")
+    path = os.path.join(str(folder), 'kept_audio.wav')
+    sf.write(path, decode_kept(audio_path, rate, kept, channels=channels).T, rate)
+    return path
+
+
 def _animate(job, ctx):
     """Process `animate` : l'avatar + l'audio → la vidéo (MuseTalk ou TalkingHead). L'audio vient
     du process `speak` ou de la card (mode standalone — une URL est rapatriée par le squelette
@@ -390,6 +407,13 @@ def _animate(job, ctx):
         _t_render = _time.time()
 
         with work_dir(f'avatarizer_job{job_id}') as travail:
+            # Ce que la card GARDE de son audio (`cut_inputs`, 2026-12-01) : l'avatar ne dit que
+            # ces plages, bout à bout. Les moteurs (MuseTalk en sous-processus, TalkingHead qui
+            # envoie le son au navigateur puis le mêle à la vidéo) ne prennent qu'un FICHIER : le son
+            # gardé s'écrit une fois, dans le dossier de travail du process, qui part avec lui.
+            kept = ctx.kept_ranges('work_audio')
+            if kept:
+                audio_path = _kept_audio(audio_path, kept, travail)
             if avatar_3d:
                 # Les lèvres viennent des MOTS, AUX HEURES OÙ ILS SONT DITS : l'audio est transcrit
                 # (brique commune qui délègue au backend Whisper du transcriber — mots DATÉS).
@@ -479,14 +503,19 @@ def _animate(job, ctx):
         # ------------------------------------------------------------------
         fields = {'output_video': rel_path}
 
-        # Durée du média (= durée audio) : métadonnée + taille pour le seeding ETA.
+        # Durée du média (= durée audio) : métadonnée + taille pour le seeding ETA. Sous une coupe,
+        # la durée GARDÉE — celle de la vidéo rendue (le son gardé est parti avec le dossier).
         _dur = 0.0
-        try:
-            import soundfile as _sf
-            _info = _sf.info(audio_path)
-            _dur = float(_info.frames) / float(_info.samplerate) if _info.samplerate else 0.0
-        except Exception:
-            _dur = 0.0
+        if kept:
+            from wama.common.utils.intervals import total_length
+            _dur = total_length(kept)
+        else:
+            try:
+                import soundfile as _sf
+                _info = _sf.info(audio_path)
+                _dur = float(_info.frames) / float(_info.samplerate) if _info.samplerate else 0.0
+            except Exception:
+                _dur = 0.0
         if _dur > 0:
             fields['duration_seconds'] = _dur
 

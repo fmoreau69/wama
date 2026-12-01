@@ -408,6 +408,40 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual(['de', 'en'], seen, "le 2ᵉ passage reprend la langue du 1ᵉʳ")
         self.assertEqual(['en', 'fr'], [s.language for s in result.segments])
 
+    def test_under_the_card_cut_only_the_kept_ranges_are_heard_and_dated_on_the_source(self):
+        """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card keeps [1, 2.5] and [4, 5] of a 6 s sound —
+        the engine hears two passes of 1.5 s and 1 s at the source's rate, never what is masked,
+        and their segments come back on the SOURCE axis (the preview's) ; the progress goes to
+        the end over the kept length."""
+        import tempfile
+        from types import SimpleNamespace
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, TranscriptionSegment
+        from wama.transcriber import workers
+        heard, ratios = [], []
+
+        def transcribe(audio_path, **kwargs):
+            info = sf.info(audio_path)
+            heard.append((round(info.duration, 2), info.samplerate))
+            kwargs['progress_callback'](1.0)
+            return TranscriptionResult(True, f'pass {len(heard)}', language='fr',
+                                       segments=[TranscriptionSegment('', 0.25, 0.75, 'x')])
+        backend = SimpleNamespace(max_audio_seconds=None, transcribe=transcribe)
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/six.wav'
+            sf.write(path, np.zeros(6 * 22050, dtype='float32'), 22050)
+            result = workers._transcribe_maybe_chunked(
+                backend, path, 6.0, {'progress_callback': ratios.append},
+                kept=[[1.0, 2.5], [4.0, 5.0]])
+        self.assertEqual([(1.5, 22050), (1.0, 22050)], heard)
+        self.assertEqual([(1.25, 1.75), (4.25, 4.75)],
+                         [(s.start_time, s.end_time) for s in result.segments])
+        self.assertEqual('pass 1\npass 2', result.text)
+        self.assertAlmostEqual(1.0, ratios[-1])
+        self.assertAlmostEqual(0.6, ratios[0], msg='the first pass is 1.5 s of 2.5 s kept')
+
     def test_long_audio_is_cut_in_a_pause_not_at_a_fixed_interval(self):
         """2026-10-02: fixed 30 s cuts sliced a word at every limit; LinTO, trained on utterances
         of 30 s at most, needs 30 s passes. A loud signal with ONE pause at 27–27.4 s → the first

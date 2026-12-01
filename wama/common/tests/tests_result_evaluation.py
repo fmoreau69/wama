@@ -491,6 +491,24 @@ class MeasuresWithoutReferenceTest(TestCase):
                          {k: kept['suggest'][k] for k in ('field', 'value')},
                          'the model setting of the card, drawn locally')
 
+    def test_under_the_card_cut_the_speech_is_measured_on_what_is_kept(self):
+        """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card masks [1, 3] of a 6 s sound the
+        transcription receives cut — a masked sentence is not lost text. The probe gets the kept
+        duration (4 s), the segments placed on the kept axis, and a decoder of that axis."""
+        from unittest import mock
+        from wama.transcriber.function_specs import PIPELINE
+        self.item.segments_json = [{'start_time': 0.0, 'end_time': 2.0, 'text': 'a'},
+                                   {'start_time': 3.5, 'end_time': 4.0, 'text': 'b'}]
+        self.item.save(update_fields=['segments_json'])
+        with mock.patch.object(type(PIPELINE), 'cut_of', return_value={'work_audio': [[1.0, 3.0]]}), \
+                mock.patch('wama.common.utils.audio_decode.probe_duration_seconds',
+                           return_value=6.0):
+            _written, probe = self._run()
+        args = probe.call_args
+        self.assertEqual([[0.0, 1.0], [1.5, 2.0]], args.args[1])
+        self.assertEqual(4.0, args.kwargs['duration_s'])
+        self.assertTrue(callable(args.kwargs['decode']), 'the windows are read on the kept axis')
+
     def test_no_suggestion_when_the_output_came_from_a_local_engine_or_is_complete(self):
         from wama.common.services import process_runs
         self._run(cloud=False)

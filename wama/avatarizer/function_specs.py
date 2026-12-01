@@ -100,7 +100,10 @@ PIPELINE = register_app_pipeline(_APP, (
                 # de la photo : une clé absente aux deux dates ne périme rien (`_watched_changed`).
                 watched=('audio_input', 'avatar_source', 'avatar_gallery_name', *_AVATAR_PORTS),
                 gpu=True, share=4, outputs=('output_video',),
-                eta='avatarizer.workers:avatarizer_eta_key_size'),
+                eta='avatarizer.workers:avatarizer_eta_key_size',
+                # La COUPE du son (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : l'avatar ne
+                # dit que les plages que la card garde.
+                cut_inputs=('work_audio',)),
     # Le process de SORTIE commun (`output_spec` : il surveille les réglages de sortie), sous la clé
     # `enhance` de ses lignes d'exécution : il joue aussi le visage (`workers._enhance`).
     output_spec(('animate',), key='enhance', label='Visage et sortie', share=3, gpu=True,

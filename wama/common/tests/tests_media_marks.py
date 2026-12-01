@@ -739,6 +739,58 @@ class MediaCutTest(SimpleTestCase):
         self.assertAlmostEqual(4.5 * 8000, kept_len, delta=40, msg='3.5 s + 1 s kept')
         self.assertAlmostEqual(12.0 * 8000, whole_len, delta=40, msg='no cut : the whole sound')
 
+    def test_an_interval_goes_from_one_axis_to_the_other_split_at_a_cut(self):
+        """2026-12-01 : a window (or a speaker turn) of the kept axis that spans a cut gives two
+        source ranges ; source segments land on the kept axis clipped, a masked one vanishes."""
+        from wama.common.utils import media_cut
+        kept = [[1.0, 3.0], [5.0, 6.0]]
+        self.assertEqual([[1.5, 3.0], [5.0, 5.5]], media_cut.source_ranges(kept, 0.5, 2.5))
+        self.assertEqual([[5.0, 6.0]], media_cut.source_ranges(kept, 2.0))
+        self.assertEqual([], media_cut.source_ranges(kept, 3.0, 4.0), 'past the kept length')
+        self.assertEqual([[0.0, 1.0], [1.5, 2.0], [2.0, 2.5]],
+                         media_cut.kept_spans([(0.5, 2.0), (3.2, 4.8), (2.5, 5.5)], kept))
+
+    def test_a_probe_reads_its_windows_on_the_kept_axis(self):
+        """2026-12-01 : the speech probes place their windows on the KEPT duration ; the decoder
+        they are handed reads them there, across a cut, never in a masked range."""
+        from wama.common.utils.audio_decode import kept_window_decoder
+        path = self._tone(seconds=6.0, layout='mono')
+        decode = kept_window_decoder([[0.0, 1.0], [4.0, 5.5]])
+        wave, rate = decode(path, 8000, 0.5, 1.0)
+        self.assertEqual(8000, rate)
+        self.assertAlmostEqual(8000, len(wave), delta=80, msg='0.5 s before the cut, 0.5 s after')
+        self.assertEqual(0, len(decode(path, 8000, 3.0, 1.0)[0]), 'past the kept length : nothing')
+        self.assertAlmostEqual(1.5 * 8000, len(decode(path, 8000, 1.0, None)[0]), delta=80)
+
+    def test_speaker_turns_heard_on_the_kept_sound_come_back_on_the_source_axis(self):
+        """2026-12-01 : the diarization pipeline hears only the kept ranges, end to end ; a turn
+        that spans the cut is split back on the source axis, where the segments are."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama.common.backends.pyannote_diarizer import PyannoteDiarizerBackend
+        path = self._tone(seconds=6.0, layout='mono')
+        heard = []
+
+        class _Turns:
+            def itertracks(self, yield_label=True):
+                return [(SimpleNamespace(start=0.0, end=1.2), None, 'A'),
+                        (SimpleNamespace(start=1.2, end=2.0), None, 'B')]
+
+        def pipeline(audio, **_):
+            heard.append(audio['waveform'].shape[-1] / audio['sample_rate'])
+            return _Turns()
+        diarizer = PyannoteDiarizerBackend()
+        segments = [SimpleNamespace(start_time=0.2, end_time=0.7, speaker_id=''),
+                    SimpleNamespace(start_time=4.05, end_time=4.15, speaker_id=''),
+                    SimpleNamespace(start_time=4.5, end_time=4.9, speaker_id='')]
+        with mock.patch.object(diarizer, 'load'):
+            diarizer._pipeline = pipeline
+            diarizer.diarize(path, segments, kept=[[0.0, 1.0], [4.0, 5.0]])
+        self.assertAlmostEqual(2.0, heard[0], delta=0.01, msg='only the kept 2 s are heard')
+        self.assertEqual(['A', 'A', 'B'], [s.speaker_id for s in segments],
+                         'turn A (0–1.2 kept) is 0–1 and 4.0–4.2 of the source, B is 4.2–5.0')
+
     def test_a_time_goes_from_the_source_to_the_kept_axis_and_back(self):
         """2026-12-01 : an engine that reads the whole source and renders only what is kept
         places each time on the kept axis (`kept_time` — None when masked) ; one that read the

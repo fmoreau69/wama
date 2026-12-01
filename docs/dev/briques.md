@@ -3792,16 +3792,18 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 ### Coupe d'une entrée (le média tel que la card l'emploie)
 
-Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par image prend les images gardées (`kept_frames`, à leur rang dans la source : la détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles (`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un moteur qui lit un tableau de son décode les plages bout à bout (`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` passent un temps d'un axe à l'autre. ⏳ transcription, description, avatar ; réordonner ; la visionneuse
+Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par image prend les images gardées (`kept_frames`, à leur rang dans la source : la détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles (`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un moteur qui lit un tableau de son décode les plages bout à bout (`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` passent un temps d'un axe à l'autre, `source_ranges` / `kept_spans` un intervalle (les tours des locuteurs, la couverture de la parole). Même jour : la transcription (chaque plage comme un morceau, ses sondes sur l'axe gardé — `audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier). ⏳ réordonner ; la visionneuse
 
 - **Domicile** : `wama/common/utils/media_cut.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : LA COUPE D'UNE ENTRÉE — ce qu'un traitement garde d'un média que la card a coupé.
-- **API publique** (7) :
+- **API publique** (9) :
   - `class CutRefused(ValueError)` — Une coupe qui ne peut pas se recevoir — sa raison se DIT sur la card (le squelette en fait
   - `cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool, video_filters: Sequence[str]=(), audio_filters: Sequence[str]=()) -> List[str]` — Les arguments ffmpeg qui gardent les plages `kept` (`[[début, fin], …]`, secondes de la
   - `kept_shifts(kept: Iterable[Iterable[float]]) -> List[tuple]` — Chaque plage gardée avec son DÉCALAGE : `(début, fin, décalage)`, où `décalage` est ce qu'il
   - `kept_time(t: float, kept: Iterable[Iterable[float]]) -> Optional[float]` — Le temps `t` de la SOURCE placé sur l'axe de ce qui est gardé ; None quand `t` tombe dans
   - `source_time(t: float, kept: Iterable[Iterable[float]]) -> float` — Le temps `t` de l'axe de ce qui est gardé ramené sur l'axe de la SOURCE — pure. Le geste
+  - `source_ranges(kept: Iterable[Iterable[float]], start: float, end: Optional[float]=None) -> List[List[float]]` — Les plages de la SOURCE que couvre `[start, end]` de l'axe de ce qui est gardé (`end`
+  - `kept_spans(spans: Iterable[Iterable[float]], kept: Iterable[Iterable[float]]) -> List[List[float]]` — Des intervalles de la SOURCE (`[(début, fin)]`, les segments d'un résultat daté) placés sur
   - `kept_frames(capture, kept=None, step: int=1)` — Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
   - `card_kept(card, port: str, rank: int=0) -> dict` — Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
 
@@ -3841,7 +3843,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
 
 - **Domicile** : `wama/common/utils/audio_decode.py`
 - **Module** : Décodage audio robuste pour WAMA (WSL où torchcodec/torchaudio est cassé).
-- **API publique** (9) :
+- **API publique** (10) :
   - `decode_audio(path, target_sr: int=16000, mono: bool=True)` — Décode un fichier audio en (ndarray float32, sample_rate), robuste aux formats
   - `decode_stereo(path, target_sr: int=44100)` — `((2, time) float32, target_sr)` — un mélange qu'on RECOMPOSE garde ses deux canaux
   - `resample(samples, rate: int, target_sr: int)` — Échantillons mono → float32 à `target_sr` (polyphase, scipy) ; inchangés s'ils y sont.
@@ -3850,6 +3852,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `probe_duration_seconds(path)` — Durée d'un média en secondes via ffprobe — SANS décoder (coût négligeable).
   - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
   - `decode_kept(path, target_sr: int, kept, channels: int=1)` — Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
+  - `kept_window_decoder(kept)` — Un `decode(path, sr, start, duration)` — la forme de `decode_window`, que les sondes de
   - `decode_for_pyannote(path, target_sr: int=16000)` — Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`
 
 ### Dégradation contrôlée d'un enregistrement de parole

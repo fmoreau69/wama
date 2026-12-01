@@ -94,6 +94,38 @@ def source_time(t: float, kept: Iterable[Iterable[float]]) -> float:
     return shifts[-1][1] if shifts else t
 
 
+def source_ranges(kept: Iterable[Iterable[float]], start: float,
+                  end: Optional[float] = None) -> List[List[float]]:
+    """Les plages de la SOURCE que couvre `[start, end]` de l'axe de ce qui est gardé (`end`
+    None : jusqu'au bout) — pure. Une fenêtre (ou un tour de parole) qui enjambe une coupe donne
+    deux plages, une de chaque côté. Le geste d'un moteur qui a lu les plages gardées bout à bout
+    et range un INTERVALLE sur l'axe de la source."""
+    start = float(start)
+    out = []
+    for low, high, shift in kept_shifts(kept):
+        a = max(low, start + shift)
+        b = high if end is None else min(high, float(end) + shift)
+        if b > a:
+            out.append([a, b])
+    return out
+
+
+def kept_spans(spans: Iterable[Iterable[float]], kept: Iterable[Iterable[float]]) -> List[List[float]]:
+    """Des intervalles de la SOURCE (`[(début, fin)]`, les segments d'un résultat daté) placés sur
+    l'axe de ce qui est gardé, rognés aux plages gardées — pure. Ce qui tombe dans une plage
+    masquée disparaît ; un intervalle qui enjambe une coupe en donne deux."""
+    shifts = kept_shifts(kept)
+    out = []
+    for begin, finish in spans:
+        if begin is None or finish is None:
+            continue
+        for low, high, shift in shifts:
+            a, b = max(low, float(begin)), min(high, float(finish))
+            if b > a:
+                out.append([a - shift, b - shift])
+    return out
+
+
 def kept_frames(capture, kept=None, step: int = 1):
     """Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
     le rang étant celui de l'image DANS LA SOURCE (les détections s'y rangent). Une image sur

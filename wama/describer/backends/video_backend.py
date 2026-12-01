@@ -28,16 +28,24 @@ def _noop(*_a, **_k):
 
 
 def caption_frames(input_path: str, options: dict = None, progress_callback=None,
-                   partial_callback=None, console=None, duration: float = None) -> list:
+                   partial_callback=None, console=None, duration: float = None,
+                   kept=None) -> list:
     """Les légendes des images-clés d'une vidéo — l'étape `frames` du pipeline
     (`function_specs.PIPELINE`) : `[{frame, time, description}]`. Une image toutes les 10 s,
     18 au plus (l'intervalle s'allonge au-delà de 3 min), décrites par BLIP sous « auto » ou par
-    le modèle de vision désigné (`options['vision_model']`)."""
+    le modèle de vision désigné (`options['vision_model']`).
+
+    `kept` (2026-12-01) : les plages que la card GARDE — les images se tirent sur leur seule durée
+    (`extract_frames`), et chaque légende est datée sur l'axe de la SOURCE (`media_cut.source_time`),
+    celui de l'aperçu."""
     options = options or {}
     progress = progress_callback or _noop
     partial = partial_callback or _noop
     console = console or _noop
-    if duration is None:
+    if kept:
+        from wama.common.utils.intervals import total_length
+        duration = total_length(kept)
+    elif duration is None:
         duration = get_video_duration(input_path)
 
     # Extract frames (1 frame every 10 seconds, max 18 frames for 3-minute video)
@@ -58,7 +66,8 @@ def caption_frames(input_path: str, options: dict = None, progress_callback=None
     # dossier part avec elles — y compris si l'analyse lève.
     from wama.common.utils.work_dir import work_dir
     with work_dir('describer_frames') as travail:
-        frames = extract_frames(input_path, frame_interval, max_frames, dest_dir=str(travail))
+        frames = extract_frames(input_path, frame_interval, max_frames, dest_dir=str(travail),
+                                **({'kept': kept} if kept else {}))
         console(f"Extracted {len(frames)} frames")
 
         progress(30)
@@ -66,10 +75,17 @@ def caption_frames(input_path: str, options: dict = None, progress_callback=None
         partial("Analyzing visual content...")
 
         if chosen and chosen != BLIP:
-            return describe_frames_with(chosen, frames, progress, console,
-                                        sampling=sampling_of(options, 'vision_'),
-                                        interval=frame_interval)
-        return describe_frames(frames, progress, console, interval=frame_interval)
+            captions = describe_frames_with(chosen, frames, progress, console,
+                                            sampling=sampling_of(options, 'vision_'),
+                                            interval=frame_interval)
+        else:
+            captions = describe_frames(frames, progress, console, interval=frame_interval)
+    if kept:
+        from wama.common.utils.media_cut import source_time
+        for caption in captions:
+            at = source_time(caption['time'], kept)
+            caption['time'] = int(at) if at == int(at) else round(at, 1)
+    return captions
 
 
 def instant_of(rank: int, interval: float):
@@ -102,8 +118,9 @@ def describe_video(input_path: str, options: dict = None,
     progress(15)
 
     try:
-        # Get video duration
-        duration = get_video_duration(input_path)
+        # Get video duration — sous une coupe de la card, la durée GARDÉE (`options['duration']`,
+        # posée par la glu, 2026-12-01) : la description dit ce que la card emploie.
+        duration = options.get('duration') or get_video_duration(input_path)
         console(f"Video duration: {int(duration)}s")
 
         frame_descriptions = options.get('frame_captions')
@@ -181,8 +198,13 @@ def get_video_duration(file_path: str) -> float:
     return 60.0  # Default to 1 minute
 
 
-def extract_frames(file_path: str, interval: int, max_frames: int, dest_dir: str = None) -> list:
+def extract_frames(file_path: str, interval: int, max_frames: int, dest_dir: str = None,
+                   kept=None) -> list:
     """Extrait des images du film, une toutes les `interval` secondes, dans `dest_dir`.
+
+    `kept` (2026-12-01, `ROUTE §10.7.14 ⑱`) : les plages que la card GARDE — les images se tirent
+    dans ces seules plages mises bout à bout, par le graphe commun de la coupe
+    (`media_cut.cut_graph`, la cadence à sa suite) ; leurs instants sont ceux de l'axe gardé.
 
     ⚠ `dest_dir` est FOURNI PAR L'APPELANT depuis le 2026-08-25. Auparavant la fonction
     créait son propre `mkdtemp` et ne le nettoyait pas — sans même annoncer de contrat.
@@ -202,9 +224,14 @@ def extract_frames(file_path: str, interval: int, max_frames: int, dest_dir: str
 
         from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
         _ff = get_ffmpeg_exe()
+        if kept:
+            from wama.common.utils.media_cut import cut_graph
+            pick = cut_graph(kept, video=True, audio=False, video_filters=[f'fps=1/{interval}'])
+        else:
+            pick = ['-vf', f'fps=1/{interval}']
         cmd = [
             _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
-            '-vf', f'fps=1/{interval}',
+            *pick,
             '-frames:v', str(max_frames),
             '-q:v', '2',
             adapt_path_for_ffmpeg(output_pattern, _ff),
@@ -312,11 +339,16 @@ def describe_frames_with(model: str, frames: list, progress=None, console=None,
     return descriptions
 
 
-def transcribe_track(file_path: str, asr_model: str = None, console=None, user=None) -> str:
+def transcribe_track(file_path: str, asr_model: str = None, console=None, user=None,
+                     kept=None) -> str:
     """Le texte parlé de la piste son d'une vidéo — l'étape `transcribe` du pipeline pour une
     vidéo. La piste est extraite (16 kHz mono), puis transcrite par le modèle retenu
     (`audio_backend.transcribe_speech`). Une piste illisible ou une transcription en échec rend
-    '' : la description se fait alors sans le son, comme avant le pipeline."""
+    '' : la description se fait alors sans le son, comme avant le pipeline.
+
+    `kept` (2026-12-01) : les plages que la card GARDE — l'extraction n'en prend que le son, bout à
+    bout, par le graphe commun de la coupe (`media_cut.cut_graph`). Un AUDIO coupé passe par ce
+    même geste : `-vn` ne retire qu'une image absente."""
     console = console or _noop
     temp_audio = None
 
@@ -326,8 +358,13 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
 
         from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
         _ff = get_ffmpeg_exe()
+        pick = []
+        if kept:
+            from wama.common.utils.media_cut import cut_graph
+            pick = cut_graph(kept, video=False, audio=True)
         cmd = [
             _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
+            *pick,
             '-vn', '-acodec', 'pcm_s16le',
             '-ar', '16000', '-ac', '1',
             adapt_path_for_ffmpeg(temp_audio, _ff),
@@ -340,8 +377,13 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
             return ""
 
         from .audio_backend import transcribe_speech
+        if kept:
+            from wama.common.utils.intervals import total_length
+            duration = total_length(kept)
+        else:
+            duration = get_video_duration(file_path)
         return transcribe_speech(temp_audio, asr_model, user=user, console=console,
-                                 duration=get_video_duration(file_path))
+                                 duration=duration)
 
     except Exception as e:
         logger.warning(f"Audio processing failed: {e}")

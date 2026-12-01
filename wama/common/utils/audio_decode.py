@@ -232,6 +232,23 @@ def decode_kept(path, target_sr: int, kept, channels: int = 1):
     return np.ascontiguousarray(flat[:frames * channels].reshape(frames, channels).T)
 
 
+def kept_window_decoder(kept):
+    """Un `decode(path, sr, start, duration)` — la forme de `decode_window`, que les sondes de
+    parole acceptent injectée (`speech_activity`, `spoken_language`) — dont la fenêtre se lit sur
+    l'axe de ce que la card GARDE (`kept`, sa coupe) : une sonde répartit alors ses fenêtres sur
+    la seule durée gardée, et n'écoute jamais une plage masquée. Mono, comme `decode_window`."""
+    from wama.common.utils.media_cut import source_ranges
+
+    def decode(path, target_sr=16000, start_s=0.0, duration_s=None, mono=True):
+        end = None if duration_s is None else float(start_s) + float(duration_s)
+        pieces = source_ranges(kept, start_s, end)
+        if not pieces:
+            import numpy as np
+            return np.zeros(0, dtype=np.float32), target_sr
+        return decode_kept(path, target_sr, pieces, channels=1)[0], target_sr
+    return decode
+
+
 def decode_for_pyannote(path, target_sr: int = 16000):
     """
     Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`

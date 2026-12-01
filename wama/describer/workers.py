@@ -127,13 +127,20 @@ def _transcribe_step(item, ctx):
     from .function_specs import nature_of
     key = ctx.ensure_model(asr_key(item))       # absent : la route l'installe, la tâche attend
     ctx.progress(5)
-    if nature_of(item) == 'video':
+    # Ce que la card GARDE de son média (`cut_inputs`) : la parole n'en est extraite que de ces
+    # plages, bout à bout — un audio coupé passe par la même extraction que la piste d'une vidéo.
+    kept = ctx.kept_ranges('work_file')
+    if kept and nature_of(item) != 'video':
+        from .backends.video_backend import transcribe_track
+        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user, kept=kept)
+    elif nature_of(item) == 'video':
         from .backends.video_backend import has_audio, transcribe_track
         if not has_audio(item.input_file.path):
             ctx.console("Vidéo sans piste son : rien à transcrire.")
             return {'fields': {'transcript': ''}, 'label': 'sans piste son',
                     'output_fingerprint': _fingerprint('')}
-        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user)
+        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user,
+                                **({'kept': kept} if kept else {}))
     else:
         from .backends.audio_backend import transcribe_speech
         text = transcribe_speech(item.input_file.path, key, user=item.user, console=ctx.console,
@@ -152,8 +159,11 @@ def _frames_step(item, ctx):
     opts = _options(item)
     chosen = vision_for(opts)
     ctx.ensure_model(catalog_key_of(chosen or BLIP))   # « auto » : BLIP (`caption_frames`)
+    # Ce que la card GARDE de sa vidéo (`cut_inputs`) : les images se tirent dans ces plages, et
+    # chaque légende reste datée sur la source (l'axe de l'aperçu).
+    kept = ctx.kept_ranges('work_file')
     captions = caption_frames(item.input_file.path, opts, progress_callback=ctx.progress,
-                              console=ctx.console)
+                              console=ctx.console, **({'kept': kept} if kept else {}))
     return {'fields': {'frame_captions': captions}, 'label': f'{len(captions)} images',
             'models': [catalog_key_of(chosen or BLIP)],
             'output_fingerprint': _fingerprint(captions),
@@ -182,6 +192,12 @@ def _describe_step(item, ctx):
         opts['transcript'] = item.transcript or ''
     if nature == 'video':
         opts['frame_captions'] = list(item.frame_captions or [])
+    # Sous une coupe de la card (`cut_inputs`), la description dit la durée qu'elle GARDE — le
+    # texte et les images qu'elle reprend n'en viennent déjà que de là.
+    kept = ctx.kept_ranges('work_file')
+    if kept:
+        from wama.common.utils.intervals import total_length
+        opts['duration'] = total_length(kept)
     from wama.common.utils.auto_model import is_auto
     designated = opts.get('vision_model' if nature == 'image' else 'llm_model')
     if nature == 'image':

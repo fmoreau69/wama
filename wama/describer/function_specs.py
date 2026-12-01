@@ -159,16 +159,19 @@ register(FunctionSpec(
 #: qu'ils périment (`Param.stales`, params.py) ; `PIPELINE.watched_of(spec)` réunit les deux.
 #: `gpu` : tous — la description, le résumé et la cohérence passent par un modèle de langage
 #: (Ollama hôte, sur la carte), que la file GPU sérialise (`ProcessSpec.gpu`).
+#: La COUPE (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : la parole et les images-clés ne
+#: viennent que des plages que la card garde (les légendes restent datées sur la source), et la
+#: description dit la durée gardée.
 PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('transcribe', label='Transcription', watched=('input_file',),
                 applies=_hears, gpu=True, share=4, eta='describer.workers:transcribe_eta',
-                result=f'{_SELF}:transcript_text'),
+                result=f'{_SELF}:transcript_text', cut_inputs=('work_file',)),
     ProcessSpec('frames', label='Images-clés', watched=('input_file',),
                 applies=_has_frames, gpu=True, share=3, eta='describer.workers:frames_eta',
-                result=f'{_SELF}:frames_text'),
+                result=f'{_SELF}:frames_text', cut_inputs=('work_file',)),
     ProcessSpec('describe', label='Description', depends_on=('transcribe', 'frames'),
                 watched=('input_file',), gpu=True, share=3, eta='describer.workers:describe_eta',
-                result=f'{_SELF}:description_text'),
+                result=f'{_SELF}:description_text', cut_inputs=('work_file',)),
     ProcessSpec('summarize', label='Résumé', depends_on=('describe',), degree=OPTIONAL,
                 toggle='generate_summary', gpu=True, share=1,
                 eta='describer.workers:summarize_eta', result=f'{_SELF}:summary_text',

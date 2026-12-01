@@ -215,16 +215,23 @@ def _offset_segments(segments, offset: float):
     return segments or []
 
 
-def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs: dict):
+def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs: dict,
+                              kept=None):
     """
     Transcrit l'audio. Si sa durée dépasse la capacité du moteur (`max_audio_seconds`,
     ex. VibeVoice ~55 min), le DÉCOUPE en morceaux, transcrit chacun et RECOLLE les
     timestamps (offset = début du morceau). Moteurs illimités (Whisper) → chemin direct.
 
+    `kept` (2026-12-01, `ROUTE §10.7.14 ⑱`) : les plages que la card GARDE (sa coupe) — chacune
+    est transcrite à part, comme un morceau (`_transcribe_kept`), ses temps recollés sur l'axe de
+    la SOURCE : la transcription reste datée sous l'aperçu, rien de masqué n'est entendu.
+
     Limite connue (v1) : coupes à intervalle fixe (sans recouvrement) → un mot à la
     frontière peut être imparfait ; et la diarisation est indépendante par morceau
     (les identifiants de locuteurs ne sont pas réconciliés d'un morceau à l'autre).
     """
+    if kept:
+        return _transcribe_kept(backend, audio_path, kwargs, kept)
     cap = getattr(backend, 'max_audio_seconds', None)
     if not cap or not duration or duration <= cap:
         return backend.transcribe(audio_path=audio_path, **kwargs)
@@ -256,6 +263,60 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
             merged.extend(_offset_segments(r.segments, offset))
             if r.text:
                 texts.append(r.text)
+        return TranscriptionResult(success=True, text='\n'.join(texts),
+                                   language=lang, segments=merged)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _transcribe_kept(backend, audio_path: str, kwargs: dict, kept):
+    """Les plages GARDÉES de l'audio, transcrites chacune comme un morceau : décodée à la fréquence
+    d'origine (`decode_window`, aucune perte pour le moteur, qui rééchantillonne à SON besoin),
+    passée au moteur par le même chemin que l'audio entier (`_transcribe_maybe_chunked` : un
+    moteur borné la découpe encore), ses temps recollés sur l'axe de la source (`_offset_segments`
+    — le geste des morceaux). Le contrat des moteurs prend un FICHIER : chaque plage en est un,
+    le temps de son passage, dans un dossier jetable — comme les morceaux d'un audio trop long."""
+    import shutil
+    import tempfile
+
+    import soundfile as sf
+    from wama.common.utils.audio_decode import decode_window
+    from wama.common.utils.media_probe import probe_audio
+    rate = probe_audio(audio_path).get('sample_rate')
+    if not rate:
+        raise ValueError("La fréquence de l'audio est illisible : sa coupe ne peut pas se décoder.")
+    kept = [[float(low), float(high)] for low, high in kept]
+    total = sum(high - low for low, high in kept) or 1.0
+    base_progress = kwargs.pop('progress_callback', None)
+    tmp = tempfile.mkdtemp(prefix='wama_kept_')
+    try:
+        merged, texts, lang, done = [], [], '', 0.0
+        for rank, (low, high) in enumerate(kept):
+            if base_progress:
+                kwargs['progress_callback'] = (
+                    lambda before, share: lambda r: base_progress(
+                        (before + share * max(0.0, min(1.0, r))) / total)
+                )(done, high - low)
+            wave, _ = decode_window(audio_path, rate, low, high - low)
+            if not len(wave):
+                done += high - low
+                continue
+            path = os.path.join(tmp, f'kept_{rank:03d}.wav')
+            sf.write(path, wave, rate)
+            r = _transcribe_maybe_chunked(backend, path, high - low, dict(kwargs))
+            os.remove(path)
+            if not r.success:
+                return r
+            lang = lang or (r.language or '')
+            for seg in r.segments:
+                seg.language = seg.language or r.language or None
+            # Comme d'un morceau au suivant : une plage qui hésite reprend la langue de la précédente.
+            if 'fallback_language' in kwargs and r.language:
+                kwargs['fallback_language'] = r.language
+            merged.extend(_offset_segments(r.segments, low))
+            if r.text:
+                texts.append(r.text)
+            done += high - low
         return TranscriptionResult(success=True, text='\n'.join(texts),
                                    language=lang, segments=merged)
     finally:
@@ -373,7 +434,18 @@ def transcribe_without_preprocessing(self, transcript_id: int, process: str = No
     return _run_transcription(self, transcript_id, process)
 
 
-def _vad_filter_for(t, audio_path: str) -> bool:
+def _probed(t, kept) -> tuple:
+    """`(durée, decode)` qu'une sonde de l'audio écoute : sous une coupe (`kept`), la durée gardée
+    et un décodeur qui lit l'axe gardé (`audio_decode.kept_window_decoder`) — la sonde répartit
+    ses fenêtres sur ce que la card garde, jamais sur une plage masquée ; sinon l'audio entier."""
+    if not kept:
+        return float(t.duration_seconds or 0), None
+    from wama.common.utils.audio_decode import kept_window_decoder
+    from wama.common.utils.intervals import total_length
+    return total_length(kept), kept_window_decoder(kept)
+
+
+def _vad_filter_for(t, audio_path: str, kept=None) -> bool:
     """Le réglage `vad_mode` de la card → le `vad_filter` de Whisper. En « auto », la sonde
     `speech_activity` confronte le VAD à l'énergie du signal : s'il rejette la parole (champ
     lointain), on transcrit SANS filtre. La console dit la décision DANS LES DEUX CAS, avec ses
@@ -385,7 +457,8 @@ def _vad_filter_for(t, audio_path: str) -> bool:
         return mode == 'on'
     try:
         from wama.common.utils.speech_activity import vad_rejects_speech
-        probe = vad_rejects_speech(audio_path, float(t.duration_seconds or 0))
+        duration, decode = _probed(t, kept)
+        probe = vad_rejects_speech(audio_path, duration, **({'decode': decode} if decode else {}))
     except Exception as exc:
         _console(t.user_id, f"Sonde du filtre de parole impossible ({exc}) — filtre gardé.",
                  level='warning')
@@ -402,7 +475,7 @@ def _vad_filter_for(t, audio_path: str) -> bool:
     return True
 
 
-def _language_plan(t, audio_path: str, backend, ensure_model=None) -> tuple:
+def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None) -> tuple:
     """Le réglage `language_mode` de la card → (« single » | « multi », langue imposée ou None,
     langue de repli ou None).
 
@@ -437,7 +510,9 @@ def _language_plan(t, audio_path: str, backend, ensure_model=None) -> tuple:
             return ('multi' if mode == 'multi' else 'single'), None, None
     try:
         from wama.common.utils.spoken_language import languages_heard, probe_languages
-        heard = languages_heard(probe_languages(audio_path, float(t.duration_seconds or 0)))
+        duration, decode = _probed(t, kept)
+        heard = languages_heard(probe_languages(audio_path, duration,
+                                                **({'decode': decode} if decode else {})))
     except Exception as exc:
         _console(t.user_id, f"Sonde des langues impossible ({exc}) — une langue par passage.",
                  level='warning')
@@ -635,6 +710,10 @@ def _transcribe_step(t, ctx):
         clear('transcriber', t)
 
         cleaned_path = _listened_audio(t, 'transcribe')
+        # Ce que la card GARDE de son audio (`cut_inputs`) : les sondes et le moteur n'entendent
+        # que ces plages, et les segments restent datés sur la source (l'audio préparé, nivelé ou
+        # débruité, garde l'axe de la source : la coupe s'y lit pareil).
+        kept = ctx.kept_ranges('work_audio')
 
         if not BACKENDS_AVAILABLE:
             raise RuntimeError("Backend system not available")
@@ -696,9 +775,9 @@ def _transcribe_step(t, ctx):
         # Filtre de parole : par CAPACITÉ déclarée (`supports_vad_filter`), plus par le nom
         # `whisper` — Albert le reçoit depuis le 2026-10-01 (même jumeau que la diarisation).
         if getattr(backend, 'supports_vad_filter', False):
-            transcribe_kwargs['vad_filter'] = _vad_filter_for(t, cleaned_path)
+            transcribe_kwargs['vad_filter'] = _vad_filter_for(t, cleaned_path, kept)
         language_mode, forced_language, fallback_language = _language_plan(
-            t, cleaned_path, backend, ensure_model=ctx.ensure_model)
+            t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept)
         if language_mode == 'multi' and backend.name == 'whisper':
             transcribe_kwargs['multilingual'] = True
         elif forced_language:
@@ -713,7 +792,7 @@ def _transcribe_step(t, ctx):
 
         # Découpe automatiquement si l'audio dépasse la capacité du moteur (recolle les timestamps).
         result: TranscriptionResult = _transcribe_maybe_chunked(
-            backend, cleaned_path, float(t.duration_seconds or 0), transcribe_kwargs
+            backend, cleaned_path, float(t.duration_seconds or 0), transcribe_kwargs, kept=kept
         )
 
         if not result.success:
@@ -834,8 +913,12 @@ def _diarize_step(t, ctx):
     _console(t.user_id, "Diarisation des locuteurs (pyannote)…")
     _set_partial_text(t.id, "🔎 Identification des locuteurs…\n")
     ctx.progress(5)
+    # Ce que la card GARDE de son audio (`cut_inputs`) : les locuteurs se distinguent sur ces seules
+    # plages — une voix masquée ne pèse pas dans leur regroupement.
+    kept = ctx.kept_ranges('work_audio')
     segments = diarize(_listened_audio(t, 'diarize'), segments,
-                       model=getattr(t, 'diarization_model', None))
+                       model=getattr(t, 'diarization_model', None),
+                       **({'kept': kept} if kept else {}))
     _run_state(t)['segments'] = segments
     _save_segments(t, segments)
     _console(t.user_id, "Diarisation terminée ✓")

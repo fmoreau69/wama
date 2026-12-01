@@ -9919,8 +9919,28 @@ logique »*).
       l'Enhancer (`work_file`, `work_audio`). Gardes : `RenderVideoTest` (trois sons : recopié
       mp4/mkv, réencodé), `FrameDetectionLoopTest` (coupe, décimation, voie YOLO),
       `MediaCutTest` (axes, son décodé, fenêtres) ; contre-épreuves six sur six.
-    - *⏳ Restes de la coupe* : la transcription, la description et l'avatar (le son de
-      l'Avatarizer) ; leurs résultats datés recevront les plages comme la détection. Réordonner n'est pas rendu (les
+    - *✅ 2026-12-01 — le Transcriber, le Describer et l'Avatarizer la reçoivent* (même demande).
+      Transcriber : chaque plage gardée se transcrit comme un morceau d'un audio trop long
+      (`workers._transcribe_kept`, décodée à la fréquence d'origine, ses segments recollés sur la
+      source par `_offset_segments`) ; les deux sondes (filtre de parole, langues) répartissent
+      leurs fenêtres sur la durée gardée (`audio_decode.kept_window_decoder`, injecté comme dans
+      `speech_activity`) ; les locuteurs n'entendent que les plages, leurs tours reviennent sur
+      la source (`media_cut.source_ranges` : un tour qui enjambe une coupe en donne deux) ; la
+      mesure commune de couverture de la parole (`result_evaluation._speech_coverage`) se fait
+      sur ce que la card garde (`media_cut.kept_spans`) — une phrase masquée n'est pas un texte
+      perdu. La préparation (nivellement, débruitage) traite l'audio entier : sa sortie garde
+      l'axe de la source, que la transcription lit coupé ; l'alignement d'un texte importé suit
+      le texte. Describer : la parole et les images-clés ne s'extraient que des plages gardées
+      (le graphe commun `cut_graph` dans ses deux commandes ffmpeg), chaque légende datée sur
+      la source (`source_time`), la description dit la durée gardée. Avatarizer : ses moteurs ne
+      lisent qu'un FICHIER (MuseTalk en sous-processus, TalkingHead qui envoie le son au
+      navigateur) — le son gardé s'écrit une fois, dans le dossier de travail du process
+      (`workers._kept_audio`, `decode_kept`), seul cas où un fichier ne s'évite pas. Gardes :
+      `tests_editor` (plages entendues et datées), `MediaCutTest` (intervalles, fenêtres d'une
+      sonde, tours des locuteurs), `tests_result_evaluation` (couverture coupée),
+      `CaptionInstantsTest`, `TheAvatarSaysOnlyWhatTheCardKeepsTest` ; contre-épreuves huit sur
+      huit.
+    - *⏳ Restes de la coupe* : réordonner n'est pas rendu (les
       plages gardées suivent l'ordre de la source). La visionneuse a son axe : elle ne saute pas
       encore. Relevé à la revérification du même soir (lecture du code livré) : le graphe de la
       coupe garde l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à

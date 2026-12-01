@@ -126,6 +126,9 @@
           "checks": [
             "speech_coverage"
           ],
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "required",
           "eta": "transcriber.workers:transcribe_eta",
           "gpu": true,
@@ -180,6 +183,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "optional",
           "eta": "transcriber.workers:diarize_eta",
           "gpu": true,

@@ -47,6 +47,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_audio"
+          ],
           "degree": "required",
           "eta": "avatarizer.workers:avatarizer_eta_key_size",
           "gpu": true,

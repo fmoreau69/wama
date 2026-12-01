@@ -215,11 +215,16 @@ PIPELINE = register_app_pipeline(_APP, (
     # les locuteurs écoutent l'original ; l'audio préparé reste produit et ÉCOUTABLE (correction).
     # `checks` (même jour, décision de Fabien) : la part de la parole que la transcription couvre
     # — un texte perdu (moteur distant, filtre de parole, débruitage) se voit sur sa ligne.
+    # La COUPE (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : la transcription et les locuteurs
+    # n'entendent que les plages que la card garde, leurs segments restent datés sur la source. La
+    # préparation (nivellement, débruitage) traite l'audio entier : sa sortie garde l'axe de la
+    # source, que la transcription lit coupé. L'alignement d'un texte importé suit le texte, qui
+    # couvre l'enregistrement entier.
     ProcessSpec('transcribe', label='Transcription', depends_on=('level', 'denoise'),
                 upstream_switch='use_prepared_audio', checks=('speech_coverage',),
                 applies=_transcribes, gpu=True, card_model=True, share=17,
                 eta='transcriber.workers:transcribe_eta',
-                result=f'{_DOCUMENTS}:transcription_text'),
+                result=f'{_DOCUMENTS}:transcription_text', cut_inputs=('work_audio',)),
     # L'import relit un document (quelques secondes) : pas d'ETA propre, sa dernière durée suffit.
     ProcessSpec('import', label='Import', watched=('work_result',),
                 applies=_has_existing_result, share=1, result=f'{_DOCUMENTS}:transcription_text'),
@@ -228,7 +233,8 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('diarize', label='Locuteurs', depends_on=('transcribe', 'import', 'align'),
                 degree=OPTIONAL, toggle='enable_diarization', upstream_switch='use_prepared_audio',
                 applies=_diarize_applies, gpu=True, share=1, eta='transcriber.workers:diarize_eta',
-                result=f'{_DOCUMENTS}:diarization_segments', result_format='segments'),
+                result=f'{_DOCUMENTS}:diarization_segments', result_format='segments',
+                cut_inputs=('work_audio',)),
     # Résumé et cohérence lisent le texte ET ses locuteurs (le compte-rendu de réunion les cite,
     # la cohérence par segment s'écrit sur les segments que la diarisation réécrit). `gpu` : un
     # modèle de langage (Ollama hôte, sur la carte), que la file GPU sérialise (`ProcessSpec.gpu`).

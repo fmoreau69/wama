@@ -93,17 +93,20 @@ PROBE_WINDOWS = 24
 
 
 def probe_languages(path, duration_s: float, windows: int = PROBE_WINDOWS,
-                    window_s: float = PROBE_WINDOW_SECONDS) -> list:
+                    window_s: float = PROBE_WINDOW_SECONDS, decode=None) -> list:
     """[(langue, probabilité)] de fenêtres RÉPARTIES sur tout l'audio (pas seulement le début :
     une réunion peut s'ouvrir sur une autre langue que celle qu'elle parle). Modèle `tiny` sur
-    CPU — aucune VRAM, quelques secondes."""
-    from wama.common.utils.audio_decode import decode_window
+    CPU — aucune VRAM, quelques secondes. `decode` : la forme de `audio_decode.decode_window`,
+    injectable comme dans `speech_activity` — sous une coupe, celui qui lit l'axe de ce que la card
+    garde (`kept_window_decoder`, `duration_s` étant alors la durée gardée)."""
+    if decode is None:
+        from wama.common.utils.audio_decode import decode_window as decode
     duration_s = float(duration_s or 0)
     count = max(1, min(windows, int(duration_s // window_s) or 1))
     heard, identifier = [], None
     for i in range(count):
         start = max(0.0, (i + 0.5) * duration_s / count - window_s / 2) if duration_s else 0.0
-        audio, _ = decode_window(path, target_sr=SAMPLE_RATE, start_s=start, duration_s=window_s)
+        audio, _ = decode(path, target_sr=SAMPLE_RATE, start_s=start, duration_s=window_s)
         if audio is None or not len(audio):
             continue
         identifier = identifier or _identifier()      # chargé à la première fenêtre lue, comme avant

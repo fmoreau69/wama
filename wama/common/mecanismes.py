@@ -4005,8 +4005,12 @@ MECHANISMS = (
               "(`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un "
               "moteur qui lit un tableau de son décode les plages bout à bout "
               "(`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` "
-              "passent un temps d'un axe à l'autre. ⏳ transcription, description, avatar ; "
-              "réordonner ; la visionneuse",
+              "passent un temps d'un axe à l'autre, `source_ranges` / `kept_spans` un "
+              "intervalle (les tours des locuteurs, la couverture de la parole). Même jour : la "
+              "transcription (chaque plage comme un morceau, ses sondes sur l'axe gardé — "
+              "`audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) "
+              "et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier). "
+              "⏳ réordonner ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),

@@ -527,8 +527,24 @@ def _speech_coverage(app_id: str, item, pipeline, spec, model_key: str) -> Optio
     from wama.common.utils.audio_decode import probe_duration_seconds
     from wama.common.utils.speech_activity import COVERAGE_FLOOR, speech_coverage
     segments = evaluation.result_segments(item) or []
-    measured = speech_coverage(path, [(s.get('start_time'), s.get('end_time')) for s in segments],
-                               duration_s=probe_duration_seconds(path) or 0)
+    spans = [(s.get('start_time'), s.get('end_time')) for s in segments]
+    duration = probe_duration_seconds(path) or 0
+    # Sous une COUPE que le process reçoit (`cut_inputs`, 2026-12-01) : la parole se mesure sur ce
+    # que la card GARDE — une phrase masquée n'est pas un texte perdu. Les fenêtres se répartissent
+    # sur l'axe gardé, les segments y sont placés.
+    hidden = [span for spans_of_port in pipeline.cut_of(spec, item).values()
+              for span in spans_of_port]
+    options = {}
+    if hidden and duration:
+        from wama.common.catalog.marks import kept_ranges
+        from wama.common.utils.audio_decode import kept_window_decoder
+        from wama.common.utils.intervals import merge_intervals, total_length
+        from wama.common.utils.media_cut import kept_spans
+        kept = kept_ranges(merge_intervals(hidden), duration)
+        spans = kept_spans(spans, kept)
+        duration = total_length(kept)
+        options['decode'] = kept_window_decoder(kept)
+    measured = speech_coverage(path, spans, duration_s=duration, **options)
     if measured['ratio'] is None:
         return None
     percent = round(measured['ratio'] * 100)

@@ -31,6 +31,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "eta": "describer.workers:transcribe_eta",
           "gpu": true,
@@ -51,6 +54,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "eta": "describer.workers:frames_eta",
           "gpu": true,
@@ -73,6 +79,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "eta": "describer.workers:describe_eta",
           "gpu": true,

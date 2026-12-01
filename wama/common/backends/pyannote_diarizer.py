@@ -220,9 +220,15 @@ class PyannoteDiarizerBackend(BaseModelBackend):
         num_speakers: Optional[int] = None,
         hf_token: Optional[str] = None,
         model: Optional[str] = None,
+        kept: Optional[list] = None,
     ) -> list:
         """
         Run speaker diarization and assign speaker_id to each segment.
+
+        `kept` (2026-12-01, `ROUTE §10.7.14 ⑱`) : les plages que la card GARDE (sa coupe) — le
+        pipeline n'entend qu'elles, bout à bout (`decode_kept`), et ses tours reviennent sur
+        l'axe de la source (`media_cut.source_ranges` : un tour qui enjambe une coupe en donne
+        deux), celui des segments.
 
         Args:
             audio_path:   Path to the audio file.
@@ -247,7 +253,14 @@ class PyannoteDiarizerBackend(BaseModelBackend):
                 diarize_kwargs["num_speakers"] = num_speakers
 
             # Pre-load audio as tensor to avoid torchcodec/FFmpeg dependency in pyannote
-            audio_input = self._preload_audio(audio_path)
+            if kept:
+                import torch
+
+                from wama.common.utils.audio_decode import decode_kept
+                audio_input = {'waveform': torch.from_numpy(decode_kept(audio_path, 16000, kept)),
+                               'sample_rate': 16000}
+            else:
+                audio_input = self._preload_audio(audio_path)
 
             logger.info(f"[pyannote] Diarizing: {audio_path}")
             diarization = pipeline(audio_input, **diarize_kwargs)
@@ -265,6 +278,10 @@ class PyannoteDiarizerBackend(BaseModelBackend):
                 (turn.start, turn.end, speaker)
                 for turn, _, speaker in annotation.itertracks(yield_label=True)
             ]
+            if kept:
+                from wama.common.utils.media_cut import source_ranges
+                dia_turns = [(low, high, speaker) for start, end, speaker in dia_turns
+                             for low, high in source_ranges(kept, start, end)]
             logger.info(f"[pyannote] {len(dia_turns)} diarization turns found")
 
             # Assign speaker to each Whisper segment by maximum time overlap
@@ -340,9 +357,11 @@ def diarize(
     num_speakers: Optional[int] = None,
     hf_token: Optional[str] = None,
     model: Optional[str] = None,
+    kept: Optional[list] = None,
 ) -> list:
-    """Diarise `segments` (voir `PyannoteDiarizerBackend.diarize`)."""
-    return get_diarizer().diarize(audio_path, segments, num_speakers, hf_token, model=model)
+    """Diarise `segments` (voir `PyannoteDiarizerBackend.diarize`) ; `kept` : la coupe de la card."""
+    return get_diarizer().diarize(audio_path, segments, num_speakers, hf_token, model=model,
+                                  kept=kept)
 
 
 def unload_pipeline() -> bool:

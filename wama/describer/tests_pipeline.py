@@ -327,6 +327,38 @@ class CaptionInstantsTest(SimpleTestCase):
         self.assertEqual([20], sampled)
         self.assertEqual([(1, 10), (2, 30)], [(c['frame'], c['time']) for c in captions])
 
+    def test_under_the_card_cut_frames_come_from_the_kept_ranges_dated_on_the_source(self):
+        """2026-12-01 (`ROUTE §10.7.14 ⑱`) : a real 3 s video, the card keeps [0, 1] and [2, 3] ;
+        one frame a second is drawn from the kept 2 s only (ffmpeg, the common cut graph). And
+        the captions are dated on the SOURCE axis : keeping [0, 10] and [30, 40], the frames of
+        the kept 20 s (every 10 s, at 5 and 15 s of the kept axis) are at 5 s and 35 s."""
+        import shutil
+        import tempfile
+
+        from wama.common.tests.helpers import video_with_sound
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+        from wama.describer.backends import video_backend
+        if not get_ffmpeg_exe():
+            self.skipTest('ffmpeg absent')
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        source = video_with_sound(folder, 'clip.mp4', 'aac')
+        kept = [[0.0, 1.0], [2.0, 3.0]]
+        drawn = video_backend.extract_frames(source, 1, 18, dest_dir=folder, kept=kept)
+        self.assertEqual(2, len(drawn), 'one frame per kept second')
+
+        def describe(frames, progress, console, interval=10):
+            return [{'frame': i + 1, 'time': video_backend.instant_of(i, interval),
+                     'description': 'x'} for i, _ in enumerate(frames)]
+        with mock.patch.object(video_backend, 'describe_frames', describe), \
+                mock.patch.object(video_backend, 'extract_frames',
+                                  side_effect=lambda *a, **kw: ['f1.jpg', 'f2.jpg']) as extract:
+            long_kept = [[0.0, 10.0], [30.0, 40.0]]
+            captions = video_backend.caption_frames(source, {}, kept=long_kept)
+        self.assertEqual(long_kept, extract.call_args.kwargs['kept'])
+        self.assertEqual(10, extract.call_args.args[1], 'the interval of the kept 20 s')
+        self.assertEqual([5, 35], [c['time'] for c in captions])
+
     def test_the_captions_of_a_card_are_its_marks_under_the_common_names(self):
         from wama.common.catalog import marks
         card = SimpleNamespace(_meta=Description._meta, frame_captions=[
