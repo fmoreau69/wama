@@ -326,6 +326,11 @@ encore une fonction ? »). Le formalisme WAMA borne déjà par le **mode de cons
 installable* », `manifests/builtin/library.py`), `FunctionSpec` exige des ports typés. Ni l'un ni
 l'autre ne parle de volume.
 
+> ⚠ **2026-12-01 (décision de Fabien)** : le bornage ci-dessous reste, mais le kind `plugin` est
+> destiné aux EFFETS et INSTRUMENTS externes que l'utilisateur ajoute (VST3, LV2, LUT…), chargés
+> par un hôte ; les vues synchronisées d'une session sont des BRIQUES D'INTERFACE des surfaces
+> (`registerBrick`), plus des plugins (`WAMA_MANIFEST_SPEC.md §6bis`, `WAMA_CONCEPTS.md`).
+
 > **Règle universelle : on ne classe pas ce qu'une chose EST, on déclare comment elle se CONSOMME.**
 
 | Question (falsifiable) | Oui → | Nature |

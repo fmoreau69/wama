@@ -348,9 +348,10 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   `WamaMediaPreview.tileHtml`, décidée par le type que le serveur résout, `preview_mime` ; la
   grille d'une sortie multiple la lit aussi), sorties vidéo du cam_analyzer en liens bruts, sortie
   vidéo du face_analyzer à la main (📌 SORTIS du ④ par Fabien le 2026-10-28 : ce n'est pas l'aperçu
-  qui doit les lire — le lecteur vidéo d'une analyse est un PLUGIN GRAPHIQUE du monde Data,
-  synchronisé par le magnéto (`WAMA_DATA_WORLD.md §9ter.4`, `⑥ Le Visualizer`) ; ordre : les plugins
-  graphiques du monde Data, puis le portage du monde Lab sur les briques communes, qu'il hérite des
+  qui doit les lire — le lecteur vidéo d'une analyse est une BRIQUE D'INTERFACE du monde Data
+  (dite alors « plugin graphique », `WAMA_CONCEPTS.md`), synchronisée par le magnéto
+  (`WAMA_DATA_WORLD.md §9ter.4`, `⑥ Le Visualizer`) ; ordre : les briques d'interface du monde
+  Data, puis le portage du monde Lab sur les briques communes, qu'il hérite des
   mondes Médias et Data sur tous ses aspects. Constats relus au code pour ces chantiers :
   `PROJECT_STATUS §PALIER 2026-10-28 « APERÇU ④ : la vignette commune »`), `brick-html-preview.js` (seconde iframe isolée ; ➡ CONFIÉ à la session
   « Briques UI » le 2026-10-28, passation au même palier : le cadre sans permission s'écrit trois
@@ -4989,7 +4990,9 @@ au manifeste reste ⏳ (aucune occurrence dans `wama/common/manifests`).*
 ① modèles → catalogue `AIModel` + manifestes `model` (write-back + export corpus : FAITS) ;
 ② fonctions mathématiques → kind `function` (write-back `UserFunction` : FAIT ; vision
 « fonction = card » du monde DATA) ; ③ pipelines → kind `pipeline` (write-back À FAIRE — LE
-maillon de l'interop) ; ④ plugins de visualisation → monde DATA (dernier, le moins formalisé).
+maillon de l'interop) ; ④ plugins de visualisation → monde DATA (dernier, le moins formalisé ;
+devenus les briques d'interface des surfaces — le kind `plugin` reçoit depuis le 2026-12-01 les
+effets et instruments externes, `WAMA_CONCEPTS.md`).
 
 ---
 
@@ -8985,7 +8988,11 @@ de mots et une piste d'oculométrie).
 >   séparation reste telle quelle (« Pistes à extraire ») ; la refusion ne prend que les cards de
 >   pistes ACTIVES ; « refusionner la sélection » active les choisies et désactive les autres ;
 >   « Pistes à retirer » (`remix_without`) est retiré (`REMOVAL_LEDGER R270`), sa seule valeur
->   utile (#1632) reprise en cards désactivées ; un niveau 0 du mixage reste un niveau.
+>   utile (#1632) reprise en cards désactivées ; un niveau 0 du mixage reste un niveau. ⚠ La
+>   revérification a trouvé une capacité PERDUE : « séparer, puis refusionner sans X » en un seul
+>   lancement (Studio, outil d'ajout, ⚙ de lot, volet) n'a plus de quoi dire les pistes à laisser,
+>   puisque leurs cards n'existent qu'après la séparation ; un cover tiré de la refusion échoue dès
+>   la création. ⏳ décision de Fabien.
 >
 > **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
 > - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait

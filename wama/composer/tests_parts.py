@@ -542,7 +542,8 @@ class StemSeparationTest(_InputProcessCase):
         """2026-11-17, Fabien : « le mixage temps réel va dans la page d'édition, la card porte les
         process ». The page reads the original and its stems with the gain the remix would give
         them (`stem_tracks`, the context of the composer surface) and writes the levels the remix
-        reads (`remix_levels`, `remix_without`) : what is rendered is what was heard — here the
+        reads (`remix_levels` ; a stem leaves by turning its card off) : what is rendered is what
+        was heard — here the
         voice plus HALF the drums. A card that only has its stems opens the page."""
         import numpy as np
         import soundfile as sf

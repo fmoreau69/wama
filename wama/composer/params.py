@@ -191,14 +191,15 @@ PARAMS = [
                   "batch": "batchSettingsSeparationStems"},
           contexts=PANEL_ITEM_BATCH, stales=("separate",)),
     # REFUSION (2026-11-16, demande de Fabien) : la case du process optionnel `remix` — l'original
-    # recomposé sans les pistes nommées, la SORTIE de l'étape (plus une card du lot depuis le
-    # 2026-11-17). Ne périme qu'elle-même.
+    # recomposé sans les pistes dont la card est désactivée (2026-12-01), la SORTIE de l'étape (plus
+    # une card du lot depuis le 2026-11-17). Ne périme qu'elle-même.
     Param(name="remix_stems", type="toggle", label="Refusion des pistes",
           icon="fa-sliders",
-          help="Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire (par "
-               "exemple sans la batterie, sans la voix). Le morceau d'origine sert de base : ce "
-               "qu'on garde n'est pas abîmé par la séparation. Le résultat s'écoute dans l'onglet "
-               "« Refusion des pistes » de l'aperçu de la card.",
+          help="Recompose le morceau à partir de ses pistes séparées, sans celles dont la card est "
+               "désactivée (menu « … » de la card de la piste : par exemple sans la batterie, sans "
+               "la voix). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la "
+               "séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu "
+               "de la card.",
           dom_id={"panel": "remixStems", "item": "settingsRemixStems",
                   "batch": "batchSettingsRemixStems"},
           contexts=PANEL_ITEM_BATCH, stales=("remix",)),

@@ -203,7 +203,7 @@ BIND pour la VALEUR, autoriser l'interpolation comme option explicite d'AFFICHAG
 
 ---
 
-## 4. Briques d'interface — ce que BIND apporte au bornage déjà figé
+## 4. Plugins graphiques de BIND (chez WAMA : les briques d'interface) — ce que BIND apporte au bornage déjà figé
 
 Le kind `plugin` est justifié par trois propriétés (§7ter) : point d'extension, session partagée
 avec les pairs co-chargés, contributions UI déclarées. BIND en est l'implémentation de référence.
@@ -259,7 +259,7 @@ Tout passe par **Observer/Observable**, et c'est le contrat explicite que §7ter
 ### 4.4 Le clavier — un singleton qui diffuse à tous
 
 `KeyPressManager` est un **singleton** auquel chaque `GraphicalPlugin` s'abonne. Toute frappe
-captée par n'importe quelle fenêtre est rediffusée à **toutes** les briques d'interface sous forme de
+captée par n'importe quelle fenêtre est rediffusée à **tous** les plugins graphiques (de BIND) sous forme de
 `KeyMessage`. La docstring l'assume : *« if several plugins share some reactions to the same key
 combinations, ALL the plugins will react, no matter which one has the focus »*.
 
@@ -432,7 +432,7 @@ invocable à chaud). Dans WAMA il peut être **la même brique UI** avec deux ch
 ### 5bis. Ce que `Magneto.m` dit vraiment (lu le 2026-08-20)
 
 `classdef Magneto < GraphicalPlugin & TripPlugin` — **même double héritage que `VisualisationPlugin`** :
-le magneto est une brique d'interface ordinaire, pas un objet à part. Sa docstring porte la phrase
+le magneto est un plugin graphique ordinaire (de BIND), pas un objet à part. Sa docstring porte la phrase
 architecturale la plus importante du corpus :
 
 > *« This class instanciates a **panel** that allow to control the trip, **and by extension all the
@@ -882,7 +882,7 @@ conteneur de vues détachables — après F (~~détacher en vraie fenêtre~~ : f
 > d'un dataset sur un même graphe synchronisé, mais c'est du ressort de l'instance du monde Data »*.
 > Rappel de l'ordre tranché le 28/10 (`PROJECT_STATUS §PALIER 2026-10-28 « APERÇU ④ »`) : les
 > briques d'interface du monde Data d'abord, puis le portage du Lab. Le face_analyzer écrit les
-> PREMIERS plugins (marche F ci-dessus : « 2-3 plugins écrits à la main, extraire ensuite ») ; ce
+> PREMIÈRES briques d'interface, alors dites « plugins » (marche F ci-dessus : « 2-3 plugins écrits à la main, extraire ensuite ») ; ce
 > n'est pas un écart à cet ordre.
 
 **Le contrat de synchronisation — ⑥ disait « à fixer EN PREMIER », §8.2 ③ et la marche D le

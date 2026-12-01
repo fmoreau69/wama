@@ -652,14 +652,16 @@ def _remix(gen, ctx):
     stems = {s['stem']: os.path.join(settings.MEDIA_ROOT, s['path']) for s in stem_files(gen)}
     # Les pistes dont la card est DÉSACTIVÉE n'entrent pas (`composes_derived`, 2026-12-01).
     from wama.common.services.card_activity import inactive_roles
-    gains = remix_gains(stems, getattr(gen, 'remix_levels', None), inactive_roles(gen))
+    off = inactive_roles(gen)
+    gains = remix_gains(stems, getattr(gen, 'remix_levels', None), off)
     if all(gain == 1.0 for gain in gains.values()):
         # Rien retiré, aucun niveau changé : le fichier serait l'original (2026-11-19) — refusé,
         # comme depuis une sélection de toutes les pistes, au lieu d'écrire une copie.
         raise RuntimeError("Rien à retirer : " + REMIX_UNCHANGED)
-    removed = [key for key, gain in gains.items() if gain == 0.0]
+    # « sans X » : une piste DÉSACTIVÉE ; un niveau 0 reste un niveau (« X à 0 % »).
+    removed = [key for key in gains if key in off]
     leveled = [f"{instrument_label(k)} à {round(g * 100)} %" for k, g in gains.items()
-               if g not in (0.0, 1.0)]
+               if g != 1.0 and k not in off]
     said = '; '.join(([f"sans {', '.join(instrument_label(k) for k in removed)}"] if removed else [])
                      + ([', '.join(leveled)] if leveled else []))
     ctx.console("[Composer] Refusion : " + said)

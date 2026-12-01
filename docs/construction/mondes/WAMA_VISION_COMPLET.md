@@ -236,7 +236,7 @@ fonctions typées, manifeste de dataset exécutable. Son UI et son application g
 monde Data** (même file que les apps Médias, `WAMA_DATA_WORLD §11.8`) et **entre dans `APP_CATALOG`
 sous le monde `data`** — ses cards portent des pipelines composés de modules
 (`WAMA_APP_GENERATION_ROUTE.md §10.6` point 6.3).
-🔄 *Relevé du 2026-11-10* : les deux premiers briques d'interface du monde Data (courbes dans le temps, vidéo horloge de l'axe) existent comme briques UI communes (`wama/common/surfaces.py:1017`), employées d'abord par le Face Analyzer ; ⏳ le Data Analyzer.
+🔄 *Relevé du 2026-11-10* : les deux premières briques d'interface du monde Data (courbes dans le temps, vidéo horloge de l'axe) existent, communes (`wama/common/surfaces.py:1017`), employées d'abord par le Face Analyzer ; ⏳ le Data Analyzer.
 
 **Monde Lab 🔄** : les applications scientifiques spécifiques, là où se concentre l'expertise
 difficilement automatisable (voir Partie 7). Sa trajectoire est la décomposition progressive en
