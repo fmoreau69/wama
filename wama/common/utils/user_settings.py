@@ -149,11 +149,22 @@ def _panel_defaults(params, key, extra, stored_as):
 def read_panel_settings(user, app, params, *, key=None, extra=None, clean=None,
                         domain=None) -> dict:
     """Les réglages du volet de ``user``, par NOM de param (ce que `WamaParams.render` attend),
-    défauts du schéma sous ce que l'utilisateur a posé — réglages hors schéma compris."""
-    from wama.common.utils.param_schema import panel_values_by_name
+    défauts du schéma sous ce que l'utilisateur a posé — réglages hors schéma compris.
+
+    Entre les deux, ce que le MODÈLE retenu recommande (`param_schema.model_presets`, 2026-12-01) :
+    la couche que la naissance applique (`new_element_settings`). Le volet rouvre sur ce qu'il
+    montrait quand l'auteur a choisi ce modèle — 50 pas sous un modèle qui les recommande, dont la
+    préférence n'est pas gardée (`save_panel_settings`) —, et ce qu'il postera est ce qui naîtrait
+    sans lui."""
+    from wama.common.utils.param_schema import model_presets, panel_values_by_name
     key, stored_as = _storage(app, params, key, extra, domain)
-    stored = get_user_app_settings(user, app, _panel_defaults(params, key, extra, stored_as))
+    defaults = _panel_defaults(params, key, extra, stored_as)
+    posed = _read(user, app, list(defaults))
+    stored = {name: posed.get(name, default) for name, default in defaults.items()}
     values = panel_values_by_name(stored, params, key=key)
+    mine = panel_values_by_name(posed, params, key=key)
+    values.update({name: value for name, value in model_presets(params, values).items()
+                   if name not in mine})
     values.update({name: stored[stored_as[name]] for name in (extra or {})})
     return values
 
@@ -213,28 +224,36 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
     # choix du modèle ; gardé, il reprendrait sous un AUTRE modèle (outil, import), au-dessus de ce
     # que celui-là recommande.
     written = {**model_presets(params, data), **schema_effects(params, data, context)}
+    # Un réglage posté AUTRE que ce que le curseur ou le modèle pose est un choix de l'auteur, et il
+    # se GARDE même égal au défaut du schéma : retiré, la naissance sans volet reprendrait ce que le
+    # modèle pose (30 pas choisis sous un modèle qui en recommande 50, revérification du 2026-12-01).
+    held = set()
     if written:
         # Comparé TYPÉ par le schéma (un interrupteur posté `'true'` est `True`), sinon en texte.
         defaults = {_pget(p, 'name'): _pget(p, 'default') for p in params}
         posted = {**data, **coerce_schema_values(params, data)}
+        same_as_written = {name for name, value in written.items()
+                           if name in data and (posted[name] == value or str(data[name]) == str(value))}
+        held = {name for name in written if name in data} - same_as_written
         data = {**data, **{name: ('' if defaults.get(name) is None else defaults[name])
-                           for name, value in written.items()
-                           if name in data and (posted[name] == value or str(data[name]) == str(value))}}
+                           for name in same_as_written}}
     emptied = emptied_values(params, data)
     typed = {**data, **coerce_schema_values(params, data), **emptied}
     textual = set(emptied)
-    prefs = {}
+    prefs, held_keys = {}, set()
     for p in params:
         for k, v in panel_prefs_from_post(typed, [p], key=key).items():
             if v not in (None, '') or _pget(p, 'name') in textual:
                 prefs[k] = v
+                if _pget(p, 'name') in held:
+                    held_keys.add(k)
     for name in (extra or {}):
         if name in data:
             fix = (clean or {}).get(name)
             prefs[stored_as[name]] = fix(data[name]) if fix else data[name]
     defaults = _panel_defaults(params, key, extra, stored_as)
     # Vide et `None` disent la même chose pour un texte (défaut `None`, formulaire rend '').
-    same = [k for k, v in prefs.items() if k in defaults and (
+    same = [k for k, v in prefs.items() if k in defaults and k not in held_keys and (
         v == defaults[k] or (v in ('', None) and defaults[k] in ('', None)))]
     if same:
         clear_user_app_settings(user, app, same)

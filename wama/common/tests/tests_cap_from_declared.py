@@ -59,9 +59,9 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
                 self.assertIn(cf.get('capability'), CANONICAL_CAPABILITIES)
                 if cf.get('extension'):
                     self.assertIn(cf['extension'], CANONICAL_CAPABILITIES)
-                self.assertIn(cf.get('mode', 'range'),
-                              ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes',
-                               'recommended'))
+                from wama.common.utils.param_schema import CAP_FROM_MODES, MODEL_PRESET_MODES
+                self.assertIn(cf.get('mode', 'range'), CAP_FROM_MODES)
+                self.assertLessEqual(set(MODEL_PRESET_MODES), set(CAP_FROM_MODES))
 
     def test_a_recommended_binding_writes_a_number_into_a_number_setting(self):
         """« recommended » (2026-12-01) WRITES the model's value into the setting, on screen and at

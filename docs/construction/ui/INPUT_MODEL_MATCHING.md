@@ -1457,8 +1457,9 @@ champs, rempli par la route commune `common:api_model_sizes` sur la règle dépl
 seule sous une taille FIXE, champs verrouillés et raison dite ; celle de l'image d'entrée en tête
 quand l'élément en porte une, `reference_size` de la ⚙). Choisir une taille écrit les deux réglages ;
 une taille propre à l'élément qui tient dans les bornes reste la sienne (« personnalisée »), une
-taille hors bornes laisse la première. La naissance commune la reçoit (préréglage : la taille
-DÉCLARÉE du modèle), la ⚙ et le lot la posent comme tout réglage, l'outil d'ajout de l'assistant et
+taille hors bornes laisse la première. La naissance commune la reçoit (préréglage : la taille que
+l'écran MONTRE sous ce modèle, `size_choice` — elle posait la native jusqu'à la revérification du
+2026-12-01, ci-dessous), la ⚙ et le lot la posent comme tout réglage, l'outil d'ajout de l'assistant et
 le Studio la prennent du schéma, la jumelle générée aussi. Retraits : `REMOVAL_LEDGER R260` (trois
 copies du widget, le second envoi de la card, la pose à part dans les vues). Gardes :
 `tests_cap_from_js.SizesBindingTest`, `tests_cap_from_declared` (liaison et route).
@@ -1469,7 +1470,7 @@ serait sa forme commune (`note` ne fait que la rappeler).~~
 ci-dessus) le dit sous le champ et l'écrit quand l'utilisateur CHANGE de modèle, au geste seul
 (`wama-params.js::_bindOneCap`, `isGesture`), sur toute surface : le volet image le faisait seul ;
 la ⚙ et le domaine vidéo, jamais. Son jumeau serveur, `param_schema.model_presets` (avec la taille
-native des liaisons `sizes`), est la couche PRÉRÉGLAGE de la cascade commune
+des liaisons `sizes`), est la couche PRÉRÉGLAGE de la cascade commune
 (`user_settings.new_element_settings`) et se lit sur le CATALOGUE par clé, comme l'écran. Mesuré
 avant (2026-12-01, 14 modèles) : la naissance lisait la déclaration par identifiant nu
 (`get_model_defaults`) alors que le select porte des clés, et posait 512×512 / 30 / 7,5 sous TOUT
@@ -1481,6 +1482,21 @@ gardée, elle reviendrait sous un autre modèle. Retraits : `REMOVAL_LEDGER R261
 ⚠ Ordre de la cascade inchangé : un réglage que l'auteur a GARDÉ au volet (autre que la valeur
 recommandée) prime sur la recommandation d'un autre modèle choisi ensuite — c'est la règle
 « défauts ← préréglage ← posé » (`ROADMAP §23.2bis`).
+🔄 *Revérification du 2026-12-01 (relecteur au contexte neuf), quatre écarts de ma main corrigés :*
+(1) un choix de l'auteur ÉGAL au défaut du schéma sous un modèle qui recommande autre chose (30 pas
+sous qwen) était retiré comme « un défaut », et la naissance suivante sans volet prenait 50 — il se
+garde désormais (`save_panel_settings`, ensemble `held`), et ce que pose un curseur qui écrit suit
+la même règle ; (2) le volet rouvrait sur le défaut du schéma (30 pas) en disant « Recommandé : 50 »
+— `read_panel_settings` lit la même couche que la naissance ; (3) la naissance posait la taille
+NATIVE alors que l'écran garde une taille offerte ou qui tient dans les bornes : son jumeau serveur
+est `model_capabilities.size_choice` (de `sizeChoice`), calculé depuis les défauts du couple —
+mesuré sur les 19 modèles image et vidéo du catalogue, seule la taille change, 512×512 restant sous
+les douze qui l'acceptent, Supra2 (256², fixe) et Hunyuan (2048²) gardant la leur ; (4) la valeur
+écrite au changement de modèle l'était par programme : le Studio, qui n'enregistre que les gestes,
+gardait l'ancienne valeur au nœud et la ⚙ d'un lot ne relâchait pas un réglage tenu — elle s'écrit
+désormais au nom du geste (`gestureEvent`), taille comprise. Reste, hors de ce chantier : un élément
+né sous « auto » garde les valeurs du schéma, le modèle n'étant tiré qu'au lancement
+(`imager/tasks.py`, résolution d'« auto ») — l'écran ne dit rien non plus sous « auto ».
 
 **2026-11-02 — guidée par une image, la sortie garde le RATIO de l'entrée.** Constat de Fabien :
 « Comparer » confrontait l'entrée à une sortie d'un autre ratio (cards #47 et #58 — une photo

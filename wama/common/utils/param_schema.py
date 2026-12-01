@@ -232,8 +232,8 @@ class Param:
                                                 # le modèle RECOMMANDE (pas, guidage) : dite sous le
                                                 # champ, écrite quand l'utilisateur change de modèle
                                                 # (geste seul), et préréglage de la naissance d'un
-                                                # élément (`model_presets`, comme la taille native
-                                                # d'une liaison `sizes`).
+                                                # élément (`model_presets`, comme la taille d'une
+                                                # liaison `sizes`). La liste : `CAP_FROM_MODES`.
     display_format: str = ""                    # FORMAT d'affichage de la valeur (2026-10-04) : "duration"
                                                 # (secondes → « 3:30 ») | "size" (octets → « 3,8 Go »).
                                                 # Remplace le suffixe nu `unit` partout où la valeur se LIT :
@@ -462,6 +462,10 @@ def cap_bindings(p) -> List[dict]:
     return [b for b in (cf if isinstance(cf, (list, tuple)) else [cf]) if b]
 
 
+#: Les modes `cap_from` — LA liste (revérification du 2026-12-01 : le test des liaisons déclarées la
+#: recopiait) ; `wama-params.js` les lit par leur nom (`_applyCap`, `_bindOneCap`).
+CAP_FROM_MODES = ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes', 'recommended')
+
 #: Les modes `cap_from` qui ÉCRIVENT une valeur du modèle choisi (le reste borne, grise ou dit).
 MODEL_PRESET_MODES = ('recommended', 'sizes')
 
@@ -469,14 +473,16 @@ MODEL_PRESET_MODES = ('recommended', 'sizes')
 def model_presets(schema, values) -> dict:
     """Ce que le modèle CHOISI (dans `values`) recommande pour les réglages du schéma liés à lui —
     jumeau serveur des liaisons `cap_from` qui écrivent une valeur à l'écran (2026-12-01) :
-    `recommended` → la capacité nommée ; `sizes` → la taille native du modèle, dans le réglage et
+    `recommended` → la capacité nommée ; `sizes` → la taille que l'écran MONTRE sous ce modèle
+    (`model_capabilities.size_choice`, jumeau de `sizeChoice`, depuis les défauts du couple : rien à
+    poser si le modèle offre cette taille ou si elle tient dans ses bornes, sa native sinon), dans le réglage et
     son couple (`pair`). Les capacités sont celles du CATALOGUE (`catalog_capabilities`), la clé
     résolue dans l'espace que la liaison lit (`source`, sinon le `help_source` du champ modèle —
     la règle de `wama-params.js::_bindOneCap`). Modèle « auto », inconnu, capacité non déclarée :
     rien (le schéma décide). C'est la couche PRÉRÉGLAGE de la naissance d'un élément
     (`user_settings.new_element_settings`) : l'imager la tirait de sa propre déclaration, par
     identifiant nu (`get_model_defaults`, retirée — R261), et ne la trouvait jamais pour une clé."""
-    from wama.common.utils.model_capabilities import catalog_capabilities, size_config
+    from wama.common.utils.model_capabilities import catalog_capabilities, size_choice
     from wama.common.utils.model_keys import resolve_catalog_key
     by_name = {_pget(p, 'name'): p for p in schema}
     caps_of, out = {}, {}
@@ -498,8 +504,15 @@ def model_presets(schema, values) -> dict:
                 if value is not None and value != '':
                     out[_pget(p, 'name')] = value
             elif cf.get('pair') in by_name:
-                width, _, height = size_config(caps)['default'].partition('x')
-                out[_pget(p, 'name')], out[cf['pair']] = int(width), int(height)
+                name, pair = _pget(p, 'name'), cf['pair']
+                # Depuis les DÉFAUTS du couple : ce que la naissance poserait sans préférence, et ce
+                # que l'écran montre sur un volet neuf — une taille gardée ou postée prime de toute
+                # façon, et la sauvegarde (`save_panel_settings`) reconnaît ainsi celle du modèle.
+                current = (_pget(p, 'default'), _pget(by_name[pair], 'default'))
+                shown = size_choice(caps, *current)
+                if shown and shown != f'{current[0]}x{current[1]}':
+                    width, _, height = shown.partition('x')
+                    out[name], out[pair] = int(width), int(height)
     return out
 
 

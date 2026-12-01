@@ -511,6 +511,16 @@ class SizesBindingTest(SimpleTestCase):
         self.assertEqual([False, False], list(st['locked']), 'another model frees the pair')
         self.assertEqual('', st['note'])
 
+    def test_a_model_chosen_by_gesture_writes_the_size_it_imposes_as_a_gesture(self):
+        """The size the model change rewrites is the user's decision (2026-12-01) : the Studio
+        records only gestures — written by program, a node kept the old size and ran with it."""
+        self.v8.eval("bindSizes('app:free', 1344, 768);")
+        self.v8.eval("m.value = 'app:fixed'; var e = new Event('change'); e.wamaGesture = true;"
+                     " m.dispatchEvent(e);")
+        st = self._state()
+        self.assertEqual(('256', '256'), (st['w'], st['h']))
+        self.assertEqual(['input!', 'change!', 'input!', 'change!'], list(st['written']))
+
     def test_values_set_by_program_replay_the_choice(self):
         """The inspector shows a card in the panel through `apply` — no `change` on the model."""
         self.v8.eval("bindSizes('app:free', 1344, 768);")
@@ -615,8 +625,9 @@ class RecommendedBindingTest(SimpleTestCase):
         self.v8.eval("choose('app:full', true);")
         st = self._state()
         self.assertEqual('50', st['value'])
-        self.assertEqual(['input', 'change'], list(st['written']),
-                         'written by program : a consumer of decisions leaves it to the birth')
+        self.assertEqual(['input!', 'change!'], list(st['written']),
+                         'written in the name of the gesture : the Studio records it, a held lot '
+                         'setting is released')
         self.assertIn('50 pas', st['note'])
 
     def test_a_model_set_by_program_writes_nothing(self):

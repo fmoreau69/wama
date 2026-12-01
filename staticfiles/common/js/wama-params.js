@@ -2447,8 +2447,10 @@
       picker.value = choice.key;
       return choice;
     }
-    function apply() {
-      var mine = ++seq;
+    // `e` : l'événement qui a fait bouger le modèle — un GESTE de l'utilisateur fait de la taille
+    // réécrite une décision, comme celle d'un réglage `recommended` (revérification du 2026-12-01).
+    function apply(e) {
+      var mine = ++seq, gesture = isGesture(e);
       _modelSizes(sel.value, app, ref).then(function (d) {
         if (mine !== seq) return;                    // la DERNIÈRE demande seule
         var sizes = (d && d.sizes) || [], cfg = (d && d.config) || {};
@@ -2457,7 +2459,7 @@
         if (!sizes.length) { last = null; return; }
         last = { sizes: sizes, config: cfg };
         var choice = sync();
-        if (choice && choice.key !== el.value + 'x' + pair.value) write(choice.key, false);
+        if (choice && choice.key !== el.value + 'x' + pair.value) write(choice.key, gesture);
         // Une taille FIXE est imposée : les deux champs verrouillés, la raison dite.
         el.disabled = pair.disabled = !!cfg.fixed;
         note.textContent = cfg.fixed ? 'Taille imposée par le modèle : ' + sizes[0].key
@@ -2524,17 +2526,19 @@
         // au rendu, ni sous une valeur posée par programme (l'inspecteur qui montre une card, ↺,
         // un profil) : ce serait écraser les réglages de l'élément — dégât mesuré le 2026-08-07
         // sur l'écriture propre à l'imager qui le faisait (`bindModelSampling`, retirée). Écrite
-        // par programme, comme la taille d'un modèle (`sizes`) : un consommateur qui n'enregistre
-        // que les décisions (le Studio) laisse la cascade serveur la poser, et elle pose la même
-        // (`param_schema.model_presets`, couche préréglage de la naissance).
+        // AU NOM du geste qui l'a causée (`gestureEvent`, revérification du 2026-12-01) : ce que
+        // l'écran montre est ce qui est décidé — le Studio l'enregistre au nœud (il n'enregistre
+        // que les gestes), la ⚙ d'un lot relâche un réglage tenu et le poste. Écrite par
+        // programme, un nœud qui avait déjà ses pas montrait la recommandation et tournait avec
+        // l'ancienne valeur. Sans volet, la naissance pose la même (`param_schema.model_presets`).
         if (cf.mode === 'recommended') {
           sel.addEventListener('change', function (e) {
             if (!isGesture(e)) return;
             var v = recommendedValue(capsByKey[sel.value] || null, cf);
             if (v === null || String(el.value) === String(v)) return;
             el.value = v;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
+            el.dispatchEvent(gestureEvent('input'));
+            el.dispatchEvent(gestureEvent('change'));
           });
         }
         el.addEventListener('input', apply);

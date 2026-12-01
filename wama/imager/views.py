@@ -1214,10 +1214,11 @@ def api_model_resolutions(request):
         'config': config,
         'resolutions': resolutions,
         'all_presets': IMAGE_SIZE_PRESETS,
-        # Flattened for JS compatibility
+        # Les clés à plat — lues par l'outil `get_image_resolutions` (plus aucun JS : l'écran lit
+        # `common:api_model_sizes`, R260).
         'recommended': [r['key'] for r in resolutions],
         'default': config.get('default', '512x512'),
-        # Une résolution FIXE se DIT (le volet grise les autres tailles) ; l'ancien
+        # Une résolution FIXE se DIT (l'écran verrouille le couple) ; l'ancien
         # `vram_warning` de la table n'a plus de source — la VRAM se lit dans l'aide du modèle.
         'fixed': config.get('fixed', False),
         'vram_warning': '',

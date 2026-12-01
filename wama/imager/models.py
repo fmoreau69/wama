@@ -35,10 +35,12 @@ from wama.common.utils.param_schema import NONE
 
 def _catalog_caps(model_key: str) -> dict:
     """Capacités du catalogue pour une CLÉ de catalogue (une valeur nue est lue dans l'imager) —
-    LA lecture commune (`model_capabilities.catalog_capabilities`), qu'on recopiait ici."""
+    LA lecture commune (`model_capabilities.catalog_capabilities`), qu'on recopiait ici, la clé
+    résolue comme la route commune des tailles et la naissance (`resolve_catalog_key` : une
+    provenance `huggingface:org/nom` désigne sa ligne — revérification du 2026-12-01)."""
     from wama.common.utils.model_capabilities import catalog_capabilities
-    from wama.common.utils.model_keys import catalog_key
-    return catalog_capabilities(catalog_key(model_key, 'imager'))
+    from wama.common.utils.model_keys import resolve_catalog_key
+    return catalog_capabilities(resolve_catalog_key(model_key, 'imager'))
 
 
 def get_model_resolution_config(model_key: str) -> dict:

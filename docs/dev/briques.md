@@ -3507,7 +3507,7 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
 
 - **Domicile** : `wama/common/utils/model_capabilities.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Vocabulaire CANONIQUE des capacités modèle (`AIModel.capabilities`) — SOURCE UNIQUE.
-- **API publique** (26) :
+- **API publique** (27) :
   - `is_language_tag(value) -> bool` — Vrai pour un code de langue du vocabulaire (`fr`, `yue`, `zh-cn`) ou `ANY_LANGUAGE`.
   - `languages_outside_vocabulary(caps) -> Dict[str, list]` — `{clé: valeurs refusées}` des clés de langue de `caps` — une valeur qui n'est pas une liste
   - `reads_temperature(caps: Dict[str, Any]) -> bool` — La fiche dit-elle que le modèle LIT la température ? (son nom dans `params`).
@@ -3520,6 +3520,7 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
   - `resolution_bounds(caps: Dict[str, Any]) -> Dict[str, Any]` — Les bornes de taille d'un modèle, lues UNE fois : `{native: (L, H) | None, min, max,
   - `size_config(caps: Dict[str, Any]) -> Dict[str, Any]` — `{min_size, max_size, default, fixed}` d'un modèle, tirés de ses CAPACITÉS
   - `recommended_sizes(caps: Dict[str, Any], reference_size=None) -> List[Dict[str, Any]]` — Les tailles qu'un modèle accepte : la NATIVE d'abord, puis les préréglages dont le PLUS
+  - `size_choice(caps: Dict[str, Any], width, height) -> 'str | None'` — La taille « LxH » qu'un élément MONTRE sous ce modèle : la sienne si elle est offerte, ou si
   - `video_limits(caps: Dict[str, Any]) -> Dict[str, Any]` — Les limites vidéo d'un modèle, lues UNE fois : `{fps, max_frames, max_duration_s,
   - `get_languages(caps: Dict[str, Any]) -> List[str]` — Langues gérées, ou [] si non déclaré (le repli par type est géré par lang_routing).
   - `is_multilingual(caps: Dict[str, Any]) -> bool` — Vrai si le modèle gère >1 langue ou est agnostique ('*'). Remplace l'ex-clé `multilingual`.

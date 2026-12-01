@@ -33471,6 +33471,14 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   un select à clés, et posait 512×512 / 30 / 7,5 sous les 14 modèles. Retraits `REMOVAL_LEDGER R261`
   (`bindModelSampling`, `get_model_defaults`, deux recopies de `catalog_capabilities`). Domicile :
   `INPUT_MODEL_MATCHING §7`. ⏳ Restent hors schéma : `emotion_intensity`, `classes2blur` (ci-dessus).
+  🔄 Revérifié le soir (`/reverif`, relecteur au contexte neuf) : quatre écarts de ma main corrigés —
+  un choix égal au défaut du schéma perdu sous un modèle qui recommande autre chose, le volet qui
+  rouvrait sur le défaut, la taille native posée là où l'écran garde 512×512, la valeur écrite par
+  programme que le Studio n'enregistrait pas (détail : `INPUT_MODEL_MATCHING §7`, R261 précisé).
+  ⏳ `manifests/apps/imager.json` périmé (`mode: note`, pas de liaison `sizes`) : sa régénération
+  signale deux PERTES qui ne sont pas de ce chantier (`huggingface:unsloth/flux-3-image-klein-GGUF`
+  sort des `catalog_keys`) — à trancher avant `manifest_export imager` ; `imager_01/models.py` et
+  `utils/model_config.py` (sans cible de substitution) gardent les copies retirées.
 
 ---
 

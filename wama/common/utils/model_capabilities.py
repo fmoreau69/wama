@@ -416,6 +416,26 @@ def recommended_sizes(caps: Dict[str, Any], reference_size=None) -> List[Dict[st
     return [from_input] + [p for p in [first] + rest if p["key"] != from_input["key"]]
 
 
+def size_choice(caps: Dict[str, Any], width, height) -> "str | None":
+    """La taille « LxH » qu'un élément MONTRE sous ce modèle : la sienne si elle est offerte, ou si
+    elle tient dans les bornes d'un modèle qui n'impose pas la sienne ; sinon la première offerte
+    (la native). Jumeau serveur de `wama-params.js::sizeChoice` (2026-12-01) — la naissance d'un
+    élément pose la même taille que l'écran quand on choisit ce modèle."""
+    sizes = recommended_sizes(caps)
+    config = size_config(caps)
+    current = f"{width}x{height}"
+    if any(s["key"] == current for s in sizes):
+        return current
+    try:
+        w, h = int(width), int(height)
+    except (TypeError, ValueError):
+        w = h = 0
+    side = max(w, h)
+    fits = (w > 0 and h > 0 and not config["fixed"] and side >= config["min_size"]
+            and side <= config["max_size"])
+    return current if fits else (sizes[0]["key"] if sizes else None)
+
+
 def video_limits(caps: Dict[str, Any]) -> Dict[str, Any]:
     """Les limites vidéo d'un modèle, lues UNE fois : `{fps, max_frames, max_duration_s,
     extension}` (valeurs None si non déclarées). Lecteur commun de la tâche et des tests —

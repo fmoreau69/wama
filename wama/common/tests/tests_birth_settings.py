@@ -255,8 +255,9 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
         self.user = get_user_model().objects.create_user('model_recommends_case', password='x')
         self.app = 'model_recommends_case'
         self.model = _model('model', 'steps', 'guidance', 'width', 'height')
+        # 512×512 (the schema's size) is below its bounds : the screen shows its native size.
         _catalogue_row('huggingface:Org/Distilled', recommended_steps=8, recommended_guidance=1.0,
-                       native_resolution='1024x768')
+                       native_resolution='1024x768', min_resolution=768, max_resolution=1344)
 
     def _born(self, **kw):
         return user_settings.new_element_settings(self.user, self.app, self.SCHEMA, self.model, **kw)
@@ -276,10 +277,18 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
                 born = self._born(post={'model': model})
                 self.assertEqual((30, 512, 512), (born['steps'], born['width'], born['height']))
 
+    def test_a_size_the_model_offers_stays_as_on_screen(self):
+        """The screen keeps a size the model offers or that fits its bounds (`sizeChoice`) : so
+        does the birth (`size_choice`, its twin) — 512×512 under a model whose native is larger."""
+        _catalogue_row('huggingface:Org/Roomy', recommended_steps=50, native_resolution='1024x1024')
+        born = self._born(post={'model': 'huggingface:Org/Roomy'})
+        self.assertEqual((50, 512, 512), (born['steps'], born['width'], born['height']))
+
     def test_what_the_model_recommends_is_not_kept_as_the_authors_choice(self):
         """The screen WRITES the recommendation when the model is chosen, and the panel posts what
         it shows : kept, it would come back under ANOTHER model (a tool, an import)."""
-        _catalogue_row('huggingface:Org/Full', recommended_steps=50, native_resolution='1024x1024')
+        _catalogue_row('huggingface:Org/Full', recommended_steps=50, native_resolution='1024x1024',
+                       min_resolution=1024)
         user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
             'model': 'huggingface:Org/Distilled', 'steps': '8', 'width': '1024', 'height': '768'})
         self.assertEqual((50, 1024, 1024), tuple(self._born(post={'model': 'huggingface:Org/Full'})[k]
@@ -289,14 +298,38 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
             'model': 'huggingface:Org/Distilled', 'steps': '12'})
         self.assertEqual(12, self._born(post={'model': 'huggingface:Org/Full'})['steps'])
 
-    def test_every_declared_binding_that_writes_is_born_with_its_models_value(self):
+    def test_a_choice_equal_to_the_schema_default_is_kept_under_a_model_recommending_otherwise(self):
+        """Revérification of 2026-12-01 : 30 steps chosen under a model recommending 50 equals the
+        schema's default — removed as « a default », the next birth without the panel took 50."""
+        _catalogue_row('huggingface:Org/Full', recommended_steps=50)
+        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
+            'model': 'huggingface:Org/Full', 'steps': '30'})
+        self.assertEqual(30, self._born(post={'model': 'huggingface:Org/Full'})['steps'])
+        self.assertEqual(30, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['steps'])
+
+    def test_the_panel_reopens_on_what_the_kept_model_recommends(self):
+        """The recommendation is not kept as a preference : the panel reads it under the kept
+        model, as the birth does — it reopened on the schema's 30 steps while showing « 50 »."""
+        _catalogue_row('huggingface:Org/Full', recommended_steps=50)
+        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
+            'model': 'huggingface:Org/Full', 'steps': '50'})
+        shown = user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)
+        self.assertEqual(('huggingface:Org/Full', 50), (shown['model'], shown['steps']))
+        self.assertEqual(50, self._born()['steps'], 'what the panel shows is what is born')
+        # Counter-proof : under « auto » the schema decides, on screen and at birth.
+        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {'model': 'auto'})
+        self.assertEqual(30, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['steps'])
+
+    def test_every_writing_binding_of_an_app_schema_is_born_with_its_models_value(self):
         """Every app schema whose bindings WRITE a value (`MODEL_PRESET_MODES`) — its real model
         class, a catalogue row in the space its model field reads : no app named here."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.detail_registry import DetailRegistry
         from wama.common.utils.param_schema import (MODEL_PRESET_MODES, cap_bindings,
                                                     declared_param_schemas)
-        caps = {'recommended_steps': 7, 'recommended_guidance': 2.5, 'native_resolution': '896x512'}
+        # A lower bound above every schema's own size : the native size is what the screen shows.
+        caps = {'recommended_steps': 7, 'recommended_guidance': 2.5, 'native_resolution': '896x512',
+                'min_resolution': 896}
         seen = 0
         for app, spec in APP_CATALOG.items():
             if (spec or {}).get('sandbox'):

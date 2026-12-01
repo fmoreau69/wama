@@ -878,6 +878,17 @@ class ResolutionFromCapabilitiesTest(TestCase):
         self.assertEqual(['256x256'], [r['key'] for r in get_recommended_resolutions(
             'huggingface:Org/Fixed')])
 
+    def test_a_provenance_reads_the_row_it_designates(self):
+        """The select may hold a provenance (`huggingface:org/name`, written by the assistant) :
+        the endpoint reads the row it designates, as the common size route and the birth do
+        (`resolve_catalog_key`, revérification of 2026-12-01)."""
+        from wama.imager.models import get_model_resolution_config
+        row = self._model('imager:provenance-fixed', native_resolution='256x256',
+                          min_resolution=256, max_resolution=256)
+        row.platform_ref = 'huggingface:Org/Provenance-Fixed'
+        row.save(update_fields=['platform_ref'])
+        self.assertTrue(get_model_resolution_config('huggingface:Org/Provenance-Fixed')['fixed'])
+
     def test_a_bounded_model_gets_its_native_size_first_then_what_fits(self):
         from wama.imager.models import get_recommended_resolutions
         self._model('imager:bounded', native_resolution='1024x1024',
@@ -921,25 +932,20 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user('imager_birth', password='x')
 
-    def test_the_model_recommendation_sits_between_the_schema_and_what_is_given(self):
-        """By catalogue KEY, the value of the model select : the view read the declaration by bare
-        id (`get_model_defaults`, R261) and found nothing for a key — 512×512 / 30 / 7.5 under
-        every model (measured on 2026-12-01)."""
+    def test_the_view_births_both_domains_by_the_common_cascade(self):
+        """The imager's view and its two domains, by catalogue KEY (the value of the model
+        select) : it read the declaration by bare id (`get_model_defaults`, R261) and found nothing
+        for a key — 30 / 7.5 under every model (measured on 2026-12-01). The cascade's order and the
+        size rule are the common birth's (`tests_birth_settings`), not repeated here."""
         from wama.imager import views
         from wama.model_manager.models import AIModel
         AIModel.objects.create(
             model_key='imager:birth-distilled', name='birth-distilled', model_type='diffusion',
             source='imager', vram_gb=1.0, is_available=True, is_downloaded=True, is_proposed=False,
             capabilities={'task': 'text-to-image', 'recommended_steps': 8,
-                          'recommended_guidance': 1.5, 'native_resolution': '1024x1024'})
+                          'recommended_guidance': 1.5})
         born = views.new_generation_settings(self.user, 'txt2img', {'model': 'imager:birth-distilled'})
-        self.assertEqual((8, 1.5, 1024, 1024),
-                         (born['steps'], born['guidance_scale'], born['width'], born['height']))
-        given = views.new_generation_settings(
-            self.user, 'txt2img',
-            {'model': 'imager:birth-distilled', 'steps': '20', 'width': '1344', 'height': '768'})
-        self.assertEqual(20, given['steps'], 'what is posted wins over the model recommendation')
-        self.assertEqual((1344, 768), (given['width'], given['height']))
+        self.assertEqual((8, 1.5), (born['steps'], born['guidance_scale']))
         video = views.new_generation_settings(self.user, 'txt2vid', {'model': 'imager:birth-distilled'})
         self.assertEqual((8, 1.5), (video['steps'], video['guidance_scale']), 'the video domain too')
         self.assertNotIn('width', video, "the video schema has no size: `video_resolution` sets it")
