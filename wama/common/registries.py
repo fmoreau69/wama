@@ -224,6 +224,9 @@ class Registry:
     #: La portée « unité » bornée à l'unité PRINCIPALE du compte — pas une unité ancêtre
     #: (département, université) : l'extension hiérarchique attend sa décision (2026-12-01).
     share_main_unit_only: bool = False
+    #: Un partage à une PERSONNE est PROPOSÉ et attend son acceptation (`ObjectGrant` `offered`,
+    #: notification avec « Accepter / Refuser ») au lieu de valoir tout de suite (2026-12-01).
+    share_needs_acceptance: bool = False
     doc: str = ''
     description: str = ''
 
@@ -274,7 +277,8 @@ def register(r: Registry) -> Registry:
     if r.element_app and not r.owner_key:
         raise ValueError(f"'{r.key}' : `element_app` complète la ligne nommée par `owner_key` "
                          f"(un élément sans ligne est du code) ; sans elle, rien ne le lirait")
-    if (r.share_modes or r.share_scopes or r.share_main_unit_only) and r.provenance != OWNED:
+    if ((r.share_modes or r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance)
+            and r.provenance != OWNED):
         raise ValueError(f"'{r.key}' : le partage par la modale (`share_modes`/`share_scopes`) vaut "
                          f"pour une famille {OWNED} — ses éléments ont chacun leur propriétaire")
     REGISTRIES[r.key] = r

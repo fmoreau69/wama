@@ -815,8 +815,16 @@ class ObjectGrant(models.Model):
     #: Un droit ACCORDÉ puis retiré par le propriétaire (E5, 2026-10-03) — effet immédiat sur les
     #: gestes suivants ; distinct d'un refus, qui répond à une demande.
     STATE_REVOKED = 'revoked'
+    #: Un partage PROPOSÉ à une personne, qui attend SA réponse (2026-12-01, décision de Fabien :
+    #: « une notification avec acceptation […] s'aligne avec le reste ») — le miroir d'une
+    #: demande : là, le bénéficiaire demande et le propriétaire répond ; ici, le propriétaire
+    #: propose (`granted_by`) et le bénéficiaire répond. Rien n'est vu avant l'accord : seule une
+    #: ligne `granted` est en vigueur (`in_force`). Pour une famille qui le DÉCLARE
+    #: (`Registry.share_needs_acceptance`).
+    STATE_OFFERED = 'offered'
     STATE_CHOICES = [(STATE_REQUESTED, 'Demandé'), (STATE_GRANTED, 'Accordé'),
-                     (STATE_REFUSED, 'Refusé'), (STATE_REVOKED, 'Retiré')]
+                     (STATE_REFUSED, 'Refusé'), (STATE_REVOKED, 'Retiré'),
+                     (STATE_OFFERED, 'Proposé')]
     #: Les niveaux qui font VOIR l'élément à leur bénéficiaire (partage à une personne,
     #: 2026-10-06). La propriété n'en est pas : accordée, elle cède l'élément (« Transférer à… »).
     VISIBLE_LEVELS = (LEVEL_READ, LEVEL_FORK, LEVEL_COLLABORATE)
@@ -836,6 +844,10 @@ class ObjectGrant(models.Model):
     level = models.CharField(max_length=16, choices=LEVEL_CHOICES)
     state = models.CharField(max_length=12, choices=STATE_CHOICES, default=STATE_REQUESTED,
                              db_index=True)
+    #: La ligne est une PROPOSITION de son auteur (`granted_by`) à son bénéficiaire, pas une
+    #: demande — et le reste une fois répondue : la page de la demande le dit (2026-12-01).
+    #: `db_default` : le code en service avant sa relance insère sans cette colonne.
+    offered = models.BooleanField(default=False, db_default=False)
     granted_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)

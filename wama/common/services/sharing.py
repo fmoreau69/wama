@@ -184,7 +184,7 @@ def shares_overview(user, limit: int = 200) -> dict:
         shown = _shown_element(entry, is_lot, element_model)
         # Une instance hors des files (`instance_registries`) se dit par sa famille et sa page.
         family = instance_registry(element_model)
-        row = {'app': app, 'surface': surface,
+        row = {'app': app, 'surface': surface, 'page': family is not None,
                'app_label': family.label if family is not None else app_identity(app)['label'],
                'pk': entry.pk, 'nature': 'lot' if is_lot else 'element',
                'label': _label(entry),
@@ -249,6 +249,23 @@ def shares_overview(user, limit: int = 200) -> dict:
             incoming.append(row)
         elif grant.beneficiary_id == user.pk:
             outgoing.append(row)
+    # Les PROPOSITIONS de partage qui attendent la réponse de leur destinataire (2026-12-01) : à
+    # lui de répondre, à leur auteur de les voir en attente — la même liste que les demandes.
+    # `getattr` : l'état neuf, lu par un worker qui a pu charger les modèles avant lui.
+    for grant in (ObjectGrant.objects.filter(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered'))
+                  .filter(Q(beneficiary=user) | Q(granted_by=user))
+                  .select_related('beneficiary', 'granted_by')):
+        obj = target(grant)
+        if obj is None:
+            continue
+        row = {'id': grant.pk, 'level': grant.get_level_display(), 'label': _label(obj),
+               'app': _family_label(obj), 'created_at': grant.created_at}
+        if grant.beneficiary_id == user.pk:
+            incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
+                             'verb': 'vous propose'})
+        elif getattr(obj, 'user_id', None) == user.pk:
+            outgoing.append({**row, 'who': grant.beneficiary.username,
+                             'mine': f"Votre proposition à {grant.beneficiary.username}"})
     # Les éléments de CATALOGUE qu'un compte possède (skills de prompt, thèmes de charte,
     # fonctions et modèles d'utilisateur — `ROADMAP §29`) : la même page, pas une seconde.
     cat_shared, cat_received = _catalogue_shares(user, limit)
@@ -766,6 +783,9 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     objects = _person_objects(target, element_model, nature)
     subjects = {o.pk: consent_subject(o) for o in objects if o._meta.model is element_model}
     _consent_gate([consent_subject(target), *subjects.values()], PERSON_SCOPE, consent)
+    family = instance_registry(target)
+    if family is not None and getattr(family, 'share_needs_acceptance', False):
+        return _offer_to_person(user, target, recipient, mode, surface, family)
     now = timezone.now()
     with transaction.atomic():
         for obj in objects:
@@ -808,6 +828,40 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             'objects': len(objects)}
 
 
+def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
+    """PROPOSE `target` à `recipient` (2026-12-01, décision de Fabien : « une notification avec
+    acceptation […] s'aligne avec le reste ») : une ligne `ObjectGrant` `offered`, le miroir d'une
+    demande d'accès — la même table, la même page (`requests/<pk>/`), la même route de réponse
+    (`access_requests.answer_offer`). Rien n'est vu avant l'accord. Une proposition déjà en attente
+    ne se recrée pas ; un partage déjà accordé reste tel quel. Le destinataire est prévenu dans
+    WAMA, avec « Accepter / Refuser » (`notification_panel`), et par e-mail selon son profil."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import _label
+    from wama.common.utils.notifications import notify_in_app, notify_user
+
+    report = {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
+              'objects': 1, 'pending': True}
+    lines = ObjectGrant.objects.filter(object_type=target._meta.label, object_id=target.pk,
+                                       beneficiary=recipient, level=mode['key'])
+    if ObjectGrant.in_force().filter(pk__in=lines.values('pk')).exists():
+        return {**report, 'pending': False}
+    if lines.filter(state=ObjectGrant.STATE_OFFERED).exists():
+        return report
+    offer = ObjectGrant.objects.create(object_type=target._meta.label, object_id=target.pk,
+                                       surface=surface, beneficiary=recipient, level=mode['key'],
+                                       state=ObjectGrant.STATE_OFFERED, offered=True,
+                                       granted_by=user)
+    title = f"{user.username} vous propose « {_label(target)} »"
+    body = (f"{family.label} — {mode['icon']} {mode['label']}. Acceptez ou refusez : rien n'entre "
+            f"{_where(target)} avant votre accord.")
+    notify_in_app([recipient], 'share_offered', title, body=body,
+                  url=f'/common/requests/{offer.pk}/', app=target._meta.app_label, item=target)
+    profile = getattr(recipient, 'profile', None)
+    if profile is None or getattr(profile, 'notify_email', True):
+        notify_user(recipient, f"[WAMA] {title}", body)
+    return report
+
+
 def unshare_person(user, target, beneficiary) -> int:
     """Retire à `beneficiary` tout partage EN PERSONNE sur `target` (et ce qu'il couvre, par
     `access_requests.revoke`), quel qu'en soit le mode — effet immédiat, il est prévenu (E5). Un
@@ -824,24 +878,40 @@ def unshare_person(user, target, beneficiary) -> int:
     # l'élément (par une portée) ou plus du tout.
     for i, line in enumerate(lines):
         revoke(user, line, notify=(i == len(lines) - 1))
-    return len(lines)
+    # Une PROPOSITION encore en attente se retire aussi : elle ne se répond plus.
+    from django.utils import timezone
+    withdrawn = ObjectGrant.objects.filter(
+        object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary,
+        state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')).update(state=ObjectGrant.STATE_REVOKED,
+                                                answered_at=timezone.now())
+    return len(lines) + withdrawn
 
 
 def persons_of(obj) -> list:
-    """Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since}]`,
-    une par personne (son mode le plus large) — ce que montrent la modale et « Mes partages »."""
+    """Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since,
+    pending}]`, une par personne (son mode le plus large) — ce que montrent la modale et « Mes
+    partages ». `pending` : une PROPOSITION qui attend sa réponse (`_offer_to_person`) ; un partage
+    accordé l'emporte sur elle."""
+    from django.db.models import Q
     from wama.common.models import ObjectGrant
     rank = {k: i for i, k in enumerate(ObjectGrant.VISIBLE_LEVELS)}
     best = {}
-    for g in (ObjectGrant.in_force()
+    offered_state = getattr(ObjectGrant, 'STATE_OFFERED', 'offered')   # l'état neuf, lu sans exiger un modèle rechargé
+    offered = ObjectGrant.objects.filter(state=offered_state).values('pk')
+    for g in (ObjectGrant.objects
+              .filter(Q(pk__in=ObjectGrant.in_force().values('pk')) | Q(pk__in=offered))
               .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
                       level__in=ObjectGrant.VISIBLE_LEVELS)
               .select_related('beneficiary').order_by('created_at')):
         kept = best.get(g.beneficiary_id)
-        if kept is None or rank[g.level] > rank[kept.level]:
+        granted = g.state == ObjectGrant.STATE_GRANTED
+        if (kept is None or (granted and kept.state != ObjectGrant.STATE_GRANTED)
+                or (granted == (kept.state == ObjectGrant.STATE_GRANTED)
+                    and rank[g.level] > rank[kept.level])):
             best[g.beneficiary_id] = g
     return [{'grant': g.pk, 'user_id': g.beneficiary_id, 'name': g.beneficiary.username,
-             'mode': share_mode(g.level), 'since': g.answered_at or g.created_at}
+             'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
+             'pending': g.state == offered_state}
             for g in best.values()]
 
 

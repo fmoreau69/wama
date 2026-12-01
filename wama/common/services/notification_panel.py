@@ -24,6 +24,11 @@ STYLE_BY_KIND = {
     'access_request_refused': ('fa-user-times', 'danger'),
     'access_revoked': ('fa-user-slash', 'warning'),
     'share_received': ('fa-share-alt', 'info'),
+    # Un partage PROPOSÉ qui attend l'accord de son destinataire (2026-12-01), puis la réponse à
+    # son auteur (`access_requests.answer_offer`).
+    'share_offered': ('fa-share-alt', 'info'),
+    'share_accepted': ('fa-user-check', 'success'),
+    'share_declined': ('fa-user-times', 'warning'),
     # « Demander la promotion » d'un élément d'auteur (`access_requests.request_promotion`,
     # 2026-10-20) : la demande aux administrateurs, puis la réponse à son auteur.
     'promotion_requested': ('fa-arrow-up-from-bracket', 'info'),
@@ -83,12 +88,33 @@ def _promotion_request_actions(notification, user) -> list:
     ]
 
 
+def _share_offer_actions(notification, user) -> list:
+    """« Accepter / Refuser » une proposition de partage — à son DESTINATAIRE, tant qu'elle attend
+    (`access_requests.answer_offer`). La réponse passe par la route de la page de la demande."""
+    match = _REQUEST_URL.match(notification.url or '')
+    if not match:
+        return []
+    from wama.common.models import ObjectGrant
+    grant = ObjectGrant.objects.filter(pk=int(match.group(1)), beneficiary=user,
+                                       state=ObjectGrant.STATE_OFFERED).first()
+    if grant is None:
+        return []
+    url = reverse('common:access_request_answer', args=[grant.pk])
+    return [
+        {'label': 'Accepter', 'icon': 'fa-check', 'tone': 'success',
+         'post': url, 'data': {'accept': '1'}, 'done': 'Partage accepté'},
+        {'label': 'Refuser', 'icon': 'fa-times', 'tone': 'danger',
+         'post': url, 'data': {'accept': '0'}, 'done': 'Partage refusé'},
+    ]
+
+
 #: Les gestes qu'un type de notification offre dans le panneau : `fonction(notification, user)`
 #: → `[{label, icon, tone, post, data, done}]`. Rien pour un type absent (Ouvrir, lu / non lu et
 #: supprimer valent pour toutes).
 ACTIONS_BY_KIND = {
     'access_request': _access_request_actions,
     'promotion_requested': _promotion_request_actions,
+    'share_offered': _share_offer_actions,
 }
 
 

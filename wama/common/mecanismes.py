@@ -1184,8 +1184,10 @@ MECHANISMS = (
               "d'un document se change après coup (`set_rag_level`, outil `set_rag_document_level`) ; "
               "depuis le 2026-12-01 il se PARTAGE par la modale des cards, sur son ancre "
               "`RagDocument` : unité principale, projet, personnes (ni le public ni une unité "
-              "ancêtre, registre `rag`) — le rappel suit, un redécoupage ne perd rien, le "
-              "destinataire le voit sur sa page et l'en retire (`reception.hide`). Depuis le 2026-12-01, le nœud de SORTIE "
+              "ancêtre, registre `rag`) — à une personne il est PROPOSÉ, et n'entre dans son "
+              "rappel qu'après son accord (`ObjectGrant` `offered`, `access_requests.answer_offer`) "
+              "; le rappel suit, un redécoupage ne perd rien, le destinataire le voit sur sa page "
+              "et l'en retire (`reception.hide`). Depuis le 2026-12-01, le nœud de SORTIE "
               "« Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément "
               "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',

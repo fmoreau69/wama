@@ -2547,6 +2547,19 @@ def access_request_page(request, pk: int):
             'inspect_url': inspect_url,
             'volet': VOLET_AUCUN,
         })
+    if grant is not None and getattr(grant, 'offered', False):
+        # Une PROPOSITION de partage (2026-12-01) : son destinataire la tranche, son auteur la
+        # voit en attente — personne d'autre.
+        decider = grant.beneficiary_id == request.user.pk
+        if not (decider or grant.granted_by_id == request.user.pk):
+            raise Http404
+        from wama.common.services.sharing import _family_label
+        return render(request, 'common/access_request.html', {
+            'grant': grant, 'is_owner': decider, 'offer': True,
+            'element_label': _label(obj) if obj is not None else '(élément supprimé)',
+            'element_app': _family_label(obj) if obj is not None else '',
+            'volet': VOLET_AUCUN,
+        })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk
     # Celui qui a RÉPONDU la voit encore : accepter la propriété lui a justement retiré la card
     # (mesuré par le geste du 2026-10-03 — la page lui répondait 404 juste après son « Accepter »).
@@ -2575,6 +2588,11 @@ def api_access_request_answer(request, pk: int):
     if grant is None:
         return JsonResponse({'done': False, 'reason': 'demande introuvable'}, status=404)
     try:
+        if grant.state == ObjectGrant.STATE_OFFERED:
+            # Une PROPOSITION de partage : son destinataire la tranche (`answer_offer`).
+            from wama.common.services.access_requests import answer_offer
+            return JsonResponse({'done': True, **answer_offer(
+                request.user, grant, request.POST.get('accept') in ('1', 'true'))})
         if grant.level == ObjectGrant.LEVEL_SYSTEM:
             # Une PROMOTION : un administrateur la tranche (`answer_promotion`).
             from wama.common.services.access_requests import answer_promotion

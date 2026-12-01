@@ -214,6 +214,31 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     return {'state': grant.state, **report}
 
 
+def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
+    """Le DESTINATAIRE d'une proposition de partage l'accepte ou la refuse (2026-12-01, décision
+    de Fabien : « une notification avec acceptation ») — le miroir de `answer`, où c'est le
+    propriétaire qui répond à une demande. Accepter met la ligne EN VIGUEUR (`granted`) : l'élément
+    lui est partagé à cet instant ; refuser la clôt. Son auteur est prévenu dans les deux cas."""
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.notifications import notify_in_app
+    if grant.state != ObjectGrant.STATE_OFFERED:
+        raise AccessRequestRefused('cette proposition a déjà reçu une réponse')
+    if grant.beneficiary_id != getattr(user, 'pk', None):
+        raise AccessRequestRefused('seul son destinataire répond à une proposition')
+    obj = target(grant)
+    if obj is None:
+        raise AccessRequestRefused("l'élément proposé n'existe plus")
+    grant.state = ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED
+    grant.answered_at = timezone.now()
+    grant.save(update_fields=['state', 'answered_at'])
+    if grant.granted_by_id:
+        notify_in_app([grant.granted_by], 'share_accepted' if accept else 'share_declined',
+                      f"{user.username} a {'accepté' if accept else 'refusé'} votre proposition",
+                      body=f"« {_label(obj)} » ({_family_label(obj)}).",
+                      url=instance_page(obj) or f'/common/requests/{grant.pk}/')
+    return {'state': grant.state}
+
+
 def _covered_lines(grant, obj):
     """Les lignes que `grant` entraîne avec lui (même personne, même niveau, en vigueur) : sur un
     LOT, celles de ses éléments ; sur un ÉLÉMENT, celle de son lot — si aucun autre élément du lot
@@ -246,6 +271,11 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
     obj = target(grant)
     if obj is None or getattr(obj, 'user_id', None) != owner.pk:
         raise AccessRequestRefused('seul le propriétaire retire un droit')
+    if grant.state == getattr(ObjectGrant, 'STATE_OFFERED', 'offered'):
+        # Une PROPOSITION encore sans réponse (2026-12-01) : elle se retire, rien n'était vu.
+        grant.state, grant.answered_at = ObjectGrant.STATE_REVOKED, timezone.now()
+        grant.save(update_fields=['state', 'answered_at'])
+        return grant
     if grant.state != ObjectGrant.STATE_GRANTED:
         raise AccessRequestRefused("ce droit n'est pas en vigueur")
     now = timezone.now()

@@ -978,6 +978,25 @@ class RagSharingTest(TestCase):
     def _url(self):
         return f'/common/api/partage/rag/element/{self.document.pk}/'
 
+    def _offer(self, person):
+        """Le propriétaire PROPOSE le document à `person` : la ligne `offered` qu'il crée."""
+        from wama.common.models import ObjectGrant
+        r = self.client.post(self._url(), {'person': person.username, 'mode': 'read'})
+        self.assertTrue(r.json().get('pending'), r.content)
+        return ObjectGrant.objects.get(beneficiary=person, object_id=self.document.pk,
+                                       object_type='common.RagDocument', state='offered')
+
+    def _answer(self, person, grant, accept=True):
+        self.client.force_login(person)
+        r = self.client.post(f'/common/requests/{grant.pk}/answer/', {'accept': '1' if accept else '0'})
+        self.client.force_login(self.owner)
+        return r.json()
+
+    def _offer_and_accept(self, person):
+        grant = self._offer(person)
+        self.assertTrue(self._answer(person, grant)['done'])
+        return grant
+
     def test_the_project_level_is_one_level_among_the_others(self):
         from wama.common.memory.index import add_text_to_rag
         from wama.common.memory.store import _visible_rag
@@ -1017,9 +1036,9 @@ class RagSharingTest(TestCase):
         self.assertEqual(('project', str(self.project)), (mine['niveau'], mine['scope']))
 
     def test_a_person_share_is_recalled_and_survives_a_new_division_until_revoked(self):
-        r = self.client.post(self._url(), {'person': self.outsider.username, 'mode': 'read'})
-        self.assertEqual(200, r.status_code, r.content)
-        self.assertEqual([self.outsider.username], [p['name'] for p in r.json()['persons']])
+        self._offer_and_accept(self.outsider)
+        persons = self.client.get(self._url()).json()['etat']['persons']
+        self.assertEqual([(self.outsider.username, False)], [(p['name'], p['pending']) for p in persons])
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider, {'user'}),
                          "un document partagé à MOI se rappelle avec « mon RAG »")
@@ -1048,15 +1067,18 @@ class RagSharingTest(TestCase):
     def test_removing_a_document_takes_its_anchor_and_its_shares_with_it(self):
         from wama.common.memory.index import remove_from_rag
         from wama.common.models import ObjectGrant, RagDocument
-        self.client.post(self._url(), {'person': self.member.username, 'mode': 'read'})
+        self._offer_and_accept(self.member)
+        pending = self._offer(self.outsider)
         self.assertTrue(remove_from_rag(self.owner, 'doc:share:1'))
+        pending.refresh_from_db()
+        self.assertEqual('revoked', pending.state, "une proposition sans réponse se clôt aussi")
         self.assertFalse(RagDocument.objects.filter(pk=self.document.pk).exists())
         self.assertFalse(ObjectGrant.in_force().filter(object_type='common.RagDocument',
                                                        object_id=self.document.pk).exists())
 
     def test_a_received_document_set_aside_leaves_my_recall_until_i_take_it_back(self):
         from wama.common.memory.index import list_received_rag
-        self.client.post(self._url(), {'person': self.outsider.username, 'mode': 'read'})
+        self._offer_and_accept(self.outsider)
         self.client.force_login(self.outsider)
 
         def gesture(action):
@@ -1072,6 +1094,47 @@ class RagSharingTest(TestCase):
         self.assertTrue(self.document.chunks().exists(), "le document de son auteur : intact")
         self.client.force_login(self.owner)
         self.assertFalse(gesture('hide').json()['done'], "on ne se retire pas son propre document")
+
+    def test_a_person_share_waits_for_the_answer_of_its_recipient(self):
+        from wama.common.models import Notification, ObjectGrant
+        from wama.common.services.notification_panel import notification_actions
+        from wama.common.services.sharing import shares_overview
+        offer = self._offer(self.outsider)
+        self.assertEqual(set(), self._recalled(self.outsider), "rien n'est vu avant l'accord")
+        persons = self.client.get(self._url()).json()['etat']['persons']
+        self.assertEqual([True], [p['pending'] for p in persons], "la modale dit « en attente »")
+        # Le destinataire est prévenu, et répond depuis la cloche ou depuis la page.
+        note = Notification.objects.get(recipient=self.outsider, kind='share_offered')
+        self.assertEqual(f'/common/requests/{offer.pk}/', note.url)
+        self.assertEqual(['Accepter', 'Refuser'],
+                         [a['label'] for a in notification_actions(note, self.outsider)])
+        self.assertEqual([], notification_actions(note, self.owner))
+        self.assertIn(offer.pk, [r['id'] for r in shares_overview(self.outsider)['incoming']])
+        self.assertIn(offer.pk, [r['id'] for r in shares_overview(self.owner)['outgoing']])
+        self.client.force_login(self.outsider)
+        page = self.client.get(f'/common/requests/{offer.pk}/').content.decode()
+        self.assertIn('Proposition de partage', page)
+        self.assertIn('data-request-answer="1"', page)
+        self.client.force_login(self.member)
+        self.assertEqual(404, self.client.get(f'/common/requests/{offer.pk}/').status_code)
+        self.client.force_login(self.owner)
+        self.assertFalse(self.client.post(f'/common/requests/{offer.pk}/answer/',
+                                          {'accept': '1'}).json()['done'],
+                         "seul son destinataire répond")
+        # Refusée : jamais vue, son auteur prévenu ; une nouvelle proposition reste possible.
+        self.assertTrue(self._answer(self.outsider, offer, accept=False)['done'])
+        offer.refresh_from_db()
+        self.assertEqual(ObjectGrant.STATE_REFUSED, offer.state)
+        self.assertEqual(set(), self._recalled(self.outsider))
+        self.assertTrue(Notification.objects.filter(recipient=self.owner,
+                                                    kind='share_declined').exists())
+        again = self._offer(self.outsider)
+        self.assertNotEqual(offer.pk, again.pk)
+        # Retirée avant réponse : elle ne se répond plus.
+        self.client.post(self._url(), {'revoke_person': self.outsider.pk})
+        again.refresh_from_db()
+        self.assertEqual(ObjectGrant.STATE_REVOKED, again.state)
+        self.assertFalse(self._answer(self.outsider, again)['done'])
 
     def test_the_dialog_offers_my_main_unit_and_no_ancestor(self):
         from wama.common.models import OrgUnit
@@ -1106,7 +1169,7 @@ class RagSharingTest(TestCase):
         self.assertEqual(404, self.client.get(self._url()).status_code,
                          "le document d'un autre : 404, son existence n'est pas confirmée")
         self.client.force_login(self.owner)
-        self.client.post(self._url(), {'person': self.member.username, 'mode': 'read'})
+        self._offer_and_accept(self.member)
         shared = [r for r in shares_overview(self.owner)['shared'] if r.get('surface') == 'rag']
         self.assertEqual([(self.document.pk, 'notes.md', '/common/rag/')],
                          [(r['pk'], r['label'], r['url']) for r in shared])

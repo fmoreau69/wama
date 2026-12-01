@@ -591,10 +591,13 @@ register(Registry(
     url_name='common:rag', permission='auth',
     provenance=OWNED, owner_model='common.RagDocument', access_kind='rag_scope',
     # Un document se partage par la modale des cards (2026-12-01) : en lecture, jusqu'au projet,
-    # et à l'unité PRINCIPALE seule — en attendant la décision de Fabien sur l'extension
-    # hiérarchique (`WAMA_VISION_COMPLET §5.5`, §12 règle 2). Le PUBLIC ouvrirait le rappel de tous
-    # les comptes au texte d'un seul ; une unité ancêtre, celui de toute une université.
+    # et à l'unité PRINCIPALE seule — décision de Fabien le jour même : « on peut les laisser
+    # fermés tant qu'on n'a pas l'usage » (`WAMA_VISION_COMPLET §5.5`, §12 règle 2). Le PUBLIC
+    # ouvrirait le rappel de tous les comptes au texte d'un seul ; une unité ancêtre, celui de
+    # toute une université. À une PERSONNE, il est PROPOSÉ et n'entre dans son rappel qu'après
+    # son accord (« une notification avec acceptation »).
     share_modes=('read',), share_scopes=('private', 'unit', 'project'), share_main_unit_only=True,
+    share_needs_acceptance=True,
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Liste ce que CE compte a ajouté, lu en base à chaque affichage. L'entrée au RAG "
                 "est un geste explicite : rien ne s'y ajoute par balayage, donc rien à réconcilier.",

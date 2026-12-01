@@ -478,14 +478,18 @@ def remove_from_rag(user, source_id):
     partagé dans la même unité. C'est le pendant du geste d'ajout, et la condition posée dès
     l'objection : ce qui entre par un geste doit pouvoir sortir par un geste.
     """
+    from django.db.models import Q
     from django.utils import timezone
 
     from ..models import ObjectGrant, RagChunk, RagDocument
 
     n, _ = RagChunk.objects.filter(user=user, source_id=source_id).delete()
     for document in RagDocument.objects.filter(user=user, source_id=source_id):
-        ObjectGrant.in_force().filter(object_type=RagDocument._meta.label,
-                                      object_id=document.pk).update(
+        # Les partages en vigueur ET les propositions encore sans réponse.
+        live = ObjectGrant.in_force().values('pk')
+        ObjectGrant.objects.filter(
+            Q(pk__in=live) | Q(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')),
+            object_type=RagDocument._meta.label, object_id=document.pk).update(
             state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
         document.delete()
     if n:

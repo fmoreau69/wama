@@ -93,7 +93,9 @@
             var since = p.since ? new Date(p.since).toLocaleDateString('fr-FR') : '';
             return '<div class="d-flex justify-content-between align-items-center small mb-1" data-person-row>'
                 + '<span>' + echapper(p.mode.icon) + ' <b>' + echapper(p.name) + '</b> · '
-                + echapper(p.mode.label) + (since ? ' · depuis le ' + echapper(since) : '') + '</span>'
+                + echapper(p.mode.label)
+                + (p.pending ? ' · en attente de sa réponse' : (since ? ' · depuis le ' + echapper(since) : ''))
+                + '</span>'
                 + '<button type="button" class="btn btn-link btn-sm p-0" style="color:#fca5a5;" '
                 + 'data-person-revoke="' + echapper(p.user_id) + '">retirer</button></div>';
         }).join('');

@@ -1087,9 +1087,14 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   `sharing.instance_registries`) et offre les portées et modes déclarés (`offered_scopes`,
 >   `offered_modes`) ; `sharing.partager` refuse une portée non déclarée — aucune famille n'est
 >   nommée dans le service. Le sélecteur de portée propre au RAG (`rag_scopes`) est retiré ;
-> - **les personnes** : `share_with_person` sur l'ancre ; le rappel lit ces partages
->   (`store._q_shared_in_person`), avec « mon RAG » quand on choisit ses niveaux ; le retrait du
->   document retire ses partages ; « Mes partages » le liste (`sharing.instance_models`), et les
+> - **les personnes** : `share_with_person` sur l'ancre — PROPOSÉ, jamais imposé (décision de
+>   Fabien le même jour : « une notification avec acceptation […] s'aligne avec le reste ») : le
+>   registre `rag` le déclare (`share_needs_acceptance`), une ligne `ObjectGrant` `offered` attend
+>   la réponse du destinataire, prévenu avec « Accepter / Refuser » (cloche et page
+>   `requests/<pk>/`, `access_requests.answer_offer`) ; rien n'entre dans son rappel avant son
+>   accord. Le rappel lit ensuite ces partages (`store._q_shared_in_person`), avec « mon RAG »
+>   quand on choisit ses niveaux ; le retrait du document retire ses partages et clôt ses
+>   propositions ; « Mes partages » le liste (`sharing.instance_models`), et les
 >   notifications — partage, réponse, retrait — mènent à « Mon RAG » (`sharing.instance_page`, lu
 >   par `notifications._job_url`) avec un texte de document, pas de card ;
 > - **chez qui le reçoit** : « Mon RAG » montre « Partagés avec moi » (`index.list_received_rag`) —

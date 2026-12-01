@@ -122,10 +122,11 @@ class ModalSharedFamiliesTest(SimpleTestCase):
             self.assertLessEqual(set(r.share_scopes), set(PORTEES), key)
 
     def test_register_rejects_modal_sharing_for_a_family_without_owners(self):
-        with self.assertRaises(ValueError):
-            register(Registry(key='_t_share_system', label='x', nature=DERIVED, source='x',
-                              provenance='system', share_modes=('read',)))
-        REGISTRIES.pop('_t_share_system', None)
+        for declared in ({'share_modes': ('read',)}, {'share_needs_acceptance': True}):
+            with self.subTest(declared=declared), self.assertRaises(ValueError):
+                register(Registry(key='_t_share_system', label='x', nature=DERIVED, source='x',
+                                  provenance='system', **declared))
+            REGISTRIES.pop('_t_share_system', None)
 
 
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):

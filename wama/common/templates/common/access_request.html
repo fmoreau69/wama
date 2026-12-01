@@ -15,7 +15,7 @@ emprunte aussi la même page : son créateur ou un administrateur la tranche. L'
 réponse vient de la vue (`answer_url`), une par famille de demande.
 {% endcomment %}
 
-{% block title %}WAMA — {% if promotion %}Demande de promotion{% else %}Demande d'accès{% endif %}{% endblock %}
+{% block title %}WAMA — {% if promotion %}Demande de promotion{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -30,7 +30,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
 
 {% block content %}
 <div class="container access-page">
-  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% else %}Demande d'accès{% endif %}</h1>
+  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}</h1>
   <div class="access-card">
     {% if promotion %}
     <dl class="mb-3">
@@ -42,6 +42,16 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <dt>État</dt><dd data-request-state>{% if grant.state == 'granted' %}Validée{% elif grant.state == 'refused' %}Refusée{% else %}{{ grant.get_state_display }}{% endif %}{% if grant.answered_at %} le {{ grant.answered_at|date:"d/m/Y H:i" }}{% if grant.granted_by %} par {{ grant.granted_by.username }}{% endif %}{% endif %}</dd>
     </dl>
     {% if inspect_url %}<p class="small mb-3"><a href="{{ inspect_url }}" class="btn btn-sm btn-outline-emphasis"><i class="fas fa-magnifying-glass me-1"></i>Inspecter l'élément</a></p>{% endif %}
+    {% elif offer %}
+    {% comment %}Une PROPOSITION de partage (2026-12-01) : l'auteur propose, le destinataire
+    répond — `is_owner` désigne ici celui qui décide, le destinataire.{% endcomment %}
+    <dl class="mb-3">
+      <dt>Proposé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
+      <dt>À</dt><dd>{{ grant.beneficiary.get_full_name|default:grant.beneficiary.username }}</dd>
+      <dt>Ce qui est proposé</dt><dd>{{ grant.get_level_display }} — « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
+      <dt>Le</dt><dd>{{ grant.created_at|date:"d/m/Y H:i" }}</dd>
+      <dt>État</dt><dd data-request-state>{{ grant.get_state_display }}{% if grant.answered_at %} le {{ grant.answered_at|date:"d/m/Y H:i" }}{% endif %}</dd>
+    </dl>
     {% elif app_grant %}
     <dl class="mb-3">
       <dt>Demandé par</dt><dd>{{ requester }}</dd>
@@ -61,7 +71,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <dt>État</dt><dd data-request-state>{{ grant.get_state_display }}{% if grant.answered_at %} le {{ grant.answered_at|date:"d/m/Y H:i" }}{% endif %}</dd>
     </dl>
     {% endif %}
-    {% if is_owner and grant.state == 'requested' %}
+    {% if is_owner and grant.state == 'requested' or is_owner and grant.state == 'offered' %}
     <div data-request-consent hidden class="mb-3">
       <div class="alert alert-warning small mb-2 py-2" data-request-statement></div>
       <label class="form-check small"><input type="checkbox" class="form-check-input" data-request-consent-check> Je valide ce consentement</label>
@@ -75,12 +85,14 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       </button>
     </div>
     <div class="small mt-2" data-request-message></div>
+    {% elif not is_owner and grant.state == 'offered' %}
+    <p class="small text-body-secondary mb-0">Votre proposition attend la réponse de son destinataire.</p>
     {% elif not is_owner and grant.state == 'requested' %}
     <p class="small text-body-secondary mb-0">Votre demande attend la réponse {% if promotion %}d'un administrateur{% elif app_grant %}{{ waiting|default:"du créateur de l'app ou d'un administrateur" }}{% else %}du propriétaire{% endif %}.</p>
     {% endif %}
   </div>
 </div>
-{% if is_owner and grant.state == 'requested' %}
+{% if is_owner and grant.state == 'requested' or is_owner and grant.state == 'offered' %}
 <script>
 (function () {
   const url = "{% if answer_url %}{{ answer_url }}{% else %}{% url 'common:access_request_answer' grant.pk %}{% endif %}";
