@@ -912,30 +912,37 @@ class ResolutionFromCapabilitiesTest(TestCase):
 
 class GenerationBornByTheCommonCascadeTest(TestCase):
     """The imager's own rules on top of the common cascade (`views.new_generation_settings`,
-    2026-10-18): the chosen model's DECLARED defaults beat the schema's (the SD 1.5 values), an
+    2026-10-18): the chosen model's RECOMMENDED values beat the schema's (the SD 1.5 values), an
     empty posted seed stays random even when a seed was remembered, and a video is born with the
-    VIDEO schema's defaults (each video mode used to write its own: 50 steps, guidance 5)."""
+    VIDEO schema's defaults (each video mode used to write its own: 50 steps, guidance 5). The
+    recommendation itself is the common birth's (`tests_birth_settings`,
+    `TheChosenModelRecommendsAtBirthTest`) ; here, the imager's view and its two domains."""
 
     def setUp(self):
         self.user = get_user_model().objects.create_user('imager_birth', password='x')
 
-    def test_the_model_defaults_sit_between_the_schema_and_what_is_given(self):
-        from unittest import mock
+    def test_the_model_recommendation_sits_between_the_schema_and_what_is_given(self):
+        """By catalogue KEY, the value of the model select : the view read the declaration by bare
+        id (`get_model_defaults`, R261) and found nothing for a key — 512×512 / 30 / 7.5 under
+        every model (measured on 2026-12-01)."""
         from wama.imager import views
-        with mock.patch.object(views, 'get_model_defaults',
-                               return_value={'width': 1024, 'height': 1024, 'steps': 8,
-                                             'guidance_scale': 1.5}):
-            born = views.new_generation_settings(self.user, 'txt2img', {'model': 'some-model'})
-            self.assertEqual((8, 1.5), (born['steps'], born['guidance_scale']))
-            # The SIZE too, a schema setting since 2026-11-29 (the view read it apart, `_dimensions`).
-            self.assertEqual((1024, 1024), (born['width'], born['height']))
-            given = views.new_generation_settings(
-                self.user, 'txt2img',
-                {'model': 'some-model', 'steps': '20', 'width': '1344', 'height': '768'})
-            self.assertEqual(20, given['steps'], 'what is posted wins over the model defaults')
-            self.assertEqual((1344, 768), (given['width'], given['height']))
-            video = views.new_generation_settings(self.user, 'txt2vid', {'model': 'some-model'})
-            self.assertNotIn('width', video, "the video schema has no size: `video_resolution` sets it")
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(
+            model_key='imager:birth-distilled', name='birth-distilled', model_type='diffusion',
+            source='imager', vram_gb=1.0, is_available=True, is_downloaded=True, is_proposed=False,
+            capabilities={'task': 'text-to-image', 'recommended_steps': 8,
+                          'recommended_guidance': 1.5, 'native_resolution': '1024x1024'})
+        born = views.new_generation_settings(self.user, 'txt2img', {'model': 'imager:birth-distilled'})
+        self.assertEqual((8, 1.5, 1024, 1024),
+                         (born['steps'], born['guidance_scale'], born['width'], born['height']))
+        given = views.new_generation_settings(
+            self.user, 'txt2img',
+            {'model': 'imager:birth-distilled', 'steps': '20', 'width': '1344', 'height': '768'})
+        self.assertEqual(20, given['steps'], 'what is posted wins over the model recommendation')
+        self.assertEqual((1344, 768), (given['width'], given['height']))
+        video = views.new_generation_settings(self.user, 'txt2vid', {'model': 'imager:birth-distilled'})
+        self.assertEqual((8, 1.5), (video['steps'], video['guidance_scale']), 'the video domain too')
+        self.assertNotIn('width', video, "the video schema has no size: `video_resolution` sets it")
 
     def test_an_empty_seed_stays_random_even_with_a_remembered_one(self):
         from wama.common.utils.user_settings import save_panel_settings

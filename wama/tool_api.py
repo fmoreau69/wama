@@ -2094,7 +2094,11 @@ def get_image_resolutions(user, model: str = '') -> dict:
     Read from the imager's own routes (`imager:api_model_resolutions`, `imager:api_all_resolutions`),
     for an account that may use the imager — on the common rule of the sizes a model offers
     (`model_capabilities.recommended_sizes`), the one the size choice of the settings reads too.
-    The size of a new image is then given to `add_to_imager` as `width` and `height`.
+    The size of a new image is then given to `add_to_imager` as `width` and `height`. With `model`,
+    it also gives the steps and guidance that model recommends (`default_steps`,
+    `default_guidance_scale`, null when it recommends none) — the values a new image receives
+    when `add_to_imager` names that model without giving `steps` or `guidance_scale`, unless the
+    account kept its own in the panel (`param_schema.model_presets`, under the kept settings).
 
     Args:
         model: an imager model id (e.g. 'hunyuan-image-2.1'); empty = every preset.

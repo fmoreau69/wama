@@ -1293,6 +1293,7 @@ tâche serveur) et règle le champ, sur TOUTES les surfaces (modale, volet) sans
 | `note` | la capacité est rappelée sous le champ | `video_resolution` ← `native_resolution` |
 | `reads` (2026-10-13) | le champ est GRISÉ, raison dite, quand le modèle ne le LIT pas — capacité liste `params` (appartenance du nom) ou booléenne `supports_*` ; inconnue → intact | reader `mode`/`language` ← `params` ; transcriber `hotwords` ← `supports_hotwords` ; enhancer mode/force/NFE ← `params` |
 | `sizes` (2026-11-29) | le CHOIX DE TAILLE d'un couple largeur × hauteur (`pair`) : un select des tailles que le modèle accepte, servies par `common:api_model_sizes` ; choisir écrit les deux réglages ; taille FIXE → les deux verrouillés, raison dite | imager `width` (+ `height`) ← `native_resolution` / `min_resolution` / `max_resolution` |
+| `recommended` (2026-12-01) | la valeur que le modèle RECOMMANDE est dite sous le champ (comme `note`) et s'y ÉCRIT quand l'utilisateur change de modèle — au geste seul, jamais au rendu ni sous une valeur posée par programme ; préréglage de la naissance d'un élément (`param_schema.model_presets`) | imager `steps` ← `recommended_steps`, `guidance_scale` ← `recommended_guidance` (deux domaines) |
 
 **Plusieurs capacités pour un réglage (2026-10-21)** : `cap_from` accepte une LISTE de liaisons
 (`param_schema.cap_bindings`, jumeau `WamaParams.capBindings`), une note par liaison. Premier usage,
@@ -1388,9 +1389,25 @@ DÉCLARÉE du modèle), la ⚙ et le lot la posent comme tout réglage, l'outil 
 le Studio la prennent du schéma, la jumelle générée aussi. Retraits : `REMOVAL_LEDGER R260` (trois
 copies du widget, le second envoi de la card, la pose à part dans les vues). Gardes :
 `tests_cap_from_js.SizesBindingTest`, `tests_cap_from_declared` (liaison et route).
-⏳ Reste propre à l'imager : les pas et le guidage RECOMMANDÉS posés au changement de modèle
+~~⏳ Reste propre à l'imager : les pas et le guidage RECOMMANDÉS posés au changement de modèle
 (`index.js::bindModelSampling`) — un mode `cap_from` qui APPLIQUE la valeur recommandée au geste
-serait sa forme commune (`note` ne fait que la rappeler).
+serait sa forme commune (`note` ne fait que la rappeler).~~
+✅ *2026-12-01, porté au commun* (« on termine l'alignement »). Le mode **`recommended`** (table
+ci-dessus) le dit sous le champ et l'écrit quand l'utilisateur CHANGE de modèle, au geste seul
+(`wama-params.js::_bindOneCap`, `isGesture`), sur toute surface : le volet image le faisait seul ;
+la ⚙ et le domaine vidéo, jamais. Son jumeau serveur, `param_schema.model_presets` (avec la taille
+native des liaisons `sizes`), est la couche PRÉRÉGLAGE de la cascade commune
+(`user_settings.new_element_settings`) et se lit sur le CATALOGUE par clé, comme l'écran. Mesuré
+avant (2026-12-01, 14 modèles) : la naissance lisait la déclaration par identifiant nu
+(`get_model_defaults`) alors que le select porte des clés, et posait 512×512 / 30 / 7,5 sous TOUT
+modèle — un élément né sans volet (outil d'ajout, Studio, lot, import) partait aux valeurs de l'ère
+SD 1.5 (qwen-image-2 en recommande 1024×1024 / 50 / 4,0). Le volet ne garde pas la valeur
+recommandée comme un choix de l'auteur (`save_panel_settings`, la règle du curseur qui écrit) :
+gardée, elle reviendrait sous un autre modèle. Retraits : `REMOVAL_LEDGER R261`. Gardes :
+`tests_cap_from_js.RecommendedBindingTest`, `tests_birth_settings.TheChosenModelRecommendsAtBirthTest`.
+⚠ Ordre de la cascade inchangé : un réglage que l'auteur a GARDÉ au volet (autre que la valeur
+recommandée) prime sur la recommandation d'un autre modèle choisi ensuite — c'est la règle
+« défauts ← préréglage ← posé » (`ROADMAP §23.2bis`).
 
 **2026-11-02 — guidée par une image, la sortie garde le RATIO de l'entrée.** Constat de Fabien :
 « Comparer » confrontait l'entrée à une sortie d'un autre ratio (cards #47 et #58 — une photo

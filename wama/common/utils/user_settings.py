@@ -188,7 +188,8 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
     égal à ce que pose la position postée compte comme reposté à son défaut — sa préférence est
     RETIRÉE, sinon une naissance sans volet (outil, import) la reprendrait au-dessus du curseur à
     une autre position. `context` : les porteurs de l'élément dont l'effet dépend (sa nature),
-    comme pour `new_element_settings`.
+    comme pour `new_element_settings`. Même règle pour ce que le MODÈLE posté recommande
+    (`param_schema.model_presets`, 2026-12-01 — pas, guidage, taille native de l'imager).
 
     Une valeur ÉGALE au défaut déclaré n'est pas gardée : sa préférence est RETIRÉE. Le volet
     poste toutes ses valeurs à chaque geste ; garder les défauts les figerait, et un défaut
@@ -207,7 +208,11 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
         data = {name: (values[0] if len(values) == 1 else values)
                 for name in data if (values := data.getlist(name)) is not None}
     from wama.common.utils.effect_sources import schema_effects
-    written = schema_effects(params, data, context)
+    from wama.common.utils.param_schema import model_presets
+    # Ce que le MODÈLE posté recommande non plus (2026-12-01, `model_presets`) : l'écran l'écrit au
+    # choix du modèle ; gardé, il reprendrait sous un AUTRE modèle (outil, import), au-dessus de ce
+    # que celui-là recommande.
+    written = {**model_presets(params, data), **schema_effects(params, data, context)}
     if written:
         # Comparé TYPÉ par le schéma (un interrupteur posté `'true'` est `True`), sinon en texte.
         defaults = {_pget(p, 'name'): _pget(p, 'default') for p in params}
@@ -328,9 +333,11 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
     2026-10-18) ; ces réglages y sont rangés au lieu d'être perdus. Sans lui, ils sont écartés.
 
     `preset` : la couche PRÉRÉGLAGE de la cascade (`effective_settings` : défauts ← préréglage ←
-    posé) — p. ex. les défauts DÉCLARÉS du modèle choisi (imager), qui priment sur ceux du schéma
-    sans écraser un choix de l'auteur. Un curseur qui ÉCRIT des réglages (`Param.effect_source`)
-    y verse ce que pose sa position de naissance (`effect_sources`, 2026-11-26).
+    posé) — ce qu'un appelant arbitre, qui prime sur les défauts du schéma sans écraser un choix
+    de l'auteur. Un curseur qui ÉCRIT des réglages (`Param.effect_source`) y verse ce que pose sa
+    position de naissance (`effect_sources`, 2026-11-26) ; le MODÈLE choisi, ce qu'il recommande
+    pour les réglages liés à lui (`param_schema.model_presets`, 2026-12-01 — pas et guidage de
+    l'imager, taille native ; la vue de l'imager le calculait elle-même, par identifiant nu).
     Une valeur postée VIDE que le TYPE du réglage fait valeur (`param_schema.emptied_values` : un
     texte vidé, un nombre sans défaut, une graine rendue au hasard) l'emporte sur la
     préférence retenue, comme tout choix posté — la règle de la ⚙ (2026-11-25 ; une liste par app,
@@ -364,8 +371,15 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
     # fin prime), sous un préréglage passé par l'appelant.
     from wama.common.utils.effect_sources import schema_effects
     spread = schema_effects(params, values, context)
-    if spread:
-        values = effective_settings(params, posees=given, preset={**spread, **(preset or {})},
+    # Ce que le MODÈLE choisi recommande (`cap_from` de mode `recommended` / `sizes`, 2026-12-01) :
+    # la même valeur que l'écran écrit quand on choisit ce modèle, au plus bas de la couche
+    # préréglage — sous le curseur qui écrit, sous un préréglage passé par l'appelant, et sous ce
+    # que l'auteur retient ou pose.
+    from wama.common.utils.param_schema import model_presets
+    from_model = model_presets(params, values)
+    if spread or from_model:
+        values = effective_settings(params, posees=given,
+                                    preset={**from_model, **spread, **(preset or {})},
                                     contexte=context)
     # Réglages HORS schéma : ceux de l'auteur, leur défaut déclaré sinon (aucun dépôt ne les poste).
     values.update({name: posed.get(stored_as[name], default)

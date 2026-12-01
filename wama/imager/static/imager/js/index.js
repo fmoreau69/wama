@@ -92,7 +92,8 @@
         // `_global_progress.html`), qui démarrent seules (2026-11-01).
         renderRightPanel();
         initInspector();          // après renderRightPanel : le volet doit exister
-        bindModelSampling();
+        // Pas et guidage RECOMMANDÉS au changement de modèle : liaison commune `cap_from` de mode
+        // `recommended` (2026-12-01), sur toutes les surfaces — `bindModelSampling` est retirée (R261).
 
         // Flag active processing for file manager (bg-warning = RUNNING status)
         if (document.querySelector('#generationsQueue .badge.bg-warning, #videoGenerationsQueue .badge.bg-warning')) {
@@ -238,36 +239,6 @@
 
 
 
-    /**
-     * Pas et guidage RECOMMANDÉS du modèle, posés dans le volet quand l'UTILISATEUR change de
-     * modèle (capacités `recommended_steps` / `_guidance`, lues par `api_model_resolutions`).
-     * Seul reste de l'ancien `updateResolutionsForModel` : le choix de TAILLE est au schéma depuis
-     * le 2026-11-29 (`cap_from` de mode `sizes`), avec ses préréglages, sa taille native et sa
-     * taille fixe — la liste, les ★ et les champs cachés tenus ici sont retirés.
-     * ⚠ Un geste seulement (`isTrusted`) — deux dégâts mesurés le 2026-08-07 : sélectionner une
-     * card dans l'inspecteur posait son `model` puis dispatchait `change`, et la réponse effaçait
-     * ses pas ; le chargement de la page écrasait les réglages retenus de l'utilisateur.
-     */
-    function bindModelSampling() {
-        const modelSelect = document.getElementById('model');
-        if (!modelSelect || !config.urls.modelResolutions) return;
-        modelSelect.addEventListener('change', function (e) {
-            if (!(e && e.isTrusted === true)) return;
-            fetch(config.urls.modelResolutions + '?model=' + encodeURIComponent(this.value))
-                .then(function (r) { return r.ok ? r.json() : {}; })
-                .then(function (data) {
-                    [['guidance_scale', data.default_guidance_scale], ['steps', data.default_steps]]
-                        .forEach(function (pair) {
-                            const el = document.getElementById(pair[0]);
-                            if (el && pair[1] !== undefined && pair[1] !== null) {
-                                el.value = pair[1];
-                                el.dispatchEvent(new Event('input', { bubbles: true }));
-                            }
-                        });
-                })
-                .catch(function (error) { console.warn('[imager] pas et guidage du modèle :', error); });
-        });
-    }
 
 
 })();

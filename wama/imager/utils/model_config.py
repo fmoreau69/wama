@@ -471,8 +471,10 @@ QWEN_IMAGE_MODELS = {
         # 1024 natif par défaut, jusqu'à 2K (la forme entière `2048` disait le seul maximum).
         'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 2048,
         # Alignés sur qwen_image_backend.SUPPORTED_MODELS (default_steps / default_true_cfg) :
-        # Qwen attend 50 étapes et un true_cfg de 4.0, PAS les 30/7.5 de l'ère SD. Sans ces clés,
-        # get_model_defaults() retombait sur les valeurs SD et bridait le modèle par défaut.
+        # Qwen attend 50 étapes et un true_cfg de 4.0, PAS les 30/7.5 de l'ère SD. Ces clés
+        # deviennent les capacités `recommended_steps` / `_guidance` (`sampling_caps_from_declaration`),
+        # que l'écran écrit au choix du modèle et que la naissance d'un élément reçoit
+        # (`param_schema.model_presets`, 2026-12-01).
         'default_steps': 50,
         'default_guidance_scale': 4.0,
         'description': 'Qwen Image 2 (20B) — #1 open source, text rendering, native 2K',
@@ -723,43 +725,10 @@ DEFAULT_VIDEO_MODEL = 'ltx-video-13b-0.9.8-distilled'
 DEFAULT_I2V_MODEL = 'cogvideox-5b-i2v'
 
 
-def get_model_defaults(model_id: str) -> dict:
-    """
-    Paramètres de génération par défaut D'UN MODÈLE, lus depuis sa déclaration.
-
-    Évite le second piège des défauts en dur : 512x512 / 30 étapes / guidance 7.5 sont les
-    valeurs de l'ère SD 1.5 et donnent de mauvais résultats sur un modèle 1024 px en rectified
-    flow (Qwen, FLUX). Les vues doivent appeler ceci plutôt que d'écrire des littéraux.
-
-    Retourne : {'width', 'height', 'steps', 'guidance_scale'}.
-    """
-    cfg = IMAGER_MODELS.get(model_id) or {}
-
-    # ⚠ La clé 'resolution' a DEUX formalismes dans les déclarations existantes :
-    #   - str 'LxH'  (vidéo : '720x480', '1216x704') → résolution de travail exacte
-    #   - int  N     (image : 2048 pour qwen, 1024 pour klein, 768 pour le logo) → côté MAXIMUM
-    #     supporté, pas un défaut : générer du 2048x2048 par défaut serait lent et hasardeux.
-    # On les distingue ici plutôt que de laisser un parse rater en silence.
-    # ✅ Déclarations image UNIFORMISÉES le 2026-09-30 : 'LxH' natif + `min_resolution` /
-    # `max_resolution` (capacités canoniques, `resolution_caps_from_declaration`). La branche
-    # entière reste pour une déclaration qui garderait l'ancienne forme.
-    resolution = cfg.get('resolution')
-    width = height = 512
-    if isinstance(resolution, str) and 'x' in resolution.lower():
-        try:
-            width, height = (int(v) for v in resolution.lower().split('x', 1))
-        except (ValueError, TypeError):
-            width = height = 512
-    elif isinstance(resolution, (int, float)) and resolution > 0:
-        # Côté max déclaré → on plafonne le DÉFAUT à 1024 (natif de tous les modèles récents).
-        width = height = min(int(resolution), 1024)
-
-    return {
-        'width': width,
-        'height': height,
-        'steps': int(cfg.get('default_steps') or 30),
-        'guidance_scale': float(cfg.get('default_guidance_scale') or 7.5),
-    }
+# `get_model_defaults(model_id)` RETIRÉE le 2026-12-01 (REMOVAL_LEDGER R261) : la naissance d'une
+# génération lisait ici pas, guidage et taille par IDENTIFIANT NU, alors que le select porte des clés
+# de catalogue — elle posait 512×512 / 30 / 7,5 sous tout modèle. Ce que le modèle recommande se lit
+# sur ses capacités au catalogue, par la cascade commune (`param_schema.model_presets`).
 
 
 # =============================================================================

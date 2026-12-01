@@ -131,8 +131,10 @@ IMAGE_PARAMS = derive_from_model(
             help="Nombre d'étapes de diffusion.",
             chip=True, chip_label="steps",
             # Pas RECOMMANDÉS par l'éditeur du modèle choisi (capacité `recommended_steps`) : un
-            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24).
-            cap_from={"field": "model", "capability": "recommended_steps", "mode": "note",
+            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24). Dits sous
+            # le curseur, ÉCRITS quand l'utilisateur change de modèle, posés à la naissance d'un
+            # élément (mode `recommended`, 2026-12-01 — le volet image le faisait seul, à la main).
+            cap_from={"field": "model", "capability": "recommended_steps", "mode": "recommended",
                       "unit": " pas", "label": "Recommandé pour ce modèle :"},
         ),
         "guidance_scale": dict(
@@ -141,7 +143,7 @@ IMAGE_PARAMS = derive_from_model(
             min=1, max=20, step=0.5,
             group="qualite",
             help="À quel point suivre le prompt.",
-            cap_from={"field": "model", "capability": "recommended_guidance", "mode": "note",
+            cap_from={"field": "model", "capability": "recommended_guidance", "mode": "recommended",
                       "label": "Guidage recommandé pour ce modèle :"},
         ),
         # La GRAINE commune (2026-10-22, `seed_param`) : la même que celle des modèles de langage,
@@ -237,8 +239,10 @@ VIDEO_PARAMS = derive_from_model(
             chip=True, chip_label="steps",
             help="Nombre d'étapes de diffusion.",
             # Pas RECOMMANDÉS par l'éditeur du modèle choisi (capacité `recommended_steps`) : un
-            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24).
-            cap_from={"field": "model", "capability": "recommended_steps", "mode": "note",
+            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24). Dits sous
+            # le curseur, ÉCRITS quand l'utilisateur change de modèle, posés à la naissance d'un
+            # élément (mode `recommended`, 2026-12-01 — le volet image le faisait seul, à la main).
+            cap_from={"field": "model", "capability": "recommended_steps", "mode": "recommended",
                       "unit": " pas", "label": "Recommandé pour ce modèle :"},
         ),
         "guidance_scale": dict(
@@ -247,7 +251,7 @@ VIDEO_PARAMS = derive_from_model(
             min=1, max=20, step=0.5,
             group="qualite",
             help="À quel point suivre le prompt.",
-            cap_from={"field": "model", "capability": "recommended_guidance", "mode": "note",
+            cap_from={"field": "model", "capability": "recommended_guidance", "mode": "recommended",
                       "label": "Guidage recommandé pour ce modèle :"},
         ),
         "seed": seed_param(

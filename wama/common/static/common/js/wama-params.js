@@ -1781,6 +1781,8 @@
   //     clonées, voix propres d'un moteur), jamais une copie ici (2026-10-28).
   //   • mode 'sizes'   : le CHOIX DE TAILLE d'un couple largeur × hauteur (`pair`), rempli des
   //     tailles que le modèle accepte, lues au serveur (`_bindSizes`, 2026-11-29).
+  //   • mode 'recommended' : la valeur que le modèle RECOMMANDE (pas, guidage) est rappelée sous
+  //     le champ et s'y ÉCRIT quand l'utilisateur change de modèle — au geste seul (2026-12-01).
   // Modèle « auto » ou sans la capacité → champ du schéma, intact (dégradation douce).
   var _capsBySource = {};
   // `query` (2026-09-29) : domaine d'un select peuplé du CATALOGUE (`_optionQuery` du param
@@ -2249,10 +2251,12 @@
       mc.applyOptionFilter(el, mc.cloneVoiceFilter(el.id), caps, key);
       return;
     }
-    if (mode === 'note') {
+    if (mode === 'note' || mode === 'recommended') {
       // `cap != null` et non `cap` : une valeur NULLE est une valeur (température 0 de glm-ocr).
+      // `recommended` le dit de même ; son ÉCRITURE, au seul geste, est liée dans `_bindOneCap`.
       var known = cap !== undefined && cap !== null && cap !== '';
-      if (known) note.textContent = (cf.label || 'Natif :') + ' ' + cap + unit;
+      if (known) note.textContent = (cf.label || (mode === 'recommended'
+        ? 'Recommandé pour ce modèle :' : 'Natif :')) + ' ' + cap + unit;
       return;
     }
     if (mode === 'min') {
@@ -2469,6 +2473,14 @@
     apply();
   }
 
+  /** La valeur que le modèle RECOMMANDE pour un réglage lié en mode `recommended` — sa capacité —,
+   *  ou null : modèle « auto », capacité non déclarée, rien à écrire. Pure. Jumeau serveur :
+   *  `param_schema.model_presets`. */
+  function recommendedValue(caps, cf) {
+    var v = caps && cf ? caps[cf.capability] : null;
+    return (v === undefined || v === null || v === '') ? null : v;
+  }
+
   function _bindOneCap(container, schema, ctx, p, cf, values) {
       if (!cf || !cf.field || !cf.capability) return;
       if (p.contexts && p.contexts.indexOf(ctx) === -1) return;
@@ -2507,6 +2519,24 @@
         }
         container._wpCapApply.push(apply);
         sel.addEventListener('change', apply);
+        // Mode `recommended` (2026-12-01) : la valeur que le modèle RECOMMANDE s'écrit dans le
+        // réglage quand l'utilisateur CHANGE de modèle — un geste seulement (`isGesture`). Jamais
+        // au rendu, ni sous une valeur posée par programme (l'inspecteur qui montre une card, ↺,
+        // un profil) : ce serait écraser les réglages de l'élément — dégât mesuré le 2026-08-07
+        // sur l'écriture propre à l'imager qui le faisait (`bindModelSampling`, retirée). Écrite
+        // par programme, comme la taille d'un modèle (`sizes`) : un consommateur qui n'enregistre
+        // que les décisions (le Studio) laisse la cascade serveur la poser, et elle pose la même
+        // (`param_schema.model_presets`, couche préréglage de la naissance).
+        if (cf.mode === 'recommended') {
+          sel.addEventListener('change', function (e) {
+            if (!isGesture(e)) return;
+            var v = recommendedValue(capsByKey[sel.value] || null, cf);
+            if (v === null || String(el.value) === String(v)) return;
+            el.value = v;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+        }
         el.addEventListener('input', apply);
         // Les options du select modèle arrivent souvent APRÈS le rendu (catalogue, décorateur
         // d'app) et sa valeur est posée par programme, sans `change` : on écoute le remplissage.

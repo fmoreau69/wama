@@ -533,6 +533,111 @@ class SizesBindingTest(SimpleTestCase):
         self.assertEqual(0, self.v8.eval('inserted.length'))
 
 
+#: A steps slider bound by « recommended » (2026-12-01), its model select, and a catalogue stub :
+#: `app:distilled` recommends 8 steps, `app:full` 50, `app:silent` nothing.
+FAKE_RECOMMENDED = """
+var warned = [], notes = [];
+var console = {warn: function (m) { warned.push(String(m)); }};
+window.console = console;
+var CSS = {escape: function (s) { return s; }};
+window.MutationObserver = null;
+document.createElement = function () { var n = fakeNote(); notes.push(n); return n; };
+function fetch() {
+  var payload = {models: [{model_key: 'app:distilled', capabilities: {recommended_steps: 8}},
+                          {model_key: 'app:full', capabilities: {recommended_steps: 50}},
+                          {model_key: 'app:silent', capabilities: {}}]};
+  return {then: function (f) { return Promise.resolve(f({json: function () { return payload; }})); }};
+}
+function listened(el) {
+  var listeners = {};
+  el.dispatched = [];
+  el.addEventListener = function (type, f) { (listeners[type] = listeners[type] || []).push(f); };
+  el.dispatchEvent = function (e) {
+    el.dispatched.push(e.type + (e.wamaGesture ? '!' : ''));
+    (listeners[e.type] || []).forEach(function (f) { f(e); });
+  };
+  el.closest = function () { return null; };
+  el.parentNode = {appendChild: function () {}};
+  return el;
+}
+var REC_SCHEMA = [
+  {name: 'model', type: 'select', help_source: 'app', dom_id: {panel: 'm'}},
+  {name: 'steps', type: 'range', min: 1, max: 100, dom_id: {panel: 's'},
+   cap_from: {field: 'model', capability: 'recommended_steps', mode: 'recommended', unit: ' pas'}}];
+var s, m, box;
+function bindRecommended(model, steps) {
+  s = listened({value: String(steps), min: '1', max: '100', dataset: {}, disabled: false});
+  m = listened({value: model});
+  var fields = {s: s, m: m};
+  box = {querySelector: function (sel) { return fields[sel.slice(1)] || null; },
+         querySelectorAll: function () { return []; }, addEventListener: function () {}};
+  window.WamaParams.bindCapFrom(box, REC_SCHEMA, 'panel');
+}
+function choose(model, gesture) {
+  m.value = model;
+  var e = new Event('change');
+  if (gesture) e.wamaGesture = true;
+  m.dispatchEvent(e);
+}
+"""
+
+
+@skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
+class RecommendedBindingTest(SimpleTestCase):
+    """The value the chosen model RECOMMENDS (`cap_from` mode `recommended`, 2026-12-01) : said
+    under the setting, WRITTEN when the user changes the model — a gesture only. The imager's panel
+    did it alone, by hand (`bindModelSampling`) ; its modal ⚙ and its video domain did not."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(FAKE_DOM)
+        self.v8.eval(FAKE_RECOMMENDED)
+        self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
+
+    # The binding is registered once the catalogue has answered (a promise) : V8 runs it at the
+    # end of an `eval` — the gesture is therefore played in a LATER one, never in the same.
+
+    def _state(self):
+        return self.v8.eval("""({value: String(s.value), note: notes.map(function (n) {
+            return n.textContent; }).join('|'), written: s.dispatched.filter(function (t) {
+            return t === 'input' || t === 'change' || t === 'input!' || t === 'change!'; })})""")
+
+    def test_the_render_says_the_value_and_writes_nothing(self):
+        self.v8.eval("bindRecommended('app:distilled', 30);")
+        st = self._state()
+        self.assertEqual('30', st['value'], "the element's own value is never overwritten at render")
+        self.assertIn('Recommandé pour ce modèle : 8 pas', st['note'])
+        self.assertEqual([], list(st['written']))
+
+    def test_choosing_a_model_writes_what_it_recommends(self):
+        self.v8.eval("bindRecommended('app:distilled', 30);")
+        self.v8.eval("choose('app:full', true);")
+        st = self._state()
+        self.assertEqual('50', st['value'])
+        self.assertEqual(['input', 'change'], list(st['written']),
+                         'written by program : a consumer of decisions leaves it to the birth')
+        self.assertIn('50 pas', st['note'])
+
+    def test_a_model_set_by_program_writes_nothing(self):
+        """The inspector shows a card (its model set, `change` dispatched), `apply`, ↺ : the
+        element's steps stay — the damage measured on 2026-08-07."""
+        self.v8.eval("bindRecommended('app:distilled', 30);")
+        self.v8.eval("choose('app:full', false);")
+        self.assertEqual('30', self._state()['value'])
+        self.v8.eval("m.value = 'app:distilled'; window.WamaParams.apply(box, {});")
+        self.assertEqual('30', self._state()['value'])
+
+    def test_a_model_recommending_nothing_leaves_the_setting(self):
+        """Counter-test : « auto » or no declared value — nothing to write, nothing said."""
+        self.v8.eval("bindRecommended('app:distilled', 30);")
+        self.v8.eval("choose('app:silent', true);")
+        st = self._state()
+        self.assertEqual(('30', []), (st['value'], list(st['written'])))
+        self.v8.eval("choose('auto', true);")
+        self.assertEqual('30', self._state()['value'])
+
+
 #: The composer's processes as the page receives them (`WAMA_APP_PROCESSES`), with what each one
 #: requires from the model of the card (`ProcessSpec.needs`, 2026-11-05). The full score of the
 #: INPUT requires a MUSIC model since 2026-11-07 (no longer a model taking a cover : the render is

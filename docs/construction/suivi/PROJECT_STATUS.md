@@ -33462,6 +33462,15 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   `INPUT_MODEL_MATCHING §7`. ⏳ Restent hors schéma (mesuré le 30/11) : `emotion_intensity` du
   synthesizer (`synthesizer/views.py:420`), `classes2blur` de l'anonymizer (`anonymizer/params.py:20`) ;
   et les pas/guidage recommandés que l'imager pose au changement de modèle (`index.js::bindModelSampling`).
+- ✅ 01/12, l'alignement de l'imager TERMINÉ (« on termine l'alignement ») : pas et guidage
+  recommandés par le mode commun `cap_from` **`recommended`** — dits sous le champ, écrits au
+  changement de modèle (geste seul) sur toute surface (le volet image seul le faisait ; ni la ⚙, ni
+  la vidéo) —, et la recommandation du modèle (avec la taille native) devenue la couche préréglage
+  de la cascade COMMUNE (`param_schema.model_presets` dans `user_settings.new_element_settings`).
+  Mesuré avant : la naissance lisait la déclaration par identifiant nu (`get_model_defaults`) sous
+  un select à clés, et posait 512×512 / 30 / 7,5 sous les 14 modèles. Retraits `REMOVAL_LEDGER R261`
+  (`bindModelSampling`, `get_model_defaults`, deux recopies de `catalog_capabilities`). Domicile :
+  `INPUT_MODEL_MATCHING §7`. ⏳ Restent hors schéma : `emotion_intensity`, `classes2blur` (ci-dessus).
 
 ---
 

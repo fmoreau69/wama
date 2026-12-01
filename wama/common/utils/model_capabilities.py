@@ -307,7 +307,8 @@ def resolution_caps_from_declaration(config: Dict[str, Any]) -> Dict[str, Any]:
 
     `resolution` accepte les deux formes des déclarations : 'LxH' = taille native ; un entier N =
     le plus grand côté (`max_resolution`), jamais un défaut — générer en 2048 par défaut serait
-    lent et hasardeux (cf. `imager.model_config.get_model_defaults`)."""
+    lent et hasardeux : la taille par défaut d'un tel modèle est celle des bornes par défaut
+    (`size_config`)."""
     out: Dict[str, Any] = {}
     res = config.get("resolution")
     if isinstance(res, str) and "x" in res.lower():

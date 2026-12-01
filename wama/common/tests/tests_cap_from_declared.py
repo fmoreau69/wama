@@ -60,7 +60,21 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
                 if cf.get('extension'):
                     self.assertIn(cf['extension'], CANONICAL_CAPABILITIES)
                 self.assertIn(cf.get('mode', 'range'),
-                              ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes'))
+                              ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes',
+                               'recommended'))
+
+    def test_a_recommended_binding_writes_a_number_into_a_number_setting(self):
+        """« recommended » (2026-12-01) WRITES the model's value into the setting, on screen and at
+        birth : the setting must take a number, and the capability be a recommended number — a
+        list or a flag would be written into a slider."""
+        recommended = [(app, p) for app, _attr, _schema, p in _declared_bindings()
+                       if p['cap_from'].get('mode') == 'recommended']
+        self.assertTrue(recommended, 'no app declares a recommended value')
+        for app, p in recommended:
+            with self.subTest(app=app, param=p['name']):
+                self.assertIn(p['type'], ('range', 'number'))
+                self.assertTrue(p['cap_from']['capability'].startswith('recommended_'),
+                                p['cap_from']['capability'])
 
     def test_a_sizes_binding_pairs_two_number_columns_of_its_schema(self):
         """« sizes » (2026-11-29) writes the size chosen into TWO settings — the carrier and its

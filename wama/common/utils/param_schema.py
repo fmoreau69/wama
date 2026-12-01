@@ -228,6 +228,12 @@ class Param:
                                                 # largeur avec `"pair": "<la hauteur>"` : un select
                                                 # des tailles que le modèle accepte (route
                                                 # `common:api_model_sizes`) écrit les deux réglages.
+                                                # "mode": "recommended" (2026-12-01) — la valeur que
+                                                # le modèle RECOMMANDE (pas, guidage) : dite sous le
+                                                # champ, écrite quand l'utilisateur change de modèle
+                                                # (geste seul), et préréglage de la naissance d'un
+                                                # élément (`model_presets`, comme la taille native
+                                                # d'une liaison `sizes`).
     display_format: str = ""                    # FORMAT d'affichage de la valeur (2026-10-04) : "duration"
                                                 # (secondes → « 3:30 ») | "size" (octets → « 3,8 Go »).
                                                 # Remplace le suffixe nu `unit` partout où la valeur se LIT :
@@ -454,6 +460,47 @@ def cap_bindings(p) -> List[dict]:
     if not cf:
         return []
     return [b for b in (cf if isinstance(cf, (list, tuple)) else [cf]) if b]
+
+
+#: Les modes `cap_from` qui ÉCRIVENT une valeur du modèle choisi (le reste borne, grise ou dit).
+MODEL_PRESET_MODES = ('recommended', 'sizes')
+
+
+def model_presets(schema, values) -> dict:
+    """Ce que le modèle CHOISI (dans `values`) recommande pour les réglages du schéma liés à lui —
+    jumeau serveur des liaisons `cap_from` qui écrivent une valeur à l'écran (2026-12-01) :
+    `recommended` → la capacité nommée ; `sizes` → la taille native du modèle, dans le réglage et
+    son couple (`pair`). Les capacités sont celles du CATALOGUE (`catalog_capabilities`), la clé
+    résolue dans l'espace que la liaison lit (`source`, sinon le `help_source` du champ modèle —
+    la règle de `wama-params.js::_bindOneCap`). Modèle « auto », inconnu, capacité non déclarée :
+    rien (le schéma décide). C'est la couche PRÉRÉGLAGE de la naissance d'un élément
+    (`user_settings.new_element_settings`) : l'imager la tirait de sa propre déclaration, par
+    identifiant nu (`get_model_defaults`, retirée — R261), et ne la trouvait jamais pour une clé."""
+    from wama.common.utils.model_capabilities import catalog_capabilities, size_config
+    from wama.common.utils.model_keys import resolve_catalog_key
+    by_name = {_pget(p, 'name'): p for p in schema}
+    caps_of, out = {}, {}
+    for p in schema:
+        for cf in cap_bindings(p):
+            mode, field = cf.get('mode'), cf.get('field')
+            model_p = by_name.get(field)
+            if mode not in MODEL_PRESET_MODES or model_p is None or not values.get(field):
+                continue
+            source = cf.get('source') or _pget(model_p, 'help_source') or ''
+            if (field, source) not in caps_of:
+                caps_of[(field, source)] = catalog_capabilities(
+                    resolve_catalog_key(str(values[field]), source))
+            caps = caps_of[(field, source)]
+            if not caps:
+                continue
+            if mode == 'recommended':
+                value = caps.get(cf.get('capability'))
+                if value is not None and value != '':
+                    out[_pget(p, 'name')] = value
+            elif cf.get('pair') in by_name:
+                width, _, height = size_config(caps)['default'].partition('x')
+                out[_pget(p, 'name')], out[cf['pair']] = int(width), int(height)
+    return out
 
 
 # ── La TEMPÉRATURE d'échantillonnage — un réglage COMMUN à tout modèle qui tire (2026-10-21) ──

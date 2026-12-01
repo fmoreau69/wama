@@ -27,7 +27,7 @@ from wama.common.utils.queue_manipulation import make_queue_manipulation_views
 from wama.common.utils.scoping import visible_or_404
 from .models import GenerationBatch, GenerationBatchItem, ImageGeneration
 from .utils.model_config import (
-    DEFAULT_IMAGE_MODEL, DEFAULT_VIDEO_MODEL, DEFAULT_I2V_MODEL, get_model_defaults,
+    DEFAULT_IMAGE_MODEL, DEFAULT_VIDEO_MODEL, DEFAULT_I2V_MODEL,
 )
 from wama.accounts.views import get_or_create_anonymous_user
 
@@ -271,31 +271,24 @@ def _born_schema(mode, model=None):
 def new_generation_settings(user, mode, post=None, model=None, app='imager', inputs=None) -> dict:
     """Les colonnes de réglage d'une génération NAISSANTE, quel que soit son mode, par la cascade
     COMMUNE (`user_settings.new_element_settings`, 2026-10-18) sur le schéma de son DOMAINE
-    (`_born_schema`) : défauts du schéma ← défauts DÉCLARÉS du modèle choisi
-    (`get_model_defaults`, en préréglage — 512×512 / 30 étapes / 7.5 sont les valeurs de l'ère
-    SD 1.5) ← réglages retenus de l'auteur ← ce qui est posté. Avant, chacun des six modes lisait
-    le POST champ par champ, avec ses défauts écrits dans la vue (la vidéo : 5 s, 16 i/s, 480p,
-    50 étapes, guidance 5 — le schéma en déclarait d'autres), et le format de sortie se posait
-    après coup (`_apply_posted_output`, retiré). Largeur et hauteur sont des réglages du schéma
-    image depuis le 2026-11-29 : la taille native DÉCLARÉE du modèle est leur préréglage (la vue
-    les lisait à part, `_dimensions`, retirée). `model`/`app` : une jumelle de bac à sable passe
-    les siens."""
+    (`_born_schema`) : défauts du schéma ← ce que le modèle choisi RECOMMANDE ← réglages retenus
+    de l'auteur ← ce qui est posté. Avant, chacun des six modes lisait le POST champ par champ,
+    avec ses défauts écrits dans la vue (la vidéo : 5 s, 16 i/s, 480p, 50 étapes, guidance 5 —
+    le schéma en déclarait d'autres), et le format de sortie se posait après coup
+    (`_apply_posted_output`, retiré). La recommandation du modèle (pas, guidage, taille native)
+    est la couche COMMUNE de la cascade depuis le 2026-12-01, lue sur les liaisons `cap_from` du
+    schéma (`param_schema.model_presets`) : la vue la tirait elle-même de la déclaration, par
+    identifiant nu (`get_model_defaults`, retirée, R261) et, les valeurs du select étant des clés
+    de catalogue, posait 512×512 / 30 étapes / 7,5 — les valeurs de l'ère SD 1.5 — sous TOUT
+    modèle (mesuré : qwen-image-2 recommande 1024×1024 / 50 / 4,0). Le schéma vidéo n'a ni
+    largeur ni hauteur (sa résolution est un préréglage, `ImageGeneration.save`).
+    `model`/`app` : une jumelle de bac à sable passe les siens."""
     from wama.common.utils.user_settings import new_element_settings
     item_model = model or ImageGeneration
     schema = _born_schema(mode, item_model)
     # Une graine postée VIDE est un choix (un tirage neuf) : la règle COMMUNE des réglages de tirage
     # (`param_schema.EMPTY_IS_NONE_TYPES`, 2026-10-22) — elle était déclarée ici.
-    kwargs = dict(post=post, inputs=inputs)
-    # Le MODÈLE est lui-même un réglage : on le lit par la cascade, puis ses défauts déclarés
-    # deviennent le préréglage de la cascade complète.
-    chosen = new_element_settings(user, app, schema, item_model, **kwargs).get('model') or 'auto'
-    # Le préréglage ne vaut que pour les réglages du schéma du MODE : la vidéo n'a ni largeur ni
-    # hauteur au sien (sa résolution est un préréglage, `ImageGeneration.save`).
-    from wama.common.utils.param_schema import _pget
-    names = {_pget(p, 'name') for p in schema}
-    preset = {k: v for k, v in get_model_defaults(chosen).items()
-              if k in ('steps', 'guidance_scale', 'width', 'height') and k in names}
-    values = new_element_settings(user, app, schema, item_model, preset=preset, **kwargs)
+    values = new_element_settings(user, app, schema, item_model, post=post, inputs=inputs)
     if 'negative_prompt' in values:
         values['negative_prompt'] = str(values['negative_prompt'] or '').strip()
     return values
@@ -1207,22 +1200,14 @@ def api_model_resolutions(request):
     reference_size = (int(ref_w), int(ref_h)) if ref_w.isdigit() and ref_h.isdigit() else None
     resolutions = get_recommended_resolutions(model_key, reference_size)
 
-    # Pas et guidage RECOMMANDÉS (capacités canoniques `recommended_steps` / `_guidance`), puis
-    # la déclaration d'app, puis les valeurs historiques.
+    # Pas et guidage RECOMMANDÉS : les capacités canoniques `recommended_steps` / `_guidance`, celles
+    # que l'écran dit et écrit (`cap_from` de mode `recommended`) et que la naissance d'un élément
+    # reçoit — `None` quand le modèle n'en recommande pas (2026-12-01 : la route inventait 30 / 7,5,
+    # les valeurs de l'ère SD, là où l'écran ne dit rien ; la déclaration d'app, qu'elle relisait en
+    # second, est la source même de ces capacités, `sampling_caps_from_declaration`).
     caps = _catalog_caps(model_key)
     default_guidance_scale = caps.get('recommended_guidance')
     default_steps = caps.get('recommended_steps')
-    if default_guidance_scale is None or default_steps is None:
-        try:
-            from wama.common.utils.model_declarations import declaration_for
-            model_info = declaration_for(model_key) or {}
-            if default_guidance_scale is None:
-                default_guidance_scale = model_info.get('default_guidance_scale', 7.5)
-            if default_steps is None:
-                default_steps = model_info.get('default_steps', 30)
-        except Exception:
-            default_guidance_scale = 7.5 if default_guidance_scale is None else default_guidance_scale
-            default_steps = 30 if default_steps is None else default_steps
 
     return JsonResponse({
         'model': model_name,

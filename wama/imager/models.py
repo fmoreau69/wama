@@ -34,15 +34,11 @@ from wama.common.utils.param_schema import NONE
 
 
 def _catalog_caps(model_key: str) -> dict:
-    """Capacités du catalogue pour une CLÉ de catalogue (une valeur nue est lue dans l'imager)."""
+    """Capacités du catalogue pour une CLÉ de catalogue (une valeur nue est lue dans l'imager) —
+    LA lecture commune (`model_capabilities.catalog_capabilities`), qu'on recopiait ici."""
+    from wama.common.utils.model_capabilities import catalog_capabilities
     from wama.common.utils.model_keys import catalog_key
-    try:
-        from wama.model_manager.models import AIModel
-        row = AIModel.objects.filter(model_key=catalog_key(model_key, 'imager')).only(
-            'capabilities').first()
-        return dict(row.capabilities or {}) if row else {}
-    except Exception:
-        return {}
+    return catalog_capabilities(catalog_key(model_key, 'imager'))
 
 
 def get_model_resolution_config(model_key: str) -> dict:
