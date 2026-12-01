@@ -635,8 +635,9 @@ register(Registry(
     description="Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque "
                 "affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` "
                 "peut rendre (même requête, jamais une seconde vérité) ; la FILE DE REVUE des "
-                "souvenirs non approuvés est celle du compte : tout pour un administrateur, ses "
-                "souvenirs privés pour un autre compte, qui les valide lui-même.",
+                "souvenirs non approuvés est celle du compte (`store.review_queue`) : ses "
+                "souvenirs privés, qu'il valide lui-même ; en plus, pour un administrateur, ce "
+                "qui est partagé ou porté au commun — jamais le souvenir privé d'un autre compte.",
 ))
 
 
