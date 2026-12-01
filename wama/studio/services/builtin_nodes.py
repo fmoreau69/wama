@@ -242,21 +242,22 @@ def _sink_rag(user, incoming, params, run_id):
     from .entries import is_text_value
     if not incoming:
         raise ValueError("Nœud « Ajouter au RAG » : aucune entrée reçue (connectez un nœud amont).")
-    first = incoming[0]
-    if first.get('is_frame') or first.get('is_lots'):
-        raise ValueError("Nœud « Ajouter au RAG » : le RAG ne prend que du texte — une donnée "
-                         "typée n'en est pas.")
-    if first.get('app') and first.get('item_id'):
-        res = index.add_item_to_rag(user, first['app'], first['item_id'])
-    elif is_text_value(first):
-        res = index.add_text_to_rag(user, str(first['value']),
-                                    source_ref=f"Studio — exécution n° {run_id}")
-    else:
-        res = index.add_file_to_rag(user, str(first['value']))
-    if res.get('erreur'):
-        raise ValueError(f"Nœud « Ajouter au RAG » : {res['erreur']}")
-    return (f"RAG : {res['fragments']} fragment(s), niveau {res['niveau']} ({res['etat']}) — "
-            f"vectorisé par la passe de nuit")
+    notes = []
+    for item in incoming:                 # chaque entrée reçue, jamais la seule première
+        if item.get('is_frame') or item.get('is_lots') or item.get('is_card'):
+            raise ValueError("Nœud « Ajouter au RAG » : le RAG ne prend que du texte — une donnée "
+                             "typée ou une card d'entrée n'en sont pas.")
+        if item.get('app') and item.get('item_id'):
+            res = index.add_item_to_rag(user, item['app'], item['item_id'])
+        elif is_text_value(item):
+            res = index.add_text_to_rag(user, str(item['value']),
+                                        source_ref=f"Studio — exécution n° {run_id}")
+        else:
+            res = index.add_file_to_rag(user, str(item['value']))
+        if res.get('erreur'):
+            raise ValueError(f"Nœud « Ajouter au RAG » : {res['erreur']}")
+        notes.append(f"{res['fragments']} fragment(s), niveau {res['niveau']} ({res['etat']})")
+    return f"RAG : {' ; '.join(notes)} — vectorisé par la passe de nuit"
 
 
 def _output_params():

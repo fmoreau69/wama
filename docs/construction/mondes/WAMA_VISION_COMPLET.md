@@ -582,10 +582,10 @@ lot nocturne et un bouton « Vectoriser maintenant » (2026-10-16).
 
 *Constaté le 2026-12-01* : un document du RAG se partage par le geste des cards (décision de
 Fabien : « le même geste, la même modale ») — le niveau **projet** et le partage à une personne
-sont livrés (`WAMA_MEMORY §7ter`). ⚠ La modale commune offre aussi toute unité qui couvre le compte
-(université comprise) : c'est une extension hiérarchique que la règle 2 du §12 réservait à après la
-mesure d'usage. Le public, lui, n'est pas offert au RAG (son registre le déclare). **À trancher par
-Fabien** : garder l'université ouverte au RAG, ou borner sa modale à l'unité principale.
+sont livrés (`WAMA_MEMORY §7ter`). La modale commune offre aussi toute unité qui couvre le compte
+(université comprise) et le public : pour un document du RAG, son registre les ferme (l'unité
+principale et le projet seuls), parce que la règle 2 du §12 réserve l'extension hiérarchique à
+après la mesure d'usage. **À trancher par Fabien** : les ouvrir au RAG, ou les garder fermés.
 
 ## 5.6 Adaptateurs de modèle : compilation de format ✅🔄
 

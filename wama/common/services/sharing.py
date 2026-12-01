@@ -93,14 +93,32 @@ def instance_page(obj) -> str:
     return reverse(registry.url_name) if registry is not None and registry.url_name else ''
 
 
+def main_unit_ids(user) -> set:
+    """Les ids de l'unité PRINCIPALE du compte (`profile_org_codes`, l'unité locale), vide sans
+    elle — la borne d'une famille qui déclare `share_main_unit_only`."""
+    from wama.common.models import OrgUnit, profile_org_codes
+    codes = profile_org_codes(getattr(user, 'profile', None))
+    return set(OrgUnit.local().filter(code__in=codes).values_list('pk', flat=True)) if codes else set()
+
+
 def offered_scopes(user, model) -> list:
     """Les portées que `user` peut offrir à un élément de `model` : `portees_offrables`, bornées par
-    celles que son registre déclare (`share_scopes`) pour une famille hors des files."""
+    ce que son registre déclare pour une famille hors des files (`share_scopes`, et l'unité
+    principale seule avec `share_main_unit_only`)."""
     registry = instance_registry(model)
     offers = portees_offrables(user)
-    if registry is None or not registry.share_scopes:
+    if registry is None:
         return offers
-    return [o for o in offers if o['valeur'] in registry.share_scopes]
+    if registry.share_scopes:
+        offers = [o for o in offers if o['valeur'] in registry.share_scopes]
+    # `getattr` : un champ neuf du registre, lu par un processus qui a pu charger le registre avant
+    # lui (worker en service) — jamais une erreur 500 pour autant.
+    if getattr(registry, 'share_main_unit_only', False):
+        main = main_unit_ids(user)
+        offers = [o if o['valeur'] != ScopedVisibility.VIS_UNIT
+                  else {**o, 'cibles': [c for c in o['cibles'] if c['id'] in main]} for o in offers]
+        offers = [o for o in offers if o['valeur'] != ScopedVisibility.VIS_UNIT or o['cibles']]
+    return offers
 
 
 def offered_modes(model) -> list:
@@ -591,6 +609,9 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
         raise RefusDePartage("seul le propriétaire peut partager")
 
     unite, projet = _verifier_cible(user, visibility, org_unit_id, project_id)
+    if (family is not None and getattr(family, 'share_main_unit_only', False)
+            and visibility == ScopedVisibility.VIS_UNIT and unite not in main_unit_ids(user)):
+        raise RefusDePartage(f"« {family.label} » ne se partage qu'à votre unité principale")
     subject = _consent_gate([consent_subject(element)], visibility, consent)
     newly_in_project = _newly_in_project(element, visibility, projet)
     _poser(element, visibility, unite, projet, user)

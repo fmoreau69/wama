@@ -1066,9 +1066,11 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > - **la déclaration** vit au REGISTRE `rag` (`registries_builtin`) — son domicile : la page
 >   (`url_name`), le libellé, et la ligne qui porte propriétaire et portée (`owner_model`, devenu
 >   `common.RagDocument`). Il déclare aussi ce que la modale offre : `share_modes=('read',)` — la
->   collaboration n'aurait rien à accorder sur un document — et `share_scopes=('private', 'unit',
->   'project')`. **Le public n'est pas offert** : il ouvrirait le rappel de tous les comptes au texte
->   d'un seul (relevé par la revérification, à trancher par Fabien, `WAMA_VISION_COMPLET §5.5`).
+>   collaboration n'aurait rien à accorder sur un document —, `share_scopes=('private', 'unit',
+>   'project')` et `share_main_unit_only` : l'unité principale seule. **Ni le public ni une unité
+>   ancêtre ne sont offerts** : l'un ouvrirait le rappel de tous les comptes au texte d'un seul,
+>   l'autre celui de toute une université (relevé par les revérifications, à trancher par Fabien,
+>   `WAMA_VISION_COMPLET §5.5`).
 >   Le contrat d'une famille partagée par la modale se garde sur les déclarations
 >   (`tests_registry_provenance.ModalSharedFamiliesTest`) ;
 > - **le geste** : le bouton « Partager… » de chaque ligne de « Mon RAG » ouvre la modale des cards
@@ -1084,16 +1086,22 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   par `notifications._job_url`) avec un texte de document, pas de card ;
 > - **chez qui le reçoit** : « Mon RAG » montre « Partagés avec moi » (`index.list_received_rag`) —
 >   les documents d'autres comptes que son rappel peut retrouver, à son unité, à un de ses projets
->   ou à lui nommément ; sans geste, seul l'auteur partage ou retire ;
+>   ou à lui nommément. Il en garde la main : « Ne plus utiliser » le retire de SON rappel, le geste
+>   « Retirer de ma file » d'une card reçue (`reception.hide`, route `api_reception`), que le rappel
+>   lit (`store._q_set_aside_by`) ; « Utiliser à nouveau » l'y remet. Le document de l'auteur reste
+>   intact. Un fichier y est dit par son seul nom, jamais par le chemin de son auteur ;
 > - **le défaut de mes ajouts** reste dans les choix déclarés du profil (privé ou labo,
 >   `UserProfile.rag_niveau_defaut`) : un partage au projet est un geste, jamais l'inertie ;
 > - **l'assistant** : `set_rag_document_level` et les trois outils d'ajout prennent `project` et les
->   quatre niveaux.
+>   niveaux offerts (privé, unité principale, projet) ; `list_my_rag` dit la cible et les personnes
+>   de chaque document, et ce qu'on a partagé au compte (`received`, avec `set_aside`) ;
+> - **le nœud du Studio** range chacune de ses entrées, et refuse une card d'entrée en le disant ;
+>   l'élément d'un autre compte rend 404, comme un élément absent.
 > **Attesté** : `tests_memory.RagSharingTest` (projet comme niveau ; la modale partage au projet et la
 > portée descend ; une personne rappelée, gardée après redécoupage, puis retirée ; le retrait emporte
 > l'ancre et ses partages ; 404 pour un autre compte et « Mes partages » ; public et collaboration
-> refusés ; « Partagés avec moi » ; le défaut des ajouts), `RagLevelTest` mis à jour,
-> `ModalSharedFamiliesTest`.
+> refusés ; « Partagés avec moi » et son geste ; l'unité principale seule ; le défaut des ajouts),
+> `RagLevelTest` mis à jour, `ModalSharedFamiliesTest`.
 > ⏳ Un outil de l'assistant pour partager à une PERSONNE (la modale n'en a pas, pour les cards non
 > plus).
 

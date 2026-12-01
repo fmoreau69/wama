@@ -67,7 +67,9 @@ def write_levels() -> tuple:
     from ..models import RagDocument
     from ..services.sharing import instance_registry
     registry = instance_registry(RagDocument)
-    scopes = registry.share_scopes if registry is not None else ()
+    if registry is None:                  # registre non chargé : fermer, pas ouvrir
+        return ('user', 'unit')
+    scopes = registry.share_scopes
     return tuple(level for level in NIVEAUX_RAG if not scopes or LEVEL_VISIBILITY[level] in scopes)
 
 #: D'où vient un document, lu au préfixe de son `source_id` (posé par le geste qui l'a ajouté) —
@@ -310,17 +312,16 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
         return _refusal(f"élément introuvable : {app_name}:{pk}", 404)
     owner = getattr(instance, 'user', None)
     # L'élément d'un collègue ne s'ajoute pas à MON rag : ce serait recopier son contenu sous mon
-    # identité, donc contourner le partage par NIVEAU au lieu de l'utiliser.
+    # identité, donc contourner le partage par NIVEAU au lieu de l'utiliser. 404 comme un élément
+    # absent (2026-12-01) : un 403 confirmait l'existence de l'élément d'un autre.
     from wama.accounts.permissions import is_admin_tier
     if owner is not None and owner != user and not is_admin_tier(user):
-        return _refusal("cet élément ne vous appartient pas", 403)
+        return _refusal(f"élément introuvable : {app_name}:{pk}", 404)
 
     text, origin = item_text(entry['adapter'](instance) or {})
     if not text:
         return _refusal("cet élément ne porte pas de texte à indexer")
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in write_levels():
-        return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text,
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
                      source_ref=f'{app_name}:{pk}', source_id=f'{app_name}:{pk}',
@@ -387,8 +388,6 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
                         f"(document scanné ?){next_step}")
 
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in write_levels():
-        return _refusal(f"niveau non ouvert : {level}")
     # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom
     # ne diffère que par la casse sont deux documents).
     fingerprint = hashlib.sha256(rel.encode('utf-8')).hexdigest()[:16]
@@ -411,8 +410,6 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in write_levels():
-        return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
                      niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
@@ -544,11 +541,13 @@ def list_received_rag(user):
     RAG » montre sous « Partagés avec moi » : un partage doit pouvoir être CONSTATÉ, chez celui qui
     le reçoit comme chez celui qui le fait (`WAMA_COLLABORATION §5.3`).
 
-    Rend [{'pk', 'source_ref', 'proprietaire', 'portee', 'personnel', 'fragments'}] — `personnel` :
-    partagé à `user` nommément. La lecture est celle de toute liste (`scoping.listable_by`)."""
+    Rend [{'pk', 'source_ref', 'owner', 'scope', 'to_me', 'set_aside', 'fragments'}] — `to_me` :
+    partagé à `user` nommément ; `set_aside` : retiré de son rappel (`reception.hide`, que le
+    rappel lit, `store._q_set_aside_by`). La lecture est celle de toute liste
+    (`scoping.listable_by`)."""
     from django.db.models import Count
 
-    from ..models import ObjectGrant, RagChunk, RagDocument
+    from ..models import ObjectGrant, RagChunk, RagDocument, ReceivedEntry
     from ..services.sharing import scope_label
     from ..utils.scoping import listable_by
 
@@ -556,12 +555,15 @@ def list_received_rag(user):
                      .select_related('user', 'scope_org_unit', 'scope_project')
                      .order_by('-created_at'))
     named = set(ObjectGrant.visible_ids_for(user, RagDocument).values_list('object_id', flat=True))
+    aside = set(ReceivedEntry.objects.filter(recipient=user, object_type=RagDocument._meta.label,
+                                             hidden_at__isnull=False)
+                .values_list('object_id', flat=True))
     counts = {(row['user_id'], row['source_id']): row['n'] for row in
               RagChunk.objects.filter(user_id__in={d.user_id for d in documents},
                                       source_id__in={d.source_id for d in documents})
               .values('user_id', 'source_id').annotate(n=Count('id'))}
-    return [{'pk': d.pk, 'source_ref': d.name, 'proprietaire': d.user.get_username(),
-             'portee': scope_label(d), 'personnel': d.pk in named,
+    return [{'pk': d.pk, 'source_ref': d.name, 'owner': d.user.get_username(),
+             'scope': scope_label(d), 'to_me': d.pk in named, 'set_aside': d.pk in aside,
              'fragments': counts.get((d.user_id, d.source_id), 0)} for d in documents]
 
 
@@ -570,11 +572,11 @@ def list_rag(user, level: str = '', query: str = ''):
     Les documents de `user` au RAG — ce que montre la page « Mon RAG », et ce que lit
     l'assistant (`tool_api.list_my_rag`, 2026-10-14).
 
-    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'unite', 'portee',
-    'pk', 'personnes', 'ajoute_le'}] — `unite` : le nom de l'unité d'un document partagé à une
-    unité, sinon '' ; `portee` : sa cible telle que la dit le partage commun (« LESCOT »,
+    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'unite', 'scope',
+    'pk', 'persons', 'ajoute_le'}] — `unite` : le nom de l'unité d'un document partagé à une
+    unité, sinon '' ; `scope` : sa cible telle que la dit le partage commun (« LESCOT »,
     « Projet X », « Public », '' s'il est privé) ; `pk` : son ancre, la cible de la modale
-    « Partager… » ; `personnes` : à combien de personnes il est partagé en personne.
+    « Partager… » ; `persons` : à combien de personnes il est partagé en personne.
     `vectorises < fragments` signale qu'un `reindex` est à faire — la page l'affiche.
     `level` (`user`, `unit`, `project`, `public` ; vide ou `all` = tous) et `query` (dans la
     référence de la source, casse ignorée) sont les deux filtres de la page.
@@ -607,9 +609,9 @@ def list_rag(user, level: str = '', query: str = ''):
                      'fragments': l['fragments'], 'vectorises': l['vectorises'],
                      'niveau': niveau_de.get(l['visibility'], '?'),
                      'unite': l['scope_org_unit__name'] or '',
-                     'portee': scope_label(document) if document is not None else '',
+                     'scope': scope_label(document) if document is not None else '',
                      'pk': document.pk if document is not None else None,
-                     'personnes': persons.get(document.pk, 0) if document is not None else 0,
+                     'persons': persons.get(document.pk, 0) if document is not None else 0,
                      'ajoute_le': l['ajoute_le']})
     if level and level != 'all':
         docs = [d for d in docs if d['niveau'] == level]

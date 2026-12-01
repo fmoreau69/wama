@@ -1892,7 +1892,7 @@ def rag_view(request):
         d['app_libelle'] = identity['label']
         # Le niveau, et sa CIBLE telle que la dit le partage commun (« LESCOT », « Projet X »).
         d['niveau_libelle'] = LIBELLE.get(d['niveau'], d['niveau']) + (
-            f" — {d['portee']}" if d['portee'] and d['niveau'] in ('unit', 'project') else '')
+            f" — {d['scope']}" if d['scope'] and d['niveau'] in ('unit', 'project') else '')
         # `vectorises < fragments` = un reindex reste dû : on l'AFFICHE au lieu de le taire,
         # sinon un document ajouté semble actif alors qu'aucun rappel sémantique ne le trouve.
         d['en_attente'] = d['vectorises'] < d['fragments']
@@ -1936,8 +1936,9 @@ def rag_view(request):
         # ne liste que les unités RÉSOLUES (une `OrgUnit` existe) : proposer un code que
         # l'annuaire ignore offrirait un choix qui échouerait ensuite.
         'unites': unites,
-        # La surface de partage d'un document : la clé du registre qui le déclare.
-        'share_surface': instance_registry(RagDocument).key,
+        # La surface de partage d'un document : la clé du registre qui le déclare (aucune modale
+        # si le registre n'est pas chargé).
+        'share_surface': getattr(instance_registry(RagDocument), 'key', ''),
         # Ce qu'on m'a partagé : un partage se CONSTATE aussi chez qui le reçoit.
         'recus': list_received_rag(request.user),
         # « Mon RAG » : liste de documents, tout est dans le corps (WAMA_VOLETS §2).
@@ -2412,11 +2413,12 @@ def api_reception(request):
     elle n'a pas de lot. L'élément n'est cherché qu'au pk : c'est le service qui revérifie qu'il est
     VISIBLE par l'utilisateur et qu'il n'est PAS à lui. Un refus prévu répond 200 avec son motif."""
     from wama.common.services.reception import NotReceived, hide, show
+    from wama.common.services.sharing import shareable_model
     from wama.common.utils.batch_common import batch_model_for_app, batch_of
-    from wama.common.utils.preview_registry import PreviewRegistry
 
     surface = request.POST.get('surface') or ''
-    model = PreviewRegistry.get_model(surface)
+    # Une surface de file, ou une famille déclarée (un document du RAG reçu, 2026-12-01).
+    model = shareable_model(surface)
     if model is None:
         return JsonResponse({'error': 'surface inconnue'}, status=404)
     pk = request.POST.get('pk')

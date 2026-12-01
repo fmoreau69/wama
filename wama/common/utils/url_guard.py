@@ -53,6 +53,29 @@ def _autorise_prive() -> bool:
     return os.environ.get('WAMA_URL_GUARD_ALLOW_PRIVATE', '') in ('1', 'true', 'True')
 
 
+def _own_addresses() -> set:
+    """Les adresses du SERVEUR WAMA lui-même : celles de ses interfaces, et la passerelle par défaut
+    — sous WSL, c'est la machine Windows qui le porte et ses propres services (2026-12-01). Lues à
+    chaque jugement : une adresse obtenue par DHCP change sans prévenir. Une lecture qui échoue
+    rend un ensemble vide, et le reste de la garde juge seul."""
+    found = set()
+    try:
+        import psutil
+        found |= {a.address.split('%')[0] for addrs in psutil.net_if_addrs().values()
+                  for a in addrs if a.family in (socket.AF_INET, socket.AF_INET6)}
+    except Exception:
+        pass
+    try:
+        with open('/proc/net/route', encoding='ascii') as routes:
+            for line in routes.readlines()[1:]:
+                fields = line.split()
+                if len(fields) > 2 and fields[1] == '00000000' and fields[2] != '00000000':
+                    found.add(socket.inet_ntoa(bytes.fromhex(fields[2])[::-1]))
+    except (OSError, ValueError):
+        pass
+    return found
+
+
 def _adresse_interdite(ip: str, allow_private: bool = False) -> str:
     """Motif de refus d'une IP, ou '' si elle est acceptable.
 
@@ -61,7 +84,9 @@ def _adresse_interdite(ip: str, allow_private: bool = False) -> str:
     dossiers distants du gestionnaire, 2026-11-27). Le bouclage (le serveur lui-même et ses
     services), le lien-local (dont les métadonnées d'instance, 169.254.169.254) et le réservé
     restent refusés : ce n'est jamais un dossier qu'un membre connecte. D'où l'ordre des tests —
-    `is_private` est VRAI aussi pour le bouclage et le lien-local, il se juge en dernier.
+    `is_private` est VRAI aussi pour le bouclage et le lien-local, il se juge en dernier. Les
+    adresses du serveur lui-même (`_own_addresses`) restent refusées aussi : le réseau privé admis
+    est celui des AUTRES machines.
     """
     try:
         adr = ipaddress.ip_address(ip)
@@ -77,6 +102,8 @@ def _adresse_interdite(ip: str, allow_private: bool = False) -> str:
         return 'adresse réservée'
     if adr.is_private and not allow_private:
         return 'adresse privée (réseau interne)'
+    if allow_private and str(adr) in _own_addresses():
+        return 'adresse du serveur WAMA lui-même'
     return ''
 
 

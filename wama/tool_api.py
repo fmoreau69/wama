@@ -4867,7 +4867,7 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '',
     Args:
         path:     the file, as the file manager names it.
         level:    'user' (private, default of the profile), 'unit' (shared with the user's
-                  unit), 'project' (shared with the members of a project) or 'public'.
+                  main unit) or 'project' (shared with the members of a project).
         org_unit: the lab code, only when the user belongs to several.
         project:  the project (code or id), only when the user belongs to several.
 
@@ -4885,9 +4885,9 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '',
 def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
                            project: str = '') -> dict:
     """
-    Change the level of one document already in the user's RAG — private ('user'), shared with a
-    unit ('unit', the user's main unit unless named), with the members of a project ('project')
-    or with everyone ('public') — without reading it again. Only the user's own documents can
+    Change the level of one document already in the user's RAG — private ('user'), shared with
+    the user's main unit ('unit') or with the members of a project ('project') — without reading
+    it again. Only the user's own documents can
     change. The same scopes as the "Partager…" dialog of « Mon RAG » and of the cards.
 
     Call it only when the user asks to move or share a document. `source_id` is the one
@@ -4895,8 +4895,8 @@ def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
 
     Args:
         source_id: the document, as `list_my_rag` names it.
-        level:     'user', 'unit', 'project' or 'public'.
-        org_unit:  the unit code, to share with another unit than the main one.
+        level:     'user', 'unit' or 'project'.
+        org_unit:  the unit code; leave empty, the user's main unit is used.
         project:   the project (code or id), only when the user belongs to several.
 
     Returns:
@@ -4928,7 +4928,7 @@ def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
     Args:
         url:      the page address (http:// or https://).
         level:    'user' (private, default of the profile), 'unit' (shared with the user's
-                  unit), 'project' (shared with the members of a project) or 'public'.
+                  main unit) or 'project' (shared with the members of a project).
         org_unit: the lab code; leave empty, the user's main unit is used.
         project:  the project (code or id), only when the user belongs to several.
 
@@ -4956,7 +4956,7 @@ def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = ''
         app:      app id the item belongs to (as returned by `list_my_items`).
         pk:       item id.
         level:    'user' (private, default of the profile), 'unit' (shared with the user's
-                  unit), 'project' (shared with the members of a project) or 'public'.
+                  main unit) or 'project' (shared with the members of a project).
         org_unit: the lab code, only when the user belongs to several.
         project:  the project (code or id), only when the user belongs to several.
 
@@ -5316,13 +5316,20 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         query:  text to find in the source reference (file path or item).
         limit: how many (1-200, default 50), newest first.
 
+    `shared_with` names the unit or project a document is shared with, `persons` how many people
+    it is shared with by name; `received` lists the documents OTHER accounts shared with the user
+    (their unit, a project of theirs, or them by name) — the page's « Partagés avec moi » —,
+    `set_aside` those the user removed from their recall there.
+
     Returns:
-        {"documents": [{"source_id","source_ref","level","fragments","vectorised",
-                        "reindex_due","added_at"}], "total", "returned"} or {"error"}
+        {"documents": [{"source_id","source_ref","level","shared_with","persons","fragments",
+                        "vectorised","reindex_due","added_at"}], "total", "returned",
+         "received": [{"source_ref","owner","shared_with","to_me","set_aside","fragments"}]}
+        or {"error"}
     """
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.memory.index import list_rag
+    from wama.common.memory.index import list_rag, list_received_rag
 
     try:
         limit = max(1, min(int(limit or 50), 200))
@@ -5333,12 +5340,17 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         'source_id': d['source_id'],
         'source_ref': d['source_ref'],
         'level': d['niveau'],
+        'shared_with': d['scope'],
+        'persons': d['persons'],
         'fragments': d['fragments'],
         'vectorised': d['vectorises'],
         'reindex_due': d['vectorises'] < d['fragments'],
         'added_at': d['ajoute_le'].isoformat() if d['ajoute_le'] else None,
     } for d in docs[:limit]]
-    return {'documents': rows, 'total': len(docs), 'returned': len(rows)}
+    received = [{'source_ref': r['source_ref'], 'owner': r['owner'], 'shared_with': r['scope'],
+                 'to_me': r['to_me'], 'set_aside': r['set_aside'], 'fragments': r['fragments']}
+                for r in list_received_rag(user)[:limit]]
+    return {'documents': rows, 'total': len(docs), 'returned': len(rows), 'received': received}
 
 
 @tool_effect(READ)

@@ -283,8 +283,27 @@ def _visible_rag(user, niveaux=None):
     from ..models import RagChunk, scoped_visible_q
 
     if niveaux is None:
-        return RagChunk.objects.filter(scoped_visible_q(user) | _q_shared_in_person(user))
-    return RagChunk.objects.filter(_q_levels(user, set(niveaux)))
+        visible = RagChunk.objects.filter(scoped_visible_q(user) | _q_shared_in_person(user))
+    else:
+        visible = RagChunk.objects.filter(_q_levels(user, set(niveaux)))
+    return visible.exclude(_q_set_aside_by(user))
+
+
+def _q_set_aside_by(user):
+    """`Q` des fragments des documents d'AUTRES comptes que `user` a RETIRÉS de son rappel — le
+    geste « Retirer de ma file » d'une card reçue (`reception.hide` sur l'ancre `RagDocument`,
+    2026-12-01). Ce qu'on vous partage entre dans votre rappel ; vous gardez la main sur ce qui y
+    reste. Le document et le RAG de son auteur : intacts."""
+    from django.db.models import Exists, OuterRef, Q
+
+    from ..models import RagDocument, ReceivedEntry
+
+    if not getattr(user, 'is_authenticated', False):
+        return Q(pk__in=[])
+    hidden = ReceivedEntry.objects.filter(recipient=user, object_type=RagDocument._meta.label,
+                                          hidden_at__isnull=False).values('object_id')
+    return Q(Exists(RagDocument.objects.filter(
+        pk__in=hidden, user_id=OuterRef('user_id'), source_id=OuterRef('source_id'))))
 
 
 def _q_shared_in_person(user):

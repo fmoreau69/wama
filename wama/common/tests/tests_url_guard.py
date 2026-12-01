@@ -77,7 +77,8 @@ class UrlGuardTests(SimpleTestCase):
         with self.assertRaises(UrlRefusee):
             verifier_url("http://127.0.0.1:8000/admin")
 
-    def test_the_private_network_mode_admits_a_nas_and_nothing_closer(self):
+    @mock.patch('wama.common.utils.url_guard._own_addresses', return_value=set())
+    def test_the_private_network_mode_admits_a_nas_and_nothing_closer(self, _own):
         # `allow_private` (dossiers distants, 2026-11-27) : le réseau privé seul. `is_private`
         # est vrai aussi du bouclage et du lien-local : c'est l'ordre des tests qui les sépare.
         for url in ('https://10.0.0.5/', 'https://192.168.1.20/dav/', 'https://[fd00::5]/'):
@@ -89,6 +90,21 @@ class UrlGuardTests(SimpleTestCase):
                     'http://[fe80::1]/', 'http://0.0.0.0/', 'http://[::ffff:127.0.0.1]/'):
             with self.subTest(url=url), self.assertRaises(UrlRefusee):
                 verifier_url(url, allow_private=True)
+
+    def test_the_private_network_mode_never_admits_the_server_itself(self):
+        # Ses interfaces et, sous WSL, la machine qui le porte (`_own_addresses`, 2026-12-01) :
+        # le réseau privé admis est celui des AUTRES machines.
+        with mock.patch('wama.common.utils.url_guard._own_addresses',
+                        return_value={'192.168.1.30', 'fd00::30'}):
+            for url in ('https://192.168.1.30/dav/', 'https://[fd00::30]/'):
+                with self.subTest(url=url), self.assertRaises(UrlRefusee):
+                    verifier_url(url, allow_private=True)
+            self.assertEqual(verifier_url('https://192.168.1.20/dav/', allow_private=True),
+                             'https://192.168.1.20/dav/')
+
+    def test_the_server_addresses_are_read_from_its_interfaces(self):
+        from wama.common.utils.url_guard import _own_addresses
+        self.assertIn('127.0.0.1', _own_addresses(), "la lecture des interfaces marche ici")
 
     def test_a_host_name_is_judged_on_every_address_it_resolves_to(self):
         answers = [(2, 1, 6, '', ('10.0.0.5', 0)), (10, 1, 6, '', ('::1', 0, 0, 0))]

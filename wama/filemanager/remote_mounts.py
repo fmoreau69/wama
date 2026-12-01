@@ -483,9 +483,9 @@ def target_refusal(config: dict) -> str:
     """Pourquoi le serveur ne doit PAS contacter la cible de ce dossier — '' si elle est admise.
 
     La garde de sortie commune (`url_guard`), en mode réseau privé admis : un NAS ou le nuage du
-    labo vivent sur le réseau interne, c'est leur place ; le bouclage (le serveur WAMA lui-même et
-    ses services), le lien-local et le réservé ne sont jamais un dossier qu'un membre connecte
-    (2026-11-27, `PROFILES_PERMISSIONS §1.5bis`). Un stockage OAuth (Drive, OneDrive) n'a pas de
+    labo vivent sur le réseau interne, c'est leur place ; le bouclage, les adresses du serveur WAMA
+    lui-même (ses interfaces et la machine qui le porte, 2026-12-01), le lien-local et le réservé ne
+    sont jamais un dossier qu'un membre connecte (2026-11-27, `PROFILES_PERMISSIONS §1.5bis`). Un stockage OAuth (Drive, OneDrive) n'a pas de
     cible saisie : ses adresses sont celles du fournisseur, déclarées par l'instance."""
     from wama.common.utils.url_guard import UrlRefusee, check_host, verifier_url
     kind = (config or {}).get('type')

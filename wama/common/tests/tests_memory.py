@@ -265,15 +265,14 @@ class EntreeExpliciteRagTests(TestCase):
         self.assertIn("cette unité ne vous couvre pas", other['erreur'],
                       "la règle du partage commun (`sharing.partager`) depuis le 2026-12-01")
 
-    def test_publishing_to_an_ancestor_unit_follows_the_common_share_rule(self):
-        """`a` est affilié à l'ÉQUIPE : publier au LABO (ancêtre) était refusé (« niveau 3/4, pas
-        ouvert ») jusqu'au 2026-12-01. Fabien : « le même geste de partage pour le RAG » — la
-        modale des cards offre toute unité qui COUVRE le compte, donc le RAG aussi."""
+    def test_publishing_to_an_ancestor_unit_waits_for_its_decision(self):
+        """`a` est affilié à l'ÉQUIPE : publier au LABO (ancêtre) reste refusé. Depuis le
+        2026-12-01, c'est le registre `rag` qui le DÉCLARE (`share_main_unit_only`) : l'extension
+        hiérarchique du RAG attend la décision de Fabien (`WAMA_VISION_COMPLET §5.5`) — et rien
+        n'est écrit."""
         r = add_to_rag(self.a, 'texte', source_ref='x', niveau='unit', org_unit='LAB-TEST')
-        self.assertNotIn('erreur', r, r)
-        self.assertEqual({(ScopedVisibility.VIS_UNIT, self.labo.pk)},
-                         set(RagChunk.objects.filter(user=self.a)
-                             .values_list('visibility', 'scope_org_unit_id')))
+        self.assertIn('unité principale', r.get('erreur', ''), r)
+        self.assertFalse(RagChunk.objects.filter(user=self.a).exists())
 
     def test_idempotence_et_changement_de_niveau_sans_perdre_les_vecteurs(self):
         texte = 'un document stable dont seul le niveau de partage change'
@@ -412,7 +411,8 @@ class SurfacesDuGesteTests(TestCase):
     def test_l_element_d_un_autre_ne_peut_pas_entrer_dans_mon_rag(self):
         self.item.user = self.autre
         self.item.save(update_fields=['user'])
-        self.assertEqual(self._ajouter(self.item.pk).status_code, 403)
+        self.assertEqual(self._ajouter(self.item.pk).status_code, 404,
+                         "404 comme un élément absent : un 403 confirmerait son existence")
         self.assertEqual(RagChunk.objects.count(), 0)
 
     def test_re_cliquer_ne_duplique_pas(self):
@@ -740,6 +740,18 @@ class StudioRagOutputTest(TestCase):
         from wama.common.manifests.builtin.pipeline import builtin_node
         return builtin_node('rag_output').run(self.u, incoming, {}, 41)
 
+    def test_every_entry_enters_and_a_card_entry_is_turned_down_by_name(self):
+        from wama.common.manifests.builtin.pipeline import builtin_node
+        run = builtin_node('rag_output').run
+        u = User.objects.create_user('rag_sink_many', password='x')
+        note = run(u, [{'type': 'prompt', 'value': 'premier texte du pipeline', 'is_text': True},
+                       {'type': 'prompt', 'value': 'second texte du pipeline', 'is_text': True}],
+                   {}, 7)
+        self.assertEqual(2, note.count('fragment(s)'), note)
+        self.assertEqual(2, RagChunk.objects.filter(user=u).values('source_id').distinct().count())
+        with self.assertRaisesRegex(ValueError, 'card'):
+            run(u, [{'type': 'card', 'value': {'ports': {}}, 'is_card': True}], {}, 8)
+
     def test_its_port_takes_text_natures_only(self):
         from wama.common.manifests.builtin.pipeline import builtin_node
         node = builtin_node('rag_output')
@@ -912,13 +924,22 @@ class RagLevelTest(TestCase):
         self._set('unit')
         page = self.client.get('/common/rag/').content.decode()
         document = RagDocument.objects.get(user=self.u, source_id='doc:lvl:1')
-        self.assertIn('rag-share', page)
+        self.assertIn('rag-share"', page)
         self.assertIn(f'data-pk="{document.pk}"', page)
         self.assertIn('data-share-surface="rag"', page)
         self.assertNotIn('data-role="scope"', page, "le niveau ne se choisit plus dans la ligne")
         self.assertIn('data-f-niveau="RAG d&#x27;unité — Labo L"', page)
         self.assertIn('data-f-source="notes.md"', page)
         self.assertIn('data-f-fragments="1 (0 vectorisé)"', page)
+
+    def test_without_its_registry_the_rag_writes_no_wider_than_before(self):
+        from unittest import mock
+        from wama.common.memory.index import write_levels
+        self.assertEqual(('user', 'unit', 'project'), write_levels(), "le registre `rag` borne")
+        with mock.patch('wama.common.services.sharing.instance_registry', return_value=None):
+            self.assertEqual(('user', 'unit'), write_levels(), "sans registre : fermer, pas ouvrir")
+            self.assertNotIn('rag-share"', self.client.get('/common/rag/').content.decode(),
+                             "le bouton (sa classe close l'attribut) — le script, lui, la nomme")
 
     def test_the_assistant_tool_is_the_same_gesture(self):
         from wama import tool_api
@@ -990,10 +1011,10 @@ class RagSharingTest(TestCase):
         self.assertEqual(set(), self._recalled(self.outsider))
         from wama.common.memory.index import list_received_rag
         self.assertEqual([(self.document.pk, False)],
-                         [(r['pk'], r['personnel']) for r in list_received_rag(self.member)])
+                         [(r['pk'], r['to_me']) for r in list_received_rag(self.member)])
         self.assertEqual([], list_received_rag(self.outsider))
         mine = [d for d in list_rag(self.owner) if d['source_id'] == 'doc:share:1'][0]
-        self.assertEqual(('project', str(self.project)), (mine['niveau'], mine['portee']))
+        self.assertEqual(('project', str(self.project)), (mine['niveau'], mine['scope']))
 
     def test_a_person_share_is_recalled_and_survives_a_new_division_until_revoked(self):
         r = self.client.post(self._url(), {'person': self.outsider.username, 'mode': 'read'})
@@ -1006,6 +1027,11 @@ class RagSharingTest(TestCase):
         page = self.client.get('/common/rag/').content.decode()
         self.assertIn('Partagés avec moi', page, "un partage se constate chez qui le reçoit")
         self.assertIn('de rag_share_owner', page)
+        from wama import tool_api
+        self.assertEqual([('notes.md', 'rag_share_owner', True)],
+                         [(r['source_ref'], r['owner'], r['to_me'])
+                          for r in tool_api.list_my_rag(self.outsider)['received']],
+                         "l'assistant dit ce que la page montre")
         self.client.force_login(self.owner)
         self.assertEqual(set(), self._recalled(self.outsider, {'unit', 'project', 'public'}))
         # Le texte change : les fragments sont refaits, l'ancre et son partage restent.
@@ -1014,7 +1040,7 @@ class RagSharingTest(TestCase):
         self.assertGreater(self.document.chunks().count(), 1)
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
         self.assertEqual(1, [d for d in list_rag(self.owner)
-                             if d['source_id'] == 'doc:share:1'][0]['personnes'])
+                             if d['source_id'] == 'doc:share:1'][0]['persons'])
         r = self.client.post(self._url(), {'revoke_person': self.outsider.pk})
         self.assertEqual(200, r.status_code, r.content)
         self.assertEqual(set(), self._recalled(self.outsider))
@@ -1027,6 +1053,46 @@ class RagSharingTest(TestCase):
         self.assertFalse(RagDocument.objects.filter(pk=self.document.pk).exists())
         self.assertFalse(ObjectGrant.in_force().filter(object_type='common.RagDocument',
                                                        object_id=self.document.pk).exists())
+
+    def test_a_received_document_set_aside_leaves_my_recall_until_i_take_it_back(self):
+        from wama.common.memory.index import list_received_rag
+        self.client.post(self._url(), {'person': self.outsider.username, 'mode': 'read'})
+        self.client.force_login(self.outsider)
+
+        def gesture(action):
+            return self.client.post('/common/api/reception/',
+                                    {'surface': 'rag', 'pk': self.document.pk, 'action': action})
+        self.assertTrue(gesture('hide').json()['done'])
+        self.assertEqual(set(), self._recalled(self.outsider), "retiré de MON rappel")
+        self.assertEqual(set(), self._recalled(self.outsider, {'user'}))
+        self.assertEqual([True], [r['set_aside'] for r in list_received_rag(self.outsider)])
+        self.assertIn('Utiliser à nouveau', self.client.get('/common/rag/').content.decode())
+        self.assertTrue(gesture('show').json()['done'])
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
+        self.assertTrue(self.document.chunks().exists(), "le document de son auteur : intact")
+        self.client.force_login(self.owner)
+        self.assertFalse(gesture('hide').json()['done'], "on ne se retire pas son propre document")
+
+    def test_the_dialog_offers_my_main_unit_and_no_ancestor(self):
+        from wama.common.models import OrgUnit
+        lab = OrgUnit.objects.create(code='RAG_SH_LAB', name='Labo partage', unit_type='labo')
+        team = OrgUnit.objects.create(code='RAG_SH_EQ', name='Équipe partage', unit_type='equipe',
+                                      parent=lab)
+        _affilier(self.owner, 'RAG_SH_EQ')
+        units = [p for p in self.client.get(self._url()).json()['portees']
+                 if p['valeur'] == ScopedVisibility.VIS_UNIT]
+        self.assertEqual([[team.pk]], [[c['id'] for c in p['cibles']] for p in units],
+                         "l'unité principale seule (registre `rag`, `share_main_unit_only`)")
+        self.assertNotEqual(200, self.client.post(
+            self._url(), {'visibility': 'unit', 'org_unit_id': lab.pk}).status_code)
+        self.assertEqual(200, self.client.post(
+            self._url(), {'visibility': 'unit', 'org_unit_id': team.pk}).status_code)
+
+    def test_a_shared_file_is_named_by_its_file_name_never_by_its_owner_path(self):
+        from wama.common.models import RagDocument
+        document = RagDocument(user=self.owner, source_id=f'file:{self.owner.pk}:abc',
+                               source_ref=f'users/{self.owner.pk}/temp/protocole.txt')
+        self.assertEqual('protocole.txt', document.name)
 
     def test_the_default_level_of_my_additions_stays_within_the_profile_choices(self):
         r = self.client.post('/common/api/rag/preference/', {'niveau_defaut': 'project'})
