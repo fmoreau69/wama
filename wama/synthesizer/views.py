@@ -772,56 +772,35 @@ def instant(request):
     pour une app dont le résultat est un SON, la card l'appelle au geste « Écouter », pas à la
     frappe (`wama-instant.js`, mode `listen`). Rien en file, rien en base.
 
-    La chaîne de la synthèse, sans en recopier une décision : même nettoyage du texte
-    (`text_for_speech`), même cascade des réglages (défauts du schéma ← réglages retenus ← le
-    POST, sans mémoire), même tirage « auto » et même voix (`resolve_tts_model`,
-    `speaker_wav_for`), mêmes pauses et même tirage (`speech_options`), mêmes segments par moteur
-    et même silence entre eux (`speech_segments`, `segment_gap`), mêmes options du dialogue
-    (Higgs), même vitesse et même hauteur — appliquées par la fréquence de lecture du flux, ce qui
-    rend le son du fichier (`common/tts/streaming.speech_stream_response`). Elle REMPLACE l'aperçu
-    de voix (les premiers mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266)."""
-    from wama.common.services.resource_governor import release_in_progress
-    from wama.common.tts.service_client import TTSServiceLoadingError
-    from wama.common.tts.streaming import speech_stream_response
-    from wama.common.tts.voice_refs import speaker_wav_for
-    from wama.common.utils.tts_text import text_for_speech
-    from .utils.speech_render import (resolve_tts_model, segment_gap, speech_options,
-                                      speech_segments)
+    La FORME GÉNÉRÉE (`views_gen`, vue `instant`), pour que l'app et sa jumelle fassent le même
+    geste : les réglages de la cascade COMMUNE posés sur un élément NON enregistré, la saisie
+    APRÈS eux, puis la glu (`utils/speech_render.listen_response`, la `tasks.instant_result` de la
+    jumelle) ; une réponse HTTP rendue par la glu passe telle quelle. En plus de la forme générée :
+    un nombre illisible est refusé par la porte commune. Elle REMPLACE l'aperçu de voix (les
+    premiers mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266)."""
+    from django.http.response import HttpResponseBase
+
+    from .utils.speech_render import listen_response
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    text = text_for_speech(request.POST.get('instant_text', ''))
+    text = (request.POST.get('instant_text') or '').strip()
     if not text:
-        return JsonResponse({'error': 'Le texte ne peut pas être vide'}, status=400)
-    # Les réglages de l'écoute sont ceux que la synthèse aurait — la cascade COMMUNE, sans rien
-    # mémoriser ; un nombre illisible est refusé par la porte commune, jamais remplacé en silence.
+        return JsonResponse({'text': ''})
     from wama.common.utils.param_schema import describe_refusals, schema_refusals
     refusals = schema_refusals(_SYNTH_PARAMS_JSON, request.POST)
     if refusals:
         return JsonResponse({'error': describe_refusals(refusals)}, status=400)
-    chosen = new_synthesis_settings(user, post=request.POST.dict())
-    # Fenêtre de libération de la carte (B1) : pas de voix — même garde que la vocalisation.
-    if release_in_progress():
-        return JsonResponse({'error': 'La carte graphique se libère : réessayez dans un instant.',
-                             'busy': True}, status=503)
-    default_model = VoiceSynthesis._meta.get_field('tts_model').get_default()
-    voice_preset, language = chosen.get('voice_preset'), chosen.get('language')
+    # La cascade SANS mémoire : écouter n'écrit rien en base, préférences comprises.
+    posted = request.POST.dict()
+    posted.pop('instant_text', None)
+    names = {f.name for f in VoiceSynthesis._meta.fields}
+    kwargs = {k: v for k, v in new_synthesis_settings(user, post=posted).items() if k in names}
+    kwargs.update(user=user, text_content=text)   # APRÈS les réglages : la saisie n'est jamais écrasée
     try:
-        model = resolve_tts_model(chosen.get('tts_model') or default_model, voice_preset,
-                                  chosen.get('quality_intent'), fallback=default_model)
-        options = speech_options(chosen.get('sentence_pause'), chosen.get('clause_pause'),
-                                 sampling_options(chosen))
-        return speech_stream_response(
-            speech_segments(text, model), model=model, language=language,
-            voice_preset=voice_preset,
-            speaker_wav=speaker_wav_for(model, voice_preset, user, language=language),
-            options=options, user=user, gap_seconds=segment_gap(options),
-            multi_speaker=bool(chosen.get('multi_speaker')),
-            scene_description=chosen.get('scene_description') or '',
-            rate_factor=float(chosen.get('speed') or 1.0) * float(chosen.get('pitch') or 1.0),
-            read_timeout=60)
-    except TTSServiceLoadingError:
-        return JsonResponse({'error': 'Le service de synthèse vocale démarre : réessayez dans '
-                                      'quelques secondes.', 'busy': True}, status=503)
+        result = listen_response(VoiceSynthesis(**kwargs))
+        if isinstance(result, HttpResponseBase):
+            return result
+        return JsonResponse({'text': result})
     except (RuntimeError, ValueError) as exc:
         # La brique commune uniformise connexion/HTTP/délai en RuntimeError ; un moteur sans
         # backend enregistré lève ValueError. Une écoute ne réessaie pas : elle le dit, vite.

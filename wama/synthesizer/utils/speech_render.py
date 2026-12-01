@@ -113,6 +113,47 @@ def speech_options(sentence_pause=0.0, clause_pause=0.0, sampling=None) -> dict:
             'clause_pause': bounded_pause(clause_pause), **sampling_options(sampling or {})}
 
 
+def listen_response(item):
+    """« Écouter » d'une synthèse NON enregistrée (2026-12-01, `CARD_DESIGN §11.8` exigence 6) : son
+    texte ENTIER dit en FLUX, avec les réglages qu'elle porte — la glu `instant_result(item)` de la
+    forme générée (`views_gen`, vue `instant`), que la vue réelle appelle aussi : l'app et sa jumelle
+    font le même geste. La chaîne de la synthèse, sans en recopier une décision : même nettoyage du
+    texte, même tirage « auto » et même voix, mêmes pauses et même tirage, mêmes segments par moteur
+    et même silence entre eux, mêmes options du dialogue (Higgs), même vitesse et même hauteur — par
+    la fréquence de lecture du flux (`common/tts/streaming.speech_stream_response`).
+    Rend la réponse en flux, ou la réponse JSON d'un refus GOUVERNÉ (carte qui se libère, service
+    qui démarre : 503, `busy`) ; lève `RuntimeError`/`ValueError` pour le reste (502 à l'appelant)."""
+    from django.http import JsonResponse
+
+    from wama.common.services.resource_governor import release_in_progress
+    from wama.common.tts.service_client import TTSServiceLoadingError
+    from wama.common.tts.streaming import speech_stream_response
+    from wama.common.tts.voice_refs import speaker_wav_for
+    from wama.common.utils.tts_text import text_for_speech
+    text = text_for_speech(item.text_content or '')
+    if not text:
+        raise ValueError('Le texte ne peut pas être vide')
+    # Fenêtre de libération de la carte (B1) : pas de voix — même garde que la vocalisation.
+    if release_in_progress():
+        return JsonResponse({'error': 'La carte graphique se libère : réessayez dans un instant.',
+                             'busy': True}, status=503)
+    default_model = type(item)._meta.get_field('tts_model').get_default()
+    model = resolve_tts_model(item.tts_model or default_model, item.voice_preset,
+                              item.quality_intent, fallback=default_model)
+    options = speech_options(item.sentence_pause, item.clause_pause, sampling_options(item))
+    try:
+        return speech_stream_response(
+            speech_segments(text, model), model=model, language=item.language,
+            voice_preset=item.voice_preset,
+            speaker_wav=speaker_wav_for(model, item.voice_preset, item.user, language=item.language),
+            options=options, user=item.user, gap_seconds=segment_gap(options),
+            multi_speaker=bool(item.multi_speaker), scene_description=item.scene_description or '',
+            rate_factor=float(item.speed or 1.0) * float(item.pitch or 1.0), read_timeout=60)
+    except TTSServiceLoadingError:
+        return JsonResponse({'error': 'Le service de synthèse vocale démarre : réessayez dans '
+                                      'quelques secondes.', 'busy': True}, status=503)
+
+
 def render_speech(text, output_path, *, model, language, voice_preset, speaker_wav=None,
                   multi_speaker=False, scene_description='', speed=1.0, pitch=1.0,
                   sentence_pause=0.0, clause_pause=0.0, sampling=None,

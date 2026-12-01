@@ -480,7 +480,10 @@ class ListenSharesTheSynthesisChainTest(TestCase):
         from unittest import mock
 
         from wama.common.tts.service_client import TTSServiceLoadingError
-        self.assertEqual(400, self._post(instant_text='  ').status_code)
+        # Rien à dire : la réponse de la forme générée (`views_gen`), sans appel au service.
+        empty = self._post(instant_text='  ')
+        self.assertEqual((200, {'text': ''}), (empty.status_code, empty.json()))
+        self.assertEqual([], self.calls)
         with mock.patch('wama.common.tts.service_client.tts_stream_via_service',
                         side_effect=TTSServiceLoadingError('loading')), \
                 mock.patch('wama.common.services.resource_governor.release_in_progress',
