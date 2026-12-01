@@ -4950,8 +4950,9 @@ sont souvent les mêmes »*) ; puis B.
       moteur (`depth_engine.METRIC_DEPTH_MODEL`). Un modèle DÉSIGNÉ non métrique reste un choix de
       l'utilisateur : la plage le dit sans effet (« la profondeur de cette qualification n'est pas
       en mètres ») et les repères ne s'affichent pas. Effet : carte pleine, « auto » rend Depth Pro
-      au lieu de ZoeDepth (il était déjà tiré carte libre) — pic MESURÉ 3,7 Go, la déclaration du
-      catalogue dit 8 Go ;
+      au lieu de ZoeDepth (il était déjà tiré carte libre) — pic MESURÉ 3,7 Go ; la déclaration du
+      catalogue disait 8 Go, ramenée à 4 Go le jour même (`model_registry._discover_depth_models`,
+      prise à la synchro du démarrage) ;
     - ⚠ **ce que le banc ne mesure pas** : l'exactitude des MÈTRES — `depth-order` mesure l'ordre.
       Depth Pro est métrique par déclaration (et s'est montré aberrant derrière le vitrage du rig
       du cam_analyzer, banc du 28/09) ; une mesure d'échelle (objets de taille connue, plaques)
@@ -4963,6 +4964,44 @@ sont souvent les mêmes »*) ; puis B.
       ≈ 6 s par image). Ensuite : chargement 12 s (Depth Pro) et 8 s (ZoeDepth), 0,20 s et 0,41 s
       par image. Ni un autre processus GPU (16 % d'occupation avant la mesure), ni la taille des
       images. Consigné au moteur (`depth_engine`, en-tête de `DEFAULT_DEPTH_MODEL`).
+    **Mesure d'ÉCHELLE (2026-12-01, suggestion de Fabien : « une corrélation profondeur / taille de
+    visage ? »)** — lecture seule, script de session : pour chaque visage, la profondeur sous sa
+    boîte contre la distance que sa taille implique (sténopé : focale estimée par Depth Pro ×
+    0,23 m ÷ hauteur en pixels). Selfie géant (`faces_02` agrandi ×4, 530 visages détectés) et
+    les 120 images WIDER du banc (2 266 visages vrais). Rapport modèle ÷ sténopé :
+    | distance (sténopé) | Depth Pro selfie | Depth Pro WIDER | ZoeDepth selfie | ZoeDepth WIDER |
+    |---|---|---|---|---|
+    | 2–5 m | 0,73 | 0,69 | 0,24 | 0,37 |
+    | 5–10 m | 0,69 | 0,65 | 0,22 | 0,22 |
+    | 10–15 m | 0,65 | 0,62 | 0,18 | 0,18 |
+    | 15–30 m | 0,55 | 0,54 | 0,13 | 0,10 |
+    | 30–60 m | 0,46 | 0,54 | 0,10 | 0,055 |
+    - **Depth Pro tient jusqu'à ~15 m, puis écrase le lointain** (ce que Fabien constatait) : le
+      niveau (~0,7) dépend de la taille de visage supposée, la PENTE non — 25 à 40 % de moins
+      au-delà de 15 m qu'au proche ; ordre très bon (corrélation de rang 0,97 selfie, 0,92 WIDER) ;
+      ses cartes plafonnent (selfie : 49 m au plus, immeubles du fond compris ; WIDER : 19–23 m
+      en médiane du haut des cartes). Au-delà de ~50 m tout est « loin » : c'est le bout ouvert ;
+    - **ZoeDepth n'est pas une échelle** : ses cartes plafonnent à ~5 m sur TOUTES les images
+      (médiane du maximum 4,9 m), son rapport au sténopé s'effondre avec la distance, et son
+      rapport à Depth Pro varie d'un facteur ~3 entre quartiles d'une image à l'autre (corrélation
+      de rang au sténopé 0,47 sur WIDER) ; il CLASSE bien dans une image (banc `depth-order`).
+      Aucune correspondance a priori ZoeDepth → mètres n'existe donc ;
+    - **ZoeDepth ne fait pas gagner de temps** : chargement 8 s contre 12 s, mais 0,41 s par image
+      contre 0,20 s ; seul gain, la mémoire (2,2 Go contre 3,7 Go).
+    ⏳ **Décisions attendues de Fabien** (proposées le 2026-12-01) : (a) l'unité du curseur SUIT le
+    modèle choisi — déclarée par sa capacité (`cap_from` sur `metric_depth`) : mètres pour un
+    modèle métrique, positions relatives au document (0–100, échelle log) sinon ; au changement de
+    modèle, la plage se convertit PAR LES OBJETS du document (on garde quels objets étaient dans la
+    plage, pas les nombres) — recommandée ; ou (b) les mètres seuls, ZoeDepth recalé image par
+    image sur les visages (taille connue). ⏳ Le modèle employé par chaque sous-process est ÉCRIT
+    (ligne de process `model_key`, révision `model_keys`) et PRÉVU sous chaque select (« Prévu :
+    … », visible quand le select l'est) ; aucune vue trouvée qui l'affiche sur la card après le
+    traitement — à vérifier à l'écran. ⏳ Cam Analyzer : la cause des cartes aberrantes de Depth
+    Pro reste non tranchée entre la vitre (24/96 cartes uniformes à 0,2–0,4 m, la distance du
+    vitrage) et l'optique grand-angle basse définition (focale estimée ×2) — test proposé :
+    réinjecter la focale réelle (~134 px). ⏳ La profondeur en VIDÉO (plans séparés d'une vidéo
+    générée, cohérents d'une image à l'autre) demande un modèle vidéo, relatif : aucun au
+    catalogue, prospection à faire.
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

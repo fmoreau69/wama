@@ -1602,7 +1602,10 @@ class ModelRegistry:
                 # Moteur : `transformers` — la description ci-dessus le dit déjà
                 # (« natif transformers », AutoModelForDepthEstimation).
                 composition={'runtime': {'engine': 'transformers'}},
-                vram_gb=8.0,
+                # MESURÉ le 2026-12-01 : pic 3,7 Go en demi-précision (`depth_engine`,
+                # `fp16_on_cuda`), 23 images de 580×326 à 2320×1304 — la déclaration disait 8 Go,
+                # ce qui l'écartait du budget d'une carte à moitié pleine.
+                vram_gb=4.0,
                 is_downloaded=cached,
                 # `install_dir` (2026-10-10) : le dossier que le moteur lit (`depth_engine`,
                 # `cache_dir=`) — ce qui rend la ligne installable par la route (bouton,
