@@ -419,10 +419,13 @@ class StemSeparationTest(_InputProcessCase):
         import numpy as np
         import soundfile as sf
         from wama.common.utils.stem_mix import mix
+        from wama.common.services import card_activity
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         voice, rate = self._real_audio(gen)
-        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True,
-                                                            remix_without='Batterie')
+        # The drums leave the remix by turning their CARD off (2026-12-01, « une refusion ne prend
+        # que les cards actives » — the setting « Pistes à retirer » is retired).
+        card_activity.set_active(self._stems(gen)['drums'], False)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True)
         gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
         self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], gen.error_message)
         out, out_rate = sf.read(str(Path(self.tmp) / gen.remix_audio.name), always_2d=True)
@@ -438,8 +441,8 @@ class StemSeparationTest(_InputProcessCase):
         # of the original — refused, saying so, like a selection of every stem ; the remix done
         # before stays.
         kept = gen.remix_audio.name
-        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_without='',
-                                                            remix_levels=None)
+        card_activity.set_active(self._stems(gen)['drums'], True)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_levels=None)
         gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
         self.assertNotEqual(JOB_SUCCESS, self._states(gen)['remix'])
         self.assertIn("rendrait le morceau d'origine", process_runs.line(gen, 'remix').error_message,
@@ -462,8 +465,9 @@ class StemSeparationTest(_InputProcessCase):
     def test_chosen_stems_are_remixed_from_a_right_click_on_them(self):
         """2026-11-16, Fabien : « sélection multiple des pistes à refusionner et le clic droit ». The
         common route (`api_process_on_selection`) reads what the step DECLARES it takes from a
-        selection (`ProcessSpec.from_selection`) : the chosen stems stay, the others go
-        (`remix_without`, written by the ⚙'s writer), then the ▶ of the step on the ORIGIN card.
+        selection (`ProcessSpec.from_selection`) : the chosen stems' cards are ACTIVE, the others
+        turned OFF (2026-12-01, `card_activity` — « une refusion ne prend que les cards actives »),
+        then the ▶ of the step on the ORIGIN card.
         Refused, and said : cards from two songs, a card that is no stem, every stem chosen, and
         a step that does not start from a selection."""
         from django.urls import reverse
@@ -482,8 +486,11 @@ class StemSeparationTest(_InputProcessCase):
             self.assertEqual(200, res.status_code, res.content)
             self.assertEqual([(gen.pk, 'remix')], started, 'the step of the ORIGIN card')
             gen.refresh_from_db()
-            self.assertEqual((True, 'Batterie', None),
-                             (gen.remix_stems, gen.remix_without, gen.remix_levels))
+            from wama.common.services import card_activity
+            self.assertEqual((True, None), (gen.remix_stems, gen.remix_levels))
+            self.assertEqual({'vocals': True, 'drums': False},
+                             {role: card_activity.is_active(ComposerGeneration.objects.get(pk=c.pk))
+                              for role, c in stems.items()})
             refused = {
                 'all stems': self.client.post(url('remix'), {'ids': [c.pk for c in stems.values()]}),
                 'not derived': self.client.post(url('remix'), {'ids': [gen.pk]}),
@@ -502,26 +509,24 @@ class StemSeparationTest(_InputProcessCase):
         offered = json.loads(_selection_processes('composer'))
         self.assertEqual([('remix', url('remix'))], [(p['key'], p['url']) for p in offered])
 
-    def test_a_stem_the_card_does_not_have_is_said_never_silently_ignored(self):
+    def test_the_remix_takes_the_active_stems_at_their_levels(self):
+        """2026-12-01 (Fabien : « une refusion ne prend que les cards actives ») : a stem whose CARD
+        is turned off is out, whatever its level ; the others at their level (0 is a level) ; a
+        role the separation does not give is nothing to turn off. « Pistes à retirer » is retired."""
         from wama.composer.tasks import remix_gains
         stems = {'vocals': 'v.wav', 'drums': 'd.wav'}
-        self.assertEqual({'vocals': 1.0, 'drums': 0.0}, remix_gains(stems, 'batterie'))
-        self.assertEqual({'vocals': 1.0, 'drums': 1.0}, remix_gains(stems, ''), 'nothing removed')
-        # A stem whose CARD is turned off (2026-12-01, `card_activity`) is out of the mix, its
-        # level aside ; a role the separation does not give is nothing to turn off.
+        self.assertEqual({'vocals': 1.0, 'drums': 1.0}, remix_gains(stems), 'nothing turned off')
         self.assertEqual({'vocals': 1.0, 'drums': 0.0},
-                         remix_gains(stems, '', {'drums': '1.5'}, ['drums', 'piano']))
-        with self.assertRaisesRegex(RuntimeError, 'Piano'):
-            remix_gains(stems, 'Piano')
-        # The LEVELS of the live mix (2026-11-17) : a gain per stem, written as text ; a removed
-        # stem stays removed, a stem the separation no longer gives is nothing to set.
+                         remix_gains(stems, {'drums': '1.5'}, ['drums', 'piano']))
+        # The LEVELS of the live mix (2026-11-17) : a gain per stem, written as text ; a stem the
+        # separation no longer gives is nothing to set.
         self.assertEqual({'vocals': 0.5, 'drums': 1.25},
-                         remix_gains(stems, '', {'vocals': '0,5', 'drums': '1.25', 'piano': '2'}))
-        self.assertEqual({'vocals': 1.5, 'drums': 0.0}, remix_gains(stems, 'Batterie',
-                                                                    {'vocals': '1.5', 'drums': '0.7'}))
+                         remix_gains(stems, {'vocals': '0,5', 'drums': '1.25', 'piano': '2'}))
+        self.assertEqual({'vocals': 0.0, 'drums': 1.0}, remix_gains(stems, {'vocals': '0'}),
+                         'a level 0 is a level')
         for unreadable in ('beaucoup', '9', '-1'):
             with self.subTest(level=unreadable), self.assertRaisesRegex(RuntimeError, 'Voix'):
-                remix_gains(stems, '', {'vocals': unreadable})
+                remix_gains(stems, {'vocals': unreadable})
         # The BOUND of a level (2026-11-17) is the one `remix_levels` declares, read by the remix
         # and served to the slider of the page : at the bound accepted, above it said.
         from wama.common.utils.param_schema import schema_for_app
@@ -529,9 +534,9 @@ class StemSeparationTest(_InputProcessCase):
         low, high = level_bounds()
         served = next(p for p in schema_for_app('composer') if p['name'] == 'remix_levels')
         self.assertEqual((low, high), (served['min'], served['max']))
-        self.assertEqual({'vocals': high, 'drums': 1.0}, remix_gains(stems, '', {'vocals': str(high)}))
+        self.assertEqual({'vocals': high, 'drums': 1.0}, remix_gains(stems, {'vocals': str(high)}))
         with self.assertRaisesRegex(RuntimeError, 'Voix'):
-            remix_gains(stems, '', {'vocals': str(high + 0.5)})
+            remix_gains(stems, {'vocals': str(high + 0.5)})
 
     def test_the_page_mixes_what_the_remix_renders(self):
         """2026-11-17, Fabien : « le mixage temps réel va dans la page d'édition, la card porte les
@@ -570,7 +575,7 @@ class StemSeparationTest(_InputProcessCase):
         played = page.context_of(gen)['stems']
         self.assertTrue(played['playback'].endswith(copy.name), played['playback'])
         self.assertNotEqual(played['playback'], played['original'])
-        self.assertEqual({'remix_levels', 'remix_without'}, set(page.page_settings()))
+        self.assertEqual({'remix_levels'}, set(page.page_settings()))
         # The SAME mixer in the tab of the separation, in the viewer (2026-11-19, Fabien : « pas
         # d'objection pour ouvrir la preview en écriture là où c'est justifié » — `BrickSlot.face`) :
         # the tab names the brick of the page and its data route ; that route, read for a tab
@@ -583,7 +588,7 @@ class StemSeparationTest(_InputProcessCase):
         self.assertEqual('audio', bricks['role'], 'the transport plays what the mixer makes heard')
         served = self.client.get(bricks['data_url'], {'only': 'face'}).json()
         self.assertEqual({'vocals', 'drums'}, {t['key'] for t in served['context']['stems']['tracks']})
-        self.assertEqual({'remix_levels', 'remix_without'}, {p['name'] for p in served['settings']['schema']})
+        self.assertEqual({'remix_levels'}, {p['name'] for p in served['settings']['schema']})
         gestures = served['config']
         self.assertEqual((True, True), (bool(gestures['settings_url']), gestures['can_edit']), gestures)
         self.assertIn(gestures['process_slot'], gestures['process_url'])
@@ -615,7 +620,7 @@ class StemSeparationTest(_InputProcessCase):
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         drums = self._stems(gen)['drums']
         idle = inapplicable_settings(drums)
-        self.assertTrue({'separate_stems', 'separation_model', 'remix_stems', 'remix_without',
+        self.assertTrue({'separate_stems', 'separation_model', 'remix_stems',
                          'remix_levels'} <= set(idle), idle)
         self.assertNotIn('extract_parts', idle, 'the partition of a stem stays')
         self.assertNotIn('melody_reference', idle, 'what another step reads stays')
@@ -642,10 +647,11 @@ class StemSeparationTest(_InputProcessCase):
         from wama.common.services.process_pipeline import inapplicable_settings
         from wama.composer.function_specs import PIPELINE
         from wama.composer.tasks import cover_audio
+        from wama.common.services import card_activity
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         self._real_audio(gen)
-        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True,
-                                                            remix_without='Batterie')
+        card_activity.set_active(self._stems(gen)['drums'], False)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True)
         gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
         remix, render = PIPELINE.spec('remix'), PIPELINE.spec('render')
         name = lambda path: path.replace('\\', '/').rsplit('/', 1)[-1]  # noqa: E731

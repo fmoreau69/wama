@@ -202,14 +202,10 @@ PARAMS = [
           dom_id={"panel": "remixStems", "item": "settingsRemixStems",
                   "batch": "batchSettingsRemixStems"},
           contexts=PANEL_ITEM_BATCH, stales=("remix",)),
-    Param(name="remix_without", type="text", label="Pistes à retirer",
-          icon="fa-volume-xmark",
-          help="Les pistes à retirer, séparées par des virgules (ex. « Batterie, Voix ») — les noms "
-               "des pistes séparées. Vide : le morceau d'origine, intact.",
-          default="",
-          dom_id={"panel": "remixWithout", "item": "settingsRemixWithout",
-                  "batch": "batchSettingsRemixWithout"},
-          contexts=PANEL_ITEM_BATCH, stales=("remix",)),
+    # « Pistes à retirer » (`remix_without`) RETIRÉ le 2026-12-01 (décision de Fabien : « une
+    # refusion ne prend que les cards actives et non les cards sélectionnées ») : une piste se
+    # retire de la refusion en DÉSACTIVANT sa card (`card_activity`), un seul chemin. La colonne
+    # reste en base, plus lue ni écrite (`REMOVAL_LEDGER`).
     # Les NIVEAUX (2026-11-17) : ce que règle le mixage en temps réel de la page d'édition (brique
     # « Mixage »), une piste par clé — sur la page seulement, comme les noms des intervenants.
     # La BORNE d'un niveau (2026-11-17) se déclare ICI, une fois : le curseur de la brique et la
@@ -217,8 +213,8 @@ PARAMS = [
     # la valeur est à Fabien (la refusion acceptait ×4).
     Param(name="remix_levels", type="mapping", label="Niveaux des pistes", icon="fa-sliders",
           help="Le niveau de chaque piste dans la refusion (1 = telle quelle, 0,5 = à moitié, "
-               "1,5 = plus fort, 2 au plus) — réglé à l'oreille dans la page d'édition ; les "
-               "pistes retirées sont dans « Pistes à retirer ».",
+               "1,5 = plus fort, 2 au plus) — réglé à l'oreille dans la page d'édition ; une piste "
+               "se retire de la refusion en désactivant sa card (menu « … »).",
           min=0.0, max=2.0,
           contexts=("surface",), stales=("remix",)),
     # LE COVER REPREND LA REFUSION (2026-11-18, décision de Fabien : « le cover peut se faire à

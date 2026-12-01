@@ -8912,8 +8912,8 @@ de mots et une piste d'oculométrie).
 >   ne la rendait plus ; il reçoit désormais son niveau et `active` faux, et la rend muette sans
 >   l'écrire. Le menu garde l'état d'une card que la file rafraîchit (`replaceWith`), et n'offre
 >   le geste que dans une app dont un process compose les cards dérivées. ⏳ les cards d'un lot
->   composé (les calques), l'export d'un lot, `remix_without` (« Pistes à retirer ») qui dit
->   encore le même retrait par un réglage, la jumelle `composer_01` (sa refusion ignore l'état ;
+>   composé (les calques), l'export d'un lot, ~~`remix_without` (« Pistes à retirer ») qui dit
+>   encore le même retrait par un réglage~~ (retiré, R270), la jumelle `composer_01` (sa refusion ignore l'état ;
 >   le geste ne lui est pas offert), l'état rendu par le serveur dans le gabarit de la card.
 > - *La card qui porte un lot de calques a pour résultat la composition des cards ACTIVES, dans
 >   l'ordre du lot* (en parallèle, la loi de la marche 4) : composée en direct dans l'aperçu (comme
@@ -8981,10 +8981,11 @@ de mots et une piste d'oculométrie).
 >   `service:<url>`, `backends/base.py`) et les services (`WAMA_ENVIRONMENTS`,
 >   `scripts/wama_services.sh`). Un plugin Windows désigne un service sur un hôte Windows ; une
 >   production entièrement Linux ne change que la liste des environnements. ⏳
-> - *Les pistes du Composer* : ⏳ en discussion (concile en six chapeaux du même soir) — la
+> - *Les pistes du Composer* : ✅ le même soir (décision de Fabien, concile en six chapeaux) — la
 >   séparation reste telle quelle (« Pistes à extraire ») ; la refusion ne prend que les cards de
->   pistes ACTIVES (Fabien) ; le geste « refusionner la sélection » et « Pistes à retirer » sont
->   la redondance à résorber.
+>   pistes ACTIVES ; « refusionner la sélection » active les choisies et désactive les autres ;
+>   « Pistes à retirer » (`remix_without`) est retiré (`REMOVAL_LEDGER R270`), sa seule valeur
+>   utile (#1632) reprise en cards désactivées ; un niveau 0 du mixage reste un niveau.
 >
 > **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
 > - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait

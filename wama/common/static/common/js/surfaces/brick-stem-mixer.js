@@ -8,9 +8,10 @@
  *     surface déclare (`Surface.context`) — chaque piste avec le niveau que l'élément porte ;
  *   • `role` : le média lu dont le mixage devient une VERSION de plus (`ctx.addSource`) — le
  *     transport la joue sur l'axe partagé, comme la lecture MIDI d'une partition ;
- *   • `levels` / `without` : les réglages de l'élément où s'écrivent les niveaux (`{piste: gain}`,
- *     ceux ni à 0 ni à 100 %) et les pistes retirées (leurs noms) — par la route commune des
- *     réglages, celle de la ⚙ ;
+ *   • `levels` : le réglage de l'élément où s'écrivent les niveaux (`{piste: gain}`, ceux qui ne
+ *     sont pas à 100 %, 0 compris) — par la route commune des réglages, celle de la ⚙. Une piste
+ *     se RETIRE en désactivant sa card (2026-12-01 ; l'option `without`, la liste des pistes
+ *     retirées qu'elle écrivait aussi, est retirée) ;
  *   • `process` : l'étape qui écrit le fichier du mixage (« Rendre le mixage », `ctx.run`).
  * Le son se fait dans la page (`wama-stem-mix.js`) avec la règle de la refusion : ce qu'on entend
  * est ce que l'étape rendra.
@@ -166,17 +167,17 @@
         });
 
         var timer = null;
-        /** Ce qui s'ÉCRIT : les niveaux réglés — jamais l'effet du solo, qui n'est qu'une écoute. */
+        /** Ce qui s'ÉCRIT : les niveaux réglés, 0 compris — un niveau, jamais un retrait (2026-12-01 :
+         *  une piste se retire en DÉSACTIVANT sa card ; la liste des pistes retirées que la brique
+         *  écrivait aussi est retirée) — et jamais l'effet du solo, qui n'est qu'une écoute. */
         function values() {
-            var written = {}, without = [];
+            var written = {};
             data.tracks.forEach(function (t) {
                 var g = levels[t.key];
-                if (g === 0) without.push(t.label);
-                else if (g !== 1) written[t.key] = level(g);
+                if (g !== 1) written[t.key] = level(g);
             });
             var out = {};
             out[options.levels] = written;
-            if (options.without) out[options.without] = without.join(', ');
             return out;
         }
         /** Le mixage entendu suit les niveaux et le solo, piste par piste. */

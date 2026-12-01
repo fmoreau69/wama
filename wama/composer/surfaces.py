@@ -133,8 +133,7 @@ register_surface(Surface(
            # mixage temps réel va dans la page d'édition, la card porte les process ») — une
            # version de plus de l'audio lu ; ses niveaux sont les réglages de la refusion.
            BrickSlot('mixer', 'stem_mixer', 0, 11, 1, 9, {
-               'role': 'audio', 'tracks': 'stems', 'levels': 'remix_levels',
-               'without': 'remix_without', 'process': 'remix',
+               'role': 'audio', 'tracks': 'stems', 'levels': 'remix_levels', 'process': 'remix',
                'empty': "Pas de pistes séparées : cocher « Séparation des pistes » dans les "
                         "réglages de la card, puis la lancer."}, zone='panel',
                      # Aussi dans l'onglet « Pistes séparées » de l'aperçu (2026-11-19, décision de
@@ -153,8 +152,9 @@ register_surface(Surface(
     # La COMPLÈTE d'abord quand elle existe (2026-11-17, demande de Fabien : « si on l'a demandée,
     # c'est elle qu'on veut voir ») ; la réduite reste au choix « Partition ».
     edits_first=ALSO_EDITED,
-    # Les niveaux du mixage et les pistes retirées : les réglages de la refusion (`params.py`).
-    settings=('remix_levels', 'remix_without'),
+    # Les niveaux du mixage : le réglage de la refusion (`params.py`) ; une piste se retire en
+    # désactivant sa card (2026-12-01, « Pistes à retirer » retiré).
+    settings=('remix_levels',),
     # L'original et ses pistes, servis avec le niveau que la refusion leur donnerait.
     context={'stems': 'stem_tracks'},
     # Une card à pistes s'ouvre pour les mixer, même sans partition.
