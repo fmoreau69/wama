@@ -873,6 +873,10 @@ dans la preview commune une lecture par le service de vocalisation, un bouton à
     variété est souvent voulue) : jamais dans l'échelle des signaux ; affichées sur la fiche du
     modèle, EXIGENCE possible à l'admission (stimuli reproductibles d'une expérience), et mesure
     du nombre de passes qu'une autre note exige (condition déjà posée par Q5) ;
+  - **où elles se mesureront** (2026-12-01, décision de Fabien) : dans le LOT d'évaluation, par les
+    révisions de ses cards — la mesure se rattache à la révision au lieu d'écraser la précédente,
+    le catalogue ne compte que la dernière. Détail, avis du concile et questions ouvertes (passe
+    du lot, conditions de la passe) : `WAMA_COLLABORATION §7.2`, bloc du 2026-12-01 ;
   - **l'existant externe** : surtout des LLM, peu de modèles, rien de lisible par machine — Atil et
     al. (TARr@N / TARa@N sur 10 passes), τ-bench (pass^k : réussir k fois sur k), balayages de
     température (Renze & Guven, EMNLP Findings 2024 : pas d'effet significatif sur la justesse
