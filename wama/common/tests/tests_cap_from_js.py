@@ -2036,6 +2036,16 @@ class PreviewModalTest(SimpleTestCase):
         self.assertIn('_display(d)', navigation)
         self.assertNotIn('buildPreviewContent', navigation)
 
+    def test_the_time_zone_is_mounted_by_one_function_under_the_card_and_in_the_modal(self):
+        """2026-12-01 (Fabien : the time zone appeared only under a card's preview, not in the
+        modal nor full screen) : ONE `mountTimeZone` (the face's cut, then the zone), called by the
+        card's face viewer and by the modal's display, which drops the zone of the face before."""
+        self.assertIn('mountTimeZone(host, host, d)', self._body('media-preview.js',
+                                                                 'function faceViewer'))
+        display = self._body('media-preview.js', 'function _display(')
+        self.assertIn('mountTimeZone(container, slot, data)', display)
+        self.assertIn('_modalZone.destroy()', display)
+
     def test_one_follower_of_the_pending_face_for_the_panel_and_the_modal(self):
         """The modal had its own copy of the panel's follower (2026-10-05, removed the next day
         at Fabien's « rien réinventé ? ») : both go through `WamaMediaPreview.followDuring`."""

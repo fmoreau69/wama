@@ -472,6 +472,32 @@
         return box ? _soundOnAxis(box, box.id.replace('audioPlayer_', '')) : null;
     }
 
+    /** La ZONE TEMPORELLE d'une face (2026-11-28, décisions de Fabien : une brique autonome,
+     *  repliée par défaut, le transport reste à l'aperçu) : les pistes que la face nomme (`marks` :
+     *  celles du média montré et, sur l'axe de l'élément, celles que son app déclare) —
+     *  `wama-time-zone.js`, montée dans `slot`, sur l'axe du média que montre `mediaHost`. Repliée,
+     *  elle ne crée ni axe ni lecture de marques. Avant elle, la COUPE de la face (2026-11-29,
+     *  `ROUTE §10.7.14 ⑱`) : ce que la card MASQUE du fichier montré (`marks.cut.hidden`), l'axe
+     *  de son média le saute — zone dépliée ou non. UNE fonction pour l'aperçu de la card et pour
+     *  la visionneuse, plein écran compris (2026-12-01, Fabien : elle n'apparaissait que sous
+     *  l'aperçu). Rend la zone (son `destroy`), ou null. */
+    function mountTimeZone(mediaHost, slot, d) {
+        const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
+        if (hidden && hidden.length) {
+            const held = _faceAxis(mediaHost);
+            if (held && held.setCut) held.setCut(hidden);
+        }
+        const Zone = window.WamaTimeZone;
+        // L'adresse des lignes vient du SERVEUR avec l'index (`marks.url`) : sans elle (un serveur
+        // d'avant la zone), rien ne se monte.
+        if (!Zone || !d.marks || !d.marks.url) return null;
+        return Zone.mount(slot, {
+            marks: d.marks, url: d.marks.url,
+            duration: /^\d+(\.\d+)?$/.test(String(d.duration)) ? Number(d.duration) : null,
+            axis: function () { return _faceAxis(mediaHost); },
+        });
+    }
+
     /** L'axe de `host` s'arrête et lâche ses médias : son contenu va être remplacé. */
     function _dropAxes(host) {
         if (!host || !host.querySelectorAll) return;
@@ -1165,32 +1191,6 @@
             });
             if (bar) host.insertBefore(bar, host.firstChild);
         }
-        // La ZONE TEMPORELLE de la face, SOUS l'aperçu (2026-11-28, décisions de Fabien : une
-        // brique autonome, repliée par défaut, le transport reste à l'aperçu) : les pistes que la
-        // face nomme (`marks` : celles du média montré et, sur l'axe de l'élément, celles que son
-        // app déclare) — `wama-time-zone.js`. Repliée, elle ne crée ni axe ni lecture de marques ;
-        // elle suit la face (chaque face a la sienne) et la densité de l'aperçu (elle est en lui).
-        function zone(d) {
-            const Zone = window.WamaTimeZone;
-            // L'adresse des lignes vient du SERVEUR avec l'index (`marks.url`) : sans elle (un
-            // serveur d'avant la zone), rien ne se monte.
-            if (!Zone || !d.marks || !d.marks.url) return;
-            Zone.mount(host, {
-                marks: d.marks, url: d.marks.url,
-                duration: /^\d+(\.\d+)?$/.test(String(d.duration)) ? Number(d.duration) : null,
-                axis: function () { return _faceAxis(host); },
-            });
-        }
-        // La COUPE de la face (2026-11-29, `ROUTE §10.7.14 ⑱`) : ce que la card MASQUE du fichier
-        // montré (`marks.cut.hidden`), l'axe de son média le saute — que la zone soit dépliée ou
-        // non. Un son n'est posé sur un axe ici que s'il a une coupe ; sinon son lecteur reste le
-        // sien jusqu'à l'ouverture de la zone.
-        function cutFace(d) {
-            const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
-            if (!hidden || !hidden.length) return;
-            const axis = _faceAxis(host);
-            if (axis && axis.setCut) axis.setCut(hidden);
-        }
         function fetchSide(side) {
             _json(faceUrl(baseUrl, side)).then(function (d) {
                 // une face à URL (média), à CONTENU inline (texte) OU à PICS (son en cours)
@@ -1205,7 +1205,7 @@
                 sides(d);
                 attach(d);
                 // Hors de la chaîne : une zone qui ne se monte pas ne vide pas l'aperçu.
-                try { cutFace(d); zone(d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
+                try { mountTimeZone(host, host, d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
             }).catch(function () { if (opts.onEmpty) opts.onEmpty(); });
         }
         // La face PENDANT : le suiveur commun ; à la fin du calcul, la SORTIE. Les VUES d'un même
@@ -1795,6 +1795,8 @@
             open.href = shown.url || '#';
         }
 
+        // La zone temporelle de la face d'avant part avec elle (ses minuteries comprises).
+        if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
         // Clear previous content (keep nav buttons)
         _releaseContent(container);
         container.querySelectorAll(':scope > :not(.wama-preview-nav-btn)').forEach(function(el) { el.remove(); });
@@ -1805,6 +1807,20 @@
         if (Array.isArray(shown.peaks) && shown.peaks.length && window.WamaAudioPlayer
                 && window.WamaAudioPlayer.setPeaks && container.querySelector('#audioPlayer_modal-audio')) {
             window.WamaAudioPlayer.setPeaks('modal-audio', shown.peaks);
+        }
+        // La ZONE TEMPORELLE de la face, sous le média, comme sous l'aperçu de la card (2026-12-01,
+        // Fabien : elle manquait à la visionneuse et au plein écran) — sauf sur une face qui se
+        // construit (`_duringTick` : son média change à chaque tour). Hors de la chaîne : une zone
+        // qui ne se monte pas ne vide pas la visionneuse.
+        if (!data._duringTick) {
+            let slot = modal.querySelector('.wama-modal-time-zone');
+            if (!slot) {
+                slot = document.createElement('div');
+                slot.className = 'wama-modal-time-zone';
+                container.insertAdjacentElement('afterend', slot);
+            }
+            try { _modalZone = mountTimeZone(container, slot, data); }
+            catch (e) { if (window.console) console.warn('[visionneuse] zone temporelle', e); }
         }
 
         const metaParts = [];
@@ -1966,6 +1982,9 @@
     // L'horloge de lecture de l'élément montré par la visionneuse (`takeClock`) : elle passe d'une
     // face à l'autre, jamais d'un élément à l'autre.
     let _modalClock = null;
+    // La zone temporelle de la face montrée par la visionneuse (`mountTimeZone`) : détruite à chaque
+    // face, pour qu'une zone ne survive pas au média qu'elle suivait.
+    let _modalZone = null;
 
     function _modalContainer() {
         const modal = document.getElementById('wamaMediaPreviewModal');

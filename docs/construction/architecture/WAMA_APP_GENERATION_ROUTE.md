@@ -8963,8 +8963,11 @@ de mots et une piste d'oculométrie).
 >   (`Producer.apps`, une jumelle par sa source), ou une fois analysée ; les règles toujours
 >   (`media_marks.asked_by`, la règle de l'analyse à l'arrivée, ramenée en une fonction). L'assistant
 >   la lit et la demande toujours (`card_tracks`).
-> - ⏳ *La zone temporelle dans la visionneuse et en plein écran* : elle ne se monte que sous
->   l'aperçu de la card.
+> - ✅ *La zone temporelle dans la visionneuse et en plein écran* : elle ne se montait que sous
+>   l'aperçu de la card. Son montage (la coupe de la face, puis la zone) est UNE fonction,
+>   `media-preview.js::mountTimeZone`, appelée par l'aperçu de la card et par l'affichage de la
+>   visionneuse (`_display`, qui retire la zone de la face d'avant ; pas sur une face qui se
+>   construit). Pas encore vu à l'écran.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 
