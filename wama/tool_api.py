@@ -4822,7 +4822,8 @@ def _rag_answer(res: dict) -> dict:
 
 
 @tool_effect(WRITE)
-def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '') -> dict:
+def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '',
+                    project: str = '') -> dict:
     """
     Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
     later answer) can find its content.
@@ -4838,8 +4839,10 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '') -> dic
 
     Args:
         path:     the file, as the file manager names it.
-        level:    'user' (private, default of the profile) or 'unit' (shared with the lab).
+        level:    'user' (private, default of the profile), 'unit' (shared with the user's
+                  unit), 'project' (shared with the members of a project) or 'public'.
         org_unit: the lab code, only when the user belongs to several.
+        project:  the project (code or id), only when the user belongs to several.
 
     Returns:
         {"source_id", "fragments", "etat", "niveau", "origine", "message"} or {"error"}
@@ -4847,29 +4850,36 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '') -> dic
     # MÊME geste que le menu de l'arbre de fichiers (`/common/api/rag/ajouter/`, `path`) : la
     # garde de chemin, la remontée à l'élément et les refus vivent dans la brique.
     from wama.common.memory import index as rag_index
-    return _rag_answer(rag_index.add_file_to_rag(user, path, level=level, org_unit=org_unit))
+    return _rag_answer(rag_index.add_file_to_rag(user, path, level=level, org_unit=org_unit,
+                                                    project=project))
 
 
 @tool_effect(WRITE)
-def set_rag_document_level(user, source_id: str, level: str) -> dict:
+def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
+                           project: str = '') -> dict:
     """
-    Change the level of one document already in the user's RAG — private ('user') or shared with
-    the lab ('unit', the user's main unit) — without reading it again. Only the user's own
-    documents can change.
+    Change the level of one document already in the user's RAG — private ('user'), shared with a
+    unit ('unit', the user's main unit unless named), with the members of a project ('project')
+    or with everyone ('public') — without reading it again. Only the user's own documents can
+    change. The same scopes as the "Partager…" dialog of « Mon RAG » and of the cards.
 
-    Call it only when the user asks to move a document to another level. `source_id` is the one
+    Call it only when the user asks to move or share a document. `source_id` is the one
     `list_my_rag` returns.
 
     Args:
         source_id: the document, as `list_my_rag` names it.
-        level:     'user' (private) or 'unit' (shared with the lab).
+        level:     'user', 'unit', 'project' or 'public'.
+        org_unit:  the unit code, to share with another unit than the main one.
+        project:   the project (code or id), only when the user belongs to several.
 
     Returns:
         {"source_id", "fragments", "niveau"} or {"error"}
     """
-    # MÊME geste que la portée d'une ligne de « Mon RAG » (`/common/api/rag/niveau/`).
+    # MÊME geste que la modale « Partager… » de « Mon RAG » (`sharing.partager`, par
+    # `memory.index.set_rag_level`).
     from wama.common.memory import index as rag_index
-    res = dict(rag_index.set_rag_level(user, source_id, level=level))
+    res = dict(rag_index.set_rag_level(user, source_id, level=level, org_unit=org_unit,
+                                       project=project))
     res.pop('status', None)
     if res.get('erreur'):
         return {'error': res.pop('erreur')}
@@ -4877,7 +4887,8 @@ def set_rag_document_level(user, source_id: str, level: str) -> dict:
 
 
 @tool_effect(WRITE)
-def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '') -> dict:
+def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
+                   project: str = '') -> dict:
     """
     Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
     lab's site — without going through an app. One page per call; adding the same address again
@@ -4889,8 +4900,10 @@ def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '') -> dict:
 
     Args:
         url:      the page address (http:// or https://).
-        level:    'user' (private, default of the profile) or 'unit' (shared with the lab).
+        level:    'user' (private, default of the profile), 'unit' (shared with the user's
+                  unit), 'project' (shared with the members of a project) or 'public'.
         org_unit: the lab code; leave empty, the user's main unit is used.
+        project:  the project (code or id), only when the user belongs to several.
 
     Returns:
         {"source_id", "fragments", "etat", "niveau", "origine", "tronque", "message"} or {"error"}
@@ -4898,11 +4911,13 @@ def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '') -> dict:
     # MÊME geste que « Ajouter une page » de « Mon RAG » (`/common/api/rag/ajouter/`, `url`) : la
     # lecture gardée, les refus et le niveau vivent dans la brique.
     from wama.common.memory import index as rag_index
-    return _rag_answer(rag_index.add_url_to_rag(user, url, level=level, org_unit=org_unit))
+    return _rag_answer(rag_index.add_url_to_rag(user, url, level=level, org_unit=org_unit,
+                                                   project=project))
 
 
 @tool_effect(WRITE)
-def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = '') -> dict:
+def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = '',
+                    project: str = '') -> dict:
     """
     Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
     RAG — the same gesture as "Ajouter au RAG" in the card menu and the side panel.
@@ -4913,8 +4928,10 @@ def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = ''
     Args:
         app:      app id the item belongs to (as returned by `list_my_items`).
         pk:       item id.
-        level:    'user' (private, default of the profile) or 'unit' (shared with the lab).
+        level:    'user' (private, default of the profile), 'unit' (shared with the user's
+                  unit), 'project' (shared with the members of a project) or 'public'.
         org_unit: the lab code, only when the user belongs to several.
+        project:  the project (code or id), only when the user belongs to several.
 
     Returns:
         {"source_id", "fragments", "etat", "niveau", "origine", "message"} or {"error"}
@@ -4924,7 +4941,8 @@ def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = ''
         pk = int(pk)
     except (TypeError, ValueError):
         return {'error': f"pk invalide : {pk!r}"}
-    return _rag_answer(rag_index.add_item_to_rag(user, app, pk, level=level, org_unit=org_unit))
+    return _rag_answer(rag_index.add_item_to_rag(user, app, pk, level=level, org_unit=org_unit,
+                                                    project=project))
 
 
 @tool_effect(READ)

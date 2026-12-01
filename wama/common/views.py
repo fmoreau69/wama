@@ -1740,19 +1740,20 @@ def rag_ajouter(request):
 
     Les gestes vivent dans la brique (`memory.index.add_item_to_rag` / `add_file_to_rag` /
     `add_url_to_rag`), que l'outil de l'assistant appelle aussi : cette vue ne fait que lire la
-    requête et rendre le code HTTP du refus. `niveau` / `org_unit` sont optionnels — défauts du
-    profil sinon.
+    requête et rendre le code HTTP du refus. `niveau` / `org_unit` / `project` sont optionnels —
+    défauts du profil sinon.
     """
     from .memory.index import add_file_to_rag, add_item_to_rag, add_url_to_rag
 
     level = request.POST.get('niveau') or ''
     unit = request.POST.get('org_unit') or ''
+    project = request.POST.get('project') or ''
     path = (request.POST.get('path') or '').strip()
     url = (request.POST.get('url') or '').strip()
     if url:
-        res = add_url_to_rag(request.user, url, level=level, org_unit=unit)
+        res = add_url_to_rag(request.user, url, level=level, org_unit=unit, project=project)
     elif path:
-        res = add_file_to_rag(request.user, path, level=level, org_unit=unit)
+        res = add_file_to_rag(request.user, path, level=level, org_unit=unit, project=project)
     else:
         app_name = (request.POST.get('app') or '').strip()
         try:
@@ -1761,7 +1762,8 @@ def rag_ajouter(request):
             pk = 0
         if not app_name or not pk:
             return JsonResponse({'erreur': 'app et pk requis (ou path, ou url)'}, status=400)
-        res = add_item_to_rag(request.user, app_name, pk, level=level, org_unit=unit)
+        res = add_item_to_rag(request.user, app_name, pk, level=level, org_unit=unit,
+                              project=project)
     status = res.pop('status', 200)
     return JsonResponse(res, status=status)
 
@@ -1769,13 +1771,16 @@ def rag_ajouter(request):
 @login_required
 @require_POST
 def rag_level(request):
-    """Change le NIVEAU d'un document du RAG (`source_id`, `niveau`) — le geste de portée de la
-    ligne de « Mon RAG ». Le geste vit dans la brique (`memory.index.set_rag_level`), que l'outil
-    de l'assistant appelle aussi."""
+    """Change le NIVEAU d'un document du RAG (`source_id`, `niveau`, `org_unit`, `project`) —
+    l'adresse du geste pour l'API ; la page passe par la modale commune (`api_partage`, surface
+    `rag`). Le geste vit dans la brique (`memory.index.set_rag_level`), que l'outil de
+    l'assistant appelle aussi."""
     from .memory.index import set_rag_level
 
     res = set_rag_level(request.user, request.POST.get('source_id') or '',
-                        level=(request.POST.get('niveau') or '').strip())
+                        level=(request.POST.get('niveau') or '').strip(),
+                        org_unit=request.POST.get('org_unit') or '',
+                        project=request.POST.get('project') or '')
     status = res.pop('status', 200)
     return JsonResponse(res, status=status)
 
@@ -1866,7 +1871,7 @@ def rag_view(request):
     from .services.calendar import next_occurrence
     from .services.journal import app_queue_url
 
-    LIBELLE = {'user': 'Mon RAG (privé)', 'unit': 'RAG du labo',
+    LIBELLE = {'user': 'Mon RAG (privé)', 'unit': "RAG d'unité",
                'project': 'RAG du projet', 'public': 'Public'}
 
     niveau_actif = (request.GET.get('niveau') or '').strip()
@@ -1882,24 +1887,21 @@ def rag_view(request):
         identity = app_identity(app_id)
         d['app'] = app_id if identity['declared'] else ''
         d['app_libelle'] = identity['label']
-        d['niveau_libelle'] = LIBELLE.get(d['niveau'], d['niveau'])
+        # Le niveau, et sa CIBLE telle que la dit le partage commun (« LESCOT », « Projet X »).
+        d['niveau_libelle'] = LIBELLE.get(d['niveau'], d['niveau']) + (
+            f" — {d['portee']}" if d['portee'] and d['niveau'] in ('unit', 'project') else '')
         # `vectorises < fragments` = un reindex reste dû : on l'AFFICHE au lieu de le taire,
         # sinon un document ajouté semble actif alors qu'aucun rappel sémantique ne le trouve.
         d['en_attente'] = d['vectorises'] < d['fragments']
         d['url_item'] = app_queue_url(app_id) if identity['declared'] else ''
-        d['pk'] = pk
+        d['item_pk'] = pk
         # D'où vient le document — ce que le volet en dit (2026-11-26).
         d['origine'] = SOURCE_ORIGINS.get(app_id) or (identity['label'] if identity['declared'] else '')
-        # Le geste de PORTÉE commun (`_owned_row_gestures.html`) : ses faits de ligne.
-        d['row'] = {'can_share': True, 'scope': d['niveau']}
 
     prof = getattr(request.user, 'profile', None)
-    # Les niveaux qu'un document peut prendre, dans la forme du geste de portée : ceux du RAG
-    # (`WRITE_LEVELS`), le labo nommé par l'unité principale — et seulement si elle existe.
+    # Partager un document passe par la modale commune (`wama-share.js`, surface `rag`) : ce qu'il
+    # peut offrir est la règle du partage (`sharing.portees_offrables`), jamais une liste d'ici.
     unites = unites_partageables(prof)
-    rag_scopes = [{'value': 'user', 'label': LIBELLE['user']}]
-    if unites:
-        rag_scopes.append({'value': 'unit', 'label': f"{LIBELLE['unit']} — {unites[0]['nom']}"})
     # NULL = jamais choisi ⇒ on présente TOUS les niveaux cochés, ce qui est le comportement
     # réel (rien n'est filtré). Cocher/décocher devient alors un choix explicite, et la liste
     # vide — « ne rien rappeler » — reste atteignable en décochant tout.
@@ -1928,7 +1930,6 @@ def rag_view(request):
         # ne liste que les unités RÉSOLUES (une `OrgUnit` existe) : proposer un code que
         # l'annuaire ignore offrirait un choix qui échouerait ensuite.
         'unites': unites,
-        'rag_scopes': rag_scopes,
         # « Mon RAG » : liste de documents, tout est dans le corps (WAMA_VOLETS §2).
         'volet': volet(medias=False, actions=False),
     })
@@ -2238,14 +2239,15 @@ def api_partage(request, surface: str, nature: str, pk: int):
     from django.shortcuts import get_object_or_404
     from wama.common.services.access_requests import AccessRequestRefused
     from wama.common.services.sharing import (ConsentRequired, RefusDePartage, etat, partager,
-                                              partager_lot, portees_offrables)
+                                              partager_lot, portees_offrables, shareable_model)
     from wama.common.utils.batch_common import batch_model_for_app
-    from wama.common.utils.preview_registry import PreviewRegistry
 
     if nature not in ('element', 'lot'):
         return JsonResponse({'error': f"nature inconnue : {nature}"}, status=404)
 
-    modele_element = PreviewRegistry.get_model(surface)
+    # Une surface de file, ou une instance qui DÉCLARE la sienne — un document du RAG (`rag`,
+    # 2026-12-01 : « le même geste de partage pour le RAG »).
+    modele_element = shareable_model(surface)
     if modele_element is None:
         return JsonResponse({'error': f"surface inconnue : {surface}"}, status=404)
 

@@ -536,8 +536,14 @@ def check_tree_item_menu():
         ConversionJob.objects.filter(pk=job.pk).delete()
         sortie.unlink(missing_ok=True)
         temoin_temp.unlink(missing_ok=True)
+        # Le retrait par le geste du RAG : fragments ET ancre (`RagDocument`) partent ensemble.
+        from django.contrib.auth import get_user_model
+        from wama.common.memory.index import remove_from_rag
         from wama.common.models import RagChunk
-        RagChunk.objects.filter(user_id=uid, source_ref=rag_ref).delete()
+        tester = get_user_model().objects.filter(pk=uid).first()
+        for source_id in set(RagChunk.objects.filter(user_id=uid, source_ref=rag_ref)
+                             .values_list('source_id', flat=True)):
+            remove_from_rag(tester, source_id)
         rag_witness.unlink(missing_ok=True)
     return _bilan(verdicts)
 

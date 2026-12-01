@@ -50,33 +50,83 @@ CHUNK_SIZE = 800
 #: introuvable : ni l'un ni l'autre des deux fragments ne la contient en entier.
 CHUNK_OVERLAP = 120
 
-#: Niveaux d'ÉCRITURE ouverts aujourd'hui. Étendre = ajouter ici + une branche à `_scope_of` —
-#: le rappel (`store.NIVEAUX_RAG`) sait déjà les filtrer tous.
-WRITE_LEVELS = ('user', 'unit')
+#: Niveaux d'ÉCRITURE : ceux du rappel (`store.NIVEAUX_RAG`), tous, depuis le 2026-12-01 (Fabien :
+#: « le niveau projet est juste un niveau parmi les niveaux […] c'est le même geste »). Ce qu'un
+#: compte peut OFFRIR à chacun (quelle unité, quel projet) est la règle commune du partage
+#: (`sharing.portees_offrables`), vérifiée par `sharing.partager` — jamais une règle du RAG.
+WRITE_LEVELS = ('user', 'unit', 'project', 'public')
+
+#: Un niveau du RAG dans la langue de la portée commune (`ScopedVisibility`) : seul « mon RAG »
+#: porte un autre nom (`private`).
+LEVEL_VISIBILITY = {'user': 'private', 'unit': 'unit', 'project': 'project', 'public': 'public'}
 
 #: D'où vient un document, lu au préfixe de son `source_id` (posé par le geste qui l'a ajouté) —
 #: ce que « Mon RAG » et son volet disent. Un préfixe absent d'ici est une clé d'APP (`<app>:<pk>`).
 SOURCE_ORIGINS = {'url': 'Page web', 'file': 'Fichier', 'adhoc': 'Texte'}
 
 
-def _scope_of(user, level, org_unit=None):
-    """`(visibilité, unité, '')` d'un niveau d'écriture, ou `(None, None, raison)` — LA traduction
-    d'un niveau du RAG en portée, pour un ajout comme pour un changement de niveau."""
-    from ..models import ScopedVisibility
-    if level not in WRITE_LEVELS:
-        return None, None, f"niveau inconnu {level!r} — ouverts : {', '.join(WRITE_LEVELS)}"
-    if level == 'unit':
-        unit, reason = _resolve_unit(user, org_unit)
-        if unit is None:
-            return None, None, reason
-        return ScopedVisibility.VIS_UNIT, unit, ''
-    return ScopedVisibility.VIS_PRIVATE, None, ''
+def parse_level(level):
+    """`(niveau, cible)` d'un niveau écrit comme le RAG l'écrit (`user`, `unit`…) ou comme la
+    portée commune l'écrit (`private`, `unit:<id>`, `project:<id>` — `sharing.scope_choices`) :
+    les deux vocabulaires ne font qu'un. `cible` = l'id de l'unité ou du projet, sinon ''."""
+    kind, _, target = (level or '').strip().partition(':')
+    return ('user' if kind == 'private' else kind), target.strip()
 
 
-def _apply_scope(queryset, visibility, unit):
-    """Pose la portée sur les fragments d'UN document — sans toucher aux vecteurs : changer la
-    portée d'un document ne doit pas coûter un réindex."""
-    return queryset.update(visibility=visibility, scope_org_unit=unit, scope_project=None)
+def _scope_of(user, level, org_unit=None, project=None):
+    """`(visibilité, id d'unité, id de projet, '')`, ou `(None, None, None, raison)` — LA
+    traduction d'un niveau du RAG en portée, pour un ajout comme pour un changement de niveau.
+
+    La cible se lit dans cet ordre : celle du niveau (`unit:<id>`), celle du geste (`org_unit` :
+    un code ou une unité ; `project` : un id ou un code), sinon la seule possible — l'unité
+    principale (`_resolve_unit`), le projet unique. Avec plusieurs projets, WAMA ne choisit pas,
+    comme pour les unités. La portée elle-même est vérifiée par `sharing.partager`."""
+    from ..models import Project, user_projects
+    kind, target = parse_level(level)
+    if kind not in WRITE_LEVELS:
+        return None, None, None, f"niveau inconnu {level!r} — ouverts : {', '.join(WRITE_LEVELS)}"
+    visibility = LEVEL_VISIBILITY[kind]
+    if kind == 'unit':
+        if target:
+            return visibility, target, None, ''
+        if org_unit:
+            # Une unité NOMMÉE : celle qui couvre le compte, la règle du partage commun (vérifiée
+            # par `sharing.partager`) — plus la seule affiliation directe d'avant le 2026-12-01.
+            from ..models import OrgUnit
+            unit = (org_unit if isinstance(org_unit, OrgUnit)
+                    else OrgUnit.local().filter(code=org_unit).first())
+            if unit is None:
+                return None, None, None, f"unité inconnue : {org_unit!r}"
+            return visibility, unit.pk, None, ''
+        unit, reason = _resolve_unit(user, None)
+        return (visibility, unit.pk, None, '') if unit is not None else (None, None, None, reason)
+    if kind == 'project':
+        project = target or str(project or '').strip()
+        if project:
+            found = Project.objects.filter(code=project).values_list('pk', flat=True).first()
+            if found is None and not project.isdigit():
+                return None, None, None, f"projet inconnu : {project!r}"
+            return visibility, None, (found or project), ''
+        pids = list(user_projects(user))
+        if len(pids) == 1:
+            return visibility, None, pids[0], ''
+        return None, None, None, ("aucun projet : partager au niveau d'un projet exige d'en être "
+                                  "membre" if not pids else
+                                  "plusieurs projets : nommer le projet cible")
+    return visibility, None, None, ''
+
+
+def _share(user, document, visibility, unit_id, project_id) -> str:
+    """Pose la portée d'UN document par le geste commun (`sharing.partager`) : sa vérification
+    (une unité qui couvre le compte, un projet dont il est membre), la mémoire datée du partage,
+    les membres d'un projet prévenus. Les fragments suivent (`RagDocument.save`), sans toucher à
+    leurs vecteurs. Rend '' ou la raison d'un refus."""
+    from ..services.sharing import RefusDePartage, partager
+    try:
+        partager(user, document, visibility, org_unit_id=unit_id, project_id=project_id)
+    except (RefusDePartage, ValueError) as denial:
+        return str(denial)
+    return ''
 
 
 def split_text(texte, taille=CHUNK_SIZE, recouvrement=CHUNK_OVERLAP):
@@ -114,7 +164,7 @@ def split_text(texte, taille=CHUNK_SIZE, recouvrement=CHUNK_OVERLAP):
 
 
 def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
-                   niveau='user', org_unit=None):
+                   niveau='user', org_unit=None, project=None):
     """
     Ajoute UN document au RAG, au niveau choisi par l'utilisateur. Rend un résumé `{...}`.
 
@@ -126,8 +176,15 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     AUTRE niveau met à jour la visibilité SANS toucher aux vecteurs (changer la portée d'un
     document ne doit pas coûter un réindex) ; un contenu modifié est redécoupé (vecteurs à
     refaire par `store.reindex()`).
+
+    Le document a son ANCRE (`RagDocument`, 2026-12-01) : la portée s'y pose par le geste commun
+    de partage (`_share`), et descend aux fragments. Le `niveau` rendu est le niveau du RAG
+    (`user`, `unit`, `project`, `public`), quelle que soit la forme reçue.
     """
-    from ..models import RagChunk
+    from django.db import transaction
+
+    from ..models import RagChunk, RagDocument
+    from ..services.sharing import RefusDePartage, _verifier_cible
     from .store import content_hash
 
     texte = (texte or '').strip()
@@ -135,9 +192,14 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
         return {'erreur': 'utilisateur requis', 'fragments': 0}
     if not texte:
         return {'erreur': 'texte vide', 'fragments': 0}
-    visibility, unit, reason = _scope_of(user, niveau, org_unit)
+    visibility, unit_id, project_id, reason = _scope_of(user, niveau, org_unit, project)
     if visibility is None:
         return {'erreur': reason, 'fragments': 0}
+    try:                                     # refuser AVANT d'écrire le moindre fragment
+        unit_id, project_id = _verifier_cible(user, visibility, unit_id, project_id)
+    except (RefusDePartage, ValueError) as denial:
+        return {'erreur': str(denial), 'fragments': 0}
+    level = parse_level(niveau)[0]
 
     # `adhoc:` inclut l'utilisateur : la contrainte d'unicité porte sur (source_kind, source_id,
     # ordinal) GLOBALEMENT — deux utilisateurs ajoutant le même texte collisionneraient sinon.
@@ -146,30 +208,39 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     fragments = split_text(texte)
     empreintes = [content_hash(f) for f in fragments]
 
-    qs = RagChunk.objects.filter(user=user, source_id=source_id)
-    existants = list(qs.order_by('ordinal').values_list('content_hash', flat=True))
-    if existants == empreintes:
-        # Contenu identique : seul le NIVEAU peut avoir changé — mise à jour sans réécriture,
+    with transaction.atomic():
+        document, _ = RagDocument.objects.get_or_create(
+            user=user, source_id=source_id, defaults={'source_ref': source_ref})
+        if document.source_ref != source_ref:
+            document.source_ref = source_ref
+            document.save(update_fields=['source_ref'])
+        qs = document.chunks()
+        existants = list(qs.order_by('ordinal').values_list('content_hash', flat=True))
+        # Contenu modifié : redécoupé. Contenu identique : seul le NIVEAU peut avoir changé —
         # les embeddings existants survivent.
-        _apply_scope(qs, visibility, unit)
-        return {'source_id': source_id, 'fragments': len(fragments), 'etat': 'inchangé',
-                'niveau': niveau}
-
-    etat = 'réindexé' if existants else 'indexé'
-    qs.delete()
-    RagChunk.objects.bulk_create([
-        RagChunk(
-            content=frag, content_hash=emp,
-            # ⚠ Aucun vecteur ici : `store.reindex()` les calcule par lot, quand la machine est
-            # libre (incident GPU du 2026-08-20, §5bis).
-            embedding=None, embedding_model='',
-            source_kind=source_kind, source_id=source_id, source_ref=source_ref,
-            ordinal=i, user=user, visibility=visibility, scope_org_unit=unit)
-        for i, (frag, emp) in enumerate(zip(fragments, empreintes))
-    ])
+        etat = ('inchangé' if existants == empreintes
+                else 'réindexé' if existants else 'indexé')
+        if existants != empreintes:
+            qs.delete()
+            RagChunk.objects.bulk_create([
+                RagChunk(
+                    content=frag, content_hash=emp,
+                    # ⚠ Aucun vecteur ici : `store.reindex()` les calcule par lot, quand la
+                    # machine est libre (incident GPU du 2026-08-20, §5bis).
+                    embedding=None, embedding_model='',
+                    source_kind=source_kind, source_id=source_id, source_ref=source_ref,
+                    ordinal=i, user=user, visibility=document.visibility,
+                    scope_org_unit_id=document.scope_org_unit_id,
+                    scope_project_id=document.scope_project_id)
+                for i, (frag, emp) in enumerate(zip(fragments, empreintes))
+            ])
+        denial = _share(user, document, visibility, unit_id, project_id)
+        if denial:
+            transaction.set_rollback(True)
+            return {'erreur': denial, 'fragments': 0}
     logger.info('[memory.index] %s : %s fragments au niveau %s (%s)',
-                source_id, len(fragments), niveau, etat)
-    return {'source_id': source_id, 'fragments': len(fragments), 'etat': etat, 'niveau': niveau}
+                source_id, len(fragments), level, etat)
+    return {'source_id': source_id, 'fragments': len(fragments), 'etat': etat, 'niveau': level}
 
 
 # ── Les gestes des SURFACES : un élément d'app, un fichier ──────────────────────────────
@@ -212,7 +283,7 @@ def item_text(detail):
     return '', ''
 
 
-def add_item_to_rag(user, app_name, pk, *, level='', org_unit=''):
+def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
     """Ajoute au RAG le texte d'un ÉLÉMENT d'app — le geste du menu « … ».
 
     Générique par construction : `app_name`/`pk` suffisent, le texte vient du schéma canonique
@@ -240,19 +311,20 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit=''):
     if not text:
         return _refusal("cet élément ne porte pas de texte à indexer")
     level, unit = _gesture_level(user, level, org_unit)
-    if level not in WRITE_LEVELS:
+    if parse_level(level)[0] not in WRITE_LEVELS:
         return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text,
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
                      source_ref=f'{app_name}:{pk}', source_id=f'{app_name}:{pk}',
-                     source_kind=app_name, niveau=level, org_unit=unit)
+                     source_kind=app_name, niveau=level, org_unit=unit,
+                     project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = origin
     return res
 
 
-def add_file_to_rag(user, path, *, level='', org_unit=''):
+def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     """Ajoute au RAG un FICHIER de l'utilisateur, désigné par son chemin dans le gestionnaire de
     fichiers (relatif à `media/`, ou `mounts/<id>/…` pour un dossier connecté).
 
@@ -287,7 +359,8 @@ def add_file_to_rag(user, path, *, level='', org_unit=''):
     if not is_mount_path(rel):
         surface, element = item_for_output_path(user, rel)
         if element is not None:
-            res = add_item_to_rag(user, surface, element.pk, level=level, org_unit=org_unit)
+            res = add_item_to_rag(user, surface, element.pk, level=level, org_unit=org_unit,
+                                  project=project)
             if not res.get('erreur'):
                 res['via'] = f'{surface}:{element.pk}'
             return res
@@ -306,20 +379,21 @@ def add_file_to_rag(user, path, *, level='', org_unit=''):
                         f"(document scanné ?){next_step}")
 
     level, unit = _gesture_level(user, level, org_unit)
-    if level not in WRITE_LEVELS:
+    if parse_level(level)[0] not in WRITE_LEVELS:
         return _refusal(f"niveau non ouvert : {level}")
     # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom
     # ne diffère que par la casse sont deux documents).
     fingerprint = hashlib.sha256(rel.encode('utf-8')).hexdigest()[:16]
     res = add_to_rag(user, text, source_ref=rel, source_id=f'file:{user.pk}:{fingerprint}',
-                     source_kind='doc', niveau=level, org_unit=unit)
+                     source_kind='doc', niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'fichier'
     return res
 
 
-def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_unit=''):
+def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_unit='',
+                    project=''):
     """Ajoute au RAG un TEXTE qui n'est ni un élément d'app ni un fichier — le geste, avec le
     niveau du geste ou le défaut du profil, et le refus à la forme des deux autres (`status`).
 
@@ -329,10 +403,10 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
     level, unit = _gesture_level(user, level, org_unit)
-    if level not in WRITE_LEVELS:
+    if parse_level(level)[0] not in WRITE_LEVELS:
         return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
-                     niveau=level, org_unit=unit)
+                     niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'texte'
@@ -344,7 +418,7 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
 WEB_PAGE_MAX_CHARS = 200_000
 
 
-def add_url_to_rag(user, url, *, level='', org_unit=''):
+def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     """Ajoute au RAG le texte d'une PAGE WEB publique, désignée par son adresse (2026-11-26,
     demande de Fabien : « fournir l'url du site du laboratoire pour l'ajouter directement au RAG
     sans devoir passer par une application »). Une page à la fois ; un site entier viendra après.
@@ -365,7 +439,7 @@ def add_url_to_rag(user, url, *, level='', org_unit=''):
     if not is_remote(url):
         return _refusal("une adresse web commence par http:// ou https://")
     level, unit = _gesture_level(user, level, org_unit)
-    if level not in WRITE_LEVELS:
+    if parse_level(level)[0] not in WRITE_LEVELS:
         return _refusal(f"niveau non ouvert : {level}")
     try:
         page = read_web_page(url, max_chars=WEB_PAGE_MAX_CHARS)
@@ -382,7 +456,7 @@ def add_url_to_rag(user, url, *, level='', org_unit=''):
     fingerprint = hashlib.sha256(url.encode('utf-8')).hexdigest()[:16]
     res = add_to_rag(user, text, source_ref=page.get('final_url') or url,
                      source_id=f'url:{user.pk}:{fingerprint}', source_kind='doc',
-                     niveau=level, org_unit=unit)
+                     niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'page web'
@@ -392,39 +466,51 @@ def add_url_to_rag(user, url, *, level='', org_unit=''):
 
 def remove_from_rag(user, source_id):
     """
-    Retire un document du RAG — tous ses fragments. Rend le nombre de lignes supprimées.
+    Retire un document du RAG — tous ses fragments, son ancre, et les partages EN PERSONNE qui le
+    visaient (retirés, la mémoire les garde). Rend le nombre de fragments supprimés.
 
     Ne touche que ce que POSSÈDE `user` : on ne retire pas le document d'un collègue, même
     partagé dans la même unité. C'est le pendant du geste d'ajout, et la condition posée dès
     l'objection : ce qui entre par un geste doit pouvoir sortir par un geste.
     """
-    from ..models import RagChunk
+    from django.utils import timezone
+
+    from ..models import ObjectGrant, RagChunk, RagDocument
 
     n, _ = RagChunk.objects.filter(user=user, source_id=source_id).delete()
+    for document in RagDocument.objects.filter(user=user, source_id=source_id):
+        ObjectGrant.in_force().filter(object_type=RagDocument._meta.label,
+                                      object_id=document.pk).update(
+            state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+        document.delete()
     if n:
         logger.info('[memory.index] %s retiré du RAG (%s fragments)', source_id, n)
     return n
 
 
-def set_rag_level(user, source_id, *, level, org_unit=''):
-    """Change le NIVEAU d'un document déjà au RAG — privé ↔ labo (2026-11-26, demande de Fabien :
-    « je ne peux pas le remonter au niveau du labo »). Les mêmes règles qu'un ajout (`_scope_of` :
-    l'unité principale seule) et la même écriture (`_apply_scope`) : les vecteurs restent, rien
-    n'est relu. Seuls les documents que `user` POSSÈDE changent, comme pour le retrait.
+def set_rag_level(user, source_id, *, level, org_unit='', project=''):
+    """Change le NIVEAU d'un document déjà au RAG (2026-11-26, demande de Fabien : « je ne peux
+    pas le remonter au niveau du labo » ; projet et public depuis le 2026-12-01). Les mêmes règles
+    qu'un ajout (`_scope_of`) et le même geste que la modale « Partager… » (`_share`) : les
+    vecteurs restent, rien n'est relu. Seuls les documents que `user` POSSÈDE changent, comme pour
+    le retrait. `level` s'écrit comme le RAG (`unit`) ou comme la portée commune (`unit:<id>`).
     Rend `{'source_id', 'fragments', 'niveau'}` ou un refus (`erreur`, `status`)."""
-    from ..models import RagChunk
+    from ..models import RagDocument
 
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
-    chunks = RagChunk.objects.filter(user=user, source_id=(source_id or '').strip())
-    if not chunks.exists():
+    document = RagDocument.objects.filter(user=user, source_id=(source_id or '').strip()).first()
+    if document is None:
         return _refusal("document introuvable dans votre RAG", 404)
-    visibility, unit, reason = _scope_of(user, level, org_unit or None)
+    visibility, unit_id, project_id, reason = _scope_of(user, level, org_unit or None, project)
     if visibility is None:
         return _refusal(reason)
-    n = _apply_scope(chunks, visibility, unit)
+    denial = _share(user, document, visibility, unit_id, project_id)
+    if denial:
+        return _refusal(denial)
+    n = document.chunks().count()
     logger.info('[memory.index] %s passé au niveau %s (%s fragments)', source_id, level, n)
-    return {'source_id': source_id, 'fragments': n, 'niveau': level}
+    return {'source_id': document.source_id, 'fragments': n, 'niveau': parse_level(level)[0]}
 
 
 def list_rag(user, level: str = '', query: str = ''):
@@ -432,30 +518,47 @@ def list_rag(user, level: str = '', query: str = ''):
     Les documents de `user` au RAG — ce que montre la page « Mon RAG », et ce que lit
     l'assistant (`tool_api.list_my_rag`, 2026-10-14).
 
-    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'unite', 'ajoute_le'}]
-    — `unite` : le nom de l'unité d'un document partagé au labo, sinon ''.
+    Rend [{'source_id', 'source_ref', 'fragments', 'vectorises', 'niveau', 'unite', 'portee',
+    'pk', 'personnes', 'ajoute_le'}] — `unite` : le nom de l'unité d'un document partagé à une
+    unité, sinon '' ; `portee` : sa cible telle que la dit le partage commun (« LESCOT »,
+    « Projet X », « Public », '' s'il est privé) ; `pk` : son ancre, la cible de la modale
+    « Partager… » ; `personnes` : à combien de personnes il est partagé en personne.
     `vectorises < fragments` signale qu'un `reindex` est à faire — la page l'affiche.
     `level` (`user`, `unit`, `project`, `public` ; vide ou `all` = tous) et `query` (dans la
     référence de la source, casse ignorée) sont les deux filtres de la page.
     """
     from django.db.models import Count, Min
 
-    from ..models import RagChunk, ScopedVisibility
+    from ..models import ObjectGrant, RagChunk, RagDocument
+    from ..services.sharing import scope_label
     from .embed import vectorized_q
 
-    niveau_de = {ScopedVisibility.VIS_PRIVATE: 'user', ScopedVisibility.VIS_UNIT: 'unit',
-                 ScopedVisibility.VIS_PROJECT: 'project', ScopedVisibility.VIS_PUBLIC: 'public'}
+    niveau_de = {v: k for k, v in LEVEL_VISIBILITY.items()}
+    documents = {d.source_id: d for d in RagDocument.objects.filter(user=user)
+                 .select_related('scope_org_unit', 'scope_project')}
+    persons = dict(ObjectGrant.in_force()
+                   .filter(object_type=RagDocument._meta.label, beneficiary__isnull=False,
+                           level__in=ObjectGrant.VISIBLE_LEVELS,
+                           object_id__in=[d.pk for d in documents.values()])
+                   .values('object_id').annotate(n=Count('beneficiary', distinct=True))
+                   .values_list('object_id', 'n'))
     lignes = (RagChunk.objects.filter(user=user)
               .values('source_id', 'source_ref', 'visibility', 'scope_org_unit__name')
               .annotate(fragments=Count('id'),
                         vectorises=Count('id', filter=vectorized_q()),
                         ajoute_le=Min('created_at'))
               .order_by('-ajoute_le'))
-    docs = [{'source_id': l['source_id'], 'source_ref': l['source_ref'],
-             'fragments': l['fragments'], 'vectorises': l['vectorises'],
-             'niveau': niveau_de.get(l['visibility'], '?'),
-             'unite': l['scope_org_unit__name'] or '', 'ajoute_le': l['ajoute_le']}
-            for l in lignes]
+    docs = []
+    for l in lignes:
+        document = documents.get(l['source_id'])
+        docs.append({'source_id': l['source_id'], 'source_ref': l['source_ref'],
+                     'fragments': l['fragments'], 'vectorises': l['vectorises'],
+                     'niveau': niveau_de.get(l['visibility'], '?'),
+                     'unite': l['scope_org_unit__name'] or '',
+                     'portee': scope_label(document) if document is not None else '',
+                     'pk': document.pk if document is not None else None,
+                     'personnes': persons.get(document.pk, 0) if document is not None else 0,
+                     'ajoute_le': l['ajoute_le']})
     if level and level != 'all':
         docs = [d for d in docs if d['niveau'] == level]
     if query:
@@ -481,8 +584,10 @@ def _resolve_unit(user, org_unit):
     """
     Rend `(OrgUnit, '')` ou `(None, raison)`. STRICT sur deux points, délibérément :
 
-      • l'unité doit être une AFFILIATION DIRECTE de l'utilisateur — pas un ancêtre. Publier au
-        niveau du département ou de l'université est le niveau 3/4, pas encore ouvert ;
+      • l'unité doit être une AFFILIATION DIRECTE de l'utilisateur — pas un ancêtre. C'est le
+        niveau « unité » SANS cible ; une unité désignée (la modale « Partager… », un code)
+        suit la règle du partage commun depuis le 2026-12-01 (`_scope_of`) : toute unité qui
+        couvre le compte, département et université compris ;
       • avec PLUSIEURS affiliations, l'unité doit être nommée — deviner publierait dans la
         mauvaise entité, et un partage raté ne se voit pas.
     """

@@ -1004,7 +1004,7 @@ Programmer le lancement d'une card, d'une sélection ou d'un lot — menu commun
 
 ### Ajout au RAG (geste explicite)
 
-Entrée « Ajouter au RAG » du menu « … » (card, sélection, arbre de fichiers) + page « Mon RAG » ; texte pris au schéma canonique, aucune ligne par app. Pas de balayage : l'entrée au RAG est un geste, par décision. Surfaces : menu « … » des cards, arbre de fichiers et assistant (outils `add_item_to_rag` / `add_file_to_rag`) — le bouton de l'INSPECTEUR, doublon du menu, est retiré le 2026-11-01 (décision de Fabien). UN endpoint, deux gestes de la brique (`memory.index.add_item_to_rag` / `add_file_to_rag`, 2026-10-14) : un élément par son texte canonique, un FICHIER remonté à l'élément dont il est la sortie, sinon lu s'il porte déjà du texte (`reference_comprehension.read_document_text`) et refusé, en le disant, s'il n'en porte pas. Depuis le 2026-11-26, une PAGE WEB par son adresse (`add_url_to_rag`, « Ajouter une page web » de « Mon RAG » et outil de l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU d'un document se change après coup (`set_rag_level`, geste de portée commun de la ligne, outil `set_rag_document_level`). Depuis le 2026-12-01, le nœud de SORTIE « Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`
+Entrée « Ajouter au RAG » du menu « … » (card, sélection, arbre de fichiers) + page « Mon RAG » ; texte pris au schéma canonique, aucune ligne par app. Pas de balayage : l'entrée au RAG est un geste, par décision. Surfaces : menu « … » des cards, arbre de fichiers et assistant (outils `add_item_to_rag` / `add_file_to_rag`) — le bouton de l'INSPECTEUR, doublon du menu, est retiré le 2026-11-01 (décision de Fabien). UN endpoint, deux gestes de la brique (`memory.index.add_item_to_rag` / `add_file_to_rag`, 2026-10-14) : un élément par son texte canonique, un FICHIER remonté à l'élément dont il est la sortie, sinon lu s'il porte déjà du texte (`reference_comprehension.read_document_text`) et refusé, en le disant, s'il n'en porte pas. Depuis le 2026-11-26, une PAGE WEB par son adresse (`add_url_to_rag`, « Ajouter une page web » de « Mon RAG » et outil de l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU d'un document se change après coup (`set_rag_level`, outil `set_rag_document_level`) ; depuis le 2026-12-01 il se PARTAGE par la modale des cards, sur son ancre `RagDocument` : unité, projet, public, personnes — le rappel suit, un redécoupage ne perd rien. Depuis le 2026-12-01, le nœud de SORTIE « Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`
 
 - **Domicile** : `wama/common/static/common/js/wama-card-menu.js` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7ter](../construction/ia/WAMA_MEMORY.md)
 
@@ -1447,12 +1447,14 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 ### Partage d'un élément ou d'un lot (1ʳᵉ interface)
 
-LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`)
+LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une INSTANCE hors des files se partage par la même modale en DÉCLARANT sa surface (`share_surface` sur son modèle, `sharing.instance_models`) — le document du RAG (`RagDocument`, surface `rag`), « Mes partages » compris
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (18) :
+- **API publique** (20) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
+  - `instance_models() -> dict` — `{surface: modèle}` des INSTANCES partageables qui ne sont pas des cards : celles dont le
+  - `shareable_model(surface: str)` — Le modèle d'ÉLÉMENT que vise une surface de partage : une surface de file
   - `shares_overview(user, limit: int=200) -> dict` — Ce que montre la page « Partages » (`WAMA_COLLABORATION §5.3`, 2026-10-03) : ce que `user` a
   - `scope_label(element) -> str` — La portée d'un élément partagé, dite par sa CIBLE (« LESCOT », « Projet X », « Public ») —
   - `scope_choices(user) -> list` — Les portées que `user` peut offrir, à plat : `[{value, label}]` (`portees_offrables`).
@@ -2416,10 +2418,10 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `answer_role_request(user, request_id: int, accept: bool) -> dict` — Accept or refuse a person's request for a business role — for an administrator
   - `clear_my_queue(user, app: str, confirm: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
-  - `add_file_to_rag(user, path: str, level: str='', org_unit: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
-  - `set_rag_document_level(user, source_id: str, level: str) -> dict` — Change the level of one document already in the user's RAG — private ('user') or shared with
-  - `add_url_to_rag(user, url: str, level: str='', org_unit: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
-  - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
+  - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
+  - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with a
+  - `add_url_to_rag(user, url: str, level: str='', org_unit: str='', project: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
+  - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
@@ -2871,7 +2873,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (52) :
+- **API publique** (53) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -2918,6 +2920,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class Embedded(models.Model)` — Socle vectoriel commun au souvenir et au fragment. ABSTRAIT — aucune table.
   - `class MemoryItem(Embedded, ScopedVisibility)` — LE SOUVENIR — un fait, un événement ou une procédure. NON re-dérivable.
   - `class RagChunk(Embedded, ScopedVisibility)` — LE FRAGMENT — un morceau d'un document source. RE-DÉRIVABLE : la source fait foi, donc une
+  - `class RagDocument(ScopedVisibility)` — UN document du RAG de son auteur — l'ANCRE de son partage (2026-12-01).
   - `class MediaVector(models.Model)` — Le vecteur d'UNE image portée par un élément de file — la recherche de la file par CONTENU
   - `class Conversation(models.Model)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
@@ -4587,7 +4590,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (52) :
+- **API publique** (53) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -4634,6 +4637,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class Embedded(models.Model)` — Socle vectoriel commun au souvenir et au fragment. ABSTRAIT — aucune table.
   - `class MemoryItem(Embedded, ScopedVisibility)` — LE SOUVENIR — un fait, un événement ou une procédure. NON re-dérivable.
   - `class RagChunk(Embedded, ScopedVisibility)` — LE FRAGMENT — un morceau d'un document source. RE-DÉRIVABLE : la source fait foi, donc une
+  - `class RagDocument(ScopedVisibility)` — UN document du RAG de son auteur — l'ANCRE de son partage (2026-12-01).
   - `class MediaVector(models.Model)` — Le vecteur d'UNE image portée par un élément de file — la recherche de la file par CONTENU
   - `class Conversation(models.Model)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
@@ -4831,10 +4835,10 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `answer_role_request(user, request_id: int, accept: bool) -> dict` — Accept or refuse a person's request for a business role — for an administrator
   - `clear_my_queue(user, app: str, confirm: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
-  - `add_file_to_rag(user, path: str, level: str='', org_unit: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
-  - `set_rag_document_level(user, source_id: str, level: str) -> dict` — Change the level of one document already in the user's RAG — private ('user') or shared with
-  - `add_url_to_rag(user, url: str, level: str='', org_unit: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
-  - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
+  - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
+  - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with a
+  - `add_url_to_rag(user, url: str, level: str='', org_unit: str='', project: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
+  - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.

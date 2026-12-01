@@ -168,8 +168,11 @@ def _job_title(app_label, item_name, success):
 def _job_url(item, app_id=''):
     """La page de file de l'élément : `journal.family_queue_url` (le domicile commun du journal, du
     calendrier et de l'échange de l'assistant) — celle de l'app, sinon celle de l'app qui porte
-    son modèle, sinon la racine de son paquet."""
+    son modèle, sinon la racine de son paquet. Une instance partageable hors des files (un document
+    du RAG, `sharing.instance_models`) a sa propre page : la sienne (`get_absolute_url`)."""
     from wama.common.services.journal import family_queue_url
+    if getattr(type(item), 'share_surface', '') and hasattr(item, 'get_absolute_url'):
+        return item.get_absolute_url()
     return family_queue_url(app_id, type(item))
 
 

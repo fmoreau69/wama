@@ -2025,6 +2025,59 @@ class RagChunk(Embedded, ScopedVisibility):
         return f"{self.source_kind}:{self.source_id}#{self.ordinal}"
 
 
+class RagDocument(ScopedVisibility):
+    """UN document du RAG de son auteur — l'ANCRE de son partage (2026-12-01).
+
+    Décision de Fabien : « le même geste de partage pour le RAG », c'est-à-dire la même modale que
+    les cards (`wama-share.js`), le niveau projet compris (« un niveau parmi les niveaux ») et le
+    partage à une personne. Un document n'avait pas d'identité : N fragments (`RagChunk`) sous un
+    `source_id`, re-créés à chaque nouveau découpage. Or une portée se pose sur UNE ligne
+    (`sharing.partager`), et un partage à une personne vit dans une ligne `ObjectGrant` qui vise un
+    pk : ni l'un ni l'autre ne survivrait à un redécoupage s'il visait un fragment.
+
+    La portée DESCEND aux fragments à chaque enregistrement (`save`) : c'est la copie dénormalisée
+    que `RagChunk` exige de rafraîchir, faite ici une fois pour tous les gestes — l'ajout, le
+    changement de niveau, la modale. Le rappel lit toujours la portée des FRAGMENTS ; le partage à
+    une personne, lui, se lit sur le document (`memory.store._visible_rag`)."""
+
+    #: La surface de partage de cette famille : la clé que la modale commune donne à
+    #: `/common/api/partage/<surface>/…` (`sharing.instance_model` la lit sur le modèle).
+    share_surface = 'rag'
+
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='rag_documents')
+    source_id = models.CharField(max_length=64, db_index=True)
+    source_ref = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ScopedManager()
+
+    class Meta:
+        verbose_name = 'Document RAG'
+        verbose_name_plural = 'Documents RAG'
+        constraints = [models.UniqueConstraint(fields=['user', 'source_id'],
+                                               name='ragdocument_unique_owner_source')]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def name(self) -> str:
+        """Ce que disent la modale, une notification et « Mes partages » : la référence citée."""
+        return self.source_ref or self.source_id
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+        return reverse('common:rag')
+
+    def chunks(self):
+        return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self.chunks().update(visibility=self.visibility, scope_org_unit_id=self.scope_org_unit_id,
+                             scope_project_id=self.scope_project_id)
+
+
 #: Dimension de l'espace `media` (`common/vectors/spaces.py`, EmbeddingGemma-2 non tronqué). Comme
 #: `EMBEDDING_DIMS` : un changement impose une migration de la colonne, pas un simple réindex.
 MEDIA_EMBEDDING_DIMS = 768

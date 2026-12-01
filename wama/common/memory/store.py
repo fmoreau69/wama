@@ -283,8 +283,24 @@ def _visible_rag(user, niveaux=None):
     from ..models import RagChunk, scoped_visible_q
 
     if niveaux is None:
-        return RagChunk.objects.filter(scoped_visible_q(user))
+        return RagChunk.objects.filter(scoped_visible_q(user) | _q_shared_in_person(user))
     return RagChunk.objects.filter(_q_levels(user, set(niveaux)))
+
+
+def _q_shared_in_person(user):
+    """`Q` des fragments des documents partagés à `user` EN PERSONNE (2026-12-01) : la ligne
+    `ObjectGrant` vise l'ANCRE du document (`RagDocument`), qui survit à un redécoupage ; les
+    fragments s'y rattachent par (auteur, `source_id`). C'est la branche que `scoped_visible_q`
+    ajoute pour un `model` — ici lue au document, faute de ligne à viser dans les fragments."""
+    from django.db.models import Exists, OuterRef, Q
+
+    from ..models import ObjectGrant, RagDocument
+
+    if not getattr(user, 'is_authenticated', False):
+        return Q(pk__in=[])
+    return Q(Exists(RagDocument.objects.filter(
+        pk__in=ObjectGrant.visible_ids_for(user, RagDocument),
+        user_id=OuterRef('user_id'), source_id=OuterRef('source_id'))))
 
 
 def _q_levels(user, niveaux):
@@ -296,7 +312,8 @@ def _q_levels(user, niveaux):
 
     q = Q(pk__in=[])                                  # rien par défaut : niveaux vide = vide
     if 'user' in niveaux and getattr(user, 'is_authenticated', False):
-        q |= Q(user=user)
+        # « Mon RAG » : mes documents, et ceux qu'on m'a partagés à MOI, nommément.
+        q |= Q(user=user) | _q_shared_in_person(user)
     if 'unit' in niveaux:
         ids = user_scope_org_ids(user)
         if ids:

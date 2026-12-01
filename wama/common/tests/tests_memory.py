@@ -262,12 +262,18 @@ class EntreeExpliciteRagTests(TestCase):
         self.assertEqual(r.get('niveau'), 'unit')
         other = add_to_rag(multi, 'texte partagé', source_ref='y', niveau='unit',
                            org_unit='EQ-TEST')
-        self.assertIn("pas d'affiliation directe", other['erreur'])
+        self.assertIn("cette unité ne vous couvre pas", other['erreur'],
+                      "la règle du partage commun (`sharing.partager`) depuis le 2026-12-01")
 
-    def test_publier_vers_un_ancetre_est_refuse(self):
-        """`a` est affilié à l'ÉQUIPE : publier au LABO (ancêtre) = niveau 3/4, pas ouvert."""
+    def test_publishing_to_an_ancestor_unit_follows_the_common_share_rule(self):
+        """`a` est affilié à l'ÉQUIPE : publier au LABO (ancêtre) était refusé (« niveau 3/4, pas
+        ouvert ») jusqu'au 2026-12-01. Fabien : « le même geste de partage pour le RAG » — la
+        modale des cards offre toute unité qui COUVRE le compte, donc le RAG aussi."""
         r = add_to_rag(self.a, 'texte', source_ref='x', niveau='unit', org_unit='LAB-TEST')
-        self.assertIn('erreur', r)
+        self.assertNotIn('erreur', r, r)
+        self.assertEqual({(ScopedVisibility.VIS_UNIT, self.labo.pk)},
+                         set(RagChunk.objects.filter(user=self.a)
+                             .values_list('visibility', 'scope_org_unit_id')))
 
     def test_idempotence_et_changement_de_niveau_sans_perdre_les_vecteurs(self):
         texte = 'un document stable dont seul le niveau de partage change'
@@ -857,10 +863,10 @@ class UrlToRagTest(TestCase):
 
 
 class RagLevelTest(TestCase):
-    """Le NIVEAU d'un document déjà au RAG se change — privé ↔ labo (2026-11-26, demande de
-    Fabien) : le geste de portée commun de la ligne de « Mon RAG », la brique
-    `memory.index.set_rag_level`, l'outil `set_rag_document_level`. Les mêmes règles qu'un ajout
-    (l'unité principale seule), les mêmes fragments (rien n'est relu ni redécoupé)."""
+    """Le NIVEAU d'un document déjà au RAG se change (2026-11-26, demande de Fabien ; projet et
+    public depuis le 2026-12-01) : la modale « Partager… » de « Mon RAG », la brique
+    `memory.index.set_rag_level`, l'outil `set_rag_document_level`. Les mêmes règles qu'un ajout,
+    les mêmes fragments (rien n'est relu ni redécoupé)."""
 
     def setUp(self):
         self.lab = OrgUnit.objects.create(code='LAB-LVL', name='Labo L', unit_type='labo')
@@ -888,7 +894,7 @@ class RagLevelTest(TestCase):
                          set(chunks.values_list('visibility', 'scope_org_unit_id')))
 
     def test_what_cannot_change_is_refused_and_said(self):
-        self.assertEqual(400, self._set('public').status_code, "le RAG n'écrit que privé et labo")
+        self.assertEqual(400, self._set('galaxie').status_code, "un niveau inconnu est refusé")
         self.assertEqual(404, self._set('unit', source_id='doc:absent').status_code)
         add_to_rag(self.other, 'le document d un collègue', source_ref='x', source_id='doc:lvl:2')
         self.assertEqual(404, self._set('unit', source_id='doc:lvl:2').status_code)
@@ -899,16 +905,18 @@ class RagLevelTest(TestCase):
         self.client.force_login(lone)
         self.assertEqual(400, self._set('unit', source_id='doc:lvl:3').status_code)
 
-    def test_the_page_offers_the_level_gesture_and_the_panel_reads_the_document_facts(self):
+    def test_the_page_offers_the_common_share_dialog_and_the_panel_reads_the_document_facts(self):
+        from wama.common.models import RagDocument
         self._set('unit')
         page = self.client.get('/common/rag/').content.decode()
-        self.assertIn('data-role="scope"', page)
-        self.assertIn('value="unit" selected', page)
-        self.assertIn('RAG du labo — Labo L', page)
-        self.assertIn('data-f-niveau="RAG du labo — Labo L"', page)
+        document = RagDocument.objects.get(user=self.u, source_id='doc:lvl:1')
+        self.assertIn('rag-partager', page)
+        self.assertIn(f'data-pk="{document.pk}"', page)
+        self.assertIn("WamaShare.ouvrir('rag'", page)
+        self.assertNotIn('data-role="scope"', page, "le niveau ne se choisit plus dans la ligne")
+        self.assertIn('data-f-niveau="RAG d&#x27;unité — Labo L"', page)
         self.assertIn('data-f-source="notes.md"', page)
         self.assertIn('data-f-fragments="1 (0 vectorisé)"', page)
-        self.assertIn('data-level-url="/common/api/rag/niveau/"', page)
 
     def test_the_assistant_tool_is_the_same_gesture(self):
         from wama import tool_api
@@ -917,3 +925,103 @@ class RagLevelTest(TestCase):
         self.assertEqual('unit', out.get('niveau'), out)
         self.assertEqual({'error'}, set(tool_api.set_rag_document_level(self.other, 'doc:lvl:1', 'user')))
         self.assertEqual(ScopedVisibility.VIS_UNIT, RagChunk.objects.get(source_id='doc:lvl:1').visibility)
+
+
+class RagSharingTest(TestCase):
+    """Un document du RAG se partage par LE geste des cards (2026-12-01, Fabien : « le même geste
+    de partage pour le RAG […] le niveau projet est juste un niveau parmi les niveaux […] la même
+    modale ») : son ancre `RagDocument`, la route de la modale (`api_partage`, surface `rag`),
+    `sharing.partager` et `share_with_person`. Le rappel suit la portée et les personnes ; un
+    redécoupage ne perd rien ; le retrait retire tout ; « Mes partages » le montre."""
+
+    def setUp(self):
+        from wama.common.models import Project, ProjectMembership, RagDocument
+        self.owner = User.objects.create_user('rag_share_owner', password='x')
+        self.member = User.objects.create_user('rag_share_member', password='x')
+        self.outsider = User.objects.create_user('rag_share_outsider', password='x')
+        self.project = Project.objects.create(code='RAG_SH', name='Projet RAG')
+        for u in (self.owner, self.member):
+            ProjectMembership.objects.create(project=self.project, user=u)
+        add_to_rag(self.owner, 'le protocole des essais de freinage', source_ref='notes.md',
+                   source_id='doc:share:1')
+        self.document = RagDocument.objects.get(user=self.owner, source_id='doc:share:1')
+        self.client.force_login(self.owner)
+
+    def _recalled(self, user, levels=None):
+        from wama.common.memory.store import _visible_rag
+        return set(_visible_rag(user, levels).filter(source_id='doc:share:1')
+                   .values_list('source_id', flat=True))
+
+    def _url(self):
+        return f'/common/api/partage/rag/element/{self.document.pk}/'
+
+    def test_the_project_level_is_one_level_among_the_others(self):
+        from wama.common.memory.index import add_text_to_rag
+        from wama.common.memory.store import _visible_rag
+        res = add_text_to_rag(self.owner, 'compte rendu de la réunion de projet',
+                              source_ref='cr.md', source_id='doc:share:2', level='project')
+        self.assertNotIn('erreur', res, res)
+        self.assertEqual('project', res['niveau'])
+        chunks = RagChunk.objects.filter(source_id='doc:share:2')
+        self.assertEqual({(ScopedVisibility.VIS_PROJECT, self.project.pk)},
+                         set(chunks.values_list('visibility', 'scope_project_id')))
+        for user, seen in ((self.member, True), (self.outsider, False)):
+            got = _visible_rag(user, {'project'}).filter(source_id='doc:share:2').exists()
+            self.assertEqual(seen, got, user.username)
+
+    def test_the_share_dialog_shares_a_document_with_its_project(self):
+        state = self.client.get(self._url())
+        self.assertEqual(200, state.status_code, state.content)
+        offered = {p['valeur'] for p in state.json()['portees']}
+        self.assertIn(ScopedVisibility.VIS_PROJECT, offered, "les portées sont celles des cards")
+        r = self.client.post(self._url(), {'visibility': 'project', 'project_id': self.project.pk})
+        self.assertEqual(200, r.status_code, r.content)
+        self.assertEqual({(ScopedVisibility.VIS_PROJECT, self.project.pk)},
+                         set(self.document.chunks().values_list('visibility', 'scope_project_id')),
+                         "la portée descend aux fragments")
+        self.assertEqual({'doc:share:1'}, self._recalled(self.member))
+        self.assertEqual(set(), self._recalled(self.outsider))
+        mine = [d for d in list_rag(self.owner) if d['source_id'] == 'doc:share:1'][0]
+        self.assertEqual(('project', str(self.project)), (mine['niveau'], mine['portee']))
+
+    def test_a_person_share_is_recalled_and_survives_a_new_division_until_revoked(self):
+        r = self.client.post(self._url(), {'person': self.outsider.username, 'mode': 'read'})
+        self.assertEqual(200, r.status_code, r.content)
+        self.assertEqual([self.outsider.username], [p['name'] for p in r.json()['persons']])
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider, {'user'}),
+                         "un document partagé à MOI se rappelle avec « mon RAG »")
+        self.assertEqual(set(), self._recalled(self.outsider, {'unit', 'project', 'public'}))
+        # Le texte change : les fragments sont refaits, l'ancre et son partage restent.
+        add_to_rag(self.owner, 'le protocole des essais de freinage, version 2, ' * 40,
+                   source_ref='notes.md', source_id='doc:share:1')
+        self.assertGreater(self.document.chunks().count(), 1)
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
+        self.assertEqual(1, [d for d in list_rag(self.owner)
+                             if d['source_id'] == 'doc:share:1'][0]['personnes'])
+        r = self.client.post(self._url(), {'revoke_person': self.outsider.pk})
+        self.assertEqual(200, r.status_code, r.content)
+        self.assertEqual(set(), self._recalled(self.outsider))
+
+    def test_removing_a_document_takes_its_anchor_and_its_shares_with_it(self):
+        from wama.common.memory.index import remove_from_rag
+        from wama.common.models import ObjectGrant, RagDocument
+        self.client.post(self._url(), {'person': self.member.username, 'mode': 'read'})
+        self.assertTrue(remove_from_rag(self.owner, 'doc:share:1'))
+        self.assertFalse(RagDocument.objects.filter(pk=self.document.pk).exists())
+        self.assertFalse(ObjectGrant.in_force().filter(object_type='common.RagDocument',
+                                                       object_id=self.document.pk).exists())
+
+    def test_only_the_owner_reaches_the_dialog_and_my_shares_lists_the_document(self):
+        from wama.common.services.sharing import shares_overview
+        self.client.force_login(self.member)
+        self.assertEqual(404, self.client.get(self._url()).status_code,
+                         "le document d'un autre : 404, son existence n'est pas confirmée")
+        self.client.force_login(self.owner)
+        self.client.post(self._url(), {'person': self.member.username, 'mode': 'read'})
+        shared = [r for r in shares_overview(self.owner)['shared'] if r.get('surface') == 'rag']
+        self.assertEqual([(self.document.pk, 'notes.md', '/common/rag/')],
+                         [(r['pk'], r['label'], r['url']) for r in shared])
+        received = [r for r in shares_overview(self.member)['received']
+                    if r.get('surface') == 'rag']
+        self.assertEqual([self.document.pk], [r['pk'] for r in received])

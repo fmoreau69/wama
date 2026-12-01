@@ -1049,7 +1049,10 @@ MECHANISMS = (
               "lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE "
               "(`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est "
               "refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi "
-              "la page de correction (`WamaCardMenu.holdEditLock`)",
+              "la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une "
+              "INSTANCE hors des files se partage par la même modale en DÉCLARANT sa surface "
+              "(`share_surface` sur son modèle, `sharing.instance_models`) — le document du RAG "
+              "(`RagDocument`, surface `rag`), « Mes partages » compris",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
@@ -1172,8 +1175,10 @@ MECHANISMS = (
               "et refusé, en le disant, s'il n'en porte pas. Depuis le 2026-11-26, une PAGE WEB par "
               "son adresse (`add_url_to_rag`, « Ajouter une page web » de « Mon RAG » et outil de "
               "l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU "
-              "d'un document se change après coup (`set_rag_level`, geste de portée commun de la "
-              "ligne, outil `set_rag_document_level`). Depuis le 2026-12-01, le nœud de SORTIE "
+              "d'un document se change après coup (`set_rag_level`, outil `set_rag_document_level`) ; "
+              "depuis le 2026-12-01 il se PARTAGE par la modale des cards, sur son ancre "
+              "`RagDocument` : unité, projet, public, personnes — le rappel suit, un redécoupage "
+              "ne perd rien. Depuis le 2026-12-01, le nœud de SORTIE "
               "« Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément "
               "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',

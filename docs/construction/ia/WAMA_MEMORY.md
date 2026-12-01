@@ -1033,15 +1033,50 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   d'`add_to_rag`) ; seuls les documents que l'utilisateur possède changent ;
 > - **le geste** : la brique de portée commune des lignes possédées (`_owned_row_gestures.html`,
 >   celle des skills, des prononciations, des thèmes) sur chaque ligne de « Mon RAG », bornée aux
->   niveaux du RAG ; route `common:rag_level` ; outil `set_rag_document_level` ;
+>   niveaux du RAG ; route `common:rag_level` ; outil `set_rag_document_level` ; *(remplacé le
+>   2026-12-01 par la modale des cards, ci-dessous ; la route reste celle de l'API)*
 > - **le volet** lit enfin les faits du document (`data-f-*` : niveau et unité, origine, source,
 >   fragments et vectorisés, date) au lieu du texte brut de la ligne.
 > **Attesté** : `tests_memory.RagLevelTest` ; contre-épreuve (écriture neutralisée) rouge sur lui
 > ET sur le test plus ancien du ré-ajout à un autre niveau.
-> ⏳ **Partager un document avec une PERSONNE** : manque une ancre — un document est un groupe de
-> fragments sous un `source_id` texte (`ObjectGrant` vise un modèle et un entier), ses fragments
-> sont recréés quand le contenu change, et le rappel ne lit que la portée (`store._visible_rag`).
-> Décision de Fabien à prendre (proposition : une ligne par document, porteuse de la portée).
+> ✅ **Partager un document avec une PERSONNE — livré le 2026-12-01**, avec le reste du geste
+> ci-dessous.
+
+> ✅ **Un document du RAG se PARTAGE par LE geste des cards — livré le 2026-12-01** (Fabien : *« ok
+> pour le même geste de partage pour le RAG. Tu te trompes, le niveau projet est juste un niveau
+> parmi les niveaux. Il fait partie du geste […] Ou alors c'est un trou à combler. […] c'est le même
+> geste (la même modale) pour l'utilisateur »*). C'était un trou : le RAG n'écrivait que privé et
+> labo (`WRITE_LEVELS = ('user', 'unit')`), avec sa propre liste de portées sur la page.
+> - **l'ancre** `RagDocument` (`common/models.py`, migration `common/0045`) : une ligne par
+>   document (auteur, `source_id`), porteuse de la portée commune (`ScopedVisibility`). Elle
+>   survit à un redécoupage ; la portée DESCEND aux fragments à chaque enregistrement
+>   (`RagDocument.save`), la copie dénormalisée que `RagChunk` exige de rafraîchir. La migration
+>   ancre les documents existants (2 sur la base réelle, 38 fragments, tous privés, aucune portée
+>   divergente — compté avant) ; les fragments système, sans auteur, n'ont pas d'ancre ;
+> - **la portée se pose par `sharing.partager`**, pour un ajout comme pour un changement de niveau
+>   (`index._share`) : ses vérifications (une unité qui COUVRE le compte — département et
+>   université compris —, un projet dont il est membre), sa mémoire datée, les membres d'un projet
+>   prévenus. `WRITE_LEVELS` = les quatre niveaux du rappel ; un niveau s'écrit comme le RAG
+>   (`project`) ou comme la portée commune (`project:<id>`, `index.parse_level`). Sans cible : l'unité
+>   principale, le projet unique ; à plusieurs projets, WAMA ne choisit pas ;
+> - **le geste** : le bouton « Partager… » de chaque ligne de « Mon RAG » ouvre la modale des cards
+>   (`wama-share.js`, surface `rag`). La route `api_partage` résout la surface par
+>   `sharing.shareable_model` : une surface de file, sinon une instance qui DÉCLARE la sienne
+>   (`share_surface` sur son modèle) — aucune famille n'est nommée dans le service. Le sélecteur de
+>   portée propre au RAG (`rag_scopes`) est retiré ;
+> - **les personnes** : `share_with_person` sur l'ancre ; le rappel lit ces partages
+>   (`store._q_shared_in_person`), avec « mon RAG » quand on choisit ses niveaux ; le retrait du
+>   document retire ses partages ; « Mes partages » le liste (`sharing.instance_models`), et la
+>   notification mène à « Mon RAG » ;
+> - **l'assistant** : `set_rag_document_level` et les trois outils d'ajout prennent `project` et les
+>   quatre niveaux.
+> **Attesté** : `tests_memory.RagSharingTest` (projet comme niveau ; la modale partage au projet et la
+> portée descend ; une personne rappelée, gardée après redécoupage, puis retirée ; le retrait emporte
+> l'ancre et ses partages ; 404 pour un autre compte et « Mes partages »), `RagLevelTest` mis à jour.
+> ⚠ Le niveau **public** est offert, comme pour les cards : un document public entre dans le rappel
+> de tout compte qui n'a pas restreint ses niveaux.
+> ⏳ Un outil de l'assistant pour partager à une PERSONNE (la modale n'en a pas, pour les cards non
+> plus).
 
 > ⏳ **4ᵉ SURFACE décidée le 2026-09-30 (Fabien) : le fichier de CONTEXTE d'une card ou d'une
 > conversation.** Le contexte « jetable » (`WAMA_LLM.md`, « CONTEXTE JETABLE ») n'entre PAS dans

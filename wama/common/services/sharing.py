@@ -65,6 +65,22 @@ def share_mode(key: str) -> dict:
 CURRENT_SHARE_MODE = SHARE_MODES[0]
 
 
+def instance_models() -> dict:
+    """`{surface: modèle}` des INSTANCES partageables qui ne sont pas des cards : celles dont le
+    modèle DÉCLARE `share_surface` (un document du RAG, `RagDocument`, 2026-12-01). La modale
+    commune les vise par cette clé (`/common/api/partage/<surface>/element/<pk>/`), comme une
+    surface de file : aucune n'est nommée ici."""
+    from django.apps import apps
+    return {m.share_surface: m for m in apps.get_models() if getattr(m, 'share_surface', '')}
+
+
+def shareable_model(surface: str):
+    """Le modèle d'ÉLÉMENT que vise une surface de partage : une surface de file
+    (`PreviewRegistry`), sinon une instance qui déclare la sienne (`instance_models`), sinon None."""
+    from wama.common.utils.preview_registry import PreviewRegistry
+    return PreviewRegistry.get_model(surface) or instance_models().get(surface)
+
+
 def shares_overview(user, limit: int = 200) -> dict:
     """Ce que montre la page « Partages » (`WAMA_COLLABORATION §5.3`, 2026-10-03) : ce que `user` a
     PARTAGÉ (portée, collaborateurs, de quoi retirer) et ce qu'on LUI a partagé (de qui, avec quel
@@ -100,14 +116,18 @@ def shares_overview(user, limit: int = 200) -> dict:
         is_lot = entry._meta.model is batch_model_for(element_model)
         app = entry._meta.app_label
         shown = _shown_element(entry, is_lot, element_model)
-        row = {'app': app, 'app_label': app_identity(app)['label'], 'surface': surface,
+        # Une instance hors des files (`instance_models`) se dit par sa famille et sa page.
+        own_page = getattr(element_model, 'share_surface', '') and hasattr(entry, 'get_absolute_url')
+        row = {'app': app, 'surface': surface,
+               'app_label': (str(element_model._meta.verbose_name_plural) if own_page
+                             else app_identity(app)['label']),
                'pk': entry.pk, 'nature': 'lot' if is_lot else 'element',
                'label': _label(entry),
                'scope': scope_label(entry), 'scope_since': scope_since(entry),
                # La page de file de l'app (`journal.app_queue_url`, la lecture du journal) et,
                # pour un ÉLÉMENT, le crochet de l'inspecteur commun : le volet montre son
                # aperçu et son détail comme dans la file (`DetailRegistry.preview_url`).
-               'url': app_queue_url(app),
+               'url': entry.get_absolute_url() if own_page else app_queue_url(app),
                'preview_url': DetailRegistry.preview_url(surface, shown.pk) if shown else ''}
         if mine:
             # Les PERSONNES (partage nominatif, ou collaboration accordée sur demande) : une
@@ -121,8 +141,10 @@ def shares_overview(user, limit: int = 200) -> dict:
     shared, received, seen = [], [], set()
     import logging
     from django.db import DatabaseError, transaction
-    for surface in PreviewRegistry.list_registered():
-        model = PreviewRegistry.get_model(surface)
+    surfaces = ([(surface, PreviewRegistry.get_model(surface))
+                 for surface in PreviewRegistry.list_registered()]
+                + list(instance_models().items()))
+    for surface, model in surfaces:
         manager = getattr(model, '_default_manager', None)
         if model is None or not hasattr(manager, 'visible_to'):
             continue
