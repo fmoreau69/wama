@@ -548,6 +548,18 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                 archive.add_contents(model, items, RequestFactory().get('/'), 'all',
                                      folder_of=lambda i: given[i.pk])
                 self.assertEqual({'kick', 'Sonate Op.v2'}, {n.split('/')[0] for n, _d in archive.entries})
+                # An input bears its REAL name, the one its card says (its provenance,
+                # `batch_identity.element_entry`) — the working copy may carry a suffix ; the
+                # extension is the served file's when WAMA knows the original one.
+                from wama.common.services.batch_identity import entry_file
+                from wama.common.utils.provenance import record_provenance
+                form = DetailRegistry.get(DetailRegistry.surface_of(model))['spec']['source_file']
+                first = items[0]
+                record_provenance(first, form[0] if isinstance(form, (list, tuple)) else form,
+                                  kind='upload', original_name='Kick (master).mp3')
+                told = sorted(['Kick (master).wav'] + [s for s in stems if s != Path(entry_file(first)).name])
+                self.assertEqual(told, names({'content': 'inputs'}))
+                self.assertEqual(told, sorted(n.split('/', 1)[1] for n in names({'content': 'all'})))
                 self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
                 # Another account never gets the files of this lot : the lot is read for the accounts
                 # that may see it (`_batch_read` → `scoping.visible_or_404`) before any content is chosen.

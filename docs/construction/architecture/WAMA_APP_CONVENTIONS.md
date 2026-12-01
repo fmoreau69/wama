@@ -1913,7 +1913,10 @@ lu par `lot_menu`) : **Tout** — un dossier par card, à son nom de file (`batc
 `app_registry.media_extensions`), son entrée, ses résultats et ses fichiers d'étapes, chacun
 une fois (`batch_download?content=all`) ; **Les entrées** — l'entrée DÉCLARÉE de chaque card
 (`source_file` de sa spec de détail, lu par `batch_identity.entry_file`), quel que soit son état
-(`?content=inputs`) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
+(`?content=inputs`), sous son VRAI nom — celui que la card et le titre du lot disent
+(`batch_identity.element_entry`, la provenance ; la copie de travail peut porter un suffixe),
+l'extension restant celle du fichier servi (2026-12-01 : le ZIP les nommait par leur nom sur
+disque) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
 le ⬇ d'une card offre déjà (`export_formats.step_outputs`, `?output=<champ>`). Servi par
 `ResultArchive.add_contents`, nom d'archive suffixé du contenu. L'entrée « Archive ZIP des
 résultats » n'est offerte que si une card réussie a un résultat déclaré (`result_file` ou

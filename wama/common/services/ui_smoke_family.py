@@ -19,7 +19,8 @@ from pathlib import Path
 from django.conf import settings
 
 from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
-                       _test_session_key, _total_nettoye, accept_dialogs, witness_sample)
+                       _test_account_id, _test_session_key, _total_nettoye, accept_dialogs,
+                       witness_sample)
 from .ui_smoke_matching import _cookie
 
 #: L'état d'une famille dans la page : chaque lot rangé, sa source, ses cards à lui, son ⬇.
@@ -119,10 +120,11 @@ def check_family_gestures(surface, field):
 def _played(surface, field, app, path, jeton):
     """Le passage lui-même : montage gardé, gestes, verdict."""
     from playwright.sync_api import sync_playwright
-    from wama.common.services.nightly_tests import get_test_user
     verdicts = []
     with _garde_de_montage(app, 'family', model=surface.model_class()) as cleaned:
-        source, lot, stem, inner, cards = _mount_family(surface, field, get_test_user().pk)
+        # Le compte QUI OUVRE la page (`_test_account_id`, le routage de `_test_session_key`) : une
+        # jumelle s'ouvre sous le compte dev — montée sous le compte standard, sa file était vide.
+        source, lot, stem, inner, cards = _mount_family(surface, field, _test_account_id(app))
         ids = [source.pk, lot.pk, inner.pk]
         with sync_playwright() as p:
             browser = p.chromium.launch()

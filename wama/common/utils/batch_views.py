@@ -465,18 +465,35 @@ class ResultArchive:
                                 chaque fichier une fois.
         Rend le format des résultats rendus (`all`), sinon ''."""
         from django.conf import settings
-        from wama.common.services.batch_identity import entry_file
+        from wama.common.services.batch_identity import _origins_for, element_entry, entry_file
         from wama.common.utils.export_formats import step_outputs
 
+        # L'entrée porte son VRAI nom, celui que la card et le titre du lot disent (la provenance,
+        # `batch_identity.element_entry`) — la copie de travail peut porter un suffixe (2026-12-01).
+        # Le nom garde l'extension du fichier SERVI : celle du nom d'origine ne s'ôte que si WAMA la
+        # connaît (`media_extensions`, la règle du nom de dossier ci-dessous) — « Sonate Op. 27 »
+        # garde son point.
+        import os
+        from wama.common.app_registry import media_extensions
+        known = {ext for exts in media_extensions().values() for ext in exts}
+        origins = _origins_for(items) if content in ('inputs', 'all') else {}
+
+        def without_known_extension(named):
+            stem, ext = os.path.splitext(named)
+            return stem if ext[1:].lower() in known else named
+
         def input_paths(item):
-            """L'entrée déclarée de la card, en chemin ABSOLU d'un fichier présent (ou rien)."""
+            """L'entrée déclarée de la card : `[(chemin ABSOLU d'un fichier présent, nom)]` (ou rien)."""
             name = entry_file(item)
             path = Path(settings.MEDIA_ROOT) / name if name else None
-            return [path] if path is not None and path.is_file() else []
+            if path is None or not path.is_file():
+                return []
+            told = Path(element_entry(item, origins).get('name') or '').name
+            return [(path, f'{without_known_extension(told)}{path.suffix}' if told else path.name)]
         if content == 'inputs':
             for item in items:
-                for path in input_paths(item):
-                    self.add_file(path)
+                for path, told in input_paths(item):
+                    self.add_file(path, told)
             return ''
         if content.startswith('output:'):
             field = content.split(':', 1)[1]
@@ -487,21 +504,15 @@ class ResultArchive:
             return ''
         if content != 'all':
             raise ValueError(content)
-        import os
-        from wama.common.app_registry import media_extensions
-        known = {ext for exts in media_extensions().values() for ext in exts}
         fmt = ''
         for rank, item in enumerate(items, 1):
             # Le nom de la card, sans l'extension que porte un nom de fichier de sortie — une
             # extension que WAMA CONNAÎT (`media_extensions`) : « Sonate Op. 27 » garde son point.
-            named = (folder_of(item) if folder_of else '') or element_label(item)
-            stem, ext = os.path.splitext(named)
-            if ext[1:].lower() in known:
-                named = stem
+            named = without_known_extension((folder_of(item) if folder_of else '') or element_label(item))
             folder = named.replace('/', '-').strip() or f'{rank:02d}'
             start, taken = len(self.entries), set()
-            for path in input_paths(item):
-                self.add_file(path)
+            for path, told in input_paths(item):
+                self.add_file(path, told)
                 taken.add(path.resolve())
             fmt = self.add_elements(work_model, [item], request, declaration) or fmt
             taken |= {Path(d).resolve() for _n, d in self.entries[start:] if isinstance(d, Path)}
