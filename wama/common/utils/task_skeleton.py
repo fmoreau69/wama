@@ -199,6 +199,9 @@ class TaskContext:
         #: retenu — posés par le squelette, gardés d'une livraison à l'autre (`remember`).
         self.launch = ''
         self.model_key = None
+        #: Les modèles que la glu du process EN COURS a nommés (`ensure_model`) — ceux de SA ligne
+        #: d'exécution (2026-12-01 : chaque ligne portait le modèle de la card, nivellement compris).
+        self.step_models = []
         #: Ce que la vérification « suis-je toujours le lancement ? » a déjà vu (`_superseded`).
         self._seen = {}
         self._checked_at = 0.0
@@ -299,6 +302,8 @@ class TaskContext:
         from wama.common.utils.model_readiness import ensure_installed
         ensure_installed(model_key, user=getattr(self.item, 'user', None), console=self.console,
                          redelivered=self.redelivered)
+        if model_key and model_key not in self.step_models:
+            self.step_models.append(model_key)
         return model_key
 
     def enter_step(self, step, start_pct: float, end_pct: float) -> None:
@@ -306,6 +311,7 @@ class TaskContext:
         pour SON travail, la card reçoit la part de barre qui lui revient."""
         self.step = step
         self._window = (float(start_pct), float(end_pct))
+        self.step_models = []
 
     def reset_progress(self) -> None:
         """Barre de la CARD remise à zéro (un échec relançable) — hors de toute part de process :
@@ -1140,7 +1146,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     process_runs.start, item, node, process_key=process_key,
                     kind='app' if spec is None else _line_kind(spec),
                     settings_snapshot=ctx.snapshot if spec is not None else None,
-                    model_key=resolved_key or '', task_id=task_ref)
+                    # Le modèle de la CARD n'est celui de la ligne que pour un process qui le
+                    # DÉCLARE (`ProcessSpec.card_model`) — les autres nomment le leur (`ensure_model`).
+                    model_key=(resolved_key if spec is None or spec.card_model else '') or '',
+                    task_id=task_ref)
                 t_step = time.time()
                 try:
                     res = glue(item, ctx) or {}
@@ -1191,7 +1200,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 process_runs.safely(
                     process_runs.succeed, item, node, process_key=process_key,
                     output_ref=res.get('output_ref') or '',
-                    model_key=(res.get('models') or [None])[0],
+                    model_key=(res.get('models') or ctx.step_models or [None])[0],
                     output_summary=_line_summary(res, spec, item, pipeline),
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
@@ -1199,7 +1208,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
-        last_model = next((k for k in (res.get('models') or []) if k), None)
+        last_model = next((k for k in (res.get('models') or ctx.step_models) if k), None)
         last_summary = _line_summary(res, spec, item, pipeline)
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom

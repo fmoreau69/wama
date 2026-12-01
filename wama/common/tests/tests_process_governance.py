@@ -303,6 +303,35 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertNotEqual('default', (sent[0].get('queue') or 'gpu'),
                             'a local model waits for its VRAM, it does not leave the GPU queue')
 
+    def test_each_line_carries_the_model_its_process_employs(self):
+        """2026-12-01 (card #176, Fabien : « c'est le même modèle sur toutes les étapes, c'est
+        normal ? ») : every line carried the CARD's model, levelling included. The card's model is
+        a line's only for a process that declares it (`card_model`) ; another names its own
+        (`ctx.ensure_model`) ; a process without a model names none."""
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('level'),
+            ProcessSpec('transcribe', depends_on=('level',), card_model=True),
+            ProcessSpec('diarize', depends_on=('transcribe',)),
+        ), label='Demo')
+
+        def silent(element, ctx):                      # no model, and says none
+            return {}
+
+        def diarize(element, ctx):
+            ctx.ensure_model('pyannote:diarization-test')
+            return {}
+        task, _sent = _task('default')
+        from wama.common.utils.task_skeleton import run_item_task
+        item = self._element('models_by_line')
+        with mock.patch.object(gov, 'effective_free_gb', return_value=24.0), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, model_key=self.LOCAL,
+                          processes={'level': silent, 'transcribe': silent, 'diarize': diarize})
+        lines = {row.node_id: row.model_key for row in process_runs.lines(item)}
+        self.assertEqual({'level': '', 'transcribe': self.LOCAL,
+                          'diarize': 'pyannote:diarization-test'}, lines)
+
     def test_the_transcriber_declares_its_transcription_on_the_cards_model_only(self):
         from wama.common.utils.task_skeleton import queue_of
         from wama.transcriber.function_specs import PIPELINE
