@@ -163,43 +163,20 @@ def batch_media_list_preview_response(request, item_enricher: Optional[Callable]
 
 def extract_batch_file_text(file_path: str) -> str:
     """
-    Read and return the raw text from a batch file.
-
-    Supports: .txt, .md, .csv (read as plain text), .pdf (PyPDF2), .docx (python-docx).
+    Read and return the raw text from a batch file — one of the batch file formats
+    (`app_registry.TEXT_EXTENSIONS`), read by the common document reader
+    (`document_text.read_text`, 2026-12-01: PyPDF2 lived here, a second reader of the same text).
 
     Raises:
         ValueError: unsupported extension
-        RuntimeError: missing optional dependency
     """
-    ext = os.path.splitext(file_path)[1].lower().lstrip('.')
+    from wama.common.app_registry import TEXT_EXTENSIONS
+    from wama.common.utils.document_text import read_text
 
-    if ext in ('txt', 'md', 'csv'):
-        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-            return f.read()
-
-    if ext == 'pdf':
-        try:
-            import PyPDF2
-            pages = []
-            with open(file_path, 'rb') as f:
-                reader = PyPDF2.PdfReader(f)
-                for page in reader.pages:
-                    t = page.extract_text()
-                    if t:
-                        pages.append(t)
-            return '\n'.join(pages)
-        except ImportError:
-            raise RuntimeError("PyPDF2 non installé : pip install PyPDF2")
-
-    if ext == 'docx':
-        try:
-            from docx import Document
-            doc = Document(file_path)
-            return '\n'.join(p.text for p in doc.paragraphs if p.text.strip())
-        except ImportError:
-            raise RuntimeError("python-docx non installé : pip install python-docx")
-
-    raise ValueError(f"Format de fichier batch non supporté : .{ext}")
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext not in TEXT_EXTENSIONS:
+        raise ValueError(f"Format de fichier batch non supporté : {ext}")
+    return read_text(file_path)
 
 
 # ---------------------------------------------------------------------------

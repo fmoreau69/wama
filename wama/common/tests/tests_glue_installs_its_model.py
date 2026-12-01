@@ -44,7 +44,7 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         from wama.synthesizer import workers
         ctx, asked = _waiting_context()
         item = mock.MagicMock(tts_model='synthesizer:bark', word_count=3)
-        with mock.patch.object(workers, 'extract_text_from_file', return_value='bonjour à tous'), \
+        with mock.patch.object(workers, 'read_text', return_value='bonjour à tous'), \
                 mock.patch.object(workers, '_console'), \
                 mock.patch.object(workers, '_clear_during'), \
                 self.assertRaises(ServiceNotReady):

@@ -394,12 +394,10 @@ def extract_text(request):
       - 'file'       : fichier uploadé (multipart, depuis l'explorateur Windows)
       - 'media_path' : chemin relatif depuis MEDIA_ROOT (fichier déjà sur le serveur / filemanager)
     """
-    ALLOWED_EXTS = {'txt', 'md', 'pdf', 'docx', 'csv'}
-
-    try:
-        from wama.synthesizer.utils.text_extractor import extract_text_from_file
-    except ImportError as e:
-        return JsonResponse({'error': f'Module text_extractor indisponible : {e}'}, status=500)
+    # Les formats de document texte DÉCLARÉS (ceux du synthesizer), lus par le lecteur commun.
+    from wama.common.app_registry import TEXT_EXTENSIONS
+    from wama.common.utils.document_text import read_text
+    ALLOWED_EXTS = {e.lstrip('.') for e in TEXT_EXTENSIONS}
 
     try:
         media_path = request.POST.get('media_path', '').strip()
@@ -417,7 +415,7 @@ def extract_text(request):
             ext = target.suffix.lstrip('.').lower()
             if ext not in ALLOWED_EXTS:
                 return JsonResponse({'error': f'Format non supporté : .{ext}'}, status=400)
-            text = extract_text_from_file(str(target))
+            text = read_text(str(target))
 
         else:
             # Upload direct (depuis l'explorateur Windows)
@@ -433,7 +431,7 @@ def extract_text(request):
                     tmp.write(chunk)
                 tmp_path = tmp.name
             try:
-                text = extract_text_from_file(tmp_path)
+                text = read_text(tmp_path)
             finally:
                 try:
                     os.unlink(tmp_path)

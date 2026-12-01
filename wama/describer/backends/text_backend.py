@@ -1,5 +1,6 @@
 """
-Backend DOCUMENT/TEXTE du describer — extraction (PDF/DOCX/TXT/HTML) + résumé LLM.
+Backend DOCUMENT/TEXTE du describer — le texte du document (lecteur commun
+`document_text.read_text`, 2026-12-01 : ses quatre extracteurs vivaient ici) + résumé LLM.
 
 Contrat commun « texte » (voir `image_backend`) :
     callable(input_path, options=dict, progress_callback=fn, partial_callback=fn,
@@ -19,106 +20,8 @@ def _noop(*_a, **_k):
     return None
 
 
-def extract_text_from_file(file_path: str) -> str:
-    """Extract text content from various file formats."""
-    ext = file_path.rsplit('.', 1)[-1].lower() if '.' in file_path else ''
-
-    if ext == 'pdf':
-        return extract_from_pdf(file_path)
-    elif ext == 'docx':
-        return extract_from_docx(file_path)
-    elif ext in ('txt', 'md', 'csv'):
-        return extract_from_text(file_path)
-    elif ext in ('html', 'htm'):
-        return extract_from_html(file_path)
-    else:
-        # Try reading as text; sniff for HTML content
-        text = extract_from_text(file_path)
-        stripped = text.lstrip()
-        if any(tag in stripped[:500].lower() for tag in ('<!doctype', '<html', '<head')):
-            return _html_to_readable_text(text)
-        return text
-
-
-def extract_from_html(file_path: str) -> str:
-    """Extract readable text from an HTML file."""
-    with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-        html = f.read()
-    return _html_to_readable_text(html)
-
-
-# _html_to_readable_text : extraction portee au commun (reutilisable partout).
-from wama.common.utils.url_ingest import html_to_readable_text as _html_to_readable_text  # noqa: E402,F401
+from wama.common.utils.document_text import read_text  # noqa: E402
 from wama.common.utils.param_schema import sampling_of  # noqa: E402
-
-
-def extract_from_pdf(file_path: str) -> str:
-    """Extract text from PDF file."""
-    try:
-        import fitz  # PyMuPDF
-
-        doc = fitz.open(file_path)
-        text_parts = []
-
-        for page in doc:
-            text_parts.append(page.get_text())
-
-        doc.close()
-        return '\n'.join(text_parts)
-
-    except ImportError:
-        logger.warning("PyMuPDF not installed, trying pdfplumber...")
-
-        try:
-            import pdfplumber
-
-            with pdfplumber.open(file_path) as pdf:
-                text_parts = []
-                for page in pdf.pages:
-                    text = page.extract_text()
-                    if text:
-                        text_parts.append(text)
-                return '\n'.join(text_parts)
-
-        except ImportError:
-            logger.error("No PDF library available")
-            raise ImportError(
-                "PDF extraction requires PyMuPDF or pdfplumber. "
-                "Run: pip install PyMuPDF pdfplumber"
-            )
-
-
-def extract_from_docx(file_path: str) -> str:
-    """Extract text from DOCX file."""
-    try:
-        from docx import Document
-
-        doc = Document(file_path)
-        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-        return '\n'.join(paragraphs)
-
-    except ImportError:
-        logger.error("python-docx not installed")
-        raise ImportError(
-            "DOCX extraction requires python-docx. "
-            "Run: pip install python-docx"
-        )
-
-
-def extract_from_text(file_path: str) -> str:
-    """Extract text from plain text file."""
-    encodings = ['utf-8', 'latin-1', 'cp1252']
-
-    for encoding in encodings:
-        try:
-            with open(file_path, 'r', encoding=encoding) as f:
-                return f.read()
-        except UnicodeDecodeError:
-            continue
-
-    # Last resort: read with errors ignored
-    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-        return f.read()
 
 
 def describe_text(input_path: str, options: dict = None,
@@ -137,8 +40,7 @@ def describe_text(input_path: str, options: dict = None,
     progress(20)
 
     try:
-        # Extract text
-        text = extract_text_from_file(input_path)
+        text = read_text(input_path)
 
         if not text or not text.strip():
             return "No text content found in the file."

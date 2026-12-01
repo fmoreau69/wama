@@ -62,8 +62,8 @@ def file_face(url, path=None, name=None):
     if not path:
         return data
     try:
-        from wama.synthesizer.utils.text_extractor import extract_text_from_file
-        text = extract_text_from_file(str(path))
+        from .document_text import read_text
+        text = read_text(str(path))
     except Exception as exc:
         # Le fichier reste téléchargeable : un aperçu ne casse pas pour un extracteur.
         logger.warning(f"Aperçu : texte non extrait de {name} : {exc}")

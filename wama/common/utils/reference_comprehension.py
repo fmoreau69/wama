@@ -4,7 +4,7 @@ Compréhension de fichiers de référence (ROADMAP §10.B / §16.6, hook de la P
 Transforme un ou plusieurs fichiers fournis À LA VOLÉE (image, document, texte) en un RÉSUMÉ
 textuel concis, destiné à être replié dans un prompt comme **contexte de grounding**. Multimodal :
 - image    → description via `vision_probe.describe_image_ollama` (modèle vision Ollama local) ;
-- doc/texte → texte extrait via `batch_parsers.extract_batch_file_text` (.txt/.md/.csv/.pdf/.docx).
+- doc/texte → texte extrait par le lecteur commun `document_text.read_text` (`READABLE_EXTS`).
 
 C'est la « graine compréhension des fichiers d'entrée » de §10.B — DISTINCTE du RAG :
 compréhension PONCTUELLE de l'entrée, AUCUNE persistance / store vectoriel.
@@ -31,14 +31,15 @@ from __future__ import annotations
 import logging
 import os
 
+from wama.common.utils.document_text import READABLE_EXTS, read_text
+
 logger = logging.getLogger(__name__)
 
 _IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff'}
-_DOC_EXTS = {'.txt', '.md', '.csv', '.pdf', '.docx'}
 _HTML_EXTS = {'.html', '.htm'}
 
 #: Les documents dont le TEXTE se lit tel quel (`read_document_text`) — sans OCR ni modèle.
-TEXT_DOCUMENT_EXTS = frozenset(_DOC_EXTS | _HTML_EXTS)
+TEXT_DOCUMENT_EXTS = frozenset(READABLE_EXTS)
 
 #: Les deux lectures d'une référence (voir l'en-tête).
 READINGS = ('content', 'form')
@@ -128,12 +129,9 @@ def read_document_text(path) -> str:
     transcriber, describer). Lève l'erreur de l'extracteur (dépendance manquante, fichier abîmé) :
     à l'appelant de dire pourquoi, `comprehend_files` l'ignore."""
     p = str(path)
-    ext = os.path.splitext(p)[1].lower()
-    if ext in _HTML_EXTS:
-        return _html_text(p)
-    if ext in _DOC_EXTS:
-        return _extract_doc(p)
-    return ''
+    if os.path.splitext(p)[1].lower() not in TEXT_DOCUMENT_EXTS:
+        return ''
+    return read_text(p)
 
 
 # ── interne ──────────────────────────────────────────────────────────────────────
@@ -157,24 +155,10 @@ def _describe_image(path: str, language: str, timeout: int, reading: str = 'cont
     return res.get('description', '') if res.get('ok') else ''
 
 
-def _extract_doc(path: str) -> str:
-    from wama.common.utils.batch_parsers import extract_batch_file_text
-    return extract_batch_file_text(path) or ''
-
-
 def _read_html(path: str):
     from bs4 import BeautifulSoup
     with open(path, encoding='utf-8', errors='replace') as fh:
         return BeautifulSoup(fh.read(), 'html.parser')
-
-
-def _html_text(path: str) -> str:
-    """CONTENU d'un HTML : son texte lisible — la brique commune des pages web
-    (`url_ingest.html_to_readable_text`, revérification du 2026-10-05 : une seconde extraction
-    vivait ici)."""
-    from wama.common.utils.url_ingest import html_to_readable_text
-    with open(path, encoding='utf-8', errors='replace') as fh:
-        return html_to_readable_text(fh.read())
 
 
 def _html_form(path: str) -> str:

@@ -1803,7 +1803,7 @@
           ]
         },
         {
-          "description": "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, il devient un document `.txt` ; versé, le document est gardé tel quel.",
+          "description": "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, il devient un document texte (.txt) ; versé, le document est gardé tel quel.",
           "group": "travail",
           "id": "work_text",
           "label": "Texte de travail",

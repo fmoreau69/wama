@@ -1,109 +1,13 @@
 """
-WAMA Synthesizer - Text Extractor (version simplifiée)
-Extraction de texte depuis différents formats
+WAMA Synthesizer — le texte prêt à dire.
+
+Le TEXTE d'un document se lit par le lecteur commun (`document_text.read_text`, 2026-12-01) :
+`extract_text_from_file` vivait ici (PyPDF2), un des quatre lecteurs du même texte — l'avatarizer
+et l'aperçu commun l'importaient depuis l'app. Reste le nom de la préparation à la parole, que
+six appelants gardent (`clean_text_for_tts`, délégué à la brique commune `tts_text`).
 """
 
-import os
-import logging
-import re
-
 from wama.common.utils.tts_text import text_for_speech
-
-logger = logging.getLogger(__name__)
-
-
-def extract_text_from_file(file_path: str) -> str:
-    """
-    Extrait le texte d'un fichier (TXT, PDF, DOCX, CSV, MD).
-
-    Args:
-        file_path: Chemin du fichier
-
-    Returns:
-        str: Texte extrait
-    """
-    ext = os.path.splitext(file_path)[1].lower()
-
-    try:
-        if ext in ['.txt', '.md']:
-            return _extract_from_txt(file_path)
-        elif ext == '.pdf':
-            return _extract_from_pdf(file_path)
-        elif ext == '.docx':
-            return _extract_from_docx(file_path)
-        elif ext == '.csv':
-            return _extract_from_csv(file_path)
-        else:
-            raise ValueError(f"Format de fichier non supporté: {ext}")
-    except Exception as e:
-        logger.error(f"Error extracting text from {file_path}: {e}")
-        raise
-
-
-def _extract_from_txt(file_path: str) -> str:
-    """Extrait le texte d'un fichier TXT ou MD."""
-    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-        return f.read()
-
-
-def _extract_from_pdf(file_path: str) -> str:
-    """Extrait le texte d'un fichier PDF."""
-    try:
-        import PyPDF2
-
-        text = []
-        with open(file_path, 'rb') as f:
-            reader = PyPDF2.PdfReader(f)
-            for page in reader.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text.append(page_text)
-
-        return '\n'.join(text)
-
-    except ImportError:
-        raise RuntimeError("PyPDF2 n'est pas installé. Installez avec: pip install PyPDF2")
-    except Exception as e:
-        raise RuntimeError(f"Erreur lors de l'extraction PDF: {str(e)}")
-
-
-def _extract_from_docx(file_path: str) -> str:
-    """Extrait le texte d'un fichier DOCX."""
-    try:
-        from docx import Document
-
-        doc = Document(file_path)
-        text = []
-
-        for paragraph in doc.paragraphs:
-            if paragraph.text.strip():
-                text.append(paragraph.text)
-
-        return '\n'.join(text)
-
-    except ImportError:
-        raise RuntimeError("python-docx n'est pas installé. Installez avec: pip install python-docx")
-    except Exception as e:
-        raise RuntimeError(f"Erreur lors de l'extraction DOCX: {str(e)}")
-
-
-def _extract_from_csv(file_path: str) -> str:
-    """Extrait le texte d'un fichier CSV."""
-    import csv
-
-    text = []
-    try:
-        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-            reader = csv.reader(f)
-            for row in reader:
-                # Joindre les colonnes avec des espaces
-                row_text = ' '.join(str(cell) for cell in row if cell)
-                if row_text.strip():
-                    text.append(row_text)
-
-        return '\n'.join(text)
-    except Exception as e:
-        raise RuntimeError(f"Erreur lors de l'extraction CSV: {str(e)}")
 
 
 def clean_text_for_tts(text: str) -> str:

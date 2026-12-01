@@ -88,8 +88,9 @@ def create_synthesis(user, *, prompt: str = '', work_file=None, reference_voice=
         store_port_inputs(synthesis, 'reference_voice', [reference_voice])
 
     try:
-        from .utils.text_extractor import clean_text_for_tts, extract_text_from_file
-        synthesis.text_content = clean_text_for_tts(extract_text_from_file(synthesis.text_file.path))
+        from wama.common.utils.document_text import read_text
+        from .utils.text_extractor import clean_text_for_tts
+        synthesis.text_content = clean_text_for_tts(read_text(synthesis.text_file.path))
     except Exception as exc:
         if not text:
             synthesis.status = 'FAILURE'

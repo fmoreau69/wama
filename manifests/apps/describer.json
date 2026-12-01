@@ -2439,10 +2439,6 @@
       "kind": "model"
     },
     {
-      "key": "PyMuPDF",
-      "kind": "library"
-    },
-    {
       "key": "deep-translator",
       "kind": "library"
     },
@@ -2471,15 +2467,7 @@
       "kind": "library"
     },
     {
-      "key": "pdfplumber",
-      "kind": "library"
-    },
-    {
       "key": "pillow",
-      "kind": "library"
-    },
-    {
-      "key": "python-docx",
       "kind": "library"
     },
     {

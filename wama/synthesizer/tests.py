@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from .models import VoiceSynthesis
-from .utils.text_extractor import extract_text_from_file, clean_text_for_tts
+from .utils.text_extractor import clean_text_for_tts
 
 User = get_user_model()
 
@@ -112,19 +112,8 @@ class VoiceSynthesisModelTest(TestCase):
 
 
 class TextExtractorTest(TestCase):
-    """Tests pour l'extracteur de texte."""
-
-    def test_extract_from_txt(self):
-        """Test d'extraction depuis TXT."""
-        # ⚠ lecture et suppression APRÈS le `with` : sous Windows un fichier encore ouvert
-        # n'est ni relisible par un autre descripteur ni supprimable (PermissionError).
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
-            f.write("Test text content")
-            chemin = f.name
-        try:
-            self.assertEqual(extract_text_from_file(chemin), "Test text content")
-        finally:
-            os.unlink(chemin)
+    """La préparation du texte à dire (la LECTURE d'un document est gardée au commun,
+    `tests_document_text.ReadTextTest`)."""
 
     def test_clean_text_for_tts(self):
         """Test du nettoyage de texte."""

@@ -1186,14 +1186,20 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   arrive au port texte PRINCIPAL du nœud (`principal_text_port`) quand le nœud n'a pas de port de ce
   nom — garde `studio.tests_graph_flow.TheAvatarSpeaksFromTheStudioTest`, contre-épreuve rouge.
   ⏳ Restent : translator, paroles du composer.
-  ⚠ **Chemin parallèle relevé à la revérification, consigné (non corrigé)** : lire le TEXTE d'un
-  document versé a DEUX extracteurs du même nom, `synthesizer/utils/text_extractor.extract_text_from_file`
-  (PyPDF2, CSV joint par lignes ; importé depuis l'APP par l'avatarizer et par le commun,
-  `common/utils/preview_utils.py:65`) et `describer/backends/text_backend.extract_text_from_file`
-  (PyMuPDF puis pdfplumber, CSV brut, HTML par `url_ingest.html_to_readable_text`). Le translator,
-  prochaine marche, en a besoin aussi. Les ramener à UNE brique commune change le texte que lit le
-  synthesizer (autre moteur PDF) : chantier `/brique`, mesuré avant/après sur les documents réels
-  des cards, pas un geste de revérification.
+  ✅ **Un seul lecteur du texte d'un document (2026-12-01, `REMOVAL_LEDGER R262`)** — relevé à la
+  revérification du 30/11 comme deux extracteurs ; la mesure sur les 93 documents réels de la base en
+  a trouvé QUATRE à côté de la couche texte commune `document_text` (synthesizer et lots par PyPDF2,
+  describer par PyMuPDF, RAG par le lecteur des lots). `document_text.read_text` les remplace tous,
+  formats `READABLE_EXTS` : un DOCX rend son CONTENU (corps, tableaux et zones de texte compris,
+  notes ; ni en-têtes, ni pieds, ni commentaires — que la couche garde pour l'occultation) ; un PDF son
+  texte natif par page, les titres en lettres espacées recollés (« W A M A » → « WAMA ») par une règle
+  mesurée : l'option `TEXT_INHIBIT_SPACES` de MuPDF appliquée partout collait tous les mots d'un PDF
+  LaTeX (21 358 → 13 279 mots), la règle « par ligne » encore deux lignes ; retenue, une espace déduite
+  n'est retirée que sur une ligne qui porte ses propres espaces et entre deux caractères isolés —
+  seuls les 5 titres espacés changent sur les PDF réels. Les fins de ligne se lisent comme en mode texte
+  (écart trouvé à la mesure : `\r\n` gardé sur 4 `.txt`). Pour le synthesizer, rien ne change sur ses
+  57 documents réels ; la lecture « cellules jointes » de son CSV n'est pas reprise : les lots lisent le
+  CSV BRUT pour sa structure, et aucun CSV réel n'existe. Reste : désinstaller PyPDF2 par la route.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle
@@ -1233,7 +1239,7 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
     Fabien, même jour) : `.docx`, `.pdf`, `.md`… restent l'original, sous le même port `work_text` —
     c'est ce que fait le synthesizer (`services.py:76-81` : l'un OU l'autre, l'original rangé tel
     quel) ; seul le texte TAPÉ devient un `.txt`, faute d'original. Le texte se lit par l'extracteur
-    commun (le synthesizer : `extract_text_from_file`) ; la forme d'origine sert à qui la garde (le
+    commun (`document_text.read_text`, depuis le 2026-12-01) ; la forme d'origine sert à qui la garde (le
     translator rend le document traduit dans son format). Un `.txt` déposé peut aussi être un LOT
     (une ligne = un élément) : c'est la ZONE où on le dépose qui départage (rôle lot ou travail),
     jamais son extension — la règle du 30/08 (« c'est le GESTE qui départage, pas le jeton »).

@@ -218,8 +218,8 @@ def _meeting_source(item, nature) -> str:
     if nature in ('audio', 'video'):
         return item.transcript or ''
     if nature == 'document':
-        from .backends.text_backend import extract_text_from_file
-        return extract_text_from_file(item.input_file.path) or ''
+        from wama.common.utils.document_text import read_text
+        return read_text(item.input_file.path) or ''
     return item.result_text or ''
 
 

@@ -174,12 +174,14 @@ def _open_docx(path):
     return docx.Document(str(path))
 
 
-def _docx_parts(document) -> list:
-    """Les parties à texte, dans un ordre STABLE : le corps, puis les autres par identifiant."""
+def _docx_parts(document, kinds=_DOCX_TEXT_PARTS) -> list:
+    """Les parties à texte, dans un ordre STABLE : le corps, puis les autres par identifiant —
+    celles de `kinds` (toutes par défaut : l'occultation doit tout trouver ; `read_text` ne prend
+    que le contenu, `DOCX_CONTENT_PARTS`)."""
     rels = sorted((rel for rel in document.part.rels.values() if not rel.is_external),
                   key=lambda rel: rel.rId)
     others = [rel.target_part for rel in rels
-              if rel.reltype.rsplit('/', 1)[-1] in _DOCX_TEXT_PARTS
+              if rel.reltype.rsplit('/', 1)[-1] in kinds
               and getattr(rel.target_part, 'element', None) is not None]
     return [document.part] + others
 
@@ -1236,3 +1238,98 @@ def write_replacements(path, out_path, replacements: dict, unit: str = '',
     else:
         _rewrite_pdf(path, out_path, changes, ocr)
     return str(out_path)
+
+
+# ── Le texte ENTIER d'un document, à LIRE (2026-12-01, INPUT_MODEL_MATCHING §6.13) ─────────────
+# Le seul lecteur du texte d'un document versé : le synthesizer (le texte à dire), l'avatarizer,
+# le describer (le texte à résumer), les fichiers de lot (`batch_parsers.extract_batch_file_text`),
+# le RAG et les références (`reference_comprehension.read_document_text`), l'aperçu. Quatre
+# lecteurs vivaient à côté de la couche (PyPDF2 deux fois, paragraphes du corps seuls) ; mesurés
+# sur les 93 documents réels de la base avant de les porter ici. Il ne touche pas aux SEGMENTS :
+# leurs index servent à la réécriture sur place.
+
+#: Les formats que `read_text` lit : ceux de la couche, le CSV (du texte brut — un fichier de lot
+#: le lit pour sa structure) et le HTML (son texte lisible, la brique commune des pages web).
+READABLE_EXTS = SUPPORTED_EXTS + ('.csv', '.html', '.htm')
+
+#: Ce qu'un DOCX porte comme CONTENU : le corps (tableaux et zones de texte compris) et ses notes.
+#: Les en-têtes et pieds de page (le mobilier de la page : numéro, titre courant) et les
+#: commentaires (des annotations) n'en sont pas ; la couche les lit pour l'occultation.
+DOCX_CONTENT_PARTS = ('footnotes', 'endnotes')
+
+
+def _universal_newlines(text: str) -> str:
+    """Les fins de ligne ramenées à `\\n`, comme une lecture en mode texte de Python : la couche
+    garde les octets d'origine (`_read_plain`, pour réécrire sur place), un lecteur les lit."""
+    return text.replace('\r\n', '\n').replace('\r', '\n')
+
+
+def _isolated(text: str, k: int) -> bool:
+    """Le caractère `k` de `text` est-il seul entre deux espaces (ou un bord) ?"""
+    return 0 <= k < len(text) and text[k] != ' ' \
+        and (k == 0 or text[k - 1] == ' ') and (k + 1 == len(text) or text[k + 1] == ' ')
+
+
+def _rejoin_spaced(default: str, inhibited: str) -> str:
+    """La ligne `default` sans les espaces que MuPDF a DÉDUITES de l'écart entre deux lettres
+    d'un mot en lettres espacées (« W A M A » → « WAMA »). `inhibited` est la même ligne lue sans
+    espace déduite (`TEXT_INHIBIT_SPACES`) : la ligne n'est recollée que si elle porte ses PROPRES
+    espaces (le fichier dit alors où finissent ses mots) et que chaque espace retirée sépare deux
+    caractères isolés ou double une espace qui reste. Sinon — une ligne LaTeX, qui n'a aucun
+    glyphe d'espace ; une espace entre deux mots ; une formule « ρ ↑ » — `default` tel quel : deux
+    mots ne se collent jamais. Mesuré sur les PDF réels : seuls les titres espacés changent."""
+    if ' ' not in inhibited.strip() or default.replace(' ', '') != inhibited.replace(' ', ''):
+        return default
+    out, j, spaced = [], 0, False
+    for i, ch in enumerate(default):
+        if j < len(inhibited) and inhibited[j] == ch:
+            out.append(ch)
+            j += 1
+            continue
+        if ch != ' ':
+            return default
+        before = default[i - 1] if i else ' '
+        after = default[i + 1] if i + 1 < len(default) else ' '
+        if before == ' ' or after == ' ':
+            continue
+        if not (_isolated(default, i - 1) and _isolated(default, i + 1)):
+            return default
+        spaced = True
+    return ''.join(out) if spaced and j == len(inhibited) else default
+
+
+def _page_reading_text(page) -> str:
+    """Le texte d'une page tel que `_read_pdf` le lit, ses lignes en lettres espacées recollées
+    (`_rejoin_spaced`) ; la page telle quelle si les deux lectures n'ont pas les mêmes lignes."""
+    import fitz
+    default = page.get_text('text')
+    inhibited = page.get_text('text', flags=fitz.TEXTFLAGS_TEXT | fitz.TEXT_INHIBIT_SPACES)
+    lines, bare = default.split('\n'), inhibited.split('\n')
+    if len(lines) != len(bare):
+        return default
+    return '\n'.join(_rejoin_spaced(a, b) for a, b in zip(lines, bare))
+
+
+def read_text(path) -> str:
+    """Le texte ENTIER d'un document de `READABLE_EXTS`, à lire (le dire, le résumer, l'indexer,
+    le découper en lignes de lot). Un texte brut ou un CSV : décodé comme la couche le décode ;
+    un HTML : son texte lisible ; un DOCX : les paragraphes non vides de son contenu
+    (`DOCX_CONTENT_PARTS`) ; un PDF : le texte natif de chaque page, sans OCR (un scan rend ''),
+    ses titres en lettres espacées recollés. Lève `ValueError` pour un autre format."""
+    ext = Path(str(path)).suffix.lower()
+    if ext not in READABLE_EXTS:
+        raise ValueError(f"format non lu comme texte : {ext or '(aucun)'} — {', '.join(READABLE_EXTS)}")
+    if ext in TEXT_EXTS or ext == '.csv':
+        return _universal_newlines(_read_plain(path)[0])
+    if ext in ('.html', '.htm'):
+        from wama.common.utils.url_ingest import html_to_readable_text
+        return html_to_readable_text(_universal_newlines(_read_plain(path)[0]))
+    if ext == '.docx':
+        from docx.oxml.ns import qn
+        document = _open_docx(path)
+        texts = (_paragraph_text(p) for part in _docx_parts(document, DOCX_CONTENT_PARTS)
+                 for p in part.element.iter(qn('w:p')))
+        return '\n'.join(t for t in texts if t.strip())
+    import fitz
+    with fitz.open(str(path)) as pdf:
+        return '\n'.join(_page_reading_text(page) for page in pdf)

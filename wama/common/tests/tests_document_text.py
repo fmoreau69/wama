@@ -918,3 +918,96 @@ class ScannedPageOccultationTest(_TempDir):
         self.assertEqual([], report['remaining'])
         with fitz.open(report['path']) as pdf:
             self.assertIn('[PERSONNE]', pdf[0].get_text())
+
+
+class ReadTextTest(_TempDir):
+    """`read_text` — the ONE reader of a document's whole text (synthesizer, avatarizer, describer,
+    batch files, RAG and references, preview). Its four predecessors were measured against it on
+    the 93 real documents of the base before being ported (INPUT_MODEL_MATCHING §6.13)."""
+
+    def test_a_text_is_decoded_as_the_layer_decodes_it_with_python_newlines(self):
+        from wama.common.utils.document_text import read_text
+        src = self.dir / 'notes.txt'
+        src.write_bytes('Chère Anne,\r\nà bientôt.\r'.encode('cp1252'))
+        self.assertEqual('Chère Anne,\nà bientôt.\n', read_text(src))
+
+    def test_a_docx_gives_its_body_tables_included_without_its_header_nor_empty_lines(self):
+        import docx
+        from wama.common.utils.document_text import read_text
+        document = docx.Document()
+        document.add_paragraph('Premier paragraphe.')
+        document.add_paragraph('')
+        document.add_table(rows=1, cols=1).cell(0, 0).text = 'Une cellule de tableau'
+        document.sections[0].header.paragraphs[0].text = 'Titre courant de la page'
+        path = self.dir / 'doc.docx'
+        document.save(str(path))
+        self.assertEqual('Premier paragraphe.\nUne cellule de tableau', read_text(path))
+
+    def test_an_html_page_gives_its_readable_text(self):
+        from wama.common.utils.document_text import read_text
+        src = self.dir / 'page.html'
+        src.write_text('<html><head><style>p{color:red}</style></head>'
+                       '<body><p>Le texte de la page.</p><script>var x=1;</script></body></html>',
+                       encoding='utf-8')
+        text = read_text(src)
+        self.assertIn('Le texte de la page.', text)
+        self.assertNotIn('var x', text)
+
+    def test_a_format_it_does_not_read_is_refused(self):
+        from wama.common.utils.document_text import read_text
+        src = self.dir / 'image.png'
+        src.write_bytes(b'\x89PNG')
+        with self.assertRaises(ValueError):
+            read_text(src)
+
+    def test_every_declared_text_document_format_is_read(self):
+        """The formats WAMA declares as text documents (batch files, the synthesizer's content) are
+        all read — a format added to the declaration without a reader would fail here."""
+        from wama.common.app_registry import TEXT_EXTENSIONS
+        from wama.common.utils.document_text import READABLE_EXTS
+        self.assertEqual(set(), set(TEXT_EXTENSIONS) - set(READABLE_EXTS))
+
+    def _pdf_with(self, path, lines):
+        """A PDF whose lines are placed glyph by glyph : `(words, track, space_glyph)` — `track`
+        points after each glyph (letter spacing), `space_glyph` whether a space glyph separates
+        the words (a LaTeX line places its words apart WITHOUT one)."""
+        import fitz
+        doc = fitz.open()
+        page = doc.new_page()
+        font, size = fitz.Font('helv'), 12
+        for row, (words, track, space_glyph) in enumerate(lines):
+            x, y = 50, 100 + 40 * row
+            for i, word in enumerate(words):
+                if i:
+                    if space_glyph:
+                        page.insert_text((x, y), ' ', fontsize=size)
+                    x += font.text_length(' ', fontsize=size) + track
+                for ch in word:
+                    page.insert_text((x, y), ch, fontsize=size)
+                    x += font.text_length(ch, fontsize=size) + track
+        doc.save(str(path))
+
+    def test_a_letter_spaced_title_is_read_whole_and_words_never_glue(self):
+        import fitz
+        from wama.common.utils.document_text import read_text
+        path = self.dir / 'spaced.pdf'
+        self._pdf_with(path, [(['LE', 'PARCOURS'], 6, True),
+                              (['Light', 'reflected', 'by', 'skin'], 0, False)])
+        with fitz.open(str(path)) as pdf:
+            raw = pdf[0].get_text('text')
+        self.assertIn('L E  P A R C O U R S', raw, 'the case is built: MuPDF spaces the letters')
+        self.assertEqual(['LE PARCOURS', 'Light reflected by skin'], read_text(path).split('\n')[:2])
+
+    def test_only_spaces_between_isolated_letters_are_removed_and_only_on_a_line_that_has_its_own(self):
+        from wama.common.utils.document_text import _rejoin_spaced
+        cases = [
+            ('W A M A  ·  C O M M E N T', 'WAMA · COMMENT', 'WAMA · COMMENT'),
+            ('Light reflected', 'Lightreflected', 'Light reflected'),        # no space glyph: LaTeX
+            ('ρ ↑', 'ρ↑', 'ρ ↑'),                                            # a formula
+            ('Light reflected By Skin', 'Lightreflected By Skin', 'Light reflected By Skin'),
+            ('PN n=1 Rg.n', 'PN n=1Rg.n', 'PN n=1 Rg.n'),                    # not two isolated chars
+            ('heat  and  then', 'heat and then', 'heat  and  then'),         # doubled spaces only
+        ]
+        for default, inhibited, expected in cases:
+            with self.subTest(default=default):
+                self.assertEqual(expected, _rejoin_spaced(default, inhibited))

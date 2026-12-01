@@ -688,8 +688,15 @@ MECHANISMS = (
               "texte natif de leur page (`OCR_JOIN`), un passage qui s'y trouve est caviardé dans ses "
               "boîtes de MOTS, pixels effacés — le reste du scan intact. "
               "Deux passages balisés que la traduction inverse : un CLONE du morceau d'origine "
-              "(DOCX). Le Writer reste le geste "
-              "de qui veut REVOIR la mise en forme — ROADMAP §10.B, §16.4bis, vision §5.4",
+              "(DOCX). LECTURE ENTIÈRE (2026-12-01) : `read_text`, le SEUL lecteur du texte d'un "
+              "document versé (synthesizer, avatarizer, describer, fichiers de lot, RAG et "
+              "références, aperçu — quatre lecteurs le faisaient, deux par PyPDF2) : formats "
+              "`READABLE_EXTS` (la couche, CSV brut, HTML par `url_ingest`), DOCX = son CONTENU "
+              "(corps, tableaux et zones de texte compris, notes ; ni en-têtes, ni pieds, ni "
+              "commentaires), PDF = texte natif par page, titres en lettres espacées recollés "
+              "(`_rejoin_spaced` : jamais deux mots collés), sans toucher aux segments. Le Writer "
+              "reste le geste de qui veut REVOIR la mise en forme — ROADMAP §10.B, §16.4bis, "
+              "vision §5.4, INPUT_MODEL_MATCHING §6.13",
               'wama/common/utils/document_text.py',
               'docs/construction/suivi/ROADMAP.md §16.4bis',
               annexes=('wama/common/tests/tests_document_text.py',)),

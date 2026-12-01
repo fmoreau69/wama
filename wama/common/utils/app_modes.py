@@ -175,7 +175,7 @@ INPUT_TYPES = {
     # (le fichier de travail du synthesizer le faisait) ; un texte saisi reste un seul élément.
     'work_text':       {'label': 'Texte de travail', 'kind': 'text', 'accept': 'document', 'multi': True, 'port': 'travail',
                         'description': "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, "
-                                       "il devient un document `.txt` ; versé, le document est gardé tel quel."},
+                                       "il devient un document texte (.txt) ; versé, le document est gardé tel quel."},
     'reference_image': {'label': 'Image de référence (style)', 'kind': 'file', 'accept': 'image', 'multi': False, 'port': 'reference',
                         'description': "Une image qui GUIDE le rendu (style, apparence) sans être transformée."},
     'reference_file':  {'label': 'Fichier de référence', 'kind': 'file', 'multi': False, 'port': 'reference',

@@ -21,7 +21,7 @@ from django.db import close_old_connections
 from .models import VoiceSynthesis
 from wama.common.utils.console_utils import push_console_line
 from wama.common.utils.param_schema import sampling_options
-from .utils.text_extractor import extract_text_from_file
+from wama.common.utils.document_text import read_text
 from .utils.speech_render import render_speech, resolve_tts_model
 
 logger = logging.getLogger(__name__)
@@ -184,7 +184,7 @@ def _synthesize(synthesis, ctx):
         _console(synthesis.user_id, "Extraction du texte du fichier...")
         ctx.progress(10)
 
-        text_content = extract_text_from_file(synthesis.text_file.path)
+        text_content = read_text(synthesis.text_file.path)
 
         if not text_content or len(text_content.strip()) == 0:
             raise ValueError("Le fichier ne contient pas de texte valide")
