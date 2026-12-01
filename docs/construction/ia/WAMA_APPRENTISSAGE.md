@@ -434,7 +434,7 @@ sa source (fini les jeux « Kaggle, identification probable ») ; la DATATHÈQUE
 ouverts comme la médiathèque cherche dans les sources `media` du même registre. Rien n'est
 déclaré tant qu'aucun lecteur ne s'en sert — les lignes entrent avec le premier.
 
-### 8ter. Cartographie du 2026-11-28 et PLAN de réorganisation — à relire par Fabien, RIEN de déplacé
+### 8ter. Cartographie du 2026-11-28 et PLAN de réorganisation — validé et exécuté en partie (2026-12-01)
 
 > Fabien, 2026-11-27 : *« On range toujours les datasets sur le serveur partagé du labo. Il faut
 > sûrement mettre de l'ordre dans le dossier […] pour aller avec le système d'évaluation complet de
@@ -566,15 +566,34 @@ validation de la profondeur, CC BY-NC-SA 3.0, derrière un compte) : à déposer
 `archives/kitti_depth_selection/v1/`. ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
 chantier (le type de source « dossier du partage » manque toujours à `DATASET_SOURCES`).
 
-**Décisions de Fabien attendues** :
-1. l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) ;
-2. archive ET extraction gardées toutes deux, ou l'extraction vérifiée seule (≈ 93 Go, dont 89 Go
-   pour VGGFace2) ;
-3. les copies exactes et les restes : WIDER-YOLO `_adapt` (2,57 Go), `FACES_MERGED_OK - Copie`
-   (incomplète), `categories/` vide, le `.txt` SA-1B ;
-4. les copies `_CarLP_` à classes renumérotées : dérivés décrits, ou supprimés (l'original est là) ;
-5. les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
-   jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable.
+**Décisions de Fabien** :
+1. ✅ l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) — 2026-12-01 (« a priori ok ») ;
+2. ✅ archive ET extraction gardées toutes deux, l'archive sous `archives/` — 2026-12-01 ;
+3. ⏳ les copies exactes et les restes : WIDER-YOLO `_adapt` (2,57 Go), `FACES_MERGED_OK - Copie`
+   (incomplète), `categories/` (relu le 2026-12-01 : PAS vide — `categories.txt`, une `.ppt`, quatre
+   sous-dossiers), le `.txt` SA-1B ;
+4. ⏳ les copies `_CarLP_` à classes renumérotées : dérivés décrits, ou supprimés (l'original est là) ;
+5. ⏳ les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
+   jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable —
+   en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur `README.wama.md`.
+
+✅ **Exécuté le 2026-12-01 — la part SÛRE** (Fabien : « fais déjà ce qui est sûr et on revient sur ce
+qui nécessite décision ») : **42 déplacements** de la table ci-dessus, tous par RENOMMAGE sur le
+partage (jamais copie puis effacement), chacun vérifié — liste (chemin, taille) identique avant /
+après, MD5 des annotations identique, ancien chemin disparu —, une ligne `MOVES.csv` chacun
+(≈ 230 Go, dont VGGFace2-HQ 1 160 250 fichiers). Un `README.wama.md` par jeu rangé (ancien
+emplacement, origine — l'adresse Roboflow relue dans le README du jeu —, licence citée ou « À
+ÉTABLIR »). Noms des dérivés Roboflow : `<projet>_v<version>_<suffixe du labo>`
+(`face_detection_mik1i_v18_face_640px` — deux versions d'un même projet). FDDB : `originalPics.tar`
+était un DOSSIER qui tenait l'archive ET son extraction — séparés (`archives/fddb/v1`,
+`sources/fddb/v1/originalPics`). La référence `plates_lpr_v11_val_v1` réécrite dans le même geste ;
+relue par `bench.read_boxes_reference` : 2 048 images, 2 195 boîtes (WIDER : 39 112 boîtes). Seuls
+des dossiers devenus VIDES retirés (`rmdir`). `README.md` du partage complété, `incoming/` créé.
+**Restent en place** : les points 3 et 4 ; hors de la table (à décider) : `FACES/~Autres/MALF`,
+`cao18.pdf`, `Wider.DEPLACE.txt` (la note du 10/10), `FACE_DETECTION/~Archives` ; tout
+`EMOTION_RECOGNITION/` — archives et extractions mêlées dans `ZIPS/` (`CK/`, `KDEF/`… extraits À
+CÔTÉ de leur `.zip`), `faces/` et `faces.tar`, `mooney-*`, `pain_crops` : la correspondance jeu par
+jeu s'établit avant de déplacer.
 
 ---
 
