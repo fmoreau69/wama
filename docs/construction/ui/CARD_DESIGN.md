@@ -1328,8 +1328,20 @@ Trois pièges, tous rencontrés :
    rééchantillonner ; annoncer au lecteur `X-Sample-Rate = fréquence × vitesse × hauteur` rend donc
    exactement le son du fichier. ⚠ Constat à trancher (Fabien) : la « vitesse » change aussi la
    HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai depuis toujours, du
-   fichier comme du flux. L'aperçu de voix du volet est RETIRÉ (R266). Hors du flux : le dialogue
-   multi-voix de Higgs. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
+   fichier comme du flux. L'aperçu de voix du volet est RETIRÉ (R266). **Revérification du même
+   jour** (relecteur au contexte neuf) : le flux ne découpait qu'aux PAUSES — pauses à 0, tout le
+   texte partait d'un bloc vers kokoro (tronque au-delà de 400 car.) — et ignorait le dialogue de
+   Higgs, deux défauts que l'alignement du 2026-09-28 avait fermés pour l'aperçu. Ramené : le flux
+   dit les SEGMENTS du fichier (`speech_render.speech_segments`, la limite par moteur) avec le même
+   silence entre eux (`segment_gap`), un service appelé par segment
+   (`streaming.speech_stream_response` accepte la liste) ; les options Higgs passent par le client
+   du flux comme par celui du fichier (`tts_stream_via_service`), les champs du volet sont NOMMÉS
+   pour que `WamaParams.read` les poste. Le contrat du flux se lit une fois au navigateur
+   (`WamaApp.Speech.streamRate`, assistant et « Écouter ») ; la carte du Studio (`compose_only`)
+   n'a pas de zone de résultat. ⏳ **Convergence** : la vue `synthesizer.views.instant` est écrite à
+   la main (une app RÉELLE) ; le générateur, lui, appelle la glu `tasks.instant_result(item)` et
+   laisse passer la réponse en flux qu'elle rendrait (`views_gen`, 2026-12-01) — la jumelle
+   `synthesizer_01` a son trou de glu (marche B), à combler en y portant cette vue. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
    « Écouter » → 200 `audio/L16`, « Arrêter » pendant, retour à « Écouter » à la fin ; à froid, un
    moteur LOURD tiré par « auto » (Coqui XTTS, ~40 s de chargement) dépasse le délai de 60 s et le
    refus se dit dans la zone. ⏳ (3) le Translator n'existe qu'en

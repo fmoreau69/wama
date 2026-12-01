@@ -178,9 +178,10 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
       body: JSON.stringify(body),
     }).then(function (resp) {
-      var type = (stream && resp.ok && resp.headers) ? (resp.headers.get('Content-Type') || '') : '';
-      if (type.indexOf('audio/L16') === 0) {
-        var rate = parseInt(resp.headers.get('X-Sample-Rate'), 10) || 24000;
+      // Le contrat du flux, lu par le canal de parole commun (`WamaApp.Speech.streamRate`).
+      var Speech = (global.WamaApp || {}).Speech;
+      var rate = (stream && Speech && Speech.streamRate) ? Speech.streamRate(resp) : 0;
+      if (rate) {
         var header = resp.headers.get('X-Spoken');
         var spoken = header ? decodeURIComponent(header) : text;
         return { player: streamPlayer(resp, rate, spoken), spoken: spoken };

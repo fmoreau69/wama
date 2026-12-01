@@ -129,21 +129,20 @@ def _layout_of(found, user) -> dict:
     défaut la disposition déclarée, FIGÉE — pour tous depuis le 2026-10-21 (décision de Fabien :
     la mise en page d'origine verrouillée, le cadenas la rend modifiable) ; seul le mode Simplifié
     l'était jusque-là."""
+    from wama.common.surfaces import clean_layout, declared_layout
     from wama.common.utils.user_settings import get_user_app_setting
     stored = get_user_app_setting(user, found.app, _layout_setting(found))
     if isinstance(stored, dict):
         # Relue par la validation commune : une disposition gardée sous une forme d'avant (les
         # bords `{id: bord}` du 2026-10-26) arrive à la page sous la forme d'aujourd'hui. Devenue
         # illisible (la surface a changé), elle est rendue telle quelle, sans épinglage.
-        from wama.common.surfaces import clean_layout
         try:
             return dict(clean_layout(found, stored), stored=True)
         except ValueError:
-            return {'slots': stored.get('slots') or None, 'frozen': stored.get('frozen') is True,
-                    'docked': {}, 'stacks': stored.get('stacks') or {}, 'removed': [],
+            return {**declared_layout(), 'slots': stored.get('slots') or None,
+                    'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
                     'stored': True}
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
-            'stored': False}
+    return declared_layout()
 
 
 @login_required

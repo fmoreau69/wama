@@ -784,17 +784,18 @@ def instant(request):
     La chaîne de la synthèse, sans en recopier une décision : même nettoyage du texte
     (`text_for_speech`), même cascade des réglages (défauts du schéma ← réglages retenus ← le
     POST, sans mémoire), même tirage « auto » et même voix (`resolve_tts_model`,
-    `speaker_wav_for`), mêmes pauses et même tirage (`speech_options`), même vitesse et même
-    hauteur — appliquées par la fréquence de lecture du flux, ce qui rend le son du fichier
-    (`common/tts/streaming.speech_stream_response`). Elle REMPLACE l'aperçu de voix (les premiers
-    mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266).
-    Hors du flux, par nature : le dialogue multi-voix de Higgs (rendu d'un bloc par le fichier)."""
+    `speaker_wav_for`), mêmes pauses et même tirage (`speech_options`), mêmes segments par moteur
+    et même silence entre eux (`speech_segments`, `segment_gap`), mêmes options du dialogue
+    (Higgs), même vitesse et même hauteur — appliquées par la fréquence de lecture du flux, ce qui
+    rend le son du fichier (`common/tts/streaming.speech_stream_response`). Elle REMPLACE l'aperçu
+    de voix (les premiers mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266)."""
     from wama.common.services.resource_governor import release_in_progress
     from wama.common.tts.service_client import TTSServiceLoadingError
     from wama.common.tts.streaming import speech_stream_response
     from wama.common.tts.voice_refs import speaker_wav_for
     from wama.common.utils.tts_text import text_for_speech
-    from .utils.speech_render import resolve_tts_model, speech_options
+    from .utils.speech_render import (resolve_tts_model, segment_gap, speech_options,
+                                      speech_segments)
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     text = text_for_speech(request.POST.get('instant_text', ''))
@@ -816,12 +817,16 @@ def instant(request):
     try:
         model = resolve_tts_model(chosen.get('tts_model') or default_model, voice_preset,
                                   chosen.get('quality_intent'), fallback=default_model)
+        options = speech_options(chosen.get('sentence_pause'), chosen.get('clause_pause'),
+                                 sampling_options(chosen))
         return speech_stream_response(
-            text, model=model, language=language, voice_preset=voice_preset,
+            speech_segments(text, model), model=model, language=language,
+            voice_preset=voice_preset,
             speaker_wav=speaker_wav_for(model, voice_preset, user, language=language),
-            options=speech_options(chosen.get('sentence_pause'), chosen.get('clause_pause'),
-                                   sampling_options(chosen)),
-            user=user, rate_factor=float(chosen.get('speed') or 1.0) * float(chosen.get('pitch') or 1.0),
+            options=options, user=user, gap_seconds=segment_gap(options),
+            multi_speaker=request.POST.get('multi_speaker') in ('1', 'true', 'on'),
+            scene_description=request.POST.get('scene_description', ''),
+            rate_factor=float(chosen.get('speed') or 1.0) * float(chosen.get('pitch') or 1.0),
             read_timeout=60)
     except TTSServiceLoadingError:
         return JsonResponse({'error': 'Le service de synthèse vocale démarre : réessayez dans '

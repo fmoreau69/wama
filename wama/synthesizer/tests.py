@@ -421,6 +421,28 @@ class ListenSharesTheSynthesisChainTest(TestCase):
         self.assertEqual(text, self.calls[0]['text'], 'le texte ENTIER, plus les premiers mots')
         self.assertEqual(before, VoiceSynthesis.objects.count(), 'rien en file')
 
+    def test_a_long_text_goes_by_the_engine_segments_with_the_gap_of_the_file(self):
+        """Revérification du 2026-12-01 : le flux ne découpait qu'aux pauses — avec les pauses à 0,
+        tout le texte partait d'un bloc vers kokoro, qui tronque au-delà de 400 caractères. Il
+        prend maintenant les segments du fichier (`speech_segments`) et le même silence entre eux
+        (`segment_gap`) ; le dialogue de Higgs ouvre le premier segment seulement."""
+        from wama.synthesizer.utils.speech_render import (segment_gap, speech_options,
+                                                          speech_segments)
+        sentence = 'Une phrase assez longue pour remplir un segment de kokoro sans peine. ' * 3
+        text = (sentence.strip() + ' ') * 4
+        response = self._post(instant_text=text.strip(), sentence_pause='0', clause_pause='0',
+                              multi_speaker='true', scene_description='[S1] une femme')
+        body = b''.join(response.streaming_content)
+        expected = speech_segments(text.strip(), 'synthesizer:kokoro')
+        self.assertGreater(len(expected), 1)
+        self.assertEqual(expected, [c['text'] for c in self.calls], 'les segments du fichier')
+        self.assertTrue(all(len(c['text']) <= 400 for c in self.calls))
+        silence = b'\x00\x00' * int(self.RATE * segment_gap(speech_options(0, 0)))
+        self.assertEqual((b'\x00\x10' * 400 + silence) * (len(expected) - 1) + b'\x00\x10' * 400, body)
+        self.assertTrue(all(c['multi_speaker'] for c in self.calls))
+        self.assertEqual(['[S1] une femme'] + [''] * (len(expected) - 1),
+                         [c['scene_description'] for c in self.calls])
+
     def test_speed_and_pitch_play_at_the_rate_the_file_would_get(self):
         """La vitesse et la hauteur relisent les échantillons du fichier à `fréquence × facteur`
         (`audio_processor`) : le flux annonce cette fréquence-là, le son est le même."""

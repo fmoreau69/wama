@@ -901,6 +901,15 @@
     stream: pcmStreamPlayer,
     canStream: canStreamSpeech,
     readPcm16: readPcm16,
+    /** Le CONTRAT d'une réponse de voix en flux (`common/tts/streaming`, 2026-12-01) : sa fréquence
+     *  de LECTURE si c'est du PCM 16 bits (`audio/L16`, en-tête `X-Sample-Rate`), 0 sinon — lu ici
+     *  pour toute surface (la voix de l'assistant, « Écouter » d'une card). */
+    streamRate: function (response) {
+      const type = (response && response.ok && response.headers
+                    && response.headers.get('Content-Type')) || '';
+      if (type.indexOf('audio/L16') !== 0) return 0;
+      return parseInt(response.headers.get('X-Sample-Rate'), 10) || 24000;
+    },
 
     /** Joue un Blob (ou une URL, ou un lecteur EN FLUX de `stream`) sur le canal de parole, en
      *  coupant le reste de la page. Renvoie l'Audio (ou le lecteur), ou null si la source est vide. */

@@ -217,8 +217,8 @@ def layout_of(user, key: str) -> dict:
             return dict(clean_layout(declaration(key), stored), stored=True)
         except ValueError:
             pass
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
-            'stored': False}
+    from wama.common.surfaces import declared_layout
+    return declared_layout()
 
 
 def is_arranged(layout: dict) -> bool:
@@ -316,35 +316,29 @@ def page_interface(page: str, user=None) -> dict | None:
     volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse."""
     from wama.common.app_registry import APP_CATALOG, app_identity
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      SURFACES, load_all, resolve_shortcuts)
+                                      resolve_shortcuts)
     from wama.common.utils.user_keys import user_keymap
     # Les raccourcis se disent tels que la page les RÉSOUT (2026-11-15) : le préréglage d'une
     # surface, puis le réglage de `user` — ce que montre l'aide « ? » de la page elle-même.
     account_keys = user_keymap(user)
     page = (page or '').strip()
-    if '.' in page:
-        load_all()
-        surface = SURFACES.get(page)
-        if surface is None:
-            return None
+    home = layout_home(page, user)
+    if home is None:
+        return None
+    surface = home['surface']
+    if surface is not None:
         keys, kind, label = [slot.brick for slot in surface.slots], 'surface', surface.label
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
-    elif PAGE_KEY.match(page):
+    else:
         keys = ([kind for kind, _h, _fit in CENTRE_BRICKS] if page in APP_CATALOG else [])
         keys += [slot.brick for slot in PANEL_SLOTS if slot.brick] + ['media_viewer']
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: resolve_shortcuts(BRICKS[k].shortcuts, account_keys.get(k))  # noqa: E731
-    else:
-        return None
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
     # dit ce qui manque, et que « Par défaut » le ramène.
     removed = []
     if user is not None and getattr(user, 'is_authenticated', False):
-        if kind == 'surface':
-            from wama.common.surface_views import _layout_of
-            removed = _layout_of(surface, user).get('removed') or []
-        else:
-            removed = layout_of(user, page).get('removed') or []
+        removed = home['layout']().get('removed') or []
     return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
             'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in dict.fromkeys(keys)
                        if k in BRICKS],
@@ -385,20 +379,11 @@ def reset_layout(user, page: str) -> bool:
     """Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à celle qu'elle
     déclare, pour `user` : sa préférence est RETIRÉE (`clear_user_app_settings`), comme
     « Disposition par défaut ». False si rien ne nomme cette page."""
-    from wama.common.surface_views import _layout_setting
-    from wama.common.surfaces import SURFACES, load_all
     from wama.common.utils.user_settings import clear_user_app_settings
-    page = (page or '').strip()
-    if '.' in page:
-        load_all()
-        surface = SURFACES.get(page)
-        if surface is None:
-            return False
-        clear_user_app_settings(user, surface.app, [_layout_setting(surface)])
-        return True
-    if not PAGE_KEY.match(page):
+    home = layout_home(page)
+    if home is None:
         return False
-    clear_user_app_settings(user, page, [LAYOUT_SETTING])
+    clear_user_app_settings(user, home['app'], [home['setting']])
     return True
 
 
@@ -409,30 +394,50 @@ def remove_brick(user, page: str, brick: str) -> dict:
     reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_interface`) —
     toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`
     ou `{'error'}` ; « Par défaut » (`reset_layout`) ramène tout."""
-    from wama.common.surfaces import SURFACES, clean_layout, load_all
+    from wama.common.surfaces import clean_layout
     from wama.common.utils.user_settings import save_user_app_settings
     page, brick = (page or '').strip(), (brick or '').strip()
-    if '.' in page:
-        from wama.common.surface_views import _layout_of, _layout_setting
-        load_all()
-        found = SURFACES.get(page)
-        if found is None:
-            return {'error': f"Page inconnue : « {page} »."}
-        current, app, setting = _layout_of(found, user), found.app, _layout_setting(found)
-    elif PAGE_KEY.match(page):
-        found = declaration(page)
-        current, app, setting = layout_of(user, page), page, LAYOUT_SETTING
-    else:
+    home = layout_home(page, user)
+    if home is None:
         return {'error': f"Page inconnue : « {page} »."}
+    found, current = home['declaration'], home['layout']()
     targets = [s.id for s in found.slots
                if brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
     if not brick or not targets:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
     payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks')}
     payload['removed'] = list(current.get('removed') or []) + targets
-    layout = clean_layout(found, payload)
-    save_user_app_settings(user, app, {setting: layout})
+    try:
+        layout = clean_layout(found, payload)
+    except ValueError as error:
+        # Une disposition gardée devenue illisible (la page a changé) : rien n'est écrit, et le
+        # remède se dit — « Par défaut » repart de la disposition déclarée.
+        return {'error': f"Disposition illisible ({error}) : remettez-la par défaut d'abord."}
+    save_user_app_settings(user, home['app'], {home['setting']: layout})
     return {'removed': layout['removed']}
+
+
+def layout_home(page: str, user=None) -> dict | None:
+    """OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
+    l'app, `common`) ou une surface (`<app>.<clé>`) : `{'declaration', 'surface', 'app',
+    'setting', 'layout'}`, `layout()` lisant celle de `user`. None si rien ne nomme cette page.
+    UNE aiguille pour l'interface d'une page (`page_interface`), « Par défaut » (`reset_layout`) et
+    le retrait d'une brique (`remove_brick`) — revérification du 2026-12-01 : elle était écrite
+    trois fois."""
+    from wama.common.surfaces import SURFACES, load_all
+    page = (page or '').strip()
+    if '.' in page:
+        from wama.common.surface_views import _layout_of, _layout_setting
+        load_all()
+        surface = SURFACES.get(page)
+        if surface is None:
+            return None
+        return {'declaration': surface, 'surface': surface, 'app': surface.app,
+                'setting': _layout_setting(surface), 'layout': lambda: _layout_of(surface, user)}
+    if not PAGE_KEY.match(page):
+        return None
+    return {'declaration': declaration(page), 'surface': None, 'app': page,
+            'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page)}
 
 
 #: Défaut HISTORIQUE — les trois sections, aucun bloc de tête. C'est ce que rend une page qui

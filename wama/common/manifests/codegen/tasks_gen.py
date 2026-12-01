@@ -224,7 +224,9 @@ def _instant_hole(manifest: dict, mark: str) -> list:
         '    `item` n\'est PAS enregistré (aucun id, aucun fichier) : rendre le texte du résultat à',
         '    partir de ses champs (la saisie, ses réglages), vite — la card l\'appelle pendant la',
         '    frappe. Une exception = son message affiché dans la zone de la card (502). Pas de',
-        '    `ctx` ici : le label de l\'app est `item._meta.app_label`."""',
+        '    `ctx` ici : le label de l\'app est `item._meta.app_label`. Un résultat SONORE (nature de',
+        '    sortie `audio`, la card l\'écoute au geste « Écouter ») rend la réponse EN FLUX —',
+        '    `common/tts/streaming.speech_stream_response` —, que la vue passe telle quelle."""',
         f"    raise NotImplementedError('{mark} résultat instantané non généré (marche B)')",
     ]
 

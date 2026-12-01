@@ -600,6 +600,11 @@ class PanelBricksTest(TestCase):
                                         'stacks': {'settings': [{'id': 'settings', 'h': 3},
                                                                 {'id': 'info', 'h': 3}]}})
         self.assertEqual({'top': [['settings']]}, stacked.json()['layout']['docked'])
+        # Toute la pile retirée : plus rien à épingler, comme le noyau le fait (revérification).
+        emptied = self._post('common', {'removed': ['settings', 'info'], 'docked': {'top': [['settings']]},
+                                        'stacks': {'settings': [{'id': 'settings', 'h': 3},
+                                                                {'id': 'info', 'h': 3}]}})
+        self.assertEqual({}, emptied.json()['layout']['docked'])
         self.assertEqual(400, self._post('common', {'removed': 'settings'}).status_code)
         self.assertEqual(200, self._post('common', {'frozen': True, 'removed': ['info']}).status_code)
         self.assertTrue(self._open_page().context['panel_layout']()['arranged'])
@@ -619,6 +624,19 @@ class PanelBricksTest(TestCase):
                          get_page_interface(self.account, 'transcriber.correct')['removed'])
         reset_page_layout(self.account, 'transcriber.correct')
         self.assertEqual([], get_page_interface(self.account, 'transcriber.correct')['removed'])
+        # Une disposition gardée devenue ILLISIBLE (une place hors de sa zone) : rien n'est écrit,
+        # le refus dit le remède — jamais une exception jusqu'à l'outil (revérification).
+        from wama.common.surface_views import _layout_setting
+        from wama.common.surfaces import surface
+        from wama.common.utils.user_settings import get_user_app_setting, save_user_app_settings
+        found = surface('transcriber', 'correct')
+        broken = {'slots': {found.slots[0].id: {'x': 0, 'y': 0, 'w': 99, 'h': 3}}}
+        save_user_app_settings(self.account, 'transcriber', {_layout_setting(found): broken})
+        refused = remove_page_brick(self.account, 'transcriber.correct', found.slots[0].brick)
+        self.assertIn('illisible', refused.get('error', ''), refused)
+        self.assertEqual(broken, get_user_app_setting(self.account, 'transcriber',
+                                                      _layout_setting(found)))
+        reset_page_layout(self.account, 'transcriber.correct')
 
     def test_a_page_key_names_the_closest_namespace(self):
         from django.urls import NoReverseMatch, resolve, reverse

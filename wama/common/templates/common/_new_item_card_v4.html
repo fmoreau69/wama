@@ -76,7 +76,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         résultat en direct garde sa card d'avant : le conteneur ne change rien à son rendu.{% endcomment %}
         {% instant_result_url app_id as instant_url %}
         {% ports_have_group ports 'live' as has_live %}
-        <div class="wama-entry-split{% if instant_url or has_live %} has-result{% endif %}">
+        <div class="wama-entry-split{% if not compose_only %}{% if instant_url or has_live %} has-result{% endif %}{% endif %}">
         <div class="wama-entry-in">
         {% if ports.entry.prompt %}
         {% comment %}Le PROMPT est un port lui aussi (`group='prompt'`) — NON-FICHIER : il reste
@@ -375,7 +375,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% if collapsible %}</div>{% endif %}
         </div>{# wama-entry-in #}
 
-        {% if instant_url or has_live %}
+        {% if not compose_only and instant_url or not compose_only and has_live %}
         {% comment %}LA ZONE DU RÉSULTAT EN DIRECT — rien n'y est mis en file : « Ajouter à la file »
         reste le seul geste qui crée (geste explicite, 2026-11-25).
         · `instant_preview` (§11.11 D bis, 2026-10-16) : le résultat suit la frappe de la consigne

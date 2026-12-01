@@ -910,14 +910,24 @@ def clean_layout(surface: Surface, payload) -> dict:
     members = {m['id'] for group in stacks.values() for m in group[1:]}
     removed = _clean_removed(payload.get('removed'), declared)
     docked = _clean_docked(payload.get('docked'), declared, members)
-    # Une brique RETIRÉE seule dans son panneau n'a plus rien à épingler ; la tête d'une pile
-    # garde l'épinglage du panneau tant que la pile montre une autre brique.
-    lone = set(removed) - set(stacks)
+    # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
+    # `wama-brick-layout.js` `removeBrick`) ; la tête d'une pile garde l'épinglage du panneau tant
+    # que la pile montre une autre brique.
+    lone = (set(removed) - set(stacks)) | {
+        head for head, group in stacks.items() if all(m['id'] in removed for m in group)}
     docked = {edge: kept for edge, kept in (
         (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'frozen': payload.get('frozen') is True,
             'docked': docked, 'stacks': stacks, 'removed': removed}
+
+
+def declared_layout() -> dict:
+    """La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
+    2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
+    d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
+    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+            'stored': False}
 
 
 def _clean_removed(raw, declared: set) -> list:

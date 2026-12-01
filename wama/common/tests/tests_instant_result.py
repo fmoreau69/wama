@@ -74,6 +74,10 @@ class InstantResultGenerationTest(SimpleTestCase):
         self.assertNotIn('_deposit_settings', code, 'la frappe retiendrait les préférences')
         # Une erreur du modèle se DIT dans la zone (502), jamais un 500 muet.
         self.assertIn('status=502', code)
+        # Un résultat SONORE (« Écouter », 2026-12-01) : la glu rend la réponse en flux, que la vue
+        # passe telle quelle — sans cela, la jumelle d'une app de synthèse répondrait du JSON au
+        # lecteur en flux de sa card.
+        self.assertIn('isinstance(result, HttpResponseBase)', code)
         # Rien en file, rien en base : ni création, ni enregistrement, ni tâche.
         for forbidden in ('.objects.create(', '.save(', '.delay(', 'apply_async'):
             self.assertNotIn(forbidden, code)
@@ -140,6 +144,33 @@ class InstantResultCardTest(SimpleTestCase):
         self.assertNotIn('data-instant-mode', text)
         self.assertIn('data-instant-text', text)
         self.assertIn('data-live-copy', text)
+
+    def test_the_studio_card_composes_without_a_live_result(self):
+        """The Studio's card COMPOSES a node and creates nothing (`compose_only`) : no result zone,
+        no « Écouter » there (reverification, 2026-12-01)."""
+        from django.template.loader import render_to_string
+        with mock.patch('wama.common.app_registry.app_instant_preview', return_value=True), \
+                mock.patch('django.urls.reverse', return_value='/composer/instant/'):
+            html = render_to_string('common/_new_item_card_v4.html',
+                                    {'app_id': 'composer', 'prompt_input_id': 'ask', 'compose_only': True})
+        self.assertNotIn('data-wama-live-result', html)
+        self.assertNotIn('has-result', html)
+
+    def test_the_stream_contract_is_read_once_in_the_browser(self):
+        """`audio/L16` + `X-Sample-Rate` (`common/tts/streaming`) is read by the common speech
+        channel (`WamaApp.Speech.streamRate`) — not again by each surface that plays a stream
+        (the assistant's voice, « Écouter »)."""
+        import re
+        root = Path(settings.BASE_DIR) / 'wama/common/static/common/js'
+
+        def code(path):          # the CODE only : a comment may name the contract
+            text = re.sub(r'/\*.*?\*/', '', path.read_text(encoding='utf-8'), flags=re.S)
+            return re.sub(r'(?m)^\s*//.*$|\s//\s.*$', '', text)
+        readers = sorted(p.name for p in root.glob('*.js')
+                         if re.search(r"audio/L16|X-Sample-Rate", code(p)))
+        self.assertEqual(['wama-app-base.js'], readers)
+        for name in ('wama-instant.js', 'wama-assistant-voice.js'):
+            self.assertIn('streamRate(', (root / name).read_text(encoding='utf-8'), name)
 
     def test_the_brick_parses_in_v8(self):
         """Un .js ne casse jamais à la compilation : V8 fait foi (AGENTS.md §JS) — parse sans

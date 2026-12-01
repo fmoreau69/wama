@@ -84,13 +84,16 @@ def tts_via_service(text, model, *, language='fr', voice_preset='default',
 
 
 def tts_stream_via_service(text, model, *, language='fr', voice_preset='default',
-                           speaker_wav=None, options=None, read_timeout=30, user=None):
+                           speaker_wav=None, options=None, read_timeout=30, user=None,
+                           multi_speaker=False, scene_description=''):
     """La même demande AU FIL DE L'EAU (2026-10-28, voix de l'assistant) : rend `(rate, morceaux)`,
     des octets PCM 16 bits mono little-endian à `rate` Hz, lus à mesure que le service les calcule
     (`/tts/stream`). Le premier son est déjà calculé au retour ; fermer l'itérateur abandonne la
-    réponse et arrête le calcul. Mêmes erreurs que `tts_via_service`."""
+    réponse et arrête le calcul. Mêmes erreurs que `tts_via_service`, et le même corps de demande
+    (`_tts_payload`), options du dialogue (Higgs) comprises depuis le 2026-12-01 (« Écouter »)."""
     payload = _tts_payload(text, model, language=language, voice_preset=voice_preset,
-                           speaker_wav=speaker_wav, options=options, user=user)
+                           speaker_wav=speaker_wav, options=options, user=user,
+                           multi_speaker=multi_speaker, scene_description=scene_description)
     resp = _post('/tts/stream', read_timeout, json=payload, stream=True)
     rate = int(resp.headers.get('X-Sample-Rate') or 24000)
 

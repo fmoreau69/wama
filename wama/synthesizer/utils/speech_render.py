@@ -88,6 +88,21 @@ def split_text_into_chunks(text, max_chars):
     return chunks
 
 
+def speech_segments(text, model):
+    """Les SEGMENTS qu'un texte envoie au service pour ce modèle : lui-même s'il tient dans la limite
+    du moteur (`chunk_limit`), sinon ses phrases regroupées sous cette limite. UNE décision pour le
+    fichier (`render_speech`) et pour l'écoute en flux (`views.instant`, 2026-12-01) — sans elle, un
+    texte long partait d'un bloc vers un moteur qui tronque (kokoro au-delà de 400 caractères)."""
+    max_chars = chunk_limit(model)
+    return split_text_into_chunks(text, max_chars) if len(text) > max_chars else [text]
+
+
+def segment_gap(options) -> float:
+    """Le silence (s) posé entre deux segments : la pause de fin de phrase réglée, sinon
+    `CHUNK_GAP_MS` — la découpe par longueur coupe aux fins de phrase."""
+    return options.get('sentence_pause') or CHUNK_GAP_MS / 1000
+
+
 def speech_options(sentence_pause=0.0, clause_pause=0.0, sampling=None) -> dict:
     """Les `options` qu'une synthèse passe au service — ses PAUSES bornées et ses réglages de
     TIRAGE (`param_schema.sampling_options`). UNE construction pour le fichier (`render_speech`)
@@ -135,18 +150,14 @@ def render_speech(text, output_path, *, model, language, voice_preset, speaker_w
     from .audio_processor import process_audio_output
 
     say = console or (lambda _m: None)
-    max_chars = chunk_limit(model)
-    if len(text) > max_chars:
+    chunks = speech_segments(text, model)
+    if len(chunks) > 1:
         say('Texte long détecté, division en segments...')
-        chunks = split_text_into_chunks(text, max_chars)
-    else:
-        chunks = [text]
     say(f'Génération audio: {len(chunks)} segment(s) via service TTS...')
 
     extra = {} if read_timeout is None else {'read_timeout': read_timeout}
     options = speech_options(sentence_pause, clause_pause, sampling)
-    sentence_pause = options['sentence_pause']
-    gap_ms = int(sentence_pause * 1000) if sentence_pause else CHUNK_GAP_MS
+    gap_ms = int(segment_gap(options) * 1000)
     total = len(chunks)
     combined = AudioSegment.empty()
     chunk_files = []

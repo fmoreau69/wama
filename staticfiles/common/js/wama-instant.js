@@ -68,11 +68,12 @@
                     { method: 'POST', body: formOf(zone, text), signal: turn.signal })
         .then(function (r) {
           if (!turn.valid()) return;
-          if (!r.ok || (r.headers.get('Content-Type') || '').indexOf('audio/L16') !== 0) {
+          var rate = Speech.streamRate(r);          // le contrat du flux, lu par le canal commun
+          if (!rate) {
             return r.json().catch(function () { return { error: 'réponse illisible (' + r.status + ')' }; })
               .then(function (data) { throw new Error((data && data.error) || ('erreur ' + r.status)); });
           }
-          var player = Speech.stream(r, parseInt(r.headers.get('X-Sample-Rate'), 10) || 24000);
+          var player = Speech.stream(r, rate);
           playing = player;
           player.addEventListener('ended', function () { if (playing === player) { idle(); say(''); } });
           player.addEventListener('error', function () { if (playing === player) { idle(); say('La lecture a été coupée.'); } });
