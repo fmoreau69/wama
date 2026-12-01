@@ -498,7 +498,7 @@ assumé ET déclaré, ou assumé dont le fichier a disparu, sort en ❌.
 <details><summary>Assumés utilitaires locaux : 13 (chacun avec sa raison — <code>ASSUMED_LOCAL</code>, wama/common/mecanismes.py)</summary>
 
 - `page_pdf.py` — export PDF des présentations et rapports de l'accueil, servis en processus (2026-10-07) — substrat seul, aucune app ; cache indexé par le HTML et la version du rendu
-- `skills_catalog.py` — dérivation d'affichage du catalogue de skills — consommée par la vue `skills_catalog` seule
+- `skills_catalog.py` — lecture des skills des cinq familles — consommée par la vue `skills_catalog`, les fiches du registre `skills` et l'outil `dev_read_skill`
 - `format_policy.py` — politique de formats de POIDS de modèle — chaîne modèles
 - `front_matter.py` — en-tête `---` d'un texte (SKILL.md, réponse d'olmOCR-2) — trois lecteurs, une lecture
 - `html_render.py` — rendu HTML→PDF par Chromium — converter, avatar 3D (lanceur), export PDF des pages de l'accueil (2026-10-07), vidéos d'une présentation jouables dans son PDF (2026-11-19, `pdf_pages.embed_videos`)

@@ -758,6 +758,21 @@ def dev_read_output(user, path: str) -> dict:
     return out
 
 
+def dev_read_skill(user, name: str = '') -> dict:
+    """Les SKILLS de WAMA — ses procédures (diagnostiquer une réponse fausse : `diagnostic-assistant` ; revérifier : `reverif` ; prouver une garde : `contre-epreuve`…), ses compétences, ses consignes de rôle. Sans `name` : la LISTE (nom, famille, description sur laquelle on choisit). Avec `name` : le texte du skill. Lire celui qui s'applique AVANT d'agir. Un skill de développement est écrit pour un agent qui a le dépôt et le shell : en suivre la méthode avec tes outils, et déléguer à Claude Code ce qui exige le shell (lancer des tests, commiter)."""
+    from wama.common.services import skills_catalog
+    if not (name or '').strip():
+        listed = skills_catalog.entries()
+        return {'skills': [{'name': n, 'family': e['family_label'],
+                            'chosen_by': e['selection'], 'description': e['description']}
+                           for n, e in listed.items()],
+                'count': len(listed)}
+    found = skills_catalog.read_skill(name)
+    if found is None:
+        raise DevToolError(f"skill inconnu : {name!r} — appeler sans nom pour la liste")
+    return found
+
+
 def _model_of_output(relative: str) -> str:
     """La clé du MODÈLE qu'une sortie de rôle concerne — son manifeste `model`, ou le modèle dont
     elle écrit le backend — sinon ''."""
@@ -821,7 +836,8 @@ from wama.common.services.dev_inspect import (  # noqa: E402 — après DevToolE
 
 DEV_TOOLS = {fn.__name__: fn for fn in (dev_run_role, dev_sandbox, dev_regen_check,
                                          dev_claude_code, dev_job_status, dev_read_report,
-                                         dev_list_jobs, dev_read_output, dev_db_query, dev_db_schema,
+                                         dev_list_jobs, dev_read_output, dev_read_skill,
+                                         dev_db_query, dev_db_schema,
                                          dev_read_log, dev_read_code, dev_list_code,
                                          dev_search_code, dev_list_operations,
                                          dev_run_operation)}

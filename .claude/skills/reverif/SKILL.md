@@ -24,6 +24,34 @@ Une ligne par LIVRABLE (fonction, critère, gabarit, doc, retrait) : c'est la ta
 les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se nomme (cf.
 `/cloture §0` pour le départager par la date).
 
+## 0 bis. Un relecteur au CONTEXTE NEUF — lancé avant ma propre relecture
+
+> Ajouté le 2026-12-01 (accord de Fabien, `WAMA_HARNESS §7.5` c — repris de Superpowers,
+> `requesting-code-review`, sans le plugin). Le cas qui le motive : le 29/11, ma revérification
+> de midi n'avait pas vu que la page « Mes souvenirs » était FERMÉE à 8 comptes sur 18 — le
+> navigateur l'a vu le soir. Une session qui se relit hérite de ses angles morts ; un relecteur
+> qui n'a pas vu le raisonnement n'en hérite pas.
+
+- **Le lancer DÈS l'inventaire (§0), en tâche de fond**, avant de lire soi-même : ce qu'il trouve
+  ne doit pas être orienté par ce que j'ai déjà conclu, et je ne dois pas attendre son verdict
+  pour faire le §1.
+- **Un agent NEUF, jamais un `fork`** (le fork hérite de toute la conversation, donc de mes
+  conclusions) : outil Agent, `subagent_type` `general-purpose`.
+- **Il reçoit** : la liste des commits à relire (shas) et des fichiers, qu'il ouvre LUI-MÊME
+  (`git show`, `git diff <base>..HEAD -- <fichiers>`) ; la demande de Fabien **dans ses mots** ;
+  les règles à appliquer, par leur domicile — `AGENTS.md` (vérifier la route, centralisation,
+  tests génériques, langue des identifiants, un monde n'est pas un sous-dossier), les quatre
+  questions du §1 ci-dessous, `WAMA_MECANISMES.md`, `ROUTE §S` et `§10.5`.
+- **Il ne reçoit PAS** : mes conclusions, mon résumé de session, les messages de commit (ils
+  portent mes justifications), ni ce que je crois avoir vérifié.
+- **Ses bornes** : lecture seule — ni édition, ni commit, ni test lancé (la base de test est
+  partagée par les instances). Il rend une liste d'écarts classés (bloquant / à corriger /
+  remarque), chacun avec `fichier:ligne` et ce qui le fonde.
+- **Son rapport n'est pas une mesure** (`AGENTS.md`, « une mesure bat N citations ») : chaque
+  écart se confronte au code — ouvrir la ligne — avant d'entrer dans la table du §5, comme
+  confirmé, infirmé (avec la ligne qui l'infirme) ou à trancher par Fabien. Un écart infirmé se
+  dit aussi : c'est ce qui permet de juger le relecteur au fil des passes.
+
 ## 1. Aligné — la seule étape propre à ce skill
 
 Pour CHAQUE livrable, quatre questions, chacune tranchée par une lecture :
@@ -229,6 +257,7 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
 
 | étape | verdict | preuve (une donnée, jamais « oui ») |
 |---|---|---|
+| 0 bis relu à neuf | ✓/✗ | écarts du relecteur : confirmés / infirmés (ligne) / à trancher |
 | 1 aligné | ✓/✗ par livrable | la section de ROUTE ; l'écart trouvé et son sort (ramené / consigné) |
 | 2 testé | ✓/✗ | chiffre MESURÉ, noms des rouges et à qui ; gardes → tests ; contre-épreuves |
 | 3 consigné | ✓/✗ | `doc_facts --check`, `check_docs`, docs touchées, `R<n>` |

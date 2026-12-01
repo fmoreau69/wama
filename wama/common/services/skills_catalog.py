@@ -1,5 +1,6 @@
 """
-Catalogue des SKILLS de prompt — vue DÉRIVÉE, sans registre propre.
+Catalogue des SKILLS des cinq familles — la lecture DÉRIVÉE que partagent la page, les fiches du
+registre `skills` (`entries`, depuis le 2026-12-01) et l'outil de l'assistant (`read_skill`).
 
 POURQUOI CETTE PAGE (demande de Fabien, 2026-08-27)
 
@@ -200,9 +201,10 @@ def _skills_agent() -> list:
     le format à frontmatter, et d'où sa présence ici : sans elle, la page prétendrait montrer
     « les consignes données aux modèles » en en cachant un tiers.
 
-    ⚠ Elles ne sont PAS résolues par WAMA : aucun code du dépôt ne les charge. Leur
-    « consommateur » est le harnais de l'agent, ce qu'on affiche tel quel plutôt que de laisser
-    croire à un orphelin.
+    Deux agents les choisissent : le harnais de l'agent de développement (Claude Code, lancé à la
+    racine du dépôt, y compris par la délégation de l'assistant), et depuis le 2026-12-01
+    l'assistant lui-même, qui les liste et les lit par leur nom (`dev_tools.dev_read_skill`, par
+    `entries` et `read_skill` ci-dessous). Ni l'un ni l'autre ne passe par `prompt_skills`.
     """
     dossier = _racine() / DOSSIER_SKILLS_AGENT
     sorties = []
@@ -234,7 +236,9 @@ def _skills_agent() -> list:
             'resume': meta.get('description') or _resume(corps),
             'texte': corps, 'lignes': len(corps.splitlines()),
             'consommateurs': [f"Harnais d'agent · <code>{DOSSIER_SKILLS_AGENT}/"
-                              f"{p.parent.name}/</code> (choisi sur description)"],
+                              f"{p.parent.name}/</code> (choisi sur description)",
+                              f"Assistant · <code>dev_read_skill('{meta.get('name') or p.parent.name}')"
+                              f"</code> (développeurs et administrateurs)"],
             'selection': 'agent', 'gabarit': False, 'orphelin': False,
         })
     return sorties
@@ -317,12 +321,11 @@ def synthese() -> dict:
     skills += roles
     skills += agents
 
-    # ⚠ DEUX totaux, et les nommer mal se paie tout de suite : `total` doit rester le nombre de
-    # ce que la page LISTE (sinon `sum(par_famille) != total`, et deux gardes préexistantes le
-    # signalent aussitôt — elles l'ont fait). Le compte des skills de PROMPT est un total à part,
-    # parce que c'est LUI que le registre `skills` publie (`_count_skills` → `skills_catalog()`).
-    # Les confondre ferait afficher deux nombres différents pour la même chose sur la page et
-    # sur la carte des registres, et on chercherait longtemps lequel ment.
+    # `total` est le nombre de ce que la page LISTE (sinon `sum(par_famille) != total`), et c'est
+    # aussi, depuis le 2026-12-01, ce que publie le registre `skills` (décision de Fabien : « les
+    # skills de dev entrent dans le registre des skills » — il ne comptait que ceux de prompt, et
+    # la page et la carte des registres affichaient deux nombres pour la même chose).
+    # `total_prompt` reste une statistique de la page : les consignes que choisit le CODE de WAMA.
     total_prompt = sum(1 for s in skills if s['famille'] in ('enrichissement', 'role', 'repli'))
 
     return {
@@ -344,6 +347,38 @@ def synthese() -> dict:
         # relit comme un oubli.
         'declarations': _declarations(),
     }
+
+
+def entries() -> dict:
+    """Les fiches du registre `skills` : chaque skill des cinq familles, par NOM.
+
+    Une seule lecture, celle de la page (`synthese`) : le registre, la page et l'assistant
+    (`dev_tools.dev_read_skill`) disent la même chose. Un nom est unique d'une famille à l'autre
+    (garde `tests_skills_catalog`) — c'est lui qu'on donne pour lire un skill.
+    `description` est le texte sur lequel on CHOISIT le skill (la `description` du frontmatter
+    pour un skill d'agent, la première phrase utile sinon) ; `selection` dit qui le choisit
+    (`code` : WAMA par sa déclaration ; `agent` : un agent sur sa description).
+    """
+    return {s['nom']: {'family': s['famille'], 'family_label': s['famille_label'],
+                       'selection': s['selection'], 'description': s['resume'],
+                       'lines': s['lignes'], 'template': s['gabarit']}
+            for s in synthese()['skills']}
+
+
+def read_skill(name: str):
+    """`{name, family, family_label, selection, description, text}` du skill `name`, ou None.
+
+    Le texte est celui que lit son consommateur : le corps d'un SKILL.md (sans le frontmatter,
+    dont la `description` est rendue à part), un fichier de consigne tel quel — un gabarit
+    `.format()` garde ses `{…}` (`template`).
+    """
+    name = (name or '').strip()
+    for s in synthese()['skills']:
+        if s['nom'] == name:
+            return {'name': name, 'family': s['famille'], 'family_label': s['famille_label'],
+                    'selection': s['selection'], 'description': s['resume'],
+                    'template': s['gabarit'], 'text': s['texte']}
+    return None
 
 
 def _declarations() -> list:

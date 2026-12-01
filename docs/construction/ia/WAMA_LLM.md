@@ -355,6 +355,18 @@ inutile ou un assistant sans posture.
 > consignes de DÉVELOPPEMENT (`.claude/skills/`, cf. `ROADMAP §16.7`). Deux formats, parce que
 > deux mécanismes de SÉLECTION — pas deux goûts. Mettre un frontmatter sur `imager-image.md`
 > n'apporterait rien : personne ne le choisit, il se calcule.
+>
+> ✅ **2026-12-01 — le REGISTRE `skills` porte les cinq familles, et l'assistant les lit**
+> (décision de Fabien : « les skills de dev entrent dans le registre des skills » ; l'assistant
+> « doit pouvoir accéder à tous les skills » pour se diagnostiquer et s'améliorer). Le registre
+> ne comptait que les skills de prompt (20) quand sa page en listait 56 (6 enrichissement ·
+> 13 rôle · 1 repli · 14 `role_dev` · 22 `dev_agent`, mesuré ce jour) : ses fiches sont
+> désormais celles de la page, par nom (`skills_catalog.entries` — un nom est unique d'une
+> famille à l'autre, garde `tests_skills_catalog`). L'assistant d'un développeur les liste et
+> les lit par leur nom (`dev_tools.dev_read_skill`), et sa compétence `assistant-dev` lui dit de
+> lire celui qui s'applique avant d'agir. La frontière de format ci-dessus ne bouge pas : on lit
+> chaque famille telle que son consommateur la lit, on ne la convertit pas. Contexte et
+> mesures : `WAMA_HARNESS §7.5`.
 
 | Famille (vision §9) | Réalité dans le code | État |
 |---|---|---|

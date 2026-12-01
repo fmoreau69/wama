@@ -176,18 +176,19 @@ class CinqFamillesTest(TestCase):
                 self.assertEqual('role_dev', s['famille'],
                                  f"{s['nom']} : un gabarit hors des rôles wama-dev-ai")
 
-    def test_le_registre_publie_le_compte_des_skills_de_PROMPT_pas_celui_de_la_page(self):
-        """Deux totaux, deux sens — et c'est le NOM qui doit les tenir séparés.
-
-        `total` = ce que la page liste (5 familles) ; `total_prompt` = ce que publie le registre
-        `skills`. Ma première rédaction les avait intervertis, et deux gardes préexistantes
-        l'ont attrapé en une seconde (`sum(par_famille) != total`). Les confondre afficherait
-        deux nombres différents pour la même chose ici et sur la carte des registres.
-        """
-        from wama.common.registries import overview
+    def test_the_registry_publishes_every_family_the_page_lists(self):
+        """Le registre `skills` et sa page disent la MÊME chose (décision de Fabien, 2026-12-01 :
+        « les skills de dev entrent dans le registre des skills »). Jusque-là le registre ne
+        comptait que les skills de prompt (`total_prompt`, gardé comme statistique de la page),
+        et la carte des registres affichait un autre nombre que la page qu'elle désigne."""
+        from wama.common.registries import get, overview
         cat = synthese()
-        registre = next(r for r in overview() if r['key'] == 'skills')['total']
-        self.assertEqual(registre, cat['total_prompt'])
+        registry = get('skills')
+        self.assertEqual(next(r for r in overview() if r['key'] == 'skills')['total'],
+                         cat['total'])
+        entries = registry.entries()
+        self.assertEqual({s['nom'] for s in cat['skills']}, set(entries))
+        self.assertEqual(set(FAMILLES), {e['family'] for e in entries.values()})
         self.assertGreater(cat['total'], cat['total_prompt'])
 
     def test_les_declarations_montrent_AUSSI_les_apps_sans_champ_prompt(self):
@@ -203,6 +204,12 @@ class CinqFamillesTest(TestCase):
         # Un fichier SANS frontmatter ne doit pas perdre son corps.
         self.assertEqual(({}, 'nu'), _frontmatter('nu'))
 
+    def test_a_skill_name_is_unique_across_the_five_families(self):
+        """Un skill se lit par son NOM (`read_skill`, l'outil de l'assistant) et le registre le
+        range par nom : deux familles qui porteraient le même nom s'écraseraient en silence."""
+        names = [s['nom'] for s in synthese()['skills']]
+        self.assertEqual(sorted(n for n in set(names) if names.count(n) > 1), [])
+
     def test_les_deux_dossiers_declares_existent(self):
         from django.conf import settings
         from pathlib import Path
@@ -210,3 +217,47 @@ class CinqFamillesTest(TestCase):
             with self.subTest(dossier=rel):
                 self.assertTrue((Path(settings.BASE_DIR) / rel).is_dir(),
                                 f"{rel} déclaré mais absent — la famille serait vide en silence")
+
+
+class ReadingASkillByItsNameTest(SimpleTestCase):
+    """L'assistant d'un développeur lit tout skill par son nom (`dev_tools.dev_read_skill`,
+    2026-12-01) — par la lecture de la page, jamais une seconde."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.by_family = {}
+        for s in synthese()['skills']:
+            cls.by_family.setdefault(s['famille'], s)
+
+    def test_an_agent_skill_is_read_without_its_front_matter(self):
+        from wama.common.services.skills_catalog import read_skill
+        skill = self.by_family['dev_agent']
+        found = read_skill(skill['nom'])
+        self.assertEqual(found['description'], skill['resume'])
+        self.assertTrue(found['text'].strip())
+        self.assertFalse(found['text'].lstrip().startswith('---'), found['text'][:80])
+
+    def test_every_family_reads_the_text_its_consumer_reads(self):
+        from wama.common.services.skills_catalog import read_skill
+        for family, skill in self.by_family.items():
+            with self.subTest(family=family):
+                found = read_skill(skill['nom'])
+                self.assertEqual((found['family'], found['text']), (family, skill['texte']))
+
+    def test_an_unknown_name_reads_nothing(self):
+        from wama.common.services.skills_catalog import read_skill
+        self.assertIsNone(read_skill('no-such-skill-anywhere'))
+        self.assertIsNone(read_skill(''))
+
+    def test_the_assistant_tool_lists_then_reads(self):
+        from wama.common.services import dev_tools
+        listed = dev_tools.dev_read_skill(None)
+        self.assertEqual(listed['count'], len(listed['skills']))
+        names = {s['name'] for s in listed['skills']}
+        self.assertIn(self.by_family['dev_agent']['nom'], names)
+        self.assertIn(self.by_family['role_dev']['nom'], names)
+        read = dev_tools.dev_read_skill(None, self.by_family['dev_agent']['nom'])
+        self.assertEqual(read['text'], self.by_family['dev_agent']['texte'])
+        with self.assertRaises(dev_tools.DevToolError):
+            dev_tools.dev_read_skill(None, 'no-such-skill-anywhere')

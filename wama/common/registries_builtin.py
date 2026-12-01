@@ -282,19 +282,24 @@ def _refresh_skills() -> RefreshResult:
     contrôle générique d'idempotence, pas à la lecture : les deux passages rendaient le même
     chiffre, ce qui ressemblait à un résultat stable.
     """
+    from .services import skills_catalog
     from .utils import prompt_skills
-    avant = set(prompt_skills.skills_catalog())
+    avant = set(skills_catalog.entries())
     vidées = len(prompt_skills._cache)
     prompt_skills._cache.clear()
-    apres = set(prompt_skills.skills_catalog())
+    apres = set(skills_catalog.entries())
     return RefreshResult(ok=True, added=len(apres - avant), removed=len(avant - apres),
                     updated=len(apres & avant), total=len(apres),
                     messages=(f"cache vidé ({vidées} entrée(s)) — fichiers relus à la demande",))
 
 
+def _entries_skills() -> dict:
+    from .services import skills_catalog
+    return skills_catalog.entries()
+
+
 def _count_skills() -> int:
-    from .utils import prompt_skills
-    return len(prompt_skills.skills_catalog())
+    return len(_entries_skills())
 
 
 def _file_skill_names() -> list:
@@ -303,10 +308,16 @@ def _file_skill_names() -> list:
 
 
 register(Registry(
-    key='skills', label='Skills de prompt', nature=REDECLARATION,
-    source="Fichiers `wama/common/prompt_skills/*.md` (système) et lignes `common.PromptSkill` "
-           "(un auteur et une portée ; système une fois promues)",
-    refresh=_refresh_skills, count=_count_skills,
+    # Les CINQ familles depuis le 2026-12-01 (décision de Fabien : « les skills de dev entrent
+    # dans le registre des skills ») — il ne comptait que les skills de prompt, quand sa page
+    # montrait les cinq. Les lignes d'auteur (`PromptSkill`) restent des skills de PROMPT : c'est
+    # la seule famille qu'un compte écrit, d'où `in_code` lu sur leurs seuls fichiers.
+    key='skills', label='Skills', nature=REDECLARATION,
+    source="Fichiers `wama/common/prompt_skills/*.md` (skills de prompt et compétences de "
+           "l'assistant, système) et lignes `common.PromptSkill` (un auteur et une portée ; "
+           "système une fois promues), consignes des rôles `wama-dev-ai/prompts/*.txt`, skills "
+           "de développement `.claude/skills/*/SKILL.md`",
+    refresh=_refresh_skills, count=_count_skills, entries=_entries_skills,
     permission='auth', on_startup=False,
     # Sa page, enfin (27/08). Il était le seul registre de la carte à n'en désigner aucune :
     # le catalogue n'était lisible que par l'assistant et wama-dev-ai.
@@ -316,8 +327,12 @@ register(Registry(
     provenance=MIXED, owner_model='common.PromptSkill', owner_key='name',
     in_code=lambda name: name in _file_skill_names(), access_kind='skill',
     doc='docs/construction/ia/WAMA_LLM.md',
-    description="Vide le cache de lecture des skills : un `.md` modifié à chaud est repris sans "
-                "redémarrage. Sans effet de bord partagé, donc ouvert à tout compte connecté.",
+    description="Les consignes données aux modèles, en cinq familles selon QUI les choisit : le "
+                "code de WAMA (enrichissement d'un prompt, compétence de l'assistant, repli, rôle "
+                "de wama-dev-ai) ou un agent sur leur description (skills de développement, que "
+                "Claude Code et l'assistant d'un développeur lisent par leur nom). Actualiser "
+                "vide le cache de lecture : un `.md` modifié à chaud est repris sans redémarrage. "
+                "Sans effet de bord partagé, donc ouvert aux développeurs.",
 ))
 
 

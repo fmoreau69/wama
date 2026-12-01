@@ -275,15 +275,16 @@ Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des pho
 
 Conteneurs que WAMA Data sait ÉCRIRE : `.wdat` natif et `.trip` pour la compatibilité BIND. Un moteur, N schémas — ajouter un format = déposer un module, jamais éditer le moteur (G1).
 
-### Skills de prompt
+### Skills
 
 - **Clé** : `skills` — Registre en mémoire, peuplé par import
-- **Source** : Fichiers `wama/common/prompt_skills/*.md` (système) et lignes `common.PromptSkill` (un auteur et une portée ; système une fois promues)
+- **Source** : Fichiers `wama/common/prompt_skills/*.md` (skills de prompt et compétences de l'assistant, système) et lignes `common.PromptSkill` (un auteur et une portée ; système une fois promues), consignes des rôles `wama-dev-ai/prompts/*.txt`, skills de développement `.claude/skills/*/SKILL.md`
 - **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `common.PromptSkill` ; famille d'accès `skill`
 - **Page dans WAMA** : `/common/skills/`
 - **Doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
+- **Citable dans une doc** : `WAMA:FAIT(skills/<clé>/<champ>)`
 
-Vide le cache de lecture des skills : un `.md` modifié à chaud est repris sans redémarrage. Sans effet de bord partagé, donc ouvert à tout compte connecté.
+Les consignes données aux modèles, en cinq familles selon QUI les choisit : le code de WAMA (enrichissement d'un prompt, compétence de l'assistant, repli, rôle de wama-dev-ai) ou un agent sur leur description (skills de développement, que Claude Code et l'assistant d'un développeur lisent par leur nom). Actualiser vide le cache de lecture : un `.md` modifié à chaud est repris sans redémarrage. Sans effet de bord partagé, donc ouvert aux développeurs.
 
 ### Sources externes
 
