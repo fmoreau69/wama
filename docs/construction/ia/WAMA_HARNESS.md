@@ -787,11 +787,12 @@ des rôles déclarés (`tests_delegation.test_the_specialised_agents_are_declare
 ✅ Ce qu'il a aujourd'hui : `search_web` et `read_web_page` (mesuré le 26/11 : `read_web_page` ne
 lit que le HTML et le texte brut, `web_search.py:97` — pas le JSON des API d'OpenAlex ou de HAL, ni
 l'Atom d'arXiv ; il lit donc les pages de résumé, `arxiv.org/abs/…`, les notices HAL, `doi.org`).
-⏳ Ce qu'il recevra **sans câblage** : l'outil de recherche de publications du Bibliographer
-(`ROADMAP §33`, marche M1) — les outils d'un sous-agent DÉRIVENT des marques de lecture
-(`tool_api.sub_agent_tools`, `tool_api.py:193-198`) ; la consigne le dit déjà (« quand un outil de
-recherche de publications est dans ta liste, l'employer d'abord »), et nommera l'outil quand il
-existera. ⏳ Pour cartographier un champ entier (des dizaines de travaux, proximités, groupes), il
+✅ *2026-12-01* : il l'a reçu **sans câblage**, comme prévu — l'outil `search_publications`
+(`ROADMAP §33`, marche M1 : OpenAlex, Crossref, HAL et arXiv interrogés ensemble, notices fusionnées
+par DOI) est marqué lecture, donc dans `tool_api.sub_agent_tools` (garde
+`tests_publication_sources.ToolTest`) ; sa consigne le NOMME désormais, demande une recherche par
+combinaison de facettes et de rapporter une base en défaut comme un trou, pas comme un résultat
+vide. ⏳ L'éprouver par un vrai `/concile`. ⏳ Pour cartographier un champ entier (des dizaines de travaux, proximités, groupes), il
 recommande une EXPLORATION du Bibliographer, que l'assistant lance — un sous-agent ne lance aucune
 tâche (§7.4, « deux limites voulues »). ⚠ Non éprouvé par un vrai modèle à cette date.
 

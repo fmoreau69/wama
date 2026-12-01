@@ -883,6 +883,67 @@ def read_web_page(user, url: str, max_chars: int = 8000) -> dict:
         return {'error': f'Lecture impossible : {e}'}
 
 
+#: Longueur d'un résumé rendu par `search_publications` — de quoi juger, pas de quoi tout lire.
+PUBLICATION_ABSTRACT_CHARS = 600
+#: Auteurs nommés par notice ; au-delà, leur nombre seul.
+PUBLICATION_AUTHORS_SHOWN = 8
+
+
+@tool_effect(READ)
+def search_publications(user, query: str, max_results: int = 10, sources=None,
+                        year_from: int = None, year_to: int = None) -> dict:
+    """
+    Search the SCHOLARLY literature directly in the publication databases WAMA connects to (the
+    `sources` field of the result names them) — records with DOI, authors, year, venue, abstract
+    and links.
+
+    Prefer it to `search_web` for any question about publications: it returns verified records,
+    merged across databases by DOI. Query in the language of the literature (usually English;
+    HAL also indexes French), with the key terms only. Cite each work by its DOI (else its arXiv
+    or HAL identifier) and never cite a work this tool or a page you opened did not return.
+
+    Args:
+        query:       Free-text search terms (topic, method, equipment, author name).
+        max_results: 1-25 records (default 10), after merging.
+        sources:     Optional subset of databases by key, e.g. ["hal", "arxiv"] (default: all).
+        year_from:   Optional first publication year.
+        year_to:     Optional last publication year.
+
+    Returns:
+        {"results": [{"title", "authors", "year", "venue", "doi", "url", "pdf_url", "abstract",
+          "ids", "cited_by_count", "found_in"}], "count": int,
+         "sources": {database: {"count"} | {"error"}}, "attributions": [str]}
+    """
+    if refusal := _signed_in_refusal(user, "Recherche de publications"):
+        return refusal
+    if isinstance(sources, str):
+        sources = [s.strip() for s in sources.split(',') if s.strip()]
+    try:
+        from wama.common import external_sources
+        from wama.common.publications import search
+        found = search(user, query, sources=sources or None, max_results=max_results,
+                       year_from=year_from, year_to=year_to)
+    except Exception as e:
+        return {'error': f'Recherche de publications indisponible : {e}'}
+    results = []
+    for row in found['results']:
+        authors = row.get('authors') or []
+        names = [a.get('name') for a in authors[:PUBLICATION_AUTHORS_SHOWN] if a.get('name')]
+        abstract = row.get('abstract') or ''
+        results.append({
+            'title': row.get('title'), 'authors': names, 'authors_count': len(authors),
+            'year': row.get('year'), 'venue': row.get('venue'), 'doi': row.get('doi'),
+            'url': row.get('url'), 'pdf_url': row.get('pdf_url'), 'kind': row.get('kind'),
+            'abstract': (abstract[:PUBLICATION_ABSTRACT_CHARS] + '…'
+                         if len(abstract) > PUBLICATION_ABSTRACT_CHARS else abstract),
+            'ids': row.get('ids'), 'cited_by_count': row.get('cited_by_count'),
+            'found_in': row.get('found_in')})
+    used = {s for row in results for s in row['found_in'] or ()}
+    return {'results': results, 'count': len(results), 'sources': found['sources'],
+            'attributions': [external_sources.get(s).attribution for s in sorted(used)
+                             if external_sources.get(s).attribution]}
+
+
 
 # ===========================================================================
 # Tool dispatcher (used by the agentic loop in views.py)
@@ -5522,6 +5583,9 @@ TOOL_REGISTRY = {
     # caractères) ; refus des non-identifiés écrit DANS les corps (cf. leur commentaire).
     'search_web':    search_web,
     'read_web_page': read_web_page,
+    # Les bases de PUBLICATIONS scientifiques (ROADMAP §33, marche M1) — LECTURE SEULE,
+    # transverse ; refus des non-identifiés DANS le corps, comme la recherche web.
+    'search_publications': search_publications,
     # Intake (WAMA_LLM.md §Intake universel) — inspect = LECTURE SEULE (cibles par PORT,
     # jamais à plat) ; add_to_media_library = la seule écriture, rôle FOURNI jamais deviné ;
     # refus des non-identifiés DANS les corps (outil sans app = autorisé à tous).

@@ -225,6 +225,73 @@ def exhausted(source: str, scope: str, model: str = '', now: float = None) -> st
     return ''
 
 
+# ── Le ralentisseur (2026-12-01, ROADMAP §33 marche M1) ────────────────────────────────────
+#
+# Compter ne suffit pas à une source qui impose un RYTHME : arXiv veut « une requête toutes les
+# trois secondes, pour toutes les machines qu'on contrôle », Crossref une par seconde. Le compte
+# glissant arrondit (une fenêtre de 3 s qui vient de servir un appel peut paraître libre à mi-
+# chemin) : il dit si un plafond est ATTEINT, pas QUAND rappeler. Le ralentisseur découpe le temps
+# en créneaux de la durée qu'imposent les plafonds déclarés, et chaque appel RÉSERVE le sien dans
+# le cache partagé (`cache.add`, atomique sous Redis) : deux processus ne prennent jamais le même.
+
+PACE_PREFIX = 'wama:quota:slot:'
+
+
+def pace_interval(source: str) -> float:
+    """L'écart minimal entre deux appels que les plafonds DÉCLARÉS de `source` imposent, en
+    secondes — la fenêtre divisée par le nombre d'appels admis, le plus strict de tous ; 0 quand
+    la source ne déclare rien. Un plafond qui ne vise que certains modèles n'y compte pas."""
+    return max((q.window_s / q.count for q in _declared(source)
+                if q.unit == REQUESTS and q.count > 0 and not q.models), default=0.0)
+
+
+def wait_for_room(source: str, scope: str, model: str = '', *, max_wait_s: float = 10.0,
+                  sleep=time.sleep, clock=time.time) -> bool:
+    """Attend que `source` puisse recevoir un appel de cette clé, au plus `max_wait_s` secondes.
+    Rend False — sans attendre — si un plafond APPRIS est atteint (un refus réel l'a fixé, sa
+    fenêtre peut être d'un jour), ou si aucun créneau ne se libère à temps.
+
+    Un créneau dure `pace_interval(source)`. Un appel tout de suite prend le créneau en cours ET le
+    suivant (sinon l'appelant suivant partirait au début du prochain, moins d'un intervalle après) ;
+    sinon il attend le début du premier créneau libre. Sans cache, on perd le rythme, jamais
+    l'appel."""
+    for quota in _learned(source, scope, model):
+        if used(source, scope, quota.bucket(model), quota.unit, quota.window_s, clock()) >= quota.count:
+            return False
+    interval = pace_interval(source)
+    if interval <= 0:
+        return True
+    from django.core.cache import cache
+    now = clock()
+    current = int(now // interval)
+    last = int((now + max_wait_s) // interval)
+    timeout = int(max_wait_s + 3 * interval) + 5
+
+    def take(slot: int) -> bool:
+        return bool(cache.add(f'{PACE_PREFIX}{source}:{scope}:{slot}', 1, timeout=timeout))
+
+    def wait_until(slot: int) -> bool:
+        delay = slot * interval - clock()
+        if delay > max_wait_s:
+            return False
+        if delay > 0:
+            sleep(delay)
+        return True
+
+    try:
+        if take(current + 1):
+            if take(current):
+                return True
+            return wait_until(current + 1)
+        for slot in range(current + 2, last + 1):
+            if take(slot):
+                return wait_until(slot)
+    except Exception:
+        logger.debug('[quota] ralentisseur sans cache (%s)', source, exc_info=True)
+        return True
+    return False
+
+
 def unavailable_keys(keys, scope_of) -> dict:
     """{model_key: motif} des clés de catalogue `<source>:<modèle>` que le tirage automatique doit
     écarter : source notée saturée (refus récent, panne) ou quota atteint. `scope_of(source)` :

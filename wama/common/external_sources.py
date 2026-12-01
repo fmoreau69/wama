@@ -255,6 +255,11 @@ KINDS = {
     #: l'utilisateur saisit en connectant le dossier, et le secret vit sur le MONTAGE (chiffré),
     #: pas au profil : un même compte peut connecter plusieurs nuages.
     'stockage':  'Stockage de fichiers',
+    #: Bases de PUBLICATIONS scientifiques (2026-12-01, décisions de Fabien D2/D4/D11 du ROADMAP
+    #: §33) : ce qu'interroge le Bibliographer, et l'outil de recherche de publications de
+    #: l'assistant. Une famille à part de `recherche` : ces sources rendent des NOTICES (DOI,
+    #: auteurs, références), pas des pages web.
+    'publications': 'Publications scientifiques',
     #: Service d'embeddings et de RAG DISTANT dont la clé se pose AVANT que WAMA ne s'en serve
     #: (2026-10-13, ILaaS) : famille à part de `llm` exprès — une source `llm` fait lire ses
     #: modèles dès que sa clé est posée (`api_keys.store_key`) et ses modèles de chat entrent au
@@ -943,6 +948,98 @@ SOURCES: tuple[ExternalSource, ...] = (
         "défi, seul DuckDuckGo répond). Vie privée, pas fiabilité",
         kind='recherche', scope=LOCAL, setting='SEARXNG_URL', env='SEARXNG_URL',
         address_editable=True),
+
+    # ── Bases de publications scientifiques (2026-12-01, ROADMAP §33, marche M1) ────────────
+    # Les sept sources du premier jet (décision D4 de Fabien). Chaque limite déclarée a été LUE sur
+    # la page officielle le 2026-12-01 ; celle qu'on n'a pas pu lire n'est pas déclarée et
+    # s'apprend au premier refus (`source_quota`). Les autres bases (Scopus, Web of Science, IEEE,
+    # CORE, Lens, DOAJ, PubMed…) se déclarent avec leur connecteur — §33.3 les liste.
+    # ⚠ Une limite comptée PAR ADRESSE IP (arXiv, OpenAlex sans clé, OpenCitations) vaut pour
+    # toute l'instance : la portée `instance` du compte commun la tient pour tous ceux qui n'ont
+    # pas de clé. Une clé personnelle n'y change rien quand la limite n'est pas attachée à la clé.
+    # D11 (décision de Fabien) : le pool « poli » de Crossref s'ouvre par une ADRESSE DE CONTACT
+    # (`mailto`), que chacun pose lui-même au profil — jamais l'adresse de son compte d'office. Elle
+    # se range comme une clé (chiffrée, au profil, `user_key`) : depuis le 2026-07-21 Crossref
+    # compte ses limites PAR adresse, la portée du compte commun suit donc la personne. Sans
+    # adresse, le pool public.
+    ExternalSource(
+        'crossref', 'Crossref', 'https://api.crossref.org',
+        "Autorité des DOI : notice d'un DOI, recherche bibliographique, titre → DOI, références "
+        "déposées, financeurs — Bibliographer et recherche de publications de l'assistant",
+        kind='publications', user_key=True,
+        api_key_env='CROSSREF_MAILTO', api_key_optional=True,
+        api_key_label='Adresse e-mail de contact (pool « poli » de Crossref)',
+        api_key_help_url='https://www.crossref.org/documentation/retrieve-metadata/rest-api/'
+                         'access-and-authentication/',
+        # Page « Access and authentication » : recherches et filtres, 1 requête/s au pool public
+        # (3 au pool poli), concurrence 1 ; une notice par DOI, 5/s. On déclare la plus stricte.
+        quotas=(Quota(1, 1),),
+        doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'openalex', 'OpenAlex', 'https://api.openalex.org',
+        "Index ouvert le plus large (CC0) : identifiants croisés, auteurs ORCID, institutions ROR, "
+        "thèmes, accès ouvert, références et citations — Bibliographer et recherche de "
+        "publications de l'assistant",
+        kind='publications', user_key=True,
+        api_key_env='OPENALEX_API_KEY', api_key_optional=True,
+        api_key_label="Clé d'API OpenAlex (gratuite)",
+        api_key_help_url='https://openalex.org/settings/api-key',
+        # Page « Rate limits and authentication » : 10 requêtes/s sans clé (par adresse IP), 30 avec
+        # une clé gratuite ; budget de 1 $ par jour et par clé (un dixième sans clé), remis à zéro à
+        # minuit UTC. Le budget est en DOLLARS (une recherche coûte plus qu'une notice) : il n'est
+        # pas déclaré ici, son refus s'apprend.
+        quotas=(Quota(10, 1),),
+        doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'hal', 'HAL (archive ouverte)', 'https://api.archives-ouvertes.fr',
+        "Archive ouverte française : publications, thèses, littérature grise, sciences humaines et "
+        "sociales, dépôts sans DOI — Bibliographer et recherche de publications de l'assistant",
+        kind='publications',
+        # Aucune limite publiée sur la page de l'API (lue le 2026-12-01). Conditions : pas d'usage
+        # commercial des données extraites, et citer la source.
+        attribution='HAL (hal.science), archive ouverte pluridisciplinaire',
+        terms_url='https://doc.hal.science/en/legal-aspects/',
+        doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'arxiv', 'arXiv', 'https://export.arxiv.org/api',
+        "Prépublications (physique, mathématiques, informatique…) : résumé et PDF, sans citations — "
+        "Bibliographer et recherche de publications de l'assistant",
+        kind='publications',
+        # Conditions de l'API : une requête toutes les trois secondes, une seule connexion, pour
+        # TOUTES les machines qu'on contrôle. Métadonnées en CC0 ; ne pas se dire soutenu par arXiv.
+        quotas=(Quota(1, 3),),
+        terms_url='https://info.arxiv.org/help/api/tou.html',
+        doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'semantic_scholar', 'Semantic Scholar', 'https://api.semanticscholar.org',
+        "Citations avec leur contexte et leur intention, recommandations, vecteurs SPECTER2 — "
+        "Bibliographer (connecteur à venir)",
+        kind='publications', user_key=True,
+        api_key_env='SEMANTIC_SCHOLAR_API_KEY', api_key_optional=True,
+        api_key_label="Clé d'API Semantic Scholar",
+        api_key_help_url='https://www.semanticscholar.org/product/api#api-key-form',
+        # Sans clé, un pool commun à tous les utilisateurs anonymes du monde ; avec une clé,
+        # 1 requête/s pour commencer (page du produit, lue le 2026-12-01).
+        quotas=(Quota(1, 1),),
+        # Licence de l'API, lue le 2026-11-26 : attribution exigée, pas de redistribution de l'API.
+        attribution='Semantic Scholar (Allen Institute for AI)',
+        terms_url='https://www.semanticscholar.org/product/api/license',
+        doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'europe_pmc', 'Europe PMC', 'https://www.ebi.ac.uk/europepmc/webservices/rest',
+        "Biomédical et sciences de la vie, prépublications comprises : résumés, références et "
+        "citations — Bibliographer (connecteur à venir)",
+        # Documentation officielle inaccessible le 2026-12-01 (403) : aucune limite déclarée.
+        kind='publications', doc='docs/construction/suivi/ROADMAP.md'),
+    ExternalSource(
+        'opencitations', 'OpenCitations', 'https://api.opencitations.net',
+        "Liens de citation ouverts (références et citants d'un DOI) — Bibliographer (connecteur à "
+        "venir)",
+        kind='publications',
+        # 180 requêtes/minute par adresse IP (pages Index v2 et Meta v1). Leur jeton d'accès,
+        # « encouragé », ne relève pas cette limite : il n'est pas déclaré.
+        quotas=(Quota(180, 60),),
+        doc='docs/construction/suivi/ROADMAP.md'),
 
     # ── Banques de médias — les connecteurs de la médiathèque (décision de Fabien, 22/09) ────
     # Sources COMMUNES, clé de CHACUN (`user_key`) : aucune clé d'instance, donc pas

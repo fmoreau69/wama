@@ -197,3 +197,72 @@ class AlbertTranscriptionCountsTest(QuotaTestCase):
         self.assertEqual('limite de débit', q.saturated_sources({'albert': 'user:3'}).get('albert'))
         # Counter-test: another key is not concerned.
         self.assertEqual({}, q.saturated_sources({'albert': 'user:4'}))
+
+
+class _Clock:
+    """A clock that only moves when the pace waits on it — no real sleeping in the suite."""
+
+    def __init__(self, now):
+        self.now = now
+        self.slept = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+class PaceTest(QuotaTestCase):
+    """The pace (2026-12-01, ROADMAP §33 M1): a source that imposes a RHYTHM — arXiv, one request
+    every three seconds for all our machines — gets its calls spaced, across processes, by slots
+    reserved in the shared cache. Counting alone rounds a 3 s window and lets a call through early."""
+
+    def wait(self, clock, source='arxiv', scope='instance', max_wait_s=10.0):
+        return q.wait_for_room(source, scope, max_wait_s=max_wait_s, sleep=clock.sleep, clock=clock)
+
+    def test_the_interval_is_the_strictest_declared_rhythm(self):
+        self.assertEqual(3.0, q.pace_interval('arxiv'))
+        self.assertEqual(1.0, q.pace_interval('crossref'))
+        self.assertAlmostEqual(1 / 3, q.pace_interval('opencitations'))
+        # Counter-test: a source that declares nothing has no rhythm.
+        self.assertEqual(0.0, q.pace_interval('hal'))
+
+    def test_successive_calls_are_never_closer_than_the_interval(self):
+        clock = _Clock(T0 + 1.7)                    # in the middle of a 3 s slot
+        times = []
+        for _ in range(4):
+            self.assertTrue(self.wait(clock))
+            times.append(clock.now)
+        self.assertEqual(0.0, times[0] - (T0 + 1.7), 'the first call goes at once')
+        for before, after in zip(times, times[1:]):
+            self.assertGreaterEqual(after - before, 3.0 - 1e-9)
+
+    def test_two_keys_have_their_own_rhythm(self):
+        clock = _Clock(T0)
+        self.assertTrue(self.wait(clock, scope='user:1'))
+        self.assertTrue(self.wait(clock, scope='user:2'))
+        self.assertEqual([], clock.slept)
+
+    def test_no_slot_within_the_wait_says_no_without_sleeping_past_it(self):
+        clock = _Clock(T0)
+        for _ in range(3):
+            self.assertTrue(self.wait(clock, max_wait_s=10.0))
+        clock.now = T0                              # three callers at the same instant
+        self.assertFalse(self.wait(clock, max_wait_s=2.0))
+
+    def test_a_learned_ceiling_reached_says_no_at_once(self):
+        """A real refusal fixed a daily ceiling: waiting a few seconds would not help."""
+        for _ in range(5):
+            q.record('hal', 'instance', now=T0)
+        q.learn_from_refusal('hal', 'instance', retry_after_s=3600, now=T0)
+        clock = _Clock(T0 + 1)
+        self.assertFalse(self.wait(clock, source='hal'))
+        self.assertEqual([], clock.slept)
+
+    def test_a_source_without_rhythm_goes_at_once(self):
+        clock = _Clock(T0)
+        for _ in range(5):
+            self.assertTrue(self.wait(clock, source='hal'))
+        self.assertEqual([], clock.slept)

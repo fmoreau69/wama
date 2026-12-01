@@ -9353,6 +9353,34 @@ points — gardés ici pour qu'ils ne reviennent pas :
 contrat de connecteur — recherche, lecture d'une notice, références, citations. C'est la troisième
 famille de même forme : extraire le socle commun d'abord, ou écrire une troisième base (décision
 D5).
+✅ *2026-12-01 (marche M1, 33.7)* : la famille `publications` existe au registre, avec les sept
+sources de D4 ; le contrat est `common/publications/base.py`. Pour D5, le plus petit geste que la
+doctrine impose (« zéro duplication ») : la lecture HTTP d'une source déclarée est sortie de la base
+des moteurs de recherche vers `common/utils/source_client.py`, que les deux familles empruntent ; les
+connecteurs de la médiathèque, en `urllib`, n'y sont pas portés.
+
+**Ce que LitUbik interroge** (son dépôt public lu le 2026-12-01, `backend/app/services/connectors/`,
+`snowballing/`, `dedup/` — pour les idées, aucun code repris, licence AGPL) :
+- recherche automatique dans **16 bases** : PubMed, OpenAlex, Semantic Scholar, Crossref, Europe
+  PMC, arXiv, HAL, **DOAJ**, OpenCitations (boule de neige), `doi.org` (pages d'éditeur, sur
+  demande), et, avec une clé, Scopus, IEEE Xplore, CORE, **Lens**, Springer Nature, Web of Science
+  Starter ; **recherche manuelle assistée** seulement (aucune API) : EBSCO, ACM DL, **TRID** (la base
+  internationale de la recherche en transport — à retenir pour le laboratoire), Compendex, Google
+  Scholar ;
+- une équation de recherche traduite dans la syntaxe de chaque base ; Crossref n'ayant pas de
+  booléen, la logique y est rejouée localement sur titre et résumé ;
+- des pauses codées par base (arXiv 3 s, Semantic Scholar sans clé 1 s, CORE 1,5 s, les autres
+  0,2 à 0,5 s) — chez nous, le ralentisseur commun lit les plafonds déclarés ;
+- une adresse de contact d'INSTANCE pour Crossref, OpenAlex et PubMed, et des clés globales ou par
+  projet avec repli — là où WAMA tient la clé de chacun (règle du 2026-09-15, D11) ;
+- dédoublonnage (utile à M2) : DOI exact, puis PMID, puis titre normalisé (au moins 15 caractères),
+  puis titre approché (`rapidfuzz` ; fusion automatique à 92 et même premier auteur, arbitrage
+  manuel de 85 à 92, années à ±1) ; une paire jugée distincte n'est jamais reproposée.
+
+**Mesuré derrière le proxy de l'université le 2026-12-01** : la PREMIÈRE requête à arXiv a reçu
+« Rate exceeded » (l'adresse IP est partagée avec tout le campus) ; OpenAlex sans clé annonce un
+budget de 0,10 $ par jour (`X-RateLimit-Limit-USD`) pour cette même adresse, soit une centaine de
+recherches — la clé de chacun y est nécessaire, pas une option.
 
 **Trois règles tirées de la recherche** :
 1. une clé personnelle ne sert que si le quota est attaché à la CLÉ. Pour arXiv, HAL, Europe PMC,
@@ -9516,6 +9544,19 @@ ensuite par la route. Chaque marche a sa preuve.
   (`prompt_skills/assistant-bibliography.md`) nomme alors l'outil. *Preuve* : l'assistant trouve
   des publications et cite leur source ; un `/concile` réel emploie l'outil ; la garde générique
   des sources tient les nouvelles.
+  🔄 *2026-12-01* — ✅ les sept sources de D4 déclarées (famille `publications`, limites lues sur
+  les pages officielles) ; ✅ l'adresse de contact de Crossref posée au profil comme une clé de la
+  source (D11) ; ✅ le contrat (`common/publications/base.py`, notice `Publication`) et les
+  connecteurs OpenAlex, Crossref, HAL, arXiv ; ✅ la recherche dans toutes les bases à la fois,
+  fusionnée par DOI, chaque base en défaut DITE (`publications/registry.py`) ; ✅ le ralentisseur
+  (`source_quota.wait_for_room`, créneaux réservés dans le cache partagé) ; ✅ la sonde : celle du
+  registre couvre d'office toute source déclarée ; ✅ l'outil `search_publications`, lecture, que
+  le bibliographe reçoit, et sa consigne qui le nomme. Essai réel : quatre bases en 1,3 s, deux
+  notices fusionnées par DOI. Gardes : `tests_publication_sources` (contrat sur une réponse réelle
+  de chaque base, clés, fusion, outil), `tests_source_quota.PaceTest`. ⏳ les connecteurs Semantic
+  Scholar, Europe PMC, OpenCitations (déclarés, listés comme écarts dans la garde) ; ⏳ un
+  `/concile` réel ; ⏳ relancer gunicorn et les workers pour que le profil montre le groupe
+  « Publications scientifiques ».
 - **M2 — résoudre et dédoublonner** : amorce → identifiant (négociation `doi.org`, titre → DOI,
   BibTeX et RIS par la route `library`), fusion des versions, élargissement par les références et
   les citations (un tour, annulable en bloc). *Preuve* : un fichier `.bib` réel du laboratoire,
@@ -9548,6 +9589,9 @@ un manque de gabarit à combler DANS la route, jamais à côté.
 
 ### 33.8 Décisions à prendre (Fabien)
 
+✅ **D2, D4, D9 et D11 validées par Fabien le 2026-12-01** (« OK pour D2, D4, D9 et D11, on attaque
+M1 »). D5 n'est pas tranchée : M1 en a fait le plus petit geste que la doctrine impose (33.3).
+
 | # | question | proposition |
 |---|---|---|
 | D1 | nom et clé | `bibliographer` |
@@ -9567,7 +9611,8 @@ un manque de gabarit à combler DANS la route, jamais à côté.
 
 Délai et politique d'attribution des clés Semantic Scholar, licence de ses vecteurs ; page de
 politique d'Elsevier et quotas exacts ; limites de CORE ; licence nommée des métadonnées de HAL ;
-conditions d'Europe PMC ; jeton d'ISTEX ; API actuelle de scanR ; budget d'OpenAlex sans clé et
-tarifs (annoncés provisoires) ; points d'accès « articles » de Hugging Face ; lequel des modèles de
+conditions d'Europe PMC ; jeton d'ISTEX ; API actuelle de scanR ; ~~budget d'OpenAlex sans clé~~
+(mesuré le 2026-12-01 : 0,10 $ par jour) et tarifs (annoncés provisoires) ; points d'accès
+« articles » de Hugging Face ; lequel des modèles de
 vecteurs classe le mieux un corpus scientifique français + anglais (aucune comparaison publiée
 trouvée : mesure locale).

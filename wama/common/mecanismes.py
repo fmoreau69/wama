@@ -1295,7 +1295,10 @@ MECHANISMS = (
               "glissante, et les PLAFONDS — déclarés au registre des sources "
               "(`ExternalSource.quotas`, par source ou par groupe de modèles) ou APPRIS au "
               "premier refus réel. Un modèle dont le quota est atteint sort du tirage AVANT le "
-              "refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous)",
+              "refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous). Le "
+              "RALENTISSEUR (2026-12-01, `wait_for_room`) : pour une source qui impose un rythme "
+              "(arXiv, une requête toutes les trois secondes), chaque appel réserve son créneau "
+              "dans le cache partagé, d'un processus à l'autre",
               'wama/common/services/source_quota.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/tests/tests_source_quota.py',)),
@@ -3496,7 +3499,35 @@ MECHANISMS = (
               "échec qui emprunte la forme d'un succès se croit",
               'wama/common/search_engines/registry.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/search_engines/base.py',),
-              depends_on=('external_sources',)),
+              depends_on=('external_sources', 'source_client')),
+    # 2026-12-01 (ROADMAP §33, marche M1) : sortie de la base des moteurs de recherche quand les bases
+    # de publications en ont eu besoin — deux familles de connecteurs, une lecture.
+    Mechanism('source_client', "Lecture HTTP d'une source déclarée",
+              "Le client d'une source du registre `external_sources` : adresse et proxy lus au "
+              "registre, clé refusée dite en clair (401, 403), refus de débit (429) noté et appris, "
+              "appel servi compté (`source_quota`), et pour un client `paced` le RALENTISSEUR — "
+              "chaque appel attend le créneau que les plafonds déclarés lui laissent, réservé dans "
+              "le cache partagé (`source_quota.wait_for_room`), au plus quelques secondes, sinon "
+              "il est refusé en le disant au lieu d'être envoyé pour se faire refuser. Les moteurs "
+              "de recherche et les bases de publications en héritent ; les connecteurs de la "
+              "médiathèque, en `urllib`, pas encore",
+              'wama/common/utils/source_client.py', 'docs/construction/suivi/ROADMAP.md',
+              depends_on=('external_sources', 'source_quota')),
+    Mechanism('publication_sources', 'Bases de publications scientifiques',
+              "Un connecteur par base (OpenAlex, Crossref, HAL, arXiv) derrière UN contrat : une "
+              "notice normalisée (`Publication` : DOI en minuscules, auteurs et ORCID, année, "
+              "revue, résumé, lien, PDF en accès ouvert, identifiants). L'inventaire vient des "
+              "sources `kind='publications'` du registre ; seules celles qui ont un connecteur "
+              "sont interrogées. La recherche part vers toutes les bases EN MÊME TEMPS, fusionne "
+              "par DOI (le reste du dédoublonnage est la marche M2) et DIT chaque base en panne, "
+              "en quota ou qui refuse la clé. Clé de chacun au profil (OpenAlex), adresse de "
+              "contact de Crossref posée par la personne, jamais celle de son compte (décision "
+              "D11). Outil de l'assistant `search_publications`, que le bibliographe du concile "
+              "reçoit sans câblage (lecture)",
+              'wama/common/publications/registry.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/common/publications/base.py',
+                       'wama/common/tests/tests_publication_sources.py'),
+              depends_on=('external_sources', 'source_client', 'source_quota')),
     Mechanism('units_display', "Unités d'affichage",
               "Moteur UNIQUE de conversion d'unités pour la PRÉSENTATION (pint) : la donnée "
               "reste dans SON unité (`WamaVariables.unit`, `ParamSpec.unit`), la préférence "
