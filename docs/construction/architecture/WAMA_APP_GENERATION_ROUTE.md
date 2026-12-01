@@ -8968,6 +8968,23 @@ de mots et une piste d'oculométrie).
 >   convient pas — la règle de tout WAMA.
 > - *Ordre* : désactiver une card (✅ ci-dessus, cards dérivées), extraire une séquence en card, la
 >   synchronisation, puis les effets.
+> - *Librairies d'effets et plugins* (accord de Fabien, même soir) : une LIBRAIRIE (manifeste
+>   `library`, installée par la route) offre des effets — chacun une FONCTION du catalogue déclarée
+>   par WAMA, qui la référence ; un PLUGIN (manifeste `plugin`) est un fichier externe ajouté par
+>   l'utilisateur, chargé par une librairie HÔTE, ses fonctions d'effet tirées de ses paramètres. La
+>   card d'effet voit des fonctions, quelle qu'en soit l'origine. Terminologie actée : « plugin »
+>   pour les effets et instruments, « brique d'interface » pour les vues d'une surface
+>   (`WAMA_CONCEPTS.md`).
+> - *La compatibilité OS* (accord de Fabien) se déclare UNE fois, sur l'ENVIRONNEMENT d'exécution
+>   (système, GPU) ; chaque élément déclare l'environnement qu'il lui faut — ce que font déjà les
+>   moteurs (`ISOLATION` du contrat des backends : venv principal, `venv:<chemin>`,
+>   `service:<url>`, `backends/base.py`) et les services (`WAMA_ENVIRONMENTS`,
+>   `scripts/wama_services.sh`). Un plugin Windows désigne un service sur un hôte Windows ; une
+>   production entièrement Linux ne change que la liste des environnements. ⏳
+> - *Les pistes du Composer* : ⏳ en discussion (concile en six chapeaux du même soir) — la
+>   séparation reste telle quelle (« Pistes à extraire ») ; la refusion ne prend que les cards de
+>   pistes ACTIVES (Fabien) ; le geste « refusionner la sélection » et « Pistes à retirer » sont
+>   la redondance à résorber.
 >
 > **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
 > - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait
