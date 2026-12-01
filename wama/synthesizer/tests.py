@@ -362,8 +362,11 @@ class FrontReadsThePanelBySchemaTest(TestCase):
 
     def test_no_setting_is_read_by_a_hand_written_list_of_names(self):
         import re
+        from wama.synthesizer.params import PARAMS_JSON
         template, js = self._sources()
-        names = r'(?:tts_model|quality_intent|language|voice_preset|speed|pitch|output_format|output_quality)'
+        # Les noms du SCHÉMA, pas une liste recopiée : le dialogue et la scène de Higgs, au schéma
+        # depuis le 2026-12-01, étaient postés champ par champ (`appendHiggsFields`).
+        names = '(?:' + '|'.join(re.escape(p['name']) for p in PARAMS_JSON) + ')'
         self.assertNotRegex(template, r'var keys\s*=\s*\[')
         self.assertEqual([], re.findall(r"\.append\(\s*'" + names + "'", js + template),
                          'un réglage du schéma posté champ par champ')

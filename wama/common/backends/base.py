@@ -848,6 +848,12 @@ class BaseModelBackend(ABC):
     #: Non déclaré = rien d'affirmé. Les moteurs d'image et de vidéo la lisent tous
     #: (`GenerationParams.seed`, déclaré une fois sur `ImageGenerationBackend`).
     reads_seed: Optional[bool] = None
+    #: Les AUTRES réglages de l'élément que le moteur lit (2026-12-01) — leur nom de schéma, ajouté
+    #: aux `params` du modèle (`model_capabilities._engine_settings`), que la liaison `cap_from` de
+    #: mode `reads` lit : le réglage se grise, raison dite, sous un moteur qui ne le lit pas. Higgs :
+    #: le dialogue à plusieurs voix et sa description de scène, que la page montrait par une
+    #: expression régulière sur le nom du modèle. Non déclaré = rien d'affirmé.
+    reads_settings: tuple = ()
 
     @staticmethod
     def _sampling_option(kwargs, name):

@@ -87,7 +87,7 @@ def new_synthesis_settings(user, model=None, app='synthesizer', post=None, input
 
 def synthesis_params(user, post, model=None, app='synthesizer', inputs=None) -> dict:
     """Les `params` d'une synthèse NAISSANTE pour `create_synthesis` : la cascade commune, plus ce
-    que `post` porte hors schéma (réglages Higgs, titre). Le dépôt de la card — que l'outil de
+    que `post` porte hors schéma (le titre). Le dépôt de la card — que l'outil de
     l'assistant rejoue depuis le 2026-11-26 (`tool_api._card_creator`) — et le lot ;
     `model`/`app` : une jumelle passe les siens."""
     posted = post.dict() if hasattr(post, 'dict') else dict(post)
@@ -294,15 +294,12 @@ def _reset_synthesis_for_relaunch(s):
 
 def _queue_panel(request, user):
     """Ce que « tout lancer » POSTE — « démarrer tout vaut appliquer à tout » : le volet, lu par le
-    lecteur dérivé du schéma, les deux réglages hors schéma du même payload, et la voix de
+    lecteur dérivé du schéma (dialogue et scène de Higgs compris, 2026-12-01), et la voix de
     référence téléversée ou DÉSIGNÉE (médiathèque, arbre), POINTÉE par toutes les synthèses au lieu
     d'une copie par ligne. Une voix refusée lève : rien n'est lancé."""
     from wama.common.utils.batch_views import read_settings_payload
     names = [p['name'] for p in _SYNTH_PARAMS_JSON]
     data = read_settings_payload(request, _SYNTH_PARAMS_JSON, names)
-    for extra in ('multi_speaker', 'scene_description'):
-        if extra in request.POST:
-            data[extra] = request.POST[extra]
     voice = received_inputs(request, user, 'synthesizer', field='voice_reference')
     if not voice and voice.refusal:
         raise ValueError(voice.refusal)
@@ -415,14 +412,8 @@ def _apply_synthesis_settings(synthesis, data):
     if data.get('tts_model'):
         # Nom court saisi (fichier batch, outil) → clé de catalogue, comme à la création.
         data = {**data, 'tts_model': tts_catalog_key(str(data['tts_model']))}
+    # Le dialogue et la scène de Higgs sont au schéma depuis le 2026-12-01 : lus avec le reste.
     apply_item_settings(synthesis, data, params_fields=[p['name'] for p in _SYNTH_PARAMS_JSON])
-    # Hors schéma, lus dans le MÊME payload.
-    if 'emotion_intensity' in data:
-        synthesis.emotion_intensity = float(data['emotion_intensity'])
-    if 'multi_speaker' in data:
-        synthesis.multi_speaker = str(data['multi_speaker']).lower() in ('1', 'true', 'on')
-    if 'scene_description' in data:
-        synthesis.scene_description = data['scene_description']
     synthesis.update_metadata(save=False)
     return None
 
@@ -824,8 +815,8 @@ def instant(request):
             voice_preset=voice_preset,
             speaker_wav=speaker_wav_for(model, voice_preset, user, language=language),
             options=options, user=user, gap_seconds=segment_gap(options),
-            multi_speaker=request.POST.get('multi_speaker') in ('1', 'true', 'on'),
-            scene_description=request.POST.get('scene_description', ''),
+            multi_speaker=bool(chosen.get('multi_speaker')),
+            scene_description=chosen.get('scene_description') or '',
             rate_factor=float(chosen.get('speed') or 1.0) * float(chosen.get('pitch') or 1.0),
             read_timeout=60)
     except TTSServiceLoadingError:

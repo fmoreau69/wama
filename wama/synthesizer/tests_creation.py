@@ -154,6 +154,24 @@ class PanelSettingsFollowTheSchemaTest(TestCase):
                              (synthesis.output_format, int(synthesis.quality_intent), synthesis.speed))
         self.assertEqual(2, task.delay.call_count)
 
+    def test_the_higgs_dialogue_is_born_and_relaunched_by_the_schema(self):
+        """2026-12-01 : `multi_speaker` / `scene_description` were read by hand in three views
+        (beside an `emotion_intensity` no engine read, R269). They are schema settings now : the
+        deposit writes them, « Démarrer tout » applies them, through the same readers as the rest."""
+        from unittest import mock
+        born = self._typed(tts_model='synthesizer:higgs-audio', multi_speaker='true',
+                           scene_description='[S1] une femme douce')
+        self.assertEqual((True, '[S1] une femme douce'), (born.multi_speaker, born.scene_description))
+        task = mock.MagicMock()
+        task.delay.return_value.id = 'task-x'
+        with mock.patch('wama.synthesizer.views._ensure_workers_imported'), \
+                mock.patch('wama.synthesizer.views.synthesize_voice', task, create=True):
+            self.client.post(reverse('synthesizer:start_all'),
+                             {'multi_speaker': 'true', 'scene_description': '[S1] un homme grave'})
+        born.refresh_from_db()
+        self.assertEqual('[S1] un homme grave', born.scene_description)
+        self.assertFalse(hasattr(born, 'emotion_intensity'), 'no column nothing read')
+
     def test_the_panel_choices_are_remembered_by_the_common_writer(self):
         from wama.common.models import UserAppSetting
         from wama.synthesizer.views import synthesis_panel_values

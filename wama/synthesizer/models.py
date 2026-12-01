@@ -139,10 +139,8 @@ class VoiceSynthesis(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
         help_text="Hauteur de la voix (0.5 = grave, 2.0 = aigu)"
     )
 
-    emotion_intensity = models.FloatField(
-        default=1.0,
-        help_text="Intensité émotionnelle (0.0 = neutre, 2.0 = très expressif)"
-    )
+    # `emotion_intensity` RETIRÉE le 2026-12-01 (`REMOVAL_LEDGER R269`) : écrite par deux chemins,
+    # lue par aucun moteur, absente de l'écran ; 99 synthèses sur 99 à sa valeur par défaut.
 
     # PAUSES de la voix (2026-10-18), en secondes — passées aux moteurs dans `options`, posées par
     # leur contrat commun (`tts_base.TTSBackend.synthesize`). 0 = les pauses du moteur. Défaut :

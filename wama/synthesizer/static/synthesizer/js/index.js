@@ -32,8 +32,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // leur valeur (renderer `range` commun) — plus de `#speed_value` / `#pitch_value` tenus ici.
 
     // « Réinitialiser » : les défauts du SCHÉMA (brique commune applyDefaults, comme le
-    // transcriber), posés par l'applicateur de l'inspecteur — il émet `change`, donc les options
-    // Higgs, les filtres voix/langue et l'appariement suivent. Remettait vitesse et hauteur seules.
+    // transcriber), posés par l'applicateur de l'inspecteur — il émet `change`, donc les réglages
+    // de Higgs, les filtres voix/langue et l'appariement suivent. Remettait vitesse et hauteur seules.
     const resetBtn = document.getElementById('resetOptions');
     if (resetBtn && window.WamaParams) {
         resetBtn.addEventListener('click', () => {
@@ -54,9 +54,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // select de langue (init dans index.html), dérivé des `languages`/`fallback_languages`
     // déclarées au catalogue. Le champ dit lui-même ce qu'il accepte.
 
-    // === Higgs Audio model toggle ===
+    // === Higgs Audio : langue et voix masquées ===
+    // Le dialogue et la scène de Higgs sont des réglages du SCHÉMA depuis le 2026-12-01, grisés sous
+    // les autres moteurs par ce que le moteur dit lire (`reads_settings`) : plus de zone montrée ici.
     function toggleHiggsOptions(modelValue) {
-        const higgsOptions = document.getElementById('higgsOptions');
         const languageGroup = document.getElementById('languageGroup');
         const voicePresetGroup = document.getElementById('voicePresetGroup');
         // Suffixe TOLÉRÉ (même règle qu'engine_for_model côté serveur) : les valeurs du
@@ -65,7 +66,6 @@ document.addEventListener('DOMContentLoaded', function() {
         // silencieusement disparu (défaut latent relevé le 02/09).
         const isHiggs = /(^|:)higgs-audio$/.test(modelValue || '');
 
-        if (higgsOptions) higgsOptions.style.display = isHiggs ? 'block' : 'none';
         // Higgs handles language internally, hide language/voice preset selectors
         if (languageGroup) languageGroup.style.display = isHiggs ? 'none' : '';
         if (voicePresetGroup) voicePresetGroup.style.display = isHiggs ? 'none' : '';
@@ -81,14 +81,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         // Initialize on page load
         toggleHiggsOptions(ttsModelSelect.value);
-    }
-
-    const multiSpeakerCheckbox = document.getElementById('multi_speaker');
-    if (multiSpeakerCheckbox) {
-        multiSpeakerCheckbox.addEventListener('change', (e) => {
-            const sceneDescGroup = document.getElementById('sceneDescGroup');
-            if (sceneDescGroup) sceneDescGroup.style.display = e.target.checked ? 'block' : 'none';
-        });
     }
 
     // Les réglages du VOLET, tels que la synthèse les reçoit — UNE lecture pour toute création
@@ -110,19 +102,6 @@ document.addEventListener('DOMContentLoaded', function() {
             const value = values[name];
             if (value !== '' && value !== null && value !== undefined) fd.append(name, value);
         });
-        appendHiggsFields(fd);
-    }
-
-    // Helper: append Higgs-specific fields to FormData
-    function appendHiggsFields(formData) {
-        const multiSpeaker = document.getElementById('multi_speaker');
-        if (multiSpeaker) {
-            formData.append('multi_speaker', multiSpeaker.checked ? '1' : '0');
-        }
-        const sceneDesc = document.getElementById('scene_description');
-        if (sceneDesc && sceneDesc.value.trim()) {
-            formData.append('scene_description', sceneDesc.value.trim());
-        }
     }
 
     // Zone de dépôt : clic, survol, drop récursif, sélecteur de fichiers et sélecteur de dossier
@@ -153,7 +132,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // champs écrite à la main vivaient ici). Les VALEURS viennent des data-* du gear (brique
     // `card_gear`), lues par LE lecteur unique `WamaInspector.gearValues` ; les spécificités de
     // l'app restent des HOOKS : options des selects clonées du volet compose (`optionsResolver`),
-    // champs Higgs ajoutés au POST (`collect`). Le bouton de la médiathèque (écouter, ajouter,
+    // (les champs Higgs ajoutés au POST par `collect` sont au schéma depuis le 2026-12-01 — la
+    // modale d'un élément postait ceux du VOLET). Le bouton de la médiathèque (écouter, ajouter,
     // choisir une voix) n'est PLUS greffé ici (`decorate`, retiré le 2026-09-30) : `WamaParams` le
     // pose sur tout champ `options_source: 'voices'`. ⚠ « Sauvegarder et démarrer » POSTe le démarrage : l'ancien
     // cycle le faisait en GET, refusé par la vue (`@require_POST` depuis le 22/09).
@@ -184,7 +164,6 @@ document.addEventListener('DOMContentLoaded', function() {
             saveUrl: URLS.updateSettings.replace('/0/', '/' + id + '/'),
             csrf: csrfToken,
             optionsResolver: _panelOptionsResolver,
-            collect: function (fd) { appendHiggsFields(fd); },
             onSaved: async function (sid, restart) {
                 if (restart) {
                     try {
@@ -461,7 +440,7 @@ document.addEventListener('DOMContentLoaded', function() {
     //                           lots reconnus sortent de l'envoi (évolution 6 de la brique, écrite
     //                           POUR cette politique — la brique ne connaissait que « si seul ») ;
     //   • `extraFields`     : les réglages du volet (mêmes ids et mêmes défauts que le
-    //                           `formDataBuilder` du lot ci-dessus) + les champs Higgs.
+    //                           `formDataBuilder` du lot ci-dessus), Higgs compris.
     // PRÉSERVÉ par les défauts : `id` lu en repli, reload après consolidation, rien si aucun id.
     // ⚠ L'ancien `uploadFile` lisait `#tts_model` et consorts SANS garde : un id absent levait
     // dans un `async` non attendu — import mort, sans un mot. Le lecteur `v(id, défaut)` du lot

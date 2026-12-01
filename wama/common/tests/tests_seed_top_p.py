@@ -95,6 +95,17 @@ class TheModelCarriesThemTest(SimpleTestCase):
         self.assertIn(SEED, apply_engine_flags({}, DiffusersBackend)['params'],
                       'declared once on the image and video base')
 
+    def test_an_engine_names_the_other_settings_it_reads(self):
+        """2026-12-01 : Higgs' dialogue and scene were shown by a regular expression on the model's
+        name ; the engine now says it reads them (`reads_settings`), the `reads` binding greys them
+        under any other engine."""
+        from wama.common.backends.higgs_backend import HiggsAudioBackend
+        from wama.common.backends.kokoro_backend import KokoroBackend
+        higgs = apply_engine_flags({'params': ['multi_speaker']}, HiggsAudioBackend)['params']
+        self.assertEqual(1, higgs.count('multi_speaker'), 'added once, never twice')
+        self.assertIn('scene_description', higgs)
+        self.assertNotIn('multi_speaker', apply_engine_flags({}, KokoroBackend).get('params') or [])
+
     def test_an_engine_that_says_nothing_affirms_nothing(self):
         from wama.common.backends.tts_base import TTSBackend
 

@@ -246,8 +246,18 @@ class ModelCapabilitiesCriterionTest(SimpleTestCase):
                 self.assertIn(f'{app}/params.py:', evidence)
 
     def test_the_wired_form_is_still_green(self):
-        """Counter-test: the synthesizer calls `WamaModelCaps` and declares no `cap_from`."""
-        state, evidence = self._verdict('synthesizer')
+        """Counter-test: an app that calls `WamaModelCaps` and declares no `cap_from` — a made-up
+        one : the synthesizer served as the example and was declarative already (`voices_of`, its
+        Higgs dialogue since 2026-12-01), the criterion just did not see a helper's binding."""
+        from unittest import mock
+        from wama.common.tests.tests_queue_delete_contract import CriteresDeLaGrilleTest
+        f, _cc = CriteresDeLaGrilleTest._app(self, {
+            'params.py': "PARAMS = [Param(name='voice', type='select')]\n",
+            'static/app/js/index.js': "WamaModelCaps.init({select: '#model'});\n"})
+        criterion = next(c for c in cc.CRITERIA if c.key == 'model_caps_ui')
+        with mock.patch.object(cc, '_uses_models', return_value=True), \
+                mock.patch.object(cc, '_has_engine_select', return_value=True):
+            state, evidence = criterion.fn(f)
         self.assertIs(state, True)
         self.assertNotIn('cap_from', evidence)
 

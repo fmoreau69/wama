@@ -16,8 +16,9 @@ CE QU'IL REÇOIT — les ENTRÉES PAR PORT (les ids de `app_input_ports` / `app_
   • `reference_voice` : un échantillon de voix pour le clonage (optionnel).
   Chaque fichier arrive déjà REÇU (`media_paths.ReceivedInput` : téléversé, ou DÉSIGNÉ puis pointé)
   — la card le reçoit par `received_inputs`, l'outil par `designate` : une seule forme.
-et les RÉGLAGES par le SCHÉMA de l'app (`schema_model_kwargs`, coercés et bornés) — plus les trois
-réglages Higgs que le schéma ne déclare pas (zone dédiée du gabarit), lus ICI et nulle part ailleurs.
+et les RÉGLAGES par le SCHÉMA de l'app (`schema_model_kwargs`, coercés et bornés) — le dialogue et
+la scène de Higgs compris depuis le 2026-12-01 (lus ici à la main jusque-là, avec une intensité
+émotionnelle qu'aucun moteur ne lisait : `REMOVAL_LEDGER R269`).
 """
 
 from wama.common.tts.constants import DEFAULT_TTS_MODEL, tts_catalog_key
@@ -26,28 +27,18 @@ from wama.common.utils.auto_model import read_quality_intent
 #: Ce que le fichier de travail peut être — le validateur du champ `text_file`, lu, pas recopié.
 TEXT_FILE_EXTENSIONS = ('txt', 'pdf', 'docx', 'csv', 'md')
 
-#: Réglages Higgs, champs du modèle ABSENTS du schéma (rendus par la zone Higgs du gabarit).
-HIGGS_SETTINGS = ('emotion_intensity', 'multi_speaker', 'scene_description')
-
-
 class SynthesisRefused(ValueError):
     """Création refusée — le message est destiné à l'utilisateur."""
 
 
 def synthesis_settings(params) -> dict:
     """Les réglages d'une synthèse depuis un dict (POST d'une card, kwargs d'un outil, params d'un
-    nœud) : ceux du SCHÉMA, coercés et bornés, puis les réglages Higgs."""
+    nœud) : ceux du SCHÉMA, coercés et bornés."""
     from wama.common.utils.param_schema import schema_model_kwargs
     params = dict(params or {})
     settings = schema_model_kwargs('synthesizer', params)
     settings['tts_model'] = tts_catalog_key(settings.get('tts_model') or DEFAULT_TTS_MODEL)
     settings['quality_intent'] = read_quality_intent(params.get('quality_intent'))
-    if params.get('emotion_intensity') not in (None, ''):
-        settings['emotion_intensity'] = max(0.0, min(2.0, float(params['emotion_intensity'])))
-    if 'multi_speaker' in params:
-        settings['multi_speaker'] = str(params['multi_speaker']).lower() in ('1', 'true', 'on', 'yes')
-    if params.get('scene_description'):
-        settings['scene_description'] = str(params['scene_description'])
     return settings
 
 

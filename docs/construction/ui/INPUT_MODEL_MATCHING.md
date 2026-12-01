@@ -1549,6 +1549,19 @@ gardait l'ancienne valeur au nœud et la ⚙ d'un lot ne relâchait pas un régl
 désormais au nom du geste (`gestureEvent`), taille comprise. Reste, hors de ce chantier : un élément
 né sous « auto » garde les valeurs du schéma, le modèle n'étant tiré qu'au lancement
 (`imager/tasks.py`, résolution d'« auto ») — l'écran ne dit rien non plus sous « auto ».
+✅ *Restes soldés le 2026-12-01 (« terminer tous les restes »)* : (1) `manifests/apps/imager.json`
+régénéré SANS perte acceptée — figé depuis le 12/11, la garde des pertes tenant pour perdue la citation
+d'un modèle DÉSINSTALLÉ par la route (`manifest_export._without_uninstalled_models`, `1ba20a005`) ;
+(2) pas et guidage de Qwen lus dans la table de leur moteur — la recopie de qwen-image-edit disait 50
+pas, le moteur 40 (`imager/utils/model_config._qwen_sampling`) ; (3) le `utils/` copié d'une jumelle
+suit sa source (`app_sandbox substitute <jumelle> utils`), `imager_01` resynchronisée — ses `models.py`
+et `admin.py` restent ceux de sa création (la substitution générée revient au témoin, la recopie
+casse son admin) ; (4) au Synthesizer, le dialogue et la scène de Higgs passent au SCHÉMA, liés au
+modèle par ce que son MOTEUR dit lire (`BaseModelBackend.reads_settings` → capacité `params`, mode
+`reads`), et `emotion_intensity`, qu'aucun moteur ne lisait, est retirée (`REMOVAL_LEDGER R269`).
+Les deux routes de tailles restent deux ENVELOPPES d'une même règle et d'une même résolution de clé
+(`common:api_model_sizes` pour l'écran, `imager:api_model_resolutions` pour l'outil de l'assistant,
+pas et guidage compris). ⏳ Décision de Fabien : un élément né sous « auto » (cf. ci-dessus).
 
 **2026-11-02 — guidée par une image, la sortie garde le RATIO de l'entrée.** Constat de Fabien :
 « Comparer » confrontait l'entrée à une sortie d'un autre ratio (cards #47 et #58 — une photo

@@ -44,6 +44,9 @@ class HiggsAudioBackend(TTSBackend):
     #: passée telle quelle (`seed`, même signature) — réglables depuis la card (2026-10-22).
     default_top_p = 0.95
     reads_seed = True
+    # Les réglages propres de Higgs, lus par `process` (dialogue `[S1]`/`[S2]`, scène) : au schéma
+    # du synthesizer, grisés sous les autres moteurs (`BaseModelBackend.reads_settings`).
+    reads_settings = ('multi_speaker', 'scene_description')
 
     REQUIRED_PACKAGES = ['boson_multimodal', 'transformers', 'librosa', 'soundfile', 'scipy']
     # boson_multimodal s'installe depuis le dépôt Boson AI (pas de wheel PyPI fiable).

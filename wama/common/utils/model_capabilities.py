@@ -596,6 +596,17 @@ def _engine_seed_top_p(caps: Dict[str, Any], cls) -> Dict[str, Any]:
     return caps
 
 
+def _engine_settings(caps: Dict[str, Any], cls) -> Dict[str, Any]:
+    """Les autres réglages que le moteur DÉCLARE lire (`reads_settings`, 2026-12-01), ajoutés à ses
+    `params` — la capacité que lit la liaison `cap_from` de mode `reads`. Rien de déclaré : `caps`
+    intact."""
+    declared, names = declared_engine_value(cls, "reads_settings")
+    if declared and names:
+        params = list(caps.get("params") or [])
+        caps["params"] = params + [n for n in names if n not in params]
+    return caps
+
+
 def _engine_voice(caps: Dict[str, Any], cls) -> Dict[str, Any]:
     """Ce que le moteur DÉCLARE de sa voix (2026-10-28) : ses voix propres (`VOICES`), le temps réel
     (`keep_resident`) et le délai mesuré avant le premier son (`first_audio_s`). Rien de déclaré :
@@ -664,11 +675,13 @@ def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[s
     TEMPÉRATURE depuis le 2026-10-21 (`_engine_temperature`) : le moteur dit s'il la lit ; la
     graine et le top_p depuis le 2026-10-22 (`_engine_seed_top_p`). Les ÉTAPES qu'un process
     exige du moteur depuis le 2026-11-06 (`ENGINE_STEP_FLAGS`). Et ce qu'il dit de UN de ses
-    modèles depuis le 2026-11-17 (`MODEL_FLAGS`, `model_key` : la clé de la ligne réalignée).
+    modèles depuis le 2026-11-17 (`MODEL_FLAGS`, `model_key` : la clé de la ligne réalignée). Et
+    les autres réglages qu'il lit depuis le 2026-12-01 (`reads_settings`, `_engine_settings`).
     Les autres flags (`supports_timestamps`…) restent posés « seulement s'ils sont vrais » par la
     découverte — sémantique différente, hors de cette règle.
     """
-    caps = _engine_voice(_engine_seed_top_p(_engine_temperature(dict(caps or {}), cls), cls), cls)
+    caps = _engine_settings(_engine_voice(_engine_seed_top_p(
+        _engine_temperature(dict(caps or {}), cls), cls), cls), cls)
     for flag in ENGINE_STEP_FLAGS:
         declared = declared_engine_flag(cls, flag)
         if declared is not None:

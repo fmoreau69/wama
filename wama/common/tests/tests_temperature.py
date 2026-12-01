@@ -356,8 +356,9 @@ class TheEngineSaysItsTemperatureTest(SimpleTestCase):
         from wama.common.backends.higgs_backend import HiggsAudioBackend
         from wama.common.utils.model_capabilities import apply_engine_flags
         caps = apply_engine_flags({'task': 'text-to-speech', 'params': ['voice']}, HiggsAudioBackend)
-        self.assertEqual((['voice', TEMPERATURE, 'seed', 'top_p'], 0.7),
-                         (caps['params'], caps['recommended_temperature']))
+        # Then the settings it says it reads besides (`reads_settings`, its dialogue, 2026-12-01).
+        self.assertEqual((['voice', TEMPERATURE, 'seed', 'top_p', 'multi_speaker', 'scene_description'],
+                          0.7), (caps['params'], caps['recommended_temperature']))
 
     def test_an_engine_that_does_not_sample_says_so(self):
         from wama.common.backends.kokoro_backend import KokoroBackend

@@ -33479,6 +33479,11 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   signale deux PERTES qui ne sont pas de ce chantier (`huggingface:unsloth/flux-3-image-klein-GGUF`
   sort des `catalog_keys`) — à trancher avant `manifest_export imager` ; `imager_01/models.py` et
   `utils/model_config.py` (sans cible de substitution) gardent les copies retirées.
+  ✅ Restes soldés le soir (`1ba20a005`, `536acd2a2`, puis le dialogue de Higgs) : manifeste de
+  l'imager régénéré sans perte (la garde tenait un modèle DÉSINSTALLÉ pour une perte), Qwen lu dans
+  la table de son moteur (qwen-image-edit : 40 pas, pas 50), cible `substitute utils` des jumelles,
+  dialogue et scène de Higgs au schéma (`reads_settings`), `emotion_intensity` retirée (R269).
+  ⏳ `classes2blur` (anonymizer) ; « auto » à l'imager (décision) — `INPUT_MODEL_MATCHING §7`.
 
 ---
 

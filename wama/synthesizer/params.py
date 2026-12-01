@@ -27,7 +27,8 @@ from wama.synthesizer.models import VoiceSynthesis
 PARAMS = derive_from_model(
     VoiceSynthesis,
     include=["tts_model", "quality_intent", "language", "voice_preset", "speed", "pitch",
-             "sentence_pause", "clause_pause", "temperature", "seed", "top_p"],
+             "sentence_pause", "clause_pause", "temperature", "seed", "top_p",
+             "multi_speaker", "scene_description"],
     overrides={
         "tts_model": dict(
             type="select", label="Modèle TTS", icon="fa-microchip", chip=True,
@@ -120,6 +121,28 @@ PARAMS = derive_from_model(
         "top_p": top_p_param(
             "tts_model", contexts=("item", "panel"),
             dom_id={"panel": "top_p", "item": "settingsTopP"}),
+        # Le DIALOGUE de Higgs (2026-12-01) : hors schéma jusque-là — une zone écrite dans le gabarit,
+        # montrée par une expression régulière sur le nom du modèle, lue à la main par trois vues ;
+        # la ⚙, le lot et le Studio ne la voyaient pas. Liés au modèle par ce que son MOTEUR dit lire
+        # (`reads_settings`) : grisés, raison dite, sous un moteur qui ne les lit pas. Mêmes surfaces
+        # que la température.
+        "multi_speaker": dict(
+            type="toggle", label="Dialogue à plusieurs voix", icon="fa-users",
+            contexts=("item", "panel"),
+            dom_id={"panel": "multi_speaker", "item": "settingsMultiSpeaker"},
+            help="Attribuer les répliques par [S1], [S2]… dans le texte",
+            cap_from={"field": "tts_model", "capability": "params", "mode": "reads",
+                      "param": "multi_speaker",
+                      "reason": "Ce modèle ne dit pas de dialogue à plusieurs voix."}),
+        "scene_description": dict(
+            type="textarea", label="Description de scène", icon="fa-scroll",
+            contexts=("item", "panel"),
+            dom_id={"panel": "scene_description", "item": "settingsSceneDescription"},
+            help="Ex. : [S1] est une femme douce, [S2] est un homme grave",
+            show_if={"field": "multi_speaker", "equals": True},
+            cap_from={"field": "tts_model", "capability": "params", "mode": "reads",
+                      "param": "scene_description",
+                      "reason": "Ce modèle ne lit pas de description de scène."}),
     },
 )
 
