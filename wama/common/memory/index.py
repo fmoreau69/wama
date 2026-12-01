@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 
 from .store import NIVEAUX_RAG
 
@@ -341,6 +342,50 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
     return res
 
 
+def _document_text(disk_path, name):
+    """`(texte, None)` d'un document DÉJÀ TEXTUEL lu sur le disque, ou `(None, refus)` — la règle
+    des deux portes qui reçoivent un fichier (le gestionnaire, `add_file_to_rag` ; la card de « Mon
+    RAG », `add_upload_to_rag`) : une image, un son, un PDF scanné sont refusés avec la marche à
+    suivre, leur texte, c'est une app qui le produit. `name` : le nom que l'utilisateur connaît."""
+    from pathlib import Path
+
+    from wama.common.utils.reference_comprehension import TEXT_DOCUMENT_EXTS, read_document_text
+    next_step = (" — son texte se produit par une app (clic droit › « Envoyer vers… » : lecture, "
+                 "transcription, description), puis s'ajoute au RAG depuis son résultat")
+    if Path(name or str(disk_path)).suffix.lower() not in TEXT_DOCUMENT_EXTS:
+        return None, _refusal(f"« {name} » n'est pas un document texte{next_step}")
+    try:
+        text = read_document_text(Path(disk_path))
+    except Exception as e:                   # dépendance manquante, fichier abîmé : on le DIT
+        logger.warning('[memory.index] texte illisible : %s (%s)', name, e)
+        return None, _refusal(f"« {name} » : texte illisible ({e})")
+    if not (text or '').strip():
+        return None, _refusal(f"« {name} » ne porte aucun texte lisible "
+                              f"(document scanné ?){next_step}")
+    return text, None
+
+
+def add_upload_to_rag(user, received, *, level='', org_unit='', project=''):
+    """Ajoute au RAG un fichier TÉLÉVERSÉ depuis la card de « Mon RAG » (2026-12-02) — un
+    `media_paths.ReceivedInput`. Son texte entre ; le fichier ne se garde pas (il n'est pas déposé
+    dans le gestionnaire : le RAG garde des fragments de texte, `RagChunk`). Les règles sont celles
+    d'un fichier du gestionnaire (`_document_text`), le niveau celui du geste ou du profil. Re-téléverser
+    le même texte met le document à jour (`adhoc:<uid>:<empreinte>`, `add_text_to_rag`) ; `source_ref`
+    = le nom du fichier, ce que « Mon RAG » affiche et que le rappel cite."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return _refusal('utilisateur requis', 403)
+    name = os.path.basename(getattr(received, 'name', '') or 'document')
+    with received.readable_path() as disk_path:
+        text, rejection = _document_text(disk_path, name)
+    if rejection:
+        return rejection
+    res = add_text_to_rag(user, text, source_ref=name, level=level, org_unit=org_unit,
+                          project=project)
+    if not res.get('erreur'):
+        res['origine'] = 'fichier'
+    return res
+
+
 def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     """Ajoute au RAG un FICHIER de l'utilisateur, désigné par son chemin dans le gestionnaire de
     fichiers (relatif à `media/`, ou `mounts/<id>/…` pour un dossier connecté).
@@ -360,7 +405,6 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     `source_ref` = le chemin, ce que « Mon RAG » affiche et que le rappel cite."""
     from wama.common.services.send_to import item_for_output_path
     from wama.common.services.user_files import is_mount_path
-    from wama.common.utils.reference_comprehension import TEXT_DOCUMENT_EXTS, read_document_text
     from wama.filemanager.services import resoudre_chemin_lisible
 
     if user is None or not getattr(user, 'is_authenticated', False):
@@ -382,18 +426,9 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
                 res['via'] = f'{surface}:{element.pk}'
             return res
 
-    next_step = (" — son texte se produit par une app (clic droit › « Envoyer vers… » : lecture, "
-                 "transcription, description), puis s'ajoute au RAG depuis son résultat")
-    if disk_path.suffix.lower() not in TEXT_DOCUMENT_EXTS:
-        return _refusal(f"« {disk_path.name} » n'est pas un document texte{next_step}")
-    try:
-        text = read_document_text(disk_path)
-    except Exception as e:                   # dépendance manquante, fichier abîmé : on le DIT
-        logger.warning('[memory.index] texte illisible : %s (%s)', rel, e)
-        return _refusal(f"« {disk_path.name} » : texte illisible ({e})")
-    if not (text or '').strip():
-        return _refusal(f"« {disk_path.name} » ne porte aucun texte lisible "
-                        f"(document scanné ?){next_step}")
+    text, rejection = _document_text(disk_path, disk_path.name)
+    if rejection:
+        return rejection
 
     level, unit = _gesture_level(user, level, org_unit)
     # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom

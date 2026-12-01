@@ -1750,6 +1750,9 @@ def rag_ajouter(request):
     project = request.POST.get('project') or ''
     path = (request.POST.get('path') or '').strip()
     url = (request.POST.get('url') or '').strip()
+    card = _rag_card_sources(request)
+    if card is not None:
+        return _rag_card_add(request.user, card, url, level=level, org_unit=unit, project=project)
     if url:
         res = add_url_to_rag(request.user, url, level=level, org_unit=unit, project=project)
     elif path:
@@ -1766,6 +1769,65 @@ def rag_ajouter(request):
                               project=project)
     status = res.pop('status', 200)
     return JsonResponse(res, status=status)
+
+
+def _rag_card_sources(request):
+    """Ce que la CARD d'entrée de « Mon RAG » poste (2026-12-02) — sous l'id de son port, que
+    déclare le nœud « Ajouter au RAG » (`BuiltinNode.card_ports`) : le texte saisi, les fichiers
+    téléversés, les fichiers désignés (médiathèque, gestionnaire). `{'text', 'uploads', 'paths'}`,
+    ou None quand rien n'est posté sous ce port (les autres désignations : élément, chemin, page)."""
+    from .manifests.builtin.pipeline import builtin_node
+    from .utils.media_paths import designation_field
+
+    node = builtin_node('rag_output')
+    port = next((p['id'] for p in (node.card_ports() if node else [])), '')
+    if not port:
+        return None
+    text = (request.POST.get(port) or '').strip()
+    uploads = request.FILES.getlist(port)
+    paths = [p.strip() for p in request.POST.getlist(designation_field(port)) if p.strip()]
+    if not (text or uploads or paths) and port not in request.POST:
+        return None
+    return {'text': text, 'uploads': uploads, 'paths': paths}
+
+
+def _rag_card_add(user, card, url, **where):
+    """Chaque source de la card devient un document du RAG, par les gestes de `memory.index` —
+    ceux du menu, de l'arbre et du Studio. Réponse : `{'added': [...]}` (fragments, niveau, ce qui
+    est entré), plus `error` quand rien n'est entré (le contrat de réponse de l'ajout d'une card,
+    `WamaApp.addToQueue`) ; un refus partiel se dit dans `warning`."""
+    import os
+
+    from .memory.index import add_file_to_rag, add_text_to_rag, add_upload_to_rag, add_url_to_rag
+    from .utils.media_paths import ReceivedInput
+
+    done, rejected, status = [], [], 400
+    sources = ([(card['text'][:60], lambda: add_text_to_rag(
+                    user, card['text'], source_ref=' '.join(card['text'].split()[:8]), **where))]
+               if card['text'] else [])
+    sources += [(f.name, (lambda f=f: add_upload_to_rag(user, ReceivedInput(f.name, f), **where)))
+                for f in card['uploads']]
+    sources += [(os.path.basename(p), (lambda p=p: add_file_to_rag(user, p, **where)))
+                for p in card['paths']]
+    if url:
+        sources.append((url, lambda: add_url_to_rag(user, url, **where)))
+    if not sources:
+        return JsonResponse({'error': "Rien à ajouter : saisissez un texte, déposez un document "
+                                      "ou donnez l'adresse d'une page."}, status=400)
+    for label, add in sources:
+        res = add()
+        if res.get('erreur'):
+            rejected.append(f"{label} : {res['erreur']}")
+            status = res.get('status', 400)
+        else:
+            res.pop('status', None)
+            done.append(dict(res, source=label))
+    if not done:
+        return JsonResponse({'error': ' ; '.join(rejected)}, status=status)
+    body = {'added': done}
+    if rejected:
+        body['warning'] = 'Non ajouté — ' + ' ; '.join(rejected)
+    return JsonResponse(body)
 
 
 @login_required

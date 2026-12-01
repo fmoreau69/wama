@@ -100,6 +100,9 @@ class BuiltinNode:
                   d'entrée v4 de l'app alimentée — `card` (tous ses onglets et sa consigne),
                   `files` (l'onglet de SON port), `lot` (l'onglet du fichier de lot) ; vide : la
                   card ne se compose pas dans une modale (Texte, données).
+      url_field   sortie seulement, optionnel : le champ qui reçoit l'ADRESSE d'une page que la
+                  card d'entrée du nœud accepte (`card_ports`) — `rag_output` : `url`, lu par la
+                  porte d'écriture du RAG (2026-12-02). Vide : pas de modalité URL.
     """
     key: str
     role: str
@@ -115,6 +118,27 @@ class BuiltinNode:
     world: str = ''
     lot: Optional[Callable] = None
     compose: str = ''
+    url_field: str = ''
+
+    def card_ports(self) -> list:
+        """Les ports d'entrée du nœud au vocabulaire d'une CARD d'entrée v4
+        (`app_modes.INPUT_TYPES`), pour la page qui alimente le nœud hors du Studio — « Mon RAG »
+        alimente `rag_output` (2026-12-02, décision de Fabien : « ajouter au RAG dès la card
+        d'entrée v4 »). Le port du Studio porte un id de canevas (`travail`) ; la card lit des
+        jetons. Un port qui prend un texte saisi OU un document a la forme du contenu texte
+        (`work_text`, 2026-11-26) : la cellule de saisie et l'onglet du fichier, sous un même port.
+        Un autre port garde son id. `url` : le champ déclaré (`url_field`), '' sinon."""
+        from wama.common.app_registry import is_content_token
+        from wama.common.utils.app_modes import INPUT_TYPES
+        content = next((t for t in INPUT_TYPES if is_content_token(t)), '')
+        ports = []
+        for port in self.ports().get('inputs') or []:
+            types = list(port.get('types') or [])
+            shaped = dict(port, url=self.url_field)
+            if content and 'prompt' in types and any(t != 'prompt' for t in types):
+                shaped['id'] = content
+            ports.append(shaped)
+        return ports
 
     def ports(self) -> dict:
         """Les ports du nœud, sous la MÊME forme que `app_registry.studio_node_ports` et

@@ -464,6 +464,16 @@ def input_slots(app, domain=None):
     carried = app_ports_carried_elsewhere(app)
     ports = [p for p in ((studio_node_ports(app) or {}).get('inputs') or [])
              if p.get('id') not in carried]
+    # Une page qui ALIMENTE un nœud intégré hors du Studio (« Mon RAG » → `rag_output`, 2026-12-02)
+    # nomme le nœud, pas une app : ses ports sont ceux qu'il déclare, au vocabulaire de la card
+    # (`BuiltinNode.card_ports`). Il n'a ni modèle, ni lot, ni route ▶ : l'ajout est câblé par la
+    # page (`primary_btn_id`), et son URL se lit à l'ajout (`url` du port, jamais un lot d'une ligne).
+    node = None
+    if not ports:
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.manifests.builtin.pipeline import builtin_node
+        node = None if app in APP_CATALOG else builtin_node(app)
+        ports = node.card_ports() if node is not None else []
     # Card d'un DOMAINE (imager image/vidéo, enhancer image-vidéo/audio — deux cards par page) :
     # seulement les ports dont le domaine accepte les natures (`ports_for_domain`, 2026-09-30).
     domain = domain or None
@@ -582,8 +592,15 @@ def input_slots(app, domain=None):
             # domaine (`source_ingest.port_url_source`, `WAMA_APP_CONVENTIONS §URL`) — plus le
             # littéral `url_input_id` d'une page, que trois cards réelles ne passaient pas
             # (2026-11-23). La valeur est le champ qui GARDE l'URL ('' : pas d'URL ici).
-            'url': port_url_source(app, domain, types) if primary else '',
+            'url': (port.get('url', '') if node is not None
+                    else port_url_source(app, domain, types)) if primary else '',
+            # La card d'un NŒUD n'a pas de voie d'import (`WamaImport` est celle d'une app) : sa
+            # tuile Importer se câble comme celle d'une référence (`data-port-import-self`), et la
+            # médiathèque y DÉSIGNE le fichier.
+            'import_self': node is not None,
         })
+    if node is not None:
+        slots.entry = dict(slots.entry, work_suffices=False)
     # La NATURE du résultat de l'app (2026-12-01) — sa première nature de sortie DÉCLARÉE, lue à sa
     # source unique (`_result_natures`, celle des ports du résultat) : la zone du résultat en direct
     # la lit. Un TEXTE suit la frappe ; un SON se demande au geste « Écouter » (`wama-instant.js`,

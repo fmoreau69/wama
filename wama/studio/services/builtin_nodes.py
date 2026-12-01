@@ -363,4 +363,4 @@ register_builtin_node(BuiltinNode(
     description="Range le TEXTE reçu dans votre RAG (une description, une transcription, une "
                 "lecture…), au niveau par défaut de « Mon RAG ». Une image ou un son se branchent "
                 "d'abord sur l'app qui en produit le texte.",
-    run=_sink_rag, port_label='Texte', port_types=lambda: ['document', 'prompt']))
+    run=_sink_rag, port_label='Texte', port_types=lambda: ['document', 'prompt'], url_field='url'))

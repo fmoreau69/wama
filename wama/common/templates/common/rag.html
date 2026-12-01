@@ -106,22 +106,16 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
     </div>
   </form>
 
-  {% comment %}Ajouter une PAGE WEB par son adresse (2026-11-26, demande de Fabien) : la même porte
-  d'écriture que les cards et l'arbre de fichiers (`common:rag_ajouter`, `url`), au niveau des
-  ajouts choisi ci-dessus. Une page à la fois ; re-ajouter une adresse relit la page.{% endcomment %}
-  <form id="ragAddPage" class="rag-prefs d-flex flex-wrap align-items-center gap-2"
-        data-url="{% url 'common:rag_ajouter' %}">
-    <label class="mb-0 small text-body-emphasis" for="ragPageUrl">
-      <i class="fas fa-globe me-1"></i>Ajouter une page web
-    </label>
-    <input type="url" id="ragPageUrl" class="form-control form-control-sm flex-grow-1"
-           style="min-width:16rem; max-width:40rem;" placeholder="https://…" required>
-    <button type="submit" class="btn btn-sm btn-primary">Ajouter au RAG</button>
-    <span class="small text-body-secondary w-100" data-rag-page-message>
-      Le texte de la page est lu et confié à l'IA, au niveau de vos ajouts. Un média ou un document
-      se dépose dans une application ou dans le gestionnaire de fichiers.
-    </span>
-  </form>
+  {% comment %}AJOUTER AU RAG — la card d'entrée v4 COMMUNE (2026-12-02, décision de Fabien : « ajouter
+  le RAG dès la card d'entrée v4 avec mise à jour dans la card elle-même »). Elle remplace le formulaire
+  « Ajouter une page web » du 26/11. Ses ports sont ceux du nœud « Ajouter au RAG » du Studio
+  (`rag_output`, `BuiltinNode.card_ports`) : un texte saisi, un document texte (poste, médiathèque), ou
+  l'adresse d'une page. L'ajout passe par la porte d'écriture commune (`common:rag_ajouter`), au niveau
+  de vos ajouts choisi ci-dessus ; ce qui est entré se dit DANS la card (`_rag_entry_result.html`) et
+  la liste se relit sans recharger la page.{% endcomment %}
+  <div id="ragEntry" data-url="{% url 'common:rag_ajouter' %}">
+    {% include 'common/_new_item_card_v4.html' with app_id='rag_output' card_id='ragEntryCard' drop_zone_id='ragDropZone' file_input_id='ragFileInput' prompt_input_id='ragText' primary_btn_id='ragAddBtn' primary_btn_label='Ajouter au RAG' primary_btn_icon='fa-book-open' prompt_placeholder="Écrivez ou collez un texte à confier à l'IA…" formats_label="Un document texte (TXT, MD, PDF, DOCX, HTML…) — un média se confie par l'app qui en produit le texte" url_hint="L'adresse d'une page web : son texte est lu" extra_zone_template='common/_rag_entry_result.html' %}
+  </div>
 
   {% comment %}Barre COMMUNE (`common/_filter_bar.html`) en mode `server` — même geste que le
   journal et les catalogues. Aucune barre propre à cette page (R21).{% endcomment %}
@@ -199,7 +193,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
       {% else %}
         Vous n'avez encore confié aucun document à l'IA.<br>
         <span class="geste">
-          Pour en ajouter un : donnez l'adresse d'une page web ci-dessus, ou ouvrez un élément dans
+          Pour en ajouter un : un texte, un document ou l'adresse d'une page dans la card ci-dessus, ou ouvrez un élément dans
           une application puis « Ajouter au RAG » dans le volet de droite.
         </span>
       {% endif %}
@@ -237,78 +231,105 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
 
 {% block extra_js %}
 <script>
-// Retrait — confirmation explicite : le geste est réversible (il suffit de ré-ajouter) mais il
-// n'est pas anodin, et rien ne le signalerait après coup sur une page qu'on quitte.
 (function () {
-  function cookie(nom) {
-    var m = ('; ' + document.cookie).split('; ' + nom + '=');
+  function cookie(name) {
+    var m = ('; ' + document.cookie).split('; ' + name + '=');
     return m.length === 2 ? m.pop().split(';').shift() : '';
   }
-  document.querySelectorAll('.rag-retirer').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var ligne = btn.closest('.rag-doc');
-      if (!ligne) { return; }
-      if (!window.confirm('Retirer ce document du RAG ? Il ne sera plus utilisé par l\'IA.')) { return; }
-      btn.disabled = true;
-      var fd = new FormData();
-      fd.append('source_id', ligne.dataset.sourceId);
-      fetch('{% url "common:rag_retirer" %}', {
-        method: 'POST', body: fd, headers: { 'X-CSRFToken': cookie('csrftoken') },
-      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        if (j && j.retires) { ligne.remove(); } else { btn.disabled = false; }
-      }).catch(function () { btn.disabled = false; });
-    });
-  });
 
-  // Partager un document : la modale commune des cards, sur la surface `rag`. La liste se relit
-  // à sa fermeture : le niveau affiché est celui que le serveur a posé.
-  document.querySelectorAll('.rag-doc .rag-share').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var ligne = btn.closest('.rag-doc');
-      if (!window.WamaShare) { return; }
-      var surface = document.getElementById('ragListe').dataset.shareSurface;
-      window.WamaShare.ouvrir(surface, btn.dataset.pk, ligne.dataset.fSource || '').then(function (modal) {
+  // Les gestes des LIGNES, par délégation (2026-12-02) : la liste se relit après un ajout depuis la
+  // card, et une ligne neuve doit porter les mêmes gestes que celles du chargement.
+  document.addEventListener('click', function (event) {
+    var target = event.target && event.target.closest ? event.target : null;
+    if (!target) { return; }
+
+    // Retrait — confirmation explicite : le geste est réversible (il suffit de ré-ajouter) mais il
+    // n'est pas anodin, et rien ne le signalerait après coup sur une page qu'on quitte.
+    var remove = target.closest('.rag-retirer');
+    if (remove) {
+      var row = remove.closest('.rag-doc');
+      if (!row) { return; }
+      if (!window.confirm('Retirer ce document du RAG ? Il ne sera plus utilisé par l\'IA.')) { return; }
+      remove.disabled = true;
+      var body = new FormData();
+      body.append('source_id', row.dataset.sourceId);
+      fetch('{% url "common:rag_retirer" %}', {
+        method: 'POST', body: body, headers: { 'X-CSRFToken': cookie('csrftoken') },
+      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        if (j && j.retires) { row.remove(); } else { remove.disabled = false; }
+      }).catch(function () { remove.disabled = false; });
+      return;
+    }
+
+    // Partager un document : la modale commune des cards, sur la surface `rag`. La liste se relit
+    // à sa fermeture : le niveau affiché est celui que le serveur a posé.
+    var share = target.closest('.rag-doc .rag-share');
+    if (share) {
+      var shared = share.closest('.rag-doc');
+      var list = document.getElementById('ragListe');
+      if (!window.WamaShare || !list) { return; }
+      window.WamaShare.ouvrir(list.dataset.shareSurface, share.dataset.pk, shared.dataset.fSource || '').then(function (modal) {
         if (modal) { modal.addEventListener('hidden.bs.modal', function () { window.location.reload(); }, { once: true }); }
       });
-    });
-  });
+      return;
+    }
 
-  // Un document reçu : le retirer de mon rappel, ou l'y remettre — la route du rangement des cards
-  // reçues (`common:api_reception`), sur la surface du document.
-  document.querySelectorAll('.rag-set-aside').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var fd = new FormData();
-      fd.append('surface', document.getElementById('ragReceived').dataset.shareSurface);
-      fd.append('pk', btn.dataset.pk);
-      fd.append('action', btn.dataset.action);
-      btn.disabled = true;
+    // Un document reçu : le retirer de mon rappel, ou l'y remettre — la route du rangement des cards
+    // reçues (`common:api_reception`), sur la surface du document.
+    var aside = target.closest('.rag-set-aside');
+    if (aside) {
+      var form = new FormData();
+      form.append('surface', document.getElementById('ragReceived').dataset.shareSurface);
+      form.append('pk', aside.dataset.pk);
+      form.append('action', aside.dataset.action);
+      aside.disabled = true;
       fetch('{% url "common:api_reception" %}', {
-        method: 'POST', body: fd, headers: { 'X-CSRFToken': cookie('csrftoken') },
+        method: 'POST', body: form, headers: { 'X-CSRFToken': cookie('csrftoken') },
       }).then(function (r) { return r.json(); }).then(function (j) {
         if (j.done) { window.location.reload(); return; }
-        window.alert(j.reason || j.error || 'Geste impossible'); btn.disabled = false;
-      }).catch(function () { btn.disabled = false; });
-    });
+        window.alert(j.reason || j.error || 'Geste impossible'); aside.disabled = false;
+      }).catch(function () { aside.disabled = false; });
+    }
   });
 
-  // Ajouter une page web : la porte commune, puis la liste relue. Le message du serveur s'écrit
-  // par `textContent`.
-  var addPage = document.getElementById('ragAddPage');
-  if (addPage) {
-    var said = addPage.querySelector('[data-rag-page-message]');
-    addPage.addEventListener('submit', function (event) {
-      event.preventDefault();
-      var button = addPage.querySelector('button');
-      var fd = new FormData();
-      fd.append('url', document.getElementById('ragPageUrl').value.trim());
-      button.disabled = true;
-      said.textContent = 'Lecture de la page…';
-      fetch(addPage.dataset.url, {
-        method: 'POST', body: fd, headers: { 'X-CSRFToken': cookie('csrftoken') },
-      }).then(function (r) { return r.json(); }).then(function (j) {
-        if (j.erreur) { said.textContent = j.erreur; button.disabled = false; return; }
-        window.location.reload();
-      }).catch(function () { said.textContent = "La page n'a pas pu être ajoutée."; button.disabled = false; });
+  // AJOUTER AU RAG depuis la card commune : l'envoi d'une card (`WamaApp.addToQueue`, ports lus par
+  // la card) vers la porte d'écriture du RAG — tous les fichiers en une requête (`together`), chacun
+  // devient un document. Ce qui est entré se dit DANS la card, puis la liste se relit.
+  var entry = document.getElementById('ragEntry');
+  var said = entry && entry.querySelector('[data-rag-entry-result]');
+  var typed = document.getElementById('ragText');
+
+  function relist() {
+    // Le contenu de la liste, relu du serveur sans recharger la card (elle garde ce qu'elle a dit).
+    // Une page qui n'avait encore aucun document se recharge : sa liste n'existait pas.
+    var list = document.getElementById('ragListe');
+    if (!list) { window.location.reload(); return; }
+    fetch(window.location.href).then(function (r) { return r.text(); }).then(function (html) {
+      var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('ragListe');
+      if (fresh) { list.replaceChildren.apply(list, Array.prototype.slice.call(fresh.childNodes)); }
+    }).catch(function () { /* la liste reste celle d'avant */ });
+  }
+
+  function tell(data) {
+    if (!said) { return; }
+    var lines = (data.added || []).map(function (a) {
+      return '✓ ' + a.source + ' — ' + a.fragments + ' fragment' + (a.fragments > 1 ? 's' : '')
+        + ', niveau ' + a.niveau + (a.tronque ? ' (page tronquée)' : '');
+    });
+    if (data.warning) { lines.push(data.warning); }
+    said.textContent = lines.join('\n');
+    said.style.whiteSpace = 'pre-line';
+  }
+
+  if (entry && window.WamaApp && window.WamaApp.addToQueue) {
+    window.WamaApp.addToQueue({
+      url: entry.dataset.url, button: 'ragAddBtn', ports: 'card', together: true,
+      prompt: typed ? { inputId: 'ragText', field: typed.dataset.portPrompt } : null,
+      successMessage: function (data) {
+        var n = (data.added || []).length;
+        return n + ' document' + (n > 1 ? 's' : '') + ' ajouté' + (n > 1 ? 's' : '') + ' au RAG.';
+      },
+      onAdded: function (data) { tell(data); relist(); },
     });
   }
 })();

@@ -280,7 +280,9 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > `tests_memories.ListSouvenirsTest.test_an_account_reviews_only_its_own_private_memories`,
 > `ApprobationTest.test_nobody_validates_the_private_memory_of_another_account_not_even_an_administrator`.
 > E2 reste allumé par défaut (Fabien, même jour : un coût minime, le plus souvent local ou
-> souverain).
+> souverain). ⏸ Exception consignée, à rouvrir si on revient sur ce choix : l'outil de diagnostic
+> `dev_db_query` lit encore toute la table des souvenirs pour un administrateur (Fabien, 01/12 :
+> « on laisse l'accès à l'admin pour le moment ») — `WAMA_HARNESS §9`, décisions du 01/12 au soir.
 > ⏳ un compteur hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
 
 ## 7. Producteurs, consommateurs, substrat
@@ -1002,7 +1004,8 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > UNE page à la fois (texte gardé jusqu'à 200 000 caractères, au-delà tronqué et DIT). `source_id`
 > = `url:<uid>:<empreinte de l'adresse>` : re-ajouter la même adresse RELIT la page et met le
 > document à jour ; `source_ref` = l'adresse finale, ce que « Mon RAG » affiche et le rappel cite.
-> Surface : « Ajouter une page web » en tête de « Mon RAG ». **Attesté** : `tests_memory.UrlToRagTest`
+> Surface : « Ajouter une page web » en tête de « Mon RAG » (*remplacée le 2026-12-02 par la card
+> d'entrée v4, modalité URL — ci-dessous, 6ᵉ surface*). **Attesté** : `tests_memory.UrlToRagTest`
 > (adresse finale citée, relecture, refus dits, vraie garde sur une adresse interne, outil).
 > ⏳ Ensuite : plusieurs pages, ou un site borné (profondeur, nombre de pages, règles des robots).
 
@@ -1030,7 +1033,27 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > **Attesté** : `tests_memory.StudioRagOutputTest` (port texte seul ; un pipeline entier dont l'app
 > range son ÉLÉMENT, pas le texte transmis ; un texte une seule fois ; un document texte entre,
 > une image et une table jamais).
-> ⏳ La card de « Mon RAG » qui lit les ports de ce nœud (fichier, adresse, texte tapé).
+> ✅ **La card d'entrée v4 de « Mon RAG » lit les ports de ce nœud — livrée le 2026-12-02** (Fabien :
+> *« ok pour ajouter le RAG dès la card d'entrée v4 avec mise à jour dans la card elle-même »*). Elle
+> remplace le formulaire « Ajouter une page web » du 26/11. **Ce qui a été réutilisé** :
+> - **la card commune** (`_new_item_card_v4.html`) : la page nomme le NŒUD (`app_id='rag_output'`),
+>   pas une app. `input_slots` prend alors les ports que le nœud déclare (`BuiltinNode.card_ports`) au
+>   vocabulaire des entrées. Un port qui prend un texte saisi OU un document a la forme du contenu
+>   texte (`work_text`) : la cellule de saisie et l'onglet du document, sous un seul port. L'URL est le
+>   champ que le nœud déclare (`url_field`) et se lit à l'ajout. La tuile Importer se câble par la card
+>   (`import_self`), et la médiathèque y DÉSIGNE le fichier. Une app garde sa card d'avant ;
+> - **l'envoi d'une card** (`WamaApp.addToQueue`, ports lus par la card, tous les fichiers en une
+>   requête) vers **la porte d'écriture commune** (`rag_ajouter`). Elle reçoit sous l'id du port :
+>   chaque source devient un document par les gestes de `memory.index` — le texte (`add_text_to_rag`),
+>   un fichier désigné (`add_file_to_rag`, garde du gestionnaire), une page (`add_url_to_rag`) et un
+>   fichier TÉLÉVERSÉ (`add_upload_to_rag`, neuf). Le téléversé a les mêmes règles qu'un fichier du
+>   gestionnaire, écrites une fois (`index._document_text`) ; son texte entre, le fichier ne se garde
+>   pas ;
+> - **dans la card** : ce qui est entré (fragments, niveau, page tronquée) et ce qui est refusé
+>   (`warning`) se disent sous les modalités ; la liste se relit sans recharger la page. Les gestes
+>   des lignes passent par délégation, pour qu'une ligne neuve les porte aussi.
+> **Attesté** : `tests_memory.UrlToRagTest` (la card et ses marques, aucune app touchée ; quatre
+> sources en un envoi ; refus dits ; le fichier d'un autre compte ne se désigne pas).
 
 > ✅ **Le NIVEAU d'un document se change après coup — livré le 2026-11-26** (Fabien : *« j'ai ajouté
 > la 1ère page du site de mon labo à mon RAG privé, mais je ne peux pas le remonter au niveau du

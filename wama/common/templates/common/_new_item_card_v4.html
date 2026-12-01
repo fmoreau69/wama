@@ -191,7 +191,9 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                         (2026-10-03, composer) qui la confiait à `wama-input-slots.js` est retiré le
                         2026-10-05 : le composer est revenu à `WamaImport` en mode attache, comme
                         l'imager et l'avatarizer — une seconde voie pour le même geste.{% endcomment %}
-                        <div class="drop-zone wama-mod wama-mod-import" id="{{ drop_zone_id }}" data-mod="import">
+                        {% comment %}`import_self` (2026-12-02) : la card d'un NŒUD intégré (« Mon RAG ») n'a
+                        pas de voie d'import d'app — sa tuile se câble par la card (`wama-input-slots.js`).{% endcomment %}
+                        <div class="drop-zone wama-mod wama-mod-import" id="{{ drop_zone_id }}" data-mod="import"{% if p.import_self %} data-port-import-self{% endif %}>
                             <i class="fas fa-cloud-upload-alt text-primary wama-mod-g"></i>
                             <span>Importer</span>
                             {% comment %}⚠ Le texte vient du JETON, pas d'un littéral d'app (2026-09-11,

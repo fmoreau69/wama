@@ -846,7 +846,73 @@ class UrlToRagTest(TestCase):
         self.assertEqual('réindexé', self._add('https://lab.example/equipe').json()['etat'])
         self.assertEqual(['La page a changé depuis.'],
                          list(RagChunk.objects.filter(user=self.u).values_list('content', flat=True)))
-        self.assertContains(self.client.get('/common/rag/'), 'id="ragAddPage"')
+
+    def test_my_rag_offers_the_common_entry_card_with_the_ports_of_the_rag_node(self):
+        """La card d'entrée v4 COMMUNE, alimentée par les ports du nœud « Ajouter au RAG »
+        (`BuiltinNode.card_ports`, 2026-12-02) : la cellule de saisie et l'onglet du document sous
+        le port du contenu texte, l'URL déclarée par le nœud, la tuile câblée par la card, l'ajout
+        câblé par la page. Le formulaire « Ajouter une page web » est retiré."""
+        from wama.common.manifests.builtin.pipeline import builtin_node
+        ports = builtin_node('rag_output').card_ports()
+        self.assertEqual([('work_text', 'url')], [(p['id'], p['url']) for p in ports])
+        page = self.client.get('/common/rag/')
+        for mark in ('data-port-prompt="work_text"', 'data-port-pane="work_text"', 'id="ragFileInput"',
+                     'data-port-url-field="url"', 'data-port-import-self', 'data-entry-add="page"',
+                     'id="ragAddBtn"', 'data-rag-entry-result'):
+            self.assertContains(page, mark)
+        self.assertNotContains(page, 'id="ragAddPage"')
+        self.assertNotContains(page, 'data-url-lot', msg_prefix="pas de lot d'une ligne : l'URL se lit à l'ajout")
+        # Une APP garde sa card d'avant : sa tuile principale reste celle de sa voie d'import.
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.templatetags.wama_actions import input_slots
+        for app in APP_CATALOG:
+            self.assertFalse(any(s.get('import_self') for s in input_slots(app)), app)
+
+    def test_each_source_of_the_card_becomes_a_document_and_what_cannot_enter_is_said(self):
+        from pathlib import Path
+
+        from django.conf import settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from wama.common.utils.media_paths import designation_field
+        rel = f'users/{self.u.id}/temp/protocole.md'
+        target = Path(settings.MEDIA_ROOT) / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('Le protocole des essais de conduite.', encoding='utf-8')
+        self.addCleanup(lambda: target.unlink(missing_ok=True))
+        add = '/common/api/rag/ajouter/'
+        # Le texte saisi, un fichier téléversé, un fichier désigné et une page : quatre documents,
+        # sous le port de la card (`work_text`, son texte et ses fichiers) et le champ URL du nœud.
+        upload = SimpleUploadedFile('notes.txt', 'Les chevaux miniatures du protocole.'.encode('utf-8'))
+        r = self.client.post(add, {'work_text': ['Une note saisie sur la consigne des essais.', upload],
+                                   designation_field('work_text'): rel,
+                                   'url': 'https://lab.example/equipe'})
+        self.assertEqual(200, r.status_code, r.content)
+        added = r.json()['added']
+        self.assertEqual(['texte', 'fichier', 'fichier', 'page web'], [a['origine'] for a in added])
+        self.assertEqual({'Une note saisie sur la consigne des essais.', 'notes.txt', rel,
+                          'https://lab.example/equipe/'},
+                         set(RagChunk.objects.filter(user=self.u).values_list('source_ref', flat=True)))
+        self.assertNotIn('warning', r.json())
+        # Ce qui ne s'ajoute pas se DIT : rien posté, une image (son texte vient d'une app) ; un
+        # refus parmi des ajouts réussis revient en réserve (`warning`).
+        empty = self.client.post(add, {'work_text': ''})
+        self.assertEqual(400, empty.status_code)
+        self.assertIn('Rien à ajouter', empty.json()['error'])
+        image = self.client.post(add, {'work_text': SimpleUploadedFile('logo.png', b'PNG-image')})
+        self.assertEqual(400, image.status_code)
+        self.assertIn("n'est pas un document texte", image.json()['error'])
+        both = self.client.post(add, {'work_text': 'Une dernière note.', 'url': 'ftp://lab.example/x'})
+        self.assertEqual(200, both.status_code, both.content)
+        self.assertIn('Non ajouté', both.json()['warning'])
+        # Un fichier d'un AUTRE compte ne se désigne pas (la garde du gestionnaire).
+        other = User.objects.create_user('rag_url_other', password='x')
+        theirs = f'users/{other.id}/temp/secret.md'
+        (Path(settings.MEDIA_ROOT) / theirs).parent.mkdir(parents=True, exist_ok=True)
+        (Path(settings.MEDIA_ROOT) / theirs).write_text('secret', encoding='utf-8')
+        self.addCleanup(lambda: (Path(settings.MEDIA_ROOT) / theirs).unlink(missing_ok=True))
+        foreign = self.client.post(add, {'work_text': '', designation_field('work_text'): theirs})
+        self.assertNotEqual(200, foreign.status_code)
+        self.assertFalse(RagChunk.objects.filter(source_ref=theirs).exists())
 
     def test_what_is_not_a_readable_public_page_is_refused_and_said(self):
         self.assertIn('http', self._add('ftp://lab.example/x').json()['erreur'])
