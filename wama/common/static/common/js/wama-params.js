@@ -1671,18 +1671,22 @@
   // SUR QUOI le choix repose, et les modèles SANS note que le tirage n'a pas pu départager
   // (2026-11-12, Q10 — `WAMA_QUALITE §0`) : phrases du serveur (`auto_model.predict_model_choice`,
   // `model_selector.STAGE_LABELS`), vides quand il n'y a rien à dire — la phrase reste alors
-  // celle d'avant. Trois noms au plus, le reste compté.
+  // celle d'avant. Trois noms au plus, le reste compté. Et les modèles de MÊME QUALITÉ mesurée,
+  // plus coûteux, écartés pour celui-ci (2026-12-01, `model_selector._without_costlier_twins`).
+  function _names(list) {
+    return list.slice(0, 3).join(', ') + (list.length > 3 ? ' (+' + (list.length - 3) + ')' : '');
+  }
+
   function _autoPreviewText(preview) {
     var quant = preview.quantization ? ' · ' + preview.quantization : '';
     var vram = preview.vram_gb ? ' (' + preview.vram_gb + ' Go)' : '';
     var origin = preview.origin ? ' · ' + preview.origin : '';
     var basis = preview.basis ? ' — selon : ' + preview.basis : '';
     var unranked = preview.unranked || [];
-    var others = unranked.length
-      ? ' ; sans note, non comparés : ' + unranked.slice(0, 3).join(', ')
-        + (unranked.length > 3 ? ' (+' + (unranked.length - 3) + ')' : '')
-      : '';
-    return 'Prévu : ' + preview.name + quant + vram + origin + basis + others
+    var others = unranked.length ? ' ; sans note, non comparés : ' + _names(unranked) : '';
+    var twins = preview.same_quality || [];
+    var aside = twins.length ? ' ; même qualité, plus coûteux : ' + _names(twins) : '';
+    return 'Prévu : ' + preview.name + quant + vram + origin + basis + aside + others
       + ' — réévalué au lancement';
   }
 

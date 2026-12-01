@@ -112,3 +112,66 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
     for entries in scales.values():
         entries.sort(key=lambda e: e['scale'])
     return scales
+
+
+#: Le détail d'une ligne qui porte ses ITEMS (un banc : une ligne par modèle, ses images dedans) —
+#: `{nom de l'item: [erreurs, longueur]}`. Sans lui, la ligne EST l'item (une card du transcriber).
+PER_ITEM_KEY = 'per_item'
+
+
+def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
+                  direction: str) -> Dict[str, Dict[tuple, List[float]]]:
+    """Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
+
+    L'item se nomme par sa RÉFÉRENCE — l'empreinte de la ligne (`reference_sha256`), et le nom de
+    l'item quand la ligne en porte plusieurs (`PER_ITEM_KEY`) : deux modèles mesurés sur la même
+    référence ont donc le même item, ce qui permet de les APPARIER (`indistinguishable_pairs`).
+    Deux lignes d'un modèle sur la même référence (deux cards du même fichier) s'additionnent."""
+    from wama.common.models import ResultEvaluation
+
+    rows = (ResultEvaluation.objects.filter(model_key__in=list(model_keys), metric=metric,
+                                            protocol=protocol, direction=direction)
+            .exclude(value__isnull=True).only('model_key', 'reference_sha256', 'detail'))
+    measures: Dict[str, Dict[tuple, List[float]]] = {}
+    for r in rows:
+        detail = r.detail or {}
+        per_item = detail.get(PER_ITEM_KEY)
+        if isinstance(per_item, dict) and per_item:
+            parts = {(r.reference_sha256, str(name)): counts for name, counts in per_item.items()}
+        else:
+            parts = {(r.reference_sha256,): [detail.get('errors'), detail.get('reference_length')]}
+        own = measures.setdefault(r.model_key, {})
+        for item, counts in parts.items():
+            try:
+                errors, length = float(counts[0] or 0), float(counts[1] or 0)
+            except (TypeError, ValueError, IndexError):
+                continue
+            total = own.setdefault(item, [0.0, 0.0])
+            total[0] += errors
+            total[1] += length
+    return measures
+
+
+def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str,
+                            direction: str) -> set:
+    """Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
+
+    La règle décidée pour comparer deux modèles mesurés sur les mêmes références (`WAMA_QUALITE
+    §4`, précisions du 2026-11-12) : le BOOTSTRAP APPARIÉ de la différence, item par item
+    (`wama_data.functions.uncertainty`) ; un intervalle qui contient 0 dit « même qualité ». Une
+    paire ne se juge que sur ses items COMMUNS, et seulement s'ils sont exactement les mêmes des
+    deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale."""
+    from wama_data.functions.uncertainty import indistinguishable
+
+    keys = list(model_keys)
+    measures = item_measures(keys, metric, protocol, direction)
+    pairs = set()
+    for position, key_a in enumerate(keys):
+        for key_b in keys[position + 1:]:
+            items_a, items_b = measures.get(key_a) or {}, measures.get(key_b) or {}
+            if not items_a or set(items_a) != set(items_b):
+                continue
+            rows = [(*items_a[item], *items_b[item]) for item in sorted(items_a)]
+            if indistinguishable(rows):
+                pairs.add(frozenset((key_a, key_b)))
+    return pairs

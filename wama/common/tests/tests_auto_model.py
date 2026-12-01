@@ -250,6 +250,27 @@ class PreviewSaysWhatItCouldNotCompareTest(TestCase):
         self.assertEqual('Prévu : A (2 Go) — réévalué au lancement',
                          v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
                                  "basis: '', unranked: []})"))
+        # 2026-12-01 : le modèle de même qualité mesurée, plus coûteux, écarté pour celui-ci.
+        self.assertEqual('Prévu : A (2 Go) — selon : mesure WAMA ; même qualité, plus coûteux : B'
+                         ' — réévalué au lancement',
+                         v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
+                                 "basis: 'mesure WAMA', unranked: [], same_quality: ['B']})"))
+
+    def test_a_model_of_the_same_measured_quality_that_costs_more_is_named(self):
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        for key, name, vram, errors in (('synthesizer:a', 'A', 2.0, [4, 5, 3, 6, 4] * 4),
+                                        ('synthesizer:b', 'B', 3.0, [5, 4, 4, 5, 3] * 4)):
+            _tts(key, name, vram)
+            ResultEvaluation.objects.create(
+                app='model_manager', object_type='Bench', object_id=int(vram), model_key=key,
+                metric='wer', value=sum(errors) / 2000, direction='lower', protocol='p',
+                reference_sha256='ref', detail={
+                    'errors': sum(errors), 'reference_length': 2000,
+                    PER_ITEM_KEY: {f'i{k}': [e, 100] for k, e in enumerate(errors)}})
+        p = predict_model_choice({'task': 'text-to-speech', 'quality_intent': 100})
+        self.assertEqual(('synthesizer:a', 'mesure WAMA', ['B']),
+                         (p['id'], p['basis'], p['same_quality']))
 
 
 class EndpointOptionsAutoTest(TestCase):

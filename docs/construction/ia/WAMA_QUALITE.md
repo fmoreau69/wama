@@ -479,6 +479,19 @@ pas des décisions de Fabien.
 - **Deux incertitudes à ne pas confondre** : celle du CORPUS (intervalle sur les items) et celle
   du MODÈLE (dispersion entre passes = répétabilité). Pour un modèle stochastique elles se
   cumulent : la répétabilité dit combien de passes, l'intervalle combien d'items.
+- ✅ **2026-12-01 — le bootstrap APPARIÉ est codé, et le tirage le lit** (décision de Fabien, à
+  propos de la profondeur : *« un modèle plus léger et plus rapide de même qualité devrait être
+  choisi à la place du plus lent »*). `wama_data.functions.uncertainty.paired_rate_difference`
+  (taux de corpus recalculé sur chaque tirage d'items, graine fixe) ;
+  `internal_quality.item_measures` / `indistinguishable_pairs` (l'item = la référence d'une ligne,
+  ou chaque entrée de `detail['per_item']` d'une ligne de banc) ; au sélecteur, un modèle
+  indiscernable d'un modèle MOINS COÛTEUX sort du lot avant le curseur
+  (`model_selector._without_costlier_twins` — une égalité ne se transmet pas). Ce que la règle
+  ne fait PAS encore : les étages tiers (aucun intervalle lu, même là où l'Arena en publie un),
+  une ligne sans items (un seul item : l'intervalle est un point, rien n'est dit égal), le
+  verdict d'un modèle SANS note (inchangé). Avant/après sur 1 890 tirages réels : 22 différences,
+  toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
+  (`ROADMAP §17quater`, étape 4).
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a

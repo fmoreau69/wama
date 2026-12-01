@@ -190,10 +190,12 @@ def is_cloud(model) -> bool:
     return getattr(model, 'execution', None) == EXECUTION_CLOUD
 
 
-def _internal_values(batch) -> dict:
-    """Étage MESURE INTERNE — `{id(m): valeur}` (plus haut = mieux) sur les modèles du lot mesurés
-    par WAMA sur la MÊME échelle et le MÊME jeu de références (`internal_quality.internal_scores`,
-    `reference_set`), ou {} si rien ne s'y compare.
+def _internal_values(batch) -> tuple:
+    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables)` : la valeur (plus haut =
+    mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de références
+    (`internal_quality.internal_scores`, `reference_set`), `({}, set())` si rien ne s'y compare ;
+    les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas (2026-12-01,
+    `internal_quality.indistinguishable_pairs` — cf. `_without_costlier_twins`).
 
     Branché le 2026-10-14 (Q3, `WAMA_QUALITE §4.1`, tranchée par Fabien : générique). Trois règles,
     toutes déjà écrites ailleurs et reprises telles quelles :
@@ -210,23 +212,32 @@ def _internal_values(batch) -> dict:
         if getattr(m, 'model_key', ''):
             keyed.setdefault(m.model_key, []).append(m)
     if len(keyed) < 2:
-        return {}
+        return {}, set()
     try:
         from .internal_quality import internal_scores
         scores = internal_scores(list(keyed))
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
-        return {}
+        return {}, set()
     groups = {}
     for key, entries in scores.items():
         for e in entries:
-            groups.setdefault((e['scale'], e['reference_set'], e['direction']), {})[key] = e['value']
+            group = (e['scale'], e['reference_set'], e['direction'], e['metric'], e['protocol'])
+            groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
     if len(comparable) != 1:
-        return {}
-    (_scale, _refs, direction), values = comparable[0]
+        return {}, set()
+    (_scale, _refs, direction, metric, protocol), values = comparable[0]
     sign = -1.0 if direction == 'lower' else 1.0
-    return {id(m): sign * value for key, value in values.items() for m in keyed[key]}
+    try:
+        from .internal_quality import indistinguishable_pairs
+        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction)
+    except Exception:
+        logger.debug('[model_selector] comparaison appariée illisible', exc_info=True)
+        twins = set()
+    ties = {frozenset((id(a), id(b))) for pair in twins
+            for a in keyed[sorted(pair)[0]] for b in keyed[sorted(pair)[1]]}
+    return ({id(m): sign * value for key, value in values.items() for m in keyed[key]}, ties)
 
 
 def _quality_scalars(pool, family=None):
@@ -295,11 +306,14 @@ class QualityLadder(NamedTuple):
     ordonnables de la POPULATION de son échelle quand elle est connue (le rang centile vit dans
     0-100 par construction ; une échelle de banc, par l'étendue que la synchro écrit), None sinon —
     l'appelant borne alors par le lot. Les bornes servent à juger un modèle SANS note sans jamais
-    lui inventer une valeur (`selection_verdicts`)."""
+    lui inventer une valeur (`selection_verdicts`). `ties` : les paires `{frozenset({id(a),
+    id(b)})}` que l'étage ne DISTINGUE pas (seule la mesure interne porte ses items, donc son
+    incertitude — `_internal_values`)."""
     values: dict
     proxy_vram: bool
     stage: str
     bounds: Optional[tuple] = None
+    ties: frozenset = frozenset()
 
 
 def _quality_ladder(pool, family=None) -> QualityLadder:
@@ -329,9 +343,9 @@ def _quality_ladder(pool, family=None) -> QualityLadder:
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal = _internal_values(batch)
+    internal, ties = _internal_values(batch)
     if internal:
-        return QualityLadder(internal, False, 'internal')
+        return QualityLadder(internal, False, 'internal', ties=frozenset(ties))
 
     # ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien :
     # « on ne laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX
@@ -574,6 +588,20 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
         costs = {id(m): (0.0 if is_cloud(m) else m.vram_gb)
                  for m in pool if is_cloud(m) or m.vram_gb}
 
+    # MÊME QUALITÉ, MOINS CHER (2026-12-01, décision de Fabien : « un modèle plus léger et plus
+    # rapide de même qualité devrait être choisi à la place du plus lent »). La normalisation du lot
+    # (`_minmax`) étire tout écart : 96,2 % contre 96,3 % y devenaient 0 contre 1, et le plus lent
+    # l'emportait dès le curseur moyen. Un modèle que la mesure ne distingue pas d'un modèle MOINS
+    # COÛTEUX sort du lot (`_without_costlier_twins`), comme s'il n'y était pas : les bornes de la
+    # normalisation ne le comptent plus, et les autres se classent comme avant.
+    rankable, set_aside = _without_costlier_twins(rankable, ladder.ties, costs)
+    if set_aside:
+        aside_ids = {id(m) for m in set_aside}
+        pool = [m for m in pool if id(m) not in aside_ids]
+        values = {k: v for k, v in values.items() if k not in aside_ids}
+        costs = {k: v for k, v in costs.items() if k not in aside_ids}
+        ladder = ladder._replace(values=values)
+
     # Les modèles SANS note (Q10, 2026-11-12 — `WAMA_QUALITE §0`, avis du concile) : on borne ce
     # qu'on ignore au lieu de l'écarter d'office. Seul le verdict « gagnant même au pire » change le
     # choix ; « battu même au mieux » et « indéterminé » gardent le meilleur modèle noté (prudence,
@@ -595,11 +623,40 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'stage': ladder.stage, 'bounds': 'population' if ladder.bounds else 'lot',
             'compared': [m.model_key for m in rankable if id(m) in values],
             'verdicts': {m.model_key: verdicts[id(m)][0] for m in pool if id(m) in verdicts},
+            'set_aside': [m.model_key for m in set_aside],
             'chosen': choice.model_key,
             'basis': (UNRATED_WIN_LABEL if id(choice) in verdicts
                       else STAGE_LABELS.get(ladder.stage, '')),
         })
     return choice
+
+
+def _without_costlier_twins(candidates, ties, costs: dict) -> tuple:
+    """`(gardés, écartés)` : les candidats sans ceux que la mesure ne distingue pas d'un candidat
+    GARDÉ moins coûteux (`ties` : paires `{frozenset({id(a), id(b)})}`, `QualityLadder.ties`).
+
+    On parcourt du moins coûteux au plus coûteux, et l'on ne compare qu'aux GARDÉS : une égalité ne
+    se transmet pas (A ≈ B et B ≈ C ne disent pas A ≈ C) — si B s'efface devant A, C ne s'efface
+    que s'il est lui-même indiscernable de A. Un coût inconnu est le PIRE du lot (garde du 02/09) :
+    il ne fait écarter personne. À coût égal, rien n'est écarté (le curseur départage)."""
+    if not ties or len(candidates) < 2:
+        return list(candidates), []
+    worst = max(costs.values(), default=0.0)
+
+    def cost_of(m):
+        return costs.get(id(m), worst)
+
+    kept, set_aside = [], []
+    for m in sorted(candidates, key=cost_of):
+        if any(cost_of(k) < cost_of(m) and frozenset((id(k), id(m))) in ties for k in kept):
+            set_aside.append(m)
+        else:
+            kept.append(m)
+    if set_aside:
+        logger.info('[model_selector] même qualité mesurée, plus coûteux : %s écartés au profit de %s',
+                    [m.model_key for m in set_aside], [m.model_key for m in kept])
+    kept_ids = {id(m) for m in kept}
+    return [m for m in candidates if id(m) in kept_ids], set_aside
 
 
 #: Verdicts d'un modèle SANS note sur l'échelle retenue (`unrated_verdicts`).

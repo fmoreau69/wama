@@ -454,6 +454,9 @@ def predict_model_choice(spec):
     auraient pu faire mieux) — dits seulement quand il y a quelque chose à dire (un modèle non
     comparé, un choix sans note, un lot qu'aucune note ne classe) ; sinon vides, et la phrase
     reste celle d'avant. Rempli par le tirage lui-même (`select_model(report=…)`).
+    `same_quality` (2026-12-01) : les modèles que la mesure ne distingue pas du modèle prévu et
+    qui coûtent plus — écartés pour lui (`model_selector._without_costlier_twins`) ; les dire est
+    ce qui explique qu'un modèle « plus gros » ne soit pas pris.
     """
     report = {}
     key = resolve_model_choice(AUTO, spec={**dict(spec or {}), 'report': report})
@@ -466,10 +469,13 @@ def predict_model_choice(spec):
     m = AIModel.objects.filter(model_key=model_key).first()
     verdicts = report.get('verdicts') or {}
     undetermined = [k for k, verdict in verdicts.items() if verdict == VERDICT_UNDETERMINED]
-    names = dict(AIModel.objects.filter(model_key__in=undetermined).values_list('model_key', 'name'))
+    set_aside = list(report.get('set_aside') or [])
+    names = dict(AIModel.objects.filter(model_key__in=undetermined + set_aside)
+                 .values_list('model_key', 'name'))
     # Un lot d'UN modèle n'a rien comparé : rien à dire (AudioGen, seul des ambiances aujourd'hui).
-    compared_lot = len(report.get('compared') or []) + len(verdicts)
-    worth_saying = compared_lot >= 2 and (bool(undetermined) or report.get('chosen') in verdicts
+    compared_lot = len(report.get('compared') or []) + len(verdicts) + len(set_aside)
+    worth_saying = compared_lot >= 2 and (bool(undetermined) or bool(set_aside)
+                                          or report.get('chosen') in verdicts
                                           or report.get('stage') in ('vram', 'none'))
     return {
         'id': key,
@@ -479,6 +485,7 @@ def predict_model_choice(spec):
         'quantization': (m.quantization if m else ''),
         'basis': report.get('basis', '') if worth_saying else '',
         'unranked': [names.get(k) or k for k in undetermined],
+        'same_quality': [names.get(k) or k for k in set_aside],
     }
 
 

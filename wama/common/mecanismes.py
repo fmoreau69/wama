@@ -716,8 +716,11 @@ MECHANISMS = (
               "(`ResultEvaluation`), agrégé par modèle — taux de CORPUS, échelle nommée "
               "`internal_<métrique>_<protocole>`, sens, rang parmi les modèles mesurés sur les "
               "MÊMES références, accumulation dite. RABATTUE À LA LECTURE (jamais écrite au "
-              "catalogue) : elle n'entre dans aucun tri tant que Q3 n'est pas tranchée, et "
-              "`sync_benchmarks`, qui remplace `benchmark_meta`, ne peut pas l'effacer",
+              "catalogue, `sync_benchmarks` ne peut pas l'effacer) ; premier étage du tri depuis "
+              "Q3 (2026-10-14, `model_selector._internal_values`). Depuis le 2026-12-01, deux "
+              "modèles se comparent ITEM par ITEM (`indistinguishable_pairs`, bootstrap apparié de "
+              "`wama_data.functions.uncertainty`) : de deux modèles indiscernables, le moins "
+              "coûteux est tiré (`model_selector._without_costlier_twins`)",
               'wama/model_manager/services/internal_quality.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/model_manager/tests/tests_internal_quality.py',),
               depends_on=('result_evaluation',)),

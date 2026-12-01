@@ -15,6 +15,8 @@ Domaines (axe orthogonal à `DataType` = type de donnée et `FunctionCategory` =
                     de deux flux, condition avec hystérésis, états, restriction à un contexte)
   - `fusion/`     : FUSION d'estimations indépendantes d'une même grandeur (1/σ²), 1ᵉʳ
                     consommateur de la facette estimateur des ports (2026-09-09)
+  - `uncertainty/`: l'INCERTITUDE d'une mesure (bootstrap apparié de deux taux, 2026-12-01) —
+                    lib helper, lue par la sélection des modèles (`internal_quality`)
 
 Voir `WAMA_DATA_FUNCTION_CARDS.md` et `WAMA_DATA_WORLD.md` §9ter.
 """
@@ -25,3 +27,4 @@ from . import driving     # noqa: F401
 from . import geo         # noqa: F401
 from . import temporal    # noqa: F401
 from . import fusion      # noqa: F401
+from . import uncertainty  # noqa: F401

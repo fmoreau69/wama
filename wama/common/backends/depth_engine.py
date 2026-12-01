@@ -57,6 +57,12 @@ DEPTH_MODELS = {
 #   ses images (visages en foule, rue SEQ08-01), arbitre = taille apparente d'objets de même
 #   classe : paires bien classées ZoeDepth 96,2 % (1,1 s/image GPU), Depth Pro 96,3 % (6,7 s),
 #   DA-V2 Small 93,1 % (0,3 s). Depth Pro ne s'impose que pour des MÈTRES (« à environ 10 m »).
+#   ⚠ Les DURÉES ci-dessus sont démenties le 2026-12-01 par le banc rangé (`bench --task
+#   depth-order`, WIDER FACE val, 120 images, 7 954 paires, chargement et chauffe hors temps) :
+#   ZoeDepth 94,2 % en 0,37 s/image, Depth Pro 93,9 % en 0,21 s/image sur cette carte — même
+#   qualité (bootstrap apparié), Depth Pro le PLUS RAPIDE. Le tirage « auto » de l'anonymizer le
+#   lit désormais (`model_selector._without_costlier_twins`). Ce défaut-ci reste celui du
+#   cam_analyzer, choisi pour son rig (Depth Pro aberrant derrière vitrage, banc du 28/09).
 DEFAULT_DEPTH_MODEL = 'zoedepth-kitti'
 
 # keep_loaded : un modèle de profondeur est coûteux à charger et identique pour toutes les

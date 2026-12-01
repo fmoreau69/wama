@@ -184,6 +184,76 @@ class ScoreCalibrationTest(TestCase):
         self.assertEqual(0.3, sc.calibrated([], 0.3), 'no curve : the score as it is')
 
 
+class DepthOrderTest(TestCase):
+    """2026-12-01 : the ORDER in depth on the true-box reference — of two faces of one image, the
+    clearly taller one is the nearer. A pair is misordered when the model does not put it in
+    front ; the row keeps its images (`PER_ITEM_KEY`), so the selection reads its uncertainty."""
+
+    def test_only_tall_and_clearly_unequal_faces_make_a_pair(self):
+        from wama.model_manager.services.bench import depth_order_pairs
+        boxes = [[0, 0, 60, 60], [100, 0, 130, 30], [200, 0, 244, 44], [300, 0, 310, 10]]
+        self.assertEqual([(0, 1)], depth_order_pairs(boxes),
+                         '60 / 44 and 44 / 30 are under the ratio ; the 10 px face is too small')
+
+    def test_a_pair_without_depth_is_not_judged_and_a_tie_is_an_error(self):
+        from wama.model_manager.services.bench import misordered
+        self.assertEqual((1, 2), misordered({0: 2.0, 1: 5.0, 2: 3.0, 3: 3.0, 4: None},
+                                            [(0, 1), (2, 3), (0, 4)]))
+
+    def test_the_row_keeps_its_images_and_the_speed_goes_to_the_eta_loop(self):
+        import numpy as np
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        ref = {'name': 'faces', 'images': '/x', 'annotations': '/x/gt.txt', 'entries': [
+            {'path': 'good.jpg', 'boxes': [[0, 0, 60, 60], [100, 0, 130, 30]], 'ignore': []},
+            {'path': 'bad.jpg', 'boxes': [[0, 0, 60, 60], [100, 0, 130, 30]], 'ignore': []},
+            {'path': 'none.jpg', 'boxes': [[0, 0, 60, 60]], 'ignore': []}]}
+        maps = {'good.jpg': (2.0, 6.0), 'bad.jpg': (6.0, 2.0)}
+
+        class Backend:
+            current = None
+
+            def load(self):
+                pass
+
+            def unload(self):
+                pass
+
+            def process(self, frame_bgr=None):
+                near, far = maps[Backend.current]
+                depth = np.full((80, 200), 10.0, dtype=np.float32)
+                depth[0:60, 0:60], depth[0:30, 100:130] = near, far
+                return depth, None
+
+        def read(path):
+            Backend.current = os.path.basename(path)
+            return np.zeros((80, 200, 3), dtype=np.uint8)
+
+        entry = mock.Mock(model_key='huggingface:zoedepth-kitti', pk=3)
+        with mock.patch.object(bench, 'read_boxes_reference', return_value=ref), \
+                mock.patch('cv2.imread', side_effect=read), \
+                mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                           return_value=Backend()), \
+                mock.patch('wama.common.backends.depth_engine.clear_model_cache'), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode',
+                           return_value=False), \
+                mock.patch('wama.common.utils.dataset_formats.annotations_digest',
+                           return_value='d' * 64), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
+            measure = bench._bench_depth_order(entry, 'ref.json', record=True)
+        self.assertEqual((0.5, 2), (measure['ordered'], measure['outputs']),
+                         'an image without a judgeable pair is not sampled')
+        row = ResultEvaluation.objects.get(model_key='huggingface:zoedepth-kitti')
+        self.assertEqual((0.5, 'lower', bench.DEPTH_ORDER_PROTOCOL),
+                         (row.value, row.direction, row.protocol))
+        self.assertEqual({'good.jpg': [0, 1], 'bad.jpg': [1, 1]}, row.detail[PER_ITEM_KEY])
+        self.assertEqual(('huggingface:zoedepth-kitti', 2, 'image'),
+                         (speed.call_args.args[0], speed.call_args.kwargs['size'],
+                          speed.call_args.kwargs['unit']))
+
+
 class ContainmentCountsTest(SimpleTestCase):
     """The recall bench on containers (moved here from `tests_detection_ensemble`, 2026-10-12 :
     a test of the bench is part of the bench, not a consumer of it)."""

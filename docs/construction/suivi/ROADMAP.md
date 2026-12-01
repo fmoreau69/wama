@@ -4885,6 +4885,33 @@ sont souvent les mêmes »*) ; puis B.
     ou ranger au banc la mesure d'ordre des paires (les deux modèles notés à égalité, le moins
     cher gagne) — un troisième modèle léger (DA-V2 Small, 93,1 % en 0,3 s) donnerait alors au
     curseur trois positions réelles ;
+    ✅ **Décision de Fabien (2026-12-01)** : *« c'est un manque. Un modèle plus léger et plus
+    rapide de même qualité devrait être choisi à la place du plus lent. »* Livré le jour même :
+    - **la règle, au sélecteur commun** (toutes les apps) : un modèle que la mesure interne ne
+      DISTINGUE pas d'un modèle moins coûteux sort du lot avant le curseur
+      (`model_selector._without_costlier_twins`, `QualityLadder.ties`). « Même qualité » est la
+      règle décidée au `WAMA_QUALITE §4` (précisions du 2026-11-12) et jamais codée : le
+      bootstrap APPARIÉ de la différence, item par item (`internal_quality.indistinguishable_pairs`
+      → `wama_data.functions.uncertainty`) ; un intervalle qui contient 0 = même qualité. Seule la
+      mesure interne porte ses items, donc son incertitude ; les étages tiers et a priori sont
+      inchangés. La prévision sous le select le DIT (« même qualité, plus coûteux : … »,
+      `predict_model_choice.same_quality`) ;
+    - **la mesure, au banc standard** : protocole `depth-order` (`bench.py`, commande `bench`),
+      arbitre = la taille sur le jeu annoté WIDER FACE val (de deux visages d'une image, le
+      nettement plus grand est le plus proche), profondeur lue sous la boîte par la mesure de la
+      qualification (`detection_attributes.depth_of`), ligne `ResultEvaluation` qui garde ses
+      images (`PER_ITEM_KEY`), vitesse dans la boucle d'ETA. **Mesuré (120 images, 7 954
+      paires)** : ZoeDepth 94,2 % en 0,37 s/image, Depth Pro 93,9 % en **0,21 s/image** — même
+      qualité (intervalle −0,7 à +2,6 points), et c'est Depth Pro le plus RAPIDE : les durées du
+      25/11 (1,1 s contre 6,7 s) sont démenties, chargement et chauffe hors temps ici ;
+    - **ce que le tirage rend** (avant → après, base réelle, 1 890 tirages de 66 lots) : 22
+      différences, toutes dans le lot `depth-estimation` — carte libre, ZoeDepth à partir du
+      curseur 50 → Depth Pro partout ; carte pleine, ZoeDepth jusqu'à 79 (le budget écarte Depth
+      Pro, 8 Go contre 2), comme avant. Rien d'autre ne bouge. *Avant la règle, la même mesure
+      aurait rendu l'absurde : Depth Pro en « rapide », ZoeDepth en « qualité ».*
+    ⏳ DA-V2 Small n'est pas au catalogue (non installé, non demandé) ; la même règle vaudrait
+    pour les détecteurs (`model_coverage.couvrir_classes`, son propre arbitrage rappel × vitesse),
+    non touché ;
   - **le plan à flouter** : `Media.blur_depth_span`, un réglage du type commun `interval` (un
     curseur à deux poignées de `WamaParams`, `INPUT_MODEL_MATCHING §7ter`) — la place de chaque
     OBJET entre le plus proche (0) et le plus lointain (100) du document
@@ -4897,6 +4924,12 @@ sont souvent les mêmes »*) ; puis B.
   - **l'inversion par catégorie** : `Param.invertible` — « Inverser » échange les cases d'une
     liste (libellés, couleurs, tailles : la valeur dit le résultat), « hors de la plage » inverse
     la profondeur (`"outside"` dans la valeur). L'inversion d'ensemble (`blur_invert`) reste.
+    ✅ *Confirmé par Fabien le 2026-12-01 : « L'inversion est pour chaque réglage l'inverse de la
+    sélection. Pour la profondeur, si la sélection est de 10 à 20 m, on prend de 0 à 10 et de
+    20 m à l'infini » — ce que fait `within_depth_span` (`outside`). ⚠ La plage est en POSITIONS
+    (0 le plus proche, 100 le plus lointain, échelle log), pas en mètres : ZoeDepth ne rend pas
+    de mètres (`depth_engine.DEPTH_MODELS['zoedepth-kitti']['metric_scale'] = False`, échelle à
+    ancrer) — question posée à Fabien.*
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

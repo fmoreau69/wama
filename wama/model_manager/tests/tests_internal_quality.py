@@ -4,7 +4,7 @@ Mesures SEMÉES directement dans `ResultEvaluation` : le calcul se juge sur des 
 pas sur ce que le parc a mesuré ce jour-là.
 """
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.models import ResultEvaluation
 from wama.model_manager.services.internal_quality import internal_scores, scale_name
@@ -168,6 +168,42 @@ class InternalStageInSelectionTest(TestCase):
         _bench_row(2, 'enhancer:small', 0.20, reference='another-set')
         self.assertEqual('enhancer:big', self._drawn())
 
+    def _items_row(self, object_id, model_key, errors_per_item, length=100):
+        """A bench row that carries its ITEMS (`internal_quality.PER_ITEM_KEY`)."""
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        errors = sum(errors_per_item)
+        total = length * len(errors_per_item)
+        return ResultEvaluation.objects.create(
+            app='model_manager', object_type='UpscaleBench', object_id=object_id,
+            model_key=model_key, metric='lpips', value=errors / total, direction='lower',
+            protocol='bicubic_x4_v1', reference_sha256='div2k-val',
+            detail={'errors': errors, 'reference_length': total, 'unit': 'image',
+                    PER_ITEM_KEY: {f'img{k}': [e, length] for k, e in enumerate(errors_per_item)}})
+
+    def test_a_model_the_measure_cannot_tell_from_a_cheaper_one_gives_way_to_it(self):
+        """2026-12-01, Fabien : « un modèle plus léger et plus rapide de même qualité devrait être
+        choisi à la place du plus lent ». « big » is a hair better, inside the noise of its items :
+        at full quality the cheaper one is drawn — the stretch of the lot no longer makes 0.1
+        point a whole step."""
+        self._items_row(1, 'enhancer:big', [4, 5, 3, 6, 4, 5, 4, 3, 5, 4] * 2)
+        self._items_row(2, 'enhancer:small', [5, 4, 4, 5, 3, 6, 4, 4, 4, 5] * 2)
+        self.assertEqual('enhancer:small', self._drawn(100))
+
+    def test_a_gap_the_measure_can_tell_still_counts(self):
+        self._items_row(1, 'enhancer:big', [2, 3, 2, 1, 2, 3, 2, 2, 1, 2] * 2)
+        self._items_row(2, 'enhancer:small', [9, 8, 10, 9, 7, 9, 8, 10, 9, 8] * 2)
+        self.assertEqual('enhancer:big', self._drawn(100))
+
+    def test_the_draw_says_which_model_gave_way(self):
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.model_selector import _best_by_vram
+        self._items_row(1, 'enhancer:big', [4, 5, 3, 6, 4, 5, 4, 3, 5, 4] * 2)
+        self._items_row(2, 'enhancer:small', [5, 4, 4, 5, 3, 6, 4, 4, 4, 5] * 2)
+        report = {}
+        pool = list(AIModel.objects.filter(model_type='upscaling'))
+        _best_by_vram(pool, None, quality_intent=100, report=report)
+        self.assertEqual(['enhancer:big'], report['set_aside'])
+
     def test_two_comparable_scales_abstain_rather_than_pick_one(self):
         """LPIPS says « small », PSNR says « big »: which one counts is not ours to choose."""
         _bench_row(1, 'enhancer:big', 0.30)
@@ -176,3 +212,27 @@ class InternalStageInSelectionTest(TestCase):
         _bench_row(2, 'enhancer:small', 29.0, metric='psnr', direction='higher')
         self.assertEqual('enhancer:big', self._drawn(),
                          'the stage abstains: the ladder goes down to the size, as before')
+
+
+class CostlierTwinsTest(SimpleTestCase):
+    """`model_selector._without_costlier_twins` : the cheapest first, compared to the KEPT only —
+    a tie does not carry over (A ≈ B and B ≈ C do not say A ≈ C)."""
+
+    def _run(self, ties, costs):
+        from types import SimpleNamespace
+
+        from wama.model_manager.services.model_selector import _without_costlier_twins
+        models = {name: SimpleNamespace(model_key=name) for name in 'ABC'}
+        pairs = {frozenset((id(models[a]), id(models[b]))) for a, b in ties}
+        kept, aside = _without_costlier_twins(
+            list(models.values()), pairs, {id(models[n]): c for n, c in costs.items()})
+        return [m.model_key for m in kept], [m.model_key for m in aside]
+
+    def test_a_tie_does_not_carry_over(self):
+        self.assertEqual((['A', 'C'], ['B']), self._run([('A', 'B'), ('B', 'C')],
+                                                        {'A': 1, 'B': 2, 'C': 3}))
+
+    def test_an_unknown_cost_never_sets_another_aside_and_equal_costs_stay(self):
+        self.assertEqual((['A', 'B', 'C'], []), self._run([('A', 'B')], {'A': 2, 'B': 2, 'C': 1}))
+        self.assertEqual((['A', 'C'], ['B']), self._run([('A', 'B')], {'A': 1, 'C': 3}),
+                         'B has no cost : the worst of the lot, it gives way to A')

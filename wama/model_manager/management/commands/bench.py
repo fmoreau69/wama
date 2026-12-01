@@ -33,6 +33,12 @@ facteur du modele, agrandie, puis comparee a l'original (LPIPS, plus bas = mieux
 range (`ResultEvaluation`) ; la vitesse va dans la boucle d'ETA (secondes par megapixel).
     python manage.py bench --task upscale --benchmark upscale_div2k_val_v1 --record
 
+`depth-order` (2026-12-01) : l'ORDRE en profondeur des modeles de profondeur installes — de deux
+visages annotes d'une meme image dont l'un est nettement plus grand, le plus grand est le plus
+proche (`bench.DEPTH_ORDER_PROTOCOL`). `--record` range la part de paires mal classees, image par
+image (le tirage en lit l'incertitude) ; la vitesse va dans la boucle d'ETA (secondes par image).
+    python manage.py bench --task depth-order --benchmark faces_wider_val_v1 --record
+
 Pour `text-generation`, l'echantillon est un fichier TEXTE : le prompt. Le protocole CHARGE
 chaque modele sur l'Ollama hote (rampe VRAM — cf. INFRA §crashs) : lancer un modele a la fois,
 machine sous les yeux ; refuse sous WAMA_GPU_SAFE_MODE.
@@ -64,12 +70,13 @@ class Command(BaseCommand):
                             help="Generation de texte : passes mesurees par modele (defaut 3, "
                                  "apres une passe de chauffe non comptee).")
         parser.add_argument('--record', action='store_true',
-                            help="detect-recall / detect-boxes / upscale : range chaque mesure "
-                                 "(ResultEvaluation).")
+                            help="detect-recall / detect-boxes / upscale / depth-order : range chaque "
+                                 "mesure (ResultEvaluation).")
         parser.add_argument('--limit', type=int, default=0,
                             help="detect-boxes / upscale : echantillon regulier de N images (0 = tout "
                                  "le jeu) ; "
-                                 "detect-speed : idem, 0 = SPEED_SAMPLE images.")
+                                 "detect-speed : idem, 0 = SPEED_SAMPLE images ; "
+                                 "depth-order : 0 = DEPTH_ORDER_SAMPLE images.")
         parser.add_argument('--sweep', action='store_true',
                             help="detect-boxes / detect-recall : lit aussi chaque seuil de "
                                  "SWEEP_THRESHOLDS sur une seule passe des detecteurs ; avec "
@@ -127,6 +134,8 @@ class Command(BaseCommand):
                 return (x['error'] is not None, -(x.get('tokens_per_s') or 0))
             if task == 'upscale':                       # LPIPS : plus bas = mieux, par facteur
                 return (x['error'] is not None, x.get('scale') or 0, x.get('lpips') or 9)
+            if task == 'depth-order':
+                return (x['error'] is not None, -(x.get('ordered') or 0))
             if recall:
                 return (x['error'] is not None, -(x.get('recall') or 0))
             return (x['error'] is not None, -(x['outputs'] or 0))
@@ -148,6 +157,9 @@ class Command(BaseCommand):
                 line += f"  ×{m.get('scale')}  LPIPS {m.get('lpips')}  {m.get('ms_per_frame')} ms/img"
             elif task == 'detect-speed':
                 line += f"  {m.get('ms_per_frame')} ms/img (temps propre)"
+            elif task == 'depth-order':
+                line += (f"  paires bien classees {m.get('ordered')} sur {m.get('outputs')}"
+                         f"  {m.get('ms_per_frame')} ms/img")
             elif recall and 'precision' in m:
                 sizes = ' '.join(f"{k}:{v['recall']}" for k, v in sorted((m.get('by_size') or {}).items()))
                 line += (f"  rappel {m.get('recall')}  precision {m.get('precision')}"

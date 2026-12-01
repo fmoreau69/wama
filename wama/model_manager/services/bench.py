@@ -20,6 +20,9 @@ la MESURE INTERNE — mais il ne mesure que des COUTS (latence, debit, chargemen
 protocole qui persiste est celui de la generation de texte, et il persiste des DUREES
 (`ModelRuntimeStat`, la boucle d'ETA), jamais une valeur de qualite : le tri par qualite reste
 au banc tiers confronte (`benchmark_sync`) et a l'a priori (`model_quality`).
+⚠ Constat périmé depuis le 2026-10-10 (corrigé le 2026-12-01) : les protocoles de `RECORDING`
+rangent une QUALITÉ contre une référence (`ResultEvaluation` — rappel, vraies boîtes, LPIPS,
+ordre en profondeur), que la sélection lit au premier étage (`internal_quality`).
 """
 import logging
 import os
@@ -864,6 +867,120 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
             'scale': scale, 'ms_per_frame': round(1000 * elapsed / count, 1) if count else None}
 
 
+# ── Profondeur : l'ORDRE des objets (2026-12-01) — ce dont l'anonymizer se sert ───────────────
+# L'anonymizer ne lit pas des mètres, il CLASSE : le plan d'un objet, son rang, sa place dans la
+# plage de profondeur floutée (`detections.depth_positions`). On mesure donc l'ordre, sans lidar :
+# sur un jeu de visages annotés (WIDER FACE val, la référence « vraies boîtes »), de deux visages
+# d'une même image dont l'un est nettement plus grand (`DEPTH_ORDER_RATIO`), le plus grand est le
+# plus proche. Une paire est MAL CLASSÉE quand le modèle ne le met pas devant — sa profondeur est
+# lue sous la boîte par la mesure de la qualification (`detection_attributes.depth_of`). Le banc
+# du 2026-11-25 (même arbitre, sur des images de cards) avait donné ZoeDepth 96,2 % et Depth Pro
+# 96,3 % ; ranger cette mesure ici la fait entrer au tirage, avec son incertitude (item = image).
+DEPTH_ORDER_PROTOCOL = 'size_order_v1'
+DEPTH_ORDER_OBJECT = 'DepthOrderBench'
+DEPTH_ORDER_METRIC = 'depth_misordered'
+#: Un visage compte s'il mesure au moins cette hauteur (px) : en dessous, la carte de profondeur
+#: n'a presque rien sous la boîte.
+DEPTH_ORDER_MIN_HEIGHT = 24
+#: L'arbitre ne juge qu'une paire nettement inégale : la taille réelle des têtes varie, pas assez
+#: pour inverser un rapport de 1,5.
+DEPTH_ORDER_RATIO = 1.5
+#: Images par défaut (celles qui portent au moins une paire jugeable), échantillon régulier.
+DEPTH_ORDER_SAMPLE = 120
+PAIR_UNIT = 'pair'
+
+
+def depth_order_pairs(boxes, *, min_height: float = DEPTH_ORDER_MIN_HEIGHT,
+                      ratio: float = DEPTH_ORDER_RATIO) -> list:
+    """Les paires JUGEABLES d'une image — `[(proche, lointain)]` d'indices dans `boxes` : deux
+    boîtes assez hautes, la première au moins `ratio` fois plus haute que la seconde."""
+    heights = [(k, float(b[3]) - float(b[1])) for k, b in enumerate(boxes)]
+    tall = [(k, h) for k, h in heights if h >= min_height]
+    return [(a, b) for a, ha in tall for b, hb in tall if a != b and ha >= ratio * hb]
+
+
+def misordered(depths: dict, pairs) -> tuple:
+    """`(mal classées, jugées)` : une paire dont l'un des deux n'a pas de profondeur n'est pas
+    jugée ; une égalité est une erreur (le modèle ne met pas le plus grand devant)."""
+    judged = [(near, far) for near, far in pairs
+              if depths.get(near) is not None and depths.get(far) is not None]
+    return sum(depths[near] >= depths[far] for near, far in judged), len(judged)
+
+
+def _bench_depth_order(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
+                       **_) -> dict:
+    """La part de paires mal classées en profondeur d'UN modèle (cf. `DEPTH_ORDER_PROTOCOL`)."""
+    import hashlib
+
+    import cv2
+    import numpy as np
+
+    from wama.common.backends.depth_engine import clear_model_cache
+    from wama.common.backends.manager import backend_instance_for_key
+    from wama.common.services.resource_governor import gpu_safe_mode
+    from wama.common.utils.detection_attributes import depth_of
+
+    if gpu_safe_mode():
+        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de profondeur refusé")
+    ref = read_boxes_reference(sample)
+    judgeable = [item for item in ref['entries'] if depth_order_pairs(item['boxes'])]
+    entries = _sampled(judgeable, limit or DEPTH_ORDER_SAMPLE)
+    backend = backend_instance_for_key(entry.model_key)
+    backend.load()
+    per_item, elapsed, warm = {}, 0.0, True
+    try:
+        for item in entries:
+            image = cv2.imread(os.path.join(ref['images'], item['path']))
+            if image is None:
+                raise ValueError(f"image illisible : {item['path']}")
+            if warm:                      # chauffe : la première inférence n'est pas comptée
+                backend.process(frame_bgr=image)
+                warm = False
+            start = time.perf_counter()
+            depth_map, _focal = backend.process(frame_bgr=image)
+            elapsed += time.perf_counter() - start
+            scene = float(np.nanmedian(depth_map))
+            depths = {k: depth_of(depth_map, {'box': box}, scene).get('depth')
+                      for k, box in enumerate(item['boxes'])}
+            per_item[item['path']] = list(misordered(depths, depth_order_pairs(item['boxes'])))
+    finally:
+        backend.unload()
+        clear_model_cache()
+    errors = sum(e for e, _n in per_item.values())
+    judged = sum(n for _e, n in per_item.values())
+    rate = round(errors / judged, 4) if judged else None
+    if entries:
+        from wama.model_manager.services.eta_estimator import record_run
+        record_run(entry.model_key, size=len(entries), unit=IMAGE_UNIT, process_seconds=elapsed)
+    if record and rate is not None:
+        from wama.common.models import ResultEvaluation
+        from wama.common.utils.dataset_formats import annotations_digest
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        # La population : le jeu annoté, les images retenues ET la règle de l'arbitre.
+        digest = hashlib.sha256(annotations_digest(ref['annotations']).encode('utf-8'))
+        digest.update('\n'.join(item['path'] for item in entries).encode('utf-8'))
+        digest.update(f'{DEPTH_ORDER_MIN_HEIGHT}:{DEPTH_ORDER_RATIO}'.encode('utf-8'))
+        ResultEvaluation.objects.update_or_create(
+            app=RECALL_APP, object_type=DEPTH_ORDER_OBJECT, object_id=entry.pk,
+            metric=DEPTH_ORDER_METRIC,
+            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+                      'protocol': DEPTH_ORDER_PROTOCOL, 'reference_sha256': digest.hexdigest(),
+                      'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
+                      'detail': {'errors': errors, 'reference_length': judged, 'unit': PAIR_UNIT,
+                                 'images': len(entries), 'min_height': DEPTH_ORDER_MIN_HEIGHT,
+                                 'ratio': DEPTH_ORDER_RATIO, PER_ITEM_KEY: per_item,
+                                 'ms_per_image': round(1000 * elapsed / len(entries), 1)}})
+    return {'outputs': judged, 'mean_confidence': None, 'load_s': None,
+            'inference_s': round(elapsed, 2), 'saturated': False,
+            'ordered': round(1 - rate, 4) if rate is not None else None,
+            'ms_per_frame': round(1000 * elapsed / len(entries), 1) if entries else None}
+
+
+def depth_order_candidates(sample: str) -> list:
+    """Les modèles de profondeur installés — l'échantillon ne choisit pas les candidats."""
+    return models_for_task(ModelTask.DEPTH_ESTIMATION.value)
+
+
 #: Les tâches dont un détecteur peut entrer à un banc de rappel : à classes, et à VOCABULAIRE OUVERT
 #: (2026-11-24 — SAM3, LocateAnything : la classe de la référence leur est donnée en description).
 DETECTION_BENCH_TASKS = (ModelTask.DETECT.value, ModelTask.SEGMENT.value,
@@ -924,15 +1041,18 @@ PROTOCOLS: dict[str, Callable] = {
     'detect-speed': _bench_speed,
     # Agrandissement par construction (LPIPS contre l'original) — cf. `_bench_upscale`.
     ModelTask.UPSCALE.value: _bench_upscale,
+    # L'ORDRE en profondeur, arbitre = taille de visages annotés — cf. `_bench_depth_order`.
+    'depth-order': _bench_depth_order,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
-              'detect-speed': boxes_candidates}
+              'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates}
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
-RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value)
-SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value)
+RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
+             'depth-order')
+SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, 'depth-order')
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 
