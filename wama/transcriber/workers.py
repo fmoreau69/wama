@@ -238,87 +238,82 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
 
     import tempfile
     import shutil
-    base_progress = kwargs.pop('progress_callback', None)
     tmp = tempfile.mkdtemp(prefix='wama_chunk_')
     try:
-        chunks = _split_audio_chunks(audio_path, cap, tmp)
-        n = len(chunks) or 1
-        merged, texts, lang = [], [], ''
-        for i, (cpath, offset) in enumerate(chunks):
-            if base_progress:
-                # Progression de CE morceau [0,1] → fenêtre globale [i/n, (i+1)/n].
-                kwargs['progress_callback'] = (
-                    lambda i: lambda r: base_progress((i + max(0.0, min(1.0, r))) / n)
-                )(i)
-            r = backend.transcribe(audio_path=cpath, **kwargs)
-            if not r.success:
-                return r
-            lang = lang or (r.language or '')
-            for seg in r.segments:           # la langue de CE passage, si le moteur ne l'a pas posée
-                seg.language = seg.language or r.language or None
-            # Le passage suivant, s'il hésite, reprend la langue de celui-ci (plus proche que la
-            # langue majoritaire de la sonde : une bascule dure plusieurs phrases).
-            if 'fallback_language' in kwargs and r.language:
-                kwargs['fallback_language'] = r.language
-            merged.extend(_offset_segments(r.segments, offset))
-            if r.text:
-                texts.append(r.text)
-        return TranscriptionResult(success=True, text='\n'.join(texts),
-                                   language=lang, segments=merged)
+        passes = [((lambda path: lambda kw: backend.transcribe(audio_path=path, **kw))(cpath),
+                   offset, 1.0)
+                  for cpath, offset in _split_audio_chunks(audio_path, cap, tmp)]
+        return _transcribe_passes(kwargs, passes)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _transcribe_passes(kwargs: dict, passes):
+    """Les PASSAGES d'un même audio (`(transcrire, décalage, part)` : les morceaux d'un audio trop
+    long, les plages que la card garde), transcrits l'un après l'autre et RECOLLÉS en un résultat —
+    une seule écriture pour les deux (revérification du 2026-12-01 : la boucle était recopiée).
+    Chaque passage reçoit sa fenêtre de l'avancement (sa `part` du total) ; ses temps se recalent
+    de son `décalage` (`_offset_segments`) ; s'il hésite, il reprend la langue du précédent (plus
+    proche que la langue majoritaire de la sonde : une bascule dure plusieurs phrases). Un passage
+    qui rend None (rien à entendre) compte dans l'avancement et se saute ; le premier en échec
+    fait l'échec."""
+    base_progress = kwargs.pop('progress_callback', None)
+    total = sum(share for _, _, share in passes) or 1.0
+    merged, texts, lang, done = [], [], '', 0.0
+    for transcribe, offset, share in passes:
+        if base_progress:
+            # Progression de CE passage [0,1] → sa fenêtre du total.
+            kwargs['progress_callback'] = (
+                lambda before, share: lambda r: base_progress(
+                    (before + share * max(0.0, min(1.0, r))) / total)
+            )(done, share)
+        r = transcribe(dict(kwargs))
+        done += share
+        if r is None:
+            continue
+        if not r.success:
+            return r
+        lang = lang or (r.language or '')
+        for seg in r.segments:           # la langue de CE passage, si le moteur ne l'a pas posée
+            seg.language = seg.language or r.language or None
+        if 'fallback_language' in kwargs and r.language:
+            kwargs['fallback_language'] = r.language
+        merged.extend(_offset_segments(r.segments, offset))
+        if r.text:
+            texts.append(r.text)
+    return TranscriptionResult(success=True, text='\n'.join(texts),
+                               language=lang, segments=merged)
+
+
 def _transcribe_kept(backend, audio_path: str, kwargs: dict, kept):
-    """Les plages GARDÉES de l'audio, transcrites chacune comme un morceau : décodée à la fréquence
-    d'origine (`decode_window`, aucune perte pour le moteur, qui rééchantillonne à SON besoin),
-    passée au moteur par le même chemin que l'audio entier (`_transcribe_maybe_chunked` : un
-    moteur borné la découpe encore), ses temps recollés sur l'axe de la source (`_offset_segments`
-    — le geste des morceaux). Le contrat des moteurs prend un FICHIER : chaque plage en est un,
-    le temps de son passage, dans un dossier jetable — comme les morceaux d'un audio trop long."""
+    """Les plages GARDÉES de l'audio, transcrites chacune comme un morceau (`_transcribe_passes`) :
+    écrite à la fréquence et aux canaux d'origine (`audio_decode.write_kept`, de fichier à fichier,
+    rien en mémoire — le moteur rééchantillonne à SON besoin), passée au moteur par le même chemin
+    que l'audio entier (`_transcribe_maybe_chunked` : un moteur borné la découpe encore), ses temps
+    recollés sur l'axe de la source. Le contrat des moteurs prend un FICHIER : chaque plage en est
+    un, le temps de son passage, dans un dossier jetable — comme les morceaux d'un audio trop long."""
     import shutil
     import tempfile
 
     import soundfile as sf
-    from wama.common.utils.audio_decode import decode_window
-    from wama.common.utils.media_probe import probe_audio
-    rate = probe_audio(audio_path).get('sample_rate')
-    if not rate:
-        raise ValueError("La fréquence de l'audio est illisible : sa coupe ne peut pas se décoder.")
+    from wama.common.utils.audio_decode import write_kept
     kept = [[float(low), float(high)] for low, high in kept]
-    total = sum(high - low for low, high in kept) or 1.0
-    base_progress = kwargs.pop('progress_callback', None)
     tmp = tempfile.mkdtemp(prefix='wama_kept_')
+
+    def heard(rank, low, high):
+        def transcribe(kw):
+            path = write_kept(audio_path, [[low, high]], os.path.join(tmp, f'kept_{rank:03d}.wav'))
+            try:
+                if not sf.info(path).frames:
+                    return None
+                return _transcribe_maybe_chunked(backend, path, high - low, kw)
+            finally:
+                os.remove(path)
+        return transcribe
+
     try:
-        merged, texts, lang, done = [], [], '', 0.0
-        for rank, (low, high) in enumerate(kept):
-            if base_progress:
-                kwargs['progress_callback'] = (
-                    lambda before, share: lambda r: base_progress(
-                        (before + share * max(0.0, min(1.0, r))) / total)
-                )(done, high - low)
-            wave, _ = decode_window(audio_path, rate, low, high - low)
-            if not len(wave):
-                done += high - low
-                continue
-            path = os.path.join(tmp, f'kept_{rank:03d}.wav')
-            sf.write(path, wave, rate)
-            r = _transcribe_maybe_chunked(backend, path, high - low, dict(kwargs))
-            os.remove(path)
-            if not r.success:
-                return r
-            lang = lang or (r.language or '')
-            for seg in r.segments:
-                seg.language = seg.language or r.language or None
-            # Comme d'un morceau au suivant : une plage qui hésite reprend la langue de la précédente.
-            if 'fallback_language' in kwargs and r.language:
-                kwargs['fallback_language'] = r.language
-            merged.extend(_offset_segments(r.segments, low))
-            if r.text:
-                texts.append(r.text)
-            done += high - low
-        return TranscriptionResult(success=True, text='\n'.join(texts),
-                                   language=lang, segments=merged)
+        return _transcribe_passes(kwargs, [(heard(rank, low, high), low, high - low)
+                                           for rank, (low, high) in enumerate(kept)])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1353,15 +1348,15 @@ def _transcribe_span(backend, audio_path: str, start: float, end: float, languag
     texte édité si la card le demande, comme sa transcription (`clean_mode`)."""
     import tempfile
     import soundfile as sf
-    from wama.common.utils.audio_decode import decode_window
+    from wama.common.utils.audio_decode import write_kept
 
-    wave, rate = decode_window(audio_path, 16000, start, end - start)
-    if not len(wave):
-        return []
     with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as handle:
         path = handle.name
     try:
-        sf.write(path, wave, rate)
+        # La plage écrite de fichier à fichier, 16 kHz mono (le geste des plages coupées).
+        write_kept(audio_path, [[start, end]], path, rate=16000, channels=1)
+        if not sf.info(path).frames:
+            return []
         kwargs = {'language': language} if language else {}
         if clean_mode:
             kwargs['clean_mode'] = True

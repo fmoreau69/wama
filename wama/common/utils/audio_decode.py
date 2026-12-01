@@ -211,6 +211,19 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     return np.ascontiguousarray(arr), target_sr
 
 
+def _seek_kept(kept):
+    """Un passage ffmpeg qui garde `kept` part de sa PREMIÈRE plage : `-ss` avant `-i` (le seek
+    rapide de `decode_window`, précis à l'échantillon puisqu'on décode) et les plages ramenées
+    d'autant — `(arguments, plages)`. Sans lui ffmpeg décode depuis 0 jusqu'à la fenêtre : une
+    sonde de vingt-quatre fenêtres sur un son long en relisait le début vingt-quatre fois
+    (revérification du 2026-12-01)."""
+    kept = [[float(low), float(high)] for low, high in kept]
+    first = kept[0][0] if kept else 0.0
+    if first <= 0:
+        return [], kept
+    return ['-ss', f'{first:.6f}'], [[low - first, high - first] for low, high in kept]
+
+
 def decode_kept(path, target_sr: int, kept, channels: int = 1):
     """Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
     coupe, `TaskContext.kept_ranges`), décodé bout à bout en `(canaux, temps)` float32 à
@@ -223,13 +236,54 @@ def decode_kept(path, target_sr: int, kept, channels: int = 1):
     from wama.common.utils.media_cut import cut_graph
     _ff = get_ffmpeg_exe()
     channels = max(1, int(channels or 1))
-    cmd = [_ff, '-nostdin', '-threads', '0', '-i', adapt_path_for_ffmpeg(str(path), _ff),
+    seek, kept = _seek_kept(kept)
+    cmd = [_ff, '-nostdin', '-threads', '0', *seek, '-i', adapt_path_for_ffmpeg(str(path), _ff),
            *cut_graph(kept, video=False, audio=True),
            '-f', 'f32le', '-ac', str(channels), '-ar', str(target_sr), '-']
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
     flat = np.frombuffer(proc.stdout, dtype=np.float32)
     frames = len(flat) // channels
     return np.ascontiguousarray(flat[:frames * channels].reshape(frames, channels).T)
+
+
+def native_audio(path) -> tuple:
+    """`(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
+    ne rien perdre (`decode_kept` à la fréquence du fichier) — ou le REFUS dit, une seule fois pour
+    tous : une coupe ne se décode pas sur une fréquence devinée (`ROUTE §10.7.14 ⑱`)."""
+    from wama.common.utils.media_probe import probe_audio
+    probe = probe_audio(path)
+    rate, channels = probe.get('sample_rate'), probe.get('channels')
+    if not rate or not channels:
+        raise ValueError("La fréquence ou les canaux du son sont illisibles : sa coupe ne peut "
+                         "pas se décoder.")
+    return int(rate), int(channels)
+
+
+def write_kept(path, kept, dest, rate: int = None, channels: int = None) -> str:
+    """Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
+    bout, ou tout le son sans coupe (`kept` vide) — de fichier à fichier, par ffmpeg : rien en
+    mémoire, quelle que soit la durée. À la fréquence et aux canaux d'origine, sauf `rate` /
+    `channels` demandés (le 16 kHz mono d'un moteur de parole). Pour un moteur qui ne lit qu'un
+    FICHIER (un sous-processus, un son envoyé au navigateur, le contrat des moteurs de
+    transcription) — le seul cas où la coupe s'écrit ; `dest` est dans un dossier de travail que
+    son appelant retire. Un échec d'ffmpeg lève (`CalledProcessError`), il ne rend jamais un
+    fichier vide."""
+    from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+    from wama.common.utils.media_cut import cut_graph
+    _ff = get_ffmpeg_exe()
+    seek, pick = [], []
+    if kept:
+        seek, kept = _seek_kept(kept)
+        pick = cut_graph(kept, video=False, audio=True)
+    cmd = [_ff, '-nostdin', '-y', '-v', 'error', '-threads', '0', *seek,
+           '-i', adapt_path_for_ffmpeg(str(path), _ff), *pick, '-vn', '-acodec', 'pcm_s16le']
+    if rate:
+        cmd += ['-ar', str(int(rate))]
+    if channels:
+        cmd += ['-ac', str(int(channels))]
+    subprocess.run([*cmd, adapt_path_for_ffmpeg(str(dest), _ff)], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.PIPE, check=True)
+    return str(dest)
 
 
 def kept_window_decoder(kept):

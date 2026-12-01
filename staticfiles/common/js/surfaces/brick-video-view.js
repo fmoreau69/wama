@@ -36,7 +36,10 @@
             if (dropVideo) { dropVideo(); dropVideo = null; }
             if (!url) { empty.textContent = 'Aucune vidéo à lire pour l’instant.'; return; }
             if (!axis) return;
-            axis.pause();
+            // La lecture CONTINUE d'une vidéo à l'autre (entrée, sortie, étape — 2026-12-01, Fabien :
+            // « poursuivre la lecture en changeant simplement de média ») : l'ancienne est détachée,
+            // la nouvelle s'attache à l'axe qui tourne et part à son temps (`axis.attach`), comme le
+            // son du transport commun (`brick-media-transport.js`). L'axe ne s'arrête plus.
             video.src = url;
             dropVideo = axis.attach(video, { offset: Number(options.offset) || 0,
                                              fps: Number(options.fps) || 0, toggle: true });

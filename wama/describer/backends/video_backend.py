@@ -347,8 +347,7 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
     '' : la description se fait alors sans le son, comme avant le pipeline.
 
     `kept` (2026-12-01) : les plages que la card GARDE — l'extraction n'en prend que le son, bout à
-    bout, par le graphe commun de la coupe (`media_cut.cut_graph`). Un AUDIO coupé passe par ce
-    même geste : `-vn` ne retire qu'une image absente."""
+    bout, par l'écriture commune du son gardé (`audio_decode.write_kept`)."""
     console = console or _noop
     temp_audio = None
 
@@ -356,25 +355,27 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
         # Extract audio to temp file
         temp_audio = tempfile.mktemp(suffix='.wav')
 
-        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
-        _ff = get_ffmpeg_exe()
-        pick = []
         if kept:
-            from wama.common.utils.media_cut import cut_graph
-            pick = cut_graph(kept, video=False, audio=True)
-        cmd = [
-            _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
-            *pick,
-            '-vn', '-acodec', 'pcm_s16le',
-            '-ar', '16000', '-ac', '1',
-            adapt_path_for_ffmpeg(temp_audio, _ff),
-            '-y', '-hide_banner', '-loglevel', 'error'
-        ]
+            from wama.common.utils.audio_decode import write_kept
+            try:
+                write_kept(file_path, kept, temp_audio, rate=16000, channels=1)
+            except subprocess.CalledProcessError:
+                return ""
+        else:
+            from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+            _ff = get_ffmpeg_exe()
+            cmd = [
+                _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
+                '-vn', '-acodec', 'pcm_s16le',
+                '-ar', '16000', '-ac', '1',
+                adapt_path_for_ffmpeg(temp_audio, _ff),
+                '-y', '-hide_banner', '-loglevel', 'error'
+            ]
 
-        result = subprocess.run(cmd, capture_output=True, timeout=120)
+            result = subprocess.run(cmd, capture_output=True, timeout=120)
 
-        if result.returncode != 0:
-            return ""
+            if result.returncode != 0:
+                return ""
 
         from .audio_backend import transcribe_speech
         if kept:

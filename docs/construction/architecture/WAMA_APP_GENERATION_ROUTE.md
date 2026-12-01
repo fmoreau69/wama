@@ -8889,6 +8889,40 @@ de mots et une piste d'oculométrie).
    déjà les pistes d'un morceau), en série (ordre = montage, place dérivée).
 5. **Le Movie Director** (`STUDIO_VISION §2bis`), qui ne demande alors plus que ses apps.
 
+> **Décisions de Fabien du 2026-12-01** (les calques ; détail de la coupe : 10.7.14 ⑱) — décidé,
+> rien de construit, sauf mention :
+> - *Désactiver une card d'un lot sans la retirer* : un état actif / inactif rangé à côté de sa
+>   position dans le lot, commun à toutes les apps ; le Composer s'en sert le premier (une piste se
+>   désactive au lieu d'être retirée ou mise à zéro). ⏳
+> - *La card qui porte un lot de calques a pour résultat la composition des cards ACTIVES, dans
+>   l'ordre du lot* (en parallèle, la loi de la marche 4) : composée en direct dans l'aperçu (comme
+>   la table de mixage des pistes), un fichier n'est produit qu'à l'export ; désactiver un calque
+>   périme le résultat, le réactiver retrouve la photo d'avant (le geste de la coupe, `CUT_KEY`). ⏳
+> - *La card « effet »* : un calque sans fichier, ses seuls réglages, appliqué à ce qui est en
+>   dessous. Fabien propose qu'elle s'ajoute dans N'IMPORTE QUELLE app (régler la colorimétrie d'une
+>   vidéo dans l'Imager sans l'envoyer à l'Editor). Forme proposée : un effet est une FONCTION du
+>   catalogue, déclarée une fois, rendue dans le même graphe ffmpeg que la coupe
+>   (`cut_graph(video_filters=…, audio_filters=…)`, un seul encodage), sur le précédent du process
+>   commun de sortie (`output_spec`, joué dans toute app). ⏳ à trancher
+> - *Une app Editor à plusieurs domaines* (son, image, vidéo), avec les coupes de toute card : la
+>   retouche d'une image, un éditeur vidéo simple, un montage rapide. Le nom est libre (ROADMAP §21).
+>   Sa frontière avec le Monteur / Movie Maker (`STUDIO_VISION`, « un seul Monteur, avec des
+>   modes ») reste à trancher ; le concile de WAMA consulté le même jour penche, à quatre avis sur
+>   cinq, pour une seule app à modes, et voit la synchronisation de deux sons comme une brique
+>   commune. ⏳
+> - *Traiter par segment est la norme, universelle et uniforme* : aussi pour ce qui n'est pas
+>   temporel mais a des sections (paragraphes, pages — les axes `text` et `page` déclarés,
+>   `catalog/marks.AXES`, non servis), et la lecture à voix haute d'un texte pourrait lui donner une
+>   ligne de temps (la synthèse, puis l'aligneur commun `acoustic_alignment`). ⏳ à cadrer
+> - *Passer d'un média d'aperçu à un autre poursuit la lecture* (entrée, sortie, étapes) : ✅ l'aperçu
+>   d'une card (`media-preview.js`, `takeClock` / `giveClock`) et le son de la page d'édition
+>   (`brick-media-transport.js`) le faisaient ; ✅ 2026-12-01 la vidéo de la page d'édition
+>   (`brick-video-view.js` n'arrête plus l'axe) — pas encore vu à l'écran. ⏳ la page « Direct » (elle
+>   ne montre pas encore de média de résultat), la visionneuse d'un élément à l'autre, « Comparer ».
+> - *Le rendu du Composer, un process facultatif comme un autre* : ✅ déjà le cas depuis le
+>   2026-11-07 (interrupteur `generate_audio`, activé par défaut) ; activé, son échec fait l'échec de
+>   la card (décision du même jour).
+
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 
 > *« Ok pour D1 à D14, on lance la marche 1. »* Chaque décision est prise dans la position de la
@@ -9935,12 +9969,35 @@ logique »*).
       la source (`source_time`), la description dit la durée gardée. Avatarizer : ses moteurs ne
       lisent qu'un FICHIER (MuseTalk en sous-processus, TalkingHead qui envoie le son au
       navigateur) — le son gardé s'écrit une fois, dans le dossier de travail du process
-      (`workers._kept_audio`, `decode_kept`), seul cas où un fichier ne s'évite pas. Gardes :
-      `tests_editor` (plages entendues et datées), `MediaCutTest` (intervalles, fenêtres d'une
-      sonde, tours des locuteurs), `tests_result_evaluation` (couverture coupée),
-      `CaptionInstantsTest`, `TheAvatarSaysOnlyWhatTheCardKeepsTest` ; contre-épreuves huit sur
-      huit.
-    - *⏳ Restes de la coupe* : réordonner n'est pas rendu (les
+      (`audio_decode.write_kept`). Gardes : `tests_editor` (plages entendues et datées),
+      `MediaCutTest` (intervalles, fenêtres d'une sonde, tours des locuteurs, son écrit pour un
+      moteur qui lit un fichier), `tests_result_evaluation` (couverture coupée),
+      `CaptionInstantsTest` ; contre-épreuves huit sur huit.
+    - *Revérification du même jour* (relecteur au contexte neuf, puis lecture) — UN fichier ne
+      s'écrit que pour un moteur qui ne lit qu'un FICHIER (l'Avatarizer, le contrat des moteurs
+      de transcription, un audio coupé du Describer), et par UNE écriture :
+      `audio_decode.write_kept` (de fichier à fichier par ffmpeg, rien en mémoire quelle que soit
+      la durée ; trois écritures différentes avant, dont deux qui tenaient la plage entière en
+      mémoire). La lecture « fréquence et canaux d'origine, ou refus » était écrite quatre fois :
+      `native_audio`. Un passage coupé part de la PREMIÈRE plage (`-ss`, `_seek_kept`) : il
+      décodait depuis 0 jusqu'à la fenêtre — une sonde de vingt-quatre fenêtres relisait le début
+      vingt-quatre fois. La boucle qui recolle les morceaux d'un audio trop long et celle des
+      plages gardées n'en font qu'une (`transcriber.workers._transcribe_passes`). La mesure de la
+      parole lit les plages que le process a REÇUES (`card_kept`, par port, sur la durée de la
+      source) au lieu de les recalculer. Un audio coupé du Describer fait remonter son échec comme
+      sans coupe.
+    - *⏳ Restes de la coupe, relevés à la revérification du 2026-12-01* (« traiter par segment
+      doit être la norme, universel et uniforme dans tout WAMA », Fabien, le même jour) : le
+      COMPOSER ne la reçoit pas (`separate`, `parts`, `extract_lyrics` lisent `work_audio` sans
+      `cut_inputs`) ; la PRÉPARATION du Transcriber (nivellement, débruitage) calcule aussi les
+      plages masquées — règle proposée : un média INTERMÉDIAIRE garde l'axe de la source, ses
+      plages masquées ne se calculent pas (silence), seul le média de SORTIE d'une card se met
+      bout à bout ; l'ALIGNEMENT d'un texte importé se fait sur l'audio entier (le texte couvre
+      l'enregistrement, on ne sait pas d'avance où il tombe) — ses segments masqués se montrent
+      masqués, comme tout résultat daté ; l'avatar 3D avec un TEXTE cale le texte entier sur les
+      seuls mots gardés (`avatarizer.workers`, `anchor_turns`) : des mots masqués du texte sont
+      placés à tort ; la garde générique (`test_a_process_that_receives_a_cut_input_reads_it_…`)
+      compare ports déclarés et lus à l'échelle de l'APP, pas du process. Puis : réordonner n'est pas rendu (les
       plages gardées suivent l'ordre de la source). La visionneuse a son axe : elle ne saute pas
       encore. Relevé à la revérification du même soir (lecture du code livré) : le graphe de la
       coupe garde l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à
@@ -9976,7 +10033,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ①bis ✅ (2026-11-24) | la DÉCLARATION d'une piste dit tout ce que l'écran et les gestes auront à savoir : piste principale (E1), échelle de couleur et attribut coloré (T8), gestes permis, édition dérivée ou en place (E3, E4) — Transcriber, cam_analyzer, pistes d'un `.wdat` ; registre et facette du manifeste. Livré : `Track.main`, `color_by` + `scale` + `steps` (catégorie, sévérité, intensité), `gestures`, `edits` (`common/catalog/marks.py`), contrôlés à l'enregistrement. ⏳ restes : la sévérité d'une phrase du Transcriber se calcule encore dans le script (`wama-segments.js:67-73`) ; la piste principale d'un `.wdat` n'est pas dite ; la jumelle du Transcriber à régénérer | rien — tout est décidé |
 | ①ter ✅ (2026-11-25) | la PISTE DÉRIVÉE : une source + une liste de gestes, rejouée par le lecteur commun ; la « ligne effective ». Livré (`common/catalog/marks.py`) : un geste est une DONNÉE (`gesture`, `was` — les bornes de sa cible au moment du geste, l'« avant » de la trace —, `mark` — le rang où elle était —, ce que le geste demande, et qui / quand) ; il désigne sa cible par sa PLACE, pas par un rang ni des bornes exactes — la règle que WAMA applique déjà aux corrections humaines de détections (`utils/detections.apply_corrections` : « vivre à part pour survivre à une détection relancée »), au même seuil de recouvrement (`CORRECTION_MIN_IOU`, mesure `utils/intervals.overlap_ratio`) : un geste survit donc à une piste remesurée ; `read_derived` / `apply_edits` rejouent la liste sans toucher à la source et rendent un COMPTE RENDU par geste qui ne s'est pas fait tel quel — SAUTÉ (sa marque n'est plus là, la piste ne le déclare pas), jamais fait à côté, ou fait sur une marque dont les bornes ont bougé (`was`, `now` : à montrer pour qu'on le revoie) ; `extend_edits` est la porte d'entrée d'un geste dans une liste (refusé s'il ne peut pas se faire) ; défaire = retirer de la liste ; une marque dérivée dit d'où elle vient (`source_ranks`, les rangs des marques de la source — pas `source`, que le monde Data emploie déjà sur un segment pour son origine d'avant une marge, `segmentation.margins`), les gestes qui l'ont changée (`touched`), si elle est masquée ; une marque ajoutée a pour origine le nom de son geste (`add`), comme une production du Segmenter celui de son mode ; `effective_line` rend ce qui reste après les masques, chaque segment à sa place ; `violations(…, edits=)` contrôle la contrainte sur la dérivée. Avec : aucun attribut ne se lit sous un nom que le lecteur écrit (`RESERVED`, contrôlé à la déclaration ; une colonne `masked` ou `parent` d'un fichier de données se lit `masked_`, `parent_`) ; un événement ne déclare ni scinder, ni fusionner, ni retailler ; « dérivée » réservé à source + gestes, les tours de parole sont une piste CALCULÉE (registre : `rows = computed`). ⏳ restes : OÙ se range la liste (la table des entrées pour une coupe ; le `.wdat` de travail d'une card du monde Data) ; les pistes FILLES d'une piste dérivée gardent les rangs de la source (`source_ranks` permet de les suivre, rien ne le fait encore) ; aucune interface | ①bis |
 | ①quater ✅ (2026-11-25) | la lecture d'une piste bornée à une plage (la PLAGE ACTIVE côté serveur, ⑧) ; l'outil de l'assistant qui rend les marques d'une card. Livré (`common/catalog/marks.py`) : `read_span` pose la plage par ses bornes ou par UNE marque (piste et rang — le segment cliqué) et rend, pour chaque piste de la card, les marques qui y sont ou la traversent (`bounded` : leur RANG dans la piste entière, la marque TELLE QUELLE, et `inside` — elle y tient, ou elle déborde l'une de ses bornes) ; c'est une sélection, rien n'est rogné ni calculé (calculer sur la plage reste le geste explicite de ⑨, au Segmenter). BORNES : une marque qui ne fait que toucher la plage n'y est pas — la convention de la contenance (`_holder`) et de la partition, celle de la plage native visée en base (`numrange`, `&&`) ; `overlapping` du Segmenter, lui, compte les bornes (preuve croisée : `wama_data/core/tests_segmentation`) ; en deçà de la tolérance deux bornes sont la même ; un segment ouvert court toujours ; une plage réduite à un instant (celle d'un événement) rend ce qui le contient. PARENTÉ avant le temps : posée par une marque, la plage rend dans les pistes qui DESCENDENT de la sienne les marques dont elle est la parente ou l'aïeule, et sa marque parente à chaque étage au-dessus — décidé sur mesure (462 transcriptions réelles, 158 183 phrases : par le temps seul, 5 % des phrases ne retrouvaient pas exactement leurs mots — 10 098 mots sans durée posés sur la borne de fin de leur phrase, 7 007 rendus à la phrase voisine ; par la parenté, sur un échantillon de 6 800 phrases de ces transcriptions et 56 fenêtres de 5 sessions du cam_analyzer, chaque plage rend exactement ses marques filles, et dit débordantes celles qui sortent de ses bornes — 78 conflits, 2 mots). Une piste lue dérivée (`edits`) se borne telle qu'on la montre. `outline` rend l'INDEX des pistes d'une card (10.7.11 : ce que chacune dit d'elle-même — `describe`, que lit aussi le registre `tracks` —, le nombre de ses marques, leur étendue ; une fin ouverte reste inconnue). Les pistes d'un fichier de données se bornent par le même lecteur (`wama_data/tests_frames`). OUTIL : `get_item_marks` (`tool_api`, lecture, garde d'ownership des lectures d'un élément — `_foreign_item`, écrite une fois pour `get_item_detail`, `get_item_result` et lui) : sans piste, l'index des pistes (et, avec une plage, le nombre de marques de chacune dans la plage) ; avec une piste, ses marques, entières ou bornées par `start`/`end` ou par une marque d'une autre piste, par pages (100 au plus : mesuré, 200 phrases dépassaient le budget d'un résultat d'outil). Il ne nomme aucune app : le modèle d'un élément est celui du journal (les trois mondes), les pistes celles que l'app déclare. ⏳ restes : sous une piste DÉRIVÉE la parenté n'est pas suivie (ses rangs sont ceux de la source — le reste de ①ter) ; une card du monde Data n'a pas encore de modèle, ses pistes ne se lisent que du fichier ; les cards DÉRIVÉES dont le pointage recouvre la plage (⑧) attendent le lien de composition (T7) ; aucune interface | ①bis |
-| ②fonc 🔄 (2026-11-29) | la COUPE portée par une entrée, sa matérialisation commune avant traitement, l'export du Converter (⑱). Livré : les gestes rangés dans l'emploi du fichier (㉑, 29/11) ; la coupe LUE de ces gestes, dite par l'aperçu, la page et l'assistant ; l'aperçu qui la saute (`axis.setCut`) ; l'étape commune (`common/utils/media_cut.py`, `ctx.input_path`, `ProcessSpec.cut_inputs`, la coupe dans la photo du process) ; la conversion du Converter, premier process à la recevoir. ⏳ restes : les apps à résultat daté (elles recevront les plages gardées, à décider), Enhancer et Avatarizer, réordonner, la visionneuse | ①ter ✅ ; la table des entrées ✅ |
+| ②fonc 🔄 (2026-11-29) | la COUPE portée par une entrée, sa matérialisation commune avant traitement, l'export du Converter (⑱). Livré : les gestes rangés dans l'emploi du fichier (㉑, 29/11) ; la coupe LUE de ces gestes, dite par l'aperçu, la page et l'assistant ; l'aperçu qui la saute (`axis.setCut`) ; l'étape commune (`common/utils/media_cut.py`, `ctx.kept_ranges` — la coupe reste VIRTUELLE jusqu'au moteur depuis le 2026-11-30, R258 —, `ProcessSpec.cut_inputs`, la coupe dans la photo du process) ; la conversion du Converter, premier process à la recevoir ; le 2026-12-01, l'Anonymizer, l'Enhancer, le Transcriber, le Describer et l'Avatarizer (un résultat daté reçoit les plages, un média rendu les met bout à bout). ⏳ restes : le Composer, la préparation du Transcriber, réordonner, la visionneuse (détail : « Restes de la coupe » ci-dessus) | ①ter ✅ ; la table des entrées ✅ |
 | ③fonc ✅ (2026-11-25) | le producteur automatique de plans (⑲). Livré : les pistes automatiques d'un média au commun (`common/utils/media_marks.py` : producteurs inscrits par leur app, piste rangée une fois par fichier par le cycle des pics fins — `derived_json` —, lue par le lecteur commun), le producteur `converter.shots` (ffmpeg), l'outil `get_file_marks`. ⏳ restes : la piste montrée sur une card (avec ②fonc), la justesse sur un film monté, la confirmation des candidates par les formes (mesurée, ⑲) ; ✅ les parties d'un morceau, ses mesures, sa tonalité et ses accords gardés au fichier audio le 2026-11-25 (㉑, deuxième marche : premier producteur à MODÈLE — une passe pour plusieurs pistes, sur demande, ou déposée par le process qui l'a déjà calculée) | ①bis |
 | ④fonc | le résumé d'un lot sur ses cards filtrées, les facettes déclarées (T3, T4) | — |
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |

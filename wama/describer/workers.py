@@ -131,8 +131,19 @@ def _transcribe_step(item, ctx):
     # plages, bout à bout — un audio coupé passe par la même extraction que la piste d'une vidéo.
     kept = ctx.kept_ranges('work_file')
     if kept and nature_of(item) != 'video':
-        from .backends.video_backend import transcribe_track
-        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user, kept=kept)
+        # Un AUDIO coupé : ses plages écrites en un fichier (`write_kept`, 16 kHz mono), transcrites
+        # par le même appel qu'un audio entier — un échec remonte comme sans coupe.
+        import os
+        import tempfile
+
+        from wama.common.utils.audio_decode import write_kept
+        from wama.common.utils.intervals import total_length
+        from .backends.audio_backend import transcribe_speech
+        with tempfile.TemporaryDirectory(prefix='wama_kept_') as folder:
+            heard = write_kept(item.input_file.path, kept, os.path.join(folder, 'kept.wav'),
+                               rate=16000, channels=1)
+            text = transcribe_speech(heard, key, user=item.user, console=ctx.console,
+                                     duration=total_length(kept))
     elif nature_of(item) == 'video':
         from .backends.video_backend import has_audio, transcribe_track
         if not has_audio(item.input_file.path):

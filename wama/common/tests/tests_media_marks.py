@@ -713,6 +713,49 @@ class MediaCutTest(SimpleTestCase):
         self.assertEqual(1, decode_kept(path, 16000, [[1.0, 2.0]]).shape[0])
         self.assertAlmostEqual(16000, decode_kept(path, 16000, [[1.0, 2.0]]).shape[1], delta=160)
 
+    def test_the_kept_sound_starts_where_its_first_range_starts(self):
+        """Revérification of 2026-12-01 : the pass seeks to the FIRST kept range (`-ss`, not a
+        decode from 0) and its ranges are shifted by as much — what is decoded is exactly what
+        is kept, in memory as in a written file. A sound silent before 2 s, a tone after : keeping
+        [1.0, 1.5] then [3, 4] gives half a second of silence, then the tone."""
+        import subprocess
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.utils.audio_decode import decode_kept, write_kept
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+        if not get_ffmpeg_exe():
+            self.skipTest('ffmpeg absent')
+        path = os.path.join(self.folder, 'late_tone.wav')
+        subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                        "aevalsrc='if(lt(t,2),0,0.5*sin(2*PI*440*t))':s=8000:d=6", path],
+                       check=True)
+        kept = [[1.0, 1.5], [3.0, 4.0]]
+        in_memory = decode_kept(path, 8000, kept)[0]
+        written, _ = sf.read(write_kept(path, kept, os.path.join(self.folder, 'late.wav')))
+        for wave in (in_memory, written):
+            self.assertAlmostEqual(1.5 * 8000, len(wave), delta=80)
+            self.assertLess(float(np.abs(wave[:3600]).max()), 1e-3, 'the masked start is silent')
+            self.assertGreater(float(np.abs(wave[4400:]).mean()), 0.1, 'then the kept tone')
+
+    def test_an_engine_that_reads_a_file_gets_the_kept_sound_at_its_own_rate_and_channels(self):
+        """2026-12-01 : the ONE case where the cut is written (an engine that reads a file only —
+        the avatarizer's) : end to end, at the source's rate and channels (`native_audio`), and an
+        unreadable format is refused once for every engine, never guessed."""
+        import soundfile as sf
+        from unittest import mock
+
+        from wama.common.utils import audio_decode
+        path = self._tone(rate=22050)
+        written = audio_decode.write_kept(path, [[0.5, 2.0], [4.0, 5.0]],
+                                          os.path.join(self.folder, 'kept.wav'))
+        info = sf.info(written)
+        self.assertEqual((22050, 2), (info.samplerate, info.channels))
+        self.assertAlmostEqual(2.5, info.duration, delta=0.02)
+        with mock.patch('wama.common.utils.media_probe.probe_audio', return_value={}):
+            with self.assertRaises(ValueError):
+                audio_decode.native_audio(path)
+
     def test_the_windowed_denoising_takes_its_windows_inside_the_kept_ranges(self):
         """2026-12-01 : a long sound is denoised by windows (memory bound) ; under a cut the
         windows are taken INSIDE each kept range, never past its end, and the ranges follow each

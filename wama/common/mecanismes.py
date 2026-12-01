@@ -4021,7 +4021,9 @@ MECHANISMS = (
               "intervalle (les tours des locuteurs, la couverture de la parole). Même jour : la "
               "transcription (chaque plage comme un morceau, ses sondes sur l'axe gardé — "
               "`audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) "
-              "et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier). "
+              "et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier, "
+              "`audio_decode.write_kept` ; la fréquence et les canaux d'origine, ou le refus, "
+              "une seule fois pour tous les moteurs : `native_audio`). "
               "⏳ réordonner ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',

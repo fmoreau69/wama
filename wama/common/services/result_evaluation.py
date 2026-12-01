@@ -531,18 +531,21 @@ def _speech_coverage(app_id: str, item, pipeline, spec, model_key: str) -> Optio
     duration = probe_duration_seconds(path) or 0
     # Sous une COUPE que le process reçoit (`cut_inputs`, 2026-12-01) : la parole se mesure sur ce
     # que la card GARDE — une phrase masquée n'est pas un texte perdu. Les fenêtres se répartissent
-    # sur l'axe gardé, les segments y sont placés.
-    hidden = [span for spans_of_port in pipeline.cut_of(spec, item).values()
-              for span in spans_of_port]
+    # sur l'axe gardé, les segments y sont placés. Les plages sont celles que le process a reçues
+    # (`media_cut.card_kept`, la lecture de `ctx.kept_ranges` : la durée de la SOURCE), du premier
+    # port coupé qu'il déclare — l'audio écouté (préparé ou non) garde l'axe de la source.
     options = {}
-    if hidden and duration:
-        from wama.common.catalog.marks import kept_ranges
+    from wama.common.utils import media_cut
+    try:
+        cut = [said for said in (media_cut.card_kept(item, port)
+                                 for port in pipeline.cut_of(spec, item)) if said]
+    except media_cut.CutRefused:
+        return None                      # le process l'a refusée en le disant : rien à mesurer
+    if cut:
         from wama.common.utils.audio_decode import kept_window_decoder
-        from wama.common.utils.intervals import merge_intervals, total_length
-        from wama.common.utils.media_cut import kept_spans
-        kept = kept_ranges(merge_intervals(hidden), duration)
-        spans = kept_spans(spans, kept)
-        duration = total_length(kept)
+        kept = cut[0]['kept']
+        spans = media_cut.kept_spans(spans, kept)
+        duration = cut[0]['kept_duration']
         options['decode'] = kept_window_decoder(kept)
     measured = speech_coverage(path, spans, duration_s=duration, **options)
     if measured['ratio'] is None:

@@ -234,12 +234,8 @@ class ResembleEnhanceBackend(BaseModelBackend):
         if kept:
             import torch
 
-            from wama.common.utils.audio_decode import decode_kept
-            from wama.common.utils.media_probe import probe_audio
-            sr = probe_audio(input_path).get('sample_rate')
-            if not sr:
-                raise ValueError("La fréquence de l'entrée est illisible : sa coupe ne peut pas "
-                                 "se décoder.")
+            from wama.common.utils.audio_decode import decode_kept, native_audio
+            sr = native_audio(input_path)[0]
             audio = torch.from_numpy(decode_kept(input_path, sr, kept, channels=1))
         else:
             audio, sr = torchaudio.load(input_path)
@@ -404,9 +400,10 @@ class DeepFilterNetBackend(BaseModelBackend):
         from wama.common.utils.audio_decode import probe_duration_seconds
         from wama.common.utils.intervals import total_length
         duration = probe_duration_seconds(input_path) or 0.0
-        if (total_length(kept) if kept else duration) > self.LONG_AUDIO_THRESHOLD_S:
+        heard = total_length(kept) if kept else duration
+        if heard > self.LONG_AUDIO_THRESHOLD_S:
             if not mono:
-                logger.warning(f"[DeepFilterNet] Fichier long ({duration / 60:.0f} min) → "
+                logger.warning(f"[DeepFilterNet] Son long ({heard / 60:.0f} min) → "
                                "débruitage fenêtré, sortie MONO (garde-fou mémoire)")
             return self._enhance_windowed(input_path, output_path, duration, progress_callback,
                                           kept=kept)
@@ -418,12 +415,8 @@ class DeepFilterNetBackend(BaseModelBackend):
         if kept:
             import torch
 
-            from wama.common.utils.audio_decode import decode_kept
-            from wama.common.utils.media_probe import probe_audio
-            channels = probe_audio(input_path).get('channels')
-            if not channels:
-                raise ValueError("Les canaux de l'entrée sont illisibles : sa coupe ne peut pas "
-                                 "se décoder.")
+            from wama.common.utils.audio_decode import decode_kept, native_audio
+            channels = native_audio(input_path)[1]
             audio = torch.from_numpy(decode_kept(input_path, self._df_state.sr(), kept,
                                                  channels=channels))
         else:

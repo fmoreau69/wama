@@ -352,27 +352,3 @@ class WhatADepositRemembersTest(TestCase):
         from wama.avatarizer.views import new_avatar_settings
         self.assertNotIn('language', new_avatar_settings(self.user, post={}))
         self.assertIn('language', new_avatar_settings(self.user, post={'text_content': 'Bonjour'}))
-
-
-class TheAvatarSaysOnlyWhatTheCardKeepsTest(TestCase):
-    """2026-12-01 (`ROUTE §10.7.14 ⑱`) : under the card's cut, the animation engines (which read
-    a FILE only) get the kept sound end to end, written once in the process's work folder, at the
-    source's rate and channels."""
-
-    def test_the_kept_sound_is_written_at_its_own_rate_and_channels(self):
-        import subprocess
-        import tempfile
-
-        import soundfile as sf
-        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
-        if not get_ffmpeg_exe():
-            self.skipTest('ffmpeg absent')
-        with tempfile.TemporaryDirectory() as folder:
-            source = f'{folder}/voice.wav'
-            subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i',
-                            'sine=frequency=300:duration=6:sample_rate=22050', '-ac', '2', source],
-                           check=True)
-            written = workers._kept_audio(source, [[0.5, 2.0], [4.0, 5.0]], folder)
-            info = sf.info(written)
-        self.assertEqual((22050, 2), (info.samplerate, info.channels))
-        self.assertAlmostEqual(2.5, info.duration, delta=0.02)
