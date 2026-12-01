@@ -1268,10 +1268,42 @@ Trois pièges, tous rencontrés :
    `tests_catalogues.LivePortComesFromAnAppCapabilityTest` (obligation), `tests_designation_js`
    (capture tenue puis vidée), `tests_card_lot_from_files.AddToQueueTest` (route de la capture,
    refus des deux sources) — quatre contre-épreuves rouges ; scénario `common.capture.ui` (rien
-   d'envoyé à l'arrêt, « Ajouter » actif une fois enregistré, envoi au clic). ⏳ La zone du texte
-   en direct (`#transcriberLive`) reste écrite par la page du transcriber, sous la file : sur
-   Direct, seule l'indication de la card se voit — elle rejoindra la card avec « le temps réel en
-   premier plan ».
+   d'envoyé à l'arrêt, « Ajouter » actif une fois enregistré, envoi au clic). ~~⏳ La zone du texte
+   en direct (`#transcriberLive`) reste écrite par la page du transcriber, sous la file~~ → soldé
+   le 2026-12-01, ci-dessous.
+   ✅ **La card DÉPLIÉE d'une app temps réel — 2026-12-01** (Fabien : « que les applications qui ont
+   du temps réel, comme le Synthesizer, le Transcriber, le Translator, aient une petite interface
+   dédiée — pour le Translator, un équivalent de l'interface de DeepL » ; à la question « la card
+   elle-même ou une brique à part ? », **la card dépliée**). Une seule façon d'entrer, donc pas de
+   seconde saisie : dans « Direct », la card d'entrée v4 se DÉPLIE en deux volets — l'entrée à
+   gauche (ses onglets de ports : texte, fichiers, voix), le RÉSULTAT EN DIRECT à droite ; dans la
+   file, elle reste celle d'avant.
+   - La zone du résultat (`[data-wama-live-result]`, `_new_item_card_v4.html`) est rendue par la
+     card, lue des deux capacités d'app DÉCLARÉES, jamais d'un nom d'app : `instant_preview`
+     (`instant_result_url` — la zone instantanée sous la consigne y est DÉPLACÉE, `wama-instant.js`
+     inchangé) et `has_live_input` (le port « En direct » de `input_slots`, `ports_have_group`). Une
+     app sans l'une ni l'autre garde sa card à l'octet de rendu près (un conteneur de plus, sans
+     effet). « Copier » le résultat = le geste commun `WamaApp.copyText`.
+   - Le transcriber y écrit ce qu'il entend : ses ids (`live_output_id`, `live_status_id`) passent
+     par l'include ; `#transcriberLive`, sous la file, est RETIRÉ. Dans la file, la zone du micro
+     reste repliée tant que rien n'est capté (`is-idle`, `WamaInputSlots.wakeResult` au démarrage).
+   - Le dépliage est le geste de Direct (`wama-direct.js`, `unfold` : classe `is-unfolded` posée
+     à l'arrivée dans Direct, retirée au retour dans la file ou quand la disposition prend la card),
+     la mise en page celle des ports (`wama-input-slots.css` : deux colonnes, une sous 768 px).
+   Gardes : `tests_catalogues.LivePortComesFromAnAppCapabilityTest` (zone du micro, ids),
+   `tests_instant_result.InstantResultCardTest` (le résultat instantané en seconde colonne),
+   `tests_designation_js` (`wakeResult`) — trois contre-épreuves rouges ; scénario
+   **`common.direct_tab`** étendu (11 gestes : la première app qui déclare un résultat en direct se
+   déplie dans Direct, résultat MESURÉ à droite de l'entrée, puis reprend sa forme dans la file ;
+   contre-épreuve : dépliage retiré de la copie servie → rouge).
+   ⏳ Restent, dans cet ordre : (1) les **langues dans le volet du résultat** (« Français ⇄
+   Anglais » de DeepL) — des réglages du volet, à monter dans l'en-tête de la zone SANS second
+   champ pour la même valeur (la question est la lecture commune d'un sous-ensemble du schéma) ;
+   (2) le **Synthesizer** : il ne déclare aucun temps réel — sa lecture EN FLUX (restée ouverte
+   avec la voix de l'assistant) le ferait entrer par `instant_preview`, le résultat étant alors un
+   lecteur audio (la zone lit la nature de SORTIE de l'app) ; (3) le Translator n'existe qu'en
+   jumelle (`translator_01`) : il hérite de tout ceci sans une ligne, et sera la première app
+   réelle « à la DeepL » quand il sera promu.
 7. **Les fichiers injectés d'une card doivent pouvoir se REMPLACER** (4ᵉ message, 30/08) :
    aujourd'hui on ne peut remplacer ni le fichier de travail ni la référence d'une card
    existante — dupliquer permet « mêmes entrées, autres réglages » mais JAMAIS « autres

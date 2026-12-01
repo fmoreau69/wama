@@ -1267,6 +1267,36 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   d'édition par assemblage de briques UI. Mais ce sera à faire dans une session dédiée aux briques
   UI. »* — deux gestes : AJOUTER une brique du catalogue à une page existante (aujourd'hui une page
   n'arrange que les briques que sa surface déclare), puis PARTIR d'une page vierge.
+  **Précisé le 2026-12-01 (Fabien)** : *« une fenêtre qui contient toutes les briques, détachée ;
+  on drag&drop une brique UI depuis la fenêtre pour l'ajouter dans une page de WAMA. Il faudra
+  aussi prévoir la gestion des briques UI pour chaque utilisateur : il peut déplacer et
+  redimensionner, il faut qu'il puisse en supprimer et en rajouter »* ; puis *« on a déjà le
+  registre des briques UI, il faut s'appuyer dessus »*. ✅ **DÉCIDÉ ce jour-là** (question posée,
+  option recommandée retenue) : la **palette est FLOTTANTE, ouverte par « Modifier la
+  disposition »** (les contrôles de page, `wama-page-controls.js`) — un panneau qu'on déplace, qu'un
+  bouton DÉTACHE dans sa propre fenêtre (le geste « autre fenêtre » de la disposition commune,
+  `wama-brick-layout.js` `openWindow`) ; hors du mode disposition, elle n'occupe aucune place.
+  Écartés : un tiroir du menu gauche, la page du catalogue ouverte en fenêtre permanente.
+  **Ce qui existe et que la palette LIT, sans seconde liste** : le registre `surfaces.BRICKS`
+  (nom, description, `consumes`, `declarations`, `mount` ou `script`) — celui que lisent déjà la
+  page du catalogue (`ui_bricks.html`) et l'assistant (`volet.page_interface`), et que l'en-tête de
+  `surfaces.py` désigne comme « la palette » depuis le 2026-10-10. La disposition est déjà gardée
+  PAR COMPTE et par page (`volet.layout_of`, réglage `panel_layout`, `clean_layout`).
+  **Ce qui manque, mesuré** : `clean_layout` OUBLIE toute case que la page ne déclare pas
+  (`surfaces.py`, `if slot_id not in declared: continue`) — rien ne peut donc être AJOUTÉ ; aucun
+  geste ne RETIRE une brique (le « masqué » de `wama-brick-layout.js` `syncShown` suit le contenu de
+  la section, pas l'utilisateur) ; une brique de PAGE se monte par un gabarit rendu au serveur
+  (`mount`), donc une brique déposée à chaud demande une route qui la rend avec le contexte de la
+  page ; et la palette doit dire quelle brique PEUT aller sur quelle page (ce qu'elle lit —
+  `consumes` / `declarations` — contre ce que la page porte), une brique incompatible grisée avec
+  sa raison.
+  ⏳ **Marches, la plus sûre d'abord** : ① RETIRER une brique (disposition : une liste `removed`,
+  validée par `clean_layout` ; « Rétablir la disposition » la ramène ; l'outil de l'assistant suit)
+  ; ② la PALETTE flottante, qui liste le registre et les briques retirées de la page (les remettre
+  = premier glisser-déposer, sans instanciation neuve) ; ③ AJOUTER une brique du registre
+  (`added` : `{id: {brick, place, options}}`, la route de rendu d'une brique de page, la
+  compatibilité) ; ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
+  ⑤ la gestion par compte (ses pages disposées, tout rétablir) ; puis la page vierge.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

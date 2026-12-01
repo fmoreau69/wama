@@ -586,8 +586,8 @@ document.addEventListener('DOMContentLoaded', function () {
     let starting = false;
     let text = '';
 
-    // L'état se dit AUSSI dans la card (son indication, sous Speak) : la card d'entrée suit l'onglet
-    // « Direct », la zone du texte reste sous la file.
+    // L'état se dit dans la zone du résultat de la card ET sous Speak (son indication), là où l'on
+    // vient de cliquer.
     const speakHint = document.getElementById('transcriber-speak-hint');
     function say(msg) {
       liveStatus.textContent = msg;
@@ -611,9 +611,10 @@ document.addEventListener('DOMContentLoaded', function () {
       starting = true;
       // Une nouvelle prise remplace celle que la card tenait.
       if (window.WamaInputSlots && WamaInputSlots.holdLive) WamaInputSlots.holdLive(speakButton, null);
-      // Révèle la zone de transcription live (masquée par défaut depuis sa fusion dans la card d'entrée)
-      var liveBox = document.getElementById('transcriberLive');
-      if (liveBox) { liveBox.style.display = ''; liveBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      // Montre la zone du résultat en direct de la card (repliée dans la file tant que rien n'est
+      // capté ; toujours montrée dans « Direct » — `WamaInputSlots.wakeResult`, 2026-12-01).
+      var liveBox = window.WamaInputSlots && WamaInputSlots.wakeResult ? WamaInputSlots.wakeResult(speakButton) : null;
+      if (liveBox) liveBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       speakButton.classList.add('active');
       speakButton.innerHTML = '<i class="fas fa-stop"></i> Stop';
       say('Ouverture du micro…');

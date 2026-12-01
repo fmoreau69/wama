@@ -351,6 +351,19 @@ class DesignationJsTest(SimpleTestCase):
         self.assertEqual([True, None], json.loads(ctx.eval(
             "JSON.stringify([add.disabled, WamaInputSlots.heldLive(button)])")))
 
+    def test_a_starting_capture_wakes_the_result_zone_of_its_card(self):
+        """La zone du résultat en direct (2026-12-01) : repliée dans la file tant que rien n'est
+        capté, la capture qui démarre la montre (`wakeResult`) — la zone de SA card, trouvée par le
+        bouton cliqué ; une card sans zone ne lève rien."""
+        ctx = self._ready_card()
+        ctx.eval("var zone = {classList: {idle: true, remove: function (c) { if (c === 'is-idle') this.idle = false; }}};"
+                 "var host = {querySelector: function (sel) { return sel === '[data-wama-live-result]' ? zone : null; }};"
+                 "var speak = {closest: function () { return host; }};"
+                 "var bare = {closest: function () { return {querySelector: function () { return null; }}; }};")
+        self.assertTrue(ctx.eval('WamaInputSlots.resultZone(speak) === zone'))
+        self.assertTrue(ctx.eval('WamaInputSlots.wakeResult(speak) === zone && zone.classList.idle === false'))
+        self.assertTrue(ctx.eval('WamaInputSlots.wakeResult(bare) === null'))
+
     def test_a_page_that_judges_its_own_add_is_left_alone(self):
         """Contre-épreuve : `data-entry-add="page"` (l'appariement de l'imager) — rien n'est touché."""
         ctx = self._ready_card(owner='page')

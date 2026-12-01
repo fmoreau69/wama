@@ -3277,7 +3277,7 @@ Ce que l'app DÉCLARE (résumé, fonctionnalités, aide propre — jamais un nom
 
 ### Page « Direct » (onglet d’arrivée)
 
-Premier onglet de toute page d'app (`app_modern_base.html`) : les briques DÉCLARÉES qu'il reçoit (`volet.DIRECT_BRICKS` — la card d'entrée, la MÊME brique que dans la file) le suivent (montré : posées dans Direct ; la file montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné (`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)
+Premier onglet de toute page d'app (`app_modern_base.html`) : les briques DÉCLARÉES qu'il reçoit (`volet.DIRECT_BRICKS` — la card d'entrée, la MÊME brique que dans la file) le suivent (montré : posées dans Direct ; la file montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné (`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`). La card d'une app à résultat EN DIRECT (`instant_preview`, `has_live_input`) s'y DÉPLIE en deux volets, l'entrée et le résultat côte à côte (`is-unfolded`, 2026-12-01, « à la DeepL »)
 
 - **Domicile** : `wama/common/static/common/js/wama-direct.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
@@ -3344,7 +3344,7 @@ Les règles d'une suite de SEGMENTS (le type `segments`), sans DOM donc testées
 
 ### Résultat instantané de la saisie
 
-Sous la consigne de la card d'entrée, ce que l'app rendrait — PENDANT la frappe, sans rien mettre en file. Capacité d'app DÉCLARÉE (`instant_preview`, lue par `instant_result_url`) ; une source, la route `instant` du manifeste, d'où dérivent la vue générée (la glu `tasks.instant_result` sur un élément NON enregistré, réglages par la cascade de l'ajout), sa route et le trou de glu. Délai de saisie, seule la dernière réponse s'affiche (`CARD_DESIGN §11.11 D bis`)
+Dans la zone du résultat en direct de la card d'entrée (`[data-wama-live-result]`, seconde colonne dans « Direct » depuis le 2026-12-01, partagée avec le texte du micro — `WamaInputSlots.wakeResult`), ce que l'app rendrait — PENDANT la frappe, sans rien mettre en file. Capacité d'app DÉCLARÉE (`instant_preview`, lue par `instant_result_url`) ; une source, la route `instant` du manifeste, d'où dérivent la vue générée (la glu `tasks.instant_result` sur un élément NON enregistré, réglages par la cascade de l'ajout), sa route et le trou de glu. Délai de saisie, seule la dernière réponse s'affiche (`CARD_DESIGN §11.11 D bis`)
 
 - **Domicile** : `wama/common/static/common/js/wama-instant.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 

@@ -1814,6 +1814,24 @@ class LivePortComesFromAnAppCapabilityTest(TestCase):
         self.assertNotIn('id="speakBtn"', silent)
         self.assertIn('id="speakBtn"', declared)
 
+    def test_the_v4_card_carries_the_live_result_zone_only_when_declared(self):
+        """The text heard live is written in the CARD (2026-12-01, CARD_DESIGN §11.8 exigence 6):
+        a zone of the card for a declaring app — folded in the queue until a capture starts
+        (`is-idle`), unfolded beside the entry in « Direct » —, its ids passed by the page, else
+        derived from the card. An app that declares nothing keeps its card without a second column."""
+        from django.template.loader import render_to_string
+        context = {'app_id': self.APP, 'card_id': 'nc', 'live_output_id': 'heard'}
+        with self._catalog():
+            silent = render_to_string('common/_new_item_card_v4.html', context)
+        with self._catalog(has_live_input=True):
+            declared = render_to_string('common/_new_item_card_v4.html', context)
+        self.assertNotIn('data-wama-live-result', silent)
+        self.assertNotIn('wama-entry-split has-result', silent)
+        self.assertIn('wama-entry-split has-result', declared)
+        self.assertRegex(declared, r'class="wama-entry-out is-idle" data-wama-live-result')
+        self.assertRegex(declared, r'id="heard" data-live-output')
+        self.assertRegex(declared, r'id="nc-live-state" data-live-state')
+
     def test_the_studio_never_exposes_a_live_port(self):
         """A live capture has no meaning inside a pipeline."""
         from wama.common.app_registry import studio_node_ports

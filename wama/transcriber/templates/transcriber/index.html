@@ -192,21 +192,10 @@ capacité `has_live_input`) et « Lot ». Les ports du RÉSULTAT (`work_result`,
 ne sont PAS des onglets : ils portent sur une card existante, leur geste est son menu « … »
 (`ports_carried_elsewhere`). Ids historiques conservés (index.js : dépôt, URL, Speak).{% endcomment %}
 {% url 'transcriber:batch_template' as batch_tpl %}
-{% include 'common/_new_item_card_v4.html' with collapsible=True drop_zone_id='dropZoneTranscriber' file_input_id='transcriber-file' folder_input_id='transcriberFolderInput' formats_label='MP3, WAV, FLAC, MP4, MKV…' batch_template_url=batch_tpl show_batch_bar=True url_input_id='youtubeUrl' url_submit_id='youtubeSubmitBtn' url_placeholder='https://… (YouTube, lien direct, ou chemin de fichier)' url_hint='YouTube/Vimeo…, lien direct audio/vidéo, ou chemin de fichier accessible au serveur.' url_icon='fab fa-youtube' url_icon_class='text-danger' app_id='transcriber' live_btn_id='transcriber-speak-btn' live_label='Speak' live_icon='fas fa-microphone' live_hint='Transcription vocale en direct (Chrome recommandé).' live_hint_id='transcriber-speak-hint' %}
-
-<!-- Zone de transcription LIVE : masquée par défaut, révélée au clic Speak (startAll dans index.js).
-     IDs (#live-transcription-status / #live-transcription-output) préservés → JS Speak inchangé. -->
-<div id="transcriberLive" class="card bg-body mt-3 shadow-sm" style="display:none;">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span class="text-body-emphasis"><i class="fas fa-wave-square"></i> Transcription en direct</span>
-        <small class="text-body-emphasis" id="live-transcription-status">En attente...</small>
-    </div>
-    <div class="card-body" style="min-height: 180px;">
-        <div id="live-transcription-output" class="text-body-emphasis" style="text-align: center; font-size: 1.2rem;">
-            Appuyez sur <strong>Speak</strong> puis commencez à parler pour voir le texte apparaître ici en temps réel.
-        </div>
-    </div>
-</div>
+{% comment %}La zone de transcription EN DIRECT est celle de la card (2026-12-01, `CARD_DESIGN §11.8`
+exigence 6) : rendue par la card pour la capacité `has_live_input`, ids passés ici pour le Speak
+(`live_output_id`, `live_status_id`) — l'ex-`#transcriberLive`, sous la file, est retiré.{% endcomment %}
+{% include 'common/_new_item_card_v4.html' with collapsible=True drop_zone_id='dropZoneTranscriber' file_input_id='transcriber-file' folder_input_id='transcriberFolderInput' formats_label='MP3, WAV, FLAC, MP4, MKV…' batch_template_url=batch_tpl show_batch_bar=True url_input_id='youtubeUrl' url_submit_id='youtubeSubmitBtn' url_placeholder='https://… (YouTube, lien direct, ou chemin de fichier)' url_hint='YouTube/Vimeo…, lien direct audio/vidéo, ou chemin de fichier accessible au serveur.' url_icon='fab fa-youtube' url_icon_class='text-danger' app_id='transcriber' live_btn_id='transcriber-speak-btn' live_label='Speak' live_icon='fas fa-microphone' live_hint='Transcription vocale en direct (Chrome recommandé).' live_hint_id='transcriber-speak-hint' live_output_id='live-transcription-output' live_status_id='live-transcription-status' live_placeholder='Appuyez sur Speak puis parlez : le texte apparaît ici en temps réel.' %}
 
 <!-- Barre de progression globale + ETA agrégée — brique commune _global_progress.html.
      Toujours visible ; texte « X/Y terminé · N en cours · N périmé · N échoué » ; balayage coloré commun

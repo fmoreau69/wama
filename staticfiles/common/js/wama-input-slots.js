@@ -89,6 +89,34 @@
         return (pane && pane._wamaLive) || null;
     }
 
+    /** LA ZONE DU RÉSULTAT EN DIRECT de la card (`data-wama-live-result`, tag `live_result`,
+     *  2026-12-01), ou null. Dans la file, une zone de MICRO reste repliée (`is-idle`) tant que la
+     *  capture n'a pas démarré ; dans « Direct », la card dépliée la montre toujours. */
+    function resultZone(node) {
+        var card = !node ? null : node.closest ? node.closest('[data-wama-ports]') : node;
+        return (card && card.querySelector) ? card.querySelector('[data-wama-live-result]') : null;
+    }
+
+    /** La capture démarre : la zone du résultat se montre, aussi dans la file. Rend la zone, ou null. */
+    function wakeResult(node) {
+        var zone = resultZone(node);
+        if (zone) zone.classList.remove('is-idle');
+        return zone;
+    }
+
+    /** « Copier » le résultat montré — le geste commun (`WamaApp.copyText`). */
+    function wireResultCopy(card) {
+        var zone = resultZone(card);
+        var button = zone && zone.querySelector('[data-live-copy]');
+        if (!button) return;
+        button.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var shown = zone.querySelector('[data-instant-text], [data-live-output]');
+            var app = global.WamaApp || {};
+            if (shown && app.copyText) app.copyText((shown.innerText || shown.textContent || '').trim(), button);
+        });
+    }
+
     function inputOf(pane) {
         var id = pane.dataset.portInput;
         return (id && document.getElementById(id)) || pane.querySelector('input[type="file"]');
@@ -435,6 +463,7 @@
             field.addEventListener('input', function () { checkReady(card); });
         });
         mirrorLaunch(card);
+        wireResultCopy(card);
         card.querySelectorAll('[data-port-tab]').forEach(function (tab) {
             tab.addEventListener('click', function (e) {
                 e.stopPropagation();   // ne pas replier la card
@@ -458,5 +487,6 @@
     global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
                               refresh: refresh, checkReady: checkReady,
-                              holdLive: holdLive, heldLive: heldLive };
+                              holdLive: holdLive, heldLive: heldLive,
+                              resultZone: resultZone, wakeResult: wakeResult };
 })(window);

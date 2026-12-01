@@ -77,7 +77,16 @@
             var other = domain && card.getAttribute('data-wama-brick-domain')
                 && card.getAttribute('data-wama-brick-domain') !== domain;
             if (other && !card.hidden) { card.hidden = true; card._wamaDirectHid = true; }
+            unfold(card, true);
         });
+    }
+
+    /** La card d'une app à résultat EN DIRECT se DÉPLIE dans Direct (2026-12-01, décision de
+     *  Fabien, « à la DeepL ») : l'entrée et le résultat côte à côte (`wama-input-slots.css`,
+     *  `is-unfolded`). Une card sans zone de résultat (`data-wama-live-result`) reste telle quelle. */
+    function unfold(card, on) {
+        var has = !!card.querySelector('[data-wama-live-result]');
+        card.classList.toggle('is-unfolded', !!on && has);
     }
 
     /** Les cards rendues à leur place, dans la file. */
@@ -90,6 +99,7 @@
             }
             card._wamaDirectHome = null;
             if (card._wamaDirectHid) { card.hidden = false; card._wamaDirectHid = false; }
+            unfold(card, false);
         });
     }
 
@@ -117,6 +127,7 @@
             var home = card._wamaDirectHome;
             if (home && home.parentNode) home.parentNode.removeChild(home);
             card._wamaDirectHome = null;
+            unfold(card, false);
         });
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 

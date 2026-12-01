@@ -3085,7 +3085,9 @@ MECHANISMS = (
               "session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card "
               "dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du "
               "compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné "
-              "(`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`)",
+              "(`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`). La card d'une app à "
+              "résultat EN DIRECT (`instant_preview`, `has_live_input`) s'y DÉPLIE en deux volets, "
+              "l'entrée et le résultat côte à côte (`is-unfolded`, 2026-12-01, « à la DeepL »)",
               'wama/common/static/common/js/wama-direct.js', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/templates/common/app_modern_base.html',)),
     # Le geste d'AJOUT du mode attache : la card porte une consigne, le fichier est JOINT, un
@@ -3117,7 +3119,9 @@ MECHANISMS = (
               symbol='addToQueue'),
     # Ajouté le 2026-10-16 (le Translator « à la DeepL », décision de Fabien).
     Mechanism('instant_result', 'Résultat instantané de la saisie',
-              "Sous la consigne de la card d'entrée, ce que l'app rendrait — PENDANT la frappe, sans "
+              "Dans la zone du résultat en direct de la card d'entrée (`[data-wama-live-result]`, "
+              "seconde colonne dans « Direct » depuis le 2026-12-01, partagée avec le texte du micro "
+              "— `WamaInputSlots.wakeResult`), ce que l'app rendrait — PENDANT la frappe, sans "
               "rien mettre en file. Capacité d'app DÉCLARÉE (`instant_preview`, lue par "
               "`instant_result_url`) ; une source, la route `instant` du manifeste, d'où dérivent "
               "la vue générée (la glu `tasks.instant_result` sur un élément NON enregistré, "

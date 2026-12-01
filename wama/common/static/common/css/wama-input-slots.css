@@ -121,3 +121,37 @@
     font-size: .875rem;
 }
 .wama-instant-text:empty { display: none; }
+
+/* LES DEUX VOLETS de la card d'une app à résultat EN DIRECT (2026-12-01, CARD_DESIGN §11.8
+   exigence 6 — « à la DeepL ») : l'entrée et la zone du résultat (`[data-wama-live-result]`). Dans
+   la file, elles s'empilent ; une zone de micro reste repliée tant que la capture n'a pas démarré
+   (`is-idle`). Dans « Direct », la card se DÉPLIE (`is-unfolded`, geste de la page Direct) : options
+   ouvertes, les deux volets côte à côte, la zone toujours montrée. */
+.wama-entry-out {
+    display: flex; flex-direction: column; gap: .3rem; margin-top: .5rem;
+    padding: .4rem .55rem; border-radius: .35rem;
+    border: 1px solid rgba(var(--wama-overlay-rgb), .12);
+    background: var(--wama-slot-preview-bg);
+}
+.wama-entry-out.is-idle { display: none; }
+.wama-entry-out-head {
+    display: flex; align-items: center; gap: .4rem;
+    font-size: .72rem; color: var(--wama-text-label);
+}
+.wama-entry-out .wama-instant-text { border-left: 0; padding: 0; }
+.wama-live-text {
+    white-space: pre-wrap; overflow-y: auto; max-height: 40vh;
+    font-size: 1rem; color: var(--wama-text-strong);
+}
+.wama-new-item-card.is-unfolded .wama-entry-split.has-result {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; align-items: stretch;
+}
+.wama-new-item-card.is-unfolded .wama-entry-split.has-result .collapse:not(.show) { display: block; }
+.wama-new-item-card.is-unfolded .wama-entry-out { margin-top: 0; min-height: 12rem; }
+.wama-new-item-card.is-unfolded .wama-entry-out.is-idle { display: flex; }
+.wama-new-item-card.is-unfolded .wama-entry-out .wama-instant-text:empty { display: block; }
+.wama-new-item-card.is-unfolded .wama-entry-out .wama-instant-text,
+.wama-new-item-card.is-unfolded .wama-live-text { font-size: 1.05rem; flex: 1; }
+@media (max-width: 767.98px) {
+    .wama-new-item-card.is-unfolded .wama-entry-split.has-result { grid-template-columns: minmax(0, 1fr); }
+}

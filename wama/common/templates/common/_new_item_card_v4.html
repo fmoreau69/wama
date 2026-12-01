@@ -67,6 +67,17 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             {% if collapsible %}<i class="fas fa-chevron-down ms-auto wama-nic-chevron"></i>{% endif %}
         </div>
 
+        {% comment %}DEUX VOLETS quand l'app a un résultat EN DIRECT (2026-12-01, `CARD_DESIGN §11.8`
+        exigence 6, décision de Fabien : « à la DeepL ») : l'entrée (`wama-entry-in`) et la zone du
+        résultat (`wama-entry-out`), lue des deux capacités d'app DÉCLARÉES, jamais d'un nom d'app :
+        `instant_preview` (sa route `instant`, `instant_result_url`) et `has_live_input` (le port
+        « En direct » que `input_slots` ajoute). Dans la file, les deux s'empilent ; dans « Direct », la
+        card se DÉPLIE et les met côte à côte (le geste de la page Direct, classe `is-unfolded`). Une app sans
+        résultat en direct garde sa card d'avant : le conteneur ne change rien à son rendu.{% endcomment %}
+        {% instant_result_url app_id as instant_url %}
+        {% ports_have_group ports 'live' as has_live %}
+        <div class="wama-entry-split{% if instant_url or has_live %} has-result{% endif %}">
+        <div class="wama-entry-in">
         {% if ports.entry.prompt %}
         {% comment %}Le PROMPT est un port lui aussi (`group='prompt'`) — NON-FICHIER : il reste
         au-dessus de la zone de preview, et c'est le SEUL élément autorisé à grandir (§11.9 C).{% endcomment %}
@@ -76,19 +87,6 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                       placeholder="{{ prompt_placeholder|default:'Décrivez ce que vous voulez générer…' }}"></textarea>
             {% if prompt_hint %}<small class="text-muted">{{ prompt_hint }}</small>{% endif %}
             {% if prompt_counter_id %}<small class="text-muted d-block"><span id="{{ prompt_counter_id }}">0</span> mots</small>{% endif %}
-            {% comment %}RÉSULTAT INSTANTANÉ (§11.11 D bis, 2026-10-16) : capacité d'app `instant_preview`,
-            lue par `instant_result_url` — le résultat suit la frappe (le Translator « à la DeepL »),
-            sans rien mettre en file. Une app qui ne la déclare pas n'a pas cette zone.{% endcomment %}
-            {% instant_result_url app_id as instant_url %}
-            {% if instant_url %}
-            <div class="wama-instant mt-1" data-wama-instant data-instant-url="{{ instant_url }}"
-                 data-instant-input="{{ prompt_input_id|default:'promptInput' }}"{% if instant_params_id %}
-                 data-instant-params="{{ instant_params_id }}"{% endif %}>
-                <div class="wama-instant-text" data-instant-text aria-live="polite"></div>
-                <small class="text-muted" data-instant-state></small>
-            </div>
-            <script src="{% static_v 'common/js/wama-instant.js' %}"></script>
-            {% endif %}
         </div>
         {% endif %}
 
@@ -375,6 +373,42 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% if extra_zone_template %}{% include extra_zone_template %}{% endif %}
 
         {% if collapsible %}</div>{% endif %}
+        </div>{# wama-entry-in #}
+
+        {% if instant_url or has_live %}
+        {% comment %}LA ZONE DU RÉSULTAT EN DIRECT — rien n'y est mis en file : « Ajouter à la file »
+        reste le seul geste qui crée (geste explicite, 2026-11-25).
+        · `instant_preview` (§11.11 D bis, 2026-10-16) : le résultat suit la frappe de la consigne
+          (`wama-instant.js`, route `instant` de l'app) ;
+        · `has_live_input` : l'app écrit ce qu'elle entend dans `[data-live-output]` et son état dans
+          `[data-live-state]` — ids passés par la page (`live_output_id`, `live_status_id`), sinon
+          dérivés de la card. Repliée dans la file tant que la capture n'a pas démarré (`is-idle`,
+          `WamaInputSlots.wakeResult`) ; toujours montrée dans « Direct ».{% endcomment %}
+        {% with rid=card_id|default:'newItemCard'|add:'-live' %}
+        <section class="wama-entry-out{% if not instant_url %} is-idle{% endif %}" data-wama-live-result aria-label="Résultat en direct">
+            <div class="wama-entry-out-head">
+                <span>{% if has_live %}Entendu en direct{% else %}Résultat{% endif %}</span>
+                {% if has_live %}<small class="text-muted ms-auto" id="{% firstof live_status_id rid|add:'-state' %}" data-live-state>En attente…</small>{% endif %}
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1{% if not has_live %} ms-auto{% endif %}" data-live-copy title="Copier le résultat">
+                    <i class="fas fa-copy" aria-hidden="true"></i>
+                </button>
+            </div>
+            {% if instant_url and ports.entry.prompt %}
+            <div class="wama-instant" data-wama-instant data-instant-url="{{ instant_url }}"
+                 data-instant-input="{{ prompt_input_id|default:'promptInput' }}"{% if instant_params_id %}
+                 data-instant-params="{{ instant_params_id }}"{% endif %}>
+                <div class="wama-instant-text" data-instant-text aria-live="polite"></div>
+                <small class="text-muted" data-instant-state></small>
+            </div>
+            <script src="{% static_v 'common/js/wama-instant.js' %}"></script>
+            {% endif %}
+            {% if has_live %}
+            <div class="wama-live-text" id="{% firstof live_output_id rid|add:'-output' %}" data-live-output aria-live="polite">{% firstof live_placeholder 'Le texte entendu s’affichera ici, en direct.' %}</div>
+            {% endif %}
+        </section>
+        {% endwith %}
+        {% endif %}
+        </div>{# wama-entry-split #}
 
         {% comment %}LE GESTE EXPLICITE (2026-11-25, décision de Fabien, `CARD_DESIGN` « La FORME
         D'ENTRÉE se déduit des ports ») : un dépôt REMPLIT la card, il ne crée rien ; « Ajouter à la

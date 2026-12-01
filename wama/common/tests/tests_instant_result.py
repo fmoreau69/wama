@@ -97,6 +97,24 @@ class InstantResultCardTest(SimpleTestCase):
                 mock.patch('django.urls.reverse', return_value='/translator_02/instant/'):
             self.assertEqual('/translator_02/instant/', instant_result_url('translator_02'))
 
+    def test_the_result_is_the_second_column_of_the_card(self):
+        """« À la DeepL » (2026-12-01, CARD_DESIGN §11.8 exigence 6) : the instant result lives in the
+        card's live-result zone, beside the entry — shown at once (nothing to wait for), unfolded
+        side by side in « Direct ». The prompt stays in the entry column."""
+        from django.template.loader import render_to_string
+        context = {'app_id': 'composer', 'prompt_input_id': 'ask'}
+        plain = render_to_string('common/_new_item_card_v4.html', context)
+        with mock.patch('wama.common.app_registry.app_instant_preview', return_value=True), \
+                mock.patch('django.urls.reverse', return_value='/composer/instant/'):
+            html = render_to_string('common/_new_item_card_v4.html', context)
+        self.assertNotIn('data-wama-instant', plain)
+        self.assertNotIn('data-wama-live-result', plain)
+        zone = html[html.index('data-wama-live-result'):]
+        self.assertIn('class="wama-entry-out" data-wama-live-result', html, 'shown at once, not idle')
+        self.assertIn('data-wama-instant data-instant-url="/composer/instant/"', zone)
+        self.assertIn('data-instant-input="ask"', zone)
+        self.assertLess(html.index('id="ask"'), html.index('data-wama-live-result'))
+
     def test_the_brick_parses_in_v8(self):
         """Un .js ne casse jamais à la compilation : V8 fait foi (AGENTS.md §JS) — parse sans
         exécuter, la brique touchant au DOM."""

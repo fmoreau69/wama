@@ -1238,6 +1238,19 @@ _DIRECT_STATE = """() => {
                 .filter(c => Array.from(c.classList).some(k => /selected/.test(k))).map(c => c.dataset.id)};
 }"""
 
+#: La card d'entrée DÉPLIÉE (2026-12-01) : la classe, la zone du résultat montrée, et posée À DROITE
+#: de l'entrée — mesuré à l'écran, pas sur la classe seule.
+_UNFOLD_STATE = """() => {
+    const card = Array.from(document.querySelectorAll('[data-wama-brick="entry_card"]'))
+        .find(c => !c.hidden && c.offsetParent !== null);
+    const zone = card && card.querySelector('[data-wama-live-result]');
+    const entry = card && card.querySelector('.wama-entry-in');
+    const shown = !!(zone && zone.offsetParent !== null);
+    const a = entry ? entry.getBoundingClientRect() : null, b = shown ? zone.getBoundingClientRect() : null;
+    return {unfolded: !!(card && card.classList.contains('is-unfolded')), shown: shown,
+            side: !!(a && b && b.left >= a.right - 1 && Math.abs(b.top - a.top) < 40)};
+}"""
+
 
 def check_direct_tab(page_hook=None):
     """La page « DIRECT », premier onglet de toute app (2026-11-28, `CARD_DESIGN §11.8` exigence 6) —
@@ -1249,10 +1262,13 @@ def check_direct_tab(page_hook=None):
     élément, marqué avant — et la file la récupère quand on y revient ; sur une app à domaines, seule
     la card du domaine montré y est visible. Sur l'app d'un domaine : un fichier témoin déposé dans
     Direct, « Ajouter à la file » — on RESTE sur Direct, la card créée est sélectionnée (le volet la
-    montre) ; la page rechargée rouvre Direct (l'onglet de la session). Les éléments créés sont
-    retirés en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
+    montre) ; la page rechargée rouvre Direct (l'onglet de la session). Puis la première app qui
+    DÉCLARE un résultat en direct (micro ou frappe, 2026-12-01) : dans Direct sa card se déplie,
+    l'entrée à gauche et le résultat à droite ; dans la file, elle reprend sa forme. Les éléments
+    créés sont retirés en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from playwright.sync_api import sync_playwright
 
+    from wama.common.app_registry import app_has_live_input, app_instant_preview
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.templatetags.wama_actions import input_slots
     from wama.common.utils.app_modes import has_domain_tabs
@@ -1270,6 +1286,8 @@ def check_direct_tab(page_hook=None):
                    if not _in_plain_thread(has_domain_tabs, label)
                    and _in_plain_thread(lambda a: input_slots(a).entry.get('work_suffices'), label)), None)
     multi = next(((label, path) for label, path in apps if _in_plain_thread(has_domain_tabs, label)), None)
+    live = next(((label, path) for label, path in apps
+                 if _in_plain_thread(lambda a: app_has_live_input(a) or app_instant_preview(a), label)), None)
     if single is None:
         raise SkipScenario("aucune app d'un seul domaine dont la card d'entrée crée par sa voie d'import")
     model = _in_plain_thread(_element_model, single[0])
@@ -1347,6 +1365,23 @@ def check_direct_tab(page_hook=None):
                     verdict(s['seen'] == [s['domain']],
                             f"{label} : seule la card du domaine montré est visible dans Direct "
                             f"(visibles {s['seen']}, domaine {s['domain']})")
+                # La card DÉPLIÉE d'une app à résultat en direct (2026-12-01, « à la DeepL ») : la
+                # première app qui DÉCLARE le micro ou le résultat pendant la frappe — dans Direct,
+                # l'entrée et le résultat côte à côte ; dans la file, la card d'avant.
+                if live is not None:
+                    label, path = live
+                    page.goto(f"{BASE_URL.rstrip('/')}{path}", wait_until='networkidle', timeout=90000)
+                    page.wait_for_timeout(800)
+                    page.click('#direct-tab')
+                    page.wait_for_timeout(400)
+                    u = page.evaluate(_UNFOLD_STATE)
+                    verdict(u['unfolded'] and u['shown'] and u['side'],
+                            f"{label} : dans Direct, la card se déplie, le résultat à droite de l'entrée ({u})")
+                    page.click('#queue-tab')
+                    page.wait_for_timeout(400)
+                    u = page.evaluate(_UNFOLD_STATE)
+                    verdict(not u['unfolded'] and not u['side'],
+                            f"{label} : dans la file, la card reprend sa forme ({u})")
                 verdict(not errors, f"aucune erreur de page ({errors[:2]})")
             finally:
                 browser.close()
