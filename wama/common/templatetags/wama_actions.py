@@ -578,13 +578,13 @@ def input_slots(app, domain=None):
             # (2026-11-23). La valeur est le champ qui GARDE l'URL ('' : pas d'URL ici).
             'url': port_url_source(app, domain, types) if primary else '',
         })
-    # La NATURE du résultat de l'app (2026-12-01) — sa première nature de sortie DÉCLARÉE
-    # (`output_types`) : la zone du résultat en direct la lit. Un TEXTE suit la frappe ; un SON se
-    # demande au geste « Écouter » (`wama-instant.js`, mode `listen`) — redire un son à chaque
-    # touche serait une cacophonie, et un calcul de plus à chaque lettre.
-    from wama.common.app_registry import APP_CATALOG, MEDIA_CATEGORIES, normalize_types
-    natures = [t for t in normalize_types((APP_CATALOG.get(app) or {}).get('output_types'))
-               if t in MEDIA_CATEGORIES]
+    # La NATURE du résultat de l'app (2026-12-01) — sa première nature de sortie DÉCLARÉE, lue à sa
+    # source unique (`_result_natures`, celle des ports du résultat) : la zone du résultat en direct
+    # la lit. Un TEXTE suit la frappe ; un SON se demande au geste « Écouter » (`wama-instant.js`,
+    # mode `listen`) — redire un son à chaque touche serait une cacophonie, et un calcul de plus à
+    # chaque lettre.
+    from wama.common.app_registry import _result_natures
+    natures = _result_natures(app)
     slots.entry = dict(slots.entry, result=natures[0] if natures else '')
     from wama.common.app_registry import app_has_live_input
     if app_has_live_input(app):

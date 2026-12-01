@@ -1141,8 +1141,14 @@ def instant(request):
     kwargs = {{'user': user}}{instant_settings}
     kwargs['{input_field}'] = text   # APRÈS les réglages : la saisie n'est jamais écrasée
     from .tasks import instant_result
+    from django.http.response import HttpResponseBase
     try:
-        return JsonResponse({{'text': instant_result({item}(**kwargs))}})
+        result = instant_result({item}(**kwargs))
+        # Un résultat SONORE se rend EN FLUX (« Écouter », 2026-12-01) : la glu rend la réponse
+        # (`common/tts/streaming.speech_stream_response`), qui passe telle quelle.
+        if isinstance(result, HttpResponseBase):
+            return result
+        return JsonResponse({{'text': result}})
     except NotImplementedError as exc:
         return JsonResponse({{'error': str(exc)}}, status=501)
     except Exception as exc:  # le modèle indisponible se DIT dans la zone, jamais un 500 muet

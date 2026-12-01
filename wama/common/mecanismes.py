@@ -2841,7 +2841,10 @@ MECHANISMS = (
               "barre de la file et la file d'une page d'app sont les briques de la grille du "
               "centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques "
               "`data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu "
-              "sauf la file) — scénario `common.centre_layout`",
+              "sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` "
+              "marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec "
+              "la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — "
+              "l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
                        'wama/common/static/common/js/wama-panel-layout.js')),
