@@ -8,8 +8,11 @@ document.addEventListener('DOMContentLoaded', function () {
     WamaCycleButton.autoSync({ container: queueContainer, cardSelector: '.synthesis-card' });
   }
   const speakButton = document.getElementById('transcriber-speak-btn');
-  const liveOutput = document.getElementById('live-transcription-output');
-  const liveStatus = document.getElementById('live-transcription-status');
+  // Le texte entendu et l'état s'écrivent dans la zone du résultat de SA card (rendue par la card
+  // pour `has_live_input`), trouvée depuis le bouton — aucun id passé par la page.
+  const liveZone = speakButton && window.WamaInputSlots ? WamaInputSlots.resultZone(speakButton) : null;
+  const liveOutput = liveZone && liveZone.querySelector('[data-live-output]');
+  const liveStatus = liveZone && liveZone.querySelector('[data-live-state]');
 
   // Polling + état vide délégués au module commun (common/js/wama-app-base.js).
   const _poller = new WamaApp.Poller({

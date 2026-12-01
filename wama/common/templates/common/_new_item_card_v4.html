@@ -381,14 +381,14 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         · `instant_preview` (§11.11 D bis, 2026-10-16) : le résultat suit la frappe de la consigne
           (`wama-instant.js`, route `instant` de l'app) ;
         · `has_live_input` : l'app écrit ce qu'elle entend dans `[data-live-output]` et son état dans
-          `[data-live-state]` — ids passés par la page (`live_output_id`, `live_status_id`), sinon
-          dérivés de la card. Repliée dans la file tant que la capture n'a pas démarré (`is-idle`,
-          `WamaInputSlots.wakeResult`) ; toujours montrée dans « Direct ».{% endcomment %}
-        {% with rid=card_id|default:'newItemCard'|add:'-live' %}
+          `[data-live-state]`, trouvés depuis son bouton (`WamaInputSlots.resultZone`) — la page ne
+          passe aucun id ; le texte d'attente nomme le bouton de la card (`live_label`). Repliée dans
+          la file tant que la capture n'a pas démarré (`is-idle`, `WamaInputSlots.wakeResult`) ;
+          toujours montrée dans « Direct ».{% endcomment %}
         <section class="wama-entry-out{% if not instant_url %} is-idle{% endif %}" data-wama-live-result aria-label="Résultat en direct">
             <div class="wama-entry-out-head">
                 <span>{% if has_live %}Entendu en direct{% else %}Résultat{% endif %}</span>
-                {% if has_live %}<small class="text-muted ms-auto" id="{% firstof live_status_id rid|add:'-state' %}" data-live-state>En attente…</small>{% endif %}
+                {% if has_live %}<small class="text-muted ms-auto" data-live-state>En attente…</small>{% endif %}
                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1{% if not has_live %} ms-auto{% endif %}" data-live-copy title="Copier le résultat">
                     <i class="fas fa-copy" aria-hidden="true"></i>
                 </button>
@@ -403,10 +403,9 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             <script src="{% static_v 'common/js/wama-instant.js' %}"></script>
             {% endif %}
             {% if has_live %}
-            <div class="wama-live-text" id="{% firstof live_output_id rid|add:'-output' %}" data-live-output aria-live="polite">{% firstof live_placeholder 'Le texte entendu s’affichera ici, en direct.' %}</div>
+            <div class="wama-live-text" data-live-output aria-live="polite">Appuyez sur {{ live_label|default:'Speak' }} puis parlez : le texte apparaît ici, en direct.</div>
             {% endif %}
         </section>
-        {% endwith %}
         {% endif %}
         </div>{# wama-entry-split #}
 

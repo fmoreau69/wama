@@ -89,8 +89,9 @@
         return (pane && pane._wamaLive) || null;
     }
 
-    /** LA ZONE DU RÉSULTAT EN DIRECT de la card (`data-wama-live-result`, tag `live_result`,
-     *  2026-12-01), ou null. Dans la file, une zone de MICRO reste repliée (`is-idle`) tant que la
+    /** LA ZONE DU RÉSULTAT EN DIRECT de la card (`data-wama-live-result`, rendue pour les capacités
+     *  `instant_preview` / `has_live_input`, 2026-12-01), ou null — trouvée depuis n'importe quel
+     *  nœud de la card (son bouton Speak) : la page n'a aucun id à lui passer. Dans la file, une zone de MICRO reste repliée (`is-idle`) tant que la
      *  capture n'a pas démarré ; dans « Direct », la card dépliée la montre toujours. */
     function resultZone(node) {
         var card = !node ? null : node.closest ? node.closest('[data-wama-ports]') : node;

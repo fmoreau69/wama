@@ -1284,8 +1284,11 @@ Trois pièges, tous rencontrés :
      inchangé) et `has_live_input` (le port « En direct » de `input_slots`, `ports_have_group`). Une
      app sans l'une ni l'autre garde sa card à l'octet de rendu près (un conteneur de plus, sans
      effet). « Copier » le résultat = le geste commun `WamaApp.copyText`.
-   - Le transcriber y écrit ce qu'il entend : ses ids (`live_output_id`, `live_status_id`) passent
-     par l'include ; `#transcriberLive`, sous la file, est RETIRÉ. Dans la file, la zone du micro
+   - Le transcriber y écrit ce qu'il entend, dans la zone de SA card trouvée depuis son bouton
+     Speak (`WamaInputSlots.resultZone`, `[data-live-output]`, `[data-live-state]`) : la page ne
+     passe aucun id, le texte d'attente nomme le bouton de la card (`live_label`) — revérification
+     du 2026-12-01, la page passait deux ids et ce texte ; `#transcriberLive`, sous la file, est
+     RETIRÉ. Dans la file, la zone du micro
      reste repliée tant que rien n'est capté (`is-idle`, `WamaInputSlots.wakeResult` au démarrage).
    - Le dépliage est le geste de Direct (`wama-direct.js`, `unfold` : classe `is-unfolded` posée
      à l'arrivée dans Direct, retirée au retour dans la file ou quand la disposition prend la card),
@@ -1301,7 +1304,17 @@ Trois pièges, tous rencontrés :
    champ pour la même valeur (la question est la lecture commune d'un sous-ensemble du schéma) ;
    (2) le **Synthesizer** : il ne déclare aucun temps réel — sa lecture EN FLUX (restée ouverte
    avec la voix de l'assistant) le ferait entrer par `instant_preview`, le résultat étant alors un
-   lecteur audio (la zone lit la nature de SORTIE de l'app) ; (3) le Translator n'existe qu'en
+   lecteur audio (la zone lit la nature de SORTIE de l'app). *Rouvert par Fabien le 2026-12-01*
+   (« le temps réel pour le Synthesizer a du sens », contre l'aperçu de voix qui l'avait remplacé) ;
+   concile du jour (cinq agents, Albert et ILaaS, relecture croisée) : **unanime pour « Écouter » en
+   flux** — le volet du résultat dit le texte ENTIER dès le premier son, par la voix en flux de
+   l'assistant (`/tts/stream`, `TTSBackend.synthesize_stream`), et remplace l'aperçu de voix ; ni
+   re-synthèse à chaque frappe (coût, cacophonie), ni « chaque phrase dite au fil de la frappe »
+   (raffinement, plus tard). Conditions relevées : vitesse et hauteur DANS le flux (aujourd'hui
+   appliquées au seul fichier fini — sans cela, retour de l'écart que le 2026-09-28 avait retiré),
+   moteurs lourds dits tels quels (premier son après la première phrase), coût d'une écoute hors
+   file. ⚠ L'arbitre tiré ce jour-là (un petit modèle) a inventé un outil et n'a rien tranché : les
+   cinq avis seuls font foi. ⏳ Décision de Fabien ; (3) le Translator n'existe qu'en
    jumelle (`translator_01`) : il hérite de tout ceci sans une ligne, et sera la première app
    réelle « à la DeepL » quand il sera promu.
 7. **Les fichiers injectés d'une card doivent pouvoir se REMPLACER** (4ᵉ message, 30/08) :
