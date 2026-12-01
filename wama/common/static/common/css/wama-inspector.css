@@ -150,6 +150,11 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    rafraîchie la garde). UNE teinte pour le partage, le violet : le gris/orange/vert/rouge sont
    l'ÉTAT de la card (CARD_DESIGN §8.5) ; le niveau se lit au MOT et à l'icône, jamais à la seule
    couleur. Le liseré en pointillés ne marque que ce qui n'est pas à soi. ─────────────────────── */
+/* ── Card DÉSACTIVÉE (2026-12-01, `card_activity`, menu « … » → Désactiver) : elle reste à sa
+   place, estompée et en pointillés ; ce que compose sa card source se fait sans elle. L'état se
+   dit aussi au MOT (le menu offre « Réactiver ») — jamais à la seule apparence. ──────────────── */
+.wama-card.wama-card-inactive { opacity: .5; border-left-style: dotted; }
+.wama-card.wama-card-inactive:hover { opacity: .8; }
 .wama-queue-entry:is([data-received-from], [data-shared]) > .wama-card,
 .batch-group:is([data-received-from], [data-shared]) > .wama-card.is-batch { position: relative; }
 .wama-queue-entry[data-received-from] > .wama-card,

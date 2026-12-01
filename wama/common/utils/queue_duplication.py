@@ -199,6 +199,9 @@ def release_card_files(instance) -> int:
     # … et ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2).
     from wama.common.services import card_pipelines
     process_runs.safely(card_pipelines.forget, instance)
+    # … et son état « désactivée » (`card_activity`, 2026-12-01).
+    from wama.common.services import card_activity
+    process_runs.safely(card_activity.forget, instance)
     return released
 
 

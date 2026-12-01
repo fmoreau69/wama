@@ -124,6 +124,16 @@ def _result_import_url(surface):
     return reverse('common:api_result_import', args=[surface, 0])
 
 
+def _card_active_url(surface):
+    """Route commune « activer / désactiver une card » pour une surface dont l'aperçu existe (pk 0) ;
+    None sinon — le menu n'offre pas un geste que rien ne recevrait."""
+    from django.urls import reverse
+    from wama.common.utils.preview_utils import PreviewRegistry
+    if not PreviewRegistry.is_registered(surface):
+        return None
+    return reverse('common:api_card_active', args=[surface, 0])
+
+
 def _nature_label(nature):
     """Libellé AFFICHÉ d'une nature de la médiathèque (`object3d` → « Objet 3D ») ; la clé telle
     quelle si la nature est inconnue, '' sans nature."""
@@ -203,6 +213,9 @@ def queue_dnd_attrs(app, domain=None):
         ('data-result-reference-accept', _result_reference_accept(app)),
         # « Résultat existant… » (port `work_result`) : seulement si l'app sait le reprendre.
         ('data-result-import-url', _result_import_url(app)),
+        # « Désactiver / Réactiver » une card dérivée (2026-12-01, `card_activity`) : la route
+        # commune adressée comme l'aperçu, au pk 0 — seulement pour une app dont l'aperçu existe.
+        ('data-card-active-url', _card_active_url(app)),
     ]
     # « Programmer… » (calendrier, étape 3 — ROUTE §10.6 point 13) : seulement si la file a un
     # OUTIL de lancement dans `tool_api` — c'est lui que le distributeur appellera (dérivation

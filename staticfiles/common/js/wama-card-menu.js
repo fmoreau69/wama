@@ -559,6 +559,56 @@
         };
     }
 
+    /**
+     * « Désactiver » / « Réactiver » — une card DÉRIVÉE (rangée sous sa source, `.wama-derived`)
+     * sort de ce que sa source compose, sans être retirée (2026-12-01, décision de Fabien : « on a
+     * qu'à la désactiver ») : ses réglages et ses fichiers restent, la réactiver la rend. Route
+     * commune `data-card-active-url` (pk 0) ; l'état se lit sur la card (`INACTIVE_CLASS`).
+     */
+    var INACTIVE_CLASS = 'wama-card-inactive';
+
+    function cardActiveEntry(card, d) {
+        if (!d.cardActiveUrl || !card.dataset.id || !card.closest('.wama-derived')) return null;
+        var inactive = card.classList.contains(INACTIVE_CLASS);
+        return {
+            icone: inactive ? 'fas fa-toggle-off' : 'fas fa-toggle-on',
+            libelle: inactive ? 'Réactiver' : 'Désactiver',
+            agir: function () {
+                poster(avecPk(d.cardActiveUrl, card.dataset.id), { active: inactive ? 'true' : 'false' })
+                    .then(function (res) {
+                        if (!res || res.error || typeof res.active !== 'boolean') {
+                            dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error');
+                            return;
+                        }
+                        card.classList.toggle(INACTIVE_CLASS, !res.active);
+                        dire(res.active ? 'Réactivée : elle entre de nouveau dans ce que compose sa card.'
+                                        : 'Désactivée : ce que compose sa card se fait sans elle — '
+                                          + 'rien n’est retiré.', 'ok');
+                    });
+            },
+        };
+    }
+
+    /** Les cards dérivées DÉSACTIVÉES d'une file, marquées au chargement — UNE requête par file. */
+    function markInactiveCards() {
+        document.querySelectorAll('[data-wama-dnd][data-card-active-url]').forEach(function (queue) {
+            var cards = Array.prototype.slice.call(
+                queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)'));
+            if (!cards.length) return;
+            var ids = cards.map(function (c) { return c.dataset.id; });
+            fetch(queue.dataset.cardActiveUrl + '?ids=' + encodeURIComponent(ids.join(',')),
+                  { headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (res) {
+                    var off = (res && res.inactive) || [];
+                    cards.forEach(function (c) {
+                        c.classList.toggle(INACTIVE_CLASS, off.indexOf(String(c.dataset.id)) !== -1);
+                    });
+                })
+                .catch(function () { /* état non lu : les cards restent montrées actives */ });
+        });
+    }
+
     /** Coordonnées de partage d'une card reçue (sa mère → le lot). */
     function coordonneesRecues(card, estMere) {
         if (!global.WamaShare) return null;
@@ -687,6 +737,13 @@
         if (recue && cibles.length === 1 && global.WamaShare) {
             entrees.push(entreeMonAcces(card, estLot));
             entrees.push(entreeRetirerDeMaFile(card, recue, estLot));
+        }
+
+        // DÉSACTIVER / RÉACTIVER une card dérivée (2026-12-01, `card_activity`) : elle reste à sa
+        // place ; ce que compose sa card source (le mélange des pistes) se fait sans elle.
+        if (!estLot && !recue && cibles.length === 1) {
+            var activeEntry = cardActiveEntry(card, d);
+            if (activeEntry) entrees.push(activeEntry);
         }
 
         if (d.dndRemoveUrl && dansUnLot.length) {
@@ -1653,7 +1710,9 @@
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', autoInit);
+        document.addEventListener('DOMContentLoaded', markInactiveCards);
     } else {
         autoInit();
+        markInactiveCards();
     }
 })(window);

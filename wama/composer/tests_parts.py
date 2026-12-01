@@ -507,6 +507,10 @@ class StemSeparationTest(_InputProcessCase):
         stems = {'vocals': 'v.wav', 'drums': 'd.wav'}
         self.assertEqual({'vocals': 1.0, 'drums': 0.0}, remix_gains(stems, 'batterie'))
         self.assertEqual({'vocals': 1.0, 'drums': 1.0}, remix_gains(stems, ''), 'nothing removed')
+        # A stem whose CARD is turned off (2026-12-01, `card_activity`) is out of the mix, its
+        # level aside ; a role the separation does not give is nothing to turn off.
+        self.assertEqual({'vocals': 1.0, 'drums': 0.0},
+                         remix_gains(stems, '', {'drums': '1.5'}, ['drums', 'piano']))
         with self.assertRaisesRegex(RuntimeError, 'Piano'):
             remix_gains(stems, 'Piano')
         # The LEVELS of the live mix (2026-11-17) : a gain per stem, written as text ; a removed

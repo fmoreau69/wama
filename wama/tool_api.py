@@ -3940,6 +3940,43 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     return {'app': app, 'id': pk, **done}
 
 
+@tool_effect(WRITE)
+def set_card_active(user, app: str, pk, active: bool) -> dict:
+    """
+    Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
+    the composer leaves the mix, a layer leaves what its holder composes. The item keeps its place,
+    its settings and its files; turning it back on brings it back. What the holder composes from
+    its items reads this state (the composer's remix of its separated tracks), and a result already
+    made becomes outdated.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        active: false to turn it off, true to turn it back on.
+
+    Returns:
+        {"app","id","active","changed": whether its state changed} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    from wama.common.services import card_activity
+    from wama.common.utils.preview_utils import PreviewRegistry
+    from wama.common.utils.scoping import can_edit
+    model = PreviewRegistry.get_model(app) if PreviewRegistry.is_registered(app) else None
+    if model is None:
+        return {'error': f"App inconnue : '{app}'."}
+    instance = model.objects.filter(pk=pk).first()
+    if instance is None:
+        return {'error': f"Élément #{pk} introuvable dans '{app}'."}
+    if not can_edit(user, instance):
+        return {'error': 'forbidden', 'hint': "Cet élément n'est pas modifiable par ce compte."}
+    try:
+        changed = card_activity.set_active(instance, bool(active))
+    except RuntimeError as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+    return {'app': app, 'id': pk, 'active': bool(active), 'changed': changed}
+
+
 @tool_effect(READ)
 def get_file_marks(user, file_path: str, track: str = '', start: float = None,
                    end: float = None, within_track: str = '', within_mark: int = None,
@@ -6025,6 +6062,8 @@ TOOL_REGISTRY = {
     'get_item_marks':   get_item_marks,
     'edit_item_marks':  edit_item_marks,
     'get_file_marks':   get_file_marks,
+    # Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, `card_activity`).
+    'set_card_active':  set_card_active,
     # VERBES DE CYCLE — premières ÉCRITURES. 🔴 Transverses par leur nom, donc NI `tool_accessible`
     # NI `AppAccessMiddleware` ne les gardent : la garde d'app est écrite DANS leurs corps
     # (`_refus_app`). Ne jamais leur donner un nom d'app sans relire ce bloc.
@@ -8119,6 +8158,9 @@ ROUTE_TOOLS = {
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call
     # `media_marks.edit_card_track`.
     'common:api_marks_edit': 'edit_item_marks',
+    # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
+    # `card_activity.set_active`.
+    'common:api_card_active': 'set_card_active',
     # The two RESULT ports of the card menu (2026-12-01, `WAMA_HARNESS §9` T2) : the tool posts the
     # route's view (`_result_gesture`), the one the creator already used for a NEW card.
     'common:api_result_reference': 'set_item_result_file',

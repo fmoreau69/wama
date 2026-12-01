@@ -2685,6 +2685,101 @@ class ACardCarriesItsPipelineTest(TestCase):
         self.assertEqual([False, True, False], [p is not self.declared for p in pipelines])
 
 
+def _derived_surface():
+    """The first preview surface whose cards can derive from one another (`DerivedCardMixin`) —
+    read from the registry, never named."""
+    from wama.common.utils.preview_utils import PreviewRegistry
+    for app in sorted(PreviewRegistry.list_registered()):
+        model = PreviewRegistry.get_model(app)
+        if model is not None and any(f.name == 'derived_from' for f in model._meta.get_fields()):
+            return app, model
+    return None, None
+
+
+class ACardTurnedOffTest(TestCase):
+    """2026-12-01 (Fabien : « on a qu'à la désactiver ») : a card turned off keeps its place, its
+    settings and its files ; one line of a common table addressed like `ProcessRun`
+    (`InactiveCard`, `card_activity`), none for an active card. A process that composes the derived
+    cards (`composes_derived`) has their states in its photo : turning one off outdates it, turning
+    it back on gives the photo back. The line goes with the card ; the route and the tool are twins."""
+
+    def setUp(self):
+        self.app, self.model = _derived_surface()
+        if self.model is None:
+            self.skipTest('no surface whose cards derive from one another')
+        self.user = get_user_model().objects.create_superuser('card_off', password='x')
+
+    def _card(self):
+        return _instance(self.model, self.user)
+
+    def test_a_card_is_active_until_turned_off_and_back_on(self):
+        from wama.common.models import InactiveCard
+        from wama.common.services import card_activity
+        item = self._card()
+        self.assertTrue(card_activity.is_active(item))
+        self.assertTrue(card_activity.set_active(item, False))
+        self.assertFalse(card_activity.set_active(item, False), 'already off : nothing changes')
+        self.assertFalse(card_activity.is_active(self.model.objects.get(pk=item.pk)))
+        self.assertTrue(card_activity.set_active(item, True))
+        self.assertFalse(InactiveCard.objects.exists(), 'active again : no line')
+
+    def test_a_composing_process_photo_follows_its_derived_cards(self):
+        from wama.common.services import card_activity
+        from wama.common.services.process_pipeline import ACTIVITY_KEY
+        source, track = self._card(), self._card()
+        track.derived_from, track.derived_role = source, 'drums'
+        track.save(update_fields=['derived_from', 'derived_role'])
+        composing, plain = ProcessSpec('mix', composes_derived=True), ProcessSpec('other')
+        pipeline = AppPipeline(self.app, (composing, plain), label='Demo')
+        before = pipeline.snapshot(composing, self.model.objects.get(pk=source.pk))
+        self.assertNotIn(ACTIVITY_KEY, before, 'nothing turned off : the photo of before')
+        card_activity.set_active(track, False)
+        self.assertEqual(['drums'], pipeline.snapshot(
+            composing, self.model.objects.get(pk=source.pk))[ACTIVITY_KEY])
+        self.assertNotIn(ACTIVITY_KEY, pipeline.snapshot(plain, source), 'only who composes')
+        card_activity.set_active(track, True)
+        self.assertEqual(before, pipeline.snapshot(composing, self.model.objects.get(pk=source.pk)))
+
+    def test_the_line_goes_with_the_card_and_an_orphan_is_swept(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import InactiveCard
+        from wama.common.services import card_activity
+        from wama.common.utils.queue_duplication import release_card_files
+        gone, orphan = self._card(), self._card()
+        card_activity.set_active(gone, False)
+        release_card_files(gone)
+        self.assertFalse(InactiveCard.objects.filter(**process_runs.address(gone)).exists())
+        card_activity.set_active(orphan, False)
+        address = process_runs.address(orphan)
+        self.model.objects.filter(pk=orphan.pk).delete()
+        InactiveCard.objects.filter(**address).update(
+            created_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
+        process_runs.forget_orphans()
+        self.assertFalse(InactiveCard.objects.filter(**address).exists())
+
+    def test_the_route_and_the_tool_turn_it_off_for_who_may_edit_it(self):
+        from django.urls import reverse
+        from wama import tool_api
+        item = self._card()
+        url = reverse('common:api_card_active', args=[self.app, item.pk])
+        self.client.force_login(self.user)
+        said = self.client.post(url, {'active': 'false'}).json()
+        self.assertEqual((False, True), (said['active'], said['changed']))
+        listed = self.client.get(reverse('common:api_card_active', args=[self.app, 0]),
+                                 {'ids': f'{item.pk},999999'}).json()
+        self.assertEqual([str(item.pk)], listed['inactive'])
+        self.assertEqual(400, self.client.post(url, {'active': 'maybe'}).status_code)
+        other = get_user_model().objects.create_user('card_off_other', password='x')
+        self.client.force_login(other)
+        self.assertEqual(404, self.client.post(url, {'active': 'true'}).status_code)
+        self.assertEqual([], self.client.get(reverse('common:api_card_active', args=[self.app, 0]),
+                                             {'ids': str(item.pk)}).json()['inactive'],
+                         'a state is read only for the cards one may list')
+        done = tool_api.set_card_active(self.user, self.app, item.pk, True)
+        self.assertEqual((True, True), (done['active'], done['changed']), done)
+
+
 class AnAddedProcessRunsByTheCommonGlueTest(TestCase):
     """Marche 3 : a process the card adds is played by the task skeleton like the others, through
     the COMMON glue (`function_process`) — the function of the catalogue by the Studio's door

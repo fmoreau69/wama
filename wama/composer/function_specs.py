@@ -354,7 +354,10 @@ PIPELINE = register_app_pipeline(_APP, (
                 degree=OPTIONAL, toggle='remix_stems', applies=_remix_applies,
                 outputs=('remix_audio',), eta='composer.tasks:remix_eta',
                 # Clic droit sur des pistes choisies (2026-11-16) : elles restent, les autres partent.
-                from_selection='composer.tasks:remix_from_selection'),
+                from_selection='composer.tasks:remix_from_selection',
+                # Une piste dont la card est DÉSACTIVÉE n'entre pas (2026-12-01, « on a qu'à la
+                # désactiver ») : son état entre dans la photo de la refusion.
+                composes_derived=True),
     # La partition EXTRAITE ne dépend que de l'audio (remarque d'ae, 2026-10-03) : changer le
     # modèle de RENDU ne la périme pas — s'il cesse de suivre une partition, c'est `applies` qui
     # écarte le process, pas la péremption. `source_url` remplit l'audio au lancement.

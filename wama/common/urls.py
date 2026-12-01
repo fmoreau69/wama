@@ -31,6 +31,10 @@ urlpatterns = [
     # la ligne d'emploi de son port (2026-11-29), jumeau de l'outil `edit_item_marks`.
     path('api/marks/<str:app_name>/<item:pk>/edit/', preview_utils.unified_marks_edit,
          name='api_marks_edit'),
+    # ACTIVER / DÉSACTIVER une card dans ce qui la compose (2026-12-01) — jumeau de l'outil
+    # `set_card_active`, adressé comme l'aperçu.
+    path('api/card/<str:app_name>/<item:pk>/active/', preview_utils.card_active,
+         name='api_card_active'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

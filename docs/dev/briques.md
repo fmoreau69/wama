@@ -3750,6 +3750,20 @@ Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AV
 - **API publique** (1) :
   - `static_v(path)` — URL statique + `?v=<mtime>` pour casser le cache navigateur au changement.
 
+### Card désactivée (active / inactive dans ce qui la compose)
+
+Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card porteuse COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver. Pas la peine de refusionner »). UNE ligne par card désactivée (`InactiveCard`, adressée comme `ProcessRun`, le précédent de `BatchLabel` : une table commune plutôt qu'une colonne sur dix modèles) ; partie avec la card (`release_card_files`) et balayée avec les orphelins. Un process qui compose les cards dérivées le DÉCLARE (`ProcessSpec.composes_derived`) : leurs états entrent dans sa photo (`ACTIVITY_KEY`). Geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`), route `common:api_card_active`, outil `set_card_active`. Premier adopteur : la refusion des pistes du composer. ⏳ les calques (la composition d'un lot), l'export d'un lot
+
+- **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce qui la compose — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 ».
+- **API publique** (6) :
+  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` (même modèle) qui sont DÉSACTIVÉES — UNE
+  - `preload(items) -> None` — Lit en UNE requête l'état de chaque card de `items` et le retient sur l'instance — la page
+  - `is_active(item) -> bool` — La card est-elle active ? Une card sans identifiant, ou sans ligne, l'est.
+  - `set_active(item, active: bool) -> bool` — Active ou désactive la card. Rend True quand son état a changé. Lève `RuntimeError` quand
+  - `inactive_roles(source) -> list` — Les rôles (`derived_role`, triés) des cards DÉRIVÉES de `source` qui sont désactivées — ce
+  - `forget(item) -> int` — La card part : sa ligne aussi. Rend le nombre de lignes retirées.
+
 ### Chemins média
 
 Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_media_dir` : `users/<uid>/<app>/input|output`). ⭐ Depuis le 2026-09-23 la brique décide aussi POINTER ou COPIER (`reference_or_copy`, décision de Fabien, cible annoncée le 12/09) : une source déjà sous `users/<uid>/` du MÊME utilisateur est désignée telle quelle — un `FileField` est déjà un pointeur, l'aperçu commun sert `/media/<chemin stocké>` — tandis qu'un dépôt depuis le poste, un dossier connecté (hors `MEDIA_ROOT`, et un traitement ne lit pas un disque réseau), une URL ou l'arbre d'AUTRUI se copient. ⚠ Une app qui lit ses entrées PAR DOSSIER (cam_analyzer, RTMaps) garde la copie, et son site le dit. ⭐ Depuis le 2026-09-28 : un asset SYSTÈME actif se pointe aussi, `readable_by` est LA règle de ce qu'un utilisateur peut désigner, et `received_inputs` est ce qu'une vue d'upload REÇOIT — un fichier téléversé ou DÉSIGNÉ (`<champ>__designated` : médiathèque, arbre), par la même vue, avec l'état du volet ; `designate` est la même désignation pour les outils de l'assistant (`tool_api.add_to_*`). ⭐ Depuis le 2026-09-29 : un asset de médiathèque PARTAGÉ (labo, projet, public) est désignable et POINTÉ par les personnes concernées — même règle de visibilité que la liste (`scoping.listable_by`), le compte anonyme n'en hérite pas. Depuis le 2026-10-20 : `check_designation`, les gardes de `designate` sans pointer ni copier — pour qui RETIENT une désignation avant qu'une app la reçoive (card d'entrée du Studio) ; depuis le 2026-10-22, `designated_file`, le fichier DISQUE de la désignation (dossier connecté compris) pour qui la LIT sans la recevoir (lot, « Jeu de données » et Sortie du Studio : `MEDIA_ROOT/<chemin>` manquait un montage)

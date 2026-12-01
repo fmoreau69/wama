@@ -8891,9 +8891,17 @@ de mots et une piste d'oculométrie).
 
 > **Décisions de Fabien du 2026-12-01** (les calques ; détail de la coupe : 10.7.14 ⑱) — décidé,
 > rien de construit, sauf mention :
-> - *Désactiver une card d'un lot sans la retirer* : un état actif / inactif rangé à côté de sa
->   position dans le lot, commun à toutes les apps ; le Composer s'en sert le premier (une piste se
->   désactive au lieu d'être retirée ou mise à zéro). ⏳
+> - *Désactiver une card d'un lot sans la retirer* : un état actif / inactif commun à toutes les
+>   apps ; le Composer s'en sert le premier (une piste se désactive au lieu d'être retirée ou mise
+>   à zéro). ✅ le soir même pour les cards DÉRIVÉES (`common/services/card_activity.py`) : une
+>   table commune `InactiveCard` adressée comme `ProcessRun` — le précédent de `BatchLabel`, une
+>   table plutôt qu'une colonne à côté de la position sur dix modèles —, partie avec la card et
+>   balayée avec les orphelins ; `ProcessSpec.composes_derived` met leurs états dans la photo du
+>   process qui les compose (`ACTIVITY_KEY`) ; geste « Désactiver / Réactiver » du menu « … » d'une
+>   card dérivée, route `common:api_card_active`, outil `set_card_active` ; la refusion du
+>   Composer et son mélange en direct laissent une piste désactivée de côté. Pas encore vu à
+>   l'écran. ⏳ les cards d'un lot composé (les calques), l'export d'un lot, `remix_without`
+>   (« Pistes à retirer ») qui dit encore le même retrait par un réglage.
 > - *La card qui porte un lot de calques a pour résultat la composition des cards ACTIVES, dans
 >   l'ordre du lot* (en parallèle, la loi de la marche 4) : composée en direct dans l'aperçu (comme
 >   la table de mixage des pistes), un fichier n'est produit qu'à l'export ; désactiver un calque
@@ -8922,6 +8930,31 @@ de mots et une piste d'oculométrie).
 > - *Le rendu du Composer, un process facultatif comme un autre* : ✅ déjà le cas depuis le
 >   2026-11-07 (interrupteur `generate_audio`, activé par défaut) ; activé, son échec fait l'échec de
 >   la card (décision du même jour).
+>
+> **Suite, le même soir** (réponse de Fabien) — décidé, rien de construit :
+> - *Deux apps* : l'Editor (média seul : image, vidéo, son ; ses calques, ses effets, sa coupe, un
+>   montage rapide) puis le Monteur / Movie Maker, qui en hérite (« si on veut les réunir
+>   ultérieurement, on pourra toujours le faire, le code est principalement commun »). Le document
+>   reste au Writer.
+> - *Les effets* : voir le résultat EN DIRECT en réglant un effet, dans la page d'édition et
+>   idéalement l'aperçu ; « le plus rapide est le mieux », quitte à un système universel qui dégrade
+>   la qualité le temps que le traitement s'applique (les médias PROXY des logiciels de montage).
+> - *Un système de plugins* d'effets vidéo et audio, flexible et incrémental, que l'utilisateur
+>   enrichit (Fabien a des instruments virtuels et des effets VST, AAX…) ; à terme des instruments
+>   virtuels dans le Composer, ou pour apprendre un instrument. Une card d'effet UNIVERSELLE dont
+>   les PORTS disent la compatibilité (vidéo, son, image) ; dans un lot mêlant vidéo et son, un
+>   effet vidéo ne touche que l'image, un effet audio que le son. Une card d'effet s'adjoint à UNE
+>   card (elle seule) ou porte un lot (tout ce qui est sous elle).
+> - *L'étage de sortie* : format + qualité ne suffisent pas (résolution, réglages propres à l'audio
+>   et à la vidéo) ; « garder la résolution d'origine » de l'Enhancer y appartient.
+> - *Synchronisation* de deux sons : brique commune ✅ décidé — par corrélation des courbes, et
+>   peut-être par détection des pics (claps, applaudissements).
+> - *Stabilisation vidéo*, et un RELEVÉ de ce qui doit entrer au registre des fonctions parmi les
+>   traitements communs (pour le Studio et l'assistant).
+> - *Un réglage automatique* (avec ou sans IA selon les cas), modifié à la main seulement s'il ne
+>   convient pas — la règle de tout WAMA.
+> - *Ordre* : désactiver une card (✅ ci-dessus, cards dérivées), extraire une séquence en card, la
+>   synchronisation, puis les effets.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 

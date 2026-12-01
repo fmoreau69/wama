@@ -57,6 +57,9 @@ NODE_KEY = '@node'
 #: `ROUTE §10.7.14 ⑱`) : `{port: plages masquées}` — les gestes de la card vivent dans l'emploi de
 #: son fichier (la table des entrées), pas dans un de ses champs.
 CUT_KEY = '@cut'
+#: Clé de la photo qui porte les cards DÉRIVÉES désactivées que le process compose
+#: (`composes_derived`, `card_activity`, 2026-12-01) : leurs rôles, triés.
+ACTIVITY_KEY = '@inactive'
 
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
@@ -370,9 +373,14 @@ class ProcessSpec:
                   rien n'est masqué) et les passe à son moteur, qui les taille dans sa propre
                   commande — aucun fichier coupé n'est fabriqué —, la coupe entre dans sa photo (`CUT_KEY` : la changer le périme), et la
                   page dit qu'elle est reçue (`receives_cut`). Vide : le process lit le fichier
-                  entier, et la page le dit sous une coupe. À ne déclarer que pour un process dont
-                  le résultat ne se DATE pas sur l'axe de la source (un média rendu) : des marques
-                  datées sur un fichier raccourci ne tomberaient plus sous l'aperçu.
+                  entier, et la page le dit sous une coupe. Depuis le 2026-12-01, la règle de tout
+                  WAMA : un résultat DATÉ reçoit les plages et garde les temps de la source (il
+                  tombe sous l'aperçu), un MÉDIA rendu ne garde que les plages, bout à bout.
+      composes_derived  le process COMPOSE les cards dérivées de la card (le mélange des pistes
+                  séparées) : une card dérivée DÉSACTIVÉE n'y entre pas (`card_activity`, décision
+                  de Fabien du 2026-12-01 — « on a qu'à la désactiver »), et leurs états entrent
+                  dans sa photo (`ACTIVITY_KEY`) : en désactiver une le périme, la réactiver
+                  retrouve la photo d'avant. Sa glu lit `card_activity.inactive_roles(item)`.
     """
     key: str
     label: str = ''
@@ -402,6 +410,7 @@ class ProcessSpec:
     from_selection: object = None
     pipeline: str = ''
     cut_inputs: tuple = ()
+    composes_derived: bool = False
 
 
 def output_fingerprint(ref: str) -> str:
@@ -492,7 +501,8 @@ def item_thresholds(app: str, item):
 #: des champs de l'élément — la card n'en a pas pour lui — et des chemins de code.
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
-                'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs')
+                'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
+                'composes_derived')
 
 
 class AppPipeline:
@@ -833,7 +843,9 @@ class AppPipeline:
                                 if isinstance(spec.from_selection, str) and spec.from_selection
                                 else {}),
                              # 2026-11-29 : écrit seulement quand il est posé (ajout pur).
-                             **({'cut_inputs': list(spec.cut_inputs)} if spec.cut_inputs else {})}}
+                             **({'cut_inputs': list(spec.cut_inputs)} if spec.cut_inputs else {}),
+                             # 2026-12-01 : écrit seulement quand il est posé (ajout pur).
+                             **({'composes_derived': True} if spec.composes_derived else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1071,6 +1083,13 @@ class AppPipeline:
         cut = self.cut_of(spec, item)
         if cut:
             taken[CUT_KEY] = cut
+        # Les cards DÉRIVÉES désactivées d'un process qui les compose (`composes_derived`) : en
+        # désactiver une le périme ; aucune désactivée, la photo est celle d'avant.
+        if spec.composes_derived:
+            from wama.common.services.card_activity import inactive_roles
+            off = inactive_roles(item)
+            if off:
+                taken[ACTIVITY_KEY] = off
         return taken
 
     def cut_of(self, spec: ProcessSpec, item) -> dict:

@@ -1129,6 +1129,55 @@ def unified_marks_edit(request, app_name: str, pk):
     return JsonResponse({**result, **done})
 
 
+#: Ce que la route d'activation lit comme « active » dans un formulaire (le menu de card poste un
+#: `FormData`) ou un corps JSON.
+_ACTIVE_WORDS = {'true': True, '1': True, 'false': False, '0': False}
+
+
+def card_active(request, app_name: str, pk):
+    """ACTIVER ou DÉSACTIVER une card dans ce qui la compose (2026-12-01, décision de Fabien : « on
+    a qu'à la désactiver ») — jumelle de l'outil `set_card_active`. Adressée comme l'aperçu.
+      • POST `{active}` (formulaire ou JSON) : il faut pouvoir MODIFIER l'élément
+        (`scoping.editable_or_404`) ; la card reste à sa place avec ses réglages et ses fichiers
+        (`card_activity`) ;
+      • GET `?ids=1,2,…` (`pk` 0) : `{inactive: [ids]}` parmi les cards que le compte peut voir
+        (`scoping.listable_by`) — UNE requête pour que le menu de card montre les désactivées."""
+    import json
+
+    from wama.common.services import card_activity
+    from .scoping import editable_or_404, listable_by
+    if not PreviewRegistry.is_registered(app_name):
+        return HttpResponseNotFound(f"App '{app_name}' not registered for preview")
+    model_class = PreviewRegistry.get_model(app_name)
+    if not model_class:
+        return HttpResponseNotFound(f"Model not found for app '{app_name}'")
+    if request.method == 'GET':
+        ids = [i for i in (request.GET.get('ids') or '').split(',') if i.strip()][:500]
+        try:
+            seen = list(listable_by(model_class.objects.filter(pk__in=ids), _viewer(request)))
+        except (ValueError, TypeError):
+            return JsonResponse({'error': "Identifiants illisibles."}, status=400)
+        return JsonResponse({'app': app_name, 'inactive': sorted(card_activity.inactive_ids(seen))})
+    if request.method != 'POST':
+        return JsonResponse({'error': 'GET ou POST.'}, status=405)
+    instance = editable_or_404(model_class, _viewer(request), pk=pk)
+    raw = request.POST.get('active')
+    if raw is None:
+        try:
+            raw = (json.loads(request.body or b'{}') or {}).get('active')
+        except (ValueError, AttributeError):
+            raw = None
+    active = raw if isinstance(raw, bool) else _ACTIVE_WORDS.get(str(raw).strip().lower())
+    if active is None:
+        return JsonResponse({'error': "Attendu : active = true ou false."}, status=400)
+    result = {'app': app_name, 'id': instance.pk}
+    try:
+        changed = card_activity.set_active(instance, active)
+    except RuntimeError as refused:
+        return JsonResponse({**result, 'error': str(refused)}, status=503)
+    return JsonResponse({**result, 'active': active, 'changed': changed})
+
+
 def unified_preview(request, app_name: str, pk: int):
     """
     Unified preview endpoint for any registered app.

@@ -149,6 +149,7 @@ def process_specs(pipeline: dict) -> list:
             'writes': list(declared.get('writes') or []),
             'from_selection': declared.get('from_selection', ''),
             'cut_inputs': list(declared.get('cut_inputs') or []),
+            'composes_derived': bool(declared.get('composes_derived')),
         })
     return out
 

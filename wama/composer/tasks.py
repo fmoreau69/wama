@@ -500,16 +500,17 @@ def _separate(gen, ctx):
     }
 
 
-def remix_gains(stems, without: str, levels=None) -> dict:
+def remix_gains(stems, without: str, levels=None, inactive=()) -> dict:
     """Les gains de la refusion : 0 pour chaque piste NOMMÉE à retirer (libellés français du
-    vocabulaire commun ou clés, `midi_score.instrument_keys`), le NIVEAU réglé au mixage pour les
-    autres (`levels`, `{piste: gain}` — 2026-11-17), 1 sinon. Un nom qu'aucune piste ne porte est
-    refusé en le disant — jamais un « retrait » silencieusement sans effet ; un niveau illisible ou
-    hors de la borne déclarée (`level_bounds`) aussi. La règle du mixage en temps réel
-    (`wama-stem-mix.js`) est la même."""
+    vocabulaire commun ou clés, `midi_score.instrument_keys`) et pour chaque piste dont la card est
+    DÉSACTIVÉE (`inactive` : ses rôles, `card_activity.inactive_roles` — 2026-12-01, « on a qu'à la
+    désactiver »), le NIVEAU réglé au mixage pour les autres (`levels`, `{piste: gain}` —
+    2026-11-17), 1 sinon. Un nom qu'aucune piste ne porte est refusé en le disant — jamais un
+    « retrait » silencieusement sans effet ; un niveau illisible ou hors de la borne déclarée
+    (`level_bounds`) aussi. La règle du mixage en temps réel (`wama-stem-mix.js`) est la même."""
     from wama.common.utils.midi_score import instrument_keys, instrument_label
     low, high = level_bounds()
-    removed = instrument_keys(without or '')
+    removed = list(instrument_keys(without or '')) + [k for k in inactive or () if k in stems]
     unknown = [key for key in removed if key not in stems]
     if unknown:
         have = ', '.join(instrument_label(key) for key in stems)
@@ -569,8 +570,12 @@ def stem_tracks(gen):
         return None
     keys = {s['stem']: s['path'] for s in files}
     error = ''
+    # Une piste dont la card est DÉSACTIVÉE se tait dans le mélange (`card_activity`, 2026-12-01).
+    from wama.common.services.card_activity import inactive_roles
+    off = inactive_roles(gen)
     try:
-        gains = remix_gains(keys, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None))
+        gains = remix_gains(keys, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None),
+                            off)
     except RuntimeError as refused:
         gains, error = {}, str(refused)
     # Ce que le LECTEUR de l'original joue (2026-11-18, décision de Fabien : copie de lecture AAC de
@@ -583,7 +588,8 @@ def stem_tracks(gen):
     return {'original': original, 'error': error,
             'playback': played(gen.melody_reference.name) if played else original,
             'tracks': [{'key': s['stem'], 'label': s.get('label') or instrument_label(s['stem']),
-                        'url': default_storage.url(s['path']), 'gain': gains.get(s['stem'], 1.0)}
+                        'url': default_storage.url(s['path']), 'gain': gains.get(s['stem'], 1.0),
+                        'active': s['stem'] not in off}
                        for s in files]}
 
 
@@ -638,7 +644,10 @@ def _remix(gen, ctx):
     if not gen.melody_reference or not gen.stems_index:
         raise RuntimeError(f"Rien à refusionner : lancer d'abord « {step_label('separate')} ».")
     stems = {s['stem']: os.path.join(settings.MEDIA_ROOT, s['path']) for s in stem_files(gen)}
-    gains = remix_gains(stems, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None))
+    # Les pistes dont la card est DÉSACTIVÉE n'entrent pas (`composes_derived`, 2026-12-01).
+    from wama.common.services.card_activity import inactive_roles
+    gains = remix_gains(stems, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None),
+                        inactive_roles(gen))
     if all(gain == 1.0 for gain in gains.values()):
         # Rien retiré, aucun niveau changé : le fichier serait l'original (2026-11-19) — refusé,
         # comme depuis une sélection de toutes les pistes, au lieu d'écrire une copie.
