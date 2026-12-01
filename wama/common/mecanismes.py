@@ -1760,8 +1760,8 @@ MECHANISMS = (
               "réglage OU un process écrit le champ texte qui en est le cache (`source_text` de la "
               "spec, ou le cache DÉCLARÉ, `caches=`, d'une app qui a une consigne à côté — les "
               "paroles du composer, 2026-12-01), pour un contenu pris en saisie seule "
-              "(`app_registry.typed_only`), sans fichier encore, ou dont le fichier est un `.txt` "
-              "(un document versé `.pdf`, `.docx`, `.md` garde son original), appelée par les "
+              "(`app_registry.typed_only`), ou dont le port n'a pas encore de fichier (un fichier "
+              "présent se garde, `.txt` compris : le cache peut en être dérivé), appelée par les "
               "écrivains de réglages une fois l'élément enregistré (`batch_views.settings_saved`) "
               "et par le squelette des tâches (`task_skeleton._follow_written_content`)",
               'wama/common/utils/port_fields.py', 'docs/construction/ui/INPUT_MODEL_MATCHING.md',

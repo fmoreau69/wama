@@ -38,6 +38,15 @@ NOT_A_PORT = {
                                '— its removal is Fabien\'s decision',
     ('imager_01', 'prompt_file'): 'same as its source',
 }
+#: Element models whose setting EDITS the cache of a content that is also VERSED — the file cannot
+#: follow (a versed original is kept, decision of 2026-11-26), so the two drift. A decision of
+#: Fabien, listed until taken. Can only shrink.
+SETTING_EDITS_A_VERSABLE_CONTENT = {
+    'composer.ComposerGeneration': "its lyrics are typed in ⚙ (the « Paroles » setting) AND versed on "
+                                   "their tab (the app lists document formats, those of its lots) : "
+                                   "typed-only lyrics, or the edit as a revision of the file "
+                                   "(INPUT_MODEL_MATCHING §6.13, 2026-12-01)",
+}
 #: Settled 2026-12-01 : `translator_01`'s `source_document` is the value of its port `work_text`
 #: (`inspector.port_fields` of its draft) ; the homonym column `work_file` is gone.
 
@@ -1037,9 +1046,10 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
 
     def test_a_content_that_is_given_as_a_document_is_never_replaced_by_a_setting(self):
         """A content the app also takes as a DOCUMENT keeps its original (decision of 2026-11-26) :
-        writing its cache through a setting never turns a versed `.pdf` into a `.txt`. It follows
-        its cache where nothing is lost (2026-12-01, the composer's lyrics, typed in ⚙ AND versed) :
-        no file yet, or a `.txt` — rewritten as a `.txt`."""
+        writing its cache through a setting never turns a versed `.pdf` into a `.txt`, and never
+        rewrites a versed `.txt` either — the cache may be a DERIVED form (the synthesizer's cleaned
+        text, written back after each run). It follows its cache only while the port has no file
+        (2026-12-01 : lyrics written by a process become the file)."""
         from django.core.files.base import ContentFile
         from wama.common.utils.media_paths import ReceivedInput
         from wama.common.utils.port_fields import (follow_typed_content, port_files,
@@ -1059,16 +1069,17 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                 self.assertFalse(follow_typed_content(card, None))
                 card.refresh_from_db()
                 self.assertEqual(kept, port_files(card, port)[0].name)
-            with self.subTest(model=model._meta.label, case='no file, then a txt'):
+            with self.subTest(model=model._meta.label, case='no file, then a kept txt'):
                 card = self._card(model)
                 setattr(card, cache, 'Premier texte.')
                 self.assertTrue(follow_typed_content(card, None), 'no file yet : the text becomes one')
                 card.refresh_from_db()
                 self.assertEqual('Premier texte.', typed_content_text(card))
-                setattr(card, cache, 'Texte corrigé.')
-                self.assertTrue(follow_typed_content(card, None), 'a .txt follows its cache')
+                # A derived cache (cleaned, line endings unified…) never rewrites the file.
+                setattr(card, cache, 'premier texte')
+                self.assertFalse(follow_typed_content(card, None), 'a file present is kept')
                 card.refresh_from_db()
-                self.assertEqual('Texte corrigé.', typed_content_text(card))
+                self.assertEqual('Premier texte.', typed_content_text(card))
 
     def test_a_process_that_writes_the_cache_takes_the_file_along(self):
         """2026-12-01 : the composer's steps WRITE its lyrics (written by `write_lyrics`, heard by the
@@ -1141,7 +1152,7 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
         from wama.common.utils.batch_views import element_declaration, write_element_settings
         from wama.common.utils.port_fields import (store_typed_content, typed_content_cache,
                                                    typed_content_text)
-        judged = 0
+        judged, gaps = 0, set()
         for model in self.models:
             cache = typed_content_cache(model)
             found = element_declaration(model) or {}
@@ -1150,6 +1161,10 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
             schema = schema(card) if callable(schema) else schema
             if cache not in {p.get('name') for p in (schema or []) if isinstance(p, dict)}:
                 continue                      # this app never edits its text through a setting
+            if model._meta.label in SETTING_EDITS_A_VERSABLE_CONTENT:
+                gaps.add(model._meta.label)
+                self.assertFalse(self._typed_only(model), 'the gap is closed : remove it')
+                continue
             with self.subTest(model=model._meta.label):
                 setattr(card, cache, 'Texte de départ.')
                 card.save(update_fields=[cache])
@@ -1160,6 +1175,7 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                 self.assertEqual('Texte corrigé.', typed_content_text(card))
             judged += 1
         self.assertGreater(judged, 0, 'an app edits its typed content through a setting')
+        self.assertEqual(set(SETTING_EDITS_A_VERSABLE_CONTENT), gaps, 'a gap no longer applies')
 
     def test_the_generated_add_view_stores_the_typed_content_on_its_port(self):
         """The generator follows : the add view rendered from the manifest of an app whose card

@@ -404,14 +404,24 @@ def generate(request):
     # Un FICHIER de paroles versé sur leur port (2026-12-01, « on peut fournir un fichier de paroles
     # en entrée ») : gardé tel quel, son texte devient le cache ; il prime sur un texte tapé — la
     # règle de toute card (un document versé sur le port de contenu prime).
-    lyrics_file = received_inputs(request, user, 'composer', field='work_text')
+    # Reçu par la brique commune (`received_content` : les ports de contenu que la card déclare —
+    # une vue ne nomme jamais l'id d'un port), jugé sur les natures que CE port déclare.
+    from wama.common.utils.media_paths import received_content
+    lyrics_file = received_content(request, user, 'composer')
     if lyrics_file.refusal and not lyrics_file:
         return JsonResponse({'error': lyrics_file.refusal}, status=400)
     if lyrics_file:
-        from wama.common.app_registry import port_takes
-        if not port_takes('composer', ['document'], lyrics_file[0].name):
+        from wama.common.app_registry import is_content_token, port_takes, studio_node_ports
+        content = next((p for p in (studio_node_ports('composer') or {}).get('inputs') or []
+                        if is_content_token(p.get('id') or '')), {})
+        if not port_takes('composer', content.get('types') or [], lyrics_file[0].name):
             return JsonResponse({'error': f"Paroles : format non accepté ({lyrics_file[0].name})."},
                                 status=400)
+        # Des paroles balisées dans la description ET un fichier de paroles : le fichier primerait et
+        # la partie balisée se perdrait en silence — refusé, le motif dit (revérification du 01/12).
+        if posted_lyrics or prompt != posted_text(request, 'composer', 'prompt', role='prompt'):
+            return JsonResponse({'error': "Paroles en double : données en texte et en fichier. "
+                                          "Gardez l'un des deux."}, status=400)
 
     # Le morceau à reprendre PROPOSE ses réglages (`default_from` : sa durée, 2026-10-29) — la
     # naissance refaite avec lui ; le modèle, déjà choisi pour juger les ports, reste celui-là. Un
@@ -438,12 +448,19 @@ def generate(request):
     # Les paroles deviennent le fichier de leur port (`work_text`, la table commune des entrées) :
     # le document versé tel quel, sinon les paroles saisies en `.txt` ; la colonne `lyrics` en reste
     # le cache (`port_fields`).
-    from wama.common.utils.port_fields import port_value, store_port_inputs, store_typed_content
+    from wama.common.utils.port_fields import (port_value, store_port_inputs, store_typed_content,
+                                               typed_content_port)
     if lyrics_file:
-        store_port_inputs(gen, 'work_text', [lyrics_file[0]])
+        port = typed_content_port(gen)
+        store_port_inputs(gen, port, [lyrics_file[0]])
         from wama.common.utils.document_text import read_text
-        stored = port_value(gen, 'work_text')
-        gen.lyrics = read_text(stored.path).strip() if stored else ''
+        stored = port_value(gen, port)
+        try:
+            gen.lyrics = read_text(stored.path).strip() if stored else ''
+        except Exception as exc:   # un document illisible : gardé, ses paroles vides — et dit
+            import logging
+            logging.getLogger(__name__).warning('[composer] paroles illisibles (%s) : %s', stored, exc)
+            gen.lyrics = ''
         gen.save(update_fields=['lyrics'])
     elif gen.lyrics:
         store_typed_content(gen, gen.lyrics)

@@ -344,17 +344,26 @@ class TheSettingTravelsThroughTheRoutesTest(TestCase):
         gen = ComposerGeneration.objects.get(id=versed.json()['id'])
         self.assertTrue(port_files(gen, 'work_text')[0].name.endswith('.md'), 'kept as given')
         self.assertIn('la pluie', gen.lyrics)
+        # Lyrics in the description AND a file : one would be lost in silence — refused, said.
+        double = self.client.post(url, {'prompt': 'une ballade\n[Verse]\nla mer',
+                                        'model': 'composer:musicgen-small',
+                                        'work_text': SimpleUploadedFile('p.txt', b'la pluie')})
+        self.assertEqual(400, double.status_code)
+        self.assertIn('Paroles en double', double.json()['error'])
         # ⚙ : a description corrected with tags gives its lyrics to the card ; the .md stays.
         settings_url = reverse('composer:update_settings', args=[gen.id])
         self.client.post(settings_url, {'prompt': 'une ballade lente\n[Chorus]\nla pluie danse'})
         gen.refresh_from_db()
         self.assertEqual(('une ballade lente', '[Chorus]\nla pluie danse'), (gen.prompt, gen.lyrics))
         self.assertTrue(port_files(gen, 'work_text')[0].name.endswith('.md'), 'a versed .md is kept')
+        # A correction in ⚙ changes the lyrics that are SUNG (the cache) ; the file present is kept —
+        # the open decision `tests_port_fields.SETTING_EDITS_A_VERSABLE_CONTENT`.
         gen = ComposerGeneration.objects.get(id=apart.json()['id'])
         self.client.post(reverse('composer:update_settings', args=[gen.id]),
                          {'lyrics': 'le vent se lève'})
         gen.refresh_from_db()
-        self.assertEqual('le vent se lève', typed_content_text(gen), 'the .txt follows the field')
+        self.assertEqual('le vent se lève', gen.lyrics)
+        self.assertEqual('le vent tourne', typed_content_text(gen), 'the file present is kept')
 
     def test_the_card_s_lyrics_are_edited_and_can_be_erased(self):
         from wama.composer.models import ComposerGeneration

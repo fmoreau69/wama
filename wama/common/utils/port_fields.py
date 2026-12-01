@@ -489,10 +489,9 @@ def follow_typed_content(element, touched=None) -> bool:
 
     Pour un contenu que l'app ne prend qu'en SAISIE (`app_registry.typed_only` — le texte à dire de
     l'avatarizer) : son fichier est toujours un `.txt` qu'elle a écrit. Pour un contenu qui se VERSE
-    aussi (les paroles du composer, 2026-12-01) : quand son port n'a pas encore de fichier, ou que ce
-    fichier est un `.txt`. Un document d'origine `.pdf`, `.docx`, `.md`… se garde (décision du
-    2026-11-26) — un réglage ne le remplace jamais ; l'éditer est l'affaire d'une révision du
-    document, pas d'un réglage."""
+    aussi (les paroles du composer, 2026-12-01) : seulement quand son port n'a pas encore de
+    fichier. Un fichier présent se garde (décision du 2026-11-26) — un réglage ne le remplace
+    jamais ; l'éditer est l'affaire d'une révision du document, pas d'un réglage."""
     cache = typed_content_cache(element)
     if not cache or (touched is not None and cache not in touched):
         return False
@@ -500,14 +499,14 @@ def follow_typed_content(element, touched=None) -> bool:
     from wama.common.utils.app_modes import INPUT_TYPES
     port = typed_content_port(element)
     accept = (INPUT_TYPES.get(port) or {}).get('accept')
-    # Un contenu qui se VERSE suit aussi son cache quand rien n'y est perdu (2026-12-01, les paroles
-    # du composer, qui se tapent dans ⚙ ET se versent) : le port n'a pas encore de fichier, ou son
-    # fichier est un `.txt` — réécrit en `.txt`. Un original `.pdf`, `.docx`, `.md`… n'est jamais
-    # remplacé (décision du 2026-11-26).
-    current = port_value(element, port) if port else None
-    plain = not current or str(getattr(current, 'name', current) or '').lower().endswith('.txt')
-    if not plain and not typed_only({'id': port, 'group': 'travail',
-                                     'types': content_types(accept, element._meta.app_label)}):
+    # Un contenu qui se VERSE ne suit son cache que lorsque son port n'a PAS ENCORE de fichier
+    # (2026-12-01 : des paroles écrites par un process deviennent le fichier). Un fichier présent
+    # est l'original de l'utilisateur, `.txt` compris : le cache peut en être une forme DÉRIVÉE (le
+    # texte nettoyé du synthesizer), et le comparer au fichier réécrirait l'original — relevé par le
+    # relecteur au contexte neuf de la revérification, qui annule la règle « un `.txt` suit » écrite
+    # le même jour. Décision du 2026-11-26 : un document versé se garde tel quel.
+    if (port and port_value(element, port)) and not typed_only(
+            {'id': port, 'group': 'travail', 'types': content_types(accept, element._meta.app_label)}):
         return False
     text = str(getattr(element, cache, '') or '').strip()
     if not text or typed_content_text(element) == text:

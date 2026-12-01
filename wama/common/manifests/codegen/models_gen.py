@@ -139,8 +139,7 @@ def declared_port_storage(body: dict, item: str = '') -> tuple:
     ports), la vue d'ajout (ports secondaires, champ de la saisie) — chacun la relisait à sa façon
     (2026-12-01, revérification). Un port absent des deux vit dans sa colonne homonyme, s'il y en a
     une : c'est la règle du lecteur commun (`port_fields.port_field`)."""
-    proc = body.get('processing') or {}
-    item = item or proc.get('item_model') or ((proc.get('model_spec') or {}).get('item') or {}).get('name') or ''
+    item = _declared_item(body, item)
     insp = body.get('inspector') or {}
     return (dict((insp.get('port_fields') or {}).get(item) or {}),
             set((insp.get('port_table') or {}).get(item) or []))
@@ -150,9 +149,14 @@ def declared_port_caches(body: dict, item: str = '') -> dict:
     """`{port de contenu: champ texte}` que l'app DÉCLARE pour son modèle d'élément
     (`inspector.port_caches`, 2026-12-01) — le cache des paroles du composer, à côté de sa
     description. La même lecture que `declared_port_storage`, pour la déclaration `caches=`."""
+    return dict(((body.get('inspector') or {}).get('port_caches') or {}).get(_declared_item(body, item)) or {})
+
+
+def _declared_item(body: dict, item: str = '') -> str:
+    """Le modèle d'élément que nomment les déclarations des ports : `item`, sinon
+    `processing.item_model`, sinon `model_spec.item.name`."""
     proc = body.get('processing') or {}
-    item = item or proc.get('item_model') or ((proc.get('model_spec') or {}).get('item') or {}).get('name') or ''
-    return dict(((body.get('inspector') or {}).get('port_caches') or {}).get(item) or {})
+    return item or proc.get('item_model') or ((proc.get('model_spec') or {}).get('item') or {}).get('name') or ''
 
 
 def declared_preview_field(body: dict) -> str:

@@ -1290,10 +1290,16 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   la règle commune, ses paroles se VERSENT aussi — l'effet voulu (« on peut fournir un fichier de
   paroles »), un onglet de la card ouvert sur les documents.
   (2) *Le suivi du fichier, précisé au commun* : il suivait son cache pour un contenu en saisie
-  seule ; il le suit aussi quand le port n'a pas encore de fichier ou que son fichier est un `.txt`
-  — un original `.pdf`, `.docx`, `.md` versé n'est jamais remplacé (décision du 26/11). Le cache
-  écrit par un PROCESS (paroles écrites par `write_lyrics`, écoutées dans le morceau) fait suivre le
-  fichier comme un réglage (`task_skeleton._follow_written_content`).
+  seule ; il le suit aussi quand le port n'a PAS ENCORE de fichier — un fichier présent se garde,
+  `.txt` compris (décision du 26/11). Le cache écrit par un PROCESS (paroles écrites par
+  `write_lyrics`, écoutées dans le morceau) fait suivre le fichier comme un réglage
+  (`task_skeleton._follow_written_content`). ⚠ *Corrigé à la revérification du même jour* : la
+  première version faisait aussi suivre un `.txt` présent — elle aurait réécrit le `.txt` VERSÉ d'une
+  synthèse avec le texte nettoyé que sa tâche remet en cache après chaque traitement (relevé par le
+  relecteur au contexte neuf). ⏳ *Décision de Fabien* : les paroles se tapent dans ⚙ ET se versent
+  (le composer liste les formats de document de ses lots) ; une correction dans ⚙ change les paroles
+  CHANTÉES (le cache) mais pas le fichier présent — paroles en saisie seule, ou correction comme
+  révision du fichier (`tests_port_fields.SETTING_EDITS_A_VERSABLE_CONTENT`).
   (3) *La séparation* : une règle, `vocals.separate_lyrics`, lue par la card et l'outil d'ajout
   (`views.generate` — la description par son rôle de consigne, les paroles par leur rôle de
   contenu, `posted_text(role=…)`), la ligne d'un lot, la ⚙ et la migration ; `prepare_prompt` lit
