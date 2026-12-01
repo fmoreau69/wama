@@ -492,6 +492,12 @@ pas des décisions de Fabien.
   verdict d'un modèle SANS note (inchangé). Avant/après sur 1 890 tirages réels : 22 différences,
   toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
   (`ROADMAP §17quater`, étape 4).
+- 🔄 **2026-12-01 — un SECOND banc pour la même tâche : les mètres** (`bench --task depth-metric`,
+  vérité terrain laser DIODE, δ1 manqué en taux par image). Mesuré, NON rangé : rangé à côté de
+  `depth-order`, il ferait s'abstenir l'étage interne pour la profondeur (« une échelle ou aucune »,
+  `_internal_values`). ⏳ Question posée à Fabien : la mesure qui compte suit l'EXIGENCE du lot
+  (`requires`) — un lot borné à `metric_depth` lit les mètres, un lot libre l'ordre. Elle vaut pour
+  toute tâche qui aura deux bancs (détection : visages et plaques, déjà dans ce cas).
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a

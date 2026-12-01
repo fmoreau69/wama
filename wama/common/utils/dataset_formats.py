@@ -94,3 +94,79 @@ def annotations_digest(path) -> str:
 
 #: Format déclaré par une référence de banc → son lecteur.
 READERS = {'wider_face': read_wider_face, 'yolo': read_yolo}
+
+
+# ── PROFONDEUR de référence (2026-12-01, `ROADMAP §17quater`, accord de Fabien) ───────────────────
+# Une vérité TERRAIN de profondeur (laser, lidar) : par image, sa carte en MÈTRES et les pixels où
+# elle vaut. Même règle que les boîtes : on lit le format publié, on ne convertit rien. Chaque
+# lecteur rend une entrée par image —
+#     {'path': <image>, 'depth': <fichier de profondeur>, 'mask': <fichier de validité> | None,
+#      'encoding': <comment décoder la profondeur>, 'group': <scène / sous-ensemble publié>}
+# (chemins RELATIFS au dossier lu) ; `read_depth_map` décode une entrée. Sert le banc métrique de
+# la profondeur, et tout usage qui confronte une profondeur estimée à une mesurée (placer un objet
+# 3D par rapport à une personne filmée, par exemple).
+
+#: Encodages de profondeur publiés : un tableau NumPy en mètres (DIODE), un PNG 16 bits où la
+#: profondeur vaut `valeur / 256` mètres et 0 = pas de mesure (KITTI).
+DEPTH_NPY_METRES, DEPTH_PNG_U16_256 = 'npy_m', 'png_u16_256'
+
+
+def read_diode(root) -> list:
+    """DIODE (`<split>/<indoors|outdoor>/scene_…/scan_…/<nom>.png`, à côté `<nom>_depth.npy` en
+    mètres et `<nom>_depth_mask.npy`, 1 = mesuré — disposition de l'archive publiée). Le groupe est
+    le sous-ensemble publié (`indoors`, `outdoor`)."""
+    entries = []
+    for folder, _dirs, files in os.walk(root):
+        for name in sorted(files):
+            if not name.endswith('_depth.npy'):
+                continue
+            stem = name[:-len('_depth.npy')]
+            image = stem + '.png'
+            if image not in files:
+                continue
+            rel = os.path.relpath(folder, root)
+            mask = stem + '_depth_mask.npy'
+            entries.append({'path': os.path.join(rel, image), 'depth': os.path.join(rel, name),
+                            'mask': os.path.join(rel, mask) if mask in files else None,
+                            'encoding': DEPTH_NPY_METRES, 'group': rel.split(os.sep)[0]})
+    return sorted(entries, key=lambda e: e['path'])
+
+
+def read_kitti_depth(root) -> list:
+    """KITTI, sélection de validation de la profondeur (`val_selection_cropped/image/*.png` et
+    `groundtruth_depth/*.png`, même nom à `image` ↔ `groundtruth_depth` près — kit de
+    développement du banc). Profondeur : PNG 16 bits, `valeur / 256` m, 0 = pas de mesure."""
+    images, truths = os.path.join(root, 'image'), os.path.join(root, 'groundtruth_depth')
+    entries = []
+    for name in sorted(os.listdir(truths)):
+        image = name.replace('groundtruth_depth', 'image')
+        if name.endswith('.png') and os.path.exists(os.path.join(images, image)):
+            entries.append({'path': os.path.join('image', image),
+                            'depth': os.path.join('groundtruth_depth', name), 'mask': None,
+                            'encoding': DEPTH_PNG_U16_256, 'group': 'kitti'})
+    return entries
+
+
+def read_depth_map(entry, root):
+    """`(profondeur HxW float32 en mètres, valide HxW bool)` d'une entrée de lecteur de profondeur :
+    un pixel est valide s'il est mesuré (masque publié, ou valeur > 0) et fini."""
+    import numpy as np
+    path = os.path.join(root, entry['depth'])
+    if entry['encoding'] == DEPTH_NPY_METRES:
+        depth = np.load(path).astype(np.float32)
+        depth = depth[..., 0] if depth.ndim == 3 else depth
+    elif entry['encoding'] == DEPTH_PNG_U16_256:
+        from PIL import Image
+        with Image.open(path) as image:
+            depth = np.asarray(image, dtype=np.float32) / 256.0
+    else:
+        raise ValueError(f"encodage de profondeur inconnu : {entry['encoding']!r}")
+    valid = np.isfinite(depth) & (depth > 0)
+    if entry.get('mask'):
+        mask = np.load(os.path.join(root, entry['mask']))
+        valid &= (mask[..., 0] if mask.ndim == 3 else mask).astype(bool)
+    return depth, valid
+
+
+#: Format déclaré par une référence de banc de PROFONDEUR → son lecteur.
+DEPTH_READERS = {'diode': read_diode, 'kitti_depth': read_kitti_depth}

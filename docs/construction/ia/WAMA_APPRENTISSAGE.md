@@ -552,6 +552,20 @@ renommage sur le même partage, liste chemin + taille identique avant/après, MD
 une ligne `MOVES.csv` par dossier ; références de banc relues et banc rejoué sur les trois ; AUCUNE
 suppression sans l'accord de Fabien, doublons compris.
 
+✅ **Premiers jeux entrés DIRECTEMENT à leur place cible (2026-12-01)** — Fabien : « ok pour les
+datasets […] on les télécharge bien dans le dossier des datasets », sans attendre la réorganisation
+(un jeu neuf rangé selon la cible n'aura jamais à être déplacé). Patron suivi pour tout ajout :
+l'archive UNE fois sous `archives/<jeu>/<version>/`, le jeu tel que publié sous
+`sources/<jeu>/<version>/` (empreinte publiée vérifiée AVANT extraction), sa provenance dans
+`sources/<jeu>/<version>/README.wama.md` (origine, date, empreinte, licence citée mot pour mot et
+son adresse), la référence de banc sous `benchmarks/<nom>/reference.json` en chemins relatifs. Jeu
+entré : **DIODE v1 val** (profondeur laser, MIT ; `benchmarks/depth_diode_val_v1`, banc
+`bench --task depth-metric`, `ROADMAP §17quater`). Le zip des listes de DIODE porte un dossier
+`__MACOSX` : gardé tel que publié (aucune suppression sans accord). ⏳ KITTI (sélection de
+validation de la profondeur, CC BY-NC-SA 3.0, derrière un compte) : à déposer par Fabien sous
+`archives/kitti_depth_selection/v1/`. ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
+chantier (le type de source « dossier du partage » manque toujours à `DATASET_SOURCES`).
+
 **Décisions de Fabien attendues** :
 1. l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) ;
 2. archive ET extraction gardées toutes deux, ou l'extraction vérifiée seule (≈ 93 Go, dont 89 Go

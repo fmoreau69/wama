@@ -983,6 +983,166 @@ def depth_order_candidates(sample: str) -> list:
     return models_for_task(ModelTask.DEPTH_ESTIMATION.value)
 
 
+# ── Profondeur : les MÈTRES (2026-12-01) — contre une vérité terrain mesurée ─────────────────────────
+# Le banc d'ordre ci-dessus ne dit rien de l'échelle ; la mesure par la taille des visages
+# (`ROADMAP §17quater`) n'est qu'un arbitre indirect. Celui-ci confronte la carte du modèle à une
+# profondeur MESURÉE (laser, lidar : `dataset_formats.DEPTH_READERS`, DIODE et KITTI) avec les deux
+# mesures d'usage des bancs publiés : l'erreur relative moyenne (AbsRel) et la part de pixels hors
+# d'un facteur 1,25 (δ1 manqué) — PAR BANDE DE DISTANCE, ce qui dit où l'échelle tient et où elle
+# s'écrase. Deux lectures : la carte telle que le modèle la rend (les MÈTRES), et la même mise à
+# l'échelle médiane de la vérité image par image (la FORME, ce qu'un modèle non métrique peut
+# promettre). La mesure rangée est le δ1 manqué en mètres, un TAUX (pixels manqués / pixels
+# mesurés) par image : le tirage en lit l'incertitude comme pour les autres bancs.
+DEPTH_METRIC_PROTOCOL = 'metric_depth_v1'
+DEPTH_METRIC_OBJECT = 'DepthMetricBench'
+DEPTH_METRIC_METRIC = 'depth_delta1_missed'
+#: Le seuil d'usage des bancs publiés : une profondeur à moins d'un facteur 1,25 de la vraie.
+DEPTH_DELTA = 1.25
+#: Les bandes de distance (m) — celles de la mesure par les visages, pour se répondre.
+DEPTH_BANDS_M = (0, 2, 5, 10, 15, 30, 60, float('inf'))
+#: Ce qui compte comme mesuré : au-delà, un laser rend encore une valeur, la carte d'un modèle plus.
+DEPTH_RANGE_M = (0.1, 300.0)
+PIXEL_UNIT = 'pixel'
+
+
+def read_depth_reference(sample: str) -> dict:
+    """Une référence « profondeur mesurée » : `format` (`dataset_formats.DEPTH_READERS`), `root`
+    (le dossier publié, RELATIF au fichier de référence) ; rend la référence avec ses `entries`."""
+    import json
+    from wama.common.utils.dataset_formats import DEPTH_READERS
+    with open(sample, encoding='utf-8') as f:
+        ref = json.load(f)
+    if ref.get('format') not in DEPTH_READERS:
+        raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} ({', '.join(DEPTH_READERS)})")
+    root = ref.get('root') or ''
+    if not os.path.isabs(root):
+        root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(sample)), root))
+    if not os.path.isdir(root):
+        raise ValueError(f"{sample} : dossier introuvable {root}")
+    ref['root'] = root
+    ref['entries'] = DEPTH_READERS[ref['format']](root)
+    return ref
+
+
+def depth_errors(predicted, truth, valid, *, bands=DEPTH_BANDS_M, delta=DEPTH_DELTA) -> dict:
+    """Les erreurs d'UNE carte contre la vérité, sur les pixels valides : par bande de distance
+    VRAIE, `{bande: {'n', 'abs_rel', 'missed'}}` (sommes, pour s'additionner sur un corpus) et le
+    total sous `'all'`. Une prédiction nulle ou non finie compte comme manquée."""
+    import numpy as np
+    keep = valid & (truth >= DEPTH_RANGE_M[0]) & (truth <= DEPTH_RANGE_M[1])
+    t = truth[keep].astype(np.float64)
+    p = predicted[keep].astype(np.float64)
+    ok = np.isfinite(p) & (p > 0)
+    ratio = np.where(ok, np.maximum(p / t, t / np.where(ok, p, 1.0)), np.inf)
+    rel = np.where(ok, np.abs(p - t) / t, 1.0)
+    out = {}
+    for low, high in zip(bands, bands[1:]):
+        inside = (t >= low) & (t < high)
+        name = f"{low:g}-{high:g}" if high != float('inf') else f"{low:g}+"
+        out[name] = {'n': int(inside.sum()), 'abs_rel': float(rel[inside].sum()),
+                     'missed': int((ratio[inside] >= delta).sum())}
+    out['all'] = {'n': int(t.size), 'abs_rel': float(rel.sum()), 'missed': int((ratio >= delta).sum())}
+    return out
+
+
+def median_scaled(predicted, truth, valid):
+    """La carte mise à l'échelle médiane de la vérité (la FORME seule) — ce qu'on peut attendre
+    d'un modèle qui ne mesure pas en mètres."""
+    import numpy as np
+    keep = valid & np.isfinite(predicted) & (predicted > 0)
+    if not keep.any():
+        return predicted
+    return predicted * float(np.median(truth[keep]) / np.median(predicted[keep]))
+
+
+def _summed(per_image: list) -> dict:
+    """Les sommes d'erreurs de plusieurs images, rendues en moyennes : `{bande: {'pixels',
+    'abs_rel', 'delta1'}}` (δ1 = part de pixels à moins d'un facteur 1,25)."""
+    total = {}
+    for errors in per_image:
+        for band, e in errors.items():
+            acc = total.setdefault(band, {'n': 0, 'abs_rel': 0.0, 'missed': 0})
+            for k in acc:
+                acc[k] += e[k]
+    return {band: {'pixels': e['n'], 'abs_rel': round(e['abs_rel'] / e['n'], 4) if e['n'] else None,
+                   'delta1': round(1 - e['missed'] / e['n'], 4) if e['n'] else None}
+            for band, e in total.items()}
+
+
+def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
+                        **_) -> dict:
+    """L'erreur en MÈTRES d'UN modèle de profondeur contre une vérité mesurée (cf.
+    `DEPTH_METRIC_PROTOCOL`)."""
+    import hashlib
+
+    import cv2
+
+    from wama.common.backends.depth_engine import clear_model_cache
+    from wama.common.backends.manager import backend_instance_for_key
+    from wama.common.services.resource_governor import gpu_safe_mode
+    from wama.common.utils.dataset_formats import read_depth_map
+
+    if gpu_safe_mode():
+        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de profondeur refusé")
+    ref = read_depth_reference(sample)
+    entries = _sampled(ref['entries'], limit)
+    backend = backend_instance_for_key(entry.model_key)
+    backend.load()
+    metric_errors, shape_errors, per_item, by_group = [], [], {}, {}
+    elapsed, warm = 0.0, True
+    try:
+        for item in entries:
+            image = cv2.imread(os.path.join(ref['root'], item['path']))
+            if image is None:
+                raise ValueError(f"image illisible : {item['path']}")
+            truth, valid = read_depth_map(item, ref['root'])
+            if warm:                      # chauffe : la première inférence n'est pas comptée
+                backend.process(frame_bgr=image)
+                warm = False
+            start = time.perf_counter()
+            depth_map, _focal = backend.process(frame_bgr=image)
+            elapsed += time.perf_counter() - start
+            if depth_map.shape != truth.shape:
+                depth_map = cv2.resize(depth_map, (truth.shape[1], truth.shape[0]),
+                                       interpolation=cv2.INTER_LINEAR)
+            metres = depth_errors(depth_map, truth, valid)
+            metric_errors.append(metres)
+            shape_errors.append(depth_errors(median_scaled(depth_map, truth, valid), truth, valid))
+            by_group.setdefault(item.get('group') or '', []).append(metres)
+            per_item[item['path']] = [metres['all']['missed'], metres['all']['n']]
+    finally:
+        backend.unload()
+        clear_model_cache()
+    metric, shape = _summed(metric_errors), _summed(shape_errors)
+    groups = {name: _summed(rows)['all'] for name, rows in by_group.items()}
+    missed = sum(m for m, _n in per_item.values())
+    judged = sum(n for _m, n in per_item.values())
+    rate = round(missed / judged, 4) if judged else None
+    if entries:
+        from wama.model_manager.services.eta_estimator import record_run
+        record_run(entry.model_key, size=len(entries), unit=IMAGE_UNIT, process_seconds=elapsed)
+    if record and rate is not None:
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        # La population : le jeu publié (ses fichiers de vérité), les images retenues, la règle.
+        digest = hashlib.sha256('\n'.join(f"{i['path']}:{i['depth']}" for i in entries).encode('utf-8'))
+        digest.update(f'{ref["format"]}:{DEPTH_DELTA}:{DEPTH_RANGE_M}'.encode('utf-8'))
+        ResultEvaluation.objects.update_or_create(
+            app=RECALL_APP, object_type=DEPTH_METRIC_OBJECT, object_id=entry.pk,
+            metric=DEPTH_METRIC_METRIC,
+            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+                      'protocol': DEPTH_METRIC_PROTOCOL, 'reference_sha256': digest.hexdigest(),
+                      'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
+                      'detail': {'errors': missed, 'reference_length': judged, 'unit': PIXEL_UNIT,
+                                 'images': len(entries), 'metres': metric, 'shape': shape,
+                                 'groups': groups, PER_ITEM_KEY: per_item,
+                                 'ms_per_image': round(1000 * elapsed / len(entries), 1)}})
+    return {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
+            'inference_s': round(elapsed, 2), 'saturated': False,
+            'metres': metric, 'shape': shape, 'groups': groups,
+            'ms_per_frame': round(1000 * elapsed / len(entries), 1) if entries else None}
+
+
 #: Les tâches dont un détecteur peut entrer à un banc de rappel : à classes, et à VOCABULAIRE OUVERT
 #: (2026-11-24 — SAM3, LocateAnything : la classe de la référence leur est donnée en description).
 DETECTION_BENCH_TASKS = (ModelTask.DETECT.value, ModelTask.SEGMENT.value,
@@ -1045,16 +1205,19 @@ PROTOCOLS: dict[str, Callable] = {
     ModelTask.UPSCALE.value: _bench_upscale,
     # L'ORDRE en profondeur, arbitre = taille de visages annotés — cf. `_bench_depth_order`.
     'depth-order': _bench_depth_order,
+    # Les MÈTRES, arbitre = une profondeur mesurée (laser, lidar) — cf. `_bench_depth_metric`.
+    'depth-metric': _bench_depth_metric,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
-              'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates}
+              'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates,
+              'depth-metric': depth_order_candidates}
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
-             'depth-order')
-SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, 'depth-order')
+             'depth-order', 'depth-metric')
+SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, 'depth-order', 'depth-metric')
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 

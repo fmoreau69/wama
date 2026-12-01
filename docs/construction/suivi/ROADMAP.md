@@ -5032,6 +5032,46 @@ sont souvent les mêmes »*) ; puis B.
     banc métrique (AbsRel, δ < 1,25, PAR BANDE DE DISTANCE) rangé comme `depth-order`
     (`ResultEvaluation` + items) — que le sélecteur lit déjà. Décision de Fabien attendue (jeu,
     licence, place sur le partage : chantier « datasets du partage », `WAMA_APPRENTISSAGE §8ter`).
+    ✅ **Accordé par Fabien le 2026-12-01** (« ok pour le lecteur de profondeur […] ok pour les
+    datasets […] dans le dossier des datasets », sans attendre la réorganisation : les jeux neufs
+    entrent DIRECTEMENT à leur place cible) — livré le jour même :
+    - **licences lues au site** : DIODE **MIT** (diode-dataset.org, section *License*), lien direct,
+      MD5 publiés ; KITTI **CC BY-NC-SA 3.0**, « academic use only », téléchargement derrière un
+      COMPTE (`user_login.php`) — à récupérer par Fabien (« manually selected validation and test
+      data sets », 2 Go) ;
+    - **DIODE val sur le partage** : `archives/diode/v1/val.tar.gz` (MD5 vérifié contre la valeur
+      publiée), `sources/diode/v1/val` (771 images : 325 intérieur, 446 extérieur — 6,4 Go
+      extraits), provenance dans `sources/diode/v1/README.wama.md`, référence
+      `benchmarks/depth_diode_val_v1/reference.json` (chemins relatifs) ;
+    - **le lecteur de vérité terrain de profondeur** (`dataset_formats.DEPTH_READERS` : `read_diode`,
+      `read_kitti_depth` ; `read_depth_map` rend mètres + pixels valides) — utile hors du banc à tout
+      usage qui confronte une profondeur estimée à une mesurée (Fabien : placer un instrument 3D
+      par rapport à une personne filmée) ;
+    - **le banc métrique** `bench --task depth-metric` (`bench._bench_depth_metric` : AbsRel et δ1
+      par bande de distance VRAIE, en mètres et après mise à l'échelle médiane par image — la
+      forme ; vitesse dans la boucle d'ETA ; `--record` range le δ1 manqué, image par image).
+    **Mesuré sur DIODE val (771 images, NON rangé)** :
+    | | Depth Pro | ZoeDepth-KITTI |
+    |---|---|---|
+    | δ1 en mètres (part des pixels à moins de ×1,25) | **0,44** (AbsRel 0,44) | 0,09 (AbsRel 0,65) |
+    | δ1 de la FORME (échelle médiane par image) | **0,82** | 0,69 (AbsRel 0,27) |
+    | intérieur / extérieur, δ1 en mètres | 0,68 / 0,21 | 0,18 / 0,005 |
+    | δ1 en mètres par bande : 0-2 / 2-5 / 5-10 / 10-15 / 15-30 / 30-60 / 60+ m | 0,59 / 0,60 / 0,39 / 0,40 / 0,12 / 0,10 / 0,19 | 0,34 / 0,12 / 0 / 0 / 0 / 0 / 0 |
+    | δ1 de la forme, mêmes bandes | 0,87 / 0,87 / 0,80 / 0,82 / 0,78 / 0,53 / 0,40 | 0,69 / 0,70 / 0,71 / 0,74 / 0,68 / 0,45 / 0,12 |
+    | ms par image (chauffe hors temps) | 202 | 239 |
+    Lecture : ZoeDepth-KITTI n'est pas utilisable en mètres hors de son domaine (conduite) — il
+    plafonne, aucun pixel juste au-delà de 5 m ; Depth Pro tient le mieux à moins de 5 m et décroît
+    ensuite ; une large part de son erreur est d'ÉCHELLE par image (0,44 → 0,82 une fois l'échelle
+    calée) — ses « 10 m » sont une indication, pas une mesure. Au-delà de 30 m, même la FORME se
+    perd : c'est le bout ouvert du curseur. Concorde avec la mesure par les visages.
+    ⏳ **Ranger la mesure (décision de Fabien)** : le sélecteur ne lit qu'UNE mesure interne par lot
+    (`model_selector._internal_values`, « une échelle ou aucune ») ; ranger le banc métrique à côté
+    du banc d'ordre ferait s'abstenir l'étage interne pour la profondeur — aujourd'hui sans effet
+    (l'anonymizer exige un modèle métrique, il n'en reste qu'un), mais la règle « même qualité → le
+    moins coûteux » ne jouerait plus. Proposé : la mesure qui compte suit l'EXIGENCE du lot (un lot
+    borné à `metric_depth` lit la mesure en mètres, un lot libre l'ordre) — une règle commune du
+    sélecteur, à décider avant de ranger. ⏳ KITTI : déposer l'archive dans
+    `archives/kitti_depth_selection/v1/`, le lecteur est prêt (`read_kitti_depth`).
     ⏳ Le modèle employé par chaque sous-process est ÉCRIT (ligne de process `model_key`, révision
     `model_keys`) et PRÉVU sous chaque select (« Prévu : … », visible quand le select l'est) ;
     aucune vue trouvée qui l'affiche sur la card après le traitement — à vérifier à l'écran.

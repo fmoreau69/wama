@@ -741,7 +741,11 @@ MECHANISMS = (
               "Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; "
               "`text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) "
               "et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais "
-              "une qualité",
+              "une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, "
+              "`dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par "
+              "construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre "
+              "une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI) — "
+              "rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage",
               'wama/model_manager/services/bench.py', 'docs/construction/suivi/ROADMAP.md §16.2',
               # Ses tests sont SON corps, pas des consommateurs (2026-10-12 : deux fichiers de
               # test l'importaient sans être annexés, et le compte « 0 » devenait faux).

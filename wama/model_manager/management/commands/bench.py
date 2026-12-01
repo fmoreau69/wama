@@ -39,6 +39,12 @@ proche (`bench.DEPTH_ORDER_PROTOCOL`). `--record` range la part de paires mal cl
 image (le tirage en lit l'incertitude) ; la vitesse va dans la boucle d'ETA (secondes par image).
     python manage.py bench --task depth-order --benchmark faces_wider_val_v1 --record
 
+`depth-metric` (2026-12-01) : l'erreur en METRES contre une profondeur MESUREE (laser, lidar —
+`dataset_formats.DEPTH_READERS` : DIODE, KITTI) : AbsRel et delta1 par bande de distance, telle que
+le modele la rend (les metres) et mise a l'echelle mediane (la forme). `--record` range le delta1
+manque, image par image.
+    python manage.py bench --task depth-metric --benchmark depth_diode_val_v1
+
 Pour `text-generation`, l'echantillon est un fichier TEXTE : le prompt. Le protocole CHARGE
 chaque modele sur l'Ollama hote (rampe VRAM — cf. INFRA §crashs) : lancer un modele a la fois,
 machine sous les yeux ; refuse sous WAMA_GPU_SAFE_MODE.
@@ -70,13 +76,14 @@ class Command(BaseCommand):
                             help="Generation de texte : passes mesurees par modele (defaut 3, "
                                  "apres une passe de chauffe non comptee).")
         parser.add_argument('--record', action='store_true',
-                            help="detect-recall / detect-boxes / upscale / depth-order : range chaque "
-                                 "mesure (ResultEvaluation).")
+                            help="detect-recall / detect-boxes / upscale / depth-order / depth-metric : "
+                                 "range chaque mesure (ResultEvaluation).")
         parser.add_argument('--limit', type=int, default=0,
                             help="detect-boxes / upscale : echantillon regulier de N images (0 = tout "
                                  "le jeu) ; "
                                  "detect-speed : idem, 0 = SPEED_SAMPLE images ; "
-                                 "depth-order : 0 = DEPTH_ORDER_SAMPLE images.")
+                                 "depth-order : 0 = DEPTH_ORDER_SAMPLE images ; "
+                                 "depth-metric : 0 = tout le jeu.")
         parser.add_argument('--sweep', action='store_true',
                             help="detect-boxes / detect-recall : lit aussi chaque seuil de "
                                  "SWEEP_THRESHOLDS sur une seule passe des detecteurs ; avec "
@@ -136,6 +143,9 @@ class Command(BaseCommand):
                 return (x['error'] is not None, x.get('scale') or 0, x.get('lpips') or 9)
             if task == 'depth-order':
                 return (x['error'] is not None, -(x.get('ordered') or 0))
+            if task == 'depth-metric':
+                return (x['error'] is not None,
+                        -(((x.get('metres') or {}).get('all') or {}).get('delta1') or 0))
             if recall:
                 return (x['error'] is not None, -(x.get('recall') or 0))
             return (x['error'] is not None, -(x['outputs'] or 0))
@@ -160,6 +170,21 @@ class Command(BaseCommand):
             elif task == 'depth-order':
                 line += (f"  paires bien classees {m.get('ordered')} sur {m.get('outputs')}"
                          f"  {m.get('ms_per_frame')} ms/img")
+            elif task == 'depth-metric':
+                whole = (m.get('metres') or {}).get('all') or {}
+                form = (m.get('shape') or {}).get('all') or {}
+                line += (f"  metres : AbsRel {whole.get('abs_rel')} delta1 {whole.get('delta1')}"
+                         f"  forme : AbsRel {form.get('abs_rel')} delta1 {form.get('delta1')}"
+                         f"  {m.get('ms_per_frame')} ms/img")
+                self.stdout.write(line)
+                for name in ('metres', 'shape'):
+                    bands = '  '.join(f"{band}m:{row['delta1']}" for band, row in (m.get(name) or {}).items()
+                                      if band != 'all' and row.get('pixels'))
+                    self.stdout.write(f"      {name:<6s} delta1 par bande  {bands}")
+                for group, row in (m.get('groups') or {}).items():
+                    self.stdout.write(f"      {group:<10s} metres AbsRel {row.get('abs_rel')} "
+                                      f"delta1 {row.get('delta1')}")
+                continue
             elif recall and 'precision' in m:
                 sizes = ' '.join(f"{k}:{v['recall']}" for k, v in sorted((m.get('by_size') or {}).items()))
                 line += (f"  rappel {m.get('recall')}  precision {m.get('precision')}"
@@ -174,7 +199,10 @@ class Command(BaseCommand):
                 self.stdout.write(f"      seuil {threshold}  rappel {row['recall']}  {quality}"
                                   f"  detections {row['detections']}")
 
-        self.stdout.write(self.style.NOTICE(
-            "\nCe sont des mesures COMPARABLES, pas des notes de qualite : compter des sorties ne "
-            "dit pas si elles sont justes. Sans verite terrain, ce tableau classe des candidats a "
-            "essayer — le juge final reste humain."))
+        # Un banc à RÉFÉRENCE (vraies boîtes, profondeur mesurée, agrandissement par construction :
+        # ceux qui savent ranger leur mesure) a sa vérité terrain ; le rappel ne vaut que sans elle.
+        if task not in RECORDING:
+            self.stdout.write(self.style.NOTICE(
+                "\nCe sont des mesures COMPARABLES, pas des notes de qualite : compter des sorties ne "
+                "dit pas si elles sont justes. Sans verite terrain, ce tableau classe des candidats a "
+                "essayer — le juge final reste humain."))

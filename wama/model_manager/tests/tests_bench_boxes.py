@@ -254,6 +254,116 @@ class DepthOrderTest(TestCase):
                           speed.call_args.kwargs['unit']))
 
 
+class DepthMetricTest(TestCase):
+    """2026-12-01 : the METRES against a MEASURED depth (laser, lidar) — the published layouts read
+    as they are (DIODE : `.npy` in metres + validity mask ; KITTI : 16-bit PNG, value / 256 m, 0 =
+    unmeasured), AbsRel and δ1 per band of TRUE distance, as rendered (metres) and median-scaled
+    (shape) ; the row keeps its images, the speed goes to the ETA loop."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='wama_test_depth_')
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_the_published_layouts_are_read_as_they_are(self):
+        import numpy as np
+        from PIL import Image
+
+        from wama.common.utils.dataset_formats import read_depth_map, read_diode, read_kitti_depth
+        scan = os.path.join(self.root, 'diode', 'outdoor', 'scene_1', 'scan_1')
+        os.makedirs(scan)
+        Image.new('RGB', (4, 2)).save(os.path.join(scan, 'a.png'))
+        np.save(os.path.join(scan, 'a_depth.npy'), np.array([[[2.0], [0.0], [8.0], [50.0]]] * 2,
+                                                            dtype=np.float32).reshape(2, 4, 1))
+        np.save(os.path.join(scan, 'a_depth_mask.npy'), np.array([[1, 1, 0, 1]] * 2, dtype=np.float32))
+        Image.new('RGB', (4, 2)).save(os.path.join(scan, 'orphan.png'))
+        (entry,) = read_diode(os.path.join(self.root, 'diode'))
+        self.assertEqual(('outdoor', os.path.join('outdoor', 'scene_1', 'scan_1', 'a.png')),
+                         (entry['group'], entry['path']), 'an image without its depth is not an entry')
+        depth, valid = read_depth_map(entry, os.path.join(self.root, 'diode'))
+        self.assertEqual((2, 4), depth.shape)
+        self.assertEqual([True, False, False, True], valid[0].tolist(),
+                         'zero and the published mask are not measured')
+        kitti = os.path.join(self.root, 'kitti')
+        os.makedirs(os.path.join(kitti, 'image'))
+        os.makedirs(os.path.join(kitti, 'groundtruth_depth'))
+        Image.new('RGB', (2, 1)).save(os.path.join(kitti, 'image', 'x_image_02.png'))
+        Image.fromarray(np.array([[512, 0]], dtype=np.uint16)).save(
+            os.path.join(kitti, 'groundtruth_depth', 'x_groundtruth_depth_02.png'))
+        (row,) = read_kitti_depth(kitti)
+        depth, valid = read_depth_map(row, kitti)
+        self.assertEqual(([2.0, 0.0], [True, False]), (depth[0].tolist(), valid[0].tolist()))
+
+    def test_the_errors_are_summed_per_band_of_true_distance(self):
+        import numpy as np
+
+        from wama.model_manager.services.bench import _summed, depth_errors, median_scaled
+        truth = np.array([[1.0, 4.0, 20.0, 100.0]], dtype=np.float32)
+        valid = np.ones_like(truth, dtype=bool)
+        half = truth / 2
+        errors = depth_errors(half, truth, valid)
+        self.assertEqual({'n': 1, 'abs_rel': 0.5, 'missed': 1}, errors['0-2'])
+        self.assertEqual(4, errors['all']['n'])
+        self.assertEqual({'pixels': 4, 'abs_rel': 0.5, 'delta1': 0.0}, _summed([errors])['all'])
+        self.assertEqual(1.0, _summed([depth_errors(median_scaled(half, truth, valid), truth,
+                                                    valid)])['all']['delta1'],
+                         'a map right up to its scale has the right shape')
+        missing = depth_errors(np.zeros_like(truth), truth, valid)['all']
+        self.assertEqual((4, 4.0), (missing['missed'], missing['abs_rel']), 'no depth, all missed')
+
+    def test_the_row_keeps_its_images_and_the_speed_goes_to_the_eta_loop(self):
+        import numpy as np
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        truth = np.full((4, 4), 10.0, dtype=np.float32)
+        ref = {'name': 'depth', 'format': 'diode', 'root': self.root, 'entries': [
+            {'path': 'good.png', 'depth': 'good_depth.npy', 'mask': None, 'encoding': 'npy_m',
+             'group': 'outdoor'},
+            {'path': 'bad.png', 'depth': 'bad_depth.npy', 'mask': None, 'encoding': 'npy_m',
+             'group': 'indoors'}]}
+        maps = {'good.png': 10.0, 'bad.png': 30.0}
+
+        class Backend:
+            current = None
+
+            def load(self):
+                pass
+
+            def unload(self):
+                pass
+
+            def process(self, frame_bgr=None):
+                return np.full((4, 4), maps[Backend.current], dtype=np.float32), None
+
+        def read(path):
+            Backend.current = os.path.basename(path)
+            return np.zeros((4, 4, 3), dtype=np.uint8)
+
+        entry = mock.Mock(model_key='huggingface:depthpro', pk=4)
+        with mock.patch.object(bench, 'read_depth_reference', return_value=ref), \
+                mock.patch('cv2.imread', side_effect=read), \
+                mock.patch('wama.common.utils.dataset_formats.read_depth_map',
+                           return_value=(truth, np.ones_like(truth, dtype=bool))), \
+                mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                           return_value=Backend()), \
+                mock.patch('wama.common.backends.depth_engine.clear_model_cache'), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode',
+                           return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
+            measure = bench._bench_depth_metric(entry, 'ref.json', record=True)
+        self.assertEqual(0.5, measure['metres']['all']['delta1'], 'one image right, one ×3 off')
+        self.assertEqual(1.0, measure['shape']['all']['delta1'], 'both right up to their scale')
+        self.assertEqual({'outdoor', 'indoors'}, set(measure['groups']))
+        row = ResultEvaluation.objects.get(model_key='huggingface:depthpro')
+        self.assertEqual((0.5, 'lower', bench.DEPTH_METRIC_PROTOCOL),
+                         (row.value, row.direction, row.protocol))
+        self.assertEqual({'good.png': [0, 16], 'bad.png': [16, 16]}, row.detail[PER_ITEM_KEY])
+        self.assertEqual(('huggingface:depthpro', 2, 'image'),
+                         (speed.call_args.args[0], speed.call_args.kwargs['size'],
+                          speed.call_args.kwargs['unit']))
+
+
 class ContainmentCountsTest(SimpleTestCase):
     """The recall bench on containers (moved here from `tests_detection_ensemble`, 2026-10-12 :
     a test of the bench is part of the bench, not a consumer of it)."""
