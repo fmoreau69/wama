@@ -8900,8 +8900,14 @@ de mots et une piste d'oculométrie).
 >   process qui les compose (`ACTIVITY_KEY`) ; geste « Désactiver / Réactiver » du menu « … » d'une
 >   card dérivée, route `common:api_card_active`, outil `set_card_active` ; la refusion du
 >   Composer et son mélange en direct laissent une piste désactivée de côté. Pas encore vu à
->   l'écran. ⏳ les cards d'un lot composé (les calques), l'export d'un lot, `remix_without`
->   (« Pistes à retirer ») qui dit encore le même retrait par un réglage.
+>   l'écran. Revérification du même soir (relecteur neuf) : le mixeur en direct recevait une
+>   piste désactivée à gain 0 et l'ÉCRIVAIT dans `remix_without` au premier geste — la réactiver
+>   ne la rendait plus ; il reçoit désormais son niveau et `active` faux, et la rend muette sans
+>   l'écrire. Le menu garde l'état d'une card que la file rafraîchit (`replaceWith`), et n'offre
+>   le geste que dans une app dont un process compose les cards dérivées. ⏳ les cards d'un lot
+>   composé (les calques), l'export d'un lot, `remix_without` (« Pistes à retirer ») qui dit
+>   encore le même retrait par un réglage, la jumelle `composer_01` (sa refusion ignore l'état ;
+>   le geste ne lui est pas offert), l'état rendu par le serveur dans le gabarit de la card.
 > - *La card qui porte un lot de calques a pour résultat la composition des cards ACTIVES, dans
 >   l'ordre du lot* (en parallèle, la loi de la marche 4) : composée en direct dans l'aperçu (comme
 >   la table de mixage des pistes), un fichier n'est produit qu'à l'export ; désactiver un calque
@@ -8967,7 +8973,11 @@ de mots et une piste d'oculométrie).
 >   l'aperçu de la card. Son montage (la coupe de la face, puis la zone) est UNE fonction,
 >   `media-preview.js::mountTimeZone`, appelée par l'aperçu de la card et par l'affichage de la
 >   visionneuse (`_display`, qui retire la zone de la face d'avant ; pas sur une face qui se
->   construit). Pas encore vu à l'écran.
+>   construit). Pas encore vu à l'écran. Revérification : la zone part à la fermeture de la
+>   visionneuse, et ne se monte pas sur un autre fichier d'une face qui en montre plusieurs ; une
+>   analyse à modèle DEMANDÉE (en file, en échec) se montre comme une analyse prête. ⏳ le plein
+>   écran natif d'une vidéo (`requestFullscreen` de sa boîte) ne montre pas la zone, qui vit hors
+>   d'elle.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 

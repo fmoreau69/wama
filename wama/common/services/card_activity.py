@@ -51,16 +51,6 @@ def inactive_ids(items) -> set:
         return set()
 
 
-def preload(items) -> None:
-    """Lit en UNE requête l'état de chaque card de `items` et le retient sur l'instance — la page
-    d'une file, comme `card_pipelines.preload`."""
-    items = [i for i in items if i is not None and ACTIVE_ATTR not in i.__dict__
-             and getattr(i, 'pk', None) is not None]
-    off = inactive_ids(items)
-    for item in items:
-        item.__dict__[ACTIVE_ATTR] = str(item.pk) not in off
-
-
 def is_active(item) -> bool:
     """La card est-elle active ? Une card sans identifiant, ou sans ligne, l'est."""
     if getattr(item, 'pk', None) is None:
@@ -74,17 +64,23 @@ def is_active(item) -> bool:
 
 def set_active(item, active: bool) -> bool:
     """Active ou désactive la card. Rend True quand son état a changé. Lève `RuntimeError` quand
-    l'état ne peut pas s'écrire (table absente : WAMA n'a pas été relancé depuis la migration)."""
+    l'état ne peut pas s'écrire — en disant pourquoi : la table absente (WAMA pas relancé depuis
+    la migration), ou l'erreur de la base telle quelle."""
+    from django.db import ProgrammingError
+
     from wama.common.models import InactiveCard
     try:
         if active:
             changed = InactiveCard.objects.filter(**address(item)).delete()[0] > 0
         else:
             changed = InactiveCard.objects.get_or_create(**address(item))[1]
-    except Exception as exc:
-        logger.warning("[card_activity] état de %s non écrit", address(item), exc_info=True)
+    except ProgrammingError as exc:
+        logger.warning("[card_activity] table absente pour %s", address(item), exc_info=True)
         raise RuntimeError("L'état de la card ne peut pas s'écrire : relancer WAMA pour jouer la "
                            "migration de `common`.") from exc
+    except Exception as exc:
+        logger.warning("[card_activity] état de %s non écrit", address(item), exc_info=True)
+        raise RuntimeError(f"L'état de la card ne s'est pas écrit : {exc}") from exc
     item.__dict__[ACTIVE_ATTR] = bool(active)
     return changed
 

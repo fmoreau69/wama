@@ -570,12 +570,14 @@ def stem_tracks(gen):
         return None
     keys = {s['stem']: s['path'] for s in files}
     error = ''
-    # Une piste dont la card est DÉSACTIVÉE se tait dans le mélange (`card_activity`, 2026-12-01).
+    # Une piste dont la card est DÉSACTIVÉE se tait dans le mélange (`card_activity`, 2026-12-01) :
+    # elle vient avec SON niveau et `active` faux — le mixeur la rend muette sans jamais l'écrire
+    # comme retirée (revérification du même soir : un gain 0 partait dans `remix_without` au premier
+    # geste, et la réactiver ne la rendait plus).
     from wama.common.services.card_activity import inactive_roles
     off = inactive_roles(gen)
     try:
-        gains = remix_gains(keys, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None),
-                            off)
+        gains = remix_gains(keys, getattr(gen, 'remix_without', ''), getattr(gen, 'remix_levels', None))
     except RuntimeError as refused:
         gains, error = {}, str(refused)
     # Ce que le LECTEUR de l'original joue (2026-11-18, décision de Fabien : copie de lecture AAC de

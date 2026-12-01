@@ -259,15 +259,16 @@ def native_audio(path) -> tuple:
     return int(rate), int(channels)
 
 
-def write_kept(path, kept, dest, rate: int = None, channels: int = None) -> str:
+def write_kept(path, kept, dest, rate: int = None, channels: int = None,
+               timeout: float = None) -> str:
     """Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
     bout, ou tout le son sans coupe (`kept` vide) — de fichier à fichier, par ffmpeg : rien en
     mémoire, quelle que soit la durée. À la fréquence et aux canaux d'origine, sauf `rate` /
     `channels` demandés (le 16 kHz mono d'un moteur de parole). Pour un moteur qui ne lit qu'un
     FICHIER (un sous-processus, un son envoyé au navigateur, le contrat des moteurs de
     transcription) — le seul cas où la coupe s'écrit ; `dest` est dans un dossier de travail que
-    son appelant retire. Un échec d'ffmpeg lève (`CalledProcessError`), il ne rend jamais un
-    fichier vide."""
+    son appelant retire. Un échec d'ffmpeg lève (`CalledProcessError`, `TimeoutExpired` au-delà
+    de `timeout` secondes), il ne rend jamais un fichier vide."""
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
     from wama.common.utils.media_cut import cut_graph
     _ff = get_ffmpeg_exe()
@@ -282,7 +283,7 @@ def write_kept(path, kept, dest, rate: int = None, channels: int = None) -> str:
     if channels:
         cmd += ['-ac', str(int(channels))]
     subprocess.run([*cmd, adapt_path_for_ffmpeg(str(dest), _ff)], stdout=subprocess.DEVNULL,
-                   stderr=subprocess.PIPE, check=True)
+                   stderr=subprocess.PIPE, check=True, timeout=timeout)
     return str(dest)
 
 

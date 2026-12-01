@@ -566,6 +566,18 @@
      * commune `data-card-active-url` (pk 0) ; l'état se lit sur la card (`INACTIVE_CLASS`).
      */
     var INACTIVE_CLASS = 'wama-card-inactive';
+    // Les cards DÉSACTIVÉES lues ou réglées, par file (`app:id`) : une card RAFRAÎCHIE par la file
+    // (`replaceWith` d'une card neuve, `wama-app-base.js`, `wama-inspector.js`) reprend son état,
+    // que le serveur ne pose pas dans son gabarit (revérification du 2026-12-01).
+    var inactiveKeys = new Set();
+
+    function activityKey(queue, id) { return (queue.dataset.wamaDnd || '') + ':' + id; }
+
+    function applyInactive(queue) {
+        queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)').forEach(function (c) {
+            c.classList.toggle(INACTIVE_CLASS, inactiveKeys.has(activityKey(queue, c.dataset.id)));
+        });
+    }
 
     function cardActiveEntry(card, d) {
         if (!d.cardActiveUrl || !card.dataset.id || !card.closest('.wama-derived')) return null;
@@ -580,6 +592,8 @@
                             dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error');
                             return;
                         }
+                        var queue = file(card), key = queue && activityKey(queue, card.dataset.id);
+                        if (key) { if (res.active) inactiveKeys.delete(key); else inactiveKeys.add(key); }
                         card.classList.toggle(INACTIVE_CLASS, !res.active);
                         dire(res.active ? 'Réactivée : elle entre de nouveau dans ce que compose sa card.'
                                         : 'Désactivée : ce que compose sa card se fait sans elle — '
@@ -592,6 +606,13 @@
     /** Les cards dérivées DÉSACTIVÉES d'une file, marquées au chargement — UNE requête par file. */
     function markInactiveCards() {
         document.querySelectorAll('[data-wama-dnd][data-card-active-url]').forEach(function (queue) {
+            // Une card remplacée par un rafraîchissement — ou désactivée après le chargement —
+            // reprend l'état retenu : un changement de classe n'est pas un ajout de nœud, l'observateur
+            // ne se relance pas lui-même.
+            if (global.MutationObserver) {
+                new MutationObserver(function () { applyInactive(queue); })
+                    .observe(queue, { childList: true, subtree: true });
+            }
             var cards = Array.prototype.slice.call(
                 queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)'));
             if (!cards.length) return;
@@ -600,10 +621,10 @@
                   { headers: { 'Accept': 'application/json' } })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (res) {
-                    var off = (res && res.inactive) || [];
-                    cards.forEach(function (c) {
-                        c.classList.toggle(INACTIVE_CLASS, off.indexOf(String(c.dataset.id)) !== -1);
+                    ((res && res.inactive) || []).forEach(function (id) {
+                        inactiveKeys.add(activityKey(queue, id));
                     });
+                    applyInactive(queue);
                 })
                 .catch(function () { /* état non lu : les cards restent montrées actives */ });
         });

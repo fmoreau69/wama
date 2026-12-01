@@ -390,16 +390,18 @@ def face_marks(rel, app: str = None) -> dict:
 
     `app` : l'app de la card qui montre la face (2026-12-01, Fabien : « ne s'afficher que quand le
     fichier d'entrée en a besoin ») — une piste d'analyse à modèle que cette app ne demande pas
-    (`asked_by`) n'y est montrée que si elle a déjà été analysée ; elle reste lisible et
-    demandable ailleurs (l'assistant, `card_tracks`). None : toutes."""
+    (`asked_by`) n'y est montrée qu'une fois DEMANDÉE (en file, prête ou en échec : un échec se
+    dit) ; jamais demandée (`none`), elle reste lisible et demandable ailleurs (l'assistant,
+    `card_tracks`). None : toutes."""
     from wama.common.catalog.marks import outline
     try:
-        rel = stored_rel(rel) if producers_for(rel) else ''
+        found = producers_for(rel)
+        rel = stored_rel(rel) if found else ''
         states = marks_state(rel, retry_failed=True) if rel else {}
         tracks = tuple(
-            replace(p.track, source=_rows_of(p)) for p in (producers_for(rel) if rel else ())
+            replace(p.track, source=_rows_of(p)) for p in (found if rel else ())
             if app is None or asked_by(p, app)
-            or (states.get(p.key) or {}).get('status') == 'ready')
+            or (states.get(p.key) or {}).get('status') not in (None, 'none'))
         if not tracks:
             return {}
         index = outline(rel, tracks)

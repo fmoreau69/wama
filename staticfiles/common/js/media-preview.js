@@ -1810,9 +1810,11 @@
         }
         // La ZONE TEMPORELLE de la face, sous le média, comme sous l'aperçu de la card (2026-12-01,
         // Fabien : elle manquait à la visionneuse et au plein écran) — sauf sur une face qui se
-        // construit (`_duringTick` : son média change à chaque tour). Hors de la chaîne : une zone
-        // qui ne se monte pas ne vide pas la visionneuse.
-        if (!data._duringTick) {
+        // construit (`_duringTick` : son média change à chaque tour), et pas sur un AUTRE fichier
+        // d'une face qui en montre plusieurs (`_shownFile` : ses marques et sa coupe sont celles du
+        // fichier de la face — revérification du 2026-12-01). Hors de la chaîne : une zone qui ne
+        // se monte pas ne vide pas la visionneuse.
+        if (!data._duringTick && (shown === data || shown.url === data.url)) {
             let slot = modal.querySelector('.wama-modal-time-zone');
             if (!slot) {
                 slot = document.createElement('div');
@@ -2628,6 +2630,8 @@
             _stopModalDuring();
             _setModalFull(modal, false);
             _releaseContent(modal.querySelector('.preview-container'));
+            // La zone temporelle part avec la visionneuse : ses relectures s'arrêtent.
+            if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
             _releaseViewerKeys();
             _announceCard();
             currentPreviewData = null;

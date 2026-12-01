@@ -2771,6 +2771,22 @@ class ACardTurnedOffTest(TestCase):
         process_runs.forget_orphans()
         self.assertFalse(InactiveCard.objects.filter(**address).exists())
 
+    def test_the_card_menu_offers_it_only_where_a_process_composes_the_derived_cards(self):
+        """Revérification of the same evening : the gesture was offered on every derived card of
+        every app with a preview — it is offered where a process of the app's pipeline DECLARES it
+        composes them (`composes_derived`), read for every registered surface."""
+        from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.templatetags.wama_actions import _card_active_url
+        from wama.common.utils.preview_utils import PreviewRegistry
+        offered = 0
+        for app in PreviewRegistry.list_registered():
+            pipeline = app_pipeline(app)
+            composes = bool(pipeline and any(s.composes_derived for s in pipeline.specs))
+            with self.subTest(app=app):
+                self.assertEqual(composes, _card_active_url(app) is not None)
+            offered += composes
+        self.assertGreaterEqual(offered, 1, 'at least one app composes its derived cards')
+
     def test_the_route_and_the_tool_turn_it_off_for_who_may_edit_it(self):
         from django.urls import reverse
         from wama import tool_api

@@ -4025,9 +4025,12 @@ class DataPluginBricksTest(SimpleTestCase):
             url = '/v2.mp4'; handlers.source({role: 'video'});
             JSON.stringify(calls)
         '''))
-        self.assertEqual(['pause', ['attach', 2, 25, True], 'drop', 'pause', ['attach', 2, 25, True]],
+        # 2026-12-01 (Fabien : « poursuivre la lecture en changeant simplement de média ») : changing
+        # the video no longer PAUSES the axis — the new one attaches to the running axis and starts
+        # at its time, as the sound of the common transport does.
+        self.assertEqual([['attach', 2, 25, True], 'drop', ['attach', 2, 25, True]],
                          out, 'its own follower dropped, never every medium ; no duration set by hand ;'
-                              ' the click on the picture asked of the attach')
+                              ' the click on the picture asked of the attach ; the axis never paused')
 
     def test_a_transport_without_media_mounts_only_the_commands(self):
         """`options.media: false` : the axis holds the clock on its own — no player is injected."""
@@ -4349,6 +4352,17 @@ class StemMixTest(SimpleTestCase):
         self.assertEqual([0.5, 0, 0], out['voice'], 'the solo track alone, at its level')
         self.assertEqual([0.5, 0, 0], out['two'], 'a muted track in solo stays muted')
         self.assertEqual([0.5, 1, 0], out['off'])
+        # A track whose CARD is turned off (2026-12-01, `card_activity`) is not heard, whatever its
+        # level or the solo ; its level stays its own — what is written never says it removed
+        # (the server sends its level and `active: false`, never a gain 0 : the first gesture on a
+        # slider wrote it into `remix_without`, and turning it back on did not bring it back).
+        turned_off = json.loads(self.engine.eval('''JSON.stringify((function () {
+            var levels = {voice: 0.5, drums: 1};
+            return ['voice', 'drums'].map(function (k) { return heardLevel(levels, {drums: true}, k, {drums: true}); });
+        })())'''))
+        self.assertEqual([0, 0], turned_off)
+        self.assertIn("if (t.active === false) off[t.key] = true;", src)
+        self.assertIn("var g = isFinite(t.gain) ? Number(t.gain) : 1;", src, 'the level, not what is heard')
         self.assertIn('var g = levels[t.key];', src, 'the written values read the levels, not what is heard')
         self.assertLess(src.index('data-mixer="solo"'), src.index('data-mixer="mute"'), 'S left of the speaker')
         css = (Path(settings.BASE_DIR) / 'wama/common/static/common/css/wama-surface.css').read_text(encoding='utf-8')

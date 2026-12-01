@@ -551,6 +551,14 @@ class StemSeparationTest(_InputProcessCase):
         self.assertEqual((True, ''), page.can_open(gen), 'its stems open the page, no score needed')
         tracks = page.context_of(gen)['stems']
         self.assertEqual({'vocals': 1.0, 'drums': 0.5}, {t['key']: t['gain'] for t in tracks['tracks']})
+        # Its drums CARD turned off (2026-12-01, `card_activity`) : the page gets the drums with
+        # THEIR level and `active` false — never a gain 0, that the mixer would write as removed.
+        from wama.common.services import card_activity
+        drums = ComposerGeneration.objects.get(derived_from=gen, derived_role='drums')
+        card_activity.set_active(drums, False)
+        off = {t['key']: (t['gain'], t['active']) for t in page.context_of(gen)['stems']['tracks']}
+        self.assertEqual({'vocals': (1.0, True), 'drums': (0.5, False)}, off)
+        card_activity.set_active(drums, True)
         self.assertTrue(tracks['original'].endswith(gen.melody_reference.name.rsplit('/', 1)[-1]))
         # The PLAYER of the original plays its playback copy once it has one (2026-11-18, Fabien :
         # AAC copy of every MP3 — a MP3 seeks 8 to 771 ms off) ; the exact mix still decodes it.

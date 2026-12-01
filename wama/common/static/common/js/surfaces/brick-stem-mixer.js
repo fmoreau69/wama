@@ -33,8 +33,10 @@
     }
 
     /** Ce qu'on ENTEND de la piste `key` : son niveau, ou rien quand D'AUTRES pistes sont en solo
-     *  (`solo` : `{piste: vrai}`) — la règle d'une console. Pure. */
-    function heardLevel(levels, solo, key) {
+     *  (`solo` : `{piste: vrai}`) — la règle d'une console — ou quand sa card est DÉSACTIVÉE
+     *  (`off` : `{piste: vrai}`, 2026-12-01, `card_activity`). Pure. */
+    function heardLevel(levels, solo, key, off) {
+        if (off && off[key]) return 0;
         var anySolo = Object.keys(solo || {}).some(function (k) { return solo[k]; });
         return anySolo && !solo[key] ? 0 : levels[key];
     }
@@ -70,8 +72,13 @@
                 esc(options.empty || 'Aucune piste à mixer pour cet élément.') + '</p>';
             return {};
         }
+        // Une piste dont la card est DÉSACTIVÉE (`active` faux, 2026-12-01) : on ne l'entend pas, son
+        // NIVEAU reste le sien — il s'écrit tel quel, jamais comme un retrait (`values`).
+        var off = {};
+        data.tracks.forEach(function (t) { if (t.active === false) off[t.key] = true; });
         var mix = global.WamaStemMix.create({
-            original: data.original, playback: data.playback, tracks: data.tracks,
+            original: data.original, playback: data.playback,
+            tracks: data.tracks.map(function (t) { return off[t.key] ? Object.assign({}, t, { gain: 0 }) : t; }),
             status: function (text, kind) { say(text, kind); },
         });
         var MAX_PERCENT = maxPercent(ctx, options.levels);
@@ -102,7 +109,7 @@
         // pistes en solo seules s'entendent, à leur niveau ; leurs niveaux, eux, ne bougent pas.
         var lastAudible = {}, levels = {}, solo = {};
         data.tracks.forEach(function (t) {
-            var g = mix.gains()[t.key];
+            var g = isFinite(t.gain) ? Number(t.gain) : 1;
             levels[t.key] = g;
             lastAudible[t.key] = g > 0 ? g : 1;
             var row = document.createElement('div');
@@ -119,12 +126,19 @@
                 '       data-mixer="level" aria-label="Niveau de ' + esc(t.label) + '" ' +
                 '       title="Niveau de « ' + esc(t.label) + ' » — double-clic : 100 %">' +
                 '<span class="small text-end text-nowrap" style="flex:0 0 3.6em" data-mixer="value"></span>';
+            if (off[t.key]) {
+                // Désactivée : dite, et ses commandes au repos — on la réactive depuis sa card.
+                row.title = '« ' + t.label + ' » est désactivée : elle n’entre pas dans le mixage. '
+                            + 'La réactiver depuis le menu « … » de sa card.';
+                row.querySelectorAll('[data-mixer]').forEach(function (c) { c.disabled = true; });
+                row.querySelector('span.text-truncate').textContent = t.label + ' (désactivée)';
+            }
             rows.appendChild(row);
             show(t.key, g);
         });
 
         function rowOf(key) { return rows.querySelector('[data-track="' + key + '"]'); }
-        function heard(key) { return heardLevel(levels, solo, key); }
+        function heard(key) { return heardLevel(levels, solo, key, off); }
         function show(key, g) {
             var row = rowOf(key);
             row.querySelector('[data-mixer="level"]').value = String(Math.round(g * 100));

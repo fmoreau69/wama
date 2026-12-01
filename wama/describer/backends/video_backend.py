@@ -355,27 +355,12 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
         # Extract audio to temp file
         temp_audio = tempfile.mktemp(suffix='.wav')
 
-        if kept:
-            from wama.common.utils.audio_decode import write_kept
-            try:
-                write_kept(file_path, kept, temp_audio, rate=16000, channels=1)
-            except subprocess.CalledProcessError:
-                return ""
-        else:
-            from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
-            _ff = get_ffmpeg_exe()
-            cmd = [
-                _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
-                '-vn', '-acodec', 'pcm_s16le',
-                '-ar', '16000', '-ac', '1',
-                adapt_path_for_ffmpeg(temp_audio, _ff),
-                '-y', '-hide_banner', '-loglevel', 'error'
-            ]
-
-            result = subprocess.run(cmd, capture_output=True, timeout=120)
-
-            if result.returncode != 0:
-                return ""
+        # La piste, entière ou ce que la card en garde : l'écriture commune du son (16 kHz mono).
+        from wama.common.utils.audio_decode import write_kept
+        try:
+            write_kept(file_path, kept or None, temp_audio, rate=16000, channels=1, timeout=120)
+        except subprocess.CalledProcessError:
+            return ""
 
         from .audio_backend import transcribe_speech
         if kept:

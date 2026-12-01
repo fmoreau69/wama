@@ -2045,6 +2045,23 @@ class PreviewModalTest(SimpleTestCase):
         display = self._body('media-preview.js', 'function _display(')
         self.assertIn('mountTimeZone(container, slot, data)', display)
         self.assertIn('_modalZone.destroy()', display)
+        # Revérification of the same evening : not on ANOTHER file of a face showing several (its
+        # marks and cut are the face's file's), and gone when the modal closes (its reads stop).
+        self.assertIn('(shown === data || shown.url === data.url)', display)
+        closing = self._body('media-preview.js', 'function createPreviewModal')
+        self.assertIn("if (_modalZone) { _modalZone.destroy(); _modalZone = null; }",
+                      closing[closing.index("'hidden.bs.modal'"):])
+
+    def test_a_card_turned_off_stays_so_when_the_queue_refreshes_it(self):
+        """Revérification of 2026-12-01 (`card_activity`) : the queue REPLACES a card it refreshes
+        (`replaceWith`), and the server does not write the state in the card's template — the card
+        menu keeps the states it read or set, and gives them back to every card that comes in."""
+        marking = self._body('wama-card-menu.js', 'function markInactiveCards')
+        self.assertIn('new MutationObserver(function () { applyInactive(queue); })', marking)
+        self.assertIn('inactiveKeys.add(', marking)
+        entry = self._body('wama-card-menu.js', 'function cardActiveEntry')
+        self.assertIn('inactiveKeys.delete(key)', entry)
+        self.assertIn('inactiveKeys.add(key)', entry)
 
     def test_one_follower_of_the_pending_face_for_the_panel_and_the_modal(self):
         """The modal had its own copy of the panel's follower (2026-10-05, removed the next day
