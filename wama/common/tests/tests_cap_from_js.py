@@ -2016,6 +2016,12 @@ class PreviewModalTest(SimpleTestCase):
         self.assertIn('_fetchItem(endpoint)', self._body('media-preview.js', 'function openPreview'))
         self.assertIn('data._baseUrl = base', self._body('media-preview.js', 'function _fetchItem'),
                       'a card thumbnail opens the modal WITH its faces')
+        # The face the card SHOWED at the double-click (`?side=` in its `data-preview-url`) is the
+        # one the modal opens on ; only an opening without a face follows the PENDING one
+        # (2026-12-01 — it jumped to « Pendant » on a running card).
+        fetch = self._body('media-preview.js', 'function _fetchItem')
+        self.assertIn("const named = /[?&]side=/.test(String(endpoint));", fetch)
+        self.assertIn('if (!named && data.sides && data.sides.has_during', fetch)
         # The side panel's faces are the common face viewer since 2026-10-28 (the assistant's job
         # lines mount it too) : its PENDING face opens the modal like any other face.
         self.assertIn('P.faceViewer(previewHost', self._body('wama-inspector.js', 'function fillPreview'))

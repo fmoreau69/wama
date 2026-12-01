@@ -1284,7 +1284,11 @@
             })
             .then(function (data) {
                 data._baseUrl = base;
-                if (data.sides && data.sides.has_during && data.side !== 'during') {
+                // Une ouverture SANS face suit ce qui se construit (« Pendant ») ; une face NOMMÉE par
+                // l'adresse — celle que la card montrait au double-clic (`data-preview-url`) — est
+                // gardée (2026-12-01, Fabien : « il faut que l'onglet suive »).
+                const named = /[?&]side=/.test(String(endpoint));
+                if (!named && data.sides && data.sides.has_during && data.side !== 'during') {
                     return _json(duringUrl(base, null)).then(function (d) {
                         if (d && d.side === 'during') { d._baseUrl = base; return d; }
                         return data;
