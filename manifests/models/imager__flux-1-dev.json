@@ -9,7 +9,7 @@
         "en"
       ],
       "max_resolution": 1024,
-      "min_resolution": 256,
+      "min_resolution": 512,
       "modalities": [
         "image"
       ],

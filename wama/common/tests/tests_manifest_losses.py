@@ -188,10 +188,15 @@ class AnUninstalledModelLeavesTheAppsThatCitedItTest(TestCase):
         kept = 'huggingface:Org/Kept'
         manifest = {'requires': [{'kind': 'model', 'key': self.GONE}, {'kind': 'model', 'key': kept},
                                  {'kind': 'library', 'key': self.GONE}],
-                    'body': {'models': {'catalog_keys': [kept, self.GONE]}}}
+                    'body': {'models': {'catalog_keys': [kept, self.GONE]},
+                             'help_fallback': {self.GONE: 'aide', kept: 'aide'},
+                             'aliases': [self.GONE]}}
+        # Only CITATIONS go : a requirement, a catalogue key, an entry keyed by the model — the same
+        # string elsewhere is a fact of its own (revérification of 2026-12-01).
         self.assertEqual({'requires': [{'kind': 'model', 'key': kept},
                                        {'kind': 'library', 'key': self.GONE}],
-                          'body': {'models': {'catalog_keys': [kept]}}},
+                          'body': {'models': {'catalog_keys': [kept]},
+                                   'help_fallback': {kept: 'aide'}, 'aliases': [self.GONE]}},
                          _without_uninstalled_models(manifest))
 
     def test_the_citation_of_an_uninstalled_model_goes_and_an_absent_row_is_still_guarded(self):

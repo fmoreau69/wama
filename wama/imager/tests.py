@@ -878,18 +878,31 @@ class ResolutionFromCapabilitiesTest(TestCase):
         self.assertEqual(['256x256'], [r['key'] for r in get_recommended_resolutions(
             'huggingface:Org/Fixed')])
 
-    def test_a_qwen_model_recommends_what_its_engine_table_says(self):
-        """The Qwen-Image sampling was copied by hand from the engine's table, and the copy of
-        qwen-image-edit had drifted (50 steps, 40 at the engine — revérification of 2026-12-01)."""
-        from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
-        from wama.common.utils.model_capabilities import sampling_caps_from_declaration
+    def test_each_declaration_says_what_the_engine_that_renders_it_applies(self):
+        """Steps, guidance and size bounds were copied by hand from the engine tables, and the
+        copies had drifted (revérification of 2026-12-01) : qwen-image-edit declared 50 steps (40 at
+        its engine), flux-1-dev a smallest side of 256 that `diffusers_backend` raised to 512 at
+        render. The engine is the one the declaration's `pipeline` routes to."""
+        from wama.common.backends.diffusers_backend import DiffusersBackend
+        from wama.common.backends.flux2_klein_backend import SUPPORTED_MODELS as FLUX2
+        from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS as QWEN
         from wama.imager.utils.model_config import IMAGER_MODELS
-        for name, engine in SUPPORTED_MODELS.items():
-            with self.subTest(model=name):
-                self.assertEqual(
-                    {'recommended_steps': engine['default_steps'],
-                     'recommended_guidance': engine['default_true_cfg']},
-                    sampling_caps_from_declaration(IMAGER_MODELS[name]))
+        tables = {'qwen_image': QWEN, 'flux2_klein': FLUX2}
+        names = {'default_steps': ('default_steps',),
+                 'default_guidance_scale': ('default_guidance_scale', 'default_true_cfg'),
+                 'min_resolution': ('min_resolution',), 'max_resolution': ('max_resolution',)}
+        checked = 0
+        for model_id, decl in IMAGER_MODELS.items():
+            engine = tables.get(decl.get('pipeline'), DiffusersBackend.SUPPORTED_MODELS)
+            if model_id not in engine:
+                continue
+            for key, at_engine in names.items():
+                for name in at_engine:
+                    if name in engine[model_id]:
+                        with self.subTest(model=model_id, fact=key):
+                            self.assertEqual(engine[model_id][name], decl.get(key))
+                            checked += 1
+        self.assertGreaterEqual(checked, 15, 'the engines of the imager were all read')
 
     def test_a_provenance_reads_the_row_it_designates(self):
         """The select may hold a provenance (`huggingface:org/name`, written by the assistant) :

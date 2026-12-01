@@ -3579,7 +3579,14 @@ outillé avant d'ouvrir cette marche.
   > encore le double-clic que le reader avait rendu à la visionneuse commune). Le `static/` SUIT
   > désormais sa source : recopié par le geste de la création (`_copy_package(only='static')`,
   > même renommage), copies orphelines retirées, servi par `collectstatic`. Une jumelle née d'un
-  > manifeste n'a pas de source à suivre. ② **`substitute` d'une app NÉE D'UN MANIFESTE** — son
+  > manifeste n'a pas de source à suivre. *Puis `substitute <jumelle> tests` (2026-11-27, l'oracle
+  > de convergence) et `substitute <jumelle> utils` (2026-12-01 : `imager_01/utils/model_config.py`
+  > gardait la copie du 06/11) — le corps commun des trois est `_follow_source` ; le `utils/`, du
+  > Python importé au démarrage, est jugé par `manage.py check` et rendu s'il casse ; les trois se
+  > jouent aussi dans une chaîne. ⏳ Les modules copiés À LA RACINE (`services.py`, `workers.py`,
+  > `models.py`, `admin.py`) ne suivent leur source par aucune cible : `models.py` exige ses
+  > migrations, et sa substitution GÉNÉRÉE revient au témoin sur `imager_01` (check KO).* ②
+  > **`substitute` d'une app NÉE D'UN MANIFESTE** — son
   > manifeste est le fichier d'origine plus l'introspection de ses modèles (le second temps de
   > `create --from-manifest`, `_born_manifest`) ; ses vues générées à la naissance tiennent le
   > couple views↔templates. Avant, seule la paire `remove` + `create` la régénérait — données de la

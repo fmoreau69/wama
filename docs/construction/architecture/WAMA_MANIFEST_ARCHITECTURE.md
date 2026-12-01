@@ -575,6 +575,14 @@ fait REMPLACÉ n'en est pas une.
 Une perte acceptée est une DÉCISION : un retrait voulu (une clé déplacée dans le code, un
 réglage renommé) ou une régression à corriger à la source — jamais un export relancé jusqu'à ce
 qu'il passe. Garde : `wama/common/tests/tests_manifest_losses.py`.
+✅ *Une exception, DÉCLARÉE (2026-12-01)* : la citation d'un modèle DÉSINSTALLÉ par la route
+(`uninstalled_q`) quitte le manifeste qui la portait sans être une perte — `requires` de kind
+`model`, élément de `catalog_keys`, entrée de dictionnaire désignée par sa clé
+(`manifest_export._without_uninstalled_models`). Sans elle, la garde bloquait en silence la
+réexportation qui suit une désinstallation (`corpus.follow_apps`) : le manifeste de l'imager est
+resté figé du 12/11 au 01/12 sur `huggingface:unsloth/flux-3-image-klein-GGUF`. Une ligne ABSENTE
+du catalogue reste une perte. Un retrait décidé ailleurs (une colonne, un argument renommé) se lève
+NOMMÉMENT (`--lifted <chemin>`), jamais en bloc.
 ⏳ *Revérification du même jour.* `lost_facts` est le second comparateur récursif du paquet,
 à côté de `ingest.diff_dicts` (l'écart SYMÉTRIQUE, que lisent `drift`, la projection et
 `app_regen_check`). Il n'en est pas une variante : `diff_dicts` apparie les listes d'objets par

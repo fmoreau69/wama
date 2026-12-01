@@ -145,6 +145,32 @@ def _pipeline_composition(excluded=None, **roles) -> dict:
 # MODEL DEFINITIONS
 # =============================================================================
 
+#: Ce qu'une déclaration LIT dans la table du moteur qui rend le modèle, et le nom que le moteur
+#: lui donne (Qwen appelle son guidage `default_true_cfg`).
+_ENGINE_FACTS = {'default_steps': ('default_steps',),
+                 'default_guidance_scale': ('default_guidance_scale', 'default_true_cfg'),
+                 'min_resolution': ('min_resolution',), 'max_resolution': ('max_resolution',)}
+
+
+def _engine_facts(name: str, engine: str = 'diffusers') -> dict:
+    """Pas, guidage et bornes de taille d'un modèle, LUS dans la table du moteur qui le rend
+    (`<moteur>_backend.SUPPORTED_MODELS`) — une seule déclaration (revérification du 2026-12-01).
+    Recopiés à la main jusque-là, ils avaient DÉRIVÉ : qwen-image-edit déclarait 50 pas (40 au
+    moteur), flux-1-dev un côté minimal de 256 que le moteur relevait à 512 au rendu
+    (`diffusers_backend`, `min_resolution`) — l'écran offrait une taille que le rendu changeait.
+    Ce que la table ne porte pas reste écrit dans la déclaration."""
+    if engine == 'qwen_image':
+        from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
+    elif engine == 'flux2_klein':
+        from wama.common.backends.flux2_klein_backend import SUPPORTED_MODELS
+    else:
+        from wama.common.backends.diffusers_backend import DiffusersBackend
+        SUPPORTED_MODELS = DiffusersBackend.SUPPORTED_MODELS
+    spec = SUPPORTED_MODELS[name]
+    return {key: spec[name_at_engine] for key, names in _ENGINE_FACTS.items()
+            for name_at_engine in names if name_at_engine in spec}
+
+
 # ─── Hunyuan Image (Tencent) ──────────────────────────────────────────────────
 HUNYUAN_MODELS = {
     'hunyuan-image-2.1': {
@@ -161,7 +187,7 @@ HUNYUAN_MODELS = {
         'composition': _pipeline_composition(transformer=True, text_encoder=True,
                                             text_encoder_2=False, vae=False),
         # Tailles (2026-09-30, reprises de l'ex-`MODEL_RESOLUTION_CONFIG` de l'imager) : 2K natif.
-        'resolution': '2048x2048', 'min_resolution': 1024, 'max_resolution': 2048,
+        'resolution': '2048x2048', **_engine_facts('hunyuan-image-2.1'),
         'description': 'HunyuanImage 2.1 — top quality, text rendering, 1K-4K',
         'description_long': "HunyuanImage 2.1 (Tencent): high-end image generation, excellent "
                             "rendering of text in the image and 1K to 4K resolutions. The "
@@ -391,7 +417,7 @@ STABLE_DIFFUSION_MODELS = {
                                           "`safety_checker=None` (`diffusers_backend`)",
                       'unet/*non_ema*': "poids NON-EMA, ceux de l'entraînement : l'inférence lit "
                                         "les poids EMA"}),
-        'resolution': '512x512', 'min_resolution': 256, 'max_resolution': 768,
+        'resolution': '512x512', **_engine_facts('stable-diffusion-v1-5'),
         'description': 'Stable Diffusion 1.5 — the classic (LoRA compatibility)',
         'description_long': "Stable Diffusion 1.5 (Runway/CompVis): the historic classic of image "
                             "generation, carried by the largest ecosystem of LoRAs and fine-tunes. "
@@ -428,7 +454,7 @@ STABLE_DIFFUSION_MODELS = {
             vae='vae/diffusion_pytorch_model.fp16.safetensors',
             excluded={'vae_1_0/*': "VAE ALTERNATIF de la version 1.0, non chargé : le pipeline "
                                    "lit `vae/`"}),
-        'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 1536,
+        'resolution': '1024x1024', **_engine_facts('stable-diffusion-xl'),
         'description': 'Stable Diffusion XL — high resolution (LoRA compatibility)',
         'description_long': "Stable Diffusion XL (Stability AI): native 1024 px generation, far "
                             "more reliable compositions and anatomy than SD 1.5, a wide choice of "
@@ -449,14 +475,6 @@ STABLE_DIFFUSION_MODELS = {
 # Apache 2.0 — #1 open source (AI Arena), text rendering, 2K natif, character consistency
 # HF IDs : Qwen/Qwen-Image-2512 (20B, gen), Qwen/Qwen-Image-Edit-2511 (editing)
 # Backend : qwen_image_backend.py (diffusers-compatible)
-def _qwen_sampling(name: str) -> dict:
-    """Pas et guidage d'un modèle Qwen-Image, lus dans la table de SON moteur — une seule
-    déclaration (revérification du 2026-12-01 : la recopie de qwen-image-edit avait dérivé)."""
-    from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
-    spec = SUPPORTED_MODELS[name]
-    return {'default_steps': spec['default_steps'], 'default_guidance_scale': spec['default_true_cfg']}
-
-
 QWEN_IMAGE_MODELS = {
     'qwen-image-2': {
         'model_id': 'qwen-image-2',
@@ -484,7 +502,7 @@ QWEN_IMAGE_MODELS = {
         # 30/7.5 de l'ère SD. Ces clés deviennent les capacités `recommended_steps` / `_guidance`
         # (`sampling_caps_from_declaration`), que l'écran écrit au choix du modèle et que la
         # naissance d'un élément reçoit (`param_schema.model_presets`).
-        **_qwen_sampling('qwen-image-2'),
+        **_engine_facts('qwen-image-2', 'qwen_image'),
         'description': 'Qwen Image 2 (20B) — #1 open source, text rendering, native 2K',
         'description_long': "Qwen-Image 2 (Alibaba, 20B): among the best open-source image models, "
                             "remarkable rendering of text in the image and native 2K. Quality close "
@@ -510,7 +528,7 @@ QWEN_IMAGE_MODELS = {
         'composition': _pipeline_composition(transformer=True, text_encoder=True, vae=False),
         'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 2048,
         # Idem qwen-image-2 : valeurs du backend Qwen, pas celles de SD.
-        **_qwen_sampling('qwen-image-edit'),   # 40 pas au moteur (la copie disait 50)
+        **_engine_facts('qwen-image-edit', 'qwen_image'),   # 40 pas au moteur (la copie disait 50)
         'description': 'Qwen Image Edit — multi-image editing, 14 images, 2K',
         'description_long': "Qwen-Image-Edit (Alibaba): instruction-guided image editing — "
                             "retouching, merging and composing up to 14 reference images, 2K "
@@ -544,8 +562,10 @@ FLUX2_KLEIN_MODELS = {
                             "of FLUX.2 — an image in under a second, Apache 2.0 licence. Perfect to "
                             "iterate on ideas before a final render on a heavy model.",
         'license': 'apache-2.0',
-        'default_guidance_scale': 1.0,
-        'default_steps': 4,
+        # Pas et guidage du moteur qui le rend (`flux2_klein_backend`) ; ses bornes restent les
+        # siennes ici : ce moteur ne borne pas la taille, l'entrée de `diffusers_backend` à son
+        # nom ne sert qu'à l'affichage.
+        **_engine_facts('flux2-klein-4b', 'flux2_klein'),
     },
 }
 
@@ -579,11 +599,9 @@ LOGO_MODELS = {
         # + fichier de l'adaptateur, 22,21 Go ici).
         'disk_gb': 24,
         'resolution': '768x768',
-        'min_resolution': 512,
-        'max_resolution': 768,
-        # FLUX uses rectified flow — guidance_scale 3.5–7.5 (NOT 7.5–20 like SD)
-        'default_guidance_scale': 3.5,
-        'default_steps': 24,
+        # FLUX uses rectified flow — guidance_scale 3.5–7.5 (NOT 7.5–20 like SD) ; bornes, pas et
+        # guidage lus dans la table du moteur qui le rend (`diffusers_backend`).
+        **_engine_facts('flux-lora-logo-design'),
         'license': 'flux-1-dev-non-commercial',
         'description': 'FLUX Logo Design LoRA — professional logos, open-source, max 768 px',
         'description_long': "FLUX Logo Design (Shakker-Labs): a LoRA specialised in professional "
@@ -628,10 +646,10 @@ FLUX_MODELS = {
         # `ae.safetensors` (le VAE au format original) : deux copies, pas des composants.
         'composition': _pipeline_composition(transformer=True, text_encoder_2=True,
                                             text_encoder=False, vae=False),
-        'resolution': '1024x1024', 'min_resolution': 256, 'max_resolution': 1024,
-        # FLUX = rectified flow : guidance 3.5, JAMAIS 7.5-20 comme SD (cf. LOGO_MODELS)
-        'default_guidance_scale': 3.5,
-        'default_steps': 28,
+        # FLUX = rectified flow : guidance 3.5, JAMAIS 7.5-20 comme SD (cf. LOGO_MODELS). Bornes,
+        # pas et guidage lus dans la table de son moteur : le côté minimal déclaré ici (256)
+        # était relevé à 512 au rendu (`diffusers_backend`, revérification du 2026-12-01).
+        'resolution': '1024x1024', **_engine_facts('flux-1-dev'),
         'license': 'flux-1-dev-non-commercial',
         'description': 'FLUX.1-dev — the reference for prompt adherence',
         'description_long': (

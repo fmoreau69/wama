@@ -19,10 +19,11 @@ le menu est GROUPÉ par tâche du catalogue (Détection / Segmentation).
 Exceptions app-spécifiques VOLONTAIREMENT hors schéma (widgets bespoke) :
   • `classes2blur` : multi-sélection d'objets (modale à cases `#modal_classes2blur_*`) → reste géré par
     le JS anonymizer. ⚠ Constat corrigé le 2026-12-01 : la raison donnée ici (« pas un type scalaire du
-    schéma ») ne tient plus, le type `multiselect` existe et sert trois réglages plus bas. Ce qui reste
-    à trancher : ses choix sont DYNAMIQUES (les classes du catalogue, `yolo_utils.get_all_class_choices`
-    — une source d'options de page), et le volet rendrait en ligne la liste groupée (~82 cases) que la
-    modale présente — une décision d'interface de Fabien (`INPUT_MODEL_MATCHING §7`).
+    schéma ») ne tient plus, le type `multiselect` existe et sert trois réglages plus bas, des choix
+    DYNAMIQUES compris (`options_from`) ; ceux-ci viendraient du catalogue
+    (`yolo_utils.get_all_class_choices`, une source d'options à déclarer comme `options_source`). Seul
+    obstacle réel : le volet rendrait EN LIGNE la liste groupée (~82 cases) que la modale présente —
+    une décision d'interface de Fabien (`INPUT_MODEL_MATCHING §7`).
   • `use_segmentation` : « déterminé automatiquement par le niveau de précision » → non éditable.
   • (`use_sam3`, booléen « YOLO/SAM3 », remplacé par le mode `target_mode` le 2026-09-27.)
 

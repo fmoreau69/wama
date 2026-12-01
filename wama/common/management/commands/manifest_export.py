@@ -184,13 +184,17 @@ def _without_uninstalled_models(manifest):
     if not gone:
         return manifest
 
-    def scrub(node):
+    # Une CITATION, rien d'autre (revérification du 2026-12-01) : un `requires` de kind `model`, un
+    # élément de `catalog_keys`, une entrée de dictionnaire DÉSIGNÉE par la clé du modèle (l'aide
+    # d'un select, `help_fallback`) — jamais une chaîne égale à la clé ailleurs dans le manifeste.
+    def scrub(node, key=None):
         if isinstance(node, dict):
-            return {k: scrub(v) for k, v in node.items()}
+            return {k: scrub(v, k) for k, v in node.items() if k not in gone}
         if isinstance(node, list):
             return [scrub(v) for v in node
-                    if not ((isinstance(v, str) and v in gone) or (isinstance(v, dict) and v.get('kind') == 'model'
-                                          and v.get('key') in gone))]
+                    if not ((key == 'catalog_keys' and isinstance(v, str) and v in gone)
+                            or (isinstance(v, dict) and v.get('kind') == 'model'
+                                and v.get('key') in gone))]
         return node
     return scrub(manifest)
 

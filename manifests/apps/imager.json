@@ -1087,6 +1087,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1155,6 +1157,8 @@
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1220,6 +1224,8 @@
             "stores_unchecked": false,
             "type": "textarea",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1302,6 +1308,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1373,6 +1381,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "px",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1438,6 +1448,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "px",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1509,6 +1521,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1579,6 +1593,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1652,6 +1668,8 @@
             "stores_unchecked": false,
             "type": "seed",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1716,6 +1734,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1791,6 +1811,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1890,6 +1912,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1977,6 +2001,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ],
@@ -2046,6 +2072,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2114,6 +2142,8 @@
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2179,6 +2209,8 @@
             "stores_unchecked": false,
             "type": "textarea",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2258,6 +2290,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2328,6 +2362,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2399,6 +2435,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2472,6 +2510,8 @@
             "stores_unchecked": false,
             "type": "seed",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2543,6 +2583,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2613,6 +2655,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2704,6 +2748,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2789,6 +2835,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]

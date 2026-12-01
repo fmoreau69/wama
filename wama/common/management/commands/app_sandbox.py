@@ -1232,8 +1232,11 @@ class Command(BaseCommand):
             while targets:
                 joined = '+'.join(targets)
                 try:
-                    if joined == 'static':
-                        self._resync_static(label)
+                    # Les parts COPIÉES suivent leur source (`_follow_source`), dans une chaîne aussi.
+                    copied = {'static': self._resync_static, 'tests': self._resync_tests,
+                              'utils': self._resync_utils}
+                    if joined in copied:
+                        copied[joined](label)
                         return 'ok'
                     self._substitute(label, joined)
                 except CommandError as exc:
@@ -1658,9 +1661,29 @@ class Command(BaseCommand):
         tâches). Pourquoi (2026-12-01, revérification de l'alignement de l'imager) : `imager_01`
         gardait la copie du 06/11 — `get_model_defaults` et la table des tailles, retirés de la
         source (`REMOVAL_LEDGER R260`, `R261`). Une jumelle née d'un manifeste n'a pas de source."""
+        # Du PYTHON recopié : jugé comme une substitution — `manage.py check` après la copie, et la
+        # copie d'avant rendue s'il casse (revérification du 2026-12-01 ; le static et les tests ne
+        # sont pas importés au démarrage, ce dossier l'est).
+        twin_utils = WAMA_DIR / label / 'utils'
+        before = ({p: p.read_bytes() for p in twin_utils.rglob('*')
+                   if p.is_file() and '__pycache__' not in p.parts} if twin_utils.is_dir() else {})
         entry, src, written, orphans = self._follow_source(label, 'utils', 'son utils/')
+        r = _manage(['check'])
+        if r.returncode != 0:
+            for path in set(written) - set(before):
+                path.unlink(missing_ok=True)
+            for path, content in before.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            cause = _last_cause(r.stdout, r.stderr)
+            entry.setdefault('substituted', {})['utils'] = {
+                'verdict': 'revert', 'details': [f"manage.py check KO ({cause}) — copie d'avant rendue"],
+                'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+            _save_entry(entry)
+            raise CommandError(f"utils : la copie de {src} casse la jumelle ({cause}) — "
+                               "le utils/ d'avant est rendu.")
         details = [f'{len(written)} fichier(s) recopié(s) de {src}',
-                   f'{len(orphans)} copie(s) orpheline(s) retirée(s)']
+                   f'{len(orphans)} copie(s) orpheline(s) retirée(s)', 'manage.py check OK']
         entry.setdefault('substituted', {})['utils'] = {
             'verdict': 'ok', 'details': details,
             'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}

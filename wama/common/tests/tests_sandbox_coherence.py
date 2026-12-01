@@ -1336,6 +1336,31 @@ class TwinStaticFollowsItsSourceTest(SimpleTestCase):
             self.assertFalse((root / 'app_01' / 'utils' / 'retired.py').exists())
             self.assertEqual('kept = 1\n', (root / 'app_01' / 'views.py').read_text(encoding='utf-8'))
 
+    def test_a_utils_copy_that_breaks_the_twin_gives_back_the_one_before(self):
+        """The copied `utils/` is Python the twin imports at start : judged by `manage.py check`
+        like a substitution, the copy before given back when it breaks (2026-12-01)."""
+        from types import SimpleNamespace
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'app' / 'utils').mkdir(parents=True)
+            (root / 'app' / 'utils' / 'model_config.py').write_text('new = 2\n', encoding='utf-8')
+            (root / 'app' / 'utils' / 'added.py').write_text('added = 1\n', encoding='utf-8')
+            (root / 'app_01' / 'utils').mkdir(parents=True)
+            (root / 'app_01' / 'utils' / 'model_config.py').write_text('old = 1\n', encoding='utf-8')
+            registry = [{'label': 'app_01', 'generated_from': 'app'}]
+            saved = []
+            with patch.object(cmd_sandbox, 'WAMA_DIR', root), \
+                    patch.object(cmd_sandbox, 'load_registry', return_value=registry), \
+                    patch.object(cmd_sandbox, '_save_entry', side_effect=saved.append), \
+                    patch.object(cmd_sandbox, '_manage',
+                                 return_value=SimpleNamespace(returncode=1, stdout='', stderr='boom')):
+                with self.assertRaisesRegex(CommandError, 'rendu'):
+                    cmd_sandbox.Command()._resync_utils('app_01')
+            self.assertEqual('old = 1\n', (root / 'app_01' / 'utils' / 'model_config.py')
+                             .read_text(encoding='utf-8'))
+            self.assertFalse((root / 'app_01' / 'utils' / 'added.py').exists())
+            self.assertEqual('revert', saved[-1]['substituted']['utils']['verdict'])
+
 
 class DeadCopiedCardsTest(SimpleTestCase):
     """Generated templates that hold left the COPIED cards on disk, included by nothing — they

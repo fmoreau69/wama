@@ -20,7 +20,7 @@
         "seed"
       ],
       "recommended_guidance": 4.0,
-      "recommended_steps": 50,
+      "recommended_steps": 40,
       "task": "image-to-image",
       "tasks": [
         "image-to-image"
