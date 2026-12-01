@@ -23,6 +23,7 @@ import functools
 import logging
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from django.apps import apps
@@ -333,6 +334,72 @@ def dev_read_code(user, path: str, start_line: int = 0, end_line: int = 0) -> di
     body = '\n'.join(f"{n:>5}\t{ln}" for n, ln in enumerate(all_lines[start - 1:end], start))
     return {'path': str(p.relative_to(base_dir().resolve())), 'total_lines': len(all_lines),
             'text': _clip(body)}
+
+
+#: Ce que `dev_git` sait lire — des sous-commandes de LECTURE, rien d'autre (décision de Fabien du
+#: 2026-12-01 : « on construit avec des gardes suffisantes pour ne pas prendre de risque » ; écrire
+#: avec git reste hors de portée de l'assistant, `AGENTS.md` § Collaboration wama-dev-ai).
+GIT_ACTIONS = ('status', 'log', 'diff', 'show', 'blame')
+#: Une RÉFÉRENCE git admise : un sha, une branche, `HEAD~3`, une plage `a..b` — jamais une option
+#: (« -… »), jamais un espace ni un caractère de shell, et jamais `:` : `HEAD:<fichier>` lirait un
+#: fichier en contournant les refus de chemin (`path` est le seul chemin, et il est gardé).
+GIT_REF = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]{0,99}$')
+#: Ce qui neutralise ce qu'une configuration git pourrait lancer en lisant (pilote de diff externe,
+#: conversion de texte, pagination).
+GIT_SAFE = ('--no-pager', '-c', 'core.quotepath=off', '-c', 'core.pager=cat')
+GIT_NO_DRIVERS = ('--no-ext-diff', '--no-textconv')
+GIT_TIMEOUT_S = 20
+
+
+@tool_effect(READ)
+@admin_only
+def dev_git(user, action: str = 'status', ref: str = '', path: str = '', limit: int = 20) -> dict:
+    """Lit l'historique git du dépôt, EN LECTURE SEULE — ADMIN : status (l'arbre et l'index), log (les derniers commits), diff (ce qui a changé : l'arbre contre `ref`, HEAD par défaut, ou une plage « a..b »), show (un commit et son diff), blame (qui a écrit chaque ligne d'un fichier). Pour relire un travail commité ou en cours, voir ce qu'une autre instance a modifié, dater une ligne.
+
+    ref : un sha, une branche, HEAD~3, une plage a..b (show : le commit, HEAD par défaut).
+    path : borne à un fichier ou un dossier du dépôt (mêmes refus que dev_read_code) ; requis
+    pour blame. limit : nombre de commits pour log (1..100).
+    """
+    action = (action or 'status').strip()
+    if action not in GIT_ACTIONS:
+        raise DevToolError(f"action git inconnue : {action!r} — admises : {', '.join(GIT_ACTIONS)}")
+    ref = (ref or '').strip()
+    if ref and not GIT_REF.match(ref):
+        raise DevToolError(f"référence git refusée : {ref!r} (un sha, une branche, HEAD~n, a..b)")
+    root = base_dir().resolve()
+    paths = []
+    if (path or '').strip():
+        paths = ['--', _code_path(path).relative_to(root).as_posix() or '.']
+    elif action == 'blame':
+        raise DevToolError("blame : donner `path`, le fichier à relire")
+    revs = [ref] if ref else []
+    if action == 'status':
+        args = ['status', '--porcelain=v1', '--branch']
+    elif action == 'log':
+        args = ['log', f'-{_clamp(limit, 1, 100, 20)}', '--date=short',
+                '--format=%h %ad %an %s', *revs]
+    elif action == 'diff':
+        args = ['diff', *GIT_NO_DRIVERS, *(revs or ['HEAD'])]
+    elif action == 'show':
+        args = ['show', *GIT_NO_DRIVERS, '--format=%H %ad %an%n%n%B', '--date=short',
+                *(revs or ['HEAD'])]
+    else:
+        args = ['blame', '--date=short', *revs]
+    # Sans les `GIT_*` du processus : un `GIT_DIR` hérité ferait lire un AUTRE dépôt (vécu le
+    # 2026-11-08, `AGENTS.md` § discipline git) — `-C` seul désigne le dépôt.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        done = subprocess.run(['git', '-C', str(root), *GIT_SAFE, *args, *paths],
+                              capture_output=True, timeout=GIT_TIMEOUT_S, env=env)
+    except subprocess.TimeoutExpired:
+        raise DevToolError(f"git {action} : plus de {GIT_TIMEOUT_S} s — borner par `path` ou `ref`")
+    if done.returncode != 0:
+        raise DevToolError(f"git {action} : "
+                           + done.stderr.decode('utf-8', errors='replace').strip()[:300])
+    from wama.common.utils.console_utils import redact_secrets
+    text = done.stdout.decode('utf-8', errors='replace')
+    return {'action': action, 'command': 'git ' + ' '.join([*args, *paths]),
+            'output': redact_secrets(_clip(text)), 'truncated': len(text) > MAX_CHARS}
 
 
 def _file_pattern(pattern: str, default: str) -> str:

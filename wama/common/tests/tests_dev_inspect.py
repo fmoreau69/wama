@@ -53,6 +53,52 @@ class AdminGuardTest(_Base):
             self.assertEqual('forbidden', fn(self.dev, 'x')['error'])
         self.assertEqual('forbidden', dev_inspect.dev_list_code(self.dev)['error'])
         self.assertEqual('forbidden', dev_inspect.dev_search_code(self.dev, 'x')['error'])
+        self.assertEqual('forbidden', dev_inspect.dev_git(self.dev)['error'])
+
+
+class GitReadingTest(_Base):
+    """`dev_git` (2026-12-01, décision de Fabien : un outil git « avec des gardes suffisantes pour
+    ne pas prendre de risque ») : des sous-commandes de LECTURE sur un dépôt jetable — ce qui doit
+    se lire se lit, ce qui écrirait, lirait un fichier refusé ou passerait une option est refusé."""
+
+    def setUp(self):
+        super().setUp()
+        import os
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        self.git = lambda *a: subprocess.run(['git', '-C', str(self.root), *a], env=env,
+                                             check=True, capture_output=True)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'insp@test.local')
+        self.git('config', 'user.name', 'insp')
+        (self.root / 'pkg' / 'a.py').write_text('x = 1\nURL = "https://h/?token=abc123"\n',
+                                                encoding='utf-8')
+        (self.root / '.env').write_text('SECRET=1\n', encoding='utf-8')
+        self.git('add', 'pkg/a.py')
+        self.git('commit', '-q', '-m', 'premier commit')
+
+    def test_the_reading_actions_read_and_mask_secrets(self):
+        log = self._call(self.admin, 'dev_git', action='log', limit=5)
+        self.assertIn('premier commit', log['output'])
+        shown = self._call(self.admin, 'dev_git', action='show')
+        self.assertIn('token=***', shown['output'])
+        self.assertNotIn('abc123', shown['output'])
+        (self.root / 'pkg' / 'a.py').write_text('x = 2\n', encoding='utf-8')
+        self.assertIn('+x = 2', self._call(self.admin, 'dev_git', action='diff')['output'])
+        self.assertIn('pkg/a.py', self._call(self.admin, 'dev_git', action='status')['output'])
+        self.assertIn('insp', self._call(self.admin, 'dev_git', action='blame',
+                                         path='pkg/a.py', ref='HEAD')['output'])
+
+    def test_what_would_write_read_a_refused_file_or_pass_an_option_is_turned_away(self):
+        for args in ({'action': 'commit'}, {'action': 'log', 'ref': '-p'},
+                     {'action': 'show', 'ref': 'HEAD:.env'}, {'action': 'diff', 'path': '.env'},
+                     {'action': 'log', 'path': '../x'}, {'action': 'blame'},
+                     {'action': 'log', 'ref': 'HEAD; rm -rf /'}):
+            with self.subTest(**args):
+                self.assertIn('error', self._call(self.admin, 'dev_git', **args))
+        self.assertEqual('forbidden', self._call(self.dev, 'dev_git', action='log')['error'])
+        self.assertEqual(1, len(self.git('log', '--format=%h').stdout.splitlines()),
+                         'rien écrit dans le dépôt')
 
 
 class DatabaseTest(_Base):

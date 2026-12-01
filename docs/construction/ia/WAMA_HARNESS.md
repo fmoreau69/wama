@@ -1378,10 +1378,23 @@ aucune migration, aucun changement de contrat de surface.
 > `batch_common.batch_of`) ; un numéro de section qui revient dans plusieurs chapitres ouvrait la
 > première (il est refusé, candidates listées). Et la règle des secrets dans un texte
 > (`console_utils.redact_secrets`) sert désormais les journaux de développement et les erreurs du
-> navigateur — elle vivait dans `dev_inspect` seul. ❓ **Décision de Fabien** : un administrateur
-> (et, depuis T3, ses sous-agents) lit encore tout `common.MemoryItem` par `dev_db_query` — la
-> table n'est pas dans `DENIED_MODELS` ; la fermer, ou la garder ouverte comme outil de diagnostic ?
-> ❓ Et un `dev_git_diff` en lecture, pour qu'un relecteur lancé par l'assistant voie un diff.
+> navigateur — elle vivait dans `dev_inspect` seul.
+>
+> **Décisions de Fabien du 2026-12-01 (soir)** :
+> - ⏸ **`dev_db_query` garde l'accès d'un administrateur à `common.MemoryItem`** (*« on laisse
+>   l'accès à l'admin pour le moment »*) — ses sous-agents compris depuis T3. Les souvenirs privés
+>   des autres comptes restent donc LISIBLES par cette voie de diagnostic, alors que la file de
+>   validation ne les montre plus (`WAMA_MEMORY §6`). **À rouvrir si on revient sur ce choix** : le
+>   geste serait d'ajouter `common.memoryitem` à `DENIED_MODELS` (`dev_inspect.py`), ou d'y borner
+>   les lignes au compte qui interroge.
+> - ✅ **`dev_git`, la lecture de git** (*« on construit avec des gardes suffisantes pour ne pas
+>   prendre de risque »*) : `status`, `log`, `diff`, `show`, `blame` — rien qui écrive ; réservé aux
+>   administrateurs comme `dev_read_code`, ouvert à leurs sous-agents (une lecture) ; une référence
+>   ne passe jamais d'option ni de `:` (qui lirait un fichier en contournant les refus de chemin) ;
+>   `path` porte les refus de `dev_read_code` ; aucun pilote de diff ni conversion de texte ; git
+>   lancé sans les `GIT_*` du processus ; sortie bornée, secrets masqués
+>   (`console_utils.redact_secrets`). Écrire avec git (commit, push) reste hors de portée de
+>   l'assistant (`AGENTS.md` § Collaboration wama-dev-ai). Garde `tests_dev_inspect.GitReadingTest`.
 
 > **A et D1 livrés le 2026-11-18 — ce que la livraison a fait de plus, et pourquoi.**
 > - **L'origine d'une app est UNE règle** (`sandbox.app_origin`) : `non_sandbox_apps`, `born_apps`
