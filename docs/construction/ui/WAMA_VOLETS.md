@@ -981,7 +981,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     rouge) ;
   - le scénario COMMUN `common.page_controls` citait une page du monde Lab (le face_analyzer) comme
     « page sans disposition » : c'est désormais une page du compte (les notifications).
-- **Le face_analyzer, 29→30/10 — les premiers PLUGINS GRAPHIQUES du monde Data** (domicile :
+- **Le face_analyzer, 29→30/10 — les premiers BRIQUES D'INTERFACE du monde Data** (domicile :
   `WAMA_DATA_WORLD §8.4` « ÉCRIT ») : deux briques universelles, `timeseries_chart` (courbes
   d'une donnée `timeseries`, uPlot vendorisé) et `video_view` (la vidéo, horloge de l'axe) ; le
   transport posé SANS son média (`options.media: false`). Le noyau des surfaces gagne trois

@@ -4,7 +4,7 @@ Le face_analyzer écrit, image par image, ce que ses modules rendent (`AnalysisF
 émotions, respiration, pose de la tête — chacun par son `to_dict()`). Ici ces lignes deviennent UNE
 donnée typée, `TypedFrame(DataType.TIMESERIES)` : `time` + une colonne numérique par mesure, avec
 libellé et unité DÉCLARÉS dans ses méta (`meta['columns']`). C'est ce que lisent les briques UI
-universelles de la surface d'analyse (`surfaces.py`) — les premiers plugins graphiques du monde Data
+universelles de la surface d'analyse (`surfaces.py`) — les premières briques d'interface du monde Data
 (`WAMA_DATA_WORLD §8.4`) —, jamais une forme propre au face_analyzer.
 
 Une colonne se DÉCLARE (`COLUMNS`) : son nom, son libellé, son unité et le chemin de sa valeur dans

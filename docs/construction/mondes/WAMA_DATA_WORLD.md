@@ -36,7 +36,7 @@
 
 | Module | Rôle | Flux | État | Briques | Testées | Conso. int/ext | Doc |
 |---|---|---|---|---|---|---|---|
-| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 12/2 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
+| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 12/3 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
 | **Référentiel temporel** | Aligne des flux à cadences incommensurables | référentiel → échantillons, `segments`, vue décimée, cadres typés | 🔶 | 2/2 | 2 | 5/0 | §2, §3, §9quater.7 |
 | **Connector** | Branche une base existante comme source | base SQLite (`.trip` externe, `.wdat` natif) → référentiel | 🔶 | 4/4 | 1 | 4/0 | §6.2, §9quater.2, §9terdecies |
 | **Explorer** | Explore un dataset en table et en graphe — c'est aussi l'INTERFACE du Calculator : la vue tableur est le lieu où l'on ajoute une colonne calculée et où l'on voit le résultat | référentiel → vues table/graphe + colonnes calculées | 🔶 | 2/2 | 2 | 4/0 | §7, §9quater.6, §9quater.7 |
@@ -91,7 +91,7 @@ Deux sources :
 | **1. Référentiel temporel** | bases de temps, origines, dérives, discontinuités, politique de rééchantillonnage **par type de donnée** ; répond `at(t)`, `range(t₀,t₁)`, `next_event(t)`, vue décimée | qu'on lit, qu'il y a une vitesse, qu'il y a un écran | **WAMA Data** (`wama_data/`) |
 | **2. Curseur de session** | une position, une vitesse, une direction — *dans* le référentiel | la nature des données | session |
 | **3. Télécommande** (shuttle / magneto) | émettre des **commandes** de navigation | tout le reste | **brique UI** (`mecanismes.py`, clé `shuttle`) |
-| **4. Vues** (plugins graphiques) | dessiner ce que le référentiel rend à `t` | comment le temps est aligné | **plugins** (kind `plugin`) |
+| **4. Vues** (briques d'interface) | dessiner ce que le référentiel rend à `t` | comment le temps est aligné | **briques d'interface** des surfaces (`registerBrick`, `surfaces.py`) — visé le 19/08 : le kind `plugin`, destiné depuis le 2026-12-01 aux effets et instruments externes |
 
 **Confirmation par les sources (passe 1)** : `TimerTrip.m` — que je pensais être la couche
 temporelle — **est exactement la couche 2**. Il porte `currentTimeInSeconds`, un `multiplier`
@@ -203,7 +203,7 @@ BIND pour la VALEUR, autoriser l'interpolation comme option explicite d'AFFICHAG
 
 ---
 
-## 4. Plugins graphiques — ce que BIND apporte au bornage déjà figé
+## 4. Briques d'interface — ce que BIND apporte au bornage déjà figé
 
 Le kind `plugin` est justifié par trois propriétés (§7ter) : point d'extension, session partagée
 avec les pairs co-chargés, contributions UI déclarées. BIND en est l'implémentation de référence.
@@ -259,7 +259,7 @@ Tout passe par **Observer/Observable**, et c'est le contrat explicite que §7ter
 ### 4.4 Le clavier — un singleton qui diffuse à tous
 
 `KeyPressManager` est un **singleton** auquel chaque `GraphicalPlugin` s'abonne. Toute frappe
-captée par n'importe quelle fenêtre est rediffusée à **tous** les plugins graphiques sous forme de
+captée par n'importe quelle fenêtre est rediffusée à **toutes** les briques d'interface sous forme de
 `KeyMessage`. La docstring l'assume : *« if several plugins share some reactions to the same key
 combinations, ALL the plugins will react, no matter which one has the focus »*.
 
@@ -432,7 +432,7 @@ invocable à chaud). Dans WAMA il peut être **la même brique UI** avec deux ch
 ### 5bis. Ce que `Magneto.m` dit vraiment (lu le 2026-08-20)
 
 `classdef Magneto < GraphicalPlugin & TripPlugin` — **même double héritage que `VisualisationPlugin`** :
-le magneto est un plugin graphique ordinaire, pas un objet à part. Sa docstring porte la phrase
+le magneto est une brique d'interface ordinaire, pas un objet à part. Sa docstring porte la phrase
 architecturale la plus importante du corpus :
 
 > *« This class instanciates a **panel** that allow to control the trip, **and by extension all the
@@ -783,7 +783,7 @@ Enfin, les vidéos sont bien rattachées avec un **offset négatif sub-seconde**
 | **Explorer** | exploration table / graphe | — |
 | **Segmenter** | segmentation temporelle simple/double, conditionnelle (connecteurs de conditions), codage vidéo, filtrage | BIND_GUI (implémenté) |
 | **Calculator** | transformation de colonnes (dérivée, fenêtrage, fixations oculaires, rythme cardiaque…), indicateurs par situation (moyenne, min, max, écart-type…) | BIND_GUI (**non implémenté**) |
-| **Visualizer** | lancement des plugins graphiques | BIND_GUI |
+| **Visualizer** | lancement des briques d'interface | BIND_GUI |
 | **Analyzer** | équivalent BIND_GUI — intègre tous les modules d'exploitation · **= l'app-file du monde Data** (§11.8) ; ses cards portent un pipeline (précisé le 2026-09-15 → `WAMA_APP_GENERATION_ROUTE.md §10.6`) | BIND_GUI |
 
 **Transversal — sauvegarde de l'environnement de travail** : presets de configurations trips/plugins,
@@ -874,14 +874,14 @@ temporelle et la couche plugins ne le sont pas. Elles se rebâtissent, elles ne 
 conteneur de vues détachables — après F (~~détacher en vraie fenêtre~~ : fait au noyau commun le
 2026-10-28, `§8.2 ⑤`).
 
-### 8.4 ➡ RELAIS de la session « Briques UI » (2026-10-29) — briques UI ↔ plugins graphiques, le contrat de synchronisation, ce qui est CONFIÉ au monde Data
+### 8.4 ➡ RELAIS de la session « Briques UI » (2026-10-29) — briques UI ↔ plugins graphiques (mot d'alors), le contrat de synchronisation, ce qui est CONFIÉ au monde Data
 
 > Décision de Fabien, 2026-10-29 : la session « Briques UI » porte le **face_analyzer** en briques
 > UI, alignées sur le schéma du monde Data ; ce qui relève du monde Data lui est **confié** ici,
 > notamment *« plusieurs sources sur un même axe — nécessaire pour visualiser plusieurs données
 > d'un dataset sur un même graphe synchronisé, mais c'est du ressort de l'instance du monde Data »*.
 > Rappel de l'ordre tranché le 28/10 (`PROJECT_STATUS §PALIER 2026-10-28 « APERÇU ④ »`) : les
-> plugins graphiques du monde Data d'abord, puis le portage du Lab. Le face_analyzer écrit les
+> briques d'interface du monde Data d'abord, puis le portage du Lab. Le face_analyzer écrit les
 > PREMIERS plugins (marche F ci-dessus : « 2-3 plugins écrits à la main, extraire ensuite ») ; ce
 > n'est pas un écart à cet ordre.
 
@@ -908,7 +908,9 @@ temporelle :
   pas au jeu de données.
 - Non mesuré, donc non affirmé : la dégradation sous charge de BIND (période 80 % / 20 %, §2).
 
-**Briques UI ↔ plugins graphiques — confrontation du 29/10** (les trois propriétés du kind `plugin`,
+**Briques UI ↔ plugins graphiques — confrontation du 29/10** (mot d'alors ; depuis le 2026-12-01 on
+dit « brique d'interface », le kind `plugin` recevant les effets et instruments externes,
+`WAMA_CONCEPTS.md`) (les trois propriétés du kind `plugin`,
 `WAMA_DATA_FUNCTION_CARDS §7ter`) :
 
 | ce que le monde Data demande | la brique UI (`wama/common/surfaces.py`, `UIBrick`) | état |
@@ -3231,7 +3233,7 @@ contenu dedans.
 de FICHIERS). La référence BIND est respectée un cran plus bas : l'arbre de `BIND_GUI` vivait *dans
 la fenêtre de l'app* — son équivalent est le volet gauche **de la page Explorer de la card**.
 
-**⑥ Le Visualizer — fenêtres flottantes synchronisées dans la page.** Les plugins graphiques se
+**⑥ Le Visualizer — fenêtres flottantes synchronisées dans la page.** Les briques d'interface se
 lancent **à chaud** et se déplacent/redimensionnent dans le navigateur, comme des fenêtres à
 l'intérieur de la page (layout persisté par utilisateur). Le **magnéto (§5) est le BUS de
 synchronisation** : chaque fenêtre s'abonne au temps courant. ⚠ Le point de conception à fixer EN

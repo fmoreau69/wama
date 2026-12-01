@@ -316,7 +316,7 @@ construire une chaîne qui échoue en silence.
 > des plugins de visualisation/traitement TOUS SYNCHRONISÉS pendant une session d'analyse — « je
 > veux aussi analyser le cardiaque »). Le cadre complet du monde data fait l'objet d'un document
 > dédié — **[`WAMA_DATA_WORLD.md`](WAMA_DATA_WORLD.md)**, ouvert le 2026-08-19 (couche temporelle,
-> sessions, plugins graphiques, format `.trip`, intégration BIND/pynd) ; **cette section ne fixe QUE
+> sessions, briques d'interface, format `.trip`, intégration BIND/pynd) ; **cette section ne fixe QUE
 > le bornage des objets**, pour qu'il ne soit pas re-débattu à chaque fois.
 
 **La limite n'est PAS la taille.** C'est le piège qui a déclenché la discussion (« une fonction

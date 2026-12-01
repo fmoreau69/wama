@@ -42,6 +42,8 @@
 | **port** ✅ | ce qu'une app ou une fonction reçoit et rend, typé | `WAMA_APP_GENERATION_ROUTE.md §10.1` |
 | **entrée d'une card** 🔄 | la VALEUR d'un port sur une card : lue par un seul lecteur (`port_fields`), gardée par une colonne héritée OU par une ligne de la table commune des entrées — un rang par fichier, sans colonne par port. ✅ la table et le lecteur ; 🔄 les apps qui y déplacent leurs colonnes (1ʳᵉ le 2026-11-25 : l'avatar de l'avatarizer, photo OU objet 3D) ; ⏳ la coupe d'un fichier | `INPUT_MODEL_MATCHING.md §6.13` |
 | **surface** ✅ | un écran déclaré d'une app (page d'édition, onglet), composé de briques d'interface | `WAMA_APP_GENERATION_ROUTE.md §F3b` |
+| **brique d'interface** (ex-« plugin graphique ») ✅ | une vue d'une surface, synchronisée sur l'axe quand elle est temporelle (une courbe, une vidéo, des segments) — `WamaSurface.registerBrick`, déclarée par `surfaces.py`. Décision de Fabien du 2026-12-01 : on ne dit plus « plugin graphique », pour lever l'ambiguïté avec le plugin | `WAMA_APP_GENERATION_ROUTE.md §F3b` ; `WAMA_DATA_WORLD §4` |
+| **plugin** ⏳ | un effet ou un instrument EXTERNE que l'utilisateur ajoute (VST3, LV2, LUT…) : une librairie + un point d'extension déclaré, chargé par un hôte — le kind `plugin` des manifestes, acté sur le principe le 2026-08-19, destiné depuis le 2026-12-01 aux effets et instruments (décision de Fabien) | `WAMA_MANIFEST_SPEC.md §6bis` ; `WAMA_APP_GENERATION_ROUTE.md §10.7.6` |
 
 ## 4. La file
 

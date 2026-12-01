@@ -62,7 +62,7 @@ ROBOTO_FLEX_VER=5.3.0
 # qui refuse tout POST, avant de committer.
 MEDIAPIPE_TASKS_VER=1.1.1
 # uPlot (MIT) — les COURBES dans le temps (brique `timeseries_chart`, 2026-10-29 : les premiers
-# plugins graphiques du monde Data, sur le face_analyzer). Le candidat retenu par `WAMA_DATA_WORLD`
+# briques d'interface du monde Data, sur le face_analyzer). Le candidat retenu par `WAMA_DATA_WORLD`
 # (« Position sur les BIBLIOTHÈQUES ») : une bibliothèque qui DESSINE, faite pour les longues séries,
 # jamais une qui décide de la mise en page. Build IIFE (global `uPlot`) + sa feuille.
 UPLOT_VER=1.6.32

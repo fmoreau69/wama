@@ -1,5 +1,5 @@
 /**
- * Brique `video_view` — une VIDÉO sur l'axe partagé (2026-10-29 ; le second plugin graphique du
+ * Brique `video_view` — une VIDÉO sur l'axe partagé (2026-10-29 ; la seconde brique d'interface du
  * monde Data, `WAMA_DATA_WORLD §8.4` — la « visionneuse vidéo » de BIND, `VideoSynchroniser`, écrite
  * sur le face_analyzer).
  *

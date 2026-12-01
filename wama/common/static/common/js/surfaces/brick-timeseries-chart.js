@@ -1,5 +1,5 @@
 /**
- * Brique `timeseries_chart` — des COURBES dans le temps (2026-10-29 ; le premier plugin graphique
+ * Brique `timeseries_chart` — des COURBES dans le temps (2026-10-29 ; la première brique d'interface
  * du monde Data, `WAMA_DATA_WORLD §8.4`, écrit sur le face_analyzer).
  *
  * Universelle : elle lit une donnée de type `timeseries` (`TypedFrame.to_payload()` : des colonnes,

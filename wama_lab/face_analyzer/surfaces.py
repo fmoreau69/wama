@@ -1,6 +1,6 @@
 """Surfaces du face_analyzer — DÉCLARÉES, servies par les vues communes (`common/surface_views`).
 
-`analysis` (2026-10-29, les premiers plugins graphiques du monde Data — `WAMA_DATA_WORLD §8.4`) :
+`analysis` (2026-10-29, les premières briques d'interface du monde Data — `WAMA_DATA_WORLD §8.4`) :
 le CONTENU d'une session d'analyse — la vidéo, horloge de l'axe partagé, et ses mesures image par
 image en courbes synchronisées. Une surface en LECTURE SEULE (`edits=None`) : elle montre, rien ne
 s'y enregistre. Ses mesures sont une donnée typée du monde Data (`series.session_series` →

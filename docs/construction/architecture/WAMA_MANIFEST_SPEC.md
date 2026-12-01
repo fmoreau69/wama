@@ -510,6 +510,16 @@ d'encoder la notion de plugin DANS le registre des mécanismes (champ `resolu_pa
 **retirée le 19/08** sur arbitrage Fabien : « ne pas mettre les deux ensemble ». Un plugin réutilise
 des mécanismes ; il n'en est pas une espèce.
 
+> **2026-12-01 — décision de Fabien : le kind `plugin` reçoit les EFFETS et INSTRUMENTS externes**
+> (VST3, LV2, une LUT de couleur…), que l'utilisateur ajoute et qu'un HÔTE charge (« un registre
+> dédié aux plugins »). La formule ne change pas — une librairie (le binaire, sa licence, son
+> origine) + un point d'extension déclaré (effet vidéo, effet audio, instrument) + ses contributions
+> (ses paramètres, lus du plugin) — et ses traitements restent RÉFÉRENCÉS : une fonction d'effet du
+> catalogue par plugin, dont les ports disent le média qu'elle reçoit. Les vues synchronisées du
+> monde Data, pour lesquelles le kind était né, sont des BRIQUES d'interface (`registerBrick`,
+> `surfaces.py`) : on ne dit plus « plugin graphique » (`WAMA_CONCEPTS.md`). ⏳ rien de construit ;
+> l'hôte (où il tourne, Linux ou Windows) se déclare avec le plugin (`ROUTE §10.7.6`).
+
 ### 6bis.1 Collision de sens à trancher : `library` extraite vs autorée
 
 Le kind `library` désigne aujourd'hui **une distribution tierce installée** (extraction mécanique

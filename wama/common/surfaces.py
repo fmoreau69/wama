@@ -476,7 +476,7 @@ class Surface:
     #: `validate` ne se déclare que pour un champ de donnée. Un TUPLE nomme des champs
     #: ALTERNATIFS de même nature : la page édite le premier rempli (`edited`).
     #: `None` : une surface en LECTURE SEULE (2026-10-29, les vues d'analyse du face_analyzer —
-    #: les premiers plugins graphiques du monde Data) : elle montre, rien ne s'y enregistre.
+    #: les premières briques d'interface du monde Data) : elle montre, rien ne s'y enregistre.
     edits: object
     #: Champs FICHIER qu'une brique peut éditer À LA PLACE du champ principal, un à la fois
     #: (2026-10-22, demande de Fabien : la partition complète du composer se corrige comme la
@@ -1405,7 +1405,7 @@ register_brick(UIBrick(
                Shortcut(('Alt+KeyL',), 'suivre la lecture : verrouiller / libérer',
                         targets=('[data-score="follow"]',), names=('toggle_follow',)))))
 
-# ── 2026-10-29 : les premiers PLUGINS GRAPHIQUES du monde Data (`WAMA_DATA_WORLD §8.4`, marche F),
+# ── 2026-10-29 : les premières BRIQUES D'INTERFACE du monde Data (`WAMA_DATA_WORLD §8.4`, marche F),
 # écrits sur le face_analyzer — des briques universelles, abonnées à l'axe partagé.
 register_brick(UIBrick(
     key='timeseries_chart', name='Courbes dans le temps',

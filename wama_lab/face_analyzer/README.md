@@ -47,7 +47,7 @@ toujours sur DeepFace avec âge et genre. Garde : `tests.EmotionBackendReachesTh
 partagé, et ses mesures image par image en courbes qui suivent la lecture (un trait à l'instant
 joué, un clic dans un graphe y amène la vidéo). Page en **lecture seule**, servie par les vues
 communes des surfaces ; toutes ses briques sont universelles (`timeseries_chart`, `video_view`,
-`media_transport` sans média) — les premiers plugins graphiques du monde Data
+`media_transport` sans média) — les premières briques d'interface du monde Data
 (`docs/construction/mondes/WAMA_DATA_WORLD.md §8.4`).
 
 - `series.py` — les lignes `AnalysisFrame` deviennent UNE donnée typée

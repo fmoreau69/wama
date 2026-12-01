@@ -166,7 +166,7 @@ class TypedFrame:
         return all(n in cols for n in names)
 
     def to_payload(self) -> dict:
-        """La donnée telle qu'une BRIQUE UI la lit (2026-10-29, les premiers plugins graphiques du
+        """La donnée telle qu'une BRIQUE UI la lit (2026-10-29, les premières briques d'interface du
         monde Data — `WAMA_DATA_WORLD §8.4`) : en COLONNES (`{nom: [valeurs]}` — la forme que
         dessine une bibliothèque de courbes), l'ordre des champs gardé, `time` en tête quand il
         existe ; une valeur manquante devient `None` (JSON `null`, un trou dans la courbe).
