@@ -4963,6 +4963,36 @@ def answer_app_access(user, request_id: int, accept: bool) -> dict:
 
 
 @tool_effect(WRITE)
+def answer_share_offer(user, request_id: int, accept: bool) -> dict:
+    """
+    Accept or refuse a share PROPOSED to the user — a RAG document another account offers them.
+    Nothing enters the user's recall before they accept (`list_my_shares` → incoming lists the
+    proposals to answer).
+
+    Call it only when the user says to accept or refuse.
+
+    Args:
+        request_id: the proposal id.
+        accept:     true to accept, false to refuse.
+
+    Returns:
+        {"answered": true, "request_id", "state"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import AccessRequestRefused, answer_offer
+    grant = ObjectGrant.objects.filter(pk=request_id, beneficiary=user).first()
+    if grant is None or not getattr(grant, 'offered', False):
+        return {'error': f"Proposition #{request_id} introuvable."}
+    try:
+        return {'answered': True, 'request_id': grant.pk,
+                **answer_offer(user, grant, _truthy(accept))}
+    except AccessRequestRefused as exc:
+        return {'error': str(exc)}
+
+
+@tool_effect(WRITE)
 def revoke_app_access(user, grant_id: int) -> dict:
     """
     Withdraw a developer's access to a sandbox app — for its creator or an administrator.
@@ -6094,6 +6124,7 @@ TOOL_REGISTRY = {
     'request_app_access': request_app_access,
     'grant_app_access':   grant_app_access,
     'answer_app_access':  answer_app_access,
+    'answer_share_offer': answer_share_offer,
     'revoke_app_access':  revoke_app_access,
     # Les comptes et l'annuaire (2026-11-25) : lire une unité, pré-inscrire, activer — réservés
     # aux administrateurs, garde dans le corps (`_account_admin_refusal`).

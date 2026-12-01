@@ -281,6 +281,10 @@ def register(r: Registry) -> Registry:
             and r.provenance != OWNED):
         raise ValueError(f"'{r.key}' : le partage par la modale (`share_modes`/`share_scopes`) vaut "
                          f"pour une famille {OWNED} — ses éléments ont chacun leur propriétaire")
+    if (r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance) and not r.share_modes:
+        raise ValueError(f"'{r.key}' : `share_scopes`, `share_main_unit_only` et "
+                         f"`share_needs_acceptance` bornent le partage par la modale — sans "
+                         f"`share_modes`, la famille ne s'y partage pas et rien ne les lirait")
     REGISTRIES[r.key] = r
     return r
 

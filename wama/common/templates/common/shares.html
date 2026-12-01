@@ -49,8 +49,8 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   <div class="wama-cat-stats">
     <div class="wama-cat-stat"><b>{{ shared|length }}</b> partagé{{ shared|length|pluralize }} par moi</div>
     <div class="wama-cat-stat"><b>{{ received|length }}</b> partagé{{ received|length|pluralize }} avec moi</div>
-    {% if incoming %}<div class="wama-cat-stat"><b>{{ incoming|length }}</b> demande{{ incoming|length|pluralize }} à traiter</div>{% endif %}
-    {% if outgoing %}<div class="wama-cat-stat"><b>{{ outgoing|length }}</b> demande{{ outgoing|length|pluralize }} en attente</div>{% endif %}
+    {% if incoming %}<div class="wama-cat-stat"><b>{{ incoming|length }}</b> en attente de votre réponse</div>{% endif %}
+    {% if outgoing %}<div class="wama-cat-stat"><b>{{ outgoing|length }}</b> en attente d'une réponse</div>{% endif %}
   </div>
 
   {% if incoming or outgoing %}

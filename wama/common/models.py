@@ -2105,8 +2105,8 @@ class RagDocument(ScopedVisibility):
         """Ce que disent la modale, une notification, « Mes partages » et « Partagés avec moi » :
         la référence citée — pour un FICHIER, son seul nom : son chemin (`users/<id>/…`) dirait à
         qui le reçoit où l'auteur range ses fichiers."""
-        ref = self.source_ref or self.source_id
-        return ref.replace('\\', '/').rsplit('/', 1)[-1] if self.source_id.startswith('file:') else ref
+        from wama.common.memory.index import citable_ref
+        return citable_ref(self.source_id, self.source_ref)
 
     def chunks(self):
         return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)

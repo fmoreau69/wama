@@ -127,6 +127,12 @@ class ModalSharedFamiliesTest(SimpleTestCase):
                 register(Registry(key='_t_share_system', label='x', nature=DERIVED, source='x',
                                   provenance='system', **declared))
             REGISTRIES.pop('_t_share_system', None)
+        # Un drapeau qui borne le partage par la modale, sans `share_modes` : rien ne le lirait.
+        with self.assertRaises(ValueError):
+            register(Registry(key='_t_share_bare', label='x', nature=DERIVED, source='x',
+                              provenance='owned', owner_model='common.RagDocument',
+                              share_needs_acceptance=True))
+        REGISTRIES.pop('_t_share_bare', None)
 
 
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):

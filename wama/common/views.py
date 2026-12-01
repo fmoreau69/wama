@@ -2588,8 +2588,9 @@ def api_access_request_answer(request, pk: int):
     if grant is None:
         return JsonResponse({'done': False, 'reason': 'demande introuvable'}, status=404)
     try:
-        if grant.state == ObjectGrant.STATE_OFFERED:
-            # Une PROPOSITION de partage : son destinataire la tranche (`answer_offer`).
+        if getattr(grant, 'offered', False):
+            # Une PROPOSITION de partage, répondue ou non : son destinataire la tranche
+            # (`answer_offer`) — la MARQUE décide, comme pour la page.
             from wama.common.services.access_requests import answer_offer
             return JsonResponse({'done': True, **answer_offer(
                 request.user, grant, request.POST.get('accept') in ('1', 'true'))})

@@ -214,28 +214,41 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     return {'state': grant.state, **report}
 
 
+def withdraw_offers(lines) -> int:
+    """Retire les PROPOSITIONS encore sans réponse parmi `lines` (`ObjectGrant`) — l'auteur les
+    reprend, ou l'élément disparaît : elles ne se répondent plus. LA clôture d'une proposition,
+    pour « retirer » (`revoke`, `sharing.unshare_person`) et le retrait d'un document du RAG."""
+    return lines.filter(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')).update(
+        state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+
+
 def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
     """Le DESTINATAIRE d'une proposition de partage l'accepte ou la refuse (2026-12-01, décision
     de Fabien : « une notification avec acceptation ») — le miroir de `answer`, où c'est le
     propriétaire qui répond à une demande. Accepter met la ligne EN VIGUEUR (`granted`) : l'élément
-    lui est partagé à cet instant ; refuser la clôt. Son auteur est prévenu dans les deux cas."""
+    lui est partagé à cet instant ; refuser la clôt. Son auteur est prévenu dans les deux cas.
+
+    La ligne est relue VERROUILLÉE : un retrait concurrent de son auteur l'emporte, jamais une
+    acceptation qui l'écraserait. L'auteur doit encore posséder l'élément. L'écriture est celle de
+    toute réponse (`close_request`), son auteur gardé comme `granted_by` : c'est lui qui accorde."""
     from wama.common.services.sharing import _family_label, instance_page
     from wama.common.utils.notifications import notify_in_app
-    if grant.state != ObjectGrant.STATE_OFFERED:
-        raise AccessRequestRefused('cette proposition a déjà reçu une réponse')
-    if grant.beneficiary_id != getattr(user, 'pk', None):
-        raise AccessRequestRefused('seul son destinataire répond à une proposition')
-    obj = target(grant)
-    if obj is None:
-        raise AccessRequestRefused("l'élément proposé n'existe plus")
-    grant.state = ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED
-    grant.answered_at = timezone.now()
-    grant.save(update_fields=['state', 'answered_at'])
+    with transaction.atomic():
+        grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
+        if not grant.offered or grant.state != ObjectGrant.STATE_OFFERED:
+            raise AccessRequestRefused('cette proposition a déjà reçu une réponse')
+        if grant.beneficiary_id != getattr(user, 'pk', None):
+            raise AccessRequestRefused('seul son destinataire répond à une proposition')
+        obj = target(grant)
+        if obj is None or getattr(obj, 'user_id', None) != grant.granted_by_id:
+            raise AccessRequestRefused("l'élément proposé n'est plus à partager")
+        close_request(grant, grant.granted_by,
+                      ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
     if grant.granted_by_id:
         notify_in_app([grant.granted_by], 'share_accepted' if accept else 'share_declined',
                       f"{user.username} a {'accepté' if accept else 'refusé'} votre proposition",
                       body=f"« {_label(obj)} » ({_family_label(obj)}).",
-                      url=instance_page(obj) or f'/common/requests/{grant.pk}/')
+                      url=instance_page(obj) or request_page_url(grant))
     return {'state': grant.state}
 
 
@@ -273,8 +286,8 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
         raise AccessRequestRefused('seul le propriétaire retire un droit')
     if grant.state == getattr(ObjectGrant, 'STATE_OFFERED', 'offered'):
         # Une PROPOSITION encore sans réponse (2026-12-01) : elle se retire, rien n'était vu.
-        grant.state, grant.answered_at = ObjectGrant.STATE_REVOKED, timezone.now()
-        grant.save(update_fields=['state', 'answered_at'])
+        withdraw_offers(ObjectGrant.objects.filter(pk=grant.pk))
+        grant.refresh_from_db()
         return grant
     if grant.state != ObjectGrant.STATE_GRANTED:
         raise AccessRequestRefused("ce droit n'est pas en vigueur")

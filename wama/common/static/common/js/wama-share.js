@@ -392,7 +392,9 @@
                 }
                 input.value = '';
                 redraw(res.persons);
-                dire('Partagé avec ' + res.person + ' (' + res.libelle + ') — prévenu dans WAMA', 'success');
+                dire(res.pending
+                    ? 'Proposé à ' + res.person + ' (' + res.libelle + ') — en attente de sa réponse'
+                    : 'Partagé avec ' + res.person + ' (' + res.libelle + ') — prévenu dans WAMA', 'success');
             });
         }
 

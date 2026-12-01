@@ -77,6 +77,14 @@ def write_levels() -> tuple:
 SOURCE_ORIGINS = {'url': 'Page web', 'file': 'Fichier', 'adhoc': 'Texte'}
 
 
+def citable_ref(source_id, source_ref) -> str:
+    """Comment un document du RAG se NOMME là où un autre compte le voit (son ancre, « Mes
+    partages », la citation d'un extrait dans le rappel) : sa référence, et pour un FICHIER son
+    seul nom — son chemin (`users/<id>/…`) dirait où son auteur range ses fichiers."""
+    ref = source_ref or source_id or ''
+    return ref.replace('\\', '/').rsplit('/', 1)[-1] if str(source_id or '').startswith('file:') else ref
+
+
 def parse_level(level):
     """`(niveau, cible)` d'un niveau écrit comme le RAG l'écrit (`user`, `unit`…) ou comme la
     portée commune l'écrit (`private`, `unit:<id>`, `project:<id>` — `sharing.scope_choices`) :
@@ -106,8 +114,8 @@ def _scope_of(user, level, org_unit=None, project=None):
     if kind == 'unit':
         if target:
             return visibility, target, None, ''
-        # Une unité NOMMÉE : toute unité qui couvre le compte, la règle du partage commun
-        # (vérifiée par `sharing.partager`) ; sinon l'unité principale.
+        # Une unité NOMMÉE (son code) ou, sans elle, l'unité principale — la portée est vérifiée
+        # par `sharing.partager` : pour le RAG, l'unité principale seule (`share_main_unit_only`).
         unit, reason = _unit_by_code(org_unit) if org_unit else _resolve_unit(user)
         return (visibility, unit.pk, None, '') if unit is not None else (None, None, None, reason)
     if kind == 'project':
@@ -478,19 +486,19 @@ def remove_from_rag(user, source_id):
     partagé dans la même unité. C'est le pendant du geste d'ajout, et la condition posée dès
     l'objection : ce qui entre par un geste doit pouvoir sortir par un geste.
     """
-    from django.db.models import Q
     from django.utils import timezone
 
     from ..models import ObjectGrant, RagChunk, RagDocument
+    from ..services.access_requests import withdraw_offers
 
     n, _ = RagChunk.objects.filter(user=user, source_id=source_id).delete()
     for document in RagDocument.objects.filter(user=user, source_id=source_id):
-        # Les partages en vigueur ET les propositions encore sans réponse.
-        live = ObjectGrant.in_force().values('pk')
-        ObjectGrant.objects.filter(
-            Q(pk__in=live) | Q(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')),
-            object_type=RagDocument._meta.label, object_id=document.pk).update(
+        # Les partages en vigueur, puis les propositions encore sans réponse (`withdraw_offers`).
+        lines = ObjectGrant.objects.filter(object_type=RagDocument._meta.label,
+                                           object_id=document.pk)
+        lines.filter(pk__in=ObjectGrant.in_force().values('pk')).update(
             state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+        withdraw_offers(lines)
         document.delete()
     if n:
         logger.info('[memory.index] %s retiré du RAG (%s fragments)', source_id, n)

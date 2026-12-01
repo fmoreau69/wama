@@ -1099,8 +1099,16 @@ class RagSharingTest(TestCase):
         from wama.common.models import Notification, ObjectGrant
         from wama.common.services.notification_panel import notification_actions
         from wama.common.services.sharing import shares_overview
+        from wama import tool_api
+        from wama.common.memory.index import list_received_rag
         offer = self._offer(self.outsider)
         self.assertEqual(set(), self._recalled(self.outsider), "rien n'est vu avant l'accord")
+        self.assertEqual([], list_received_rag(self.outsider))
+        self.assertEqual([], tool_api.list_my_rag(self.outsider)['received'])
+        self.client.force_login(self.outsider)
+        self.assertFalse(self.client.post('/common/api/reception/', {
+            'surface': 'rag', 'pk': self.document.pk, 'action': 'hide'}).json()['done'])
+        self.client.force_login(self.owner)
         persons = self.client.get(self._url()).json()['etat']['persons']
         self.assertEqual([True], [p['pending'] for p in persons], "la modale dit « en attente »")
         # Le destinataire est prévenu, et répond depuis la cloche ou depuis la page.
@@ -1117,6 +1125,9 @@ class RagSharingTest(TestCase):
         self.assertIn('data-request-answer="1"', page)
         self.client.force_login(self.member)
         self.assertEqual(404, self.client.get(f'/common/requests/{offer.pk}/').status_code)
+        self.assertIn('destinataire', self.client.post(f'/common/requests/{offer.pk}/answer/',
+                                                       {'accept': '1'}).json()['reason'],
+                      "un tiers ne répond pas")
         self.client.force_login(self.owner)
         self.assertFalse(self.client.post(f'/common/requests/{offer.pk}/answer/',
                                           {'accept': '1'}).json()['done'],
@@ -1128,13 +1139,23 @@ class RagSharingTest(TestCase):
         self.assertEqual(set(), self._recalled(self.outsider))
         self.assertTrue(Notification.objects.filter(recipient=self.owner,
                                                     kind='share_declined').exists())
+        self.assertIn('déjà reçu une réponse', self._answer(self.outsider, offer)['reason'])
         again = self._offer(self.outsider)
         self.assertNotEqual(offer.pk, again.pk)
-        # Retirée avant réponse : elle ne se répond plus.
+        # Retirée avant réponse — depuis la modale ou depuis « Mes partages » : elle ne se répond plus.
         self.client.post(self._url(), {'revoke_person': self.outsider.pk})
         again.refresh_from_db()
         self.assertEqual(ObjectGrant.STATE_REVOKED, again.state)
         self.assertFalse(self._answer(self.outsider, again)['done'])
+        third = self._offer(self.outsider)
+        self.assertTrue(self.client.post(f'/common/api/grants/{third.pk}/revoke/').json()['done'])
+        third.refresh_from_db()
+        self.assertEqual(ObjectGrant.STATE_REVOKED, third.state)
+        # L'assistant répond aussi, pour son destinataire seul.
+        fourth = self._offer(self.outsider)
+        self.assertIn('error', tool_api.answer_share_offer(self.member, fourth.pk, True))
+        self.assertEqual('granted', tool_api.answer_share_offer(self.outsider, fourth.pk, True)['state'])
+        self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
 
     def test_the_dialog_offers_my_main_unit_and_no_ancestor(self):
         from wama.common.models import OrgUnit

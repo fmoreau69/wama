@@ -228,7 +228,10 @@ def laboratory_context(user, question: str, key: str = None) -> str:
         # La RÉFÉRENCE accompagne l'extrait : un contexte sans provenance n'est pas
         # vérifiable par l'utilisateur, et l'assistant doit pouvoir la citer — `source_ref` d'abord
         # (le chemin d'un FICHIER, dont `source_id` n'est qu'une empreinte ; `<app>:<pk>` sinon).
-        ref = (getattr(obj, 'source_ref', '') or getattr(obj, 'source_id', '')
+        # Un FICHIER se cite par son seul nom (`memory.index.citable_ref`) : un extrait partagé
+        # par un autre compte ne dit pas où il range ses fichiers (2026-12-01).
+        from wama.common.memory.index import citable_ref
+        ref = (citable_ref(getattr(obj, 'source_id', ''), getattr(obj, 'source_ref', ''))
                or getattr(obj, 'subject', '')
                or f"memoire#{getattr(obj, 'pk', '?')}")
         extraits.append(f"[{ref}] {contenu}")

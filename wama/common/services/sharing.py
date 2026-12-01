@@ -819,13 +819,20 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     title = f"{user.username} vous partage « {_label(target)} »"
     body = (f"{_family_label(target)} — {mode['icon']} {mode['label']} : {what}. "
             f"Vous le retrouvez {_where(target)}, et dans « Mes partages ».")
-    notify_in_app([recipient], 'share_received', title, body=body, url=_job_url(target, surface),
-                  app=target._meta.app_label, item=target)
+    _tell_person(recipient, 'share_received', title, body, _job_url(target, surface), target)
+    return {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
+            'objects': len(objects)}
+
+
+def _tell_person(recipient, kind, title, body, url, target) -> None:
+    """Prévenir UNE personne d'un partage qui la vise : dans WAMA, et par e-mail selon son profil
+    — un partage à une personne est le seul qui envoie un e-mail (`WAMA_COLLABORATION §5.2`)."""
+    from wama.common.utils.notifications import notify_in_app, notify_user
+    notify_in_app([recipient], kind, title, body=body, url=url, app=target._meta.app_label,
+                  item=target)
     profile = getattr(recipient, 'profile', None)
     if profile is None or getattr(profile, 'notify_email', True):
         notify_user(recipient, f"[WAMA] {title}", body)
-    return {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
-            'objects': len(objects)}
 
 
 def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
@@ -836,8 +843,7 @@ def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
     ne se recrée pas ; un partage déjà accordé reste tel quel. Le destinataire est prévenu dans
     WAMA, avec « Accepter / Refuser » (`notification_panel`), et par e-mail selon son profil."""
     from wama.common.models import ObjectGrant
-    from wama.common.services.access_requests import _label
-    from wama.common.utils.notifications import notify_in_app, notify_user
+    from wama.common.services.access_requests import _label, request_page_url
 
     report = {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
               'objects': 1, 'pending': True}
@@ -851,14 +857,13 @@ def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
                                        surface=surface, beneficiary=recipient, level=mode['key'],
                                        state=ObjectGrant.STATE_OFFERED, offered=True,
                                        granted_by=user)
+    subject = consent_subject(target)
+    if subject:                           # le consentement validé se garde, comme au partage direct
+        _record_consent(user, target, PERSON_SCOPE, None, None, subject)
     title = f"{user.username} vous propose « {_label(target)} »"
     body = (f"{family.label} — {mode['icon']} {mode['label']}. Acceptez ou refusez : rien n'entre "
             f"{_where(target)} avant votre accord.")
-    notify_in_app([recipient], 'share_offered', title, body=body,
-                  url=f'/common/requests/{offer.pk}/', app=target._meta.app_label, item=target)
-    profile = getattr(recipient, 'profile', None)
-    if profile is None or getattr(profile, 'notify_email', True):
-        notify_user(recipient, f"[WAMA] {title}", body)
+    _tell_person(recipient, 'share_offered', title, body, request_page_url(offer), target)
     return report
 
 
@@ -879,11 +884,9 @@ def unshare_person(user, target, beneficiary) -> int:
     for i, line in enumerate(lines):
         revoke(user, line, notify=(i == len(lines) - 1))
     # Une PROPOSITION encore en attente se retire aussi : elle ne se répond plus.
-    from django.utils import timezone
-    withdrawn = ObjectGrant.objects.filter(
-        object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary,
-        state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered')).update(state=ObjectGrant.STATE_REVOKED,
-                                                answered_at=timezone.now())
+    from wama.common.services.access_requests import withdraw_offers
+    withdrawn = withdraw_offers(ObjectGrant.objects.filter(
+        object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary))
     return len(lines) + withdrawn
 
 

@@ -1077,7 +1077,8 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   collaboration n'aurait rien à accorder sur un document —, `share_scopes=('private', 'unit',
 >   'project')` et `share_main_unit_only` : l'unité principale seule. **Ni le public ni une unité
 >   ancêtre ne sont offerts** : l'un ouvrirait le rappel de tous les comptes au texte d'un seul,
->   l'autre celui de toute une université (relevé par les revérifications, à trancher par Fabien,
+>   l'autre celui de toute une université (relevé par les revérifications ; décidé par Fabien le
+>   même jour : *« on peut les laisser fermés tant qu'on n'a pas encore l'usage »*, le projet gardé,
 >   `WAMA_VISION_COMPLET §5.5`).
 >   Le contrat d'une famille partagée par la modale se garde sur les déclarations
 >   (`tests_registry_provenance.ModalSharedFamiliesTest`) ;
@@ -1124,6 +1125,17 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > choisir de le GARDER — « + Ajouter à mon RAG » sur le fichier, même endpoint que ①, niveau par
 > défaut du profil. Toujours un geste, jamais un ajout automatique (décision du 21/08). À
 > implémenter avec le port « Contexte », après la fin du portage de la card v4.
+> ⏳ **Précisé par Fabien le 2026-12-01** : *« ajouter des fichiers contextuels directement dans la
+> card sans pour autant les ajouter à son RAG. Ça donnerait la flexibilité de pouvoir ajouter
+> localement et ponctuellement du contexte […] À voir si on permet l'ajout au RAG dans le même
+> temps »* — et, complémentaire, *« un sélecteur en modale à partir du RAG dans la card d'entrée
+> v4 des apps »*. Deux gestes de la card d'entrée v4 de chaque app : ① le port « Contexte » (un ou
+> des fichiers lus pour l'appel, qui suivent la card ; une case « garder aussi dans mon RAG »,
+> décochée par défaut) ; ② « Depuis mon RAG » (choisir des documents déjà au RAG comme contexte de
+> cette card, sans rien redéposer). Les deux passent par la lecture du contexte d'une app (chemin de
+> prompt, `process_prompt_for`) — le même point que la lecture du RAG par le Describer (§7septies).
+> Plan à valider avec Fabien avant construction. À distinguer du nœud de sortie « Ajouter au RAG »
+> du Studio et de la card v4 de « Mon RAG », qui ALIMENTENT le RAG.
 
 ### Le niveau LABO est OPÉRATIONNEL depuis le 2026-08-22 — ce qui manquait n'était pas le LDAP
 

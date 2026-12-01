@@ -585,7 +585,9 @@ Fabien : « le même geste, la même modale ») — le niveau **projet** et le p
 sont livrés (`WAMA_MEMORY §7ter`). La modale commune offre aussi toute unité qui couvre le compte
 (université comprise) et le public : pour un document du RAG, son registre les ferme (l'unité
 principale et le projet seuls), parce que la règle 2 du §12 réserve l'extension hiérarchique à
-après la mesure d'usage. **À trancher par Fabien** : les ouvrir au RAG, ou les garder fermés.
+après la mesure d'usage — **décidé par Fabien le même jour** : *« on peut les laisser fermés tant
+qu'on n'a pas encore l'usage. Labo + utilisateur suffit actuellement »*, le projet gardé. À une
+personne, un document se PROPOSE et n'entre dans son rappel qu'après son accord.
 
 ## 5.6 Adaptateurs de modèle : compilation de format ✅🔄
 
