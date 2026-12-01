@@ -1343,7 +1343,7 @@ est un batch de 1 (pattern du Synthesizer). Cela garantit :
 > **État actuel (corrigé le 2026-10-31, mesuré) :** 🔄 le modèle de lot reste DÉCLARÉ par app,
 > mais sa sémantique est commune : `BatchMixin` et `QueueOrderMixin` (`common/models.py:256`,
 > `:227`), adoptés par les 10 apps, converter (`converter/models.py:24`) et imager
-> (`imager/models.py:398`) compris ; critères `batch_semantics` / `queue_order`. L'intention
+> (`imager/models.py:346`, renvoi recalé le 2026-12-01) compris ; critères `batch_semantics` / `queue_order`. L'intention
 > d'un `BaseBatch` abstrait (le modèle lui-même, pas seulement sa sémantique) reste ⏳.
 > ~~🚧 Chaque app a son propre modèle batch. À terme, extraire un
 > `BaseBatch` abstrait dans `wama/common/models.py`.~~
