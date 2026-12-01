@@ -12,6 +12,7 @@ indépendant de Google et de Bing.
 """
 from __future__ import annotations
 
+from wama.common.utils.source_ingest import is_remote
 from .base import BaseSearchEngine, SearchHit
 
 #: L'API rend le champ de description sous l'un de ces noms selon la surface interrogée —
@@ -29,7 +30,6 @@ class StaanEngine(BaseSearchEngine):
         hits = []
         for row in _rows(data):
             url = row.get('url') or ''
-            from wama.common.utils.source_ingest import is_remote
             if not is_remote(url):
                 continue
             hits.append(SearchHit(

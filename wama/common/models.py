@@ -2038,11 +2038,9 @@ class RagDocument(ScopedVisibility):
     La portée DESCEND aux fragments à chaque enregistrement (`save`) : c'est la copie dénormalisée
     que `RagChunk` exige de rafraîchir, faite ici une fois pour tous les gestes — l'ajout, le
     changement de niveau, la modale. Le rappel lit toujours la portée des FRAGMENTS ; le partage à
-    une personne, lui, se lit sur le document (`memory.store._visible_rag`)."""
-
-    #: La surface de partage de cette famille : la clé que la modale commune donne à
-    #: `/common/api/partage/<surface>/…` (`sharing.instance_model` la lit sur le modèle).
-    share_surface = 'rag'
+    une personne, lui, se lit sur le document (`memory.store._visible_rag`). Le partage de la
+    famille — surface, page, modes, portées — se DÉCLARE à son registre (`rag`,
+    `registries_builtin`), jamais ici."""
 
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='rag_documents')
     source_id = models.CharField(max_length=64, db_index=True)
@@ -2064,10 +2062,6 @@ class RagDocument(ScopedVisibility):
     def name(self) -> str:
         """Ce que disent la modale, une notification et « Mes partages » : la référence citée."""
         return self.source_ref or self.source_id
-
-    def get_absolute_url(self):
-        from django.urls import reverse
-        return reverse('common:rag')
 
     def chunks(self):
         return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)

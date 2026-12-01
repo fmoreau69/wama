@@ -580,6 +580,13 @@ est une conséquence de l'usage, pas un préalable d'architecture.
 (2026-10-20), un embedder passé à `qwen3-embedding:4b` avec réindexation complète (2026-10-19), un
 lot nocturne et un bouton « Vectoriser maintenant » (2026-10-16).
 
+*Constaté le 2026-12-01* : un document du RAG se partage par le geste des cards (décision de
+Fabien : « le même geste, la même modale ») — le niveau **projet** et le partage à une personne
+sont livrés (`WAMA_MEMORY §7ter`). ⚠ La modale commune offre aussi toute unité qui couvre le compte
+(université comprise) : c'est une extension hiérarchique que la règle 2 du §12 réservait à après la
+mesure d'usage. Le public, lui, n'est pas offert au RAG (son registre le déclare). **À trancher par
+Fabien** : garder l'université ouverte au RAG, ou borner sa modale à l'unité principale.
+
 ## 5.6 Adaptateurs de modèle : compilation de format ✅🔄
 
 À ne pas confondre avec la traduction linguistique : certains modèles imposent un schéma de

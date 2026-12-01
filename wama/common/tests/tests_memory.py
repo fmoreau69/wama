@@ -895,6 +895,8 @@ class RagLevelTest(TestCase):
 
     def test_what_cannot_change_is_refused_and_said(self):
         self.assertEqual(400, self._set('galaxie').status_code, "un niveau inconnu est refusé")
+        self.assertEqual(400, self._set('public').status_code,
+                         "le public n'est pas offert aux documents (registre `rag`, `share_scopes`)")
         self.assertEqual(404, self._set('unit', source_id='doc:absent').status_code)
         add_to_rag(self.other, 'le document d un collègue', source_ref='x', source_id='doc:lvl:2')
         self.assertEqual(404, self._set('unit', source_id='doc:lvl:2').status_code)
@@ -910,9 +912,9 @@ class RagLevelTest(TestCase):
         self._set('unit')
         page = self.client.get('/common/rag/').content.decode()
         document = RagDocument.objects.get(user=self.u, source_id='doc:lvl:1')
-        self.assertIn('rag-partager', page)
+        self.assertIn('rag-share', page)
         self.assertIn(f'data-pk="{document.pk}"', page)
-        self.assertIn("WamaShare.ouvrir('rag'", page)
+        self.assertIn('data-share-surface="rag"', page)
         self.assertNotIn('data-role="scope"', page, "le niveau ne se choisit plus dans la ligne")
         self.assertIn('data-f-niveau="RAG d&#x27;unité — Labo L"', page)
         self.assertIn('data-f-source="notes.md"', page)
@@ -974,6 +976,11 @@ class RagSharingTest(TestCase):
         self.assertEqual(200, state.status_code, state.content)
         offered = {p['valeur'] for p in state.json()['portees']}
         self.assertIn(ScopedVisibility.VIS_PROJECT, offered, "les portées sont celles des cards")
+        self.assertNotIn(ScopedVisibility.VIS_PUBLIC, offered, "bornées par le registre `rag`")
+        self.assertEqual(['read'], [m['key'] for m in state.json()['modes']])
+        self.assertNotEqual(200, self.client.post(self._url(), {'visibility': 'public'}).status_code)
+        self.assertNotEqual(200, self.client.post(
+            self._url(), {'person': self.member.username, 'mode': 'collaborate'}).status_code)
         r = self.client.post(self._url(), {'visibility': 'project', 'project_id': self.project.pk})
         self.assertEqual(200, r.status_code, r.content)
         self.assertEqual({(ScopedVisibility.VIS_PROJECT, self.project.pk)},
@@ -981,6 +988,10 @@ class RagSharingTest(TestCase):
                          "la portée descend aux fragments")
         self.assertEqual({'doc:share:1'}, self._recalled(self.member))
         self.assertEqual(set(), self._recalled(self.outsider))
+        from wama.common.memory.index import list_received_rag
+        self.assertEqual([(self.document.pk, False)],
+                         [(r['pk'], r['personnel']) for r in list_received_rag(self.member)])
+        self.assertEqual([], list_received_rag(self.outsider))
         mine = [d for d in list_rag(self.owner) if d['source_id'] == 'doc:share:1'][0]
         self.assertEqual(('project', str(self.project)), (mine['niveau'], mine['portee']))
 
@@ -991,6 +1002,11 @@ class RagSharingTest(TestCase):
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider, {'user'}),
                          "un document partagé à MOI se rappelle avec « mon RAG »")
+        self.client.force_login(self.outsider)
+        page = self.client.get('/common/rag/').content.decode()
+        self.assertIn('Partagés avec moi', page, "un partage se constate chez qui le reçoit")
+        self.assertIn('de rag_share_owner', page)
+        self.client.force_login(self.owner)
         self.assertEqual(set(), self._recalled(self.outsider, {'unit', 'project', 'public'}))
         # Le texte change : les fragments sont refaits, l'ancre et son partage restent.
         add_to_rag(self.owner, 'le protocole des essais de freinage, version 2, ' * 40,
@@ -1011,6 +1027,12 @@ class RagSharingTest(TestCase):
         self.assertFalse(RagDocument.objects.filter(pk=self.document.pk).exists())
         self.assertFalse(ObjectGrant.in_force().filter(object_type='common.RagDocument',
                                                        object_id=self.document.pk).exists())
+
+    def test_the_default_level_of_my_additions_stays_within_the_profile_choices(self):
+        r = self.client.post('/common/api/rag/preference/', {'niveau_defaut': 'project'})
+        self.assertEqual(400, r.status_code, "un partage au projet est un geste, jamais l'inertie")
+        self.assertEqual(200, self.client.post('/common/api/rag/preference/',
+                                               {'niveau_defaut': 'unit'}).status_code)
 
     def test_only_the_owner_reaches_the_dialog_and_my_shares_lists_the_document(self):
         from wama.common.services.sharing import shares_overview

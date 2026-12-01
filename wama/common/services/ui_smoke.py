@@ -7142,7 +7142,8 @@ def check_app_processing(app: str, url_path: str):
                 constats.append("⚠ aucun lien de téléchargement dans la card après succès")
             else:
                 lien = fin['telechargement']
-                if not lien.startswith('http'):
+                from wama.common.utils.source_ingest import is_remote
+                if not is_remote(lien):
                     lien = f"{BASE_URL.rstrip('/')}{lien}"
                 r = page.request.get(lien)
                 taille = len(r.body() or b'')
@@ -7510,7 +7511,8 @@ def check_app_batch_processing(app: str, url_path: str):
                 constats.append("⚠ aucun lien de téléchargement de lot après succès")
             else:
                 lien = fin['zip']
-                if not lien.startswith('http'):
+                from wama.common.utils.source_ingest import is_remote
+                if not is_remote(lien):
                     lien = f"{BASE_URL.rstrip('/')}{lien}"
                 r = page.request.get(lien)
                 octets = r.body() or b''

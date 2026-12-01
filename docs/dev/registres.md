@@ -198,7 +198,7 @@ Réconcilie le catalogue avec ce qui est réellement présent sur le disque. Une
 
 - **Clé** : `rag` — Dérivé à chaque affichage — toujours à jour
 - **Source** : Ce que l'utilisateur a confié au RAG (`common/memory/`, Postgres + pgvector)
-- **Provenance des éléments** : À son auteur — propriétaire et portée sur chaque élément — portée par `common.RagChunk` ; famille d'accès `rag_scope`
+- **Provenance des éléments** : À son auteur — propriétaire et portée sur chaque élément — portée par `common.RagDocument` ; famille d'accès `rag_scope`
 - **Page dans WAMA** : `/common/rag/`
 - **Doc** : [docs/construction/ia/WAMA_MEMORY.md](../construction/ia/WAMA_MEMORY.md)
 

@@ -2273,7 +2273,7 @@
 
             // Fallback to plain text (path only)
             const textData = event.dataTransfer.getData('text/plain');
-            if (textData && !textData.startsWith('http') && textData.includes('/')) {
+            if (textData && !WamaApp.isRemote(textData) && textData.includes('/')) {
                 return { path: textData };
             }
         }

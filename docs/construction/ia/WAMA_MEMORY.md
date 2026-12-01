@@ -1052,29 +1052,48 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   survit à un redécoupage ; la portée DESCEND aux fragments à chaque enregistrement
 >   (`RagDocument.save`), la copie dénormalisée que `RagChunk` exige de rafraîchir. La migration
 >   ancre les documents existants (2 sur la base réelle, 38 fragments, tous privés, aucune portée
->   divergente — compté avant) ; les fragments système, sans auteur, n'ont pas d'ancre ;
+>   divergente — compté avant) ; les fragments système, sans auteur, n'ont pas d'ancre. Un document
+>   écrit par le code d'avant la migration la reçoit au premier changement de niveau
+>   (`index.anchor_of`) ;
 > - **la portée se pose par `sharing.partager`**, pour un ajout comme pour un changement de niveau
 >   (`index._share`) : ses vérifications (une unité qui COUVRE le compte — département et
 >   université compris —, un projet dont il est membre), sa mémoire datée, les membres d'un projet
->   prévenus. `WRITE_LEVELS` = les quatre niveaux du rappel ; un niveau s'écrit comme le RAG
->   (`project`) ou comme la portée commune (`project:<id>`, `index.parse_level`). Sans cible : l'unité
->   principale, le projet unique ; à plusieurs projets, WAMA ne choisit pas ;
+>   prévenus. Les niveaux d'écriture (`index.write_levels`) sont ceux du rappel dont la portée est
+>   offerte par le registre ; un niveau s'écrit comme le RAG (`project`) ou comme la portée commune
+>   (`project:<id>`, lue par `sharing.scope_parts`). Sans cible : l'unité principale, le projet
+>   unique ; à plusieurs projets, WAMA ne choisit pas. Une unité désignée suit la règle commune ;
+>   un code d'unité se lit à UN endroit (`index._unit_by_code`, l'unité locale) ;
+> - **la déclaration** vit au REGISTRE `rag` (`registries_builtin`) — son domicile : la page
+>   (`url_name`), le libellé, et la ligne qui porte propriétaire et portée (`owner_model`, devenu
+>   `common.RagDocument`). Il déclare aussi ce que la modale offre : `share_modes=('read',)` — la
+>   collaboration n'aurait rien à accorder sur un document — et `share_scopes=('private', 'unit',
+>   'project')`. **Le public n'est pas offert** : il ouvrirait le rappel de tous les comptes au texte
+>   d'un seul (relevé par la revérification, à trancher par Fabien, `WAMA_VISION_COMPLET §5.5`).
+>   Le contrat d'une famille partagée par la modale se garde sur les déclarations
+>   (`tests_registry_provenance.ModalSharedFamiliesTest`) ;
 > - **le geste** : le bouton « Partager… » de chaque ligne de « Mon RAG » ouvre la modale des cards
->   (`wama-share.js`, surface `rag`). La route `api_partage` résout la surface par
->   `sharing.shareable_model` : une surface de file, sinon une instance qui DÉCLARE la sienne
->   (`share_surface` sur son modèle) — aucune famille n'est nommée dans le service. Le sélecteur de
->   portée propre au RAG (`rag_scopes`) est retiré ;
+>   (`wama-share.js`, surface = la clé du registre, lue par la page). La route `api_partage` résout
+>   la surface par `sharing.shareable_model` (une surface de file, sinon une famille déclarée,
+>   `sharing.instance_registries`) et offre les portées et modes déclarés (`offered_scopes`,
+>   `offered_modes`) ; `sharing.partager` refuse une portée non déclarée — aucune famille n'est
+>   nommée dans le service. Le sélecteur de portée propre au RAG (`rag_scopes`) est retiré ;
 > - **les personnes** : `share_with_person` sur l'ancre ; le rappel lit ces partages
 >   (`store._q_shared_in_person`), avec « mon RAG » quand on choisit ses niveaux ; le retrait du
->   document retire ses partages ; « Mes partages » le liste (`sharing.instance_models`), et la
->   notification mène à « Mon RAG » ;
+>   document retire ses partages ; « Mes partages » le liste (`sharing.instance_models`), et les
+>   notifications — partage, réponse, retrait — mènent à « Mon RAG » (`sharing.instance_page`, lu
+>   par `notifications._job_url`) avec un texte de document, pas de card ;
+> - **chez qui le reçoit** : « Mon RAG » montre « Partagés avec moi » (`index.list_received_rag`) —
+>   les documents d'autres comptes que son rappel peut retrouver, à son unité, à un de ses projets
+>   ou à lui nommément ; sans geste, seul l'auteur partage ou retire ;
+> - **le défaut de mes ajouts** reste dans les choix déclarés du profil (privé ou labo,
+>   `UserProfile.rag_niveau_defaut`) : un partage au projet est un geste, jamais l'inertie ;
 > - **l'assistant** : `set_rag_document_level` et les trois outils d'ajout prennent `project` et les
 >   quatre niveaux.
 > **Attesté** : `tests_memory.RagSharingTest` (projet comme niveau ; la modale partage au projet et la
 > portée descend ; une personne rappelée, gardée après redécoupage, puis retirée ; le retrait emporte
-> l'ancre et ses partages ; 404 pour un autre compte et « Mes partages »), `RagLevelTest` mis à jour.
-> ⚠ Le niveau **public** est offert, comme pour les cards : un document public entre dans le rappel
-> de tout compte qui n'a pas restreint ses niveaux.
+> l'ancre et ses partages ; 404 pour un autre compte et « Mes partages » ; public et collaboration
+> refusés ; « Partagés avec moi » ; le défaut des ajouts), `RagLevelTest` mis à jour,
+> `ModalSharedFamiliesTest`.
 > ⏳ Un outil de l'assistant pour partager à une PERSONNE (la modale n'en a pas, pour les cards non
 > plus).
 

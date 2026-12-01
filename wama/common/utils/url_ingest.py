@@ -175,7 +175,11 @@ def _get_page(url: str, **kwargs):
     from wama.common.utils.url_guard import guarded_request
     # Chaque saut est jugé AVANT d'être envoyé (`guarded_request`, 2026-11-06).
     resp = guarded_request('GET', url, headers=_BROWSER_HEADERS, timeout=20, **kwargs)
-    resp.raise_for_status()
+    try:
+        resp.raise_for_status()
+    except Exception:
+        resp.close()                     # une réponse en flux ne se laisse pas ouverte
+        raise
     return resp
 
 
@@ -185,23 +189,20 @@ def fetch_html_page(url: str, dest_dir: str) -> str:
 
     BORNÉE (2026-12-01, décision de Fabien) : une page, pas un fichier sans fin — la lecture
     s'arrête à `web_search.DEFAULT_MAX_BYTES`, la borne de la lecture d'une page pour le RAG (un
-    seul chiffre). Lue en flux : `resp.content` chargeait toute la réponse en mémoire avant de
-    l'écrire. Au-delà, le début de la page est gardé et le journal le dit."""
-    from wama.common.utils.web_search import DEFAULT_MAX_BYTES
+    seul chiffre), par la même lecture en flux (`web_search.read_bounded`) : `resp.content`
+    chargeait toute la réponse en mémoire. Au-delà, le début de la page est gardé et le journal le
+    dit."""
+    from wama.common.utils.web_search import DEFAULT_MAX_BYTES, read_bounded
     resp = _get_page(url, stream=True)
-    save_path = os.path.join(dest_dir, f"{_page_basename(url)}.html")
-    written = 0
     try:
-        with open(save_path, 'wb') as f:
-            for chunk in resp.iter_content(chunk_size=8192):
-                room = DEFAULT_MAX_BYTES - written
-                f.write(chunk[:room])
-                written += min(len(chunk), room)
-                if len(chunk) > room:
-                    logger.warning(f"[url_ingest] Page tronquée à {DEFAULT_MAX_BYTES} octets : {url}")
-                    break
+        data, cut = read_bounded(resp, DEFAULT_MAX_BYTES)
     finally:
         resp.close()
+    if cut:
+        logger.warning(f"[url_ingest] Page tronquée à {DEFAULT_MAX_BYTES} octets : {url}")
+    save_path = os.path.join(dest_dir, f"{_page_basename(url)}.html")
+    with open(save_path, 'wb') as f:
+        f.write(data)
     return save_path
 
 

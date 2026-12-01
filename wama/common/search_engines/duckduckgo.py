@@ -10,6 +10,7 @@ mais il DIT son indisponibilité au lieu de rendre une liste vide.
 """
 from __future__ import annotations
 
+from wama.common.utils.source_ingest import is_remote
 from .base import BaseSearchEngine, SearchEngineUnavailable, SearchHit
 
 _UA = {
@@ -55,7 +56,6 @@ class DuckDuckGoEngine(BaseSearchEngine):
             if not link or not link.get('href'):
                 continue
             url = _decode_href(link['href'])
-            from wama.common.utils.source_ingest import is_remote
             if not is_remote(url):
                 continue
             snippet = block.select_one('.result__snippet')

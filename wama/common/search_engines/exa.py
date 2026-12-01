@@ -11,6 +11,7 @@ pages entières dans un prompt à fenêtre étroite.
 """
 from __future__ import annotations
 
+from wama.common.utils.source_ingest import is_remote
 from .base import BaseSearchEngine, SearchHit
 
 #: Longueur de l'extrait demandé par résultat — de quoi juger la pertinence, pas de quoi
@@ -31,7 +32,6 @@ class ExaEngine(BaseSearchEngine):
         hits = []
         for row in (data.get('results') or []):
             url = row.get('url') or ''
-            from wama.common.utils.source_ingest import is_remote
             if not is_remote(url):
                 continue
             hits.append(SearchHit(

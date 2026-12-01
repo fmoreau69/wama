@@ -589,7 +589,11 @@ register(Registry(
     key='rag', label='Mon RAG', nature=DERIVED,
     source="Ce que l'utilisateur a confié au RAG (`common/memory/`, Postgres + pgvector)",
     url_name='common:rag', permission='auth',
-    provenance=OWNED, owner_model='common.RagChunk', access_kind='rag_scope',
+    provenance=OWNED, owner_model='common.RagDocument', access_kind='rag_scope',
+    # Un document se partage par la modale des cards (2026-12-01) : en lecture, et — en attendant
+    # la décision de Fabien sur l'extension hiérarchique (`WAMA_VISION_COMPLET §5.5`, §12 règle 2)
+    # — jusqu'au projet : le PUBLIC ouvrirait le rappel de tous les comptes au texte d'un seul.
+    share_modes=('read',), share_scopes=('private', 'unit', 'project'),
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Liste ce que CE compte a ajouté, lu en base à chaque affichage. L'entrée au RAG "
                 "est un geste explicite : rien ne s'y ajoute par balayage, donc rien à réconcilier.",

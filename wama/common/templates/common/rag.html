@@ -154,7 +154,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
   {% if docs %}
     {% comment %}Inspecteur auto-monté : le détail se dérive de la ligne elle-même.
     {% endcomment %}
-    <div id="ragListe" data-wama-inspecte=".rag-doc">
+    <div id="ragListe" data-wama-inspecte=".rag-doc" data-share-surface="{{ share_surface }}">
       {% for d in docs %}
       {% comment %}Les FAITS du document en facettes (`data-f-*`), que le volet lit (2026-11-26 :
       il n'avait que le texte brut de la ligne).{% endcomment %}
@@ -177,7 +177,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
           {% comment %}PARTAGER : la modale des cards (`wama-share.js`), sur l'ancre du document
           (`RagDocument`, surface `rag`) — portées unité, projet, public, et personnes (2026-12-01,
           Fabien : « c'est le même geste, la même modale »).{% endcomment %}
-          {% if d.pk %}<button type="button" class="btn btn-sm btn-outline-secondary rag-partager"
+          {% if d.pk %}<button type="button" class="btn btn-sm btn-outline-secondary rag-share"
                   data-pk="{{ d.pk }}" title="Partager ce document">Partager…</button>{% endif %}
           {% if d.url_item %}
           <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}"
@@ -204,6 +204,25 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
         </span>
       {% endif %}
     </div>
+  {% endif %}
+
+  {% if recus %}
+  {% comment %}PARTAGÉS AVEC MOI (2026-12-01) : les documents d'autres comptes que mon rappel peut
+  retrouver — à mon unité, à un de mes projets, ou à moi nommément (`index.list_received_rag`). Un
+  partage se constate aussi chez qui le reçoit ; ces lignes ne portent aucun geste : seul leur
+  auteur partage ou retire.{% endcomment %}
+  <h2 class="h6 mt-4">Partagés avec moi</h2>
+  <div class="rag-received" data-wama-inspecte=".rag-doc">
+    {% for r in recus %}
+    <div class="rag-doc" data-id="received-{{ r.pk }}"
+         data-f-niveau="{{ r.portee|default:'Moi' }}" data-f-source="{{ r.source_ref }}"
+         data-f-auteur="{{ r.proprietaire }}" data-f-fragments="{{ r.fragments }}">
+      <span class="rag-niveau">{% if r.personnel %}À moi{% else %}{{ r.portee }}{% endif %}</span>
+      <span class="ref">{{ r.source_ref }}</span>
+      <span class="meta">{{ r.fragments }} fragment{{ r.fragments|pluralize }} · de {{ r.proprietaire }}</span>
+    </div>
+    {% endfor %}
+  </div>
   {% endif %}
 </div>
 {% endblock %}
@@ -235,11 +254,12 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
 
   // Partager un document : la modale commune des cards, sur la surface `rag`. La liste se relit
   // à sa fermeture : le niveau affiché est celui que le serveur a posé.
-  document.querySelectorAll('.rag-doc .rag-partager').forEach(function (btn) {
+  document.querySelectorAll('.rag-doc .rag-share').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var ligne = btn.closest('.rag-doc');
       if (!window.WamaShare) { return; }
-      window.WamaShare.ouvrir('rag', btn.dataset.pk, ligne.dataset.fSource || '').then(function (modal) {
+      var surface = document.getElementById('ragListe').dataset.shareSurface;
+      window.WamaShare.ouvrir(surface, btn.dataset.pk, ligne.dataset.fSource || '').then(function (modal) {
         if (modal) { modal.addEventListener('hidden.bs.modal', function () { window.location.reload(); }, { once: true }); }
       });
     });

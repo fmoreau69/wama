@@ -226,7 +226,7 @@
             if (i >= tries.length) {
                 return Promise.reject(lastError || new Error('banque « ' + bank.label + ' » introuvable'));
             }
-            return fetch(tries[i].url, { credentials: tries[i].url.indexOf('http') === 0 ? 'omit' : 'same-origin' })
+            return fetch(tries[i].url, { credentials: WamaApp.isRemote(tries[i].url) ? 'omit' : 'same-origin' })
                 .then(function (r) {
                     if (!r.ok) throw new Error('HTTP ' + r.status);
                     return r.arrayBuffer().then(function (data) { return { data: data, from: tries[i].from }; });

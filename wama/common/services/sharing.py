@@ -65,13 +65,61 @@ def share_mode(key: str) -> dict:
 CURRENT_SHARE_MODE = SHARE_MODES[0]
 
 
+def instance_registries() -> dict:
+    """`{surface: registre}` des familles qui se partagent par la modale sans être des cards :
+    celles dont le REGISTRE déclare `share_modes` (un document du RAG, 2026-12-01). La surface est
+    la clé du registre, l'élément une ligne de son `owner_model`, sa page `url_name` : aucune
+    famille n'est nommée ici."""
+    from wama.common.registries import REGISTRIES
+    return {r.key: r for r in REGISTRIES.values() if r.share_modes}
+
+
 def instance_models() -> dict:
-    """`{surface: modèle}` des INSTANCES partageables qui ne sont pas des cards : celles dont le
-    modèle DÉCLARE `share_surface` (un document du RAG, `RagDocument`, 2026-12-01). La modale
-    commune les vise par cette clé (`/common/api/partage/<surface>/element/<pk>/`), comme une
-    surface de file : aucune n'est nommée ici."""
+    """`{surface: modèle}` des familles d'`instance_registries`."""
     from django.apps import apps
-    return {m.share_surface: m for m in apps.get_models() if getattr(m, 'share_surface', '')}
+    return {key: apps.get_model(r.owner_model) for key, r in instance_registries().items()}
+
+
+def instance_registry(obj):
+    """Le registre d'un élément (ou d'un modèle) partageable hors des files, sinon None."""
+    label = obj._meta.label
+    return next((r for r in instance_registries().values() if r.owner_model == label), None)
+
+
+def instance_page(obj) -> str:
+    """La page d'un élément partageable hors des files (`url_name` de son registre), sinon ''."""
+    from django.urls import reverse
+    registry = instance_registry(obj)
+    return reverse(registry.url_name) if registry is not None and registry.url_name else ''
+
+
+def offered_scopes(user, model) -> list:
+    """Les portées que `user` peut offrir à un élément de `model` : `portees_offrables`, bornées par
+    celles que son registre déclare (`share_scopes`) pour une famille hors des files."""
+    registry = instance_registry(model)
+    offers = portees_offrables(user)
+    if registry is None or not registry.share_scopes:
+        return offers
+    return [o for o in offers if o['valeur'] in registry.share_scopes]
+
+
+def offered_modes(model) -> list:
+    """Les modes de partage (`SHARE_MODES`) d'un élément de `model` : ceux que son registre déclare
+    (`share_modes`) pour une famille hors des files, tous pour une card."""
+    registry = instance_registry(model)
+    return [m for m in SHARE_MODES if registry is None or m['key'] in registry.share_modes]
+
+
+def _where(obj) -> str:
+    """Où le destinataire retrouve ce qu'on lui partage : sa file, ou la page de sa famille."""
+    registry = instance_registry(obj)
+    return (f"dans « {registry.label} »" if registry is not None else "dans votre file")
+
+
+def _family_label(obj) -> str:
+    """Le nom de la famille d'un élément dans une notification : l'app, ou le registre."""
+    registry = instance_registry(obj)
+    return registry.label if registry is not None else obj._meta.app_label
 
 
 def shareable_model(surface: str):
@@ -116,18 +164,17 @@ def shares_overview(user, limit: int = 200) -> dict:
         is_lot = entry._meta.model is batch_model_for(element_model)
         app = entry._meta.app_label
         shown = _shown_element(entry, is_lot, element_model)
-        # Une instance hors des files (`instance_models`) se dit par sa famille et sa page.
-        own_page = getattr(element_model, 'share_surface', '') and hasattr(entry, 'get_absolute_url')
+        # Une instance hors des files (`instance_registries`) se dit par sa famille et sa page.
+        family = instance_registry(element_model)
         row = {'app': app, 'surface': surface,
-               'app_label': (str(element_model._meta.verbose_name_plural) if own_page
-                             else app_identity(app)['label']),
+               'app_label': family.label if family is not None else app_identity(app)['label'],
                'pk': entry.pk, 'nature': 'lot' if is_lot else 'element',
                'label': _label(entry),
                'scope': scope_label(entry), 'scope_since': scope_since(entry),
                # La page de file de l'app (`journal.app_queue_url`, la lecture du journal) et,
                # pour un ÉLÉMENT, le crochet de l'inspecteur commun : le volet montre son
                # aperçu et son détail comme dans la file (`DetailRegistry.preview_url`).
-               'url': entry.get_absolute_url() if own_page else app_queue_url(app),
+               'url': instance_page(entry) if family is not None else app_queue_url(app),
                'preview_url': DetailRegistry.preview_url(surface, shown.pk) if shown else ''}
         if mine:
             # Les PERSONNES (partage nominatif, ou collaboration accordée sur demande) : une
@@ -263,9 +310,17 @@ def scope_value(element) -> str:
     return vis
 
 
+def scope_parts(scope: str) -> tuple:
+    """`(visibilité, cible)` d'une portée écrite dans la forme de `scope_choices` (`unit:<id>`,
+    `project:<id>`, `private`, `public`) — `cible` = l'id de l'unité ou du projet, sinon ''.
+    LA lecture de cette forme : `share_scope` et les niveaux du RAG (`memory.index.parse_level`)."""
+    visibility, _, target = (scope or ScopedVisibility.VIS_PRIVATE).strip().partition(':')
+    return visibility, target.strip()
+
+
 def share_scope(user, element, scope: str, consent: bool = False) -> dict:
     """Pose la portée `scope` (forme de `scope_choices`) par `partager`."""
-    visibility, _, target = (scope or ScopedVisibility.VIS_PRIVATE).partition(':')
+    visibility, target = scope_parts(scope)
     return partager(user, element, visibility,
                     org_unit_id=target if visibility == ScopedVisibility.VIS_UNIT else None,
                     project_id=target if visibility == ScopedVisibility.VIS_PROJECT else None,
@@ -521,6 +576,9 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     """
     if visibility not in PORTEES:
         raise RefusDePartage(f"portée inconnue : {visibility!r}")
+    family = instance_registry(element)
+    if family is not None and family.share_scopes and visibility not in family.share_scopes:
+        raise RefusDePartage(f"portée « {PORTEES[visibility]} » non offerte pour « {family.label} »")
     if not _porte_la_visibilite(element):
         # Une app non portée sur `ScopedVisibility` ne doit pas échouer en 500 : elle doit
         # DIRE qu'elle n'est pas partageable (grille : critère `shareable_models`).
@@ -655,8 +713,8 @@ def _notify_project_members(owner, obj, project_id) -> int:
     project = Project.objects.filter(pk=project_id).first()
     return notify_in_app(list(members), 'share_received',
                          f"{owner.username} partage « {_label(obj)} » avec le projet {project}",
-                         body=f"{obj._meta.app_label} — 👁 Lecture seule. Vous le retrouvez dans "
-                              "votre file, et dans « Mes partages ».",
+                         body=f"{_family_label(obj)} — 👁 Lecture seule. Vous le retrouvez "
+                              f"{_where(obj)}, et dans « Mes partages ».",
                          url=_job_url(obj), app=obj._meta.app_label, item=obj)
 
 
@@ -678,9 +736,9 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
         raise RefusDePartage("seul le propriétaire peut partager")
     if recipient is None or recipient.pk == user.pk:
         raise RefusDePartage("choisissez une autre personne que vous")
-    mode = next((m for m in SHARE_MODES if m['key'] == level), None)
+    mode = next((m for m in offered_modes(type(target)) if m['key'] == level), None)
     if mode is None:
-        raise RefusDePartage(f"mode inconnu : {level!r}")
+        raise RefusDePartage(f"mode inconnu ou non offert ici : {level!r}")
     if not mode['available']:
         raise RefusDePartage(f"le mode « {mode['label']} » n'existe pas encore")
 
@@ -715,10 +773,11 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
 
     what = ("vous pouvez en modifier les réglages et le relancer ; la suppression reste à son "
             "propriétaire" if level == ObjectGrant.LEVEL_COLLABORATE else
+            "vous pouvez le consulter" if instance_registry(target) is not None else
             "vous pouvez le voir, le télécharger et le dupliquer")
     title = f"{user.username} vous partage « {_label(target)} »"
-    body = (f"{target._meta.app_label} — {mode['icon']} {mode['label']} : {what}. "
-            "Vous le retrouvez dans votre file, et dans « Mes partages ».")
+    body = (f"{_family_label(target)} — {mode['icon']} {mode['label']} : {what}. "
+            f"Vous le retrouvez {_where(target)}, et dans « Mes partages ».")
     notify_in_app([recipient], 'share_received', title, body=body, url=_job_url(target, surface),
                   app=target._meta.app_label, item=target)
     profile = getattr(recipient, 'profile', None)

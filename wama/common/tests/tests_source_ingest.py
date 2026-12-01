@@ -184,7 +184,14 @@ class IsRemoteHasASingleHomeTest(SimpleTestCase):
     """« Est-ce une adresse web ? » se lit à `source_ingest.is_remote`, dans les trois mondes, le
     code GÉNÉRÉ des jumelles compris (2026-12-01, demande de Fabien : « il faut tout aligner »).
     Huit recopies vivaient à côté, une sans passage en minuscules. Relevé par AST : un appel
-    `.startswith(...)` dont le tuple porte `http://` et `https://`."""
+    `.startswith(...)` dont le tuple porte `http://` et `https://`, ou qui teste le seul préfixe
+    `http` (`'http'`, `'http:'`, `'http://'` — la revérification du jour en a trouvé deux dans le
+    harnais nocturne). Côté navigateur, la règle a SON domicile, `WamaApp.isRemote`
+    (`wama-app-base.js`) : relevé par motif sur les `.js`. Tester `https://` seul est une autre
+    question (« est-ce sûr ? », `wama-capture.js`), que la garde ne confond pas."""
+
+    #: Les préfixes qui posent la question « est-ce une adresse ? » quand on les teste seuls.
+    GENERIC_PREFIXES = {'http', 'http:', 'http://'}
 
     #: Les seules exceptions, chacune avec sa raison.
     DECLARED_GAPS = {
@@ -200,12 +207,16 @@ class IsRemoteHasASingleHomeTest(SimpleTestCase):
         except (SyntaxError, UnicodeDecodeError):
             return False
         for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == 'startswith' and node.args
-                    and isinstance(node.args[0], ast.Tuple)):
-                values = {e.value for e in node.args[0].elts if isinstance(e, ast.Constant)}
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'startswith' and node.args):
+                continue
+            arg = node.args[0]
+            if isinstance(arg, ast.Tuple):
+                values = {e.value for e in arg.elts if isinstance(e, ast.Constant)}
                 if {'http://', 'https://'} <= values:
                     return True
+            elif isinstance(arg, ast.Constant) and arg.value in IsRemoteHasASingleHomeTest.GENERIC_PREFIXES:
+                return True
         return False
 
     def test_no_module_recopies_the_rule(self):
@@ -220,6 +231,22 @@ class IsRemoteHasASingleHomeTest(SimpleTestCase):
             and self._recopies(p))
         self.assertEqual(sorted(['wama/common/utils/source_ingest.py', *self.DECLARED_GAPS]),
                          found)
+
+    def test_no_script_recopies_the_rule(self):
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+        base = Path(settings.BASE_DIR)
+        rule = re.compile(r"""startsWith\(\s*['"]http:?(//)?['"]"""
+                          r"""|indexOf\(\s*['"]http:?(//)?['"]\s*\)\s*===?\s*0"""
+                          r"""|/\^https\?:""")
+        found = sorted(
+            str(p.relative_to(base)).replace('\\', '/')
+            for world in ('wama', 'wama_lab', 'wama_data') for p in (base / world).rglob('*.js')
+            if 'vendors' not in p.parts and 'vendor' not in p.parts and not p.name.endswith('.min.js')
+            and rule.search(p.read_text(encoding='utf-8', errors='replace')))
+        self.assertEqual(['wama/common/static/common/js/wama-app-base.js'], found)
 
 
 class WebPageIsKeptAsHtmlTest(SimpleTestCase):

@@ -1958,7 +1958,16 @@
     }).catch(function () { toast('Copie impossible', 'error'); });
   }
 
+  /**
+   * « Est-ce une adresse web ? » — `http://` ou `https://`, casse et espaces ignorés : LA règle du
+   * serveur (`source_ingest.is_remote`), pour le navigateur (2026-12-01, « il faut tout aligner »).
+   */
+  function isRemote(ref) {
+    return /^https?:\/\//i.test(String(ref == null ? '' : ref).trim());
+  }
+
   global.WamaApp = {
+    isRemote: isRemote,
     copyText: copyText,
     loadScript: loadScript,
     loadStyle: loadStyle,

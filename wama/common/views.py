@@ -1826,7 +1826,6 @@ def rag_preference(request):
     VIDE — « ne rien utiliser » est un choix légitime, pas une valeur manquante (d'où le
     marqueur explicite plutôt qu'une liste absente, qu'on ne saurait pas distinguer d'un
     formulaire incomplet)."""
-    from .memory.index import WRITE_LEVELS
     from .memory.store import NIVEAUX_RAG
 
     prof = getattr(request.user, 'profile', None)
@@ -1836,7 +1835,9 @@ def rag_preference(request):
     champs = []
     niveau = (request.POST.get('niveau_defaut') or '').strip()
     if niveau:
-        if niveau not in WRITE_LEVELS:
+        # Les choix DÉCLARÉS du champ : un partage plus large que le labo reste un geste, jamais
+        # le défaut de tous les ajouts (`UserProfile.rag_niveau_defaut`).
+        if niveau not in dict(prof._meta.get_field('rag_niveau_defaut').choices):
             return JsonResponse({'erreur': f"niveau non ouvert : {niveau}"}, status=400)
         prof.rag_niveau_defaut = niveau
         champs.append('rag_niveau_defaut')
@@ -1866,8 +1867,10 @@ def rag_view(request):
     from django.urls import reverse
 
     from .app_registry import app_identity
-    from .memory.index import SOURCE_ORIGINS, WRITE_LEVELS, list_rag
+    from .memory.index import SOURCE_ORIGINS, list_rag, list_received_rag, write_levels
     from .memory.store import NIVEAUX_RAG
+    from .models import RagDocument
+    from .services.sharing import instance_registry
     from .services.calendar import next_occurrence
     from .services.journal import app_queue_url
 
@@ -1908,7 +1911,7 @@ def rag_view(request):
     brut = getattr(prof, 'rag_niveaux_rappel', None) if prof else None
     rappel = list(NIVEAUX_RAG) if brut is None else list(brut)
     facettes = [{'cle': 'niveau', 'label': 'Niveau', 'tous': 'Tous les niveaux',
-                 'options': {n: LIBELLE[n] for n in WRITE_LEVELS},
+                 'options': {n: LIBELLE[n] for n in write_levels()},
                  'valeur': niveau_actif or 'all'}]
 
     return render(request, 'common/rag.html', {
@@ -1922,7 +1925,10 @@ def rag_view(request):
         'facettes': facettes,
         'q': q,
         'url_reset': reverse('common:rag'),
-        'niveaux_ecriture': [(n, LIBELLE[n]) for n in WRITE_LEVELS],
+        # Le défaut de mes ajouts : les choix DÉCLARÉS du champ du profil (privé ou labo).
+        'niveaux_ecriture': ([(n, LIBELLE.get(n, label)) for n, label
+                              in prof._meta.get_field('rag_niveau_defaut').choices]
+                             if prof else []),
         'niveaux_rappel': [(n, LIBELLE[n], n in rappel) for n in NIVEAUX_RAG],
         'niveau_defaut': getattr(prof, 'rag_niveau_defaut', 'user') if prof else 'user',
         # Un profil sans affiliation RECONNUE ne peut pas publier au labo : on le DIT sur la
@@ -1930,6 +1936,10 @@ def rag_view(request):
         # ne liste que les unités RÉSOLUES (une `OrgUnit` existe) : proposer un code que
         # l'annuaire ignore offrirait un choix qui échouerait ensuite.
         'unites': unites,
+        # La surface de partage d'un document : la clé du registre qui le déclare.
+        'share_surface': instance_registry(RagDocument).key,
+        # Ce qu'on m'a partagé : un partage se CONSTATE aussi chez qui le reçoit.
+        'recus': list_received_rag(request.user),
         # « Mon RAG » : liste de documents, tout est dans le corps (WAMA_VOLETS §2).
         'volet': volet(medias=False, actions=False),
     })
@@ -2239,7 +2249,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
     from django.shortcuts import get_object_or_404
     from wama.common.services.access_requests import AccessRequestRefused
     from wama.common.services.sharing import (ConsentRequired, RefusDePartage, etat, partager,
-                                              partager_lot, portees_offrables, shareable_model)
+                                              partager_lot, shareable_model)
     from wama.common.utils.batch_common import batch_model_for_app
 
     if nature not in ('element', 'lot'):
@@ -2261,11 +2271,13 @@ def api_partage(request, surface: str, nature: str, pk: int):
 
     if request.method == 'GET':
         # `modes` (2026-10-03) : les modes DÉCLARÉS, la modale grise ceux qui n'existent pas encore.
-        from wama.common.services.sharing import SHARE_MODES
+        # Portées et modes : ceux que la famille déclare (`offered_scopes`, `offered_modes`) —
+        # toutes celles du compte pour une card.
+        from wama.common.services.sharing import offered_modes, offered_scopes
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
                              'etat': etat(cible),
-                             'portees': portees_offrables(request.user),
-                             'modes': list(SHARE_MODES)})
+                             'portees': offered_scopes(request.user, modele_element),
+                             'modes': offered_modes(modele_element)})
 
     if request.method != 'POST':
         return JsonResponse({'error': 'méthode non autorisée'}, status=405)

@@ -76,12 +76,13 @@ class ResolutionLocaleTests(TestCase):
                          "de partage — c'est une fuite de visibilité, pas un détail")
 
     def test_la_resolution_RAG_choisit_l_unite_locale(self):
-        from wama.common.memory.index import _resolve_unit
+        # Une unité NOMMÉE par son code (le niveau « unité » du RAG, `_scope_of`) : la locale.
+        from wama.common.memory.index import _scope_of
         u = User.objects.create_user('org_rag', password='x')
         _affilier(u, 'LESCOT')
-        unite, err = _resolve_unit(User.objects.get(pk=u.pk), 'LESCOT')
+        visibility, unit_id, _, err = _scope_of(User.objects.get(pk=u.pk), 'unit', 'LESCOT')
         self.assertEqual(err, '')
-        self.assertEqual(unite.id, self.mien.id)
+        self.assertEqual(unit_id, self.mien.id)
 
     def test_aucune_resolution_interne_ne_contourne_local(self):
         # 🔴 Propriété de SOURCE, pas de comportement — parce que le défaut qu'on traque est

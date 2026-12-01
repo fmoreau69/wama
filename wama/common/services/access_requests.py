@@ -174,7 +174,7 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     personne (`TransferConsentRequired` remonte, la page le fait valider). Rend un compte-rendu."""
     from wama.common.services.card_transfer import transfer_card, transfer_lot
     from wama.common.utils.batch_common import batch_model_for_app
-    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.notifications import _job_url, notify_in_app
     from wama.common.utils.preview_registry import PreviewRegistry
     obj = target(grant)
     if obj is None:
@@ -204,13 +204,13 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
         notify_in_app([grant.beneficiary], 'access_request_refused',
                       f"{owner.username} a refusé votre demande",
                       body=f"« {_label(obj)} » ({obj._meta.app_label}) reste à {owner.username}.",
-                      url=f'/{obj._meta.app_label}/')
+                      url=_job_url(obj))
     elif grant.level == ObjectGrant.LEVEL_COLLABORATE:
         notify_in_app([grant.beneficiary], 'access_granted',
                       f"{owner.username} vous a accordé la collaboration",
                       body=(f"« {_label(obj)} » ({obj._meta.app_label}) : vous pouvez en modifier "
                             "les réglages et le relancer. La suppression reste au propriétaire."),
-                      url=f'/{obj._meta.app_label}/')
+                      url=_job_url(obj))
     return {'state': grant.state, **report}
 
 
@@ -242,7 +242,7 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
     IMMÉDIAT sur les gestes suivants (les contrôles lisent les droits à chaque geste), un
     traitement déjà lancé va à son terme, le bénéficiaire est prévenu (`notify`).
     Les lignes que le droit couvrait au lot ou à ses éléments partent avec lui (`_covered_lines`)."""
-    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.notifications import _job_url, notify_in_app
     obj = target(grant)
     if obj is None or getattr(obj, 'user_id', None) != owner.pk:
         raise AccessRequestRefused('seul le propriétaire retire un droit')
@@ -265,7 +265,7 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
                             + ("vous la voyez encore, sans pouvoir la modifier. " if still_sees
                                else "elle n'est plus partagée avec vous. ")
                             + "Un traitement déjà lancé va à son terme."),
-                      url=f'/{obj._meta.app_label}/')
+                      url=_job_url(obj))
     return grant
 
 

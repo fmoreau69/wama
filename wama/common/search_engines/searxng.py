@@ -13,6 +13,7 @@ il le déplace sur l'IP du labo.
 """
 from __future__ import annotations
 
+from wama.common.utils.source_ingest import is_remote
 from .base import BaseSearchEngine, SearchEngineUnavailable, SearchHit
 
 
@@ -29,7 +30,6 @@ class SearxngEngine(BaseSearchEngine):
         hits = []
         for row in rows:
             url = row.get('url') or ''
-            from wama.common.utils.source_ingest import is_remote
             if not is_remote(url):
                 continue
             hits.append(SearchHit(

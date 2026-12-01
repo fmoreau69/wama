@@ -1050,9 +1050,9 @@ MECHANISMS = (
               "(`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est "
               "refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi "
               "la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une "
-              "INSTANCE hors des files se partage par la même modale en DÉCLARANT sa surface "
-              "(`share_surface` sur son modèle, `sharing.instance_models`) — le document du RAG "
-              "(`RagDocument`, surface `rag`), « Mes partages » compris",
+              "famille hors des files se partage par la même modale quand son REGISTRE le "
+              "déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le "
+              "document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
@@ -1177,8 +1177,8 @@ MECHANISMS = (
               "l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU "
               "d'un document se change après coup (`set_rag_level`, outil `set_rag_document_level`) ; "
               "depuis le 2026-12-01 il se PARTAGE par la modale des cards, sur son ancre "
-              "`RagDocument` : unité, projet, public, personnes — le rappel suit, un redécoupage "
-              "ne perd rien. Depuis le 2026-12-01, le nœud de SORTIE "
+              "`RagDocument` : unité, projet, personnes (jamais le public, registre `rag`) — le "
+              "rappel suit, un redécoupage ne perd rien, le destinataire le voit sur sa page. Depuis le 2026-12-01, le nœud de SORTIE "
               "« Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément "
               "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',
@@ -1764,7 +1764,9 @@ MECHANISMS = (
     # borné à un prompt (recherche sans clé + lecture plafonnée, chaque lecture via url_guard).
     Mechanism('web_search', 'Recherche & lecture web',
               "Recherche internet + page → texte plafonné (octets ET caractères) pour "
-              "l'investigation de l'assistant (outils search_web/read_web_page)",
+              "l'investigation de l'assistant (outils search_web/read_web_page). La lecture "
+              "bornée en flux (`read_bounded`, 2026-12-01) est aussi celle d'une page enregistrée "
+              "par une card (`url_ingest.fetch_html_page`) : une borne, une lecture",
               'wama/common/utils/web_search.py', 'docs/construction/ia/WAMA_LLM.md',
               symbol='search_web',
               depends_on=('search_engines',)),

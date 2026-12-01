@@ -69,6 +69,23 @@ def search_web(query: str, max_results: int = 5, user=None) -> list:
     return [hit.to_dict() for hit in hits[:max_results]]
 
 
+def read_bounded(resp, max_bytes: int = DEFAULT_MAX_BYTES) -> tuple:
+    """Le corps d'une réponse lue EN FLUX, borné : `(octets, tronqué)` — au plus `max_bytes`
+    octets, coupés à l'octet près. LA lecture bornée d'une page (2026-12-01) : la page lue pour
+    le RAG et l'assistant (`read_web_page`) et la page enregistrée par une card
+    (`url_ingest.fetch_html_page`) — elles en avaient chacune une, l'une jetait le morceau qui
+    dépassait, l'autre le coupait. La réponse reste à fermer par l'appelant."""
+    parts, size = [], 0
+    for chunk in resp.iter_content(chunk_size=8192):
+        room = max_bytes - size
+        if len(chunk) > room:
+            parts.append(chunk[:room])
+            return b''.join(parts), True
+        parts.append(chunk)
+        size += len(chunk)
+    return b''.join(parts), False
+
+
 def read_web_page(url: str,
                   max_bytes: int = DEFAULT_MAX_BYTES,
                   max_chars: int = DEFAULT_MAX_CHARS) -> dict:
@@ -99,13 +116,7 @@ def read_web_page(url: str,
                     'error': f"Type non lisible ici : {ctype or 'inconnu'} — cette brique lit "
                              f"des pages ; un média se télécharge par url_ingest."}
 
-        total, morceaux, tronque_octets = 0, [], False
-        for morceau in resp.iter_content(chunk_size=8192):
-            total += len(morceau)
-            if total > max_bytes:
-                tronque_octets = True
-                break
-            morceaux.append(morceau)
+        raw, bytes_cut = read_bounded(resp, max_bytes)
     finally:
         resp.close()
 
@@ -115,7 +126,6 @@ def read_web_page(url: str,
     # `<meta>`, marque d'ordre, puis devinette) — ce que garde la voie des cards, qui enregistre la
     # page telle quelle (`url_ingest.fetch_html_page`). Un encodage dans l'en-tête fait foi.
     from bs4.dammit import UnicodeDammit
-    raw = b''.join(morceaux)
     brut = (raw.decode(resp.encoding or 'utf-8', errors='replace') if 'charset=' in ctype
             else UnicodeDammit(raw, is_html='html' in ctype).unicode_markup
             or raw.decode('utf-8', errors='replace'))
@@ -128,5 +138,5 @@ def read_web_page(url: str,
         'url': url,
         'final_url': getattr(resp, 'url', url),
         'text': texte,
-        'truncated': tronque_octets or tronque_chars,
+        'truncated': bytes_cut or tronque_chars,
     }

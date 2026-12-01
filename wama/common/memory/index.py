@@ -38,6 +38,8 @@ from __future__ import annotations
 import hashlib
 import logging
 
+from .store import NIVEAUX_RAG
+
 logger = logging.getLogger(__name__)
 
 #: Taille de découpe, en caractères. ~800 tient largement dans la fenêtre de l'embedder
@@ -50,15 +52,23 @@ CHUNK_SIZE = 800
 #: introuvable : ni l'un ni l'autre des deux fragments ne la contient en entier.
 CHUNK_OVERLAP = 120
 
-#: Niveaux d'ÉCRITURE : ceux du rappel (`store.NIVEAUX_RAG`), tous, depuis le 2026-12-01 (Fabien :
-#: « le niveau projet est juste un niveau parmi les niveaux […] c'est le même geste »). Ce qu'un
-#: compte peut OFFRIR à chacun (quelle unité, quel projet) est la règle commune du partage
-#: (`sharing.portees_offrables`), vérifiée par `sharing.partager` — jamais une règle du RAG.
-WRITE_LEVELS = ('user', 'unit', 'project', 'public')
 
 #: Un niveau du RAG dans la langue de la portée commune (`ScopedVisibility`) : seul « mon RAG »
 #: porte un autre nom (`private`).
 LEVEL_VISIBILITY = {'user': 'private', 'unit': 'unit', 'project': 'project', 'public': 'public'}
+
+
+def write_levels() -> tuple:
+    """Les niveaux d'ÉCRITURE : ceux du rappel (`store.NIVEAUX_RAG`) dont la portée est offerte aux
+    documents par le registre qui les déclare (`share_scopes`, `sharing.instance_registry`) — le
+    projet depuis le 2026-12-01 (Fabien : « le niveau projet est juste un niveau parmi les
+    niveaux […] c'est le même geste »). Ce qu'un compte peut offrir à chacun (quelle unité, quel
+    projet) est la règle commune du partage, vérifiée par `sharing.partager`."""
+    from ..models import RagDocument
+    from ..services.sharing import instance_registry
+    registry = instance_registry(RagDocument)
+    scopes = registry.share_scopes if registry is not None else ()
+    return tuple(level for level in NIVEAUX_RAG if not scopes or LEVEL_VISIBILITY[level] in scopes)
 
 #: D'où vient un document, lu au préfixe de son `source_id` (posé par le geste qui l'a ajouté) —
 #: ce que « Mon RAG » et son volet disent. Un préfixe absent d'ici est une clé d'APP (`<app>:<pk>`).
@@ -68,9 +78,13 @@ SOURCE_ORIGINS = {'url': 'Page web', 'file': 'Fichier', 'adhoc': 'Texte'}
 def parse_level(level):
     """`(niveau, cible)` d'un niveau écrit comme le RAG l'écrit (`user`, `unit`…) ou comme la
     portée commune l'écrit (`private`, `unit:<id>`, `project:<id>` — `sharing.scope_choices`) :
-    les deux vocabulaires ne font qu'un. `cible` = l'id de l'unité ou du projet, sinon ''."""
-    kind, _, target = (level or '').strip().partition(':')
-    return ('user' if kind == 'private' else kind), target.strip()
+    les deux vocabulaires ne font qu'un. `cible` = l'id de l'unité ou du projet, sinon ''. La
+    forme commune se lit par `sharing.scope_parts` ; un niveau vide reste vide (refusé)."""
+    from ..services.sharing import scope_parts
+    if not (level or '').strip():
+        return '', ''
+    kind, target = scope_parts(level)
+    return ('user' if kind == 'private' else kind), target
 
 
 def _scope_of(user, level, org_unit=None, project=None):
@@ -83,22 +97,16 @@ def _scope_of(user, level, org_unit=None, project=None):
     comme pour les unités. La portée elle-même est vérifiée par `sharing.partager`."""
     from ..models import Project, user_projects
     kind, target = parse_level(level)
-    if kind not in WRITE_LEVELS:
-        return None, None, None, f"niveau inconnu {level!r} — ouverts : {', '.join(WRITE_LEVELS)}"
+    if kind not in write_levels():
+        return None, None, None, (f"niveau inconnu ou non ouvert {level!r} — ouverts : "
+                                  f"{', '.join(write_levels())}")
     visibility = LEVEL_VISIBILITY[kind]
     if kind == 'unit':
         if target:
             return visibility, target, None, ''
-        if org_unit:
-            # Une unité NOMMÉE : celle qui couvre le compte, la règle du partage commun (vérifiée
-            # par `sharing.partager`) — plus la seule affiliation directe d'avant le 2026-12-01.
-            from ..models import OrgUnit
-            unit = (org_unit if isinstance(org_unit, OrgUnit)
-                    else OrgUnit.local().filter(code=org_unit).first())
-            if unit is None:
-                return None, None, None, f"unité inconnue : {org_unit!r}"
-            return visibility, unit.pk, None, ''
-        unit, reason = _resolve_unit(user, None)
+        # Une unité NOMMÉE : toute unité qui couvre le compte, la règle du partage commun
+        # (vérifiée par `sharing.partager`) ; sinon l'unité principale.
+        unit, reason = _unit_by_code(org_unit) if org_unit else _resolve_unit(user)
         return (visibility, unit.pk, None, '') if unit is not None else (None, None, None, reason)
     if kind == 'project':
         project = target or str(project or '').strip()
@@ -311,7 +319,7 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
     if not text:
         return _refusal("cet élément ne porte pas de texte à indexer")
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in WRITE_LEVELS:
+    if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text,
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
@@ -379,7 +387,7 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
                         f"(document scanné ?){next_step}")
 
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in WRITE_LEVELS:
+    if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
     # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom
     # ne diffère que par la casse sont deux documents).
@@ -403,7 +411,7 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in WRITE_LEVELS:
+    if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
                      niveau=level, org_unit=unit, project=project)
@@ -439,7 +447,7 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     if not is_remote(url):
         return _refusal("une adresse web commence par http:// ou https://")
     level, unit = _gesture_level(user, level, org_unit)
-    if parse_level(level)[0] not in WRITE_LEVELS:
+    if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
     try:
         page = read_web_page(url, max_chars=WEB_PAGE_MAX_CHARS)
@@ -499,7 +507,7 @@ def set_rag_level(user, source_id, *, level, org_unit='', project=''):
 
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
-    document = RagDocument.objects.filter(user=user, source_id=(source_id or '').strip()).first()
+    document = anchor_of(user, (source_id or '').strip())
     if document is None:
         return _refusal("document introuvable dans votre RAG", 404)
     visibility, unit_id, project_id, reason = _scope_of(user, level, org_unit or None, project)
@@ -511,6 +519,50 @@ def set_rag_level(user, source_id, *, level, org_unit='', project=''):
     n = document.chunks().count()
     logger.info('[memory.index] %s passé au niveau %s (%s fragments)', source_id, level, n)
     return {'source_id': document.source_id, 'fragments': n, 'niveau': parse_level(level)[0]}
+
+
+def anchor_of(user, source_id):
+    """L'ancre (`RagDocument`) d'un document de `user`, ou None s'il n'a aucun fragment. Un document
+    dont les fragments n'ont pas d'ancre — écrits par le code d'avant la migration `common/0045`,
+    entre le dépôt et la relance — la reçoit ici, à la portée de ses fragments."""
+    from ..models import RagChunk, RagDocument
+
+    document = RagDocument.objects.filter(user=user, source_id=source_id).first()
+    if document is not None:
+        return document
+    first = RagChunk.objects.filter(user=user, source_id=source_id).order_by('ordinal').first()
+    if first is None:
+        return None
+    return RagDocument.objects.create(
+        user=user, source_id=source_id, source_ref=first.source_ref, visibility=first.visibility,
+        scope_org_unit_id=first.scope_org_unit_id, scope_project_id=first.scope_project_id)
+
+
+def list_received_rag(user):
+    """Les documents d'AUTRES comptes que le rappel de `user` peut retrouver : partagés à une unité
+    qui le couvre, à un projet dont il est membre, ou à lui en personne (2026-12-01). Ce que « Mon
+    RAG » montre sous « Partagés avec moi » : un partage doit pouvoir être CONSTATÉ, chez celui qui
+    le reçoit comme chez celui qui le fait (`WAMA_COLLABORATION §5.3`).
+
+    Rend [{'pk', 'source_ref', 'proprietaire', 'portee', 'personnel', 'fragments'}] — `personnel` :
+    partagé à `user` nommément. La lecture est celle de toute liste (`scoping.listable_by`)."""
+    from django.db.models import Count
+
+    from ..models import ObjectGrant, RagChunk, RagDocument
+    from ..services.sharing import scope_label
+    from ..utils.scoping import listable_by
+
+    documents = list(listable_by(RagDocument.objects.all(), user).exclude(user=user)
+                     .select_related('user', 'scope_org_unit', 'scope_project')
+                     .order_by('-created_at'))
+    named = set(ObjectGrant.visible_ids_for(user, RagDocument).values_list('object_id', flat=True))
+    counts = {(row['user_id'], row['source_id']): row['n'] for row in
+              RagChunk.objects.filter(user_id__in={d.user_id for d in documents},
+                                      source_id__in={d.source_id for d in documents})
+              .values('user_id', 'source_id').annotate(n=Count('id'))}
+    return [{'pk': d.pk, 'source_ref': d.name, 'proprietaire': d.user.get_username(),
+             'portee': scope_label(d), 'personnel': d.pk in named,
+             'fragments': counts.get((d.user_id, d.source_id), 0)} for d in documents]
 
 
 def list_rag(user, level: str = '', query: str = ''):
@@ -577,43 +629,38 @@ def lab_share_target(user):
     alors que le compte de Fabien en porte trois et que le partage refusait de trancher.
     *Une page qui promet ce que le code refuse est un bug d'interface, pas de présentation.*
     """
-    return _resolve_unit(user, None)
+    return _resolve_unit(user)
 
 
-def _resolve_unit(user, org_unit):
+def _unit_by_code(code):
+    """`(OrgUnit, '')` d'un code, ou `(None, raison)` — l'unité LOCALE (`OrgUnit.local()`) : un code
+    porté aussi par un autre établissement ne désigne jamais la sienne. Une `OrgUnit` passe telle
+    quelle. LA lecture d'une unité nommée, pour une unité désignée et pour l'unité principale."""
+    from ..models import OrgUnit
+    if isinstance(code, OrgUnit):
+        return code, ''
+    unit = OrgUnit.local().filter(code=code).first()
+    return (unit, '') if unit is not None else (None, f"unité inconnue : {code!r}")
+
+
+def _resolve_unit(user):
     """
-    Rend `(OrgUnit, '')` ou `(None, raison)`. STRICT sur deux points, délibérément :
-
-      • l'unité doit être une AFFILIATION DIRECTE de l'utilisateur — pas un ancêtre. C'est le
-        niveau « unité » SANS cible ; une unité désignée (la modale « Partager… », un code)
-        suit la règle du partage commun depuis le 2026-12-01 (`_scope_of`) : toute unité qui
-        couvre le compte, département et université compris ;
-      • avec PLUSIEURS affiliations, l'unité doit être nommée — deviner publierait dans la
-        mauvaise entité, et un partage raté ne se voit pas.
+    L'unité PRINCIPALE du compte : `(OrgUnit, '')` ou `(None, raison)` — le niveau « unité » sans
+    cible. Une unité désignée (la modale « Partager… », un code) suit la règle du partage commun
+    depuis le 2026-12-01 (`_scope_of`) : toute unité qui couvre le compte. Avec plusieurs
+    affiliations, rien n'est deviné : publier dans la mauvaise entité ne se voit pas.
     """
-    from ..models import OrgUnit, profile_org_codes
+    from ..models import profile_org_codes
 
     # L'unité d'une personne : la règle commune (`profile_org_codes`, son unité PRINCIPALE seule
     # depuis le 2026-11-25) — cette fonction en écrivait une copie, à plusieurs affiliations.
     codes = profile_org_codes(getattr(user, 'profile', None))
 
-    if org_unit is not None:
-        if isinstance(org_unit, OrgUnit):
-            unite = org_unit
-        else:
-            unite = OrgUnit.local().filter(code=org_unit).first()
-            if unite is None:
-                return None, f"unité inconnue : {org_unit!r}"
-        if unite.code not in codes:
-            return None, (f"pas d'affiliation directe à « {unite.code} » — publier dans une "
-                          "unité exige d'en être membre")
-        return unite, ''
-
     if len(codes) == 1:
-        unite = OrgUnit.local().filter(code=codes[0]).first()
-        if unite is None:
+        unit, _ = _unit_by_code(codes[0])
+        if unit is None:
             return None, f"l'affiliation « {codes[0]} » n'a pas d'OrgUnit correspondante"
-        return unite, ''
+        return unit, ''
     if not codes:
         return None, ("aucune unité principale sur le profil — elle vient de l'annuaire, et "
                       "se garde depuis « Mes données d'annuaire »")

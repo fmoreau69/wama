@@ -99,6 +99,35 @@ class ProvenanceMeetsTheAccessDecisionTest(SimpleTestCase):
             model._meta.get_field('owner')          # le filtre des catalogues lit `owner`
 
 
+class ModalSharedFamiliesTest(SimpleTestCase):
+    """Une famille qui se partage par la modale commune SANS être des cards (`share_modes`,
+    2026-12-01 : un document du RAG) : la route de la modale la vise par la clé de son registre et
+    une ligne de son `owner_model`. Le contrat se lit sur les DÉCLARATIONS, pour toute famille."""
+
+    def test_a_modal_shared_family_has_owned_rows_a_page_and_a_surface_of_its_own(self):
+        from django.urls import reverse
+        from wama.common.services.sharing import PORTEES, SHARE_MODES
+        from wama.common.utils.preview_registry import PreviewRegistry
+        shared = {k: r for k, r in _real_registries().items() if r.share_modes}
+        self.assertTrue(shared, "aucune famille partagée par la modale : le test ne mesurerait rien")
+        for key, r in shared.items():
+            model = apps.get_model(r.owner_model)
+            self.assertTrue(issubclass(model, ScopedVisibility), key)
+            self.assertEqual(model._meta.get_field('user').related_model._meta.label, 'auth.User',
+                             f"{key} : la modale ne partage que ce que son propriétaire `user` possède")
+            self.assertTrue(reverse(r.url_name), key)
+            self.assertNotIn(key, PreviewRegistry.list_registered(),
+                             f"{key} : la surface heurte une surface de file, la modale viserait l'autre")
+            self.assertLessEqual(set(r.share_modes), {m['key'] for m in SHARE_MODES}, key)
+            self.assertLessEqual(set(r.share_scopes), set(PORTEES), key)
+
+    def test_register_rejects_modal_sharing_for_a_family_without_owners(self):
+        with self.assertRaises(ValueError):
+            register(Registry(key='_t_share_system', label='x', nature=DERIVED, source='x',
+                              provenance='system', share_modes=('read',)))
+        REGISTRIES.pop('_t_share_system', None)
+
+
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
 
     def tearDown(self):
