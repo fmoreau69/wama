@@ -16,6 +16,10 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file",
+            "work_audio"
+          ],
           "degree": "required",
           "eta": "enhancer.tasks:generate_eta_key_size",
           "gpu": true,

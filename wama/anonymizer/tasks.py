@@ -768,6 +768,11 @@ def _detect(media, ctx):
 
     kwargs['on_frame'] = on_frame
     kwargs['progress'] = lambda done, total: ctx.progress(min(99, int(done * 100 / max(total, 1))))
+    # Ce que la card GARDE de sa vidéo (`cut_inputs`) : seules ces images sont analysées, à leur
+    # rang dans la source — les détections restent datées sur l'axe de l'aperçu.
+    kept = ctx.kept_ranges('work_file')
+    if kept:
+        kwargs['kept'] = kept
     try:
         doc = detect_media(**kwargs)
     finally:
@@ -1013,10 +1018,14 @@ def _blur(media, ctx):
 
     _console(user.id, f"Floutage — média {media.id}…")
     ctx.progress(2)
+    # Ce que la card GARDE de sa vidéo (`cut_inputs`) : la sortie n'en rend que les plages gardées,
+    # bout à bout, leur son avec elles (`render_video`) — comme la conversion du Converter.
+    kept = ctx.kept_ranges('work_file')
     try:
         written = detections.rewrite_media(
             source, frames_map, blur_frame, target, on_frame=on_frame, paint_empty=invert,
-            progress=lambda done, total: ctx.progress(min(99, int(done * 100 / max(total, 1)))))
+            progress=lambda done, total: ctx.progress(min(99, int(done * 100 / max(total, 1)))),
+            kept=kept or None)
     finally:
         if preview is not None:
             preview.close()

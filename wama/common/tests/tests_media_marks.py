@@ -689,6 +689,73 @@ class MediaCutTest(SimpleTestCase):
         sound = media_cut.cut_graph([[0, 1]], video=False, audio=True, video_filters=['hflip'])
         self.assertNotIn('hflip', sound[1], 'a filter of a stream that is not kept is not written')
 
+    def _tone(self, seconds=6.0, rate=8000, layout='stereo'):
+        import subprocess
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+        if not get_ffmpeg_exe():
+            self.skipTest('ffmpeg absent')
+        path = os.path.join(self.folder, f'tone_{layout}.wav')
+        subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                        f'sine=frequency=440:duration={seconds}:sample_rate={rate}',
+                        '-ac', '2' if layout == 'stereo' else '1', path], check=True)
+        return path
+
+    def test_the_kept_sound_is_decoded_end_to_end_in_memory_with_its_channels(self):
+        """2026-12-01 : an engine that reads an array (the enhancer's sound) gets what the card
+        keeps, end to end, in ONE ffmpeg pass — no file ; the channels it asks for."""
+        from wama.common.utils.audio_decode import decode_kept
+        from wama.common.utils.media_probe import probe_audio
+        path = self._tone()
+        self.assertEqual((2, 8000), (probe_audio(path)['channels'], probe_audio(path)['sample_rate']))
+        both = decode_kept(path, 8000, [[0.0, 1.0], [4.0, 5.5]], channels=2)
+        self.assertEqual(2, both.shape[0])
+        self.assertAlmostEqual(2.5 * 8000, both.shape[1], delta=80)
+        self.assertEqual(1, decode_kept(path, 16000, [[1.0, 2.0]]).shape[0])
+        self.assertAlmostEqual(16000, decode_kept(path, 16000, [[1.0, 2.0]]).shape[1], delta=160)
+
+    def test_the_windowed_denoising_takes_its_windows_inside_the_kept_ranges(self):
+        """2026-12-01 : a long sound is denoised by windows (memory bound) ; under a cut the
+        windows are taken INSIDE each kept range, never past its end, and the ranges follow each
+        other in the output (the engine itself stands in for the model here)."""
+        import soundfile as sf
+        import sys
+        import types
+        from unittest import mock
+
+        from wama.common.backends.audio_enhancer import DeepFilterNetBackend
+        path = self._tone(seconds=12.0, layout='mono')
+        engine = DeepFilterNetBackend()
+        engine._model = object()
+        engine._df_state = mock.Mock(sr=lambda: 8000)
+        engine.WINDOW_S, engine.WINDOW_OVERLAP_S = 2.0, 0.25
+        fake_df = types.ModuleType('df.enhance')
+        fake_df.enhance = lambda model, state, audio, pad=True: audio
+        out = os.path.join(self.folder, 'clean.wav')
+        with mock.patch.dict(sys.modules, {'df': types.ModuleType('df'), 'df.enhance': fake_df}):
+            engine._enhance_windowed(path, out, 12.0, kept=[[1.0, 4.5], [8.0, 9.0]])
+            kept_len = len(sf.read(out)[0])
+            engine._enhance_windowed(path, out, 12.0)
+            whole_len = len(sf.read(out)[0])
+        self.assertAlmostEqual(4.5 * 8000, kept_len, delta=40, msg='3.5 s + 1 s kept')
+        self.assertAlmostEqual(12.0 * 8000, whole_len, delta=40, msg='no cut : the whole sound')
+
+    def test_a_time_goes_from_the_source_to_the_kept_axis_and_back(self):
+        """2026-12-01 : an engine that reads the whole source and renders only what is kept
+        places each time on the kept axis (`kept_time` — None when masked) ; one that read the
+        kept ranges end to end files its dated results back on the source axis (`source_time`),
+        the axis of the preview and of the marks."""
+        from wama.common.utils import media_cut
+        kept = [[1.0, 3.0], [5.0, 6.0]]
+        self.assertEqual([(1.0, 3.0, 1.0), (5.0, 6.0, 3.0)], media_cut.kept_shifts(kept))
+        for source, on_kept in ((1.0, 0.0), (2.5, 1.5), (5.0, 2.0), (5.75, 2.75)):
+            with self.subTest(source=source):
+                self.assertEqual(on_kept, media_cut.kept_time(source, kept))
+                self.assertEqual(source, media_cut.source_time(on_kept, kept))
+        for masked in (0.0, 0.99, 3.0, 4.2, 6.0, 9.0):
+            with self.subTest(masked=masked):
+                self.assertIsNone(media_cut.kept_time(masked, kept), 'end excluded, like trim')
+        self.assertEqual(6.0, media_cut.source_time(7.5, kept), 'past the end : the last end')
+
     def test_what_a_card_keeps_is_read_from_its_cut_and_what_cannot_be_kept_is_said(self):
         from wama.common.tests.helpers import video_with_sound
         from wama.common.utils import media_cut, media_marks

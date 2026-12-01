@@ -8,9 +8,10 @@ import os
 
 
 def enhance_audio(input_path: str, output_path: str, output_format=None, options=None,
-                  progress_callback=None) -> str:
+                  progress_callback=None, kept=None) -> str:
     """Restauration de parole. Options : `engine` (résolu — 'resemble' | 'deepfilternet'),
-    et pour Resemble `mode`, `denoising_strength`, `quality` (NFE). Écrit un WAV dans
+    et pour Resemble `mode`, `denoising_strength`, `quality` (NFE). `kept` : les plages gardées
+    de la card (sa coupe) — seules elles sont restaurées, bout à bout. Écrit un WAV dans
     `output_path` ; rend ce chemin."""
     from wama.common.backends.audio_enhancer import run_audio_enhancement
     opts = dict(options or {})
@@ -26,6 +27,7 @@ def enhance_audio(input_path: str, output_path: str, output_format=None, options
         denoising_strength=float(opts.get('denoising_strength', 0.5) or 0.0),
         quality=int(opts.get('quality') or 64),
         progress_callback=progress_callback,
+        kept=kept,
     )
     if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
         raise FileNotFoundError(f"Output audio file not created at {output_path}")

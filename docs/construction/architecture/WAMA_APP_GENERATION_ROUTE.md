@@ -9904,12 +9904,23 @@ logique »*).
       pipeline la porte.
     - *Ailleurs, la page le DIT* : sous une coupe que le traitement de l'app ne reçoit pas, la
       zone écrit « le traitement de cette application lit encore le fichier entier ».
-    - *⏳ Restes de la coupe* : les apps dont le résultat se DATE sur l'axe de la source
-      (transcription, détections, légendes) ne doivent pas recevoir un fichier raccourci — leurs
-      marques ne tomberaient plus sous l'aperçu : elles recevront les PLAGES gardées (le
-      Transcriber sait déjà transcrire une plage, `_transcribe_span`) ; à décider avec Fabien,
-      app par app. Les autres apps à média rendu (Enhancer, Avatarizer) : un port à déclarer, et
-      leur moteur qui reçoit `kept=` comme celui du Converter. Réordonner n'est pas rendu (les
+    - *✅ 2026-12-01 — l'Anonymizer et l'Enhancer la reçoivent* (« poursuis l'alignement avec
+      les autres apps », Fabien). Un résultat DATÉ reçoit les plages, jamais un fichier
+      raccourci : la détection de l'Anonymizer n'analyse que les images gardées, à leur rang
+      dans la source (`media_cut.kept_frames`, la boucle commune des détecteurs image par image
+      et la voie YOLO, qui les reçoit par paquets — ultralytics ne lit en flux qu'un fichier
+      entier), et son document le dit (`kept`). Un MÉDIA rendu ne garde que les plages, bout à
+      bout, son compris : le rendu commun image par image (`video_render.render_video(kept=)`,
+      le floutage, l'agrandissement vidéo) lit la source entière et n'écrit que les images
+      gardées, à leur temps sur l'axe gardé (`media_cut.kept_time`), le son au paquet près ; un
+      moteur qui lit un TABLEAU de son décode les plages bout à bout, en mémoire, en un passage
+      (`audio_decode.decode_kept`, Resemble et DeepFilterNet — dont les fenêtres d'un son long
+      se prennent dans chaque plage). Déclaré : `detect` et `blur` (`work_file`), `generate` de
+      l'Enhancer (`work_file`, `work_audio`). Gardes : `RenderVideoTest` (trois sons : recopié
+      mp4/mkv, réencodé), `FrameDetectionLoopTest` (coupe, décimation, voie YOLO),
+      `MediaCutTest` (axes, son décodé, fenêtres) ; contre-épreuves six sur six.
+    - *⏳ Restes de la coupe* : la transcription, la description et l'avatar (le son de
+      l'Avatarizer) ; leurs résultats datés recevront les plages comme la détection. Réordonner n'est pas rendu (les
       plages gardées suivent l'ordre de la source). La visionneuse a son axe : elle ne saute pas
       encore. Relevé à la revérification du même soir (lecture du code livré) : le graphe de la
       coupe garde l'image et la PREMIÈRE piste son — une vidéo à plusieurs pistes son ou à

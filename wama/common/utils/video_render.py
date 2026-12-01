@@ -42,7 +42,8 @@ def gpu_encoder_works(codec, width: int = 256, height: int = 256) -> bool:
     return _GPU_ENCODERS[codec]
 
 
-def render_video(source: str, paint, output_path: str, *, on_frame=None, progress=None) -> str:
+def render_video(source: str, paint, output_path: str, *, on_frame=None, progress=None,
+                 kept=None) -> str:
     """Réécrit la vidéo `source` en passant chaque image par `paint(indice, image) -> image`, et
     rend le chemin RÉELLEMENT écrit.
 
@@ -62,7 +63,13 @@ def render_video(source: str, paint, output_path: str, *, on_frame=None, progres
     `paint`    : `(indice, image BGR) -> image BGR` ; il peut rendre l'image reçue telle quelle ;
     `on_frame` : `callback(indice, image d'origine, image peinte)` — l'aperçu « pendant » de la
                  tâche, qu'elle limite elle-même dans le temps ;
-    `progress` : `callback(faites, total)`.
+    `progress` : `callback(faites, total)` ;
+    `kept`     : les plages GARDÉES de la source (`[[début, fin], …]`, secondes — la coupe de la
+                 card, `TaskContext.kept_ranges`, `ROUTE §10.7.14 ⑱`). Une image masquée est lue
+                 et laissée : ni peinte ni écrite ; une image gardée est écrite à son temps sur
+                 l'axe de ce qui est gardé (`media_cut.kept_time`), le son de même, au paquet
+                 près. `indice` reste le rang de l'image DANS LA SOURCE (les détections d'une
+                 image s'y rangent). Rien de masqué : la vidéo entière, comme sans coupe.
 
     Écrit à côté puis substitué : une coupure ne laisse jamais un fichier à moitié écrit à la place
     du rendu."""
@@ -73,12 +80,13 @@ def render_video(source: str, paint, output_path: str, *, on_frame=None, progres
     if not capture.isOpened():
         raise RuntimeError(f"Vidéo illisible : {os.path.basename(source)}")
     try:
-        return _write_timed_video(capture, source, stem, ext, paint, on_frame, progress)
+        return _write_timed_video(capture, source, stem, ext, paint, on_frame, progress,
+                                  [list(span) for span in kept or ()])
     finally:
         capture.release()
 
 
-def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) -> str:
+def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress, kept) -> str:
     """Le corps de `render_video` : les images lues par OpenCV, peintes, encodées par PyAV chacune
     à son horodatage d'origine ; l'audio de la source recopié (ou encodé) à ses propres temps,
     entrelacé au fil de l'écriture."""
@@ -88,6 +96,8 @@ def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) ->
     import cv2
 
     from wama.converter.backends.video_backend import rendering_encoding
+
+    from .media_cut import kept_time
 
     source_media = av.open(source)
     in_video = source_media.streams.video[0] if source_media.streams.video else None
@@ -111,13 +121,33 @@ def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) ->
     video_out, audio_out, resampler = None, None, None
     audio_packets = source_media.demux(in_audio) if in_audio is not None else iter(())
     pending = []                                     # paquet audio lu d'avance, pas encore écrit
+    last_dts = [None]                                # le dernier paquet recopié (coupe : croissant)
+
+    def placed(packet):
+        """Sous une coupe, le paquet audio placé sur l'axe de ce qui est gardé (ses temps décalés
+        d'autant) ; False quand il tombe dans une plage masquée. Sans coupe : tel quel."""
+        if not kept or packet.pts is None:
+            return True
+        at = float(packet.pts * packet.time_base)
+        on_kept = kept_time(at - start_ms / 1000.0, kept)
+        if on_kept is None:
+            return False
+        shift = int(round((at - start_ms / 1000.0 - on_kept) / packet.time_base))
+        packet.pts -= shift
+        if packet.dts is not None:
+            packet.dts -= shift
+        return True
 
     def write_audio(until_s=None):
-        """Écrit l'audio de la source jusqu'au temps `until_s` (tout, si None)."""
+        """Écrit l'audio de la source jusqu'au temps `until_s` (tout, si None) — sous une coupe,
+        le temps de l'axe de ce qui est gardé."""
         while True:
-            packet = pending.pop() if pending else next(audio_packets, None)
+            held = bool(pending)                     # un paquet tenu en attente est déjà placé
+            packet = pending.pop() if held else next(audio_packets, None)
             if packet is None:
                 return
+            if not held and not placed(packet):
+                continue
             if packet.pts is not None and until_s is not None \
                     and float(packet.pts * packet.time_base) > until_s:
                 pending.append(packet)
@@ -125,6 +155,9 @@ def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) ->
             if encoding['audio_copy']:
                 if packet.dts is None:
                     continue
+                if kept and last_dts[0] is not None and packet.dts <= last_dts[0]:
+                    continue                 # un bord de plage : un paquet ne revient jamais en arrière
+                last_dts[0] = packet.dts
                 packet.stream = audio_out
                 output.mux(packet)
                 continue
@@ -150,6 +183,18 @@ def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) ->
             ok, image = capture.read()
             if not ok:
                 break
+            position = capture.get(cv2.CAP_PROP_POS_MSEC)
+            on_kept = None
+            if kept:
+                # Le temps de l'image dans la source (à défaut de temps du conteneur, son rang à la
+                # cadence moyenne) : masquée, elle est lue et laissée.
+                at_ms = position if position or index == 0 else index * step_ms
+                on_kept = kept_time(at_ms / 1000.0, kept)
+                if on_kept is None:
+                    index += 1
+                    if progress:
+                        progress(index, total or index)
+                    continue
             painted = paint(index, image)
             if video_out is None:
                 # La taille se lit sur l'image PEINTE : OpenCV a appliqué la rotation déclarée, et
@@ -166,9 +211,12 @@ def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress) ->
                 video_out.codec_context.time_base = unit
                 video_out.codec_context.options = options
             # Le temps D'ORIGINE de cette image ; à défaut (conteneur qui n'en donne pas), la
-            # suivante de la cadence moyenne. Toujours croissant : un encodeur l'exige.
-            position = capture.get(cv2.CAP_PROP_POS_MSEC)
-            pts = int(round(start_ms + position)) if position or index == 0 else -1
+            # suivante de la cadence moyenne. Toujours croissant : un encodeur l'exige. Sous une
+            # coupe, son temps sur l'axe de ce qui est gardé.
+            if on_kept is not None:
+                pts = int(round(start_ms + on_kept * 1000.0))
+            else:
+                pts = int(round(start_ms + position)) if position or index == 0 else -1
             if pts <= last_pts:
                 pts = int(round(last_pts + step_ms)) if last_pts >= 0 else 0
             last_pts = pts

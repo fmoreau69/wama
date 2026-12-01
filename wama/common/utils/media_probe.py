@@ -33,7 +33,8 @@ def probe_audio(path: str) -> dict:
     """Sonde le premier flux audio d'un fichier.
 
     Returns:
-        dict {'duration': float, 'duration_display': str, 'properties': str}
+        dict {'duration': float, 'duration_display': str, 'properties': str,
+              'channels': int, 'sample_rate': int}
         — properties = « codec • 44.1 kHz • stéréo » (libellés FR, prêts pour la card).
         {} si ffprobe indisponible ou fichier illisible (jamais d'exception).
     """
@@ -83,10 +84,18 @@ def probe_audio(path: str) -> dict:
             except (TypeError, ValueError):
                 sr_label = f"{sample_rate} Hz"
 
+        try:
+            sample_rate_hz = int(sample_rate or 0)
+        except (TypeError, ValueError):
+            sample_rate_hz = 0
         return {
             'duration': duration,
             'duration_display': format_duration(duration),
             'properties': " • ".join(filter(None, [codec, sr_label, channel_label])),
+            # En nombres (2026-12-01) : ce qu'un moteur qui décode lui-même une coupe doit garder
+            # du fichier (`audio_decode.decode_kept`) — 0 quand ffprobe ne le dit pas.
+            'channels': channels,
+            'sample_rate': sample_rate_hz,
         }
     except Exception:
         return {}

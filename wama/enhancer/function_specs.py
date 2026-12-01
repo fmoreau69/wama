@@ -51,9 +51,13 @@ register(FunctionSpec(
 #: Les champs d'une file n'existent pas dans l'autre : la photo les lit absents, toujours pareil.
 GENERATE_WATCHED = ('input_file', 'tile_size')
 
+#: La COUPE (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : l'amélioration ne traite et ne rend
+#: que les plages gardées de son entrée — la vidéo d'une file (`work_file`), le son de l'autre
+#: (`work_audio`). Une image n'a pas d'axe de temps : rien ne s'y coupe.
 PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('generate', label='Amélioration', watched=GENERATE_WATCHED, gpu=True, share=9,
-                eta='enhancer.tasks:generate_eta_key_size'),
+                eta='enhancer.tasks:generate_eta_key_size',
+                cut_inputs=('work_file', 'work_audio')),
     output_spec(depends_on=('generate',)),
 ), label='Enhancer — amélioration puis réglages de sortie',
    source_ref='enhancer.function_specs:PIPELINE',

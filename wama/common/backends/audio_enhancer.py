@@ -202,9 +202,13 @@ class ResembleEnhanceBackend(BaseModelBackend):
         denoising_strength: float = 0.5,
         nfe: int = 64,
         progress_callback=None,
+        kept=None,
     ) -> str:
         """
         Enhance speech audio with Resemble Enhance.
+
+        `kept` : les plages gardées de la card (sa coupe) — seules elles sont traitées, bout à
+        bout ; None ou [] : le fichier entier.
 
         Args:
             input_path:         Path to input audio file
@@ -225,8 +229,20 @@ class ResembleEnhanceBackend(BaseModelBackend):
         if progress_callback:
             progress_callback(10)
 
-        # Load audio
-        audio, sr = torchaudio.load(input_path)
+        # Load audio — sous une coupe de la card, ses seules plages gardées, bout à bout, à la
+        # fréquence d'origine (`decode_kept`, aucun fichier).
+        if kept:
+            import torch
+
+            from wama.common.utils.audio_decode import decode_kept
+            from wama.common.utils.media_probe import probe_audio
+            sr = probe_audio(input_path).get('sample_rate')
+            if not sr:
+                raise ValueError("La fréquence de l'entrée est illisible : sa coupe ne peut pas "
+                                 "se décoder.")
+            audio = torch.from_numpy(decode_kept(input_path, sr, kept, channels=1))
+        else:
+            audio, sr = torchaudio.load(input_path)
         logger.info(f"[ResembleEnhance] Input: sr={sr}, shape={audio.shape}")
 
         # Mono
@@ -357,9 +373,13 @@ class DeepFilterNetBackend(BaseModelBackend):
         output_path: str,
         progress_callback=None,
         mono: bool = False,
+        kept=None,
     ) -> str:
         """
         Enhance speech audio with DeepFilterNet 3.
+
+        `kept` : les plages gardées de la card (sa coupe) — seules elles sont traitées, bout à
+        bout ; le seuil du fenêtrage se lit sur leur durée. None ou [] : le fichier entier.
 
         Args:
             input_path:        Path to input audio file
@@ -382,17 +402,32 @@ class DeepFilterNetBackend(BaseModelBackend):
             progress_callback(20)
 
         from wama.common.utils.audio_decode import probe_duration_seconds
+        from wama.common.utils.intervals import total_length
         duration = probe_duration_seconds(input_path) or 0.0
-        if duration > self.LONG_AUDIO_THRESHOLD_S:
+        if (total_length(kept) if kept else duration) > self.LONG_AUDIO_THRESHOLD_S:
             if not mono:
                 logger.warning(f"[DeepFilterNet] Fichier long ({duration / 60:.0f} min) → "
                                "débruitage fenêtré, sortie MONO (garde-fou mémoire)")
-            return self._enhance_windowed(input_path, output_path, duration, progress_callback)
+            return self._enhance_windowed(input_path, output_path, duration, progress_callback,
+                                          kept=kept)
 
         from df.enhance import enhance as df_enhance, load_audio, save_audio
 
-        # Load at model sample rate
-        audio, _ = load_audio(input_path, sr=self._df_state.sr())
+        # Load at model sample rate — sous une coupe, ses seules plages gardées, bout à bout, avec
+        # les canaux du fichier (`decode_kept`, aucun fichier).
+        if kept:
+            import torch
+
+            from wama.common.utils.audio_decode import decode_kept
+            from wama.common.utils.media_probe import probe_audio
+            channels = probe_audio(input_path).get('channels')
+            if not channels:
+                raise ValueError("Les canaux de l'entrée sont illisibles : sa coupe ne peut pas "
+                                 "se décoder.")
+            audio = torch.from_numpy(decode_kept(input_path, self._df_state.sr(), kept,
+                                                 channels=channels))
+        else:
+            audio, _ = load_audio(input_path, sr=self._df_state.sr())
         if mono and audio.shape[0] > 1:
             audio = audio.mean(dim=0, keepdim=True)
         logger.info(f"[DeepFilterNet] Input: sr={self._df_state.sr()}, shape={audio.shape}")
@@ -414,9 +449,11 @@ class DeepFilterNetBackend(BaseModelBackend):
         return output_path
 
     def _enhance_windowed(self, input_path: str, output_path: str, duration: float,
-                          progress_callback=None) -> str:
+                          progress_callback=None, kept=None) -> str:
         """
-        Débruitage d'un long média par fenêtres, disque → disque (RAM constante).
+        Débruitage d'un long média par fenêtres, disque → disque (RAM constante). Sous une coupe
+        (`kept`), les fenêtres se prennent DANS chaque plage gardée, qui se suivent dans la sortie
+        (le fondu reste à l'intérieur d'une plage : une coupe est une jointure franche).
 
         Décodage fenêtré par la brique COMMUNE `audio_decode.decode_window` (ffmpeg, seek
         avant `-i`) — pas de décodeur maison, et pas de torchcodec (cassé, cf.
@@ -435,46 +472,54 @@ class DeepFilterNetBackend(BaseModelBackend):
         sr = self._df_state.sr()
         overlap_n = int(self.WINDOW_OVERLAP_S * sr)
         fade_in = np.linspace(0.0, 1.0, overlap_n, dtype=np.float32) if overlap_n else None
-        n_windows = max(1, int(np.ceil(duration / self.WINDOW_S)))
-        logger.info(f"[DeepFilterNet] Fenêtrage : {duration:.0f} s → {n_windows} fenêtre(s) "
+        ranges = [[float(low), float(high)] for low, high in kept] if kept else [[0.0, duration]]
+        treated = sum(high - low for low, high in ranges)
+        n_windows = sum(max(1, int(np.ceil((high - low) / self.WINDOW_S))) for low, high in ranges)
+        logger.info(f"[DeepFilterNet] Fenêtrage : {treated:.0f} s → {n_windows} fenêtre(s) "
                     f"de {self.WINDOW_S:.0f} s (sr={sr}, mono) — RAM bornée")
 
-        prev_tail = None   # queue de la fenêtre précédente, en attente de fondu
-        start = 0.0
+        done = 0.0
         with sf.SoundFile(output_path, 'w', samplerate=sr, channels=1, subtype='PCM_16') as out:
-            while start < duration:
-                chunk, _ = decode_window(input_path, target_sr=sr, start_s=start,
-                                         duration_s=self.WINDOW_S + self.WINDOW_OVERLAP_S,
-                                         mono=True)
-                if chunk.size == 0:
-                    break
+            for low, high in ranges:
+                prev_tail = None   # queue de la fenêtre précédente, en attente de fondu
+                start = low
+                while start < high:
+                    has_next = (start + self.WINDOW_S) < high
+                    # Sans coupe, la dernière fenêtre lit jusqu'au bout du fichier (la durée sondée
+                    # peut être un peu courte) ; dans une plage gardée, jamais au-delà de sa fin.
+                    span = (self.WINDOW_S + self.WINDOW_OVERLAP_S if has_next or not kept
+                            else high - start)
+                    chunk, _ = decode_window(input_path, target_sr=sr, start_s=start,
+                                             duration_s=span, mono=True)
+                    if chunk.size == 0:
+                        break
 
-                # .copy() : decode_window renvoie une vue np.frombuffer NON inscriptible
-                # (torch.from_numpy prévient alors d'un comportement indéfini si la lib
-                # écrivait dedans). Copie d'une fenêtre = ~23 Mo, négligeable.
-                enhanced = df_enhance(self._model, self._df_state,
-                                      torch.from_numpy(chunk.copy()).unsqueeze(0), pad=True)
-                y = enhanced.squeeze(0).detach().cpu().numpy().astype(np.float32)
+                    # .copy() : decode_window renvoie une vue np.frombuffer NON inscriptible
+                    # (torch.from_numpy prévient alors d'un comportement indéfini si la lib
+                    # écrivait dedans). Copie d'une fenêtre = ~23 Mo, négligeable.
+                    enhanced = df_enhance(self._model, self._df_state,
+                                          torch.from_numpy(chunk.copy()).unsqueeze(0), pad=True)
+                    y = enhanced.squeeze(0).detach().cpu().numpy().astype(np.float32)
 
-                # Fondu enchaîné avec la queue réservée par la fenêtre précédente.
-                if prev_tail is not None and y.size:
-                    n = min(prev_tail.size, y.size)
-                    out.write(y[:n] * fade_in[:n] + prev_tail[:n] * (1.0 - fade_in[:n]))
-                    y = y[n:]
+                    # Fondu enchaîné avec la queue réservée par la fenêtre précédente.
+                    if prev_tail is not None and y.size:
+                        n = min(prev_tail.size, y.size)
+                        out.write(y[:n] * fade_in[:n] + prev_tail[:n] * (1.0 - fade_in[:n]))
+                        y = y[n:]
 
-                # Réserve la zone de recouvrement pour le fondu de la fenêtre suivante.
-                has_next = (start + self.WINDOW_S) < duration
-                if has_next and overlap_n and y.size > overlap_n:
-                    prev_tail = y[-overlap_n:].copy()
-                    y = y[:-overlap_n]
-                else:
-                    prev_tail = None
+                    # Réserve la zone de recouvrement pour le fondu de la fenêtre suivante.
+                    if has_next and overlap_n and y.size > overlap_n:
+                        prev_tail = y[-overlap_n:].copy()
+                        y = y[:-overlap_n]
+                    else:
+                        prev_tail = None
 
-                out.write(y)
-                start += self.WINDOW_S
+                    out.write(y)
+                    done += min(self.WINDOW_S, high - start)
+                    start += self.WINDOW_S
 
-                if progress_callback:
-                    progress_callback(40 + int(45 * min(1.0, start / max(duration, 1e-6))))
+                    if progress_callback:
+                        progress_callback(40 + int(45 * min(1.0, done / max(treated, 1e-6))))
 
         logger.info(f"[DeepFilterNet] Saved to {output_path} (fenêtré)")
         if progress_callback:
@@ -517,9 +562,11 @@ def run_audio_enhancement(
     denoising_strength: float = 0.5,
     quality: int = 64,
     progress_callback=None,
+    kept=None,
 ) -> str:
     """
-    Route to the correct audio enhancement engine.
+    Route to the correct audio enhancement engine. `kept` : the card's kept ranges (its cut) —
+    only they are processed, end to end.
 
     Args:
         input_path:         Input audio file path
@@ -540,7 +587,8 @@ def run_audio_enhancement(
                 "python manage.py install_library DeepFilterNet"
             )
         backend = get_deepfilternet_backend()  # singleton keep_loaded
-        return backend.enhance(input_path, output_path, progress_callback=progress_callback)
+        return backend.enhance(input_path, output_path, progress_callback=progress_callback,
+                               kept=kept)
 
     else:  # resemble (default)
         if not ResembleEnhanceBackend.is_available():
@@ -555,4 +603,5 @@ def run_audio_enhancement(
             denoising_strength=denoising_strength,
             nfe=quality,
             progress_callback=progress_callback,
+            kept=kept,
         )

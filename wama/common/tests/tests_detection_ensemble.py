@@ -171,6 +171,41 @@ class FrameDetectionLoopTest(SimpleTestCase):
         plain = _FakeDetector.make(results).detect(media_path=self.video, classes2blur=['plate'])
         self.assertNotIn('decimation', plain, 'every frame analysed : nothing to say')
 
+    def test_under_the_card_cut_only_the_kept_frames_are_analysed_at_their_source_rank(self):
+        """2026-12-01 (`ROUTE §10.7.14 ⑱`) : 5 frames at 10 fps (0.0 … 0.4 s), the card keeps
+        [0, 0.15] and [0.3, 0.5] — frames 0, 1, 3, 4 are analysed, filed at their rank in the
+        SOURCE (the axis of the preview), the document says the kept ranges ; with a decimation
+        of 2, frame 2 is masked and 4 stays. The YOLO path reads the same frames (`_kept_results`,
+        by chunks of a list — ultralytics streams only a whole file)."""
+        from wama.common.backends.anonymize import Anonymize
+
+        def results(call, k):
+            return [dets.detection(box=[10, 10, 20, 20], label='plate', conf=0.9)]
+        kept = [[0.0, 0.15], [0.3, 0.5]]
+        detector = _FakeDetector.make(results, batch=2)
+        doc = detector.detect(media_path=self.video, classes2blur=['plate'], kept=kept)
+        self.assertEqual([0, 1, 3, 4], [f['i'] for f in doc['frames']])
+        self.assertEqual([2, 2], type(detector).calls, 'the masked frame is never analysed')
+        self.assertEqual(kept, doc['kept'])
+        decimated = _FakeDetector.make(results, batch=1).detect(
+            media_path=self.video, classes2blur=['plate'], kept=kept, detection_decimation=2)
+        self.assertEqual([0, 4], [f['i'] for f in decimated['frames']])
+        self.assertNotIn('kept', _FakeDetector.make(results).detect(
+            media_path=self.video, classes2blur=['plate']), 'no cut : nothing to say')
+
+        seen = []
+
+        class _Yolo:
+            def predict(self, source, **options):
+                seen.append(len(source))
+                return [f'result {len(seen)}.{k}' for k in range(len(source))]
+        engine = Anonymize.__new__(Anonymize)
+        engine.task, engine.ret_mask, engine.KEPT_CHUNK = 'segment', False, 3
+        pairs = list(engine._kept_results({'yolo': _Yolo()}, [0], 'cpu', self.video, 1, kept,
+                                          64, 0.25))
+        self.assertEqual([0, 1, 3, 4], [rank for rank, _result in pairs])
+        self.assertEqual([3, 1], seen, 'by chunks of KEPT_CHUNK, the last one shorter')
+
 
 class CommonTrackingTest(SimpleTestCase):
     """2026-11-26 (`ROADMAP §17quater` 2c) : ONE tracker, after detection, on the union of the

@@ -65,7 +65,7 @@ def enhance_image(input_path: str, output_path: str, output_format=None, options
 
 
 def enhance_video(input_path: str, output_path: str, output_format=None, options=None,
-                  progress_callback=None, frame_callback=None) -> dict:
+                  progress_callback=None, frame_callback=None, kept=None) -> dict:
     """Upscale d'une vidéo image par image, par le rendu COMMUN `video_render.render_video` :
     chaque image agrandie écrite à SON horodatage d'origine, l'audio de la source recopié à ses
     propres temps, dans le conteneur de `output_path` (celui de l'entrée : la glu y met son
@@ -76,8 +76,10 @@ def enhance_video(input_path: str, output_path: str, output_format=None, options
 
     Options : `ai_model` (résolu), `blend_factor`, `tile_size` (0 = 512 par défaut vidéo).
     `frame_callback(frame_bgr, i)` reçoit l'image améliorée courante (aperçu « pendant » —
-    best-effort, jamais bloquant, ~2 s). Rend {'width', 'height', 'frames', 'path'} — `path` est le
-    fichier RÉELLEMENT écrit : un conteneur hors de la table des rendus sort en `.mp4`."""
+    best-effort, jamais bloquant, ~2 s). `kept` : les plages gardées de la card (sa coupe) —
+    seules elles sont agrandies et rendues, bout à bout, leur son avec elles. Rend {'width',
+    'height', 'frames', 'path'} — `path` est le fichier RÉELLEMENT écrit : un conteneur hors de la
+    table des rendus sort en `.mp4`."""
     from wama.common.utils.video_render import render_video
 
     opts = dict(options or {})
@@ -111,7 +113,8 @@ def enhance_video(input_path: str, output_path: str, output_format=None, options
     try:
         written = render_video(
             input_path, paint, output_path, on_frame=preview if frame_callback else None,
-            progress=lambda done, total: progress(2 + int(done * 96 / max(total, 1))))
+            progress=lambda done, total: progress(2 + int(done * 96 / max(total, 1))),
+            kept=kept or None)
     finally:
         upscaler.close()
     progress(100)

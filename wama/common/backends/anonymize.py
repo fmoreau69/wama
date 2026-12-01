@@ -305,7 +305,8 @@ class Anonymize(DetectionBackend):
         vocabulaire (les index de classe diffèrent d'un jeu de poids à l'autre).
 
         kwargs : `media_path`, `classes2blur`, `detection_threshold`, `on_frame(i, image,
-        détections)` (aperçu « pendant », limité par la tâche), `progress(faites, total)`.
+        détections)` (aperçu « pendant », limité par la tâche), `progress(faites, total)`,
+        `kept` (les plages gardées de la card — seules leurs images sont analysées).
         """
         from wama.common.utils import detections as dets
         from wama.common.utils.video_utils import is_image
@@ -346,6 +347,11 @@ class Anonymize(DetectionBackend):
         step = 1 if image_mode else self.decimation_for(**{**kwargs, 'fps': fps})
         if step > 1:
             doc['decimation'] = step
+        # La COUPE de la card (`kept`, `ROUTE §10.7.14 ⑱`) : seules les images des plages gardées
+        # sont analysées, à leur rang dans la source ; le document le dit.
+        kept = None if image_mode else kwargs.get('kept')
+        if kept:
+            doc['kept'] = [list(span) for span in kept]
 
         passes = []
         for rang, entree in enumerate(self.models):
@@ -360,33 +366,34 @@ class Anonymize(DetectionBackend):
 
         for n, (rang, entree, indices) in enumerate(passes):
             def _results(dev, _e=entree, _idx=indices):
+                """`(rang dans la source, résultat)` de chaque image analysée."""
                 if image_mode:
                     # Une image passe à ses DEUX échelles, réunies (frame 0 pour chacune) : la
                     # taille native garde les visages flous que l'agrandissement perd, l'échelle
                     # agrandie trouve les visages minuscules d'une foule (cf. `IMAGE_MIN_…`).
                     native = max(image.shape[:2])
-                    return [r for size in sorted({native, max(native, IMAGE_MIN_INFERENCE_SIZE)})
+                    return [(0, r) for size in sorted({native, max(native, IMAGE_MIN_INFERENCE_SIZE)})
                             for r in _e['yolo'].predict(
                                 source=image, task=self.task, device=dev,
                                 retina_masks=self.ret_mask, imgsz=size, conf=threshold,
                                 classes=_idx, max_det=MAX_DETECTIONS, verbose=False)]
+                if kept:
+                    return self._kept_results(_e, _idx, dev, source, step, kept, width, threshold)
                 # Une vidéo : chaque image analysée, SANS suivi (2026-11-26, `ROADMAP §17quater` 2c).
                 # `track()` ne rendait que les boîtes associées par son traceur — un objet nouveau
                 # sous 0,25 et toute boîte sous 0,1 disparaissaient (`ultralytics/trackers/
                 # track.py:93-97`) ; le suivi se fait après, sur l'union des détecteurs
                 # (`detection_tracking.track_document`), sans rien retirer.
-                return _e['yolo'].predict(
+                return ((index * step, r) for index, r in enumerate(_e['yolo'].predict(
                     source=source, task=self.task, device=dev, retina_masks=self.ret_mask,
                     imgsz=width, classes=_idx, conf=threshold, max_det=MAX_DETECTIONS,
-                    stream=True, verbose=False, vid_stride=step)
+                    stream=True, verbose=False, vid_stride=step)))
 
             def _pass(dev, _rang=rang, _e=entree, _n=n):
                 # Collectées À PART puis réunies au document : une passe REJOUÉE après une
                 # erreur CUDA (`_reessayer`) n'ajoute pas deux fois ses détections.
                 local = []
-                for index, result in enumerate(_results(dev)):
-                    # Une image : ses échelles, frame 0 ; une vidéo décimée : l'image analysée.
-                    index = 0 if image_mode else index * step
+                for index, result in _results(dev):
                     found = list(self._frame_detections(_rang, _e, result, wanted, threshold))
                     if found:
                         local.append((index, found))
@@ -408,6 +415,34 @@ class Anonymize(DetectionBackend):
                 dets.add(doc, index, found)
         print(f"[Detection] {dets.count(doc)} détection(s) sur {len(doc['frames'])} frame(s)")
         return doc
+
+    #: Les images d'une vidéo COUPÉE passent à ultralytics par paquets de ce nombre : il ne lit en
+    #: flux qu'un fichier entier, une liste d'images d'un bloc (`ultralytics/data/build.check_source`).
+    KEPT_CHUNK = 16
+
+    def _kept_results(self, entry, indices, device, source, step, kept, width, threshold):
+        """`(rang dans la source, résultat)` des images GARDÉES d'une vidéo coupée — lues par la
+        brique commune (`media_cut.kept_frames` : la décimation et la coupe), analysées par
+        paquets avec les réglages du flux entier."""
+        from itertools import chain
+
+        from wama.common.utils.media_cut import kept_frames
+        capture = cv2.VideoCapture(source)
+        try:
+            ranks, images = [], []
+            for rank, image in chain(kept_frames(capture, kept, step), [(None, None)]):
+                if rank is not None:
+                    ranks.append(rank)
+                    images.append(image)
+                if images and (rank is None or len(images) >= self.KEPT_CHUNK):
+                    results = entry['yolo'].predict(
+                        source=images, task=self.task, device=device, retina_masks=self.ret_mask,
+                        imgsz=width, classes=indices, conf=threshold, max_det=MAX_DETECTIONS,
+                        verbose=False)
+                    yield from zip(ranks, results)
+                    ranks, images = [], []
+        finally:
+            capture.release()
 
     def _frame_detections(self, rang, entree, result, classes, threshold):
         """Détections de CE modèle sur CETTE frame, au format du document : classe demandée

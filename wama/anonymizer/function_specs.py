@@ -141,10 +141,13 @@ BLUR_WATCHED = ('detection_corrections',)
 
 from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL  # noqa: E402
 
+#: La COUPE de la vidéo (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : la détection n'analyse que
+#: les plages gardées (ses détections restent datées sur la source, l'axe de l'aperçu), le floutage
+#: ne rend qu'elles. La qualification relit les seules images détectées : elle suit d'elle-même.
 PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('detect', label='Détection', watched=DETECT_WATCHED, gpu=True, share=7,
                 outputs=('detections_file',), eta='anonymizer.tasks:anonymizer_eta_key_size',
-                domains=MEDIA_DOMAINS),
+                domains=MEDIA_DOMAINS, cut_inputs=('work_file',)),
     # La QUALIFICATION (2026-11-24, `ROADMAP §17quater` B) : optionnelle, à interrupteur. Le
     # floutage lit le PLUS PROCHE amont qui rend des détections (`upstream_output`) : les objets
     # qualifiés quand elle a lieu, ceux de la détection sinon.
@@ -154,7 +157,7 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('blur', label='Floutage', depends_on=('detect', 'qualify'), watched=BLUR_WATCHED,
                 share=3,
                 outputs=('output_file',), eta='anonymizer.tasks:blur_eta',
-                domains=MEDIA_DOMAINS),
+                domains=MEDIA_DOMAINS, cut_inputs=('work_file',)),
     output_spec(depends_on=('blur',), domains=MEDIA_DOMAINS),
     # Domaine document : chacun n'a lieu que pour un document (`domains`). L'OCR est OPTIONNEL,
     # à interrupteur — le fichier propose sa valeur (`Param.default_from`, `needs_ocr`).

@@ -19,7 +19,9 @@ Le document (JSON, une ligne par frame QUI A des détections — un média sans 
   • `box` toujours ; `polygons` quand le modèle SEGMENTE (contour de l'objet, en pixels, un ou
     plusieurs morceaux) — c'est ce que le floutage suit plutôt que le rectangle ;
   • `track` : identifiant de PISTE préfixé du rang du modèle (`m<rang>:<id>`) — deux modèles
-    numérotent leurs pistes indépendamment ; sans piste (SAM3 image par image), absent.
+    numérotent leurs pistes indépendamment ; sans piste (SAM3 image par image), absent ;
+  • `kept` (2026-12-01) : sous une coupe de la card, les plages GARDÉES (secondes de la source) —
+    seules leurs images ont été analysées ; les rangs `i` restent ceux de la source.
 
 Le module ne connaît ni Django ni l'anonymizer : géométrie (masque ↔ polygones), lecture et
 écriture, interpolation des trous d'une piste, dessin d'aperçu.
@@ -151,6 +153,9 @@ def merge(docs) -> dict:
     floors = [floor_of(d) for d in docs]
     if all(f is not None for f in floors):
         union['conf_floor'] = max(floors)
+    # La COUPE (2026-12-01) : tous les détecteurs ont reçu les mêmes plages gardées.
+    if first.get('kept'):
+        union['kept'] = first['kept']
     for d in docs:
         for frame in d.get('frames') or []:
             add(union, frame['i'], [dict(det) for det in frame.get('d') or []])
@@ -1121,7 +1126,7 @@ def max_gap_for(fps: float, wanted: int) -> int:
 
 # ── Rendu d'un média depuis ses détections ────────────────────────────────────────────────────
 def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None,
-                  progress=None, paint_empty: bool = False) -> str:
+                  progress=None, paint_empty: bool = False, kept=None) -> str:
     """Réécrit le média `source` en peignant chaque frame avec SES détections :
     `apply(image, détections) -> image` (le floutage, ou le dessin d'aperçu). Rend le chemin
     RÉELLEMENT écrit.
@@ -1139,7 +1144,9 @@ def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_fram
     `frames`   : {indice: [détections]} (`by_frame`) ;
     `on_frame` : `callback(indice, image d'origine, image peinte, détections)` — l'aperçu
                  « pendant » de la tâche, qu'elle limite elle-même dans le temps ;
-    `progress` : `callback(faites, total)`.
+    `progress` : `callback(faites, total)` ;
+    `kept`     : les plages GARDÉES d'une vidéo coupée par la card — seules elles sont rendues
+                 (`render_video`).
 
     Une frame sans détection est écrite telle quelle (aucun calcul) — sauf `paint_empty` : une
     peinture qui couvre ce qui n'est PAS détecté (l'inversion du floutage, 2026-11-25) la peint
@@ -1174,4 +1181,4 @@ def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_fram
         on_frame(index, original, painted, frames.get(index, []))
 
     return render_video(source, paint, output_path, on_frame=said if on_frame else None,
-                        progress=progress)
+                        progress=progress, kept=kept)

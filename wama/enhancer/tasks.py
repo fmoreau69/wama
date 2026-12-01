@@ -183,6 +183,11 @@ def _enhance_media(enhancement, ctx):
         'tile_size': int(enhancement.tile_size or 0),
     }
     extra = {}
+    # Ce que la card GARDE de sa vidéo (`cut_inputs`) : seules ces plages sont agrandies et
+    # rendues, leur son avec elles — passé à la route seulement sous une coupe.
+    kept = ctx.kept_ranges('work_file')
+    if kept:
+        extra['kept'] = kept
     frames = _partial_frames(enhancement) if nature == 'video' else None
     if frames is not None:
         extra['frame_callback'] = lambda frame, index: frames.publish(
@@ -274,10 +279,14 @@ def _enhance_audio(ae, ctx):
         'denoising_strength': float(ae.denoising_strength),
         'quality': nfe,
     }
+    # Ce que la card GARDE de son son (`cut_inputs`) : seules ces plages sont restaurées, bout à
+    # bout — passé à la route seulement sous une coupe.
+    kept = ctx.kept_ranges('work_audio')
     with work_dir('enhancer') as _work:
         local = os.path.join(str(_work), output_filename)
         route(input_path, local, ae.output_format, options=options,
-              progress_callback=lambda p: ctx.progress(5 + int(p * 0.9)))
+              progress_callback=lambda p: ctx.progress(5 + int(p * 0.9)),
+              **({'kept': kept} if kept else {}))
         saved = _store_output(ae, local, storage_name)
 
     ae.output_file.name = saved

@@ -549,6 +549,11 @@ class _Ctx:
         from wama.common.utils.task_skeleton import TaskContext
         return TaskContext('enhancer', type(self.item), self.item).output_place(ext, **kwargs)
 
+    def kept_ranges(self, port, rank=0):
+        """The skeleton's own brick too : outside a process run, no port is received cut."""
+        from wama.common.utils.task_skeleton import TaskContext
+        return TaskContext('enhancer', type(self.item), self.item).kept_ranges(port, rank)
+
     def progress(self, pct, msg=None):
         self.progress_values.append(pct)
 

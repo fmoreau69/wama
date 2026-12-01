@@ -18,7 +18,7 @@ la fabrication — retiré à la demande de Fabien, `REMOVAL_LEDGER R258`.)
 from __future__ import annotations
 
 import os
-from typing import Iterable, List, Sequence
+from typing import Iterable, List, Optional, Sequence
 
 
 class CutRefused(ValueError):
@@ -56,6 +56,69 @@ def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
         chains.append(f"[ca]{','.join(audio_filters)}[a]")
     maps = (['-map', '[v]'] if video else []) + (['-map', '[a]'] if audio else [])
     return ['-filter_complex', ';'.join(chains), *maps]
+
+
+def kept_shifts(kept: Iterable[Iterable[float]]) -> List[tuple]:
+    """Chaque plage gardée avec son DÉCALAGE : `(début, fin, décalage)`, où `décalage` est ce qu'il
+    faut retirer à un temps de la source pour le placer sur l'axe de ce qui est gardé (les plages
+    mises bout à bout depuis 0) — pure."""
+    shifts, elapsed = [], 0.0
+    for low, high in kept:
+        low, high = float(low), float(high)
+        shifts.append((low, high, low - elapsed))
+        elapsed += high - low
+    return shifts
+
+
+def kept_time(t: float, kept: Iterable[Iterable[float]]) -> Optional[float]:
+    """Le temps `t` de la SOURCE placé sur l'axe de ce qui est gardé ; None quand `t` tombe dans
+    une plage masquée (début de plage compris, fin exclue, comme `cut_graph`) — pure. Le geste
+    d'un moteur qui lit la source entière et n'en RENDRA que les plages gardées (le rendu image
+    par image : `video_render`)."""
+    t = float(t)
+    for low, high, shift in kept_shifts(kept):
+        if low <= t < high:
+            return t - shift
+    return None
+
+
+def source_time(t: float, kept: Iterable[Iterable[float]]) -> float:
+    """Le temps `t` de l'axe de ce qui est gardé ramené sur l'axe de la SOURCE — pure. Le geste
+    d'un moteur qui a lu les plages gardées bout à bout (`cut_graph`) et DATE ses résultats : ils
+    se rangent sur l'axe de la source, celui de l'aperçu et des marques. Au-delà de la fin, la fin
+    de la dernière plage."""
+    t, shifts = float(t), kept_shifts(kept)
+    for low, high, shift in shifts:
+        if t < high - shift:
+            return t + shift
+    return shifts[-1][1] if shifts else t
+
+
+def kept_frames(capture, kept=None, step: int = 1):
+    """Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
+    le rang étant celui de l'image DANS LA SOURCE (les détections s'y rangent). Une image sur
+    `step` (la décimation) et, sous une coupe (`kept`, les plages gardées), seulement celles qui y
+    tombent — sur le temps que le conteneur donne à l'image (`CAP_PROP_POS_MSEC`, comme le rendu
+    `video_render`), son rang à la cadence moyenne à défaut. Les autres sont lues sans être
+    décodées (`grab`)."""
+    import cv2
+    kept = [list(span) for span in kept or ()]
+    step = max(1, int(step or 1))
+    step_ms = 1000.0 / float(capture.get(cv2.CAP_PROP_FPS) or 25.0)
+    index = 0
+    while capture.grab():
+        if not index % step:
+            masked = False
+            if kept:
+                position = capture.get(cv2.CAP_PROP_POS_MSEC)
+                at_ms = position if position or index == 0 else index * step_ms
+                masked = kept_time(at_ms / 1000.0, kept) is None
+            if not masked:
+                ok, image = capture.retrieve()
+                if not ok:
+                    return
+                yield index, image
+        index += 1
 
 
 def card_kept(card, port: str, rank: int = 0) -> dict:

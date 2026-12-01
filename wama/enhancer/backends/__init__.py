@@ -16,6 +16,9 @@ c'est la frontière », 397cbe25), que `tasks_gen` compose en corps de tâche.
 #: IGNORÉ par les trois routes : la conversion de sortie est un geste de la glu (converter
 #: inline, `_apply_enhancer_output_format`), le fichier produit garde son format natif.
 #: La route vidéo accepte en plus `frame_callback(frame, index)` (aperçu « pendant »), optionnel.
+#: Les routes vidéo et audio acceptent `kept=[[début, fin], …]` (2026-12-01, `ROUTE §10.7.14 ⑱`) :
+#: les plages de la source que la card GARDE (`TaskContext.kept_ranges`), seules traitées et
+#: rendues, bout à bout — passé seulement sous une coupe, comme au converter.
 #:
 #: Chemins EN CHAÎNES (pas d'imports) : la déclaration se lit sans rien charger (extracteur
 #: de manifeste), et la jumelle qui copie `backends/` résout vers SES copies via son propre

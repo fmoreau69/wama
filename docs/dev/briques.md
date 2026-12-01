@@ -2237,7 +2237,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `object_keys(doc: dict, *, max_gap: int=None, min_iou: float=0.2) -> dict` — {id(détection): clé de son OBJET} — le même objet d'une image à l'autre : sa piste quand le
   - `object_chain(doc: dict, frame: int, box, *, max_gap: int=0, min_iou: float=0.2) -> list` — L'OBJET sur toute la séquence (2026-11-15, la page de correction d'une vidéo : « un clic
   - `max_gap_for(fps: float, wanted: int) -> int` — Le trou le plus long que l'on comble : le RÉGLAGE, tel quel.
-  - `rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None, progress=None, paint_empty: bool=False) -> str` — Réécrit le média `source` en peignant chaque frame avec SES détections :
+  - `rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None, progress=None, paint_empty: bool=False, kept=None) -> str` — Réécrit le média `source` en peignant chaque frame avec SES détections :
 
 ### Environnement d'exécution d'un backend
 
@@ -2593,7 +2593,7 @@ Réécrit une vidéo en passant chaque image par une transformation de l'app, en
 - **Module** : Rendu d'une vidéo image par image — chaque image à SON horodatage d'origine, le son recopié.
 - **API publique** (2) :
   - `gpu_encoder_works(codec, width: int=256, height: int=256) -> bool` — L'encodeur `codec` (`h264_nvenc`) s'ouvre-t-il et encode-t-il une image ICI ? Sondé une fois
-  - `render_video(source: str, paint, output_path: str, *, on_frame=None, progress=None) -> str` — Réécrit la vidéo `source` en passant chaque image par `paint(indice, image) -> image`, et
+  - `render_video(source: str, paint, output_path: str, *, on_frame=None, progress=None, kept=None) -> str` — Réécrit la vidéo `source` en passant chaque image par `paint(indice, image) -> image`, et
 
 ### Routage des poids hors HuggingFace
 
@@ -3791,13 +3791,17 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 ### Coupe d'une entrée (le média tel que la card l'emploie)
 
-Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ⏳ les apps dont le résultat se DATE sur l'axe de la source (transcription, détections) recevront les plages gardées, pas un fichier raccourci ; réordonner ; la visionneuse
+Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de son entrée. L'APERÇU le saute : la coupe est posée sur l'axe (`wama-axis.js`, `setCut` — une lecture qui ARRIVE dans une plage masquée passe de l'autre côté ; posée dedans, elle joue cette plage-là : on écoute ce qu'on a masqué en s'y plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE (`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La coupe entre dans la photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le fichier source n'est jamais modifié. Premier process : la conversion du Converter (elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par image prend les images gardées (`kept_frames`, à leur rang dans la source : la détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles (`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un moteur qui lit un tableau de son décode les plages bout à bout (`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` passent un temps d'un axe à l'autre. ⏳ transcription, description, avatar ; réordonner ; la visionneuse
 
 - **Domicile** : `wama/common/utils/media_cut.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : LA COUPE D'UNE ENTRÉE — ce qu'un traitement garde d'un média que la card a coupé.
-- **API publique** (3) :
+- **API publique** (7) :
   - `class CutRefused(ValueError)` — Une coupe qui ne peut pas se recevoir — sa raison se DIT sur la card (le squelette en fait
   - `cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool, video_filters: Sequence[str]=(), audio_filters: Sequence[str]=()) -> List[str]` — Les arguments ffmpeg qui gardent les plages `kept` (`[[début, fin], …]`, secondes de la
+  - `kept_shifts(kept: Iterable[Iterable[float]]) -> List[tuple]` — Chaque plage gardée avec son DÉCALAGE : `(début, fin, décalage)`, où `décalage` est ce qu'il
+  - `kept_time(t: float, kept: Iterable[Iterable[float]]) -> Optional[float]` — Le temps `t` de la SOURCE placé sur l'axe de ce qui est gardé ; None quand `t` tombe dans
+  - `source_time(t: float, kept: Iterable[Iterable[float]]) -> float` — Le temps `t` de l'axe de ce qui est gardé ramené sur l'axe de la SOURCE — pure. Le geste
+  - `kept_frames(capture, kept=None, step: int=1)` — Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
   - `card_kept(card, port: str, rank: int=0) -> dict` — Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
 
 ### Données d'annuaire choisies par la personne, rôle demandé
@@ -3836,7 +3840,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
 
 - **Domicile** : `wama/common/utils/audio_decode.py`
 - **Module** : Décodage audio robuste pour WAMA (WSL où torchcodec/torchaudio est cassé).
-- **API publique** (8) :
+- **API publique** (9) :
   - `decode_audio(path, target_sr: int=16000, mono: bool=True)` — Décode un fichier audio en (ndarray float32, sample_rate), robuste aux formats
   - `decode_stereo(path, target_sr: int=44100)` — `((2, time) float32, target_sr)` — un mélange qu'on RECOMPOSE garde ses deux canaux
   - `resample(samples, rate: int, target_sr: int)` — Échantillons mono → float32 à `target_sr` (polyphase, scipy) ; inchangés s'ils y sont.
@@ -3844,6 +3848,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `transcode_to_wav(path, out_path, target_sr: int=16000)` — Réécrit un média en WAV PCM 16 bits mono à `target_sr`, via ffmpeg — rend `out_path`.
   - `probe_duration_seconds(path)` — Durée d'un média en secondes via ffprobe — SANS décoder (coût négligeable).
   - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
+  - `decode_kept(path, target_sr: int, kept, channels: int=1)` — Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
   - `decode_for_pyannote(path, target_sr: int=16000)` — Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`
 
 ### Dégradation contrôlée d'un enregistrement de parole

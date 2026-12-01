@@ -76,6 +76,41 @@ class RenderVideoTest(SimpleTestCase):
                 self.assertEqual(len(before), len(after))
                 self.assertLess(max(abs(a - b) for a, b in zip(before, after)), 0.002)
 
+    def test_a_cut_renders_only_the_kept_ranges_end_to_end_with_their_sound(self):
+        """2026-12-01 (`ROUTE §10.7.14 ⑱`) : under the card's cut, the render reads the whole
+        source and WRITES only the kept frames, each at its time on the kept axis, the sound of
+        the same ranges with it — the copied sound (mp4/aac, mkv/opus) as the encoded one
+        (mov/pcm → mp4/aac). The paint receives the frame's rank IN THE SOURCE (detections are
+        filed by it)."""
+        kept = [[0.0, 1.0], [2.0, 3.0]]
+        for name, codec, out in (('talk.mp4', 'aac', 'cut.mp4'),
+                                 ('talk.mkv', 'libopus', 'cut.mkv'),
+                                 ('studio.mov', 'pcm_s16le', 'cut_pcm.mp4')):
+            with self.subTest(source=name):
+                source = video_with_sound(self.folder, name, codec)
+                painted = []
+                written = render_video(
+                    source, lambda index, image: painted.append(index) or image,
+                    os.path.join(self.folder, 'out', out), kept=kept)
+                before, after = frame_times(source), frame_times(written)
+                self.assertEqual(60, len(before))
+                self.assertEqual(list(range(20)) + list(range(40, 60)), painted,
+                                 'the masked frames are read, never painted')
+                self.assertEqual(40, len(after))
+                start = before[0]
+                expected = [t - start for t in before[:20]] + [t - start - 1.0 for t in before[40:]]
+                self.assertLess(max(abs((a - after[0]) - e) for a, e in zip(after, expected)),
+                                0.002, 'each kept frame at its time on the kept axis')
+                _container, streams = media_streams(written)
+                self.assertAlmostEqual(2.0, float(streams['video']['duration']), delta=0.12)
+                self.assertAlmostEqual(2.0, float(streams['audio']['duration']), delta=0.12,
+                                       msg='the sound of the kept ranges only')
+
+    def test_nothing_masked_renders_the_whole_video(self):
+        written = render_video(self.source, lambda index, image: image,
+                               os.path.join(self.folder, 'out', 'whole.mp4'), kept=[])
+        self.assertEqual(len(frame_times(self.source)), len(frame_times(written)))
+
     def test_an_interrupted_render_leaves_no_file_behind(self):
         def paint(index, image):
             if index == 3:

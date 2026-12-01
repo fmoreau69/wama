@@ -41,6 +41,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "domains": [
             "image_video"
@@ -98,6 +101,9 @@
         "kind": "function",
         "params": {},
         "process": {
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "domains": [
             "image_video"

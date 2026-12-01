@@ -205,7 +205,8 @@ class FrameDetectionBackend(DetectionBackend):
         """Le process « Détection » d'un détecteur image par image : document `detections`.
 
         kwargs : `media_path`, `classes2blur`, `detection_threshold`, `on_frame(i, image,
-        détections)`, `progress(faites, total)`, `progress_callback(pourcentage)` (console)."""
+        détections)`, `progress(faites, total)`, `progress_callback(pourcentage)` (console),
+        `kept` (les plages gardées de la card — seules leurs images sont analysées)."""
         import gc
         import logging
         import os
@@ -288,22 +289,27 @@ class FrameDetectionBackend(DetectionBackend):
         step = self.decimation_for(**{**kwargs, 'fps': doc.get('fps') or 0.0})
         if step > 1:
             doc['decimation'] = step
+        # La COUPE de la card (`kept`, `ROUTE §10.7.14 ⑱`) : seules les images des plages gardées
+        # sont analysées, à leur rang dans la source ; le document le dit.
+        kept = kwargs.get('kept')
+        if kept:
+            doc['kept'] = [list(span) for span in kept]
+        from wama.common.utils.media_cut import kept_frames
+        frames = kept_frames(capture, kept, step)
         index, last_pct, analysed, ended = 0, -10, 0, False
         try:
             while not ended:
                 images, frame_numbers = [], []
                 while len(images) < max(1, self.BATCH_SIZE):
-                    if index % step:
-                        ok, frame = capture.grab(), None
-                    else:
-                        ok, frame = capture.read()
-                    if not ok:
+                    taken = next(frames, None)
+                    if taken is None:
                         ended = True
                         break
-                    if frame is not None:
-                        images.append(frame)
-                        frame_numbers.append(index)
-                    index += 1
+                    frame_numbers.append(taken[0])
+                    images.append(taken[1])
+                index = frame_numbers[-1] + 1 if frame_numbers else index
+                if ended:
+                    index = max(index, total)
                 if images:
                     for at, image, found in zip(frame_numbers, images,
                                                 _batch(frame_numbers[0], images)):

@@ -3992,9 +3992,14 @@ MECHANISMS = (
               "photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page "
               "dit si elle est reçue (`receives_cut`) ou seulement sautée par l'aperçu. Le "
               "fichier source n'est jamais modifié. Premier process : la conversion du Converter "
-              "(elle exporte le média réagencé). ⏳ les apps dont le résultat se DATE sur l'axe "
-              "de la source (transcription, détections) recevront les plages gardées, pas un "
-              "fichier raccourci ; réordonner ; la visionneuse",
+              "(elle exporte le média réagencé). ✅ 2026-12-01 : un moteur qui lit image par "
+              "image prend les images gardées (`kept_frames`, à leur rang dans la source : la "
+              "détection de l'anonymizer, YOLO compris) et le rendu commun n'écrit qu'elles "
+              "(`video_render.render_video(kept=)` : le floutage, l'agrandissement vidéo) ; un "
+              "moteur qui lit un tableau de son décode les plages bout à bout "
+              "(`audio_decode.decode_kept`, l'amélioration audio) ; `kept_time` / `source_time` "
+              "passent un temps d'un axe à l'autre. ⏳ transcription, description, avatar ; "
+              "réordonner ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),

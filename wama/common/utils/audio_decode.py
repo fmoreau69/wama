@@ -211,6 +211,27 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     return np.ascontiguousarray(arr), target_sr
 
 
+def decode_kept(path, target_sr: int, kept, channels: int = 1):
+    """Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
+    coupe, `TaskContext.kept_ranges`), décodé bout à bout en `(canaux, temps)` float32 à
+    `target_sr` — en mémoire, aucun fichier (`ROUTE §10.7.14 ⑱`). UN passage ffmpeg, le même
+    graphe que la conversion coupée (`media_cut.cut_graph`) : chaque plage taillée à l'échantillon
+    puis mise à la suite. Pour un moteur qui lit un tableau ; un média long se lit plutôt par
+    fenêtres (`decode_window`) dans chaque plage."""
+    import numpy as np
+    from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+    from wama.common.utils.media_cut import cut_graph
+    _ff = get_ffmpeg_exe()
+    channels = max(1, int(channels or 1))
+    cmd = [_ff, '-nostdin', '-threads', '0', '-i', adapt_path_for_ffmpeg(str(path), _ff),
+           *cut_graph(kept, video=False, audio=True),
+           '-f', 'f32le', '-ac', str(channels), '-ar', str(target_sr), '-']
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+    flat = np.frombuffer(proc.stdout, dtype=np.float32)
+    frames = len(flat) // channels
+    return np.ascontiguousarray(flat[:frames * channels].reshape(frames, channels).T)
+
+
 def decode_for_pyannote(path, target_sr: int = 16000):
     """
     Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`
