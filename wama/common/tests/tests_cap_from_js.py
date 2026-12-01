@@ -2122,6 +2122,19 @@ class PreviewModalTest(SimpleTestCase):
         self.assertRegex(follow, r'let follower = null;\s+follower = followDuring\(',
                          'the follower read by onEnd must exist before followDuring calls it')
 
+    def test_a_card_awaiting_resources_is_still_running_for_the_viewer(self):
+        """2026-12-01 (card #176) : after a process, a card waiting for VRAM before the next one
+        is not finished — the face viewer switched to its Output, « comme s'il y avait un
+        décalage ». In flight = the server's set (`WamaApp.isOpenStatus`)."""
+        v8 = self._follower_v8()
+        out = v8.eval("""(function () {
+            var P = window.WamaMediaPreview;
+            var card = function (s) { return {dataset: {status: s}}; };
+            return [P.isRunningCard(card('AWAITING_RESOURCES')), P.isRunningCard(card('RUNNING')),
+                    P.isRunningCard(card('SUCCESS')), P.isRunningCard(card('PENDING'))];
+        })()""")
+        self.assertEqual([True, True, False, False], list(out))
+
     def test_the_follower_renders_changes_only_keeps_the_view_and_ends_on_the_card(self):
         v8 = self._follower_v8()
         out = v8.eval("""(function () {

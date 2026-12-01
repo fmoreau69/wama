@@ -1051,10 +1051,16 @@
     }
 
     // Une card est-elle EN COURS (son `data-status`) ? Le volet a la card ; la modale la retrouve
-    // par l'adresse d'aperçu de l'élément (`data-preview-url` commence par elle).
+    // par l'adresse d'aperçu de l'élément (`data-preview-url` commence par elle). « En cours » =
+    // EN VOL, attente de VRAM comprise (`WamaApp.isOpenStatus`, l'ensemble du serveur) : entre deux
+    // process, une card en attente de ressources n'est pas finie (2026-12-01).
+    function _isOpen(status) {
+        const App = window.WamaApp;
+        return App && App.isOpenStatus ? App.isOpenStatus(status)
+            : ['RUNNING', 'PROCESSING', 'AWAITING_RESOURCES'].indexOf(status) >= 0;
+    }
     function isRunningCard(card) {
-        const st = card && card.dataset && card.dataset.status;
-        return st === 'RUNNING' || st === 'PROCESSING';
+        return _isOpen(card && card.dataset && card.dataset.status);
     }
     function cardOfPreview(baseUrl) {
         const all = document.querySelectorAll('[data-preview-url]');
@@ -1141,8 +1147,7 @@
         function status() { return (opts.status && opts.status()) || ''; }
         // Un hôte qui a quitté la page (fil de l'échange effacé) ne suit plus rien.
         function running() {
-            const st = status();
-            return host.isConnected !== false && (st === 'RUNNING' || st === 'PROCESSING');
+            return host.isConnected !== false && _isOpen(status());
         }
         function stopDuring() { if (during) { during.stop(); during = null; } }
         function open() {

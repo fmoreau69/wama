@@ -17,13 +17,20 @@
   // Statut applicatif → action effective + icône + libellé. Bouton toujours vert.
   // Vocabulaires de statut variables selon les apps (SUCCESS/DONE/COMPLETED, FAILURE/ERROR/FAILED…).
   var RUNNING_STATES = ['RUNNING', 'PROCESSING', 'STARTED'];
+  // EN VOL = parti, ou en attente de VRAM (`WamaApp.isOpenStatus`, l'ensemble du serveur,
+  // 2026-12-01) : une card en attente de ressources offrait ▶ « Démarrer » au lieu de ⏹.
+  function inFlight(s) {
+    var App = global.WamaApp;
+    if (App && App.isOpenStatus) return App.isOpenStatus(s);
+    return RUNNING_STATES.indexOf(s) !== -1 || s === 'AWAITING_RESOURCES';   // repli sans la base
+  }
   // `DONE`/`ERROR` RETIRÉS le 2026-09-18 (décision Fabien) : zéro ligne en base sur les 18
   // modèles à `status`, les deux apps qui les employaient ayant migré. `COMPLETED`/`FAILED`
   // restent — c'est le vocabulaire VIVANT du monde Lab.
   var DONE_STATES = ['SUCCESS', 'FAILURE', 'COMPLETED', 'FAILED', 'CANCELLED', 'CANCELED'];
   function stateFor(status) {
     var s = (status || 'PENDING').toUpperCase();
-    if (RUNNING_STATES.indexOf(s) !== -1) return { action: 'stop', icon: 'fa-stop', title: 'Arrêter' };
+    if (inFlight(s)) return { action: 'stop', icon: 'fa-stop', title: 'Arrêter' };
     // STALE (décision Fabien, 2026-09-17) : MÊME geste et même endpoint qu'un terminé, mais un
     // libellé distinct — « Relancer » laisserait croire qu'on refait tout, alors qu'il s'agit de
     // remettre à jour un résultat qui existe déjà et reste téléchargeable. Sans cette branche,

@@ -64,7 +64,13 @@ def js_payload() -> dict:
     un état du monde Lab (`completed`) ni de Celery (`STARTED`).
     """
     lignes = states()
+    # Les états « EN VOL » d'un traitement (parti, ou qui attend son tour en VRAM) — l'ensemble que
+    # le serveur déclare (`process_runs.OPEN_STATES`), lu par le navigateur au lieu d'une copie
+    # (2026-12-01 : l'afficheur de faces ne connaissait que RUNNING, et une card en attente de
+    # ressources entre deux process passait sur sa Sortie comme si elle était finie).
+    from wama.common.services.process_runs import OPEN_STATES
     return {
+        'open': sorted(OPEN_STATES),
         'order': [e['value'] for e in lignes],
         'labels': {e['value']: e['label'] for e in lignes},
         'badges': {e['value']: e['badge'] for e in lignes},

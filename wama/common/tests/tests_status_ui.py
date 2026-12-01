@@ -308,6 +308,37 @@ class CardsStatutStaleTest(SimpleTestCase):
         self.assertIn("s === 'STALE'", js, "le JUMEAU JS ne connaît pas STALE")
         self.assertIn('Recalculer ce qui est périmé', js)
 
+    def test_a_card_awaiting_resources_is_in_flight_everywhere(self):
+        """2026-12-01 (lot #442) : between two processes a card waits for VRAM
+        (`AWAITING_RESOURCES`) — it is NOT finished. The face viewer took it for done and showed
+        its Output, and the cycle button offered ▶ « Démarrer » instead of ⏹. The in-flight set is
+        the server's (`process_runs.OPEN_STATES`), carried by the states payload and read by the
+        browser (`WamaApp.isOpenStatus`) — the server button mirrors it."""
+        from django.template.loader import render_to_string
+
+        from wama.common.services.process_runs import OPEN_STATES
+        from wama.common.utils.state_presentation import js_payload
+        self.assertEqual(sorted(OPEN_STATES), js_payload()['open'])
+        waiting = render_to_string('common/_cycle_button.html', {'id': 7, 'status': 'AWAITING_RESOURCES'})
+        self.assertIn('data-cycle-action="stop"', waiting)
+        pending = render_to_string('common/_cycle_button.html', {'id': 7, 'status': 'PENDING'})
+        self.assertIn('data-cycle-action="start"', pending, 'a card not started stays ▶')
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            return
+        root = 'wama/common/static/common/js/'
+        v8 = MiniRacer()
+        v8.eval("var window = this; var document = {addEventListener: function () {}, "
+                "querySelectorAll: function () { return []; }, readyState: 'complete'};")
+        v8.eval(_lire(root + 'wama-cycle-button.js'))
+        out = v8.eval("""[window.WamaCycleButton.stateFor('AWAITING_RESOURCES').action,
+                           window.WamaCycleButton.stateFor('RUNNING').action,
+                           window.WamaCycleButton.stateFor('PENDING').action]""")
+        self.assertEqual(['stop', 'stop', 'start'], list(out))
+        for name in ('media-preview.js', 'wama-cycle-button.js'):
+            self.assertIn('isOpenStatus', _lire(root + name), f'{name} reads the server set')
+
     def test_l_etat_perime_est_filtrable_dans_la_file(self):
         """Même raison qu'au 02/09 pour l'attente de ressources : un état qui appelle un GESTE
         et qu'aucun filtre ne sait montrer est introuvable dès que la file s'allonge."""

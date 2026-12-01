@@ -552,6 +552,14 @@
     return ((srv && srv.badges) || STATUS_BADGE)[s] || 'bg-secondary';
   }
 
+  // Un traitement EN VOL : parti, ou qui attend son tour en VRAM (2026-12-01) — l'ensemble que le
+  // serveur déclare (`process_runs.OPEN_STATES`, poussé dans `WAMA_STATES.open`) ; repli sur le
+  // même ensemble pour une page qui ne recevrait pas la charge.
+  function isOpenStatus(value) {
+    var s = normalizeStatus(value), srv = _states();
+    return ((srv && srv.open) || ['AWAITING_RESOURCES', 'RUNNING']).indexOf(s) >= 0;
+  }
+
   // ── Le bloc « statut + progression » d'un élément rendu en JS (2026-11-06) ──────────────────
   // La forme de `common/_card_progress.html` (badge, barre, %, ETA) pour ce que le serveur ne rend
   // pas en gabarit. EXTRAIT du chat de l'assistant (sa ligne de suivi d'un job, 2026-10-20) au
@@ -2024,6 +2032,7 @@
     normalizeStatus: normalizeStatus,
     statusLabel: statusLabel,
     statusBadge: statusBadge,
+    isOpenStatus: isOpenStatus,
     progressBlockHtml: progressBlockHtml,
     paintProgress: paintProgress,
     rememberDomain: rememberDomain,
