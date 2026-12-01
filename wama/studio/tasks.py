@@ -631,8 +631,12 @@ def _execute_run(run, task_id, notify=True):
                         else:
                             from wama.common.app_registry import category_of_path
                             otype = category_of_path(st['output'])
+                    # `app`/`item_id` : l'ÉLÉMENT qui a produit la sortie — un nœud aval qui le
+                    # range sous son identité le lit (« Ajouter au RAG » : `<app>:<pk>`, le geste
+                    # du menu « … » de la card, idempotent ; 2026-12-01).
                     outputs[nid] = {'type': otype, 'value': st['output'],
-                                    'is_text': bool(st.get('is_text'))}
+                                    'is_text': bool(st.get('is_text')),
+                                    'app': app, 'item_id': item_id}
                     _save_state(nid, status=JOB_SUCCESS, progress=100, output=st['output'])
                     _console(user.id, f"Studio run #{run.pk} : nœud {app} ✔ → {st['output']}")
                     break

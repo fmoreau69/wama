@@ -1160,7 +1160,9 @@ MECHANISMS = (
               "son adresse (`add_url_to_rag`, « Ajouter une page web » de « Mon RAG » et outil de "
               "l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU "
               "d'un document se change après coup (`set_rag_level`, geste de portée commun de la "
-              "ligne, outil `set_rag_document_level`)",
+              "ligne, outil `set_rag_document_level`). Depuis le 2026-12-01, le nœud de SORTIE "
+              "« Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément "
+              "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',
               # Le domicile est le JS : c'est LUI qui rend le geste universel (menu « … » global).
               # Les vues sont l'annexe serveur — la seule porte d'écriture offerte à l'UI.

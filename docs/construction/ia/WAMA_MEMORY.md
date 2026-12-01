@@ -966,6 +966,32 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > (adresse finale citée, relecture, refus dits, vraie garde sur une adresse interne, outil).
 > ⏳ Ensuite : plusieurs pages, ou un site borné (profondeur, nombre de pages, règles des robots).
 
+> ✅ **6ᵉ SURFACE, le nœud de SORTIE « Ajouter au RAG » du Studio — livrée le 2026-12-01**
+> (option B décidée le 2026-11-29 ; Fabien, le 2026-12-01 : *« le RAG ne prend que du texte. C'est
+> la description d'un contenu média qui irait dans le RAG »* — premier client : le Describer).
+> Un nœud de sortie RANGE ce qu'un pipeline produit ; ajouter un contenu quelconque reste le rôle
+> de « Mon RAG ». **Ce qui a été réutilisé, sans rien recopier** :
+> - **le registre des nœuds intégrés** (`manifests/builtin/pipeline.py`, `BuiltinNode`) : le nœud
+>   `rag_output` s'y inscrit à côté de « Sortie » (`studio/services/builtin_nodes.py`) ; palette,
+>   inspecteur, lancement et exécuteur le lisent sans une ligne de plus ;
+> - **les gestes de `memory.index`**, dans l'ordre du gestionnaire de fichiers : la sortie d'un
+>   ÉLÉMENT d'app entre comme l'élément (`add_item_to_rag`, `<app>:<pk>`, le geste du menu « … » de
+>   la card, idempotent). L'exécuteur transmet donc désormais l'élément qui a produit une sortie
+>   (`studio/tasks.py`, `app`/`item_id` à côté de `value`). Un texte sans élément (nœud « Texte »)
+>   entre par `add_text_to_rag`, un geste neuf mais mince qui finit dans `add_to_rag`. Un fichier
+>   entre par `add_file_to_rag`, qui lit avec `read_document_text` et refuse en le disant ce qui
+>   n'est pas un document texte ;
+> - **le niveau** : le défaut du profil, comme au menu de la card ; il se change sur « Mon RAG ».
+>
+> **Le texte seul** : le port n'accepte que `document` (la sortie du Describer, du reader, du
+> transcriber, du Writer) et `prompt` (le nœud « Texte »). Une image ou un son se branchent
+> d'abord sur l'app qui en produit le texte : le Studio refuse le lien direct, et l'exécuteur
+> refuse une donnée typée en le disant.
+> **Attesté** : `tests_memory.StudioRagOutputTest` (port texte seul ; un pipeline entier dont l'app
+> range son ÉLÉMENT, pas le texte transmis ; un texte une seule fois ; un document texte entre,
+> une image et une table jamais).
+> ⏳ La card de « Mon RAG » qui lit les ports de ce nœud (fichier, adresse, texte tapé).
+
 > ✅ **Le NIVEAU d'un document se change après coup — livré le 2026-11-26** (Fabien : *« j'ai ajouté
 > la 1ère page du site de mon labo à mon RAG privé, mais je ne peux pas le remonter au niveau du
 > labo »*). Mesuré avant : `add_to_rag` savait déjà changer la portée sans toucher aux vecteurs,
@@ -1247,9 +1273,11 @@ Deux défauts, mesurés :
 | traduction | `translator.py:113,156` | 🟡 terminologie seulement (le glossaire existe déjà : `glossary=`) |
 | noms d'intervenants | `suggest_speaker_names` (`transcriber/views.py:670`) | ⚠ données personnelles : rien de l'annuaire n'est au RAG, à ne pas y mettre pour ça |
 | concepts de détection (anonymizer, SAM3), mise en forme Markdown (`reader/tasks.py:164`), contrôle qualité (`qc.py`), charte graphique (`theme_charter.py`), descriptions et prospection de modèles | — | ❌ aucune connaissance de l'utilisateur n'y sert |
-| Studio | aucun nœud RAG | lecture : rien de propre — un process d'app hérite de sa déclaration ; écriture : le nœud de SORTIE « Ajouter au RAG » (décidé le 2026-11-29, option B) |
+| Studio | nœud de sortie `rag_output` | lecture : rien de propre — un process d'app hérite de sa déclaration ; écriture : le nœud de SORTIE « Ajouter au RAG » (décidé le 2026-11-29, option B ; ✅ livré le 2026-12-01, §9quater) |
 
-⏳ **Proposition, à décider** : une DÉCLARATION par point d'usage, lue par la brique commune — la
+⏳ **Proposition, RETENUE par Fabien le 2026-12-01** (*« ok pour tes recommandations »* ; premier
+client : le **Describer**, app ancienne qui mérite des améliorations, puis le **Writer**) : une
+DÉCLARATION par point d'usage, lue par la brique commune — la
 cible de consigne (`PROMPT_TARGETS` / facette `prompts`) ou le process (résumé, cohérence) dit
 `rag` ; `process_prompt_for` le transmet ; le Hook B donne les extraits à l'ENRICHISSEMENT pour
 `generative` et les garde dans la consigne pour `intent` ; les niveaux rappelés sont ceux du profil

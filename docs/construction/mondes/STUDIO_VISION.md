@@ -362,6 +362,10 @@ lien direct, d'une autre valeur — se refuse au lancement du nœud, en le nomma
 | Fichier(s) de référence | `reference_input` | un port de référence | plusieurs fichiers |
 | Fichier de lot | `batch_input` | « Entrée de card » | une card par ligne |
 
+*Côté sorties (ajouté le 2026-12-01)* : le même registre porte « Sortie » (`studio_output`, la
+médiathèque) et « Ajouter au RAG » (`rag_output`, texte seul : la sortie d'un élément entre comme
+l'élément). Le domicile de ce second nœud est `WAMA_MEMORY §9quater`.
+
 Ce qu'une card désigne vit dans son réglage caché `entry` ; `media_import` lit encore son ancien
 `asset_path`, qui garde son sélecteur pour une fonction ou la Sortie (pas de card d'app à rendre).
 La palette range les entrées PAR MONDE (`BuiltinNode.world`), dans l'ordre et sous le libellé que

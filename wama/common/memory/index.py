@@ -319,6 +319,26 @@ def add_file_to_rag(user, path, *, level='', org_unit=''):
     return res
 
 
+def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_unit=''):
+    """Ajoute au RAG un TEXTE qui n'est ni un élément d'app ni un fichier — le geste, avec le
+    niveau du geste ou le défaut du profil, et le refus à la forme des deux autres (`status`).
+
+    Premier appelant (2026-12-01) : le nœud de sortie « Ajouter au RAG » du Studio, quand l'amont
+    rend un texte sans élément (le nœud « Texte », une fonction). `source_id` absent : celui
+    d'`add_to_rag` (`adhoc:<uid>:<empreinte>`), donc le même texte re-ajouté ne se duplique pas."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return _refusal('utilisateur requis', 403)
+    level, unit = _gesture_level(user, level, org_unit)
+    if level not in WRITE_LEVELS:
+        return _refusal(f"niveau non ouvert : {level}")
+    res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
+                     niveau=level, org_unit=unit)
+    if res.get('erreur'):
+        return _refusal(res['erreur'])
+    res['origine'] = 'texte'
+    return res
+
+
 #: Le texte d'une PAGE web gardé au plus : une page, pas un site (au-delà, il est tronqué et le
 #: résultat le dit).
 WEB_PAGE_MAX_CHARS = 200_000

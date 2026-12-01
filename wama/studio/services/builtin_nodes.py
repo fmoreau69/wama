@@ -229,6 +229,36 @@ def _sink_media_library(user, incoming, params, run_id):
     return _sink_file_to_media_library(user, first['value'], params)
 
 
+def _sink_rag(user, incoming, params, run_id):
+    """Nœud « Ajouter au RAG » : range le TEXTE reçu de l'amont dans le RAG de l'utilisateur, par
+    les gestes de `memory.index` — jamais une écriture à part (décision de Fabien, 2026-12-01 :
+    « le RAG ne prend que du texte ; c'est la description d'un contenu média qui y irait »).
+
+    L'ordre est celui du gestionnaire de fichiers (`add_file_to_rag`) : la sortie d'un ÉLÉMENT
+    d'app entre comme l'élément (`<app>:<pk>`, son texte tel que l'app l'a produit — le geste du
+    menu « … ») ; un texte sans élément, comme un texte ; un fichier, s'il est un document texte.
+    Le niveau est le défaut du profil, comme au menu de la card : il se change sur « Mon RAG »."""
+    from wama.common.memory import index
+    from .entries import is_text_value
+    if not incoming:
+        raise ValueError("Nœud « Ajouter au RAG » : aucune entrée reçue (connectez un nœud amont).")
+    first = incoming[0]
+    if first.get('is_frame') or first.get('is_lots'):
+        raise ValueError("Nœud « Ajouter au RAG » : le RAG ne prend que du texte — une donnée "
+                         "typée n'en est pas.")
+    if first.get('app') and first.get('item_id'):
+        res = index.add_item_to_rag(user, first['app'], first['item_id'])
+    elif is_text_value(first):
+        res = index.add_text_to_rag(user, str(first['value']),
+                                    source_ref=f"Studio — exécution n° {run_id}")
+    else:
+        res = index.add_file_to_rag(user, str(first['value']))
+    if res.get('erreur'):
+        raise ValueError(f"Nœud « Ajouter au RAG » : {res['erreur']}")
+    return (f"RAG : {res['fragments']} fragment(s), niveau {res['niveau']} ({res['etat']}) — "
+            f"vectorisé par la passe de nuit")
+
+
 def _output_params():
     from wama.common.app_registry import MEDIA_CATEGORY_LABELS
     from wama.media_library.natures import ASSET_NATURES
@@ -322,3 +352,14 @@ register_builtin_node(BuiltinNode(
     # Une donnée typée se range aussi (écrite en CSV, rangée en document).
     port_types=lambda: list(dict.fromkeys(_media_categories() + _known_types())),
     params=_output_params))
+
+# Les natures TEXTE seules : la sortie d'une app qui produit un texte (`document` : describer,
+# reader, transcriber, writer…) et le nœud « Texte » (`prompt`). Une image, un son ne s'y branchent
+# pas — leur texte se produit d'abord par une app (description, transcription, lecture).
+register_builtin_node(BuiltinNode(
+    key='rag_output', role='sink', label='Ajouter au RAG', icon='fas fa-book-open',
+    color='#9b8cf0',
+    description="Range le TEXTE reçu dans votre RAG (une description, une transcription, une "
+                "lecture…), au niveau par défaut de « Mon RAG ». Une image ou un son se branchent "
+                "d'abord sur l'app qui en produit le texte.",
+    run=_sink_rag, port_label='Texte', port_types=lambda: ['document', 'prompt']))

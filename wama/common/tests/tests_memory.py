@@ -713,6 +713,83 @@ class FileToRagTest(TestCase):
         self.assertIn(rel, [h['reference'] for h in hits.get('results', [])], hits)
 
 
+class StudioRagOutputTest(TestCase):
+    """Le nœud de sortie « Ajouter au RAG » du Studio (2026-12-01, décision de Fabien : le RAG ne
+    prend que du TEXTE ; la description d'un média y entre, pas le média). Il passe par les gestes
+    de `memory.index` : la sortie d'un élément entre comme l'élément (`<app>:<pk>`, le geste du menu
+    « … »), un texte comme un texte, un fichier par `add_file_to_rag` — jamais une écriture à part."""
+
+    _file = FileToRagTest._file
+    _register_item = FileToRagTest._register_item
+
+    def setUp(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        self.u = User.objects.create_user('rag_studio_a', password='x')
+        self.media = Path(settings.MEDIA_ROOT)
+
+    def _sink(self, incoming):
+        from wama.common.manifests.builtin.pipeline import builtin_node
+        return builtin_node('rag_output').run(self.u, incoming, {}, 41)
+
+    def test_its_port_takes_text_natures_only(self):
+        from wama.common.manifests.builtin.pipeline import builtin_node
+        node = builtin_node('rag_output')
+        self.assertEqual('sink', node.role)
+        self.assertEqual(['document', 'prompt'], node.ports()['inputs'][0]['types'])
+
+    def test_the_output_of_an_app_node_enters_as_its_element_through_a_whole_run(self):
+        """De bout en bout : l'exécuteur transmet l'ÉLÉMENT qui a produit la sortie, et le nœud le
+        range sous `<app>:<pk>` avec le texte de l'élément — pas une copie du texte transmis."""
+        from unittest import mock
+
+        from wama.studio import tasks
+        from wama.studio.models import StudioRun
+
+        item = self._register_item('la description de la vidéo de la réunion')
+        runner = {'create': lambda user, inputs, params: item.pk,
+                  'start': lambda user, item_id: None,
+                  'poll': lambda user, item_id: {'status': 'SUCCESS', 'progress': 100,
+                                                 'output': 'un résumé transmis', 'is_text': True},
+                  'output_type': 'document'}
+        run = StudioRun.objects.create(user=self.u, graph={
+            'nodes': [{'id': 'n1', 'app': 'apptest', 'params': {}},
+                      {'id': 'n2', 'app': 'rag_output', 'params': {}}],
+            'links': [{'from': 'n1', 'to': 'n2'}]})
+        with mock.patch('wama.studio.services.runners.runner_for', return_value=runner), \
+                mock.patch.object(tasks.time, 'sleep'):
+            tasks.run_pipeline_task(run.pk)
+        run.refresh_from_db()
+        self.assertEqual('SUCCESS', run.status, run.node_states)
+        chunk = RagChunk.objects.get(user=self.u)
+        self.assertEqual(f'apptest:{item.pk}', chunk.source_id)
+        self.assertEqual('la description de la vidéo de la réunion', chunk.content)
+        self.assertIsNone(chunk.embedding)                      # jamais de GPU au geste
+
+    def test_a_text_without_element_enters_once(self):
+        note = self._sink([{'type': 'prompt', 'value': 'les sigles du labo : CEREMA, LESCOT'}])
+        self.assertIn('1 fragment', note)
+        self._sink([{'type': 'prompt', 'value': 'les sigles du labo : CEREMA, LESCOT'}])
+        chunk = RagChunk.objects.get(user=self.u)
+        self.assertTrue(chunk.source_id.startswith(f'adhoc:{self.u.pk}:'))
+        self.assertIn('exécution n° 41', chunk.source_ref)
+
+    def test_a_text_document_file_enters_and_an_image_or_a_table_never(self):
+        rel = self._file(self.u, 'cr.md', 'compte rendu : le protocole des essais')
+        self._sink([{'type': 'document', 'value': rel}])
+        self.assertEqual(1, RagChunk.objects.filter(user=self.u, source_ref=rel).count())
+        image = self._file(self.u, 'photo.png', b'\x89PNG\r\n\x1a\n')
+        with self.assertRaisesMessage(ValueError, "n'est pas un document texte"):
+            self._sink([{'type': 'image', 'value': image}])
+        with self.assertRaisesMessage(ValueError, 'que du texte'):
+            self._sink([{'type': 'table', 'value': object(), 'is_frame': True}])
+        with self.assertRaisesMessage(ValueError, 'aucune entrée'):
+            self._sink([])
+        self.assertEqual(1, RagChunk.objects.filter(user=self.u).count())
+
+
 class UrlToRagTest(TestCase):
     """« Ajouter une page web » au RAG par son adresse (2026-11-26, demande de Fabien) : la MÊME
     porte que les cards et l'arbre (`/common/api/rag/ajouter/`, `url`), la MÊME brique pour
