@@ -2395,8 +2395,8 @@ d'avant du même modèle. Cela ne compte que pour mesurer la répétabilité, et
 à la ligne de process suffit à dire « identique ou non ». **La décision 3 est donc retirée telle
 qu'elle était posée** ; il reste un défaut de construction, pas une décision : la révision doit
 noter l'empreinte du RÉSULTAT (celle que la glu déclare déjà en `output_fingerprint`), pas une
-date (⏳, rien changé). Les révisions d'une card supprimée relèvent du chantier des versions
-(`WAMA_COLLABORATION §7.1`), pas de la mesure.
+date. Rangé par Fabien dans le chantier des versions de cards : `WAMA_COLLABORATION §7.2`, reste 1,
+note du 2026-11-30. Les révisions d'une card supprimée en relèvent aussi, pas de la mesure.
 
 ---
 
