@@ -633,6 +633,33 @@ def reset_page_layout(user, page: str) -> dict:
     return {'page': page, 'message': "Disposition remise par défaut — rechargez la page pour la voir."}
 
 
+@tool_effect(WRITE)
+def remove_page_brick(user, page: str, brick: str) -> dict:
+    """
+    Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
+    title does while the layout is editable. The brick is only hidden from this user's page;
+    nothing is deleted, and "Par défaut" (reset_page_layout) brings every removed brick back.
+
+    Args:
+        page:  the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
+        brick: the brick key as get_page_interface lists it ('entry_card', 'queue',
+               'item_preview'…) — every copy of it on the page — or one panel id.
+
+    Returns:
+        {"page", "removed": [panel ids], "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    # Le geste COMMUN (`volet.remove_brick`) : la disposition du compte, validée par la règle des
+    # surfaces (`clean_layout`) — aucune disposition écrite ici.
+    from wama.common.utils.volet import remove_brick
+    done = remove_brick(user, page, brick)
+    if 'error' in done:
+        return done
+    return {'page': page, 'removed': done['removed'],
+            'message': "Brique retirée de la page — rechargez-la pour la voir ; « Par défaut » la ramène."}
+
+
 @tool_effect(READ)
 def get_media_asset_url(user, asset_id: int) -> dict:
     """
@@ -5630,6 +5657,7 @@ TOOL_REGISTRY = {
     # la disposition, lus au registre des briques — et remettre SA disposition par défaut.
     'get_page_interface':     get_page_interface,
     'reset_page_layout':      reset_page_layout,
+    'remove_page_brick':      remove_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
     'list_studio_pipelines':  list_studio_pipelines,
@@ -5663,6 +5691,7 @@ TOOL_APP_OVERRIDE = {
     # disposition est une préférence de LECTURE) ; refus des non-identifiés dans les corps.
     'get_page_interface':  None,
     'reset_page_layout':   None,
+    'remove_page_brick':   None,
     'set_brick_keys':      None,
     # Ouvrir une page : transverse — le droit est celui de la PAGE, décidé dans le corps par la
     # brique de navigation (même décision que le menu).

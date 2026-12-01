@@ -580,6 +580,46 @@ class PanelBricksTest(TestCase):
         self.client.logout()
         self.assertEqual(302, self._post('common', {}).status_code)
 
+    def test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default(self):
+        """2026-12-01 (`WAMA_VOLETS §3-ter` marche ①, Fabien : « il faut aussi prévoir qu'il puisse
+        en supprimer ») — the cross of a panel removes its brick from the page, for this account:
+        a list of declared panels kept with the layout (`removed`), by the rule of the surfaces.
+        A lone removed panel leaves its edge; a stack head keeps it while the stack shows another
+        brick. A layout with a removal alone is arranged (only the grid can park a brick). The
+        assistant does the same gesture (`remove_page_brick`), on a page and on a surface, says
+        what is removed (`get_page_interface`), and "Par défaut" brings everything back."""
+        from wama.common.utils.volet import layout_of
+        from wama.tool_api import (TOOL_REGISTRY, get_page_interface, remove_page_brick,
+                                   reset_page_layout)
+        kept = self._post('common', {'frozen': False, 'removed': ['settings', 'settings', 'nowhere'],
+                                     'docked': {'bottom': [['settings'], ['actions']]}})
+        self.assertEqual(200, kept.status_code, kept.content)
+        self.assertEqual(['settings'], kept.json()['layout']['removed'], 'declared, once')
+        self.assertEqual({'bottom': [['actions']]}, kept.json()['layout']['docked'])
+        stacked = self._post('common', {'removed': ['settings'], 'docked': {'top': [['settings']]},
+                                        'stacks': {'settings': [{'id': 'settings', 'h': 3},
+                                                                {'id': 'info', 'h': 3}]}})
+        self.assertEqual({'top': [['settings']]}, stacked.json()['layout']['docked'])
+        self.assertEqual(400, self._post('common', {'removed': 'settings'}).status_code)
+        self.assertEqual(200, self._post('common', {'frozen': True, 'removed': ['info']}).status_code)
+        self.assertTrue(self._open_page().context['panel_layout']()['arranged'])
+
+        self.assertIs(TOOL_REGISTRY['remove_page_brick'], remove_page_brick)
+        done = remove_page_brick(self.account, 'transcriber', 'entry_card')
+        self.assertEqual(['entry_card'], done.get('removed'), done)
+        self.assertEqual(['entry_card'], layout_of(self.account, 'transcriber')['removed'])
+        self.assertEqual(['entry_card'], get_page_interface(self.account, 'transcriber')['removed'])
+        self.assertIn('error', remove_page_brick(self.account, 'transcriber', 'no_such_brick'))
+        self.assertIn('error', remove_page_brick(self.account, 'pas une page !', 'queue'))
+        reset_page_layout(self.account, 'transcriber')
+        self.assertEqual([], layout_of(self.account, 'transcriber')['removed'])
+        on_surface = remove_page_brick(self.account, 'transcriber.correct', 'media_transport')
+        self.assertTrue(on_surface.get('removed'), on_surface)
+        self.assertEqual(on_surface['removed'],
+                         get_page_interface(self.account, 'transcriber.correct')['removed'])
+        reset_page_layout(self.account, 'transcriber.correct')
+        self.assertEqual([], get_page_interface(self.account, 'transcriber.correct')['removed'])
+
     def test_a_page_key_names_the_closest_namespace(self):
         from django.urls import NoReverseMatch, resolve, reverse
 

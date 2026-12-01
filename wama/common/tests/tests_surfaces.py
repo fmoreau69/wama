@@ -624,29 +624,29 @@ class SurfaceLayoutTest(TestCase):
         return self.client.post(self.url, json.dumps(payload), content_type='application/json')
 
     def test_a_frozen_layout_is_kept_for_this_account_only(self):
-        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'stored': False},
-                         self._config(self.user)['layout'])
-        place = {'image': {'x': 3, 'y': 0, 'w': 9, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 3, 'h': 5}}
+        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'stored': False}, self._config(self.user)['layout'])
+        place ={'image': {'x': 3, 'y': 0, 'w': 9, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 3, 'h': 5}}
         res = self._post({'slots': place, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
         kept = {k: dict(v, zone='grid') for k, v in place.items()}
-        self.assertEqual({'slots': kept, 'frozen': True, 'docked': {}, 'stacks': {}, 'stored': True},
-                         self._config(self.user)['layout'])
+        self.assertEqual({'slots': kept, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'stored': True}, self._config(self.user)['layout'])
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
         # Another account (who cannot open this element) still has the declared layout.
         from wama.common.surface_views import _layout_of
         from wama.common.surfaces import surface
-        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'stored': False},
-                         _layout_of(surface('anonymizer', 'review'), self.other))
+        self.assertEqual({'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_back_to_the_declared_layout_keeps_following_the_surface(self):
         self.client.force_login(self.user)
         self._post({'slots': {'image': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}})
         self._post({'slots': None, 'frozen': False})
-        self.assertEqual({'slots': None, 'frozen': False, 'docked': {}, 'stacks': {}, 'stored': True},
-                         self._config(self.user)['layout'])
+        self.assertEqual({'slots': None, 'frozen': False, 'docked': {}, 'stacks': {}, 'removed': [],
+                          'stored': True}, self._config(self.user)['layout'])
 
     def test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused(self):
         self.client.force_login(self.user)

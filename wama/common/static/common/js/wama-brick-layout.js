@@ -21,7 +21,9 @@
  *     bords ; tous deux gardés avec la disposition du compte. Depuis le 2026-10-27, un seul CADRE
  *     fixe borné par l'en-tête, le pied et les volets, des LIGNES de panneaux côte à côte à
  *     chaque bord (`docked` : `{bord: [[panneau, …]]}`, `WamaBrickLayout.docks`), et le
- *     GLISSER-DÉPOSER vers les bords.
+ *     GLISSER-DÉPOSER vers les bords ;
+ *   • RETIRER une brique de la page (2026-12-01) : la croix de son titre, disposition modifiable
+ *     (`removed`, gardé avec la disposition) — garée, jamais démontée ; « Par défaut » la ramène.
  *
  * Ce qu'elle ne fait pas : MONTER une brique (la page la monte, par `mount(rec)`), ni rien savoir
  * de ce que la page édite, de son bus ou de son enregistrement.
@@ -39,7 +41,8 @@
  *         slots,                   // les emplacements DÉCLARÉS : [{id, x, y, w, h, zone?, fit?}]
  *                                  // (`fit` : à la hauteur de son contenu, `sized`)
  *         columns, maxRows, dockEdges,     // ce que le serveur applique — jamais recopié ici
- *         layout,                  // la disposition gardée : {slots, frozen, stored, stacks, docked}
+ *         layout,                  // la disposition gardée : {slots, frozen, stored, stacks, docked,
+ *                                  //   removed}
  *         url, key,                // la route qui la garde ; la clé du secours du navigateur
  *         defOf(slot),             // ce que la brique déclare : `dockable`, `rowWidth`
  *         titleOf(slot, def),      // le titre de son panneau
@@ -326,6 +329,11 @@
         // DISPOSITION : il se fait disposition modifiable, comme déplacer ou redimensionner.
         layout.stacks = layout.stacks || {};
         layout.docked = layout.docked || {};
+        // RETIRER une brique de la page (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : un geste de
+        // DISPOSITION, gardé avec elle (`removed`, `surfaces._clean_removed`). La brique reste
+        // montée, garée hors des zones comme un panneau dont le contenu s'est retiré (`syncShown`) :
+        // la page la retrouve, rien ne se démonte ; « Par défaut » la ramène.
+        layout.removed = layout.removed || [];
         var shells = {};                    // tête → l'élément du panneau d'une pile
 
         function groupOf(id) {
@@ -622,8 +630,29 @@
         /** Le panneau `key` (brique seule ou pile) a-t-il quelque chose à montrer ? */
         function shownOf(key) {
             return (layout.stacks[key] || [{ id: key }]).some(function (e) {
-                return !frames[e.id].section.hidden;
+                return !frames[e.id].section.hidden && !isRemoved(e.id);
             });
+        }
+        function isRemoved(id) { return layout.removed.indexOf(id) >= 0; }
+        /** Une brique retirée d'une PILE se masque dans son panneau ; seule, le panneau se gare. */
+        function syncRemoved() {
+            Object.keys(frames).forEach(function (id) {
+                frames[id].section.style.display = isRemoved(id) ? 'none' : '';
+            });
+        }
+        /** La croix d'un titre : la brique `id` quitte la page — disposition modifiable seulement.
+         *  Un panneau qui n'a plus rien à montrer quitte aussi son bord. */
+        function removeBrick(id) {
+            if (layout.frozen || isRemoved(id)) return;
+            layout.removed = layout.removed.concat([id]);
+            var key = groupOf(id) || id;
+            if (!shownOf(key)) layout.docked = Docks.without(layout.docked, key);
+            syncRemoved();
+            applyDocks();                   // désépinglé, il regagne sa zone pour s'y garer
+            syncShown();
+            syncLayoutTools();
+            if (onFullGrid()) layout.slots = layoutNow();
+            persistLayout();
         }
         // Retiré, il reste DANS la page, garé à l'abri des zones : la page qui l'a masqué le
         // retrouve par son identifiant pour le montrer de nouveau (l'inspecteur, `getElementById`).
@@ -724,6 +753,9 @@
                     rec.dockBtn.title = (edge ? DOCK_SAID[edge] + ' — ' : '') + 'Garder ce panneau à l’écran…';
                     rec.dockBtn.setAttribute('aria-pressed', edge ? 'true' : 'false');
                 }
+                // La croix : retirer cette brique de la page (masquée, figée, comme les outils de pile).
+                box.appendChild(toolButton('fa-xmark', 'Retirer de la page (« Par défaut » la ramène)',
+                    function () { removeBrick(id); }));
                 rec.head.classList.toggle('has-tools', !!rec.hasTools
                     || !!(rec.dockBtn && i === 0 && (dockable || edge)));
             });
@@ -1287,7 +1319,8 @@
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ slots: layout.slots, frozen: !!layout.frozen,
                                            docked: layout.docked || {},
-                                           stacks: layout.stacks || {} }),
+                                           stacks: layout.stacks || {},
+                                           removed: layout.removed || [] }),
                 }).then(App.jsonOrExplain).then(function (res) {
                     if (res && res.error) throw new Error(res.error);
                     writeLayout(opts.key, null);
@@ -1307,6 +1340,8 @@
         function resetLayout() {
             if (layout.frozen || !onFullGrid()) return;
             layout.slots = null;                 // la disposition DÉCLARÉE, qui suit la page
+            layout.removed = [];                 // chaque brique retirée revient
+            syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             Object.keys(windows).forEach(closeWindow);   // chacun revient dans la page
             resetting = true;
@@ -1423,6 +1458,8 @@
                 finally { building = false; }
                 syncLayoutTools();
                 refitAll();
+                syncRemoved();                   // les briques que le compte a retirées se garent
+                syncShown();
                 applyDocks();
             },
             /** La disposition est-elle figée ? Une préférence du LECTEUR : vaut aussi en lecture seule. */

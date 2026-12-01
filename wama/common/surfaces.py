@@ -161,9 +161,10 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — vers un b
                "retaillez-le par son coin. L’épingle de son titre garde aussi un panneau au bord "
                "(haut, bas, gauche, droite) ou l’ouvre dans une autre fenêtre, même figée.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
-LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable, puis la fige de nouveau ; "
-                   "elle est gardée pour votre compte, page par page, et « Par défaut » la remet "
-                   "telle que la page la déclare.")
+LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable — la croix du titre d’un "
+                   "panneau le retire alors de la page —, puis la fige de nouveau ; elle est gardée "
+                   "pour votre compte, page par page, et « Par défaut » la remet telle que la page "
+                   "la déclare, panneaux retirés compris.")
 
 #: Les PORTÉES d'un raccourci clavier (2026-10-29, décision de Fabien — `WAMA_VOLETS §3-ter`),
 #: de la plus étroite à la plus large ; l'étroite l'emporte : un champ garde ses touches, la
@@ -870,8 +871,9 @@ class Surface:
 def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
-    | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]}}` (les deux
-    derniers le 2026-10-26, `_clean_docked`, `_clean_stacks`). `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface
+    | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]},
+    'removed': [id, …]}` (`docked` et `stacks` le 2026-10-26, `_clean_docked`, `_clean_stacks` ;
+    `removed` le 2026-12-01, `_clean_removed`). `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface
     si elle change. Seuls les emplacements déclarés sont gardés (un emplacement retiré depuis est
     oublié) ; une place hors de sa zone lève `ValueError`. Une place sans `zone` est dans la
     grille — là où toute place était gardée avant la colonne du volet."""
@@ -906,8 +908,30 @@ def clean_layout(surface: Surface, payload) -> dict:
     declared = {s.id for s in surface.slots}
     stacks = _clean_stacks(payload.get('stacks'), declared)
     members = {m['id'] for group in stacks.values() for m in group[1:]}
+    removed = _clean_removed(payload.get('removed'), declared)
+    docked = _clean_docked(payload.get('docked'), declared, members)
+    # Une brique RETIRÉE seule dans son panneau n'a plus rien à épingler ; la tête d'une pile
+    # garde l'épinglage du panneau tant que la pile montre une autre brique.
+    lone = set(removed) - set(stacks)
+    docked = {edge: kept for edge, kept in (
+        (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
+        for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'frozen': payload.get('frozen') is True,
-            'docked': _clean_docked(payload.get('docked'), declared, members), 'stacks': stacks}
+            'docked': docked, 'stacks': stacks, 'removed': removed}
+
+
+def _clean_removed(raw, declared: set) -> list:
+    """Les briques que le compte a RETIRÉES de la page (2026-12-01, `WAMA_VOLETS §3-ter` marche ①,
+    demande de Fabien : « il faut aussi prévoir qu'il puisse en supprimer et en rajouter ») : des
+    emplacements déclarés, dans l'ordre du geste, sans doublon. Un retrait est une préférence
+    d'AFFICHAGE, comme la disposition : la brique reste montée (garée hors des zones), « Par
+    défaut » la ramène, et un emplacement que la page ne déclare plus est oublié."""
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError('retraits illisibles')
+    return list(dict.fromkeys(slot_id for slot_id in raw
+                              if isinstance(slot_id, str) and slot_id in declared))
 
 
 def _clean_docked(raw, declared: set, members: set) -> dict:

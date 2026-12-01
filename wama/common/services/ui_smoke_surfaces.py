@@ -983,8 +983,9 @@ def check_panel_layout(page_hook=None):
     l'aperçu ; un panneau épinglé en bas tient entre le pied et le volet, et le reste au
     rechargement ; « Disposition par défaut » garde l'épinglage ; « Dans la page » le rend à la
     colonne ; ouvert DANS UNE AUTRE FENÊTRE, il y part, la page le retrouve, une touche y est relayée
-    à la page (pas une frappe de champ), et il revient à son rang à la fermeture ; figé puis
-    rechargé, le volet redevient celui d'avant. Le réglage du compte est rendu
+    à la page (pas une frappe de champ), et il revient à son rang à la fermeture ; la croix de son
+    titre le RETIRE (garé dans la page, gardé au serveur, retiré au rechargement, ramené par
+    « Disposition par défaut ») ; figé puis rechargé, le volet redevient celui d'avant. Le réglage du compte est rendu
     tel qu'il était en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
@@ -1152,6 +1153,7 @@ def _panel_gestures(page, url, stored, verdict, errors):
     s = state()
     verdict(target in s['panels'] and not s['docked'], f"« Dans la page » le rend à la colonne ({s})")
     _window_gestures(page, target, state, verdict, errors)
+    _remove_gestures(page, open_page, state, stored, verdict)
     lock()
     page.wait_for_timeout(500)
     kept = _in_plain_thread(stored) or {}
@@ -1161,6 +1163,38 @@ def _panel_gestures(page, url, stored, verdict, errors):
             f"figé puis rechargé : le volet d'avant ({kept}, {s})")
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
+
+
+def _remove_gestures(page, open_page, state, stored, verdict):
+    """RETIRER une brique (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : la croix de son titre,
+    disposition modifiable — le panneau quitte la colonne, GARÉ (toujours dans le document),
+    gardé au serveur, retiré encore au rechargement ; « Disposition par défaut » le ramène."""
+    target = state()['panels'][0]
+    cross = page.locator(f'.grid-stack-item[data-panel="{target}"] '
+                         '.wama-brick-stack-tools button[title^="Retirer"]').first
+    try:
+        cross.click()
+    except Exception as exc:                 # pas de croix : le geste est impossible, c'est rouge
+        verdict(False, f"« {target} » : aucune croix pour le retirer ({exc})")
+        return
+    page.wait_for_timeout(900)
+    s = state()
+    parked = page.evaluate("(p) => !!document.querySelector("
+                           "`.wama-brick-parking .grid-stack-item[data-panel='${p}']`)", target)
+    verdict(target not in s['panels'] and parked,
+            f"la croix retire « {target} » de la colonne, garé dans la page ({s['panels']}, garé : {parked})")
+    kept = _in_plain_thread(stored) or {}
+    verdict(kept.get('removed') == [target], f"retrait gardé au serveur ({kept.get('removed')})")
+    open_page()
+    s = state()
+    verdict(s['column'] and target not in s['panels'],
+            f"rechargé : « {target} » reste retiré ({s['panels']})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.wait_for_timeout(900)
+    s = state()
+    kept = _in_plain_thread(stored) or {}
+    verdict(target in s['panels'] and not kept.get('removed'),
+            f"« Disposition par défaut » ramène « {target} » ({s['panels']}, {kept.get('removed')})")
 
 
 #: Un panneau du volet mesuré : sa hauteur, et ce que son corps cache (défilement).
@@ -2732,7 +2766,8 @@ def register_surface_scenarios():
                      "section masquée retire son panneau sans quitter la page et revient à son rang "
                      "(aperçu puis infos, dans les deux ordres) ; épinglé en bas entre le pied et le "
                      "volet, gardé au rechargement et par « Disposition par défaut » ; « Dans la "
-                     "page » le rend ; dans une AUTRE FENÊTRE puis de retour à son rang ; figé "
+                     "page » le rend ; dans une AUTRE FENÊTRE puis de retour à son rang ; la "
+                     "croix d'un titre le RETIRE (garé, gardé, ramené par « Par défaut ») ; figé "
                      "puis rechargé, le volet d'avant"),
         run=lambda ctx: check_panel_layout(),
         timeout_s=240, vram_gb=0.0,

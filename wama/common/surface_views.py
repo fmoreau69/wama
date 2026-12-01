@@ -140,8 +140,10 @@ def _layout_of(found, user) -> dict:
             return dict(clean_layout(found, stored), stored=True)
         except ValueError:
             return {'slots': stored.get('slots') or None, 'frozen': stored.get('frozen') is True,
-                    'docked': {}, 'stacks': stored.get('stacks') or {}, 'stored': True}
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'stored': False}
+                    'docked': {}, 'stacks': stored.get('stacks') or {}, 'removed': [],
+                    'stored': True}
+    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+            'stored': False}
 
 
 @login_required

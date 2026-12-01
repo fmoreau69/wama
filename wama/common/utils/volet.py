@@ -217,13 +217,15 @@ def layout_of(user, key: str) -> dict:
             return dict(clean_layout(declaration(key), stored), stored=True)
         except ValueError:
             pass
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'stored': False}
+    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+            'stored': False}
 
 
 def is_arranged(layout: dict) -> bool:
-    """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille."""
-    return not (layout.get('frozen') and not layout.get('slots')
-                and not layout.get('stacks') and not layout.get('docked'))
+    """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
+    retirée compte : seule la grille sait la garer."""
+    return not (layout.get('frozen') and not layout.get('slots') and not layout.get('stacks')
+                and not layout.get('docked') and not layout.get('removed'))
 
 
 def layout_config(request) -> dict | None:
@@ -334,7 +336,16 @@ def page_interface(page: str, user=None) -> dict | None:
         resolved = lambda k: resolve_shortcuts(BRICKS[k].shortcuts, account_keys.get(k))  # noqa: E731
     else:
         return None
-    return {'page': page, 'kind': kind, 'label': label,
+    # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
+    # dit ce qui manque, et que « Par défaut » le ramène.
+    removed = []
+    if user is not None and getattr(user, 'is_authenticated', False):
+        if kind == 'surface':
+            from wama.common.surface_views import _layout_of
+            removed = _layout_of(surface, user).get('removed') or []
+        else:
+            removed = layout_of(user, page).get('removed') or []
+    return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
             'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in dict.fromkeys(keys)
                        if k in BRICKS],
             'layout': LAYOUT_CONTROLS, 'gestures': LAYOUT_HELP,
@@ -389,6 +400,39 @@ def reset_layout(user, page: str) -> bool:
         return False
     clear_user_app_settings(user, page, [LAYOUT_SETTING])
     return True
+
+
+def remove_brick(user, page: str, brick: str) -> dict:
+    """RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
+    de la croix d'un panneau (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : ses emplacements
+    rejoignent `removed` de SA disposition, validée par la règle commune (`clean_layout`) ; le
+    reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_interface`) —
+    toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`
+    ou `{'error'}` ; « Par défaut » (`reset_layout`) ramène tout."""
+    from wama.common.surfaces import SURFACES, clean_layout, load_all
+    from wama.common.utils.user_settings import save_user_app_settings
+    page, brick = (page or '').strip(), (brick or '').strip()
+    if '.' in page:
+        from wama.common.surface_views import _layout_of, _layout_setting
+        load_all()
+        found = SURFACES.get(page)
+        if found is None:
+            return {'error': f"Page inconnue : « {page} »."}
+        current, app, setting = _layout_of(found, user), found.app, _layout_setting(found)
+    elif PAGE_KEY.match(page):
+        found = declaration(page)
+        current, app, setting = layout_of(user, page), page, LAYOUT_SETTING
+    else:
+        return {'error': f"Page inconnue : « {page} »."}
+    targets = [s.id for s in found.slots
+               if brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
+    if not brick or not targets:
+        return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
+    payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks')}
+    payload['removed'] = list(current.get('removed') or []) + targets
+    layout = clean_layout(found, payload)
+    save_user_app_settings(user, app, {setting: layout})
+    return {'removed': layout['removed']}
 
 
 #: Défaut HISTORIQUE — les trois sections, aucun bloc de tête. C'est ce que rend une page qui

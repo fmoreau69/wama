@@ -1290,9 +1290,23 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   page ; et la palette doit dire quelle brique PEUT aller sur quelle page (ce qu'elle lit —
   `consumes` / `declarations` — contre ce que la page porte), une brique incompatible grisée avec
   sa raison.
-  ⏳ **Marches, la plus sûre d'abord** : ① RETIRER une brique (disposition : une liste `removed`,
-  validée par `clean_layout` ; « Rétablir la disposition » la ramène ; l'outil de l'assistant suit)
-  ; ② la PALETTE flottante, qui liste le registre et les briques retirées de la page (les remettre
+  ✅ **Marche ① — RETIRER une brique, le 2026-12-01.** Disposition modifiable, la croix du titre
+  d'un panneau (`wama-brick-layout.js`, `removeBrick`, parmi les outils de pile : masquée une fois
+  figée) retire la brique de la page pour ce compte. Le retrait est GARDÉ avec la disposition
+  (`removed`, une liste d'emplacements déclarés, `surfaces._clean_removed` dans `clean_layout` —
+  la règle du volet, du centre et des surfaces, donc des trois à la fois) ; la brique reste
+  MONTÉE, garée hors des zones par le geste qui gare déjà un panneau vide (`shownOf`, `syncShown`) :
+  la page la retrouve par ses identifiants, rien ne se démonte. Un panneau retiré seul quitte son
+  bord ; dans une pile, la brique se masque et la pile reste. « Par défaut » ramène tout ; une
+  disposition qui ne porte qu'un retrait compte comme disposée (`volet.is_arranged` : seule la
+  grille sait garer). L'assistant fait le même geste (`tool_api.remove_page_brick` →
+  `volet.remove_brick`, une brique du registre ou un emplacement, page ou surface) et dit ce qui
+  est retiré (`get_page_interface`, `removed`) ; « Par défaut » reste `reset_page_layout`. Direct
+  le dit quand c'est sa card d'entrée qui est retirée (`data-direct-removed`, lu de la disposition
+  du compte). Gardes : `tests_volet.PanelBricksTest.test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default`
+  (contre-épreuve : la liste neutralisée → rouge) ; scénario **`common.panel_layout`** étendu
+  (croix, garé dans la page, gardé au serveur, retiré au rechargement, ramené par « Par défaut »).
+  ⏳ **Marches suivantes** : ② la PALETTE flottante, qui liste le registre et les briques retirées de la page (les remettre
   = premier glisser-déposer, sans instanciation neuve) ; ③ AJOUTER une brique du registre
   (`added` : `{id: {brick, place, options}}`, la route de rendu d'une brique de page, la
   compatibilité) ; ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;

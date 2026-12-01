@@ -36,10 +36,18 @@
 
     /** La page est-elle disposée, ou va-t-elle l'être au chargement ? La déclaration que lit la
      *  disposition commune (`#wama-panel-layout`, `arranged`), puis sa marque une fois montée. */
-    var declared = false;
+    var declared = false, withdrawn = false;
     try {
         var source = document.getElementById('wama-panel-layout');
-        declared = !!(source && JSON.parse(source.textContent).arranged);
+        var config = source ? JSON.parse(source.textContent) : null;
+        declared = !!(config && config.arranged);
+        // Une brique de Direct que le compte a RETIRÉE de la page (`removed`, 2026-12-01) : Direct le
+        // dit, au lieu de renvoyer à la file où elle n'est plus.
+        var gone = (config && config.layout && config.layout.removed) || [];
+        var keys = slots.map(function (s) { return s.getAttribute('data-direct-slot'); });
+        withdrawn = (config && config.slots || []).some(function (s) {
+            return gone.indexOf(s.id) >= 0 && keys.indexOf(s.kind) >= 0;
+        });
     } catch (e) { declared = false; }
     function arranged() { return declared || document.body.classList.contains('wama-panel-arranged'); }
 
@@ -141,7 +149,9 @@
             return;
         }
         var note = pane.querySelector('[data-direct-arranged]');
-        if (note) note.hidden = !arranged();
+        var removedNote = pane.querySelector('[data-direct-removed]');
+        if (note) note.hidden = !arranged() || (withdrawn && !!removedNote);
+        if (removedNote) removedNote.hidden = !withdrawn;
         pane.querySelectorAll('[data-direct-to-queue]').forEach(function (link) {
             link.addEventListener('click', function (e) { e.preventDefault(); show(queueTab); });
         });
