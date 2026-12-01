@@ -379,16 +379,19 @@ def _signal(item, app_id: str, signal: str, model_keys=None, detail=None):
 
 def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
     """Révision de l'élément au succès (marche 8a, `WAMA_COLLABORATION §7.1`), best-effort.
-    L'élément est RELU : les champs de résultat viennent d'être écrits par `update()`, que
-    l'instance chargée au départ ne voit pas."""
+    L'élément est RELU : les champs de résultat viennent d'être écrits par `update()` — ou par la
+    glu elle-même —, que l'instance chargée au départ ne voit pas."""
     try:
-        from wama.common.services.revisions import record_revision
+        from wama.common.services.revisions import record_revision, result_fields
         fresh = model.objects.filter(pk=item_id).first()
         if fresh is not None:
-            # Les sorties = ce que la glu vient d'écrire, pas tous les fichiers de l'élément.
+            # Les sorties = le RÉSULTAT (reste 1, 2026-12-01) : ce que l'app déclare comme tel et
+            # ce que la glu a écrit qui porte un contenu — jamais une date (`finished_at`) ni une
+            # entrée ; plus l'empreinte que chaque process a déclarée de sa sortie.
             record_revision(app_id, fresh, outcome=outcome, model_keys=res.get('models'),
                             instruction=res.get('instruction') or '',
-                            output_fields=list(res.get('fields') or {}))
+                            output_fields=result_fields(app_id, fresh, res.get('fields')),
+                            fingerprints=res.get('fingerprints'))
     except Exception:
         pass
 
@@ -1103,6 +1106,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             total_share = (done_share
                            + sum(spec.share if spec is not None else 1 for *_x, spec in steps)) or 1
             written, carried_label = {}, None
+            # L'empreinte que chaque process DÉCLARE de sa sortie (`output_fingerprint`), par clé
+            # de process : la révision de la card la garde (reste 1 de 8a, 2026-12-01).
+            fingerprints = {}
             # Le modèle de la card a-t-il été tiré DISTANT ? (étape 4 de `ROADMAP §8d`)
             from wama.model_manager.services.cloud_models import is_cloud_key
             card_remote = is_cloud_key(resolved_key)
@@ -1183,6 +1189,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                         token = None
                 used += [k for k in (res.get('models') or []) if k and k not in used]
                 written.update(res.get('fields') or {})
+                if res.get('output_fingerprint'):
+                    fingerprints[process_key or ''] = str(res['output_fingerprint'])
                 if res.get('label'):
                     carried_label = res['label']
                 if index == len(steps) - 1:
@@ -1213,7 +1221,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).
-        res = dict(res, fields=written, models=used or res.get('models'))
+        res = dict(res, fields=written, models=used or res.get('models'), fingerprints=fingerprints)
         if not res.get('label') and carried_label:
             res['label'] = carried_label
         ctx.check_current(force=True)         # le succès d'un lancement remplacé ne s'écrit pas

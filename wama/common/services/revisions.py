@@ -16,7 +16,11 @@ AUCUNE APP N'ÉCRIT SA RÈGLE ICI. Ce qu'on garde d'un élément se DÉRIVE :
   - ses réglages, de son schéma de paramètres (`schema_for_app`, params de contexte `item`) —
     même règle de lecture que `card_gear.gear_data` : la colonne homonyme, sinon le conteneur
     JSON `options` de l'idiome params_storage (`views_gen`) ;
-  - ses fichiers, de ses `FileField`.
+  - ses fichiers, de ses `FileField` ;
+  - son RÉSULTAT (2026-12-02, reste 1 de §7.2), de ce que sa spec de détail nomme résultat
+    (`result_file`, `result_files`, `result_text`) et des champs CONTENU que la glu a écrits —
+    jamais une date ni une entrée —, plus l'empreinte que chaque process déclare de sa sortie
+    (`result_fields`, `fingerprint_references`).
 La capture est posée UNE fois, dans le squelette de tâche commun (`task_skeleton`), à côté du
 signal `produit` de `RunOutcome` auquel la révision se rattache.
 
@@ -116,17 +120,90 @@ def output_references(item, fields=None) -> list:
     return refs
 
 
+#: Les clés du schéma canonique de détail qui nomment le RÉSULTAT d'un élément
+#: (`docs/construction/ui/INSPECTOR_DETAIL_FIELDS.md`) — lues, jamais recopiées par app.
+RESULT_DETAIL_KEYS = ('result_file', 'result_files', 'result_text')
+
+
+def _is_content_field(field) -> bool:
+    """Un champ qui porte un CONTENU : un fichier, un texte, une structure JSON. Un champ
+    SCALAIRE (date, nombre, booléen, choix court) qu'écrit une glu est un FAIT sur le résultat
+    (`finished_at`, `output_file_size`, `used_backend`), pas le résultat."""
+    from django.db.models import FileField, JSONField, TextField
+    return isinstance(field, (FileField, TextField, JSONField))
+
+
+def _named_result_fields(app_id: str, item) -> list:
+    """Les champs que l'app DÉCLARE comme son résultat : les `RESULT_DETAIL_KEYS` de sa spec de
+    détail (`detail_registry.register_app_detail_spec`) — un nom ou une liste de noms ; une forme
+    calculée (`when_any`, `const`) ne désigne aucun champ. Une app à adapter code n'en déclare pas."""
+    from wama.common.utils.detail_registry import DetailRegistry
+    entry = DetailRegistry.get(app_id)
+    if entry is None or entry.get('model') is not type(item):
+        surface = DetailRegistry.surface_of(type(item))
+        entry = DetailRegistry.get(surface) if surface else None
+    spec = (entry or {}).get('spec') or {}
+    names = []
+    for key in RESULT_DETAIL_KEYS:
+        form = spec.get(key)
+        for name in ([form] if isinstance(form, str) else
+                     form if isinstance(form, (list, tuple)) else ()):
+            if isinstance(name, str) and name not in names:
+                names.append(name)
+    return names
+
+
+def result_fields(app_id: str, item, written=None) -> list:
+    """Les champs qui portent le RÉSULTAT que `item` vient de recevoir — ce qu'une révision note
+    (reste 1 de `WAMA_COLLABORATION §7.2`, 2026-11-30 : « jamais une date ni une entrée ») :
+      • ceux que l'app DÉCLARE comme son résultat (`_named_result_fields`), même quand la glu
+        les écrit elle-même sans les rendre dans `fields` (le texte du Transcriber) ;
+      • ceux que la glu a ÉCRITS (`written`, les `fields` de ses process) et qui portent un
+        CONTENU (`_is_content_field`) — une sortie intermédiaire (la partition extraite du composer,
+        les détections de l'anonymizer) est un résultat, une date ne l'est pas.
+    Un champ vide (fichier sans nom, texte ou liste vides) ne l'est pas : il ne dit rien."""
+    by_name = {f.name: f for f in type(item)._meta.get_fields() if getattr(f, 'concrete', False)}
+    names = [n for n in _named_result_fields(app_id, item) if n in by_name]
+    names += [n for n in (written or ()) if n in by_name and n not in names
+              and _is_content_field(by_name[n])]
+
+    from django.db.models import FileField
+
+    def filled(name):
+        value = getattr(item, name, None)
+        if isinstance(by_name[name], FileField):
+            return bool(getattr(value, 'name', ''))
+        return value not in (None, '', [], {})
+    return [n for n in names if filled(n)]
+
+
+#: La clé d'une référence de révision qui porte l'EMPREINTE qu'un process a déclarée
+#: (`output_fingerprint` du contrat de glu, `task_skeleton`) — un résultat qui n'est pas un seul
+#: champ (le texte ET les tours de parole d'une transcription). Une telle référence n'a ni `field`
+#: ni `path` : seule une autre révision s'y compare.
+PROCESS_KEY = 'process'
+
+
+def fingerprint_references(fingerprints) -> list:
+    """`[{process, path: '', sha256}]` des empreintes `{clé du process: empreinte}` que les process
+    joués ont déclarées. La clé vide est celle d'une glu sans pipeline."""
+    return [{PROCESS_KEY: str(key or ''), 'path': '', 'sha256': str(value)}
+            for key, value in (fingerprints or {}).items() if value]
+
+
 def _target(app_id: str, item) -> dict:
     return {'app': app_id or '', 'object_type': type(item).__name__,
             'object_id': getattr(item, 'pk', None) or 0}
 
 
 def record_revision(app_id: str, item, *, origin: str = 'process', user=None, outcome=None,
-                    model_keys=None, instruction: str = '', output_fields=None, values=None):
+                    model_keys=None, instruction: str = '', output_fields=None, values=None,
+                    fingerprints=None):
     """Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
     être écrit (best-effort : ne lève jamais). `output_fields` : cf. `output_references`.
     `values` : `{champ: valeur}` des sorties de DONNÉE dont la valeur se GARDE dans la révision
-    (`keep_values`) — une correction à la main d'un champ qui n'est pas un fichier."""
+    (`keep_values`) — une correction à la main d'un champ qui n'est pas un fichier.
+    `fingerprints` : `{process: empreinte}` déclarées par les process (`fingerprint_references`)."""
     try:
         from django.db import IntegrityError, transaction
         from django.db.models import Max
@@ -141,7 +218,8 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
             model_keys=[str(k) for k in (model_keys or []) if k],
             instruction=instruction or '',
             settings=settings_snapshot(app_id, item),
-            outputs=keep_values(output_references(item, output_fields), values),
+            outputs=(keep_values(output_references(item, output_fields), values)
+                     + fingerprint_references(fingerprints)),
         )
         # Deux résultats simultanés sur le même élément sont rares mais possibles (relance
         # pendant un traitement) : la contrainte d'unicité tranche, on reprend le numéro suivant.
@@ -486,7 +564,9 @@ def outputs_changed_since(revision, item=None) -> list:
             continue
         path = ref.get('path') or ''
         if not path:
-            if item is not None:
+            # L'empreinte d'un PROCESS ne se recalcule pas sans sa glu : seule une autre
+            # révision s'y compare.
+            if item is not None and ref.get('field'):
                 value = getattr(item, ref.get('field') or '', None)
                 if value in (None, '') or text_fingerprint(value) != recorded:
                     changed.append(ref.get('field'))

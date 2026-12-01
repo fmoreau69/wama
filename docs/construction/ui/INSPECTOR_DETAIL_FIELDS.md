@@ -205,6 +205,7 @@ c'est ce qui rend `source_text` / `result_text` structurants et non décoratifs 
 | ~~**Geste « Ajouter au RAG »**~~ | ~~`result_text`, sinon `source_text` — data-gated~~ — **retiré de l'inspecteur le 2026-11-01** (doublon du menu « … », décision de Fabien) : le geste vit dans `wama-card-menu.js`, et le serveur refuse un élément sans texte | ligne suivante |
 | **Ingestion RAG** | `result_text` (sortie) puis `source_text` (entrée) | `common/views.py` — boucle `('result_text','sortie'),('source_text','entrée')` (ancre symbolique : les numéros de ligne de ce fichier dérivent) |
 | **Runner du studio** | `result_text` (chaînage texte → synthesizer) | cf. §Ajout 2026-07-13 |
+| **Révision d'un élément** (2026-12-02, reste 1 des versions de cards) | les CHAMPS que la spec nomme en `result_file`, `result_files`, `result_text` (un nom ou une liste ; une forme calculée n'en nomme aucun) : ils sont le résultat que la révision note, même écrits par la glu sans être rendus | `revisions.result_fields`, appelé par `task_skeleton._revision` — `WAMA_COLLABORATION §7.2` |
 
 > Le geste RAG a vécu dans l'inspecteur (2026-08-22 → 2026-11-01) **parce que** le schéma
 > canonique y est déjà : les 10 apps l'obtenaient sans une ligne de code par app (`WAMA_MEMORY.md`

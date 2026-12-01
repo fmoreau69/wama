@@ -113,15 +113,24 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                     app=app, object_type=model.__name__, object_id=item.pk)
                     .order_by('-number')])
 
-    def test_a_revision_names_as_outputs_only_what_the_glue_wrote(self):
+    def test_a_revision_names_the_app_result_and_never_an_input(self):
         """The element's other files (its INPUTS) are not outputs — measured on the Writer's
-        1st real revision, which named its reference document and not the document produced."""
+        1st real revision, which named its reference document and not the document produced.
+        What the app's detail spec names as its RESULT is one, even when the glue writes it itself
+        without returning it (the Transcriber's text, reste 1 of `WAMA_COLLABORATION §7.2`)."""
         from django.db.models import FileField
         from wama.common.models import ItemRevision
+        from wama.common.services.revisions import RESULT_DETAIL_KEYS
+        from wama.common.utils.detail_registry import DetailRegistry
         for app, model in _adopters():
             file_fields = [f.name for f in model._meta.get_fields() if isinstance(f, FileField)]
             if not file_fields:
                 continue
+            spec = (DetailRegistry.get(app) or {}).get('spec') or {}
+            named = set()
+            for key in RESULT_DETAIL_KEYS:
+                form = spec.get(key)
+                named |= {form} if isinstance(form, str) else set(form or ()) if isinstance(form, list) else set()
 
             def glue(item, ctx, model=model, file_fields=file_fields):
                 model.objects.filter(pk=item.pk).update(**{f: 'users/some.bin' for f in file_fields})
@@ -130,7 +139,40 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 item = self._run(app, model, glue)
                 revision = ItemRevision.objects.get(app=app, object_type=model.__name__,
                                                     object_id=item.pk)
-                self.assertEqual([], revision.outputs)
+                self.assertEqual(sorted(named & set(file_fields)),
+                                 sorted(r['field'] for r in revision.outputs
+                                        if r.get('field') in file_fields))
+
+    def test_a_date_the_glue_writes_is_a_fact_not_an_output(self):
+        """Measured on 2026-11-30: 113 of the Transcriber's revisions fingerprinted `finished_at`
+        (and the imager's `completed_at`) instead of the result."""
+        from django.db.models import DateTimeField
+        from django.utils import timezone
+        from wama.common.models import ItemRevision
+        for app, model in _adopters():
+            dates = [f.name for f in model._meta.get_fields() if isinstance(f, DateTimeField)]
+            if not dates:
+                continue
+            with self.subTest(app=app):
+                item = self._run(app, model,
+                                 lambda item, ctx, d=dates[0]: {'fields': {d: timezone.now()}})
+                revision = ItemRevision.objects.get(app=app, object_type=model.__name__,
+                                                    object_id=item.pk)
+                self.assertNotIn(dates[0], [r.get('field') for r in revision.outputs])
+
+    def test_the_fingerprint_a_process_gives_of_its_output_is_kept_in_the_revision(self):
+        """A result that is not one field (a transcript's text AND its speaker turns) is known by
+        the fingerprint its glue already gives to make the downstream stale."""
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import PROCESS_KEY
+        for app, model in _adopters():
+            with self.subTest(app=app):
+                item = self._run(app, model, lambda item, ctx: {'output_fingerprint': 'f' * 64})
+                revision = ItemRevision.objects.get(app=app, object_type=model.__name__,
+                                                    object_id=item.pk)
+                kept = [r for r in revision.outputs if PROCESS_KEY in r]
+                self.assertEqual(['f' * 64], [r['sha256'] for r in kept])
+                self.assertNotIn('field', kept[0])
 
     def test_a_failure_gives_no_revision(self):
         """A revision is a state a RESULT gave; a failure produced none."""

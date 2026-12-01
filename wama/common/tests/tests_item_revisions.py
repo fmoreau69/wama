@@ -116,6 +116,27 @@ class OutputsTest(_Base):
         self.assertEqual([], revisions.outputs_changed_since(revision),
                          'without the element, a text output is not judged')
 
+    def test_the_result_is_what_the_app_names_plus_the_written_content(self):
+        """Reste 1 (2026-11-30): the converter names `output_file` as its result; a written date
+        or setting (a scalar) is a fact about the result, a written file is a result."""
+        self._write_output(b'result')
+        self.item.converted_file.name = 'users/native.png'
+        self.item.save(update_fields=['converted_file'])
+        written = ['converted_file', 'created_at', 'output_format', 'progress']
+        self.assertEqual(['output_file', 'converted_file'],
+                         revisions.result_fields('converter', self.item, written))
+
+    def test_an_empty_result_field_is_not_an_output(self):
+        self.assertEqual([], revisions.result_fields('converter', self.item, ['converted_file']))
+
+    def test_a_process_fingerprint_is_compared_only_to_another_revision(self):
+        revision = revisions.record_revision('converter', self.item,
+                                             fingerprints={'transcribe': 'a' * 64, 'empty': ''})
+        self.assertEqual([{'process': 'transcribe', 'path': '', 'sha256': 'a' * 64}],
+                         revision.outputs)
+        self.assertEqual([], revisions.outputs_changed_since(revision, self.item),
+                         'a process fingerprint cannot be recomputed without its glue')
+
     def test_a_file_overwritten_since_the_revision_is_named(self):
         """Until outputs are immutable, the fingerprint keeps the history honest."""
         self._write_output(b'first result')

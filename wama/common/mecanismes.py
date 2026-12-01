@@ -1025,7 +1025,10 @@ MECHANISMS = (
               "DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections "
               "des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, "
               "`kept_value` ; même rétention, sans déclaration d'app) : la brique « Versions » la "
-              "reprend comme un fichier gardé. "
+              "reprend comme un fichier gardé. La révision note le RÉSULTAT (2026-12-02) : les "
+              "champs que la spec de détail nomme résultat, les champs CONTENU que la glu a "
+              "écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare "
+              "de sa sortie (`result_fields`, `fingerprint_references`). "
               "⏳ Restaurer d'un geste, les dix apps, volet Historique : marches suivantes",
               'wama/common/services/revisions.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md §7.1',
