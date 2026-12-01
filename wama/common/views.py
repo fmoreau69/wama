@@ -1957,8 +1957,9 @@ def memories_view(request):
     Deux listes, deux questions distinctes (cf. `store.list_memories`) :
       • ACTIFS — exactement ce que `recall()` rendrait, par réutilisation de `_visible_memory` ;
       • FILE DE REVUE — les non approuvés, que la gouvernance cache au rappel (`WAMA_MEMORY §6`) :
-        ce que CE compte peut valider (`store.review_queue`) — toute la file pour un
-        administrateur, ses souvenirs privés pour un autre compte (2026-11-28).
+        ce que CE compte peut valider (`store.review_queue`) — ses souvenirs privés (2026-11-28),
+        et pour un administrateur ce qui est partagé ou porté au commun, jamais le souvenir privé
+        d'un autre compte (2026-12-01).
 
     La page ne CRÉE rien ; elle valide par `memories_approve`.
     """
@@ -2037,10 +2038,10 @@ def memories_view(request):
 def memories_approve(request):
     """Valide UN souvenir de la file de revue — le geste que `WAMA_MEMORY §6` exigeait.
 
-    Un compte ne valide que ce que SA file porte (`store.review_queue`) : un administrateur
-    tout, un autre compte son souvenir PRIVÉ, qui reste privé — le souvenir d'un autre est
-    introuvable pour lui, et le partage reste une validation d'administrateur (`store.approve`
-    le refuse).
+    Un compte ne valide que ce que SA file porte (`store.review_queue`) : son souvenir PRIVÉ, qui
+    reste privé, et pour un administrateur ce qui est partagé ou porté au commun — le souvenir
+    privé d'un autre compte est introuvable pour tous, administrateur compris (2026-12-01), et
+    le partage reste une validation d'administrateur (`store.approve` le refuse).
 
     ⚠ `visibility` est demandée DANS LE MÊME APPEL, jamais après : approuver un souvenir
     `user=NULL` + `private` (les 25 importés de `memory.json`) ne le rend visible à personne —

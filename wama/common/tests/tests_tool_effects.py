@@ -15,7 +15,10 @@ CE QUE CETTE GARDE TIENT :
      module, d'où le 1) ; et tout outil qui POSTe la vue d'une app est une écriture ;
   3. les outils d'un sous-agent DÉRIVENT des marques : les lectures, moins les exclusions
      déclarées avec leur raison ;
-  4. le serveur MCP publie l'effet en annotations (`readOnlyHint` / `destructiveHint`).
+  4. le serveur MCP publie l'effet en annotations (`readOnlyHint` / `destructiveHint`) ;
+  5. les outils de la surface de DÉVELOPPEMENT portent la même marque, la même règle les lit
+     (lecture ouverte aux sous-agents) et la surface la publie — annotations et `_meta`
+     (`SUB_AGENT_META`), que lit le moteur de prod sans importer ces outils (T3, 2026-12-01).
 """
 import ast
 import inspect
@@ -32,7 +35,7 @@ from wama.tool_api import (
 #: installation. `update` n'y est pas — c'est aussi le verbe d'un dict.
 WRITE_CALLS = {'save', 'delete', 'create', 'bulk_create', 'get_or_create', 'update_or_create',
                'delay', 'apply_async', 'send_task', '_poster_vue', '_refus_app', 'remember',
-               'request_install', 'install_from_spec'}
+               'request_install', 'install_from_spec', 'start_job'}
 #: Le passage OBLIGÉ des écritures dans les apps (`tool_api`, bloc « VERBES DE CYCLE »).
 APP_WRITE_GATES = {'_poster_vue', '_refus_app'}
 
@@ -42,9 +45,12 @@ def _effect(name):
     return (effect_of(name) or {}).get('effect')
 
 
-def _module_functions():
-    tree = ast.parse(inspect.getsource(tool_api))
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+def _module_functions(*modules):
+    functions = {}
+    for module in modules or (tool_api,):
+        tree = ast.parse(inspect.getsource(module))
+        functions.update({n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)})
+    return functions
 
 
 def _calls(node):
@@ -129,6 +135,41 @@ class SubAgentToolsTest(SimpleTestCase):
     def test_a_plain_read_is_in(self):
         for name in ('list_my_items', 'get_item_detail', 'search_docs', 'get_transcriber_status'):
             self.assertIn(name, sub_agent_tools())
+
+
+class DevelopmentSurfaceEffectsTest(TestCase):
+    """La surface de développement (`dev_tools`, process séparé) : même marque, même règle."""
+
+    def test_every_development_tool_names_its_effect_and_reads_write_nothing(self):
+        from wama.common.services import dev_inspect, dev_tools
+        silent = sorted(n for n, fn in dev_tools.DEV_TOOLS.items()
+                        if getattr(fn, 'wama_effect', None) is None)
+        self.assertEqual([], silent, "outil de dev sans effet : poser @tool_effect(...)")
+        functions = _module_functions(dev_tools, dev_inspect)
+        offenders = {n: sorted(_reached_calls(n, functions) & WRITE_CALLS)
+                     for n, fn in dev_tools.DEV_TOOLS.items()
+                     if fn.wama_effect['effect'] == READ
+                     and _reached_calls(n, functions) & WRITE_CALLS}
+        self.assertEqual({}, offenders)
+        for launcher in ('dev_run_role', 'dev_sandbox', 'dev_regen_check', 'dev_claude_code',
+                         'dev_run_operation'):
+            self.assertEqual(WRITE, dev_tools.DEV_TOOLS[launcher].wama_effect['effect'], launcher)
+
+    def test_the_surface_publishes_the_effect_and_what_a_sub_agent_may_call(self):
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.services import dev_tools
+        admin = User.objects.create_user('effects_dev_admin', password='x')
+        set_account_tier(admin, 'admin')
+        listed = {t.name: t for t in dev_tools.tools_for(admin)}
+        self.assertEqual(set(dev_tools.DEV_TOOLS), set(listed))
+        for name, tool in listed.items():
+            marker = dev_tools.DEV_TOOLS[name].wama_effect
+            with self.subTest(tool=name):
+                self.assertEqual(marker['effect'] == READ, tool.annotations.readOnlyHint)
+                self.assertEqual(tool_api.opens_to_sub_agents(marker),
+                                 tool.meta[tool_api.SUB_AGENT_META])
+        self.assertTrue(listed['dev_read_output'].meta[tool_api.SUB_AGENT_META])
+        self.assertFalse(listed['dev_run_role'].meta[tool_api.SUB_AGENT_META])
 
 
 class McpAnnotationsTest(TestCase):

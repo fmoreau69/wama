@@ -27,6 +27,9 @@ from pathlib import Path
 
 from django.apps import apps
 
+# L'effet déclaré sur la fonction, comme pour les outils voisins de `dev_tools` (T3, 2026-12-01).
+from wama.tool_api import READ, WRITE, tool_effect
+
 logger = logging.getLogger(__name__)
 
 MAX_CHARS = 50_000
@@ -52,7 +55,6 @@ FILTER_OPERATORS = ('exact', 'gt', 'gte', 'lt', 'lte', 'contains', 'icontains', 
                     'in', 'isnull')
 
 LOG_NAME = re.compile(r'\.log(\.\d+)?$')
-LOG_SECRET = re.compile(r'(Bearer\s+|token=|password=|api_key=)\S+', re.I)
 DENIED_PARTS = {'.git', 'venv_linux', 'venv_win', 'AI-models', 'media', 'staticfiles', 'logs',
                 '__pycache__', 'node_modules'}
 DENIED_SUFFIXES = {'.pem', '.key', '.sqlite3'}
@@ -181,6 +183,7 @@ def _parse_filter(model, text: str) -> dict:
     return kwargs
 
 
+@tool_effect(READ)
 @admin_only
 def dev_db_query(user, table: str, filter: str = '', fields: str = '', limit: int = 20,
                  order_by: str = '') -> dict:
@@ -213,6 +216,7 @@ def dev_db_query(user, table: str, filter: str = '', fields: str = '', limit: in
     return {'table': table, 'count': len(rows), 'rows': rows}
 
 
+@tool_effect(READ)
 @admin_only
 def dev_db_schema(user, table: str = '') -> dict:
     """Colonnes d'une table du projet WAMA (nom, type, nullité, défaut, relation), ou LISTE les tables quand `table` est vide — mêmes tables que dev_db_query — ADMIN.
@@ -251,6 +255,7 @@ def _journals() -> list:
             for p in found[:MAX_LIST]]
 
 
+@tool_effect(READ)
 @admin_only
 def dev_read_log(user, path: str = '', grep: str = '', lines: int = 100, start_line: int = 0,
                  end_line: int = 0) -> dict:
@@ -287,7 +292,8 @@ def dev_read_log(user, path: str = '', grep: str = '', lines: int = 100, start_l
         picked = all_lines[-_clamp(lines, 1, 2000, 100):]
     if grep:
         picked = [ln for ln in picked if grep in ln]
-    out = LOG_SECRET.sub(lambda m: m.group(1) + '***', _clip('\n'.join(picked)))
+    from wama.common.utils.console_utils import redact_secrets   # LA règle (2026-12-01)
+    out = redact_secrets(_clip('\n'.join(picked)))
     return {'path': str(p.relative_to(base_dir().resolve())), 'text': out, 'total_lines': total,
             'truncated': size > LOG_WINDOW_BYTES}
 
@@ -305,6 +311,7 @@ def _code_path(path: str) -> Path:
     return p
 
 
+@tool_effect(READ)
 @admin_only
 def dev_read_code(user, path: str, start_line: int = 0, end_line: int = 0) -> dict:
     """Lit un fichier texte du dépôt, lignes numérotées (hors .env, .git, venvs, modèles, médias, logs, clés) — ADMIN.
@@ -369,6 +376,7 @@ def _code_files(base: Path, recursive: bool = True):
             break
 
 
+@tool_effect(READ)
 @admin_only
 def dev_list_code(user, path: str = '.', pattern: str = '*', limit: int = 100) -> dict:
     """Liste les fichiers d'un dossier du dépôt (mêmes refus que dev_read_code) — ADMIN.
@@ -390,6 +398,7 @@ def dev_list_code(user, path: str = '.', pattern: str = '*', limit: int = 100) -
     return {'paths': found, 'truncated': False}
 
 
+@tool_effect(READ)
 @admin_only
 def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', regex: bool = False,
                     limit: int = 50) -> dict:
@@ -445,6 +454,7 @@ def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', reg
 OPERATION_TOOL = 'operation:'
 
 
+@tool_effect(READ)
 @admin_only
 def dev_list_operations(user) -> dict:
     """Les OPÉRATIONS d'exploitation qu'on peut lancer (contrôles de la doc, des manifestes, de la conformité, tests ciblés) : leur clé, ce qu'elles font, l'argument qu'elles prennent — ADMIN. À lire avant dev_run_operation."""
@@ -452,6 +462,7 @@ def dev_list_operations(user) -> dict:
     return {'operations': operations()}
 
 
+@tool_effect(WRITE)
 @admin_only
 def dev_run_operation(user, operation: str, argument: str = '') -> dict:
     """Lance UNE opération d'exploitation de WAMA en TÂCHE DE FOND (manage.py, arguments figés) — ADMIN : check_docs, doc_facts, manifest_export, manifest_roundtrip, conformity, identifier_language, ou tests (un module ou une classe de tests, jamais la suite entière). La fin du journal donne le verdict ; la même opération se lance depuis la page « Exploitation ».

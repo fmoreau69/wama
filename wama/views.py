@@ -440,6 +440,25 @@ def ai_chat_follow_ups(request):
                                                       absolute=request.build_absolute_uri)})
 
 
+@require_http_methods(["POST"])
+@csrf_protect
+def ai_chat_page_errors(request):
+    """Les ERREURS que la page a vues dans le navigateur (2026-12-01, `WAMA_HARNESS §9` T4) :
+    `{page, errors: [{kind, message, source, line, column}]}`, postées par
+    `common/js/wama-page-errors.js` — gardées pour l'assistant, qui les lit
+    (`get_my_page_errors`). Le magasin borne tout (`common/services/page_errors`)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Authentification requise'}, status=401)
+    try:
+        data = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'objet attendu'}, status=400)
+    from wama.common.services.page_errors import record
+    return JsonResponse({'kept': record(request.user, data.get('page'), data.get('errors'))})
+
+
 @require_http_methods(["GET", "POST"])
 @csrf_protect
 def ai_chat_settings(request):

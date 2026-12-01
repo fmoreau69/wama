@@ -267,12 +267,20 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > les comptes qui n'en veulent pas écartés avant le plafond (5 fils relus par passe), chaque appel
 > au modèle borné (120 s, 600 jetons) — la file GPU n'attend pas indéfiniment un modèle distant.
 >
-> ⚠ **Décision de Fabien** : la file d'un ADMINISTRATEUR est non scopée (E1, pour les souvenirs
-> sans propriétaire) — il y voit donc aussi les propositions tirées des fils PRIVÉS des autres
-> comptes, et peut les partager. C'était déjà vrai des souvenirs que `remember_fact` écrit à la
-> demande ; E2 en produit davantage. Proposition : retirer de la file d'un administrateur les
-> souvenirs d'un AUTRE compte qui viennent d'un fil (`source_object_type='conversation'`) — seul
-> leur propriétaire les valide.
+> ✅ **Décidé et appliqué le 2026-12-01 — la file d'un administrateur ne montre plus le souvenir
+> PRIVÉ d'un autre compte.** Elle était non scopée (E1, pour les souvenirs sans propriétaire) : un
+> administrateur y voyait aussi ce que `remember_fact` et E2 notent dans les échanges privés des
+> autres, et pouvait le partager. Fabien : *« l'admin ne devrait voir qu'un souvenir partagé ou
+> porté au commun, pas tous les souvenirs de tous les utilisateurs »*. La règle reste UNE,
+> `store.review_queue` : tout compte, ses souvenirs privés en attente ; un administrateur, en plus,
+> ce qui est PARTAGÉ (une portée autre que privée) ou porté au COMMUN (sans propriétaire). Elle
+> vaut aussi pour `approve()`, administrateur compris (le souvenir doit être dans la file de
+> celui qui valide), et pour le rejet. Un compte ne demande pas encore lui-même le partage d'un
+> souvenir : *« on reste comme ça pour le moment »* (Fabien, 01/12). Gardes :
+> `tests_memories.ListSouvenirsTest.test_an_account_reviews_only_its_own_private_memories`,
+> `ApprobationTest.test_nobody_validates_the_private_memory_of_another_account_not_even_an_administrator`.
+> E2 reste allumé par défaut (Fabien, même jour : un coût minime, le plus souvent local ou
+> souverain).
 > ⏳ un compteur hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
 
 ## 7. Producteurs, consommateurs, substrat

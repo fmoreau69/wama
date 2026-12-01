@@ -7,8 +7,9 @@ Les cinq opérations de la mémoire. Doc : `WAMA_MEMORY.md §5-6`.
     merge(...)     PROPOSER une fusion         (n'écrit rien)
     expire()       appliquer les TTL           (n'atteint jamais un souvenir approuvé)
     approve(...)   VALIDER humainement         (approuve ET repositionne — 2026-09-09)
-    review_queue(user)  ce qu'un compte peut valider (un administrateur : tout ; le
-                        propriétaire : son souvenir privé — 2026-11-28)
+    review_queue(user)  ce qu'un compte peut valider (le propriétaire : son souvenir privé —
+                        2026-11-28 ; un administrateur, en plus : ce qui est partagé ou porté
+                        au commun, jamais le souvenir privé d'autrui — 2026-12-01)
 
 ⚠ `approve()` est la SIXIÈME, et son absence était un trou béant : `§6` exigeait une validation
 humaine depuis le premier jour, et aucun chemin ne permettait de la faire (vérifié le
@@ -700,9 +701,13 @@ def approve(item, *, par, visibility=None, scope_org_unit=None, scope_project=No
     if item is None or par is None or not getattr(par, 'is_authenticated', False):
         logger.warning('[memory] approve() sans approbateur authentifié — refusé')
         return None
-    if not is_admin_tier(par) and (
-            visibility not in (None, ScopedVisibility.VIS_PRIVATE)
-            or not review_queue(par).filter(pk=item.pk).exists()):
+    # La file de `par` dit ce qu'il peut valider — un administrateur compris depuis le
+    # 2026-12-01 : le souvenir privé d'un autre compte n'est plus dans sa file, donc plus à lui.
+    if not review_queue(par).filter(pk=item.pk).exists():
+        logger.warning("[memory] approve() : #%s n'est pas dans la file de %s — refusé",
+                       item.pk, getattr(par, 'username', par))
+        return None
+    if not is_admin_tier(par) and visibility not in (None, ScopedVisibility.VIS_PRIVATE):
         logger.warning("[memory] approve() : %s ne valide que son souvenir privé, sans le "
                        "partager — refusé (#%s)", getattr(par, 'username', par), item.pk)
         return None
@@ -750,15 +755,22 @@ def review_queue(user):
     Les souvenirs que CE compte peut VALIDER — la règle, lue par la page, l'adresse de
     validation et `approve()`.
 
-    - un ADMINISTRATEUR : toute la file, délibérément NON scopée. Les souvenirs importés portent
-      `user=NULL` + `private`, que `scoped_visible_q()` ne matche par aucune branche : scopée,
-      la file serait vide et personne ne pourrait les valider ;
-    - tout autre compte : SES souvenirs PRIVÉS en attente — ce que l'assistant a noté à sa
-      demande (`remember_fact`). Décision de Fabien du 2026-11-25 (`WAMA_HARNESS §9`, E1) :
-      avant elle, ce compte ne pouvait pas valider le souvenir qu'il avait lui-même demandé.
+    - tout compte : SES souvenirs PRIVÉS en attente — ce que l'assistant a noté à sa demande
+      (`remember_fact`) ou proposé à la fin d'un échange (`thread_proposals`). Décision de
+      Fabien du 2026-11-25 (`WAMA_HARNESS §9`, E1) : avant elle, ce compte ne pouvait pas
+      valider le souvenir qu'il avait lui-même demandé ;
+    - un ADMINISTRATEUR, en plus : ce qui est PARTAGÉ (une portée autre que privée) ou porté au
+      COMMUN (aucun propriétaire — les souvenirs importés, `user=NULL` + `private`, que
+      `scoped_visible_q()` ne matche par aucune branche : scopée, la file serait vide et
+      personne ne pourrait les valider). JAMAIS le souvenir privé d'un autre compte : décision
+      de Fabien du 2026-12-01 (« l'admin ne devrait voir qu'un souvenir partagé ou porté au
+      commun, pas tous les souvenirs de tous les utilisateurs ») — la file d'un administrateur
+      montrait jusque-là tout, donc les propositions tirées des échanges privés des autres.
 
     ⚠ Ne jamais réutiliser ce chemin pour du RAPPEL : `_visible_memory` seul le garde.
     """
+    from django.db.models import Q
+
     from wama.accounts.permissions import is_admin_tier
 
     from ..models import MemoryItem, ScopedVisibility
@@ -769,9 +781,11 @@ def review_queue(user):
                                         valid_to__isnull=True)
     if not getattr(user, 'is_authenticated', False):
         return pending.none()
+    own = Q(user=user, visibility=ScopedVisibility.VIS_PRIVATE)
     if is_admin_tier(user):
-        return pending
-    return pending.filter(user=user, visibility=ScopedVisibility.VIS_PRIVATE)
+        return pending.filter(own | Q(user__isnull=True)
+                              | ~Q(visibility=ScopedVisibility.VIS_PRIVATE))
+    return pending.filter(own)
 
 
 # ──────────────────────────────────────────────────────── lister (surface) ────
@@ -791,8 +805,10 @@ def list_memories(user, *, en_attente=False):
       c'est l'état mesuré le 2026-09-09 : 25 souvenirs y dorment depuis l'import de
       `memory.json`, et il fallait un `manage.py shell` pour les voir.
 
-    ⚠ LA FILE DE REVUE D'UN ADMINISTRATEUR N'EST PAS SCOPÉE, ET C'EST DÉLIBÉRÉ ; celle d'un
-    autre compte ne porte que ses souvenirs privés (`review_queue`, la règle).
+    ⚠ LA FILE DE REVUE D'UN ADMINISTRATEUR NE PASSE PAS PAR `scoped_visible_q`, ET C'EST
+    DÉLIBÉRÉ — mais elle ne porte, en plus des siens, que ce qui est partagé ou porté au commun,
+    jamais le souvenir privé d'un autre compte (2026-12-01) ; celle d'un autre compte ne porte
+    que ses souvenirs privés (`review_queue`, la règle).
     Raison : les 25 souvenirs importés portent `user=NULL` + `visibility='private'`, que
     `scoped_visible_q()` ne matche par AUCUNE de ses branches (ni public, ni mien, ni unité, ni
     projet). Les scoper ici les rendrait tous invisibles et la page serait vide.

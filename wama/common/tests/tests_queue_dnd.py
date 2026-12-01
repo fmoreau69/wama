@@ -537,6 +537,95 @@ class ReorderInsideALotTest(TestCase):
         self.assertEqual([b.id, a.id], [e.id for e in batch_elements(batch, ConversionJob)])
 
 
+class TheAssistantDoesTheQueueGesturesTest(TestCase):
+    """Les gestes de la FILE du menu de la card ont leur outil (2026-12-01, `WAMA_HARNESS §9` T2) :
+    chacun poste LA vue de la fabrique `queue_manipulation` de l'app, et dit son refus tel que la
+    vue le dit. La garde d'app (`_refus_app`) est mesurée par les gardes de l'API ; on l'ouvre ici
+    pour exercer la vue."""
+
+    def setUp(self):
+        from unittest import mock
+        self.user = User.objects.create_user('dnd_tools', 'tools@test.local', 'x')
+        patcher = mock.patch('wama.tool_api._refus_app', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _jobs(self, natures, batch=None):
+        from wama.converter.models import ConversionJob
+        return [ConversionJob.objects.create(user=self.user, media_type=n, batch=batch,
+                                             batch_row_index=row if batch else 0)
+                for row, n in enumerate(natures)]
+
+    def test_move_remove_and_merge_reach_the_views_and_say_why_they_decline(self):
+        from wama import tool_api as T
+        from wama.converter.models import ConversionBatch
+        lot = ConversionBatch.objects.create(user=self.user, total=2, media_type='image')
+        first, second = self._jobs(['image', 'image'], batch=lot)
+        image, video = self._jobs(['image', 'video'])
+        self.assertTrue(T.move_item_to_batch(self.user, 'converter', image.id, lot.id)['moved'])
+        image.refresh_from_db()
+        self.assertEqual(lot.id, image.batch_id)
+        refused = T.move_item_to_batch(self.user, 'converter', video.id, lot.id)
+        self.assertIn('nature différente', refused.get('error', ''), refused)
+        self.assertTrue(T.remove_item_from_batch(self.user, 'converter', first.id)['removed'])
+        first.refresh_from_db()
+        self.assertNotEqual(lot.id, first.batch_id)
+        alone = T.remove_item_from_batch(self.user, 'converter', first.id)
+        self.assertEqual((False, 'déjà isolé'), (alone['removed'], alone.get('reason')))
+        merged = T.merge_items_into_batch(self.user, 'converter', [first.id, second.id])
+        first.refresh_from_db(); second.refresh_from_db()
+        self.assertEqual((True, merged['batch_id']), (merged['merged'], first.batch_id))
+        self.assertEqual(first.batch_id, second.batch_id)
+        self.assertIn('nature différente',
+                      T.merge_items_into_batch(self.user, 'converter',
+                                               f'{first.id},{video.id}').get('error', ''))
+        self.assertIn('au moins deux', T.merge_items_into_batch(self.user, 'converter',
+                                                                [first.id])['error'])
+
+    def test_the_two_orders_reach_their_views(self):
+        from wama import tool_api as T
+        from wama.common.utils.batch_common import batch_elements
+        from wama.converter.models import ConversionBatch, ConversionJob
+        lot = ConversionBatch.objects.create(user=self.user, total=2, media_type='image')
+        a, b = self._jobs(['image', 'image'], batch=lot)
+        listed = {row['id']: row['batch_id']
+                  for row in T.list_my_items(self.user, app='converter')['items']}
+        self.assertEqual({a.id: lot.id, b.id: lot.id}, listed,
+                         'les ids de lot que ces outils prennent, `list_my_items` les rend')
+        self.assertTrue(T.reorder_batch_items(self.user, 'converter', lot.id, [b.id, a.id])
+                        ['reordered'])
+        self.assertEqual([b.id, a.id], [e.id for e in batch_elements(lot, ConversionJob)])
+        other = ConversionBatch.objects.create(user=self.user, total=1, media_type='image')
+        self.assertEqual(2, T.reorder_my_queue(self.user, 'converter',
+                                               [other.id, lot.id])['count'])
+        lot.refresh_from_db(); other.refresh_from_db()
+        self.assertEqual([1, 2], [other.queue_index, lot.queue_index])
+        self.assertIn('error', T.reorder_my_queue(self.user, 'converter', ['x']))
+
+    def test_the_result_ports_post_the_card_menu_route(self):
+        """La référence d'un élément ou d'un lot, le résultat existant d'un élément, leur retrait :
+        la route du menu (`_RESULT_GESTURES`), celle que le créateur emprunte pour une card neuve."""
+        from unittest import mock
+
+        from wama import tool_api as T
+        posted = []
+
+        def view(user, route, args, data=None, **kw):
+            posted.append((route, list(args), sorted(data)))
+            return 200, {'ok': True, 'removed': 1}
+        with mock.patch.object(T, '_route_view', side_effect=view):
+            self.assertTrue(T.set_item_result_file(self.user, 'transcriber', 'reference_result',
+                                                   batch_id=4, remove=True)['done'])
+            T.set_item_result_file(self.user, 'transcriber', 'work_result', pk=7, remove=True)
+        self.assertEqual([('common:api_result_reference', ['transcriber', 'lot', 4], ['action']),
+                          ('common:api_result_import', ['transcriber', 7], ['action'])], posted)
+        self.assertIn('UN élément', T.set_item_result_file(self.user, 'transcriber', 'work_result',
+                                                          batch_id=4)['error'])
+        self.assertIn('OU', T.set_item_result_file(self.user, 'transcriber')['error'])
+        self.assertIn('path', T.set_item_result_file(self.user, 'transcriber', pk=7,
+                                                     path='/etc/passwd')['error'])
+
+
 class ExpositionDesUrlsTest(TestCase):
     """La brique JS ne peut agir que sur ce que le gabarit lui DÉCLARE."""
 

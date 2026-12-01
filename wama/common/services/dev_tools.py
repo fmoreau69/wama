@@ -47,6 +47,12 @@ from pathlib import Path
 
 from django.conf import settings
 
+# L'EFFET de chaque outil se déclare sur sa fonction, comme au registre de l'assistant (la même
+# marque, `tool_effect`) : il part en annotations MCP et dit au moteur ce qu'un sous-agent peut
+# appeler (2026-12-01, `WAMA_HARNESS §9` T3). Le sens de l'import reste celui du §16 : ce module
+# lit `tool_api`, jamais l'inverse.
+from wama.tool_api import READ, WRITE, tool_effect
+
 logger = logging.getLogger(__name__)
 
 #: Rôles lançables et arguments ADMIS pour chacun. Nom = option CLI sans `--`, tirets en
@@ -514,6 +520,7 @@ def start_job_watcher() -> None:
 
 # ── Les outils ───────────────────────────────────────────────────────────────────────────────
 
+@tool_effect(WRITE)
 def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: str = '') -> dict:
     """Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
 
@@ -580,6 +587,7 @@ def _record_participation(user, app: str) -> None:
     record_contributor(app, getattr(user, 'username', ''))
 
 
+@tool_effect(WRITE)
 def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: str = '') -> dict:
     """Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
 
@@ -602,6 +610,7 @@ def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: st
     return job
 
 
+@tool_effect(WRITE)
 def dev_regen_check(user, app: str) -> dict:
     """Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde."""
     return start_job(user, 'regen_check', regen_check_command(app))
@@ -635,6 +644,7 @@ def running_write_job():
     return None
 
 
+@tool_effect(WRITE)
 def dev_claude_code(user, task: str, write: bool = False, model: str = '',
                     confirm: bool = False) -> dict:
     """Confie une tâche de développement à Claude Code (abonnement du demandeur) en TÂCHE DE FOND : audit, explication, ou modification du dépôt avec write=true. Réponds aussitôt à l'utilisateur ; la réponse de Claude Code arrive dans le fil à la fin. Devant une PANNE, diagnostique d'abord toi-même quand tu as les outils d'inspection (dev_read_log sans chemin puis le journal récent, dev_search_code sur le message d'erreur, dev_read_code, dev_db_query) et confie ICI la correction en disant ce que tu as trouvé — fichier, ligne, message du journal. Une MODIFICATION (write=true) demande l'accord explicite de l'utilisateur (confirm=true ensuite), et une seule tourne à la fois.
@@ -706,6 +716,7 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
                      env=prepared['env'], shown=shown)
 
 
+@tool_effect(READ)
 def dev_job_status(user, job_id: str) -> dict:
     """État d'une tâche de développement : en cours, terminée, échouée ou interrompue ; fin du journal et propositions écrites."""
     state = job_state(job_id)
@@ -724,6 +735,7 @@ def dev_job_status(user, job_id: str) -> dict:
 REPORT_PAGE_CHARS = 6000
 
 
+@tool_effect(READ)
 def dev_read_report(user, job_id: str, offset: int = 0) -> dict:
     """Le RAPPORT ENTIER d'une tâche de développement terminée (la réponse de Claude Code), par tranches : `offset` = où reprendre, `next_offset` = la tranche suivante (null à la fin). À appeler quand un rapport est dit « tronqué » — ne jamais en écrire la suite soi-même."""
     state = job_state(job_id)
@@ -737,12 +749,14 @@ def dev_read_report(user, job_id: str, offset: int = 0) -> dict:
             'next_offset': end if end < len(report) else None}
 
 
+@tool_effect(READ)
 def dev_list_jobs(user, limit: int = 20) -> dict:
     """Dernières tâches de développement lancées (tous développeurs), la plus récente d'abord."""
     fiches = sorted(jobs_dir().glob('*.json'), reverse=True)[:max(1, min(int(limit or 20), 100))]
     return {'jobs': [job_state(p.stem, with_log=False) for p in fiches]}
 
 
+@tool_effect(READ)
 def dev_read_output(user, path: str) -> dict:
     """Lit une proposition écrite par un rôle (fichier JSON de wama-dev-ai/outputs/) — lecture seule."""
     root = outputs_dir().resolve()
@@ -758,6 +772,7 @@ def dev_read_output(user, path: str) -> dict:
     return out
 
 
+@tool_effect(READ)
 def dev_read_skill(user, name: str = '') -> dict:
     """Les SKILLS de WAMA — ses procédures (diagnostiquer une réponse fausse : `diagnostic-assistant` ; revérifier : `reverif` ; prouver une garde : `contre-epreuve`…), ses compétences, ses consignes de rôle. Sans `name` : la LISTE (nom, famille, description sur laquelle on choisit). Avec `name` : le texte du skill. Lire celui qui s'applique AVANT d'agir. Un skill de développement est écrit pour un agent qui a le dépôt et le shell : en suivre la méthode avec tes outils, et déléguer à Claude Code ce qui exige le shell (lancer des tests, commiter)."""
     from wama.common.services import skills_catalog
@@ -855,13 +870,20 @@ def tools_for(user) -> list:
     """Outils de développement visibles par `user` — aucun pour un non-développeur."""
     import mcp.types as types
     from wama.accounts.permissions import is_admin_tier, is_developer
-    from wama.tool_api import input_schema_for
+    from wama.tool_api import (SUB_AGENT_META, input_schema_for, marker_annotations,
+                               opens_to_sub_agents)
 
     if not is_developer(user):
         return []
     admin = is_admin_tier(user)
+    # La marque d'effet part comme au registre de l'assistant (`mcp_server.tools_for`) : les
+    # annotations MCP, et en `_meta` ce qu'un sous-agent peut appeler — que le moteur de prod lit
+    # par le protocole, sans importer ce module (T3, 2026-12-01).
     return [types.Tool(name=name, description=inspect.getdoc(fn) or '',
-                       inputSchema=input_schema_for(fn))
+                       inputSchema=input_schema_for(fn),
+                       annotations=types.ToolAnnotations(
+                           **marker_annotations(getattr(fn, 'wama_effect', None))),
+                       _meta={SUB_AGENT_META: opens_to_sub_agents(getattr(fn, 'wama_effect', None))})
             for name, fn in sorted(DEV_TOOLS.items()) if admin or name not in ADMIN_ONLY]
 
 

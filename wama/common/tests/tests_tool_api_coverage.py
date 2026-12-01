@@ -74,14 +74,18 @@ FACTORIES = {'item': ('wama/common/utils/item_views.py', 'make_item_views'),
 CARD_MENU_TOOLS = {
     'data-schedule-url': 'schedule_items',
     'data-selection-processes': 'start_process_on_items',
-    'data-dnd-reorder-url': None, 'data-dnd-reorder-queue-url': None,
-    'data-dnd-move-url': None, 'data-dnd-remove-url': None, 'data-dnd-merge-url': None,
-    'data-result-reference-url': None, 'data-result-import-url': None,
+    'data-dnd-reorder-url': 'reorder_batch_items', 'data-dnd-reorder-queue-url': 'reorder_my_queue',
+    'data-dnd-move-url': 'move_item_to_batch', 'data-dnd-remove-url': 'remove_item_from_batch',
+    'data-dnd-merge-url': 'merge_items_into_batch',
+    'data-result-reference-url': 'set_item_result_file',
+    'data-result-import-url': 'set_item_result_file',
+    'data-card-active-url': 'set_card_active',
 }
 #: Card-menu gestures without a tool. The value of the measure ; LOWER it in the commit that adds a
 #: tool. 7 on 2026-11-18, when the menu entered the guard : the queue gestures (reorder, move to /
-#: out of a batch, merge) and the two result ports (reference, existing result).
-CARD_MENU_WITHOUT_TOOL_BUDGET = 7
+#: out of a batch, merge) and the two result ports (reference, existing result). 7 → 0 on
+#: 2026-12-01 (`WAMA_HARNESS §9` T2) : each has its tool.
+CARD_MENU_WITHOUT_TOOL_BUDGET = 0
 
 
 def card_menu_gestures() -> set:
@@ -115,7 +119,10 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: 144 → 145 on 2026-12-01 : `common:memories_reject`, the twin of `memories_approve` — a gesture of
 #: the account on « Mes souvenirs », deliberately without a tool like it : the assistant is told
 #: THAT a memory waits, never what it says (`WAMA_MEMORY §6`, E1), so it cannot name one to reject.
-ROUTES_WITHOUT_TOOL_BUDGET = 145
+#: 145 → 143 the same day : the two result ports of the card menu (`set_item_result_file`, T2).
+#: 143 → 138 the same day : composing a studio pipeline (D2 / T1) — the palette, a pipeline's
+#: graph (saved, declared), saving.
+ROUTES_WITHOUT_TOOL_BUDGET = 138
 
 
 def factory_gestures(path: str, function: str) -> set:

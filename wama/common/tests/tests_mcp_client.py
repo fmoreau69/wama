@@ -87,6 +87,10 @@ class DevToolsThroughTheAssistantTest(TestCase):
                 return 'ok', {'input_tokens': 0, 'output_tokens': 0}
             self._turn(self.dev, llm)
         self.assertIn('dev_sandbox', {t['name'] for t in tools})
+        # Ce qu'un sous-agent peut appeler traverse le PROTOCOLE (`_meta`, T3 — 2026-12-01) : le
+        # moteur ne l'apprend que par là.
+        opened = {t['name']: t['sub_agent'] for t in tools}
+        self.assertEqual((True, False), (opened['dev_read_output'], opened['dev_sandbox']))
         # `manifest` (2026-10-15) : une app NOUVELLE naît d'un manifeste au bac à sable.
         self.assertIn('dev_sandbox(action, app, target, manifest)', seen[0])
         self.assertIn('never applies it', seen[0])

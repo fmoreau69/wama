@@ -115,6 +115,27 @@ def diagnostiquer_chainage(graph) -> list:
 
 def launch_graph(user, graph, *, pipeline_id=None):
     """Valide puis lance un graphe studio. Retourne (run, None) ou (None, message_d_erreur).
+    La validation est `check_graph` — la même pour l'ÉBAUCHE que l'assistant montre avant
+    d'enregistrer (`tool_api.check_studio_pipeline`, 2026-12-01, D2/T1) : ce qu'elle accepte se
+    lance."""
+    from wama.studio.models import StudioRun
+    from wama.studio.tasks import run_pipeline_task
+
+    graph, elements, err = check_graph(user, graph, pipeline_id=pipeline_id)
+    if err:
+        return None, err
+    run = StudioRun.objects.create(user=user, graph=graph, pipeline_id=pipeline_id)
+    for element in elements:
+        StudioRun.objects.create(user=user, graph=element, pipeline_id=pipeline_id, parent=run)
+    task = run_pipeline_task.delay(run.pk)
+    run.task_id = task.id
+    run.save(update_fields=['task_id'])
+    return run, None
+
+
+def check_graph(user, graph, *, pipeline_id=None):
+    """La VALIDATION d'un graphe studio, sans rien lancer : `(graphe déployé, éléments d'un lot,
+    None)` ou `(None, [], message_d_erreur)`.
 
     Validation AVANT dispatch (contrat historique d'`api_run`, aligné sur le code le 2026-09-15) :
       - graphe non vide et ACYCLIQUE (`topo_order`) ;
@@ -130,17 +151,16 @@ def launch_graph(user, graph, *, pipeline_id=None):
       - les réglages de chaque nœud sont applicables (porte commune, 2026-10-12) ;
       - le LOT d'une card d'entrée se déplie en éléments, un run enfant chacun (2026-10-20).
     """
-    from wama.studio.models import StudioRun
     from wama.studio.services.runners import runner_for
     from wama.studio.services.generic_runner import GENERIC_APPS
-    from wama.studio.tasks import run_pipeline_task, topo_order
+    from wama.studio.tasks import topo_order
     from wama.common.manifests.builtin.pipeline import builtin_nodes, node_kind
     from wama.common.catalog import function_catalog as fc
 
     graph = graph or {}
     nodes = graph.get('nodes', [])
     if not nodes:
-        return None, 'Graphe vide'
+        return None, [], 'Graphe vide'
     # Les nœuds PIPELINE sont DÉPLOYÉS d'abord (ROUTE §10.6 3.1, 2026-11-02) : chaque
     # vérification ci-dessous porte ensuite sur le graphe déployé — l'accès à chaque nœud interne
     # est donc revérifié —, et c'est lui que le run fige (`StudioRun.graph`). Une référence morte
@@ -151,12 +171,12 @@ def launch_graph(user, graph, *, pipeline_id=None):
         graph = expand_pipeline_nodes(graph, resolver(user),
                                       (str(pipeline_id),) if pipeline_id else ())
     except ValueError as exc:
-        return None, str(exc)
+        return None, [], str(exc)
     nodes = graph.get('nodes', [])
     try:
         topo_order(graph)
     except ValueError as exc:
-        return None, str(exc)
+        return None, [], str(exc)
     links = graph.get('links', [])
     fc.load_all()
 
@@ -178,7 +198,7 @@ def launch_graph(user, graph, *, pipeline_id=None):
         # produira aucune sortie et ne peut rien consommer (validation AVANT dispatch).
         if not _executable(n) and any(
                 l['to'] == n['id'] or l['from'] == n['id'] for l in links):
-            return None, (f"Nœud « {n['app']} » : non exécutable dans un pipeline "
+            return None, [], (f"Nœud « {n['app']} » : non exécutable dans un pipeline "
                           f"(apps : {runnable} + fonctions du catalogue + nœuds "
                           f"{builtin_labels}).")
     # Ce que la PALETTE du compte n'offre pas ne se lance pas (`palette.palette_nodes`, la règle de
@@ -193,14 +213,14 @@ def launch_graph(user, graph, *, pipeline_id=None):
     for n in nodes:
         reason = unavailable_reason(user, n, offered)
         if reason:
-            return None, reason['message']
+            return None, [], reason['message']
     # Le pipeline ENREGISTRÉ dont on lance le graphe doit être visible du compte : le run le
     # nomme (`StudioRun.__str__`), au journal et au calendrier.
     if pipeline_id:
         from wama.common.utils.scoping import listable_by
         from wama.studio.models import StudioPipeline
         if not listable_by(StudioPipeline.objects.filter(pk=pipeline_id), user).exists():
-            return None, 'Pipeline introuvable'
+            return None, [], 'Pipeline introuvable'
     # Un pipeline SANS process est valide s'il relie une ENTRÉE à une SORTIE — l'export sans
     # traitement (« je connecte une base et j'en extrais les tables », ROUTE §10.6 3.6, §11 #35 ;
     # forme précisée par Fabien le 2026-09-15). Ce qui reste refusé : un graphe qui ne ferait RIEN.
@@ -208,7 +228,7 @@ def launch_graph(user, graph, *, pipeline_id=None):
     feeds_a_sink = any(node_kind(by_id.get(l['to'], {})) == 'sink'
                        and by_id.get(l['from'], {}).get('app') in sources for l in links)
     if not (any(runner_for(n['app']) or _is_function(n) for n in nodes) or feeds_a_sink):
-        return None, (f'Rien à exécuter : aucun nœud-app ni nœud fonction, et aucune entrée '
+        return None, [], (f'Rien à exécuter : aucun nœud-app ni nœud fonction, et aucune entrée '
                       f'reliée à une sortie (apps : {runnable}).')
     # Les RÉGLAGES de chaque nœud passent la porte commune AVANT le dispatch (2026-10-12) : un
     # choix hors liste, un nombre illisible ou hors de sa grille se refusent ici, en le nommant,
@@ -220,7 +240,7 @@ def launch_graph(user, graph, *, pipeline_id=None):
         schema = node_schema(n['app'])
         refusals = schema_refusals(schema['params'], n.get('params') or {}) if schema else {}
         if refusals:
-            return None, (f"Nœud « {node_label(n['app'])} » : réglage(s) refusé(s) — "
+            return None, [], (f"Nœud « {node_label(n['app'])} » : réglage(s) refusé(s) — "
                           f"{describe_refusals(refusals)}")
 
     # Le LOT (2026-10-20, `STUDIO_VISION §Entrées du Studio`) : plusieurs fichiers de travail ou un
@@ -233,13 +253,7 @@ def launch_graph(user, graph, *, pipeline_id=None):
     try:
         elements = lot_graphs(user, graph)
     except ValueError as exc:
-        return None, str(exc)
+        return None, [], str(exc)
     if len(elements) == 1:
         graph, elements = elements[0], []
-    run = StudioRun.objects.create(user=user, graph=graph, pipeline_id=pipeline_id)
-    for element in elements:
-        StudioRun.objects.create(user=user, graph=element, pipeline_id=pipeline_id, parent=run)
-    task = run_pipeline_task.delay(run.pk)
-    run.task_id = task.id
-    run.save(update_fields=['task_id'])
-    return run, None
+    return graph, elements, None

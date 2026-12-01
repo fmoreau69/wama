@@ -245,7 +245,7 @@ def read(user, key: str, section: str = '') -> dict:
     réservée, comme le lecteur (un refus confirmerait qu'elle existe). Les journaux se lisent
     ici : ils ne sont écartés que du rappel par morceaux.
     """
-    from ..doc_sections import sections
+    from ..doc_sections import section_number, sections
     from ..docs_catalog import BY_KEY, file_of
 
     doc = BY_KEY.get((key or '').strip())
@@ -271,6 +271,19 @@ def read(user, key: str, section: str = '') -> dict:
     index = next((i for i, s in enumerate(parts) if s.title.casefold() == wanted), None)
     if index is None:
         index = next((i for i, s in enumerate(parts) if wanted in s.title.casefold()), None)
+    if index is None and (number := section_number(wanted)):
+        # Puis le NUMÉRO de la section, quand l'appel en porte un : « §10.6 — Pipeline et
+        # process » désigne « §10.6 — LE PIPELINE, PORTEUR UNIVERSEL… » (fil Discord n° 43,
+        # 2026-11-26 : le modèle avait le numéro juste et le reste du titre de mémoire). Le
+        # numéro désigne la section quand il n'en désigne qu'UNE ; un numéro qui revient (les
+        # « 3.1 » de plusieurs chapitres) est refusé avec ses candidates — rien n'est deviné.
+        numbered = [i for i, s in enumerate(parts) if section_number(s.title) == number]
+        if len(numbered) > 1:
+            return {**base, 'error': f"section « {section} » : le numéro {number} désigne "
+                                     f"{len(numbered)} sections — redemander avec le titre de "
+                                     "l'une d'elles",
+                    'candidates': [parts[i].title for i in numbered][:20]}
+        index = numbered[0] if numbered else None
     if index is None:
         return {**base, 'error': f"section « {section} » introuvable — demandez le sommaire "
                                  "(sans `section`) pour voir les titres"}

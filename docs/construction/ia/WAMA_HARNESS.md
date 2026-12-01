@@ -1303,9 +1303,9 @@ aucune migration, aucun changement de contrat de surface.
 | **S** ✅ décidé 2026-11-25, livré 2026-11-28 | Le tour reçoit la page / l'app où se trouve l'utilisateur ; l'assistant s'en sert pour choisir la bonne compétence et adapter ses réponses et ses aides à l'app en cours — **sans brider** : une question sans rapport avec la page reste une question entière. Le chat poste son adresse (`turnBody`), les vues web et l'API v1 la passent au tour (`conversation_turn(page=)`), et le prompt reçoit EN QUEUE (dynamique) une ligne `WHERE THE USER IS` : la page DÉCLARÉE que l'adresse désigne — libellé, clé, domaine courant, ce qu'elle fait — résolue par la brique des pages avec le droit du compte (`navigation.page_at`, l'inverse de `find_page`). L'adresse postée n'entre jamais au prompt ; le choix de la compétence reste à l'assistant (arbitrage du 2026-08-21) ; un sous-agent ne reçoit pas la page. Sans page (canal, accueil, page fermée au compte) : rien | Fabien : « L'assistant doit toujours savoir sur quelle page l'utilisateur est pour appliquer le bon skill et adapter ses réponses et ses aides à l'application en cours […] il faut préciser les réponses, mais ne pas brider ». Absent jusqu'au 2026-11-28 (le chat n'envoyait aucun chemin). Gardes : `tests_account_pages.WhereTheUserIsTest`, `tests_assistant_surfaces.TheTurnKnowsThePageTest`, `tests_assistant_stream` (V8) |
 | **B2** 🔄 1ʳᵉ mesure 2026-11-28, rien de construit | Recherche d'outils par le modèle (`tool_search`), réglage Auto / Tous | rejouer d'abord les tours réels ; bascule si l'outil réellement appelé est dans les 5 proposés pour ≥ 95 % des tours, le top 20 toujours trouvé, la liste réduite d'au moins 40 % ; la latence mesurée. Sinon « Tous » par défaut. **Mesuré le 2026-11-28** (lecture seule ; recherche LEXICALE BM25 sur nom + description + arguments, interrogée avec le MESSAGE de l'utilisateur — substitut : dans B2 c'est le modèle qui écrit la requête) : 183 outils, liste de 51 417 caractères ; 121 tours rejouables, 228 appels, 46 outils distincts (218 appels du fil visent des outils disparus depuis, non rejoués). La recherche SEULE couvre 21 % des tours à 5 proposés (27 % des appels), 31 % à 20. Avec une liste de base des 20 outils les plus appelés (apprise sur les 72 premiers tours, jugée sur les 49 suivants) : 61 % des tours à 5 proposés, 67 % à 20 ; base de 30 : 71 %. La liste annoncée tombe alors à 5 045 caractères (−90 %). ⇒ le critère de taille est tenu très largement, celui des 95 % NON, de loin, avec ce substitut — une requête en français contre des descriptions en anglais. ⏳ Deux mesures restent avant de trancher : la même par le sens (l'embedding multilingue de la mémoire, GPU libre), et une liste de base qui suit la PAGE de l'utilisateur (S, livré le même jour : les outils de l'app où il se trouve — non rejouable, le fil ne gardait pas la page). Les outils manqués sont d'abord des créations (`add_to_composer`, `add_to_imager`) et des lectures du compte. D'ici là : « Tous » |
 | **B2 — 2ᵉ mesure** 🔄 2026-12-01 | Rejeu réécrit (le script du 28/11 avait disparu), même corpus — 121 tours, 72 appris, 49 jugés, 218 appels hors registre, 46 outils —, registre de 185 outils (51 155 car.) | Lexical, base 20, 5 proposés : **57 %** (61 % le 28/11, les descriptions ont changé). **Par le sens** (embedder de la mémoire, GPU libre, déchargé après) : base 20 + 20 proposés **71 %** ; lexical et sens mêlés, base 30 + 20 : **82 %** (liste −76 %). **Les 80 outils TRANSVERSES toujours annoncés** (famille du registre `tools`), puis la recherche mêlée, base 20 + 20 : **91,8 %** (45/49), liste **−49 %** — critère de taille tenu, 95 % pas encore (2 tours de plus sur 49). Les manqués sont d'abord des outils transverses (compétences, recherche web, lecture de ses éléments, mémoire) : le gain vient d'une RÈGLE D'ANNONCE, pas d'un texte. Le « skill des outils » (idée de Fabien) porterait la méthode quand l'outil manque ; son effet propre ne se mesure qu'avec un modèle qui écrit la requête (prototype de B2). Reste non rejouable : la base qui suit la page (S ne garde pas la page au fil). D'ici là : « Tous » |
-| **D2** 🔄 décidé 2026-12-01 | L'assistant PROPOSE un pipeline (`ROUTE §10.6` point 3 ②, « généré par l'assistant ») : d'abord une ÉBAUCHE de manifeste montrée dans le fil (une lecture) ; l'ENREGISTRER attend l'approbation du chantier 2 | concile unanime : enregistrer est une écriture durable. « Si A échoue, ne lance pas B » est natif (un run s'arrête au nœud en échec, `studio/tasks.py:638-639`) ; « si A échoue, lance C » reste au tour. **Fabien (01/12)** : *« l'assistant fait déjà ce que je lui demande avec les outils de WAMA, il y a peut-être seulement des trous à combler »* — d'où un RELEVÉ des trous dans les fils réels (lecture seule) avant de construire ; mesuré dans le code : aucun outil ne compose ni n'enregistre un pipeline (`tool_api.py:914-979` : lister, lancer, suivre) |
+| **D2** ✅ livré 2026-12-01 (comblement T1, ci-dessous) | L'assistant PROPOSE un pipeline (`ROUTE §10.6` point 3 ②, « généré par l'assistant ») : d'abord une ÉBAUCHE de manifeste montrée dans le fil (une lecture) ; l'ENREGISTRER attend l'approbation du chantier 2 | concile unanime : enregistrer est une écriture durable. « Si A échoue, ne lance pas B » est natif (un run s'arrête au nœud en échec, `studio/tasks.py:638-639`) ; « si A échoue, lance C » reste au tour. **Fabien (01/12)** : *« l'assistant fait déjà ce que je lui demande avec les outils de WAMA, il y a peut-être seulement des trous à combler »* — d'où un RELEVÉ des trous dans les fils réels (lecture seule) avant de construire ; mesuré dans le code : aucun outil ne compose ni n'enregistre un pipeline (`tool_api.py:914-979` : lister, lancer, suivre) |
 | **C2** ⏳ | Un déclenchement automatique du concile | seulement sur une MESURE de faute que les contrôles ne voient pas (1 tour inventé sur 332 aujourd'hui). **Fabien (29/11)** : on attend |
-| **E2** 🔄 décidé 2026-12-01 | Propositions de souvenirs en fin de fil, non approuvées | nouveau producteur (pas une redite de `merge()`, qui fusionne des souvenirs EXISTANTS — affirmation du concile, fausse). Jamais de consolidation autonome (§6). Origine : l'assistant lui-même (tour 894), pas Hermes. **Fabien (01/12)** : oui, *« si ce n'est pas trop énervant à l'usage et pas trop sollicitant »* — rien dans le fil, au plus deux ou trois propositions et souvent aucune, rangées « À valider » dans « Mes souvenirs », un réglage du compte pour couper. Les souvenirs validés restent au seul compte (*« on reste comme ça pour le moment »*) |
+| **E2** ✅ livré 2026-12-01 (`7d674e2e2`), allumé par défaut (Fabien : coût minime, le plus souvent local ou souverain) | Propositions de souvenirs en fin de fil, non approuvées | nouveau producteur (pas une redite de `merge()`, qui fusionne des souvenirs EXISTANTS — affirmation du concile, fausse). Jamais de consolidation autonome (§6). Origine : l'assistant lui-même (tour 894), pas Hermes. **Fabien (01/12)** : oui, *« si ce n'est pas trop énervant à l'usage et pas trop sollicitant »* — rien dans le fil, au plus deux ou trois propositions et souvent aucune, rangées « À valider » dans « Mes souvenirs », un réglage du compte pour couper. Les souvenirs validés restent au seul compte (*« on reste comme ça pour le moment »*) |
 
 > **Relevé des TROUS dans les fils réels — 2026-12-01** (accord de Fabien : « combler les trous »
 > plutôt que construire ; LECTURE SEULE par les lecteurs communs de la trace, `tool_trace._walk`,
@@ -1332,6 +1332,56 @@ aucune migration, aucun changement de contrat de surface.
 > - hors de l'assistant : DuckDuckGo répond par un défi anti-robot (×4, 31/10), le site de
 >   l'université injoignable par le proxy (×3, 14/10).
 > Ce relevé se REJOUE (lecture seule) avant chaque comblement : il dit aussi ce qui est fermé.
+>
+> ✅ **Comblés le 2026-12-01** (Fabien : *« oui pour T3, puis 4 en entier. Il faut tout aligner et
+> compléter tout ce qu'il manque »*) :
+> - **T1 / D2** — composer un pipeline : `list_studio_nodes` (la palette du compte,
+>   `palette.palette_nodes`, ports typés et réglages), `check_studio_pipeline` (l'ÉBAUCHE, une
+>   lecture : la validation du lancement sans rien lancer — `launch.check_graph`, extraite de
+>   `launch_graph`, qui l'appelle —, le diagnostic des liens, le graphe mis à la forme du canvas par
+>   l'aller-retour du manifeste), `get_studio_pipeline` (enregistré ou déclaré),
+>   `save_studio_pipeline` et `delete_studio_pipeline` (la vue du Studio, sur l'accord EXPLICITE de
+>   l'utilisateur : `confirm`, la forme de WAMA d'un geste à confirmer — l'approbation tenue par la
+>   boucle reste le chantier 2 ⏳) ; `list_studio_pipelines` rend aussi les pipelines déclarés.
+>   « Si A échoue, ne lance pas B » reste natif au run.
+> - **T2** — les 7 gestes du menu de la card ont leur outil (`CARD_MENU_WITHOUT_TOOL_BUDGET` 7 → 0) :
+>   `reorder_batch_items`, `reorder_my_queue`, `move_item_to_batch`, `remove_item_from_batch`,
+>   `merge_items_into_batch` (les vues de `queue_manipulation`, leur refus dit — `_verdict` lit
+>   désormais aussi leur `reason`), `set_item_result_file` (les deux ports du résultat, élément ou lot
+>   pour la référence, par la route que le créateur empruntait déjà, `_result_gesture`). Routes sans
+>   outil : 145 → 138 (les deux du résultat, cinq du Studio). Les 138 restantes sont surtout le Lab
+>   (cam_analyzer, face_analyzer), le gestionnaire de fichiers et la médiathèque : un chantier par
+>   surface, pas un trou de l'assistant.
+> - **T3** — un sous-agent d'un DÉVELOPPEUR reçoit les LECTURES de la surface de développement :
+>   chaque outil `dev_*` porte la marque d'effet du registre (`tool_effect`), la surface la publie
+>   (annotations MCP, et `_meta` `wama/sub_agent` — le moteur de prod ne peut pas importer ces
+>   outils, §16), le moteur l'ajoute aux outils d'un tour borné (`_sub_agent_dev_tools`) ; un
+>   lancement (rôle, bac à sable, Claude Code, opération) reste refusé, même nommé.
+> - **T4** — ce que le navigateur voit ÉCHOUER (un script qui lève, une ressource non chargée, une
+>   promesse rejetée, un `console.error`) est posté par `wama-page-errors.js` (monté en tête de
+>   `base.html`), gardé 24 h en cache, borné (`page_errors`), lu par `get_my_page_errors` ; le tour
+>   dit, en queue de prompt, le NOMBRE d'erreurs récentes de la page courante — jamais leur texte.
+> - **T5** — le genre d'un souvenir est un choix FERMÉ du schéma de `remember_fact` (enum, porte) ;
+>   `read_doc` trouve une section par son NUMÉRO quand le reste du titre est écrit de mémoire
+>   (`doc_sections.section_number`). ⚠ *Corrigé* : « `dev_search_code` mélange `glob` et `path` »
+>   était FERMÉ depuis le 2026-11-17 (`da150a583`) — les quatre échecs relevés datent du 14/11 ; le
+>   relevé du matin les a comptés ouverts sans confronter leur date au code.
+>
+> **Ce que la relecture au contexte neuf (`/reverif §0 bis`) a fait corriger avant le commit** —
+> six écarts, tous confirmés au code : une requête DELETE posée dans la vue commune des outils
+> (`_call_view`) faisait passer pour des écritures dix-sept LECTURES au filet AST de
+> `tests_tool_effects` (elle vit désormais dans le seul outil destructeur) ; trois lectures du
+> Studio gardées par la garde d'ÉCRITURE (`_refus_app`) ; une ébauche CYCLIQUE faisait tomber
+> l'outil au lieu de dire le cycle ; la ligne du prompt demandait `get_my_page_errors(page)` alors
+> que le modèle ne reçoit jamais l'adresse ; les outils de la file prennent des identifiants de
+> lot que `list_my_items` promettait sans les rendre (il rend désormais `batch_id`, par
+> `batch_common.batch_of`) ; un numéro de section qui revient dans plusieurs chapitres ouvrait la
+> première (il est refusé, candidates listées). Et la règle des secrets dans un texte
+> (`console_utils.redact_secrets`) sert désormais les journaux de développement et les erreurs du
+> navigateur — elle vivait dans `dev_inspect` seul. ❓ **Décision de Fabien** : un administrateur
+> (et, depuis T3, ses sous-agents) lit encore tout `common.MemoryItem` par `dev_db_query` — la
+> table n'est pas dans `DENIED_MODELS` ; la fermer, ou la garder ouverte comme outil de diagnostic ?
+> ❓ Et un `dev_git_diff` en lecture, pour qu'un relecteur lancé par l'assistant voie un diff.
 
 > **A et D1 livrés le 2026-11-18 — ce que la livraison a fait de plus, et pourquoi.**
 > - **L'origine d'une app est UNE règle** (`sandbox.app_origin`) : `non_sandbox_apps`, `born_apps`
@@ -1369,6 +1419,7 @@ aucune migration, aucun changement de contrat de surface.
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-01** (après-midi) | **Les trous comblés** (§9, « Comblés le 2026-12-01 ») : T1/D2 composer un pipeline, T2 les 7 gestes du menu de la card, T3 les lectures de développement d'un sous-agent, T4 les erreurs du navigateur, T5 le genre d'un souvenir et la section d'une doc par son numéro. Et la file d'un administrateur ne montre plus le souvenir privé d'autrui (`WAMA_MEMORY §6`). |
 | **2026-12-01** | **Skills alignés et relecteur neuf** (décisions de Fabien du 29/11 au 01/12, `§7.5`) : le registre `skills` porte les cinq familles ; l'assistant d'un développeur liste et lit tout skill par son nom (`dev_read_skill`) ; Claude Code délégué atteint les skills en lecture seule (mesuré) ; `/reverif §0 bis`, un relecteur au contexte neuf. Plan du 18/11 : D2 et E2 décidés, C2 attend, B2 garde ses deux mesures (Fabien : peut-être un skill des outils, mesuré au rejeu). |
 | **2026-11-28** | **Plan du 18/11, quatre lignes avancées** : **E1** livré (`af808f8ee` — le propriétaire valide son souvenir privé, règle `memory/store.review_queue`), **S** livré (`bb51b6fba` — le tour reçoit la page de l'utilisateur, résolue par `navigation.page_at`, en queue de prompt, sans rien restreindre), **C1** livré (`fb6f49511` — l'avis d'échec jugé par appel ; remesuré : les 3 tours visés, rien d'autre ne bouge), **B2** mesuré une première fois (recherche lexicale sur le message : 61 % des tours avec une base de 20 outils, loin des 95 % — rien de construit). Et **Superpowers** (obra) lu et confronté à nos skills (`§7.5`, `f3e678e51`) : quatre manques nommés, la suite est une décision de Fabien. |
 | **2026-11-18** | **Plan « l'assistant en agent »** (§9, « Plan du 2026-11-18 ») : l'auto-description fausse de l'assistant tracée jusqu'à la doc qu'il lit ; mon premier plan revérifié contre le code (cinq propositions recréaient l'existant : contrôle d'échec, critique outillée, verbe de plan et ses états, rappel de mémoire, routage par app courante) ; concile `review` sur le plan amendé, ses affirmations confrontées au code (une fausse, retirée ; un trou d'échec partiel mesuré, 3 tours sur 332). Ordre : A → D1 → B0 → C1, décisions B1 / E1 / S, puis B2, D2, C2, E2. **Livrés le jour même** : A et D1 (`ec5b43bdc`, revérifiés : origine des surfaces lue par `app_identity`, schéma de l'outil lu au DOMAINE de sa surface, R243), B0 (`0b3295118` : une lecture des outils annoncés pour le tour, MCP et l'API v1). B1 retiré — pas une décision (Fabien : « l'admin a le droit à tout »). |

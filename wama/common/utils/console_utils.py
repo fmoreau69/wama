@@ -11,6 +11,7 @@ Usage:
 
 import json
 import logging
+import re
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -41,6 +42,20 @@ if not _file_logger.handlers:
     )
     _handler.setFormatter(logging.Formatter("%(message)s"))
     _file_logger.addHandler(_handler)
+
+# ---------------------------------------------------------------------------
+# Un SECRET écrit dans une ligne de journal ou de console (« Bearer … », « token=… »…) — LA règle
+# (2026-12-01) : la lecture des journaux de développement (`dev_inspect.dev_read_log`, qui la
+# portait seule) et les erreurs du navigateur gardées pour l'assistant (`page_errors`).
+# ---------------------------------------------------------------------------
+SECRET_IN_TEXT = re.compile(r'(Bearer\s+|token=|password=|api_key=)\S+', re.I)
+
+
+def redact_secrets(text: str) -> str:
+    """`text`, chaque secret reconnu remplacé par `***` (son préfixe gardé : on voit qu'il y en
+    avait un)."""
+    return SECRET_IN_TEXT.sub(lambda m: m.group(1) + '***', text or '')
+
 
 # ---------------------------------------------------------------------------
 # Redis helpers

@@ -127,11 +127,15 @@ def _run(user, action, surface: str = ''):
 
 def dev_tools_for(user) -> list:
     """Outils de développement que l'assistant peut ANNONCER à `user` :
-    `[{'name', 'description', 'args'}]` — vide pour un non-développeur, ou sans serveur dev.
+    `[{'name', 'description', 'args', 'sub_agent'}]` — vide pour un non-développeur, ou sans
+    serveur dev.
 
     La description est le docstring complet de l'outil, sur une ligne : c'est elle qui dit au
-    modèle les actions et arguments admis (`create app=…`, `role : librarian (dist | repo)…`)."""
+    modèle les actions et arguments admis (`create app=…`, `role : librarian (dist | repo)…`).
+    `sub_agent` : la surface dit l'outil ouvert à un sous-agent (une LECTURE, sa marque
+    `tool_effect` publiée en `_meta` — T3, 2026-12-01) ; le moteur ne l'annonce qu'à ce prix."""
     from wama.accounts.permissions import is_developer
+    from wama.tool_api import SUB_AGENT_META
 
     if user is None or not is_developer(user):
         return []
@@ -146,7 +150,8 @@ def dev_tools_for(user) -> list:
     try:
         tools = [{'name': t.name,
                   'description': ' '.join((t.description or '').split()),
-                  'args': list(((t.inputSchema or {}).get('properties') or {}).keys())}
+                  'args': list(((t.inputSchema or {}).get('properties') or {}).keys()),
+                  'sub_agent': bool((t.meta or {}).get(SUB_AGENT_META))}
                  for t in _run(user, action)]
         _unreachable.discard(user.pk)
     except Exception:

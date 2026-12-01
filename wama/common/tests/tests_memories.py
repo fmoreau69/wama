@@ -69,16 +69,20 @@ class ListSouvenirsTest(TestCase):
         self.assertIn('importé sans propriétaire', contenus)
 
     def test_an_account_reviews_only_its_own_private_memories(self):
-        """La règle `review_queue` (2026-11-28) : hors administrateur, la file est ce que le
-        compte a fait noter — ni le souvenir d'un autre, ni un souvenir sans propriétaire, ni
-        le sien s'il est déjà partagé (le partage se valide par un administrateur)."""
+        """La règle `review_queue` (2026-11-28) : la file est ce que le compte a fait noter — ni
+        le souvenir d'un autre, ni un souvenir sans propriétaire, ni le sien s'il est déjà
+        partagé (le partage se valide par un administrateur). Celle d'un administrateur porte
+        ce qui est partagé ou porté au commun, JAMAIS le souvenir privé d'un autre compte
+        (décision de Fabien du 2026-12-01)."""
         _souvenir(user=self.moi, content='le mien, privé')
         _souvenir(user=self.moi, content='le mien, public', visibility=MemoryItem.VIS_PUBLIC)
         _souvenir(user=self.autre, content='celui de autre')
         _souvenir(user=None, provenance='dev-ai', content='sans propriétaire')
+        _souvenir(user=self.admin, content="celui de l'administrateur")
         self.assertEqual(['le mien, privé'],
                          [s['content'] for s in list_memories(self.moi, en_attente=True)])
-        self.assertEqual(4, len(list_memories(self.admin, en_attente=True)))
+        self.assertEqual({'le mien, public', 'sans propriétaire', "celui de l'administrateur"},
+                         {s['content'] for s in list_memories(self.admin, en_attente=True)})
 
     def test_un_souvenir_remplace_sort_des_deux_listes(self):
         remplacant = _souvenir(user=self.moi, content='neuf', approved_at=timezone.now())
@@ -248,18 +252,29 @@ class ApprobationTest(TestCase):
         item.refresh_from_db()
         self.assertEqual((None, MemoryItem.VIS_PRIVATE), (item.approved_at, item.visibility))
 
-    def test_nobody_but_an_administrator_validates_the_memory_of_another_account(self):
+    def test_nobody_validates_the_private_memory_of_another_account_not_even_an_administrator(self):
+        """Le propriétaire seul valide son souvenir privé — un administrateur ne le voit plus
+        dans sa file ni ne le valide (décision de Fabien du 2026-12-01 : « l'admin ne devrait
+        voir qu'un souvenir partagé ou porté au commun »), ni par la brique, ni par l'adresse,
+        ni par le rejet."""
         from ..memory.store import approve
         U = get_user_model()
         other = U.objects.create_user('voisin_appro', password='x')
-        item = _souvenir(user=other, provenance=MemoryItem.PROV_ASSISTANT)
-        self.assertIsNone(approve(item, par=self.simple), 'la brique porte la règle, pas la vue')
-        self.client.force_login(self.simple)
-        r = self.client.post(reverse('common:memories_approve'), {'id': item.pk})
-        self.assertEqual(404, r.status_code)
+        item = _souvenir(user=other, provenance=MemoryItem.PROV_ASSISTANT, content='PRIVE-AUTRUI')
+        for account in (self.simple, self.staff):
+            with self.subTest(account=account.username):
+                self.assertIsNone(approve(item, par=account),
+                                  'la brique porte la règle, pas la vue')
+                self.client.force_login(account)
+                self.assertEqual(404, self.client.post(reverse('common:memories_approve'),
+                                                       {'id': item.pk}).status_code)
+                self.assertEqual(404, self.client.post(reverse('common:memories_reject'),
+                                                       {'id': item.pk}).status_code)
+                self.assertNotIn('PRIVE-AUTRUI',
+                                 self.client.get(reverse('common:memories')).content.decode())
         item.refresh_from_db()
-        self.assertIsNone(item.approved_at)
-        self.assertIsNotNone(approve(item, par=self.staff))
+        self.assertEqual((None, None), (item.approved_at, item.valid_to))
+        self.assertIsNotNone(approve(item, par=other))
 
     def test_endpoint_valide_pour_le_staff_et_pose_l_approbateur(self):
         item = _souvenir(user=None, provenance='dev-ai')

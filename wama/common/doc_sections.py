@@ -46,6 +46,16 @@ TAG_PREFIX = '<!-- WAMA:SECTION('
 _TAG = re.compile(r'^\s*<!-- WAMA:SECTION\((.*)\) -->\s*$')
 _HEADING = re.compile(r'^(#{1,6})\s+(.+?)\s*#*\s*$')
 _FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
+#: Le NUMÉRO en tête d'un titre de section — « §10.6 — … », « 7ter. … », « 3.2 Le … ».
+_NUMBER = re.compile(r'^\s*§?\s*(\d+[a-z]*(?:\.\d+[a-z]*)*)\.?(?=\s|$)', re.IGNORECASE)
+
+
+def section_number(title: str) -> str:
+    """Le numéro qui ouvre un titre de section (« 10.6 » pour « §10.6 — LE PIPELINE… »), en
+    minuscules, sans `§` ; '' s'il n'en porte pas. Il DÉSIGNE la section quand le reste du titre
+    est écrit de mémoire (`docs_corpus.read`, 2026-12-01)."""
+    match = _NUMBER.match(title or '')
+    return match.group(1).casefold() if match else ''
 
 
 def code_fence(line: str, opened: str = '') -> Tuple[bool, str]:

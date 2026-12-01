@@ -12,6 +12,8 @@
     {# Le choix « Automatique » suit le mode du système : résolu ici, avant le premier rendu #}
     {{ theme_declared|json_script:"wama-theme-declared" }}
     <script src="{% static_v 'common/js/wama-theme.js' %}"></script>
+    {# WamaPageErrors : ce que la page voit échouer (script, ressource non chargée, promesse, console.error), posté pour l'assistant (`get_my_page_errors`, 2026-12-01) — EN TÊTE, avant tout script qui pourrait lever #}
+    {% if user.is_authenticated %}<script src="{% static_v 'common/js/wama-page-errors.js' %}" data-report-url="{% url 'ai_chat_page_errors' %}"></script>{% endif %}
 
     <!-- Bootstrap 5 CSS -->
     <link href="{% static_v 'vendors/bootstrap-5.3.0/css/bootstrap.min.css' %}" rel="stylesheet">

@@ -112,6 +112,26 @@ class RealCatalogTests(TestCase):
         self.assertIn(title, section['content'])
         self.assertIn('truncated', section)
 
+    def test_a_section_is_found_by_its_number_when_the_rest_of_the_title_is_wrong(self):
+        """Fil Discord n° 43 (2026-11-26) : « §10.6 — Pipeline et process » pour « §10.6 — LE
+        PIPELINE, PORTEUR UNIVERSEL… » — le numéro était juste, le reste de mémoire. Le NUMÉRO
+        désigne la section ; sans numéro qui corresponde, le refus reste."""
+        from wama.common.doc_sections import section_number
+        self.assertEqual(('10.6', '7ter', '3', ''),
+                         tuple(section_number(t) for t in ('§10.6 — LE PIPELINE', '7ter. Fin',
+                                                           '3 Le choix', '2026-11-18 — journal')))
+        found = T.read_doc(self.admin, 'generation-route', '§10.6 — Pipeline et process')
+        self.assertTrue(found.get('section', '').startswith('§10.6 — LE PIPELINE'), found.get('error'))
+        self.assertIn('error', T.read_doc(self.admin, 'generation-route', '§99.99 — Rien'))
+        from wama.common.doc_sections import sections
+        from wama.common.docs_catalog import BY_KEY, file_of
+        titles = [s.title for s in sections(file_of(BY_KEY['generation-route']).read_text(
+            encoding='utf-8'))[0]]
+        repeated = next(n for n in {section_number(t) for t in titles} - {''}
+                        if sum(section_number(t) == n for t in titles) > 1)
+        ambiguous = T.read_doc(self.admin, 'generation-route', f'§{repeated} — de mémoire')
+        self.assertGreater(len(ambiguous.get('candidates') or []), 1, ambiguous)
+
     def test_a_hidden_doc_reads_like_an_unknown_one(self):
         hidden = T.read_doc(self.member, 'agents')
         unknown = T.read_doc(self.member, 'no-such-doc')

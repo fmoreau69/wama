@@ -190,22 +190,39 @@ def _creator_schema(tool_name: str, app_id: str) -> list:
     return [choice] + union
 
 
+def opens_to_sub_agents(marker) -> bool:
+    """La marque d'un outil (`tool_effect`) l'ouvre-t-elle à un sous-agent ? Une LECTURE, sauf
+    retirée avec sa raison. LA règle, lue pour le registre (`sub_agent_tools`) et pour la surface
+    de développement (`dev_tools.tools_for`, qui la publie en `SUB_AGENT_META`)."""
+    return (marker or {}).get('effect') == READ and bool(marker.get('sub_agent'))
+
+
 def sub_agent_tools() -> frozenset:
     """Les outils qu'un sous-agent peut appeler — DÉRIVÉS des marques, jamais recopiés : les
     LECTURES, hors celles retirées avec leur raison."""
-    return frozenset(name for name in TOOL_REGISTRY
-                     if (effect_of(name) or {}).get('effect') == READ
-                     and effect_of(name).get('sub_agent'))
+    return frozenset(name for name in TOOL_REGISTRY if opens_to_sub_agents(effect_of(name)))
+
+
+#: La clé `_meta` MCP par laquelle la surface de développement dit qu'un de ses outils est ouvert
+#: aux sous-agents (2026-12-01, `WAMA_HARNESS §9` T3) : MCP n'a pas d'annotation pour cela, et le
+#: moteur de prod ne peut pas importer les outils de dev pour lire leur marque (§16) — il la lit
+#: par le protocole (`mcp_client.dev_tools_for`).
+SUB_AGENT_META = 'wama/sub_agent'
+
+
+def marker_annotations(marker) -> dict:
+    """Les annotations MCP qu'une marque d'effet (`tool_effect`) publie — MCP tient un outil non
+    lecture pour destructif par défaut : on le dit donc toujours."""
+    effect = (marker or {}).get('effect')
+    if effect is None:
+        return {}
+    return {'readOnlyHint': effect == READ, 'destructiveHint': effect == DESTROY}
 
 
 def tool_annotations(tool_name: str) -> dict:
     """Les annotations MCP d'un outil, tirées de sa marque — UNE déclaration, deux lecteurs : notre
-    boucle et tout client MCP (Codex, Claude Code demandent l'approbation sur `destructiveHint`).
-    MCP tient un outil non lecture pour destructif par défaut : on le dit donc toujours."""
-    effect = (effect_of(tool_name) or {}).get('effect')
-    if effect is None:
-        return {}
-    return {'readOnlyHint': effect == READ, 'destructiveHint': effect == DESTROY}
+    boucle et tout client MCP (Codex, Claude Code demandent l'approbation sur `destructiveHint`)."""
+    return marker_annotations(effect_of(tool_name))
 
 
 # ===========================================================================
@@ -1001,10 +1018,12 @@ def translate_text(user, text, source_lang='fr', target_lang='en', glossary=None
 @tool_effect(READ)
 def list_studio_pipelines(user) -> dict:
     """
-    List the user's saved studio pipelines (méta-app graphs), most recent first.
+    List the user's saved studio pipelines (méta-app graphs), most recent first — and the
+    pipelines the apps DECLARE, that open in the studio (`get_studio_pipeline(declared_key)`).
 
     Returns:
-        {"pipelines": [{"id", "name", "nodes", "apps", "updated_at"}]}
+        {"pipelines": [{"id", "name", "nodes", "apps", "updated_at"}],
+         "declared": [{"key", "name", "world", "nodes"}]}
         `apps` = the app of each executable node, in graph order (what the pipeline does).
     """
     from wama.common.utils.scoping import listable_by
@@ -1021,7 +1040,11 @@ def list_studio_pipelines(user) -> dict:
             'apps': [n.get('app') for n in nodes],
             'updated_at': p.updated_at.strftime('%Y-%m-%d %H:%M'),
         })
-    return {'pipelines': out}
+    # Les pipelines DÉCLARÉS par les apps (2026-12-01, T1) : la liste de la palette du Studio, par
+    # sa vue — ce que le compte peut ouvrir.
+    _failure, declared = _page_view(user, 'studio:api_declared_pipelines', 'Pipelines déclarés',
+                                    method='get')
+    return {'pipelines': out, 'declared': (declared or {}).get('pipelines') or []}
 
 
 @tool_effect(WRITE)
@@ -1087,6 +1110,214 @@ def get_studio_run_status(user, run_id: int = None) -> dict:
     if run_id is not None and not runs:
         return {'error': f'Run #{run_id} introuvable ou non autorisé.'}
     return {'runs': runs}
+
+
+# ── STUDIO — COMPOSER un pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) ─────────────────────
+# D2 (concile unanime, Fabien) : l'assistant PROPOSE un pipeline — une ÉBAUCHE vérifiée montrée
+# dans le fil (`check_studio_pipeline`, une lecture) — et l'ENREGISTRER est une écriture durable,
+# faite seulement sur l'accord explicite de l'utilisateur (`confirm`, la forme de WAMA pour un
+# geste à confirmer ; l'approbation tenue par la boucle elle-même reste le chantier 2 ⏳). Tout
+# passe par ce que le Studio fait déjà : la palette du compte (`palette.palette_nodes`), la
+# validation du lancement (`launch.check_graph`), le diagnostic des liens
+# (`launch.diagnostiquer_chainage`), la forme du manifeste (`validate_pipeline_body`) et la vue
+# qui enregistre (`studio:api_pipelines`). Aucun second contrat.
+
+#: Longueur gardée de la description d'un nœud dans la palette rendue à l'assistant.
+STUDIO_NODE_DESCRIPTION_CHARS = 160
+
+
+def _port_summary(port) -> dict:
+    """Un port de nœud réduit à ce qu'il faut pour relier : son identifiant, son libellé, ses
+    types (la règle de connexion du canvas : l'intersection des types)."""
+    return {k: port.get(k) for k in ('id', 'label', 'types', 'multi') if port.get(k) is not None}
+
+
+@tool_effect(READ)
+def list_studio_nodes(user, query: str = '') -> dict:
+    """
+    The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
+    functions, saved pipelines — with their typed ports and their settings. Read it BEFORE
+    composing a pipeline: a node is named by its `key` (the graph's `app`), a link goes from a
+    node to an INPUT port (`to_port`) whose types meet the upstream node's output types.
+
+    Args:
+        query: optional words to keep only the nodes whose key, label or description holds them.
+
+    Returns:
+        {"nodes": [{"key", "label", "kind", "description", "inputs": [{"id", "label", "types"}],
+          "output": {...}, "settings": [names]}], "count"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    from wama.studio.services.node_params import node_schema
+    from wama.studio.services.palette import palette_nodes
+    words = [w for w in (query or '').casefold().split() if w]
+    out = []
+    for key, node in palette_nodes(user).items():
+        description = ' '.join(str(node.get('description') or '').split())
+        text = f"{key} {node.get('label', '')} {description}".casefold()
+        if words and not all(w in text for w in words):
+            continue
+        schema = node_schema(key) or {}
+        output = node.get('output')
+        out.append({
+            'key': key, 'label': node.get('label') or key, 'kind': node.get('kind') or 'app',
+            'description': description[:STUDIO_NODE_DESCRIPTION_CHARS],
+            'inputs': [_port_summary(p) for p in node.get('inputs') or [] if isinstance(p, dict)],
+            'output': _port_summary(output) if isinstance(output, dict) else output,
+            'settings': [p.get('name') for p in schema.get('params') or [] if p.get('name')],
+        })
+    return {'nodes': out, 'count': len(out)}
+
+
+def _studio_graph(graph):
+    """Le graphe donné par le modèle, lu et mis à la forme du canvas : (graphe, erreurs de forme).
+    Un objet écrit en texte JSON se lit ; la forme est celle du manifeste (`validate_pipeline_body`) ;
+    les positions manquantes et le port d'un lien non dit se déduisent comme pour un pipeline
+    déclaré (`body_to_graph` : disposition par profondeur, port tiré des types)."""
+    from wama.common.manifests.builtin.pipeline import (body_to_graph, graph_to_body,
+                                                        validate_pipeline_body)
+    if isinstance(graph, str):
+        try:
+            graph = json.loads(graph)
+        except ValueError:
+            return None, ["graph : un objet {nodes, links} (texte JSON illisible)"]
+    if not isinstance(graph, dict) or not isinstance(graph.get('nodes'), list):
+        return None, ["graph : un objet {nodes: [{id, app, params}], links: [{from, to, to_port}]}"]
+    graph = {'nodes': graph.get('nodes') or [], 'links': graph.get('links') or []}
+    body = graph_to_body(graph)
+    errors = validate_pipeline_body(body)
+    return (None, errors) if errors else (body_to_graph(body), [])
+
+
+@tool_effect(READ)
+def check_studio_pipeline(user, graph: dict = None) -> dict:
+    """
+    Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
+    before anything is written. The answer says whether it would run (the same check as the run),
+    what is wrong with each link, and the graph as the studio will hold it (positions and missing
+    input ports filled in).
+
+    Args:
+        graph: {"nodes": [{"id", "app": <node key from list_studio_nodes>, "params": {...}}],
+                "links": [{"from": <node id>, "to": <node id>, "to_port": <input port id>}]}
+
+    Returns:
+        {"runnable": bool, "refusal"?, "link_findings": [{"link", "verdict", "reason"}], "graph"}
+        or {"error", "problems"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    from wama.studio.services.launch import check_graph, diagnostiquer_chainage
+    canvas, problems = _studio_graph(graph)
+    if problems:
+        return {'error': 'Graphe mal formé.', 'problems': problems}
+    _expanded, _elements, refused = check_graph(user, canvas)
+    # Le diagnostic des liens PARCOURT le graphe dans l'ordre (`topo_order`) : un graphe que la
+    # validation refuse (un cycle) ne se parcourt pas — le refus dit déjà pourquoi.
+    try:
+        findings = diagnostiquer_chainage(canvas)
+    except ValueError:
+        findings = []
+    out = {'runnable': refused is None, 'graph': canvas,
+           'link_findings': [{'link': f['lien'], 'verdict': f['verdict'], 'reason': f['raison']}
+                             for f in findings]}
+    if refused:
+        out['refusal'] = refused
+    return out
+
+
+@tool_effect(READ)
+def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> dict:
+    """
+    The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
+    app declares (declared_key) —, to show it, change it and save it again.
+
+    Returns:
+        {"id"|"key", "name", "graph", "declared"?} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    if bool(pipeline_id) == bool(declared_key):
+        return {'error': "Donner pipeline_id (un pipeline enregistré) OU declared_key."}
+    if declared_key:
+        _failure, payload = _page_view(user, 'studio:api_declared_pipeline_detail', 'Pipeline',
+                                       args=[declared_key], method='get')
+    else:
+        _failure, payload = _page_view(user, 'studio:api_pipeline_detail', 'Pipeline',
+                                       args=[int(pipeline_id)], method='get')
+    if (payload or {}).get('error') or not (payload or {}).get('graph'):
+        return {'error': (payload or {}).get('error') or 'Pipeline introuvable'}
+    return payload
+
+
+@tool_effect(WRITE)
+def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = False) -> dict:
+    """
+    SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
+    is REPLACED — saving someone's shared pipeline makes the user's own copy). A durable write:
+    show the draft first (`check_studio_pipeline`), get the user's explicit agreement, then call
+    with confirm=true. A draft that would not run yet can be saved; the answer says so.
+
+    Returns:
+        {"saved": true, "id", "name", "created", "runnable", "refusal"?} or {"error"}
+    """
+    if refusal := _refus_app(user, 'studio'):
+        return refusal
+    name = ' '.join((name or '').split())
+    if not name:
+        return {'error': "name : le nom du pipeline."}
+    canvas, problems = _studio_graph(graph)
+    if problems:
+        return {'error': 'Graphe mal formé.', 'problems': problems}
+    if not _truthy(confirm):
+        return _unconfirmed(f"Enregistrer le pipeline « {name} »", name=name,
+                            nodes=len(canvas['nodes']))
+    failure, payload = _page_view(user, 'studio:api_pipelines', 'Enregistrement du pipeline',
+                                  data={'name': name, 'graph': canvas}, json_body=True)
+    if failure:
+        return failure
+    from wama.studio.services.launch import check_graph
+    _expanded, _elements, refused = check_graph(user, canvas, pipeline_id=payload.get('id'))
+    out = {'saved': True, 'id': payload.get('id'), 'name': payload.get('name'),
+           'created': payload.get('created'), 'runnable': refused is None}
+    if refused:
+        out['refusal'] = refused
+    return out
+
+
+@tool_effect(DESTROY)
+def delete_studio_pipeline(user, pipeline_id: int, confirm: bool = False) -> dict:
+    """
+    DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
+    only deleted by its author). Say which one, get the user's explicit agreement, then call with
+    confirm=true.
+
+    Returns:
+        {"deleted": true, "id"} or {"error"}
+    """
+    if refusal := _refus_app(user, 'studio'):
+        return refusal
+    if not _truthy(confirm):
+        return _unconfirmed(f"Supprimer le pipeline #{pipeline_id}", pipeline_id=pipeline_id)
+    # La requête DELETE de la page, écrite ICI et non dans `_call_view` : le filet AST de
+    # `tests_tool_effects` lit `delete` comme une écriture, et toute lecture qui passe par la
+    # vue commune l'aurait héritée (relevé par la relecture du 2026-12-01). Seul cet outil
+    # destructeur l'emprunte.
+    from django.test import RequestFactory
+    from django.urls import resolve, reverse
+    url = reverse('studio:api_pipeline_detail', args=[int(pipeline_id)])
+    view, v_args, v_kwargs = resolve(url)
+    request = RequestFactory(SERVER_NAME=_HOTE_SYNTHETIQUE).delete(url)
+    request.user = user
+    response = view(request, *v_args, **v_kwargs)
+    try:
+        payload = json.loads(response.content.decode('utf-8'))
+    except (ValueError, AttributeError):
+        payload = {}
+    if failure := _verdict(response.status_code, payload, f"Suppression du pipeline #{pipeline_id}"):
+        return failure
+    return {'deleted': True, 'id': payload.get('deleted')}
 
 
 
@@ -3105,8 +3336,10 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
         q:      free-text search on the item title and the app name.
 
     Returns:
-        {"items": [{"app","monde","id","titre","statut","statut_libelle","modele","date","chips"}],
-         "total", "returned"} or {"error"}
+        {"items": [{"app","monde","id","titre","statut","statut_libelle","modele","date","chips",
+                    "batch_id"}], "total", "returned"} or {"error"}
+        `batch_id` = the batch the item belongs to (a single item is a batch of one in its queue),
+        None when its app has no batches.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -3121,6 +3354,7 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
 
     lignes, total = entrees(user, apps=[app] if app else None, limite=limite,
                             statut=statut or 'all', q=q or '')
+    batches = _batches_of(lignes)
     items = [{
         'app': e.app,
         'monde': e.monde,
@@ -3132,8 +3366,37 @@ def list_my_items(user, app: str = '', limite: int = 25, statut: str = 'all', q:
         # ISO, jamais le format d'affichage : une date sert aussi à COMPARER (réserve 1).
         'date': e.date.isoformat() if getattr(e, 'date', None) else None,
         'chips': e.chips or [],
+        'batch_id': batches.get((e.app, e.pk)),
     } for e in lignes]
     return {'items': items, 'total': total, 'returned': len(items)}
+
+
+def _batches_of(entries) -> dict:
+    """`{(app, pk): id du lot}` des lignes du journal — le lot de chaque élément par la lecture
+    commune (`batch_common.batch_of`), une requête par app. Les outils de la FILE (ranger,
+    déplacer, lancer un lot) prennent des identifiants de lot que `list_my_items` promettait sans
+    les rendre (relevé par la relecture du 2026-12-01). Un lot illisible ne casse rien : la ligne
+    n'en dit pas."""
+    from collections import defaultdict
+
+    from wama.common.utils.batch_common import batch_of
+    from wama.common.utils.preview_registry import PreviewRegistry
+    by_app = defaultdict(list)
+    for e in entries:
+        by_app[e.app].append(e.pk)
+    found = {}
+    for app, pks in by_app.items():
+        model = PreviewRegistry.get_model(app)
+        if model is None:
+            continue
+        try:
+            for element in model.objects.filter(pk__in=pks):
+                batch = batch_of(element)
+                if batch is not None:
+                    found[(app, element.pk)] = batch.pk
+        except Exception:
+            logger.debug("[tool_api] lots illisibles pour %s", app, exc_info=True)
+    return found
 
 
 def _queue_places(viewer, items) -> dict:
@@ -3840,31 +4103,36 @@ def _verdict(statut, charge, quoi):
         return {'error': 'forbidden', 'detail': f"{quoi} : accès refusé."}
     if statut == 404:
         return {'error': f"{quoi} : élément introuvable."}
-    detail = (charge or {}).get('error') or f"HTTP {statut}"
+    # `reason` : le motif d'un refus des vues de la FILE (`queue_manipulation` : « nature
+    # différente », « pas dans un batch ») — sans lui, l'assistant ne lisait que « HTTP 409 ».
+    detail = (charge or {}).get('error') or (charge or {}).get('reason') or f"HTTP {statut}"
     return {'error': f"{quoi} : {detail}"}
 
 
-def _card_gesture(user, app: str, gesture: str, pk: int, what: str, route_kind: str, data=None):
-    """Un geste d'une card (🗑 ⧉ ⏹ ⚙) fait par la VUE de l'app, sous la garde d'app : rend
-    (échec, None) ou (None, réponse de la vue). `gesture` est le nom conventionnel de la route
-    (`urls_gen.served_route`), `what` le nom du geste dans les messages, `route_kind` le
-    complément de « aucune route … ». `app` peut être une SURFACE (`audio_enhancer`, celle qu'un
-    ajout rend) : la route vit sous son app et le préfixe de son domaine (`app_modes.surface_routes`),
-    et la garde est celle de l'app qui la porte."""
+def _card_gesture(user, app: str, gesture: str, pk, what: str, route_kind: str, data=None):
+    """Un geste d'une card (🗑 ⧉ ⏹ ⚙, et ceux de la FILE : ranger, déplacer, fusionner) fait par
+    la VUE de l'app, sous la garde d'app : rend (échec, None) ou (None, réponse de la vue).
+    `gesture` est le nom conventionnel de la route (`urls_gen.served_route`), `what` le nom du
+    geste dans les messages, `route_kind` le complément de « aucune route … ». `pk` None : une
+    route de la FILE, sans élément dans son adresse (`reorder`, `merge`…). `app` peut être une
+    SURFACE (`audio_enhancer`, celle qu'un ajout rend) : la route vit sous son app et le préfixe
+    de son domaine (`app_modes.surface_routes`), et la garde est celle de l'app qui la porte."""
     from wama.common.manifests.codegen.urls_gen import served_route
     from wama.common.utils.app_modes import surface_routes
     base, prefix = surface_routes(app)
     if refusal := _refus_app(user, base):
         return refusal, None
-    route = served_route(base, gesture, [pk], prefix=prefix)
+    args = [pk] if pk is not None else None
+    label = f"{app}#{pk}" if pk is not None else app
+    route = served_route(base, gesture, args, prefix=prefix)
     if not route:
         return {'error': f"L'app '{app}' ne déclare aucune route {route_kind}."}, None
     try:
-        status_code, payload = _poster_vue(user, base, route, [pk], data=data)
+        status_code, payload = _poster_vue(user, base, route, args, data=data)
     except Exception as e:
-        logger.warning(f"[tool_api] {gesture} {app}#{pk} : {e}")
-        return {'error': f"{what} impossible pour {app}#{pk} : {e}"}, None
-    failure = _verdict(status_code, payload, f"{what} de {app}#{pk}")
+        logger.warning(f"[tool_api] {gesture} {label} : {e}")
+        return {'error': f"{what} impossible pour {label} : {e}"}, None
+    failure = _verdict(status_code, payload, f"{what} de {label}")
     return (failure, None) if failure else (None, payload or {})
 
 
@@ -3987,14 +4255,10 @@ def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
     """
     if refusal := _refus_app(user, app):
         return refusal
-    if isinstance(item_ids, (int, str)):
-        item_ids = [item_ids]
     try:
-        ids = [int(pk) for pk in (item_ids or ())]
-    except (TypeError, ValueError):
-        return {'error': "item_ids : une liste d'identifiants de cards."}
-    if not ids:
-        return {'error': "item_ids : indiquer les cards choisies."}
+        ids = _ids_list(item_ids, 'item_ids')       # LA lecture d'une liste d'identifiants
+    except ValueError as e:
+        return {'error': str(e)}
     try:
         status_code, payload = _route_view(user, 'common:api_process_on_selection', [app, process],
                                            data={'ids': ids}, json_body=True)
@@ -4185,6 +4449,219 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
         return refusal
     failure, _payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression')
     return failure or {'deleted': True, 'app': app, 'batch_id': batch_id}
+
+
+# Les gestes de la FILE et du RÉSULTAT d'une card (2026-12-01, `WAMA_HARNESS §9` T2 — décision de
+# Fabien : « tout aligner et compléter tout ce qui manque ») : ceux du menu de la card et du
+# glisser-déposer (`wama_actions.queue_dnd_attrs`) qui n'avaient pas d'outil. Chacun poste LA vue
+# du geste — la fabrique `queue_manipulation` de l'app, la route commune du résultat — sous la
+# garde d'app ; les refus de la vue (nature différente, déjà isolé…) sont rendus tels qu'elle les
+# dit. Une file ne connaît que ses LOTS au premier niveau : un élément seul y est un lot d'un.
+
+def _ids_list(values, what: str) -> list:
+    """Des identifiants entiers, dans l'ordre donné — une liste, un seul identifiant, ou un texte
+    « 3,1,2 » (un modèle l'écrit parfois ainsi) ; lève ValueError sur ce qui n'en est pas. LA
+    lecture des listes d'identifiants des outils de cards (`start_process_on_items` la lisait à sa
+    façon, sans le texte à virgules)."""
+    if isinstance(values, int) and not isinstance(values, bool):
+        values = [values]
+    if isinstance(values, str):
+        values = [v for v in values.replace(';', ',').split(',') if v.strip()]
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError(f"{what} : une liste d'identifiants.")
+    try:
+        return [int(v) for v in values]
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} : des identifiants entiers.")
+
+
+@tool_effect(WRITE)
+def reorder_batch_items(user, app: str, batch_id: int, item_ids: list = None) -> dict:
+    """
+    Put the items of one of the user's batches in a new order — the drag and drop inside a batch
+    card. Give EVERY item of the batch, in the wanted order (`get_batch_state` lists them).
+
+    Args:
+        app:      app id the batch belongs to.
+        batch_id: the batch id.
+        item_ids: the batch's item ids, in the new order.
+
+    Returns:
+        {"reordered": true, "app", "batch_id", "count"} or {"error"}
+    """
+    try:
+        order = _ids_list(item_ids, 'item_ids')
+    except ValueError as e:
+        return _signed_in_refusal(user, "Écriture") or {'error': str(e)}
+    failure, payload = _card_gesture(user, app, 'reorder', None, 'Ordre du lot', "d'ordre",
+                                     data={'batch_id': batch_id,
+                                           'order': ','.join(map(str, order))})
+    return failure or {'reordered': bool(payload.get('reordered')), 'app': app,
+                       'batch_id': batch_id, 'count': payload.get('count')}
+
+
+@tool_effect(WRITE)
+def reorder_my_queue(user, app: str, batch_ids: list = None) -> dict:
+    """
+    Put the entries of the user's queue of an app in a new order — the drag and drop between
+    cards. The queue's entries are BATCHES (a single item is a batch of one: `list_my_items(app)`
+    gives each item's `batch_id`): give EVERY batch of the queue, in the wanted order — a batch
+    left out keeps its old place number, which may then collide with the new ones.
+
+    Args:
+        app:       app id of the queue.
+        batch_ids: the queue's batch ids, in the new order.
+
+    Returns:
+        {"reordered": true, "app", "count"} or {"error"}
+    """
+    try:
+        order = _ids_list(batch_ids, 'batch_ids')
+    except ValueError as e:
+        return _signed_in_refusal(user, "Écriture") or {'error': str(e)}
+    failure, payload = _card_gesture(user, app, 'reorder_queue', None, 'Ordre de la file',
+                                     "d'ordre de file", data={'order': ','.join(map(str, order))})
+    return failure or {'reordered': bool(payload.get('reordered')), 'app': app,
+                       'count': payload.get('count')}
+
+
+@tool_effect(WRITE)
+def move_item_to_batch(user, app: str, pk: int, batch_id: int) -> dict:
+    """
+    Move ONE of the user's items into another of their batches of the same app — dropping a card
+    onto a batch. Items of different natures cannot share a batch: the refusal says why.
+
+    Args:
+        app:      app id.
+        pk:       the item id.
+        batch_id: the destination batch id.
+
+    Returns:
+        {"moved": true|false, "app", "id", "batch_id", "reason"?} or {"error"}
+    """
+    failure, payload = _card_gesture(user, app, 'move_to_batch', pk, 'Déplacement',
+                                     'de déplacement dans un lot', data={'batch_id': batch_id})
+    return failure or {'moved': bool(payload.get('moved')), 'app': app, 'id': pk,
+                       'batch_id': batch_id, **({'reason': payload['reason']}
+                                                if payload.get('reason') else {})}
+
+
+@tool_effect(WRITE)
+def remove_item_from_batch(user, app: str, pk: int) -> dict:
+    """
+    Take ONE of the user's items out of its batch: it becomes an entry of its own in the queue
+    (« Sortir du lot »). The item and its files are kept.
+
+    Args:
+        app: app id.
+        pk:  the item id.
+
+    Returns:
+        {"removed": true|false, "app", "id", "reason"?} or {"error"}
+    """
+    failure, payload = _card_gesture(user, app, 'remove_from_batch', pk, 'Sortie du lot',
+                                     'de sortie de lot')
+    return failure or {'removed': bool(payload.get('unwrapped')), 'app': app, 'id': pk,
+                       **({'reason': payload['reason']} if payload.get('reason') else {})}
+
+
+@tool_effect(WRITE)
+def merge_items_into_batch(user, app: str, item_ids: list = None) -> dict:
+    """
+    Gather several of the user's items of one app into ONE new batch, in the order given — the
+    « Fusionner » gesture on a selection. Items of different natures are refused, never sorted.
+
+    Args:
+        app:      app id.
+        item_ids: at least two item ids.
+
+    Returns:
+        {"merged": true, "app", "batch_id", "count"} or {"error"}
+    """
+    try:
+        ids = _ids_list(item_ids, 'item_ids')
+    except ValueError as e:
+        return _signed_in_refusal(user, "Écriture") or {'error': str(e)}
+    if len(ids) < 2:
+        return _signed_in_refusal(user, "Écriture") or {
+            'error': "item_ids : au moins deux éléments à réunir."}
+    failure, payload = _card_gesture(user, app, 'merge', None, 'Fusion', 'de fusion',
+                                     data={'ids': ids})
+    if failure:
+        return failure
+    if not payload.get('consolidated'):
+        return {'error': f"Fusion de {app} : rien n'a été réuni (éléments introuvables ?)."}
+    return {'merged': True, 'app': app, 'batch_id': payload.get('batch_id'),
+            'count': payload.get('count')}
+
+
+def _result_port_params() -> list:
+    """Le port d'un résultat qu'un outil pose — CHOIX FERMÉ, les clés des gestes du menu de la
+    card (`_RESULT_GESTURES`), libellés du vocabulaire des entrées (`app_modes.INPUT_TYPES`)."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    return [{'name': 'port', 'type': 'select', 'label': 'Port du résultat',
+             'default': 'reference_result',
+             'choices': [[key, INPUT_TYPES[key]['label']] for key in _RESULT_GESTURES]}]
+
+
+@tool_schema(_result_port_params)
+@tool_effect(WRITE)
+def set_item_result_file(user, app: str, port: str = 'reference_result', pk: int = 0,
+                         batch_id: int = 0, path: str = '', remove: bool = False) -> dict:
+    """
+    Put a file on a RESULT port of one of the user's items — the card menu's « Résultat de
+    référence… » and « Résultat existant… » —, or take it off (remove=true).
+
+    - reference_result: the EXPECTED result, against which the item's result is measured; on a
+      batch (batch_id), the same reference goes on every item and the models are compared.
+    - work_result: a result produced ELSEWHERE that stands for the processing of the item.
+
+    Only an app that declares the port offers it; the file is one the user can designate (a
+    path of their files, `find_user_files`).
+
+    Args:
+        app:      app id (the item's surface).
+        port:     'reference_result' or 'work_result'.
+        pk:       the item id — or batch_id for a reference on a whole batch.
+        batch_id: the batch id (reference_result only).
+        path:     the file to put (not needed with remove=true).
+        remove:   take the file off the port.
+
+    Returns:
+        {"done": true, "app", "port", "id"|"batch_id", "removed"?, "evaluation"?} or {"error"}
+    """
+    if refusal := _refus_app(user, surface_app(app)):
+        return refusal
+    if port not in _RESULT_GESTURES:
+        return {'error': f"port inconnu : {port!r}. Valeurs : {', '.join(_RESULT_GESTURES)}."}
+    if bool(pk) == bool(batch_id):
+        return {'error': "Donner pk (un élément) OU batch_id (un lot)."}
+    if batch_id and port != 'reference_result':
+        return {'error': "Un résultat existant appartient à UN élément : donner pk."}
+    remove = _truthy(remove)
+    if not remove:
+        from wama.common.utils.media_paths import InputRefused, check_designation
+        try:
+            check_designation(path, user)
+        except InputRefused as refused:
+            return {'error': f"path : {refused}"}
+    target = int(batch_id or pk)
+    try:
+        refused, payload = _result_gesture(user, app, target, port, path,
+                                           nature='lot' if batch_id else 'element', remove=remove)
+    except Exception as e:
+        logger.warning(f"[tool_api] set_item_result_file {app}#{target} : {e}")
+        return {'error': f"{port} impossible pour {app}#{target} : {e}"}
+    if refused:
+        return {**refused, 'app': app, 'port': port}
+    out = {'done': True, 'app': app, 'port': port,
+           **({'batch_id': target} if batch_id else {'id': target})}
+    if remove:
+        out['removed'] = payload.get('removed')
+    evaluation = payload.get('item') or payload.get('batch')
+    if evaluation:
+        out['evaluation'] = evaluation
+    return out
 
 
 def _batch_zip_url(app: str, batch_id: int) -> str:
@@ -5039,6 +5516,47 @@ def get_my_access(user) -> dict:
 
 
 @tool_effect(READ)
+def get_my_page_errors(user, page: str = '', minutes: int = 0, limit: int = 20) -> dict:
+    """
+    The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
+    a script that did not load (its address), a rejected promise, a console error — most recent
+    first, kept 24 h. Call it when the user says something does not display, load or react on a
+    page ("the avatar no longer loads", "the button does nothing"), BEFORE guessing a cause: the
+    error says which file or which line failed. Read the source address and message, then say
+    what failed in plain words; with a development tool, find the line it names.
+
+    Args:
+        page:    the exact path of ONE page as the browser shows it ('/avatarizer/') — empty:
+                 every page (each error names its page).
+        minutes: only the last N minutes — 0: all that is kept.
+        limit:   at most this many errors (1..50).
+
+    Returns:
+        {"errors": [{"at", "page", "kind", "message", "source", "line"?, "column"?}], "count"} or
+        {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Lecture"):
+        return refusal
+    from datetime import datetime, timezone as dt_timezone
+
+    from wama.common.services.page_errors import KEEP, recent
+    try:
+        within = max(0, int(minutes or 0)) * 60
+        cap = min(KEEP, max(1, int(limit or 20)))
+    except (TypeError, ValueError):
+        return {'error': "minutes et limit sont des nombres"}
+    found = recent(user, page=page, within_s=within or None, limit=cap)
+    errors = [{**e, 'at': datetime.fromtimestamp(e['at'], dt_timezone.utc).isoformat(
+        timespec='seconds')} for e in found]
+    out = {'errors': errors, 'count': len(errors)}
+    if not errors:
+        out['note'] = ("aucune erreur du navigateur gardée" + (f" pour {page}" if page else '')
+                       + " — si la page vient d'être ouverte, la faire refaire le geste, puis "
+                         "relire")
+    return out
+
+
+@tool_effect(READ)
 def list_my_memories(user, kind: str = '', limite: int = 25) -> dict:
     """
     List what WAMA remembers for this user — facts, events and procedures it has kept.
@@ -5409,6 +5927,19 @@ def _memory_kinds() -> tuple:
     return tuple(k for k, _ in MemoryItem.KIND_CHOICES)
 
 
+def _memory_kind_params() -> list:
+    """Le genre d'un souvenir proposé, CHOIX FERMÉ au schéma de l'outil — la liste du modèle
+    (`MemoryItem.KIND_CHOICES`), lue ici comme par la porte (`_memory_kinds`). Vécu dans les fils
+    réels (relevé du 2026-12-01, `WAMA_HARNESS §9` T5) : `kind='context'`, `kind='procedure'`,
+    refusés — la liste n'était que dans la docstring ; le schéma JSON (enum) et la ligne « choix »
+    de la liste d'outils la disent désormais à tout cerveau."""
+    from wama.common.models import MemoryItem
+    return [{'name': 'kind', 'type': 'select', 'label': 'Nature du souvenir',
+             'default': MemoryItem.KIND_SEMANTIC,
+             'choices': [[k, label] for k, label in MemoryItem.KIND_CHOICES]}]
+
+
+@tool_schema(_memory_kind_params)
 @tool_effect(WRITE)
 def remember_fact(user, content: str, kind: str = 'semantic', subject: str = '') -> dict:
     """
@@ -5511,6 +6042,14 @@ TOOL_REGISTRY = {
     'delete_batch':          delete_batch,
     'get_batch_state':       get_batch_state,
     'get_batch_result':      get_batch_result,
+    # Les gestes de la FILE et du RÉSULTAT d'une card (2026-12-01, T2) : le menu de la card et le
+    # glisser-déposer (`CARD_MENU_TOOLS` de `tests_tool_api_coverage`).
+    'reorder_batch_items':     reorder_batch_items,
+    'reorder_my_queue':        reorder_my_queue,
+    'move_item_to_batch':      move_item_to_batch,
+    'remove_item_from_batch':  remove_item_from_batch,
+    'merge_items_into_batch':  merge_items_into_batch,
+    'set_item_result_file':    set_item_result_file,
     # L'accès aux apps du bac à sable (2026-11-02) : demander, accorder, répondre, retirer.
     'list_app_access':    list_app_access,
     'request_app_access': request_app_access,
@@ -5538,6 +6077,8 @@ TOOL_REGISTRY = {
     # `get_my_access` n'ÉLARGIT aucun droit : il DIT la décision que `accessible()` prend déjà.
     'get_my_access':    get_my_access,
     'list_my_memories': list_my_memories,
+    # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
+    'get_my_page_errors': get_my_page_errors,
     # …et les autres pages du compte, chacune par la brique de sa page (2026-10-14).
     'get_my_calendar':       get_my_calendar,
     # …et le QUAND du calendrier (2026-11-18) : programmer, déplacer, annuler un lancement — le
@@ -5675,6 +6216,13 @@ TOOL_REGISTRY = {
     'list_studio_pipelines':  list_studio_pipelines,
     'run_studio_pipeline':    run_studio_pipeline,
     'get_studio_run_status':  get_studio_run_status,
+    # Composer un pipeline (2026-12-01, D2 / T1) : la palette, l'ébauche vérifiée, le graphe d'un
+    # pipeline, l'enregistrer et le supprimer sur l'accord de l'utilisateur.
+    'list_studio_nodes':      list_studio_nodes,
+    'check_studio_pipeline':  check_studio_pipeline,
+    'get_studio_pipeline':    get_studio_pipeline,
+    'save_studio_pipeline':   save_studio_pipeline,
+    'delete_studio_pipeline': delete_studio_pipeline,
 }
 
 # ── Convention de nommage de la triade — DOMICILE UNIQUE ────────────────────────
@@ -5810,6 +6358,11 @@ TOOL_APP_OVERRIDE = {
     'list_studio_pipelines': 'studio',
     'run_studio_pipeline':   'studio',
     'get_studio_run_status': 'studio',
+    'list_studio_nodes':      'studio',
+    'check_studio_pipeline':  'studio',
+    'get_studio_pipeline':    'studio',
+    'save_studio_pipeline':   'studio',
+    'delete_studio_pipeline': 'studio',
 }
 
 # Une SURFACE portée par une app gardée (le domaine audio de l'enhancer a ses propres routes, donc
@@ -6436,21 +6989,28 @@ _RESULT_GESTURES = {
 }
 
 
-def _result_gesture(user, surface: str, item_id, port: str, path: str) -> dict | None:
-    """Pose le fichier `path` (désigné) sur le port du résultat `port` de l'élément créé, par la vue
-    du geste de la card (`_RESULT_GESTURES`) ; le refus de la vue, sinon None."""
+def _result_gesture(user, surface: str, item_id, port: str, path: str, *,
+                    nature: str = 'element', remove: bool = False):
+    """Pose le fichier `path` (désigné) sur le port du résultat `port` d'un élément — ou, pour la
+    référence, d'un LOT (`nature='lot'` : tous ses éléments) —, par la vue du geste de la card
+    (`_RESULT_GESTURES`) ; `remove` le retire. Rend (refus de la vue | None, sa charge)."""
     from django.core.files import File
 
     from wama.common.utils.media_paths import designated_file
     route, middle = _RESULT_GESTURES[port]
-    disk = designated_file(path, user)
-    with open(disk, 'rb') as handle:
+    middle = tuple(nature if part == 'element' else part for part in middle)
+    if remove:
         status, payload = _route_view(user, route, [surface, *middle, item_id],
-                                      data={'file': File(handle, name=Path(disk).name)})
+                                      data={'action': 'remove'})
+    else:
+        disk = designated_file(path, user)
+        with open(disk, 'rb') as handle:
+            status, payload = _route_view(user, route, [surface, *middle, item_id],
+                                          data={'file': File(handle, name=Path(disk).name)})
     if status != 200 or not (payload or {}).get('ok'):
         return {'error': (payload or {}).get('reason') or (payload or {}).get('error')
-                or f'HTTP {status}'}
-    return None
+                or f'HTTP {status}'}, payload or {}
+    return None, payload or {}
 
 
 def _text_as_file(user, app: str, domain: str, port: dict, value: str) -> str:
@@ -6616,7 +7176,7 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
             if not isinstance(v, (list, dict)) and k not in ('success', 'id')}
     # 6. Les ports du résultat, posés sur l'élément créé par le geste de la card.
     for pid, path in results.items():
-        if refused := _result_gesture(user, surface, item_id, pid, path):
+        if refused := _result_gesture(user, surface, item_id, pid, path)[0]:
             return {**refused, 'item_id': item_id, 'surface': surface,
                     'error': f"Élément #{item_id} créé, mais {by_id[pid].get('label') or pid} : "
                              f"{refused.get('error')}"}
@@ -7536,6 +8096,9 @@ API_SURFACE_MODULES = {'wama.tool_api'}        # the HTTP views of the tools the
 ASSISTANT_CHANNEL_ROUTES = {                   # the conversation with the assistant itself
     'ai_chat', 'ai_chat_clear', 'ai_chat_settings', 'ai_chat_follow_ups', 'ai_chat_jobs',
     'ai_chat_thread', 'ai_chat_stream', 'kokoro_tts', 'speech_to_text', 'end_of_turn',
+    # what the page saw go wrong, posted FOR the assistant — it reads it with `get_my_page_errors`
+    # (2026-12-01, `WAMA_HARNESS §9` T4) : the channel's own input, not a gesture to give it.
+    'ai_chat_page_errors',
 }
 
 #: Each action route → the tool that does it, read against the URL resolver itself : a route that
@@ -7556,6 +8119,10 @@ ROUTE_TOOLS = {
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call
     # `media_marks.edit_card_track`.
     'common:api_marks_edit': 'edit_item_marks',
+    # The two RESULT ports of the card menu (2026-12-01, `WAMA_HARNESS §9` T2) : the tool posts the
+    # route's view (`_result_gesture`), the one the creator already used for a NEW card.
+    'common:api_result_reference': 'set_item_result_file',
+    'common:api_result_import': 'set_item_result_file',
     # Sorting of 2026-11-16 : routes an existing tool already did, body against body — each line
     # names what both sides call.
     'common:api_notifications_list': 'list_my_notifications',     # `notification_list`
@@ -7575,6 +8142,13 @@ ROUTE_TOOLS = {
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`
     'studio:api_run_status': 'get_studio_run_status',
+    # Composing a pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) : the palette, a pipeline's graph
+    # (saved, declared), saving and deleting — each tool reads or posts the route's view.
+    'studio:api_nodes': 'list_studio_nodes',                       # `palette.palette_nodes`
+    'studio:api_pipelines': 'save_studio_pipeline',
+    'studio:api_pipeline_detail': 'get_studio_pipeline',
+    'studio:api_declared_pipelines': 'list_studio_pipelines',
+    'studio:api_declared_pipeline_detail': 'get_studio_pipeline',
     'model_manager:api_models_db': 'list_ai_models',
     'model_manager:api_prospect_ollama': 'prospect_models',
     'model_manager:api_prospect_install': 'install_model',

@@ -880,7 +880,7 @@ class GetMyAccessTest(TestCase):
 class ListMyMemoriesTest(TestCase):
     def test_ne_rend_jamais_la_file_de_revue(self):
         """🔴 LA garde de cet outil. `list_memories(en_attente=True)` est la file de revue
-        (`store.review_queue`, non scopée pour un administrateur). Si l'outil en rendait le
+        (`store.review_queue` : ce qu'un compte peut valider). Si l'outil en rendait le
         contenu, l'assistant lirait du NON APPROUVÉ, que §6 rend volontairement invisible au
         rappel — voire les souvenirs d'autrui. Seul son compte sort (`pending_review`)."""
         from wama.common.memory.store import list_memories, remember

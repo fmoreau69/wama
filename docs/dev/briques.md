@@ -1306,7 +1306,8 @@ Une balise `WAMA:SECTION(audience=…; type=…; nature=…; etat=…)` sous un 
 
 - **Domicile** : `wama/common/doc_sections.py` · **doc** : [docs/construction/suivi/ROADMAP.md §25](../construction/suivi/ROADMAP.md)
 - **Module** : Marquage des SECTIONS de la doc de construction — à qui elles parlent, quel genre de texte elles sont, et si elles CONSTATENT ou VISENT (ROADMAP.md §25.1 ②).
-- **API publique** (5) :
+- **API publique** (6) :
+  - `section_number(title: str) -> str` — Le numéro qui ouvre un titre de section (« 10.6 » pour « §10.6 — LE PIPELINE… »), en
   - `code_fence(line: str, opened: str='') -> Tuple[bool, str]` — La règle des blocs de code de Markdown (CommonMark §4.5), UNE fois pour tous les lecteurs
   - `class Section`
   - `parse_attrs(raw: str) -> Tuple[Dict[str, object], List[str]]` — `audience=…; type=…` → attributs + erreurs (vocabulaire ET double vérification).
@@ -2326,7 +2327,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
   - `tool_param_schema(tool_name: str) -> list` — Le schéma (liste de dicts) des arguments que lit l'outil : celui qu'il déclare
+  - `opens_to_sub_agents(marker) -> bool` — La marque d'un outil (`tool_effect`) l'ouvre-t-elle à un sous-agent ? Une LECTURE, sauf
   - `sub_agent_tools() -> frozenset` — Les outils qu'un sous-agent peut appeler — DÉRIVÉS des marques, jamais recopiés : les
+  - `marker_annotations(marker) -> dict` — Les annotations MCP qu'une marque d'effet (`tool_effect`) publie — MCP tient un outil non
   - `tool_annotations(tool_name: str) -> dict` — Les annotations MCP d'un outil, tirées de sa marque — UNE déclaration, deux lecteurs : notre
   - `list_user_files(user, folder: str='temp') -> dict` — List the files of ONE folder of the user's file tree (any extension, sub-folders included),
   - `find_user_files(user, query: str, limit: int=20) -> dict` — Find the user's files BY NAME everywhere the File Manager shows them: the temporary folder,
@@ -2345,9 +2348,14 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte via translategemma (TranslatorService). Passthrough si source==target.
-  - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first.
+  - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
+  - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
+  - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
+  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
+  - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
+  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
@@ -2408,6 +2416,12 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
+  - `reorder_batch_items(user, app: str, batch_id: int, item_ids: list=None) -> dict` — Put the items of one of the user's batches in a new order — the drag and drop inside a batch
+  - `reorder_my_queue(user, app: str, batch_ids: list=None) -> dict` — Put the entries of the user's queue of an app in a new order — the drag and drop between
+  - `move_item_to_batch(user, app: str, pk: int, batch_id: int) -> dict` — Move ONE of the user's items into another of their batches of the same app — dropping a card
+  - `remove_item_from_batch(user, app: str, pk: int) -> dict` — Take ONE of the user's items out of its batch: it becomes an entry of its own in the queue
+  - `merge_items_into_batch(user, app: str, item_ids: list=None) -> dict` — Gather several of the user's items of one app into ONE new batch, in the order given — the
+  - `set_item_result_file(user, app: str, port: str='reference_result', pk: int=0, batch_id: int=0, path: str='', remove: bool=False) -> dict` — Put a file on a RESULT port of one of the user's items — the card menu's « Résultat de
   - `batch_progress(user, family: str, batch_id) -> dict | None` — Où en est UN LOT de `user` lancé depuis l'assistant — le bloc de lot de l'échange
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
@@ -2433,6 +2447,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
+  - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
@@ -3084,7 +3099,8 @@ Lignes de journal structurées par utilisateur et par app. ⚠ Annoncé « via R
 
 - **Domicile** : `wama/common/utils/console_utils.py`
 - **Module** : WAMA Unified Console Logging
-- **API publique** (3) :
+- **API publique** (4) :
+  - `redact_secrets(text: str) -> str` — `text`, chaque secret reconnu remplacé par `***` (son préfixe gardé : on voit qu'il y en
   - `set_line_domain(domain) -> None` — Le domaine des lignes écrites à partir de maintenant dans ce fil d'exécution ('' : aucun).
   - `push_console_line(user_id: int, line: str, level: str='info', app: str='system', maxlen: int=500, domain: str=None) -> None` — Append a structured log line to the user's console buffer.
   - `get_console_lines(user_id: int, levels: Optional[List[str]]=None, app: Optional[str]=None, limit: int=200, domain: Optional[str]=None) -> List[dict]` — Retrieve structured console lines for a user.
@@ -4746,7 +4762,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
   - `tool_param_schema(tool_name: str) -> list` — Le schéma (liste de dicts) des arguments que lit l'outil : celui qu'il déclare
+  - `opens_to_sub_agents(marker) -> bool` — La marque d'un outil (`tool_effect`) l'ouvre-t-elle à un sous-agent ? Une LECTURE, sauf
   - `sub_agent_tools() -> frozenset` — Les outils qu'un sous-agent peut appeler — DÉRIVÉS des marques, jamais recopiés : les
+  - `marker_annotations(marker) -> dict` — Les annotations MCP qu'une marque d'effet (`tool_effect`) publie — MCP tient un outil non
   - `tool_annotations(tool_name: str) -> dict` — Les annotations MCP d'un outil, tirées de sa marque — UNE déclaration, deux lecteurs : notre
   - `list_user_files(user, folder: str='temp') -> dict` — List the files of ONE folder of the user's file tree (any extension, sub-folders included),
   - `find_user_files(user, query: str, limit: int=20) -> dict` — Find the user's files BY NAME everywhere the File Manager shows them: the temporary folder,
@@ -4765,9 +4783,14 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte via translategemma (TranslatorService). Passthrough si source==target.
-  - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first.
+  - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
+  - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
+  - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
+  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
+  - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
+  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
@@ -4828,6 +4851,12 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
+  - `reorder_batch_items(user, app: str, batch_id: int, item_ids: list=None) -> dict` — Put the items of one of the user's batches in a new order — the drag and drop inside a batch
+  - `reorder_my_queue(user, app: str, batch_ids: list=None) -> dict` — Put the entries of the user's queue of an app in a new order — the drag and drop between
+  - `move_item_to_batch(user, app: str, pk: int, batch_id: int) -> dict` — Move ONE of the user's items into another of their batches of the same app — dropping a card
+  - `remove_item_from_batch(user, app: str, pk: int) -> dict` — Take ONE of the user's items out of its batch: it becomes an entry of its own in the queue
+  - `merge_items_into_batch(user, app: str, item_ids: list=None) -> dict` — Gather several of the user's items of one app into ONE new batch, in the order given — the
+  - `set_item_result_file(user, app: str, port: str='reference_result', pk: int=0, batch_id: int=0, path: str='', remove: bool=False) -> dict` — Put a file on a RESULT port of one of the user's items — the card menu's « Résultat de
   - `batch_progress(user, family: str, batch_id) -> dict | None` — Où en est UN LOT de `user` lancé depuis l'assistant — le bloc de lot de l'échange
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
@@ -4853,6 +4882,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
+  - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:

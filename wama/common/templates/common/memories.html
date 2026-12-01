@@ -109,9 +109,11 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
   </div>
 
   {% comment %}
-    La file de revue de CE compte (`store.review_queue`, 2026-11-28) : toute la file pour un
-    administrateur, qui choisit la portée ; pour un autre compte, ses souvenirs privés notés par
-    l'assistant — il les valide, ils restent privés. Sans rien à valider, il ne voit pas la section.
+    La file de revue de CE compte (`store.review_queue`, 2026-11-28) : pour tout compte, ses
+    souvenirs privés notés par l'assistant — il les valide, ils restent privés ; pour un
+    administrateur, en plus, ce qui est partagé ou porté au commun, dont il choisit la portée —
+    jamais le souvenir privé d'un autre compte (2026-12-01). Sans rien à valider, un compte qui
+    n'est pas administrateur ne voit pas la section.
   {% endcomment %}
   {% if est_staff or attente %}
   <div class="souv-revue">
@@ -119,8 +121,9 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
     <h2><i class="fas fa-clock me-1"></i> File de revue — {{ attente|length }} souvenir{{ attente|length|pluralize }} non approuvé{{ attente|length|pluralize }}</h2>
     <p class="hint">
       Invisibles au rappel tant qu'un humain ne les a pas validés (gouvernance : sur 6 audits
-      wama-dev-ai, les affirmations d'absence étaient fausses 4 fois sur 6). Cette liste n'est
-      volontairement pas scopée — d'où sa réserve aux administrateurs.
+      wama-dev-ai, les affirmations d'absence étaient fausses 4 fois sur 6). Vous y voyez vos
+      souvenirs, ceux qui sont partagés et ceux du commun — jamais le souvenir privé d'un autre
+      compte : son propriétaire seul le valide.
     </p>
     {% else %}
     <h2><i class="fas fa-clock me-1"></i> À valider — {{ attente|length }} souvenir{{ attente|length|pluralize }} noté{{ attente|length|pluralize }} par l'assistant</h2>

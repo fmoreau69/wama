@@ -108,6 +108,71 @@ class OnlyTheAuthorDeletesTest(_Pipelines):
         self.assertEqual(self.author, self.shared.user)
 
 
+class TheAssistantComposesAPipelineTest(_Pipelines):
+    """D2 / T1 (`WAMA_HARNESS §9`, 2026-12-01) : l'assistant compose un pipeline — la palette du
+    compte, une ÉBAUCHE vérifiée par la validation du lancement (rien d'écrit), puis l'enregistrement
+    sur l'accord de l'utilisateur, par la vue du Studio et sous la même portée. La garde d'app
+    (`_refus_app`) est tenue par les gardes de l'API ; on l'ouvre ici pour exercer les vues."""
+
+    def setUp(self):
+        patcher = mock.patch('wama.tool_api._refus_app', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_palette_names_the_nodes_their_ports_and_their_settings(self):
+        from wama import tool_api
+        palette = tool_api.list_studio_nodes(self.other)
+        node = next(n for n in palette['nodes'] if n['key'] == 'function:calc_derivative')
+        self.assertEqual('function', node['kind'])
+        self.assertIsInstance(node['inputs'], list)
+        narrowed = tool_api.list_studio_nodes(self.other, query='calc_derivative')['nodes']
+        self.assertEqual(['function:calc_derivative'], [n['key'] for n in narrowed])
+
+    def test_a_draft_is_checked_like_a_run_and_nothing_is_written(self):
+        import json
+        from wama import tool_api
+        before = StudioPipeline.objects.count()
+        draft = tool_api.check_studio_pipeline(self.other, json.dumps(GRAPH))
+        self.assertTrue(draft['runnable'], draft)
+        looped = tool_api.check_studio_pipeline(self.other, {
+            'nodes': [{'id': 1, 'app': 'function:calc_derivative'},
+                      {'id': 2, 'app': 'function:calc_derivative'}],
+            'links': [{'from': 1, 'to': 2}, {'from': 2, 'to': 1}]})
+        self.assertFalse(looped['runnable'], looped)
+        self.assertTrue(looped.get('refusal'), 'un cycle se dit, il ne fait pas tomber l’ébauche')
+        placed = draft['graph']['nodes'][0]
+        self.assertIsNotNone(placed.get('x'), 'la disposition est déduite comme au canvas')
+        self.assertIsInstance(draft['link_findings'], list)
+        broken = tool_api.check_studio_pipeline(
+            self.other, {'nodes': GRAPH['nodes'], 'links': [{'from': 1, 'to': 9}]})
+        self.assertIn('problems', broken)
+        self.assertEqual(before, StudioPipeline.objects.count())
+
+    def test_saving_waits_for_the_users_agreement_then_posts_the_studio_view(self):
+        from wama import tool_api
+        asked = tool_api.save_studio_pipeline(self.other, 'Dérivée', GRAPH)
+        self.assertIn('confirm=true', asked['error'])
+        self.assertFalse(StudioPipeline.objects.filter(user=self.other, name='Dérivée').exists())
+        saved = tool_api.save_studio_pipeline(self.other, 'Dérivée', GRAPH, confirm=True)
+        self.assertTrue(saved['saved'], saved)
+        row = StudioPipeline.objects.get(user=self.other, name='Dérivée')
+        self.assertEqual((row.pk, 'function:calc_derivative'), (saved['id'], row.graph['nodes'][0]['app']))
+        self.assertEqual(row.graph, tool_api.get_studio_pipeline(self.other, pipeline_id=row.pk)['graph'])
+        self.assertIn('error', tool_api.get_studio_pipeline(self.other, pipeline_id=self.private.pk))
+        self.assertIn('declared', tool_api.list_studio_pipelines(self.other))
+
+    def test_deleting_is_confirmed_and_stays_with_the_author(self):
+        from wama import tool_api
+        self.assertIn('confirm=true',
+                      tool_api.delete_studio_pipeline(self.author, self.shared.pk)['error'])
+        self.assertIn('error', tool_api.delete_studio_pipeline(self.other, self.shared.pk,
+                                                               confirm=True))
+        self.assertTrue(StudioPipeline.objects.filter(pk=self.shared.pk).exists())
+        self.assertTrue(tool_api.delete_studio_pipeline(self.author, self.shared.pk,
+                                                        confirm=True)['deleted'])
+        self.assertFalse(StudioPipeline.objects.filter(pk=self.shared.pk).exists())
+
+
 class LaunchingAndTheManifestTest(_Pipelines):
 
     def test_launching_rejects_a_saved_pipeline_the_account_does_not_see(self):

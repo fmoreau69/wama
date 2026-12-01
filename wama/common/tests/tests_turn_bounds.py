@@ -67,14 +67,30 @@ class UnboundedTurnTest(TestCase):
         self.assertIn(tool_api.build_tools_list(), _system(seen))
         self.assertIn('charger_competence', _system(seen))
 
-    def test_the_development_relay_is_offered_only_to_an_unbounded_turn(self):
+    def test_the_whole_development_relay_is_offered_only_to_an_unbounded_turn(self):
+        """Un tour sans bornes reçoit TOUTE la surface de développement ; un tour borné, les
+        seules lectures ouvertes aux sous-agents qu'il nomme (T3, 2026-12-01)."""
         from wama.common.services import mcp_client
-        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=[]) as relay:
-            _turn()
-        relay.assert_called_once()
-        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=[]) as relay:
-            _turn(allowed_tools={'search_docs'})
-        relay.assert_not_called()
+        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=DEV_SURFACE):
+            _, seen, _ = _turn()
+        self.assertIn('- dev_run_role(', _system(seen))
+        self.assertIn('- dev_read_output(', _system(seen))
+        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=DEV_SURFACE):
+            _, seen, _ = _turn(allowed_tools={'search_docs', 'dev_run_role', 'dev_read_output'})
+        self.assertIn('- dev_read_output(', _system(seen))
+        self.assertNotIn('- dev_run_role(', _system(seen))
+        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=DEV_SURFACE):
+            _, seen, _ = _turn(allowed_tools={'search_docs'})
+        self.assertNotIn('- dev_read_output(', _system(seen))
+
+
+#: Ce que la surface de développement rend à un développeur (`mcp_client.dev_tools_for`) : une
+#: lecture ouverte aux sous-agents, un lancement qui ne l'est pas.
+DEV_SURFACE = [
+    {'name': 'dev_read_output', 'description': 'Lit une proposition.', 'args': ['path'],
+     'sub_agent': True},
+    {'name': 'dev_run_role', 'description': 'Lance un rôle.', 'args': ['role'], 'sub_agent': False},
+]
 
 
 class AllowedToolsTest(TestCase):
@@ -150,6 +166,23 @@ class SubAgentDepthTest(TestCase):
                                   allowed_tools={'delete_item', 'search_docs'})
         self.assertEqual([], executed)
         self.assertNotIn('- delete_item(', _system(seen))
+
+    def test_a_sub_agent_of_a_developer_reads_with_the_development_tools_only(self):
+        """T3 (décision de Fabien du 2026-12-01) : un concile sur un rapport de
+        `wama-dev-ai/outputs/` doit pouvoir le LIRE. La lecture part au relais ; le lancement,
+        même nommé, est refusé avant lui."""
+        from wama.common.services import mcp_client
+        with mock.patch.object(mcp_client, 'dev_tools_for', return_value=DEV_SURFACE), \
+                mock.patch.object(mcp_client, 'call_dev_tool',
+                                  return_value={'content': {}}) as relay:
+            result, seen, executed = _turn(['dev_read_output', 'dev_run_role'], depth=1)
+        self.assertIn('- dev_read_output(', _system(seen))
+        self.assertNotIn('- dev_run_role(', _system(seen))
+        self.assertEqual(['dev_read_output'], [c.args[1] for c in relay.call_args_list])
+        (refused,) = [s for s in result['tool_steps'] if s['tool'] == 'dev_run_role']
+        self.assertIn('non permis', str(refused['result']), refused)
+        self.assertEqual([], [n for n in executed if n.startswith('dev_')],
+                         "un outil de dev ne passe jamais par la porte des outils WAMA")
 
     def test_depth_is_bounded_in_the_code(self):
         user = User.objects.create(username='bounds_depth')

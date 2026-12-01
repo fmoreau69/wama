@@ -1148,7 +1148,29 @@ def _page_line(user, page) -> str:
             + ". Read \"here\", \"this page\", \"this app\", and a request that names no "
               "application, as being about this page: prefer its tools, its settings and its "
               "help. This only makes your answer more precise — a request about anything else "
-              "is answered in full, with every tool.")
+              "is answered in full, with every tool."
+            + _page_errors_note(user, page))
+
+
+def _page_errors_note(user, page) -> str:
+    """Ce que le navigateur a vu ÉCHOUER sur cette page ces dernières minutes (2026-12-01,
+    `WAMA_HARNESS §9` T4) : le NOMBRE seul et l'outil qui les lit — jamais leur texte, qui reste
+    une donnée d'outil. '' sans erreur récente."""
+    try:
+        from wama.common.services.page_errors import RECENT_S, recent
+        count = len(recent(user, page=page, within_s=RECENT_S))
+    except Exception:
+        logger.debug("[ai_chat] erreurs de la page non lues", exc_info=True)
+        return ''
+    if not count:
+        return ''
+    # Sans `page` dans l'appel suggéré : le modèle ne reçoit jamais l'adresse (règle de
+    # `_page_line`), il ne saurait pas la redire — les minutes suffisent, et chaque erreur rendue
+    # nomme sa page (relevé par la relecture du 2026-12-01).
+    return (f" The user's browser reported {count} error(s) on this page in the last "
+            f"{RECENT_S // 60} minutes: if the request is about something that does not display, "
+            f"load or react, call get_my_page_errors(minutes={RECENT_S // 60}) before guessing a "
+            "cause.")
 
 
 def _clock_line() -> str:
@@ -2533,6 +2555,20 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     return resultat
 
 
+def _sub_agent_dev_tools(user) -> list:
+    """Les outils de la surface de développement qu'un tour BORNÉ (un sous-agent, un concile) peut
+    recevoir : ceux que la surface dit ouverts aux sous-agents — ses LECTURES, d'après la marque
+    `tool_effect` de chaque fonction (`mcp_client.dev_tools_for`, clé `sub_agent`). Décision de
+    Fabien du 2026-12-01 (`WAMA_HARNESS §9` T3). Vide pour un compte qui n'est pas développeur
+    (aucune connexion ouverte) et sans surface ; les droits sont revérifiés par la surface à
+    chaque appel (un développeur qui n'est pas administrateur n'y voit pas les outils
+    d'inspection)."""
+    if user is None:
+        return []
+    from wama.common.services import mcp_client
+    return [t for t in mcp_client.dev_tools_for(user) if t.get('sub_agent')]
+
+
 def run_assistant_turn(user, message: str, provider: str = None,
                        model: str = None, history: list = None,
                        domain: str = None, surface: str = 'web', on_event=None,
@@ -2578,12 +2614,14 @@ def run_assistant_turn(user, message: str, provider: str = None,
     CETTE boucle, synchrone, dont l'appelant attend la réponse.
         allowed_tools:  les seuls outils annoncés (liste du prompt et déclaration native) et
                   exécutés — un autre est refusé sans passer la porte. None = tous, outils de
-                  développement relayés compris ; borné, aucun outil `dev_*`.
+                  développement relayés compris ; borné, les seules LECTURES `dev_*` qu'il
+                  nomme (`_sub_agent_dev_tools`, T3 — 2026-12-01).
         max_iterations: appels d'outils avant le dernier appel sans outil.
         deadline: échéance en `time.monotonic()` ; passée, plus d'outil, le tour répond. Elle
                   borne la boucle, pas l'appel au modèle en cours (qui a son propre délai).
         depth:    0 pour le tour de l'utilisateur. Au-delà, un SOUS-AGENT : ses outils sont
-                  ramenés à `sub_agent_tools()` (lecture seule, quels que soient ceux demandés),
+                  ramenés à `sub_agent_tools()` et, pour un développeur, aux lectures de la
+                  surface de développement (lecture seule, quels que soient ceux demandés),
                   et `MAX_AGENT_DEPTH` le borne. Un tour borné ne passe pas par l'abonnement.
         can_delegate: annonce et accepte `delegate` (étape 2) — hors abonnement, et, pour un tour
                   borné, si `allowed_tools` le nomme (jamais à un sous-agent : ses outils sont des
@@ -2601,7 +2639,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
         raise ValueError(f"profondeur d'agent {depth} au-delà de {MAX_AGENT_DEPTH}")
     if depth:
         from wama.tool_api import sub_agent_tools
-        readable = sub_agent_tools()
+        # Les LECTURES de développement d'un développeur en font partie (décision de Fabien du
+        # 2026-12-01, `WAMA_HARNESS §9` T3 : un concile sur un rapport de `wama-dev-ai/outputs/`
+        # ne pouvait pas le lire) — celles que la surface dit ouvertes aux sous-agents
+        # (`_sub_agent_dev_tools`), vides pour tout autre compte ; la surface revérifie les droits.
+        readable = sub_agent_tools() | {t['name'] for t in _sub_agent_dev_tools(user)}
         allowed_tools = readable if allowed_tools is None else readable & frozenset(allowed_tools)
     elif allowed_tools is not None:
         allowed_tools = frozenset(allowed_tools)
@@ -2647,7 +2689,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # compte ou sans serveur dev. Le nom est le seul lien : `dev_*` part au relais, le reste à
     # la porte `execute_tool`. Un nom `dev_*` que personne n'a annoncé arrive à la porte, qui le
     # refuse comme inconnu : un non-développeur ne peut pas y appeler quoi que ce soit.
-    # Un tour BORNÉ (`allowed_tools`) n'en reçoit aucun : le relais dev n'est pas une lecture.
+    # Un tour BORNÉ (`allowed_tools`) ne reçoit que les LECTURES qu'on lui a nommées — celles que
+    # la surface dit ouvertes aux sous-agents (T3, 2026-12-01) ; jusque-là aucune : « le relais
+    # dev n'est pas une lecture », alors que la moitié de ses outils en sont.
     # Une surface qui ne répond pas à un développeur se DIT (2026-11-07, `mcp_client._unreachable`).
     dev_tools, dev_down = [], False
     if user:
@@ -2655,6 +2699,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         if allowed_tools is None:
             dev_tools = mcp_client.dev_tools_for(user)
             dev_down = mcp_client.dev_surface_unreachable(user)
+        else:
+            dev_tools = [t for t in _sub_agent_dev_tools(user) if t['name'] in allowed_tools]
     dev_names = {t['name'] for t in dev_tools}
     # La DÉLÉGATION (étape 2) : annoncée seulement là où elle peut s'exécuter. Un sous-agent ne
     # délègue pas, par construction : ses outils sont des LECTURES du registre, où `delegate`

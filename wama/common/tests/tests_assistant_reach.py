@@ -93,6 +93,17 @@ class RememberFactTest(TestCase):
         self.assertIn('error', tool_api.remember_fact(self.user, 'x', kind='fact'))
         self.assertIn('error', tool_api.remember_fact(None, 'x'))
 
+    def test_the_kinds_are_announced_as_a_closed_choice_and_the_gate_turns_others_away(self, _embed):
+        """Relevé du 2026-12-01 (`WAMA_HARNESS §9` T5) : `kind='context'` puis `kind='procedure'`
+        dans les fils réels — la liste n'était que dans la docstring. Le schéma de l'outil la porte
+        (enum, ligne « choix »), lue au modèle `MemoryItem`, et la PORTE refuse le reste."""
+        from wama.common.models import MemoryItem
+        kinds = [k for k, _ in MemoryItem.KIND_CHOICES]
+        self.assertEqual(kinds, tool_api.tool_input_schema('remember_fact')['properties']['kind']['enum'])
+        refused = tool_api.execute_tool('remember_fact', {'content': 'x', 'kind': 'context'}, self.user)
+        self.assertIn('error', refused)
+        self.assertFalse(MemoryItem.objects.filter(user=self.user, content='x').exists())
+
     def test_a_staff_member_is_sent_to_the_review_page(self, _embed):
         result = tool_api.remember_fact(self.staff, 'Le banc OCR se relance le lundi.')
         self.assertEqual(reverse('common:memories'), result['review_url'])

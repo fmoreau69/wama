@@ -1629,7 +1629,13 @@ MECHANISMS = (
               # après 300 ms de pause : net, il avance ou retient la fin de phrase ; incertain,
               # le silence décide comme avant. + le 2026-11-08 : Smart Turn au contrat commun
               # (`end_of_turn_base`, `SmartTurnBackend`, tenu par le service vocal).
+              # + le 2026-12-01 (`WAMA_HARNESS §9` T4) : ce que la page voit ÉCHOUER
+              # (`wama-page-errors.js`, monté en tête par `base.html`) arrive à l'assistant — un
+              # magasin de travail en cache (`page_errors`), l'outil `get_my_page_errors`, et la
+              # ligne du prompt qui dit que la page courante en porte.
               annexes=('wama/common/services/assistant_commands.py',
+                       'wama/common/services/page_errors.py',
+                       'wama/common/static/common/js/wama-page-errors.js',
                        'wama/common/tts/speech_input.py',
                        'wama/common/tts/end_of_turn.py',
                        'wama/common/backends/end_of_turn_base.py',

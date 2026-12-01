@@ -51,6 +51,17 @@ les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se 
   écart se confronte au code — ouvrir la ligne — avant d'entrer dans la table du §5, comme
   confirmé, infirmé (avec la ligne qui l'infirme) ou à trancher par Fabien. Un écart infirmé se
   dit aussi : c'est ce qui permet de juger le relecteur au fil des passes.
+- **Depuis l'assistant de WAMA** (Fabien, 2026-12-01 : « une belle amélioration y compris ici
+  pour le développement de WAMA ») : le relecteur neuf est un SOUS-AGENT (`delegate`), qui reçoit
+  la demande, les règles par domicile et la liste des fichiers ET DES SYMBOLES à relire — pas les
+  commits : aucun outil de développement ne lit git (`dev_read_code` refuse `.git`), il voit
+  donc les fichiers, jamais un diff, et ne distingue pas seul les lignes d'une autre instance ;
+  les lui nommer (relevé par le relecteur neuf du 2026-12-01 ; un `dev_git_diff` en lecture est
+  une décision de Fabien). Il lit le code
+  avec les lectures de la surface de développement, ouvertes aux sous-agents d'un développeur
+  (`WAMA_HARNESS §9` T3) — `dev_read_skill`, `dev_read_output`… ; `dev_read_code` et
+  `dev_search_code` pour un administrateur seulement, comme au tour principal. Un
+  sous-agent ne lance rien (tests, rôles, Claude Code) : c'est déjà la borne de ce relecteur.
 
 ## 1. Aligné — la seule étape propre à ce skill
 
