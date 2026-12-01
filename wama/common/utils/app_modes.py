@@ -463,7 +463,8 @@ APP_MODES = {
          # La consigne seule au niveau APP (2026-10-03) : le morceau à reprendre (cover) vient des
          # MODÈLES qui le déclarent — `work_audio` (MusicGen Melody), `work_score` (YuE2) —, comme
          # tout port (`app_registry.app_input_ports`). Il était déclaré ici en `reference_melody`.
-         'inputs': ['prompt'], 'modes': []},
+         # Ses PAROLES (2026-12-01) : un contenu (`work_text`) à côté de la consigne, la description.
+         'inputs': ['prompt', 'work_text'], 'modes': []},
     ]},
     # reader : un seul geste « lire » ; backend/mode/langue sont des PARAMS, pas des modes.
     'reader': {'domains': [

@@ -33,4 +33,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.NOTICE(
                 "Plan seul — rien n'a été retiré. Ajouter --apply pour exécuter."))
         else:
-            self.stdout.write(self.style.SUCCESS(f"✓ {o['key']} désinstallée — venv_linux (référence)."))
+            # Le venv que la route a RÉELLEMENT traité (celui qui l'exécute, `plan.venv`) : le message
+            # disait « venv_linux » même lancé depuis venv_win (2026-12-01, retrait de PyPDF2).
+            venv = ((res.get('plan') or {}).get('venv') or '').replace('\\', '/')
+            self.stdout.write(self.style.SUCCESS(f"✓ {o['key']} désinstallée — {venv or 'venv courant'}."))

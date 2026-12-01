@@ -2855,6 +2855,7 @@ class ModelRegistry:
         try:
             from wama.composer.utils.model_config import COMPOSER_MODELS, MUSICGEN_DIR, AUDIOGEN_DIR
             from wama.common.utils.model_capabilities import duration_caps_from_declaration
+            from wama.model_manager.models import add_flagged_inputs
 
             for model_id, config in COMPOSER_MODELS.items():
                 cache_dir = config['cache_dir']
@@ -2893,7 +2894,8 @@ class ModelRegistry:
                     #   OPTIONNEL : il improvise sans).
                     # Ce que le MOTEUR déclare (la température, 2026-10-21) : la règle commune
                     # `apply_engine_flags`, celle des voix et des lignes prospectées.
-                    capabilities=_engine_flags(config, model_id, {
+                    # Un modèle qui chante prend des PAROLES (`add_flagged_inputs`, 2026-12-01).
+                    capabilities=_engine_flags(config, model_id, add_flagged_inputs({
                         'modalities': ['audio'],
                         'task': 'text-to-music' if config.get('type') == 'music' else 'text-to-audio',
                         'languages': ['en'],
@@ -2912,7 +2914,7 @@ class ModelRegistry:
                         # Durée maximale d'une sortie — lue par l'écran (`cap_from` du réglage
                         # Durée) et par la tâche, depuis la même déclaration.
                         **duration_caps_from_declaration(config),
-                    }),
+                    })),
                     # Anatomie DÉCLARÉE par l'app (`COMPOSER_MODELS[*]['composition']`) : la forme
                     # AUDIOCRAFT (`state_dict.bin` + `compression_state_dict.bin`), seule chargée,
                     # là où les dépôts `facebook/musicgen-*` portent aussi la forme transformers.

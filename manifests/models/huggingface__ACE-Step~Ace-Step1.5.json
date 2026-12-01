@@ -1,6 +1,9 @@
 {
   "body": {
     "capabilities": {
+      "inputs_optional": [
+        "work_text"
+      ],
       "inputs_required": [
         "prompt"
       ],

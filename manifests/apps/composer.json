@@ -1207,11 +1207,21 @@
         ],
         "source_text": "prompt"
       },
+      "port_caches": {
+        "ComposerGeneration": {
+          "work_text": "lyrics"
+        }
+      },
       "port_fields": {
         "ComposerGeneration": {
           "work_audio": "melody_reference",
           "work_score": "reference_score"
         }
+      },
+      "port_table": {
+        "ComposerGeneration": [
+          "work_text"
+        ]
       },
       "preview": {
         "file_field": null,
@@ -1253,7 +1263,8 @@
           "icon": "fa-music",
           "id": "composition",
           "inputs": [
-            "prompt"
+            "prompt",
+            "work_text"
           ],
           "label": "Composition",
           "modes": []
@@ -2856,6 +2867,19 @@
           "required": false,
           "types": [
             "score"
+          ]
+        },
+        {
+          "description": "Le TEXTE que l'app traite (à dire, à traduire, des paroles…) : saisi dans la card, il devient un document texte (.txt) ; versé, le document est gardé tel quel.",
+          "group": "travail",
+          "id": "work_text",
+          "label": "Texte de travail",
+          "multi": true,
+          "one_of": [],
+          "required": false,
+          "types": [
+            "prompt",
+            "document"
           ]
         }
       ],

@@ -2,7 +2,8 @@
   "body": {
     "capabilities": {
       "inputs_optional": [
-        "work_score"
+        "work_score",
+        "work_text"
       ],
       "inputs_required": [
         "prompt"

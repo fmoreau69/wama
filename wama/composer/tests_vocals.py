@@ -317,6 +317,45 @@ class TheSettingTravelsThroughTheRoutesTest(TestCase):
         self.assertEqual(200, response.status_code, response.content[:200])
         self.assertEqual(210.0, ComposerGeneration.objects.get(id=response.json()['id']).duration)
 
+    def test_the_lyrics_leave_the_description_and_become_the_file_of_their_port(self):
+        """2026-12-01 (`INPUT_MODEL_MATCHING §6.13`, Q5) : the lyrics are SEPARATED from the
+        description. Typed under it, they move to the card's lyrics ; given apart (the assistant's or
+        the Studio's add tool, `work_text`), or as a file versed on their tab — kept as is, its text
+        the cache. Each time they become the file of their port (`work_text`, the common table) ;
+        a correction in ⚙ takes the file along, and so does a description corrected with tags."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from wama.common.utils.port_fields import port_files, typed_content_text
+        from wama.composer.models import ComposerGeneration
+        url = reverse('composer:generate')
+        tagged = self.client.post(url, {'prompt': 'une ballade\n[Verse]\nla mer revient',
+                                        'model': 'composer:musicgen-small'})
+        self.assertEqual(200, tagged.status_code, tagged.content[:200])
+        gen = ComposerGeneration.objects.get(id=tagged.json()['id'])
+        self.assertEqual(('une ballade', '[Verse]\nla mer revient'), (gen.prompt, gen.lyrics))
+        self.assertEqual('[Verse]\nla mer revient', typed_content_text(gen))
+        apart = self.client.post(url, {'prompt': 'une ballade', 'work_text': 'le vent tourne',
+                                       'model': 'composer:musicgen-small'})
+        gen = ComposerGeneration.objects.get(id=apart.json()['id'])
+        self.assertEqual(('une ballade', 'le vent tourne'), (gen.prompt, gen.lyrics))
+        self.assertTrue(port_files(gen, 'work_text')[0].name.endswith('.txt'))
+        versed = self.client.post(url, {'prompt': 'une ballade', 'model': 'composer:musicgen-small',
+                                        'work_text': SimpleUploadedFile('mes_paroles.md', b'# Couplet\nla pluie')})
+        self.assertEqual(200, versed.status_code, versed.content[:200])
+        gen = ComposerGeneration.objects.get(id=versed.json()['id'])
+        self.assertTrue(port_files(gen, 'work_text')[0].name.endswith('.md'), 'kept as given')
+        self.assertIn('la pluie', gen.lyrics)
+        # ⚙ : a description corrected with tags gives its lyrics to the card ; the .md stays.
+        settings_url = reverse('composer:update_settings', args=[gen.id])
+        self.client.post(settings_url, {'prompt': 'une ballade lente\n[Chorus]\nla pluie danse'})
+        gen.refresh_from_db()
+        self.assertEqual(('une ballade lente', '[Chorus]\nla pluie danse'), (gen.prompt, gen.lyrics))
+        self.assertTrue(port_files(gen, 'work_text')[0].name.endswith('.md'), 'a versed .md is kept')
+        gen = ComposerGeneration.objects.get(id=apart.json()['id'])
+        self.client.post(reverse('composer:update_settings', args=[gen.id]),
+                         {'lyrics': 'le vent se lève'})
+        gen.refresh_from_db()
+        self.assertEqual('le vent se lève', typed_content_text(gen), 'the .txt follows the field')
+
     def test_the_card_s_lyrics_are_edited_and_can_be_erased(self):
         from wama.composer.models import ComposerGeneration
         gen = ComposerGeneration.objects.create(user=get_user_model().objects.get(

@@ -80,8 +80,12 @@ class ComposerConfig(AppConfig):
         from .models import ComposerGeneration
         # Le champ de chaque port d'entrée qui ne porte pas son nom (`common/utils/port_fields`).
         from wama.common.utils.port_fields import register_port_fields
+        # Les PAROLES (2026-12-01, `INPUT_MODEL_MATCHING §6.13`, Q5) : un contenu (`work_text`),
+        # séparé de la description — un `.txt` de la table commune des entrées, dont la colonne
+        # `lyrics` est le cache (la spec du volet nomme la description, `source_text`).
         register_port_fields(ComposerGeneration, {'work_audio': 'melody_reference',
-                                                  'work_score': 'reference_score'})
+                                                  'work_score': 'reference_score'},
+                             table=('work_text',), caches={'work_text': 'lyrics'})
         # La partition COMPLÈTE aussi depuis le 2026-10-22 : elle se corrige sur la même surface.
         keep_outputs('composer', keep=20,
                      fields=tuple(ComposerGeneration.SCORE_FIELDS)

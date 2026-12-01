@@ -60,6 +60,10 @@ _TABLE: dict = {}
 #: `{'app_label.Modèle': {ancien nom: port}}` — les ports RENOMMÉS, lus sous leur ancien nom le temps
 #: que le catalogue et le corpus disent le nouveau (`register_port_fields(…, aliases=)`).
 _ALIASES: dict = {}
+#: `{'app_label.Modèle': {port de contenu: champ texte}}` — le CACHE du texte d'un contenu, quand la
+#: spec du volet ne peut pas le nommer (`source_text` y désigne la CONSIGNE : la description du
+#: composer, à côté de ses paroles — 2026-12-01). `register_port_fields(…, caches=)`.
+_CACHES: dict = {}
 
 
 def _label(model) -> str:
@@ -70,7 +74,7 @@ def _label(model) -> str:
 
 
 def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None,
-                         aliases: dict = None) -> None:
+                         aliases: dict = None, caches: dict = None) -> None:
     """Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
     ports qui ne portent pas son nom. Une seconde déclaration du même modèle la remplace (un
     rechargement de `ready()` ne double rien). Rien n'est vérifié ici — un `ready()` qui lève
@@ -87,12 +91,23 @@ def register_port_fields(model, mapping: dict, *, table=(), legacy: dict = None,
     port qui partagerait la colonne : il en lit la valeur, sans départage par nature. Une
     déclaration de TRANSITION : elle se retire quand le catalogue et le corpus disent le nouveau
     nom — celle du synthesizer (`work_file`, devenu son contenu texte `work_text`) l'a été le
-    2026-11-28 (`REMOVAL_LEDGER R256`) ; aucune app n'en déclare depuis."""
+    2026-11-28 (`REMOVAL_LEDGER R256`) ; aucune app n'en déclare depuis.
+
+    `caches` (2026-12-01) : `{port de contenu: champ texte}` — le CACHE du texte d'un contenu
+    (`typed_content_cache`), pour une app qui a une consigne ET un contenu : sa spec de volet nomme
+    la consigne (`source_text`), le cache se déclare ici. Sans lui, `source_text` reste le cache
+    (le synthesizer, l'avatarizer, le Translator : leur saisie EST leur contenu)."""
     legacy = {str(port): str(field) for port, field in dict(legacy or {}).items()}
+    _CACHES[_label(model)] = {str(port): str(field) for port, field in dict(caches or {}).items()}
     _LISTED[_label(model)] = {str(port): str(field) for port, field in dict(mapping or {}).items()}
     _LEGACY[_label(model)] = legacy
     _TABLE[_label(model)] = tuple(dict.fromkeys([str(p) for p in table or ()] + list(legacy)))
     _ALIASES[_label(model)] = {str(old): str(port) for old, port in dict(aliases or {}).items()}
+
+
+def registered_caches() -> dict:
+    """Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`)."""
+    return {label: dict(mapping) for label, mapping in _CACHES.items() if mapping}
 
 
 def registered_aliases() -> dict:
@@ -416,8 +431,14 @@ def typed_content_cache(model) -> str:
 
     from wama.common.utils.detail_registry import DetailRegistry
     model = model if isinstance(model, type) else type(model)
-    surface = DetailRegistry.surface_of(model)
-    name = ((DetailRegistry.get(surface) or {}).get('spec') or {}).get('source_text') if surface else None
+    # Le cache DÉCLARÉ du port de contenu (`caches=`, 2026-12-01) prime : la spec du volet nomme
+    # la consigne d'une app qui a les deux (la description du composer, à côté de ses paroles).
+    declared = (_CACHES.get(_label(model)) or {}).get(typed_content_port(model))
+    if declared:
+        name = declared
+    else:
+        surface = DetailRegistry.surface_of(model)
+        name = ((DetailRegistry.get(surface) or {}).get('spec') or {}).get('source_text') if surface else None
     if not isinstance(name, str):
         return ''
     try:
@@ -466,10 +487,12 @@ def follow_typed_content(element, touched=None) -> bool:
     (un texte vide ne retire pas l'entrée) ou quand le fichier dit déjà ce texte. Rend True quand
     le fichier a été réécrit.
 
-    Seulement pour un contenu que l'app ne prend qu'en SAISIE (`app_registry.typed_only` — le texte
-    à dire de l'avatarizer) : son fichier est toujours un `.txt` qu'elle a écrit. Un contenu qui se
-    VERSE garde son document d'origine (décision du 2026-11-26) — un réglage n'en remplace jamais un
-    `.pdf` par un `.txt` ; l'éditer est l'affaire d'une révision du document, pas d'un réglage."""
+    Pour un contenu que l'app ne prend qu'en SAISIE (`app_registry.typed_only` — le texte à dire de
+    l'avatarizer) : son fichier est toujours un `.txt` qu'elle a écrit. Pour un contenu qui se VERSE
+    aussi (les paroles du composer, 2026-12-01) : quand son port n'a pas encore de fichier, ou que ce
+    fichier est un `.txt`. Un document d'origine `.pdf`, `.docx`, `.md`… se garde (décision du
+    2026-11-26) — un réglage ne le remplace jamais ; l'éditer est l'affaire d'une révision du
+    document, pas d'un réglage."""
     cache = typed_content_cache(element)
     if not cache or (touched is not None and cache not in touched):
         return False
@@ -477,8 +500,14 @@ def follow_typed_content(element, touched=None) -> bool:
     from wama.common.utils.app_modes import INPUT_TYPES
     port = typed_content_port(element)
     accept = (INPUT_TYPES.get(port) or {}).get('accept')
-    if not typed_only({'id': port, 'group': 'travail',
-                       'types': content_types(accept, element._meta.app_label)}):
+    # Un contenu qui se VERSE suit aussi son cache quand rien n'y est perdu (2026-12-01, les paroles
+    # du composer, qui se tapent dans ⚙ ET se versent) : le port n'a pas encore de fichier, ou son
+    # fichier est un `.txt` — réécrit en `.txt`. Un original `.pdf`, `.docx`, `.md`… n'est jamais
+    # remplacé (décision du 2026-11-26).
+    current = port_value(element, port) if port else None
+    plain = not current or str(getattr(current, 'name', current) or '').lower().endswith('.txt')
+    if not plain and not typed_only({'id': port, 'group': 'travail',
+                                     'types': content_types(accept, element._meta.app_label)}):
         return False
     text = str(getattr(element, cache, '') or '').strip()
     if not text or typed_content_text(element) == text:

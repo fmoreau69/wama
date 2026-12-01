@@ -485,6 +485,23 @@ def default_inputs_for(task: str) -> dict:
 #: l'ENTRÉE optionnelle qui va avec (il converse aussi sans).
 ADDED_MODALITIES = (('vision', 'image', 'work_image'), ('audio', 'audio', 'work_audio'))
 
+#: Capacité d'un modèle → l'ENTRÉE optionnelle qu'elle lui ouvre (2026-12-01, `INPUT_MODEL_MATCHING
+#: §6.13`, Q5) : un modèle qui CHANTE (`supports_vocals`) prend des PAROLES, un contenu texte
+#: (`work_text`) séparé de sa description — il compose aussi sans. La règle de toute déclaration d'un
+#: modèle de musique : la découverte du composer, et les manifestes des modèles du Hub qui chantent.
+FLAGGED_INPUTS = (('supports_vocals', 'work_text'),)
+
+
+def add_flagged_inputs(caps: dict) -> dict:
+    """`caps` complétées des entrées optionnelles que leurs capacités OUVRENT (`FLAGGED_INPUTS`)."""
+    optional = list(caps.get('inputs_optional') or [])
+    for flag, token in FLAGGED_INPUTS:
+        if caps.get(flag) and token not in optional:
+            optional.append(token)
+    if optional:
+        caps['inputs_optional'] = optional
+    return caps
+
 
 def add_flagged_modalities(caps: dict, flags: dict) -> dict:
     """`caps` complétées des modalités que `flags` (`vision`, `audio`) AJOUTENT à la tâche, et de

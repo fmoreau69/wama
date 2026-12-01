@@ -163,7 +163,7 @@ class EveryImportedLibraryIsSeededTest(SimpleTestCase):
                         "mécanisme `console`) — mort",
         'locate_anything_worker': "script de WAMA (`scripts/`), chargé par le backend — pas une "
                                   "librairie",
-        'pypdf': "repli de `media_probe` après PyMuPDF ; seul PyPDF2 est installé — mort",
+        # `pypdf` en est sorti le 2026-12-01 : le repli mort de `media_probe` est retiré, avec PyPDF2.
         # `rosbags` en est sorti le 2026-11-06 : installé par la route (décision de Fabien).
     }
 
@@ -174,6 +174,10 @@ class EveryImportedLibraryIsSeededTest(SimpleTestCase):
         files = list(code_files())
         self.assertFalse([f for f in files if f.is_relative_to(vendor)])
         self.assertTrue(any(f.is_relative_to(Path(settings.BASE_DIR) / 'wama_data') for f in files))
+        # The sandbox TWINS are copies of their source (2026-12-01) : never scanned.
+        from wama.common.sandbox import sandbox_labels
+        twins = [Path(settings.BASE_DIR) / 'wama' / label for label in sandbox_labels()]
+        self.assertFalse([f for f in files for twin in twins if f.is_relative_to(twin)])
 
     @skipUnless(sys.platform.startswith('linux'), 'le corpus library s’extrait de venv_linux')
     def test_every_distribution_the_code_imports_is_in_the_registry(self):

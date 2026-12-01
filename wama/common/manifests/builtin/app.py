@@ -522,6 +522,14 @@ def _inspector(app_id):
                    if label.split('.')[0] == app_id}
         if aliases:
             info['port_aliases'] = aliases
+        # Le CACHE texte déclaré d'un contenu (`register_port_fields(…, caches=)`, 2026-12-01) : les
+        # paroles du composer, dont la spec du volet nomme la description.
+        from wama.common.utils.port_fields import registered_caches
+        caches = {django_apps.get_model(label).__name__: mapping
+                  for label, mapping in registered_caches().items()
+                  if label.split('.')[0] == app_id}
+        if caches:
+            info['port_caches'] = caches
     except Exception:
         logger.debug("[manifest app] champs des ports de %s illisibles", app_id, exc_info=True)
     return info

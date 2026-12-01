@@ -328,10 +328,6 @@
     "PYSEC-2026-2268",
     "PYSEC-2026-2269"
    ],
-   "pypdf2==3.0.1": [
-    "GHSA-4vvm-4w3v-6mr8",
-    "PYSEC-2026-1835"
-   ],
    "pytest==8.4.2": [
     "GHSA-6w46-j5rx-g56g",
     "PYSEC-2026-1845"
@@ -772,10 +768,6 @@
     "GHSA-vp96-hxj8-p424",
     "PYSEC-2026-2268",
     "PYSEC-2026-2269"
-   ],
-   "pypdf2==3.0.1": [
-    "GHSA-4vvm-4w3v-6mr8",
-    "PYSEC-2026-1835"
    ],
    "pytest==8.4.2": [
     "GHSA-6w46-j5rx-g56g",

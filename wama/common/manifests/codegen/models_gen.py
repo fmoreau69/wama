@@ -146,6 +146,15 @@ def declared_port_storage(body: dict, item: str = '') -> tuple:
             set((insp.get('port_table') or {}).get(item) or []))
 
 
+def declared_port_caches(body: dict, item: str = '') -> dict:
+    """`{port de contenu: champ texte}` que l'app DÉCLARE pour son modèle d'élément
+    (`inspector.port_caches`, 2026-12-01) — le cache des paroles du composer, à côté de sa
+    description. La même lecture que `declared_port_storage`, pour la déclaration `caches=`."""
+    proc = body.get('processing') or {}
+    item = item or proc.get('item_model') or ((proc.get('model_spec') or {}).get('item') or {}).get('name') or ''
+    return dict(((body.get('inspector') or {}).get('port_caches') or {}).get(item) or {})
+
+
 def declared_preview_field(body: dict) -> str:
     """Le champ fichier que l'aperçu déclare (`inspector.preview.file_field`), ou ''.
     `apps_gen` l'enregistre tel quel : il doit donc EXISTER sur le modèle généré.

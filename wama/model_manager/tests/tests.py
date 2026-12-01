@@ -1181,25 +1181,36 @@ class EntreesParDefautDeLaTacheTest(TestCase):
         from wama.common.app_registry import is_text_port
         from wama.common.manifests.corpus import corpus_manifests
         from wama.common.utils.app_modes import INPUT_TYPES
-        from ..models import TASK_DEFAULT_INPUTS, canonical_task
+        from ..models import FLAGGED_INPUTS, TASK_DEFAULT_INPUTS, canonical_task
         # The tokens that carry a TEXT, by the common rule (`is_text_port`), not rewritten here.
         text = {token for token in INPUT_TYPES if is_text_port({'id': token})}
         implied = {task.value: (set(required) | set(optional)) & text
                    for task, (_modalities, required, optional) in TASK_DEFAULT_INPUTS.items()}
-        other, judged = [], 0
+        other, missing, judged, flagged = [], [], 0, 0
         for path, manifest in corpus_manifests('model'):
             caps = (manifest.get('body') or {}).get('capabilities') or {}
             task = caps.get('task')
             expected = implied.get(canonical_task(task)) if isinstance(task, str) else None
+            # A SECOND text a capability opens (2026-12-01 : a model that sings takes lyrics,
+            # `FLAGGED_INPUTS`) — not another name for the text of its task.
+            opened = {token for flag, token in FLAGGED_INPUTS if caps.get(flag)}
+            named = (set(caps.get('inputs_required') or []) | set(caps.get('inputs_optional') or [])) & text
+            if opened:
+                flagged += 1
+                if opened - named:
+                    missing.append(f'{path.name}: {sorted(opened - named)} not declared')
             if not expected:
                 continue        # the task names no text entry : a model may add one (SAM 3)
             judged += 1
-            named = (set(caps.get('inputs_required') or []) | set(caps.get('inputs_optional') or [])) & text
-            if named - expected:
-                other.append(f'{path.name}: {sorted(named - expected)} for {task} (implied {sorted(expected)})')
+            if named - expected - opened:
+                other.append(f'{path.name}: {sorted(named - expected - opened)} for {task} '
+                             f'(implied {sorted(expected)})')
         self.assertGreater(judged, 50, 'the corpus is read')
         self.assertEqual([], other, 'a model names the text of its task by another token than the '
                                     'task implies (`TASK_DEFAULT_INPUTS`)')
+        self.assertGreater(flagged, 0, 'a model of the corpus sings')
+        self.assertEqual([], missing, 'a capability opens an input its model does not declare '
+                                      '(`FLAGGED_INPUTS`)')
 
     def test_every_task_has_its_category(self):
         """`TASK_TO_MODEL_TYPE` — the sister table, which the draw by task reads to bound itself

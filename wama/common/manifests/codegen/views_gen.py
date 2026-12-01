@@ -1065,6 +1065,29 @@ def upload(request):
             typed_lines = (f"\n    if {alone}kwargs.get('{p_field}'):"
                            "\n        from wama.common.utils.port_fields import store_typed_content"
                            f"\n        store_typed_content(item, kwargs['{p_field}'])")
+        # Un CONTENU texte qui n'est PAS la saisie de la card (2026-12-01 : les paroles du composer,
+        # à côté de sa description) : posté sous son port (l'outil d'ajout, le Studio) ou sous son
+        # cache déclaré (`inspector.port_caches`), il devient le `.txt` de son port une fois
+        # l'élément créé — la même règle que la saisie, pour le second texte.
+        from wama.common.app_registry import is_content_token
+        from wama.common.manifests.codegen.models_gen import declared_port_caches
+        caches = declared_port_caches(body, d['item'])
+        second = [(p['id'], caches[p['id']]) for p in ((body.get('ports') or {}).get('inputs') or [])
+                  if p.get('id') and is_content_token(p['id']) and p['id'] != d['entry'].get('content_port')
+                  and caches.get(p['id']) in d['champ_noms']]
+        content_post = ''.join(
+            f"\n    kwargs['{cache}'] = posted_port(request, '{port}', '{cache}') or kwargs.get('{cache}', '')"
+            for port, cache in second)
+        if content_post and 'posted_port' not in att_reglages:
+            content_post = "\n    from wama.common.utils.media_paths import posted_port" + content_post
+        for port, cache in second:
+            # Un document VERSÉ sur ce port (reçu comme port secondaire) prime : le texte ne le
+            # remplace pas — la règle de la saisie principale (`alone`).
+            versed = (f" and not any(_p == '{port}' for _p, _f, _r in _others)" if port in sec else '')
+            typed_lines += (f"\n    if kwargs.get('{cache}'){versed}:"
+                            "\n        from wama.common.utils.port_fields import store_typed_content"
+                            f"\n        store_typed_content(item, kwargs['{cache}'])")
+        att_reglages += content_post
         vues['upload'] = f'''@require_POST
 def upload(request):
     """Ajout à la file depuis la card d'entrée : consigne + fichier facultatif (téléversé ou

@@ -228,7 +228,8 @@ DECLARED_VALUES = (
                'inspector.port_legacy_fields{}', 'inspector.port_legacy_fields*{}',
                'inspector.port_legacy_fields**', 'inspector.port_table{}',
                'inspector.port_table*[]', 'inspector.port_aliases{}', 'inspector.port_aliases*{}',
-               'inspector.port_aliases**')),
+               'inspector.port_aliases**', 'inspector.port_caches{}', 'inspector.port_caches*{}',
+               'inspector.port_caches**')),
     # Le fichier de l'aperçu : un nom, ou une liste de noms (champs ou PORTS, lus au lecteur commun).
     (_is_names, ('inspector.preview.file_field',)),
     (_is_prose, ('inspector.tracks*[].label',)),

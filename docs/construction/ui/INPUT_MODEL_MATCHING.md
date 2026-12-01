@@ -1188,7 +1188,8 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   normalise les entrées d'un nœud (`generic_runner._canonical_inputs`) : un texte reçu sous `prompt`
   arrive au port texte PRINCIPAL du nœud (`principal_text_port`) quand le nœud n'a pas de port de ce
   nom — garde `studio.tests_graph_flow.TheAvatarSpeaksFromTheStudioTest`, contre-épreuve rouge.
-  ⏳ Restent : translator (✅ le 2026-12-01, ci-dessous), paroles du composer.
+  ⏳ Restent : translator (✅ le 2026-12-01, ci-dessous), paroles du composer (✅ le 2026-12-01,
+  ci-dessous).
   ✅ **Un seul lecteur du texte d'un document (2026-12-01, `REMOVAL_LEDGER R262`)** — relevé à la
   revérification du 30/11 comme deux extracteurs ; la mesure sur les 93 documents réels de la base en
   a trouvé QUATRE à côté de la couche texte commune `document_text` (synthesizer et lots par PyPDF2,
@@ -1203,6 +1204,13 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   (écart trouvé à la mesure : `\r\n` gardé sur 4 `.txt`). Pour le synthesizer, rien ne change sur ses
   57 documents réels ; la lecture « cellules jointes » de son CSV n'est pas reprise : les lots lisent le
   CSV BRUT pour sa structure, et aucun CSV réel n'existe. Reste : désinstaller PyPDF2 par la route.
+  ✅ *PyPDF2 désinstallé le 2026-12-01 (`REMOVAL_LEDGER R267`)* : aucun appelant, aucune librairie qui
+  le requière dans les deux venvs (`pip show` : « Required-by » vide ; plan de la route : aucun
+  requérant, paquet ni manifeste) ; PyMuPDF, la librairie de la couche, lisait mieux les 88 documents
+  mesurés (8 PDF où PyPDF2 perdait des caractères ou collait des mots). Retiré par la route des
+  deux venvs (`uninstall_library`), sa ligne du registre et son manifeste retirés
+  (`un_write_back_library`, le geste de `un_ingest`), le repli mort `pypdf` de `media_probe` avec
+  lui, ses deux vulnérabilités connues sorties de la base OSV.
   ✅ **Le TRANSLATOR dit son texte comme un contenu (2026-12-01, `REMOVAL_LEDGER R263`)** — troisième
   app, la première NÉE D'UN MANIFESTE (Fabien : « une app en développement, pas une jumelle ») : sa
   source est son brouillon (`manifests/app_drafts/translator.json`), la jumelle `translator_01` se
@@ -1267,6 +1275,44 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   il ne déclare que des formats que `read_text` lit, et l'outil d'ajout refuse tout autre format
   avant le worker (`tool_api._deposit_on_card`, `port_takes`). Limite dite : `_rejoin_spaced` recolle
   deux mots d'une lettre séparés par une espace seulement déduite (aucun cas réel).
+  ✅ **Les PAROLES du composer séparées de sa description (2026-12-01, `REMOVAL_LEDGER R268`)** —
+  étape 3, accordée par Fabien (« les paroles doivent être séparées de la description »). Mesuré
+  avant, base réelle : 87 générations, 37 paroles dans la colonne `lyrics` (9 sans balise, jusqu'à
+  2 428 caractères), 3 dans la description balisée (aucune les deux), 6 paroles d'entrée horodatées.
+  Les trois questions posées à Fabien sont restées sans réponse ; retenues, les options recommandées,
+  chacune dans le droit fil de l'écrit : saisie et correction dans le champ « Paroles » de ⚙ (et le
+  volet), qui devient l'éditeur du fichier ; des paroles balisées dans la description en SORTENT ;
+  un fichier versé se lit par le lecteur commun.
+  (1) *Le contenu* : `work_text`, dans la table commune des entrées, `lyrics` en étant le cache —
+  DÉCLARÉ (`register_port_fields(…, caches=)`, nouveau) parce que la spec du volet nomme la
+  description (`source_text`). Le générateur le porte (`inspector.port_caches`, `apps_gen`). Le
+  composer déclare déjà des formats de document (`.txt .md .csv .pdf .docx`, ceux de ses lots) : par
+  la règle commune, ses paroles se VERSENT aussi — l'effet voulu (« on peut fournir un fichier de
+  paroles »), un onglet de la card ouvert sur les documents.
+  (2) *Le suivi du fichier, précisé au commun* : il suivait son cache pour un contenu en saisie
+  seule ; il le suit aussi quand le port n'a pas encore de fichier ou que son fichier est un `.txt`
+  — un original `.pdf`, `.docx`, `.md` versé n'est jamais remplacé (décision du 26/11). Le cache
+  écrit par un PROCESS (paroles écrites par `write_lyrics`, écoutées dans le morceau) fait suivre le
+  fichier comme un réglage (`task_skeleton._follow_written_content`).
+  (3) *La séparation* : une règle, `vocals.separate_lyrics`, lue par la card et l'outil d'ajout
+  (`views.generate` — la description par son rôle de consigne, les paroles par leur rôle de
+  contenu, `posted_text(role=…)`), la ligne d'un lot, la ⚙ et la migration ; `prepare_prompt` lit
+  encore une description balisée, REPLI d'une génération d'avant tant que la relance n'a pas joué
+  `composer/0037` (compté à blanc : 3 descriptions coupées, 40 fichiers à écrire, aucun mot perdu).
+  (4) *Les modèles* : un modèle qui CHANTE prend des paroles — `model_manager.FLAGGED_INPUTS` (le
+  pendant d'`ADDED_MODALITIES`), lu par la découverte du composer ; les manifestes de YuE2,
+  ACE-Step 1.5 et MiniMax Music 3 le disent, projetés par clé (`ingest.write_back`, seule
+  `capabilities.inputs_optional` a bougé). Le repli sans catalogue donne la consigne ET le contenu
+  quand le domaine nomme les deux (le composer), la consigne restant la saisie de la card. Le moteur
+  reçoit toujours description et paroles réunies (`prepare_prompt`) : son contrat ne change pas.
+  Photo, catalogue réel : la card a un port `work_text` (onglet « document »), la saisie reste la
+  description, `add_to_composer` gagne `work_text`. Jumelle `composer_01` régénérée (`apps`,
+  `views+templates`). Gardes : `tests_port_fields` (cache déclaré, suivi d'un `.txt`/d'un `.pdf`, un
+  process qui écrit le cache, la déclaration qui voyage, la vue générée), `tests_catalogues` (le
+  repli à deux textes), `model_manager…test_the_corpus_names_the_text_of_a_task…` (un chanteur
+  déclare ses paroles), `composer.tests_vocals` (les quatre portes de la séparation).
+  ⏳ Restent : un fichier de paroles HORODATÉES en entrée (le JSON de WAMA) ; vider le champ
+  « Paroles » laisse son dernier `.txt` (la règle commune : un texte vide ne retire pas l'entrée).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

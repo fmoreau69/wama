@@ -1905,6 +1905,36 @@ class AppCardPortsTest(TestCase):
         self.assertIn('work_text', studio)
         self.assertNotIn('work_file', studio)
 
+    def test_an_instruction_and_a_content_both_enter_where_the_domain_names_both(self):
+        """2026-12-01 : the composer has a description (the instruction) AND lyrics (a content). Its
+        fallback ports (no model declares — a test base) carried the content IN PLACE of the
+        instruction, the rule written for apps whose typing IS their content. Where a domain names
+        both, both enter, the instruction first (`INPUT_MODEL_MATCHING §6.13`, Q6) and it stays
+        the card's typing ; where it names the content only, the content alone."""
+        from unittest.mock import patch
+        from wama.common import app_registry
+        from wama.common.utils.app_modes import get_domains
+        both = alone = 0
+        with patch.object(app_registry, 'app_model_capabilities', lambda app_id: []):
+            for app in sorted(app_registry.APP_CATALOG):
+                tokens = {t for d in get_domains(app) for t in d.get('inputs') or ()}
+                content = {t for t in tokens if app_registry.is_content_token(t)}
+                if not content:
+                    continue
+                ids = [p['id'] for p in app_registry.studio_node_ports(app)['inputs']]
+                with self.subTest(app=app):
+                    self.assertLessEqual(content, set(ids))
+                    if 'prompt' in tokens:
+                        both += 1
+                        self.assertLess(ids.index('prompt'), ids.index(next(iter(content))))
+                        self.assertEqual('prompt', app_registry.principal_text_port(
+                            app_registry.studio_node_ports(app)['inputs']))
+                    else:
+                        alone += 1
+                        self.assertNotIn('prompt', ids)
+        self.assertGreater(both, 0, 'an app types an instruction beside a content (the composer)')
+        self.assertGreater(alone, 0, 'an app types its content (the synthesizer)')
+
     def test_a_declared_text_content_enters_even_when_the_entries_do_not_list_prompt(self):
         """2026-12-01, fresh-context review : the fallback inserted the domain's text content only
         when the app's entries listed `prompt` — an app listing `document` alone lost that port AND

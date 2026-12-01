@@ -163,6 +163,20 @@ class TheListingNamesRealFieldsTest(SimpleTestCase):
                     wrong.append(f'{label}: alias « {old} » names « {port} », a port nothing keeps')
                 if port_field_map(model).get(old):
                     wrong.append(f'{label}: « {old} » is listed in a column AND as an alias')
+        # The declared CACHE of a content (`caches`, 2026-12-01) : a text content token that the model
+        # keeps, and a field of the model.
+        from wama.common.app_registry import is_content_token
+        from wama.common.utils.port_fields import registered_caches
+        for label, caches in registered_caches().items():
+            model = apps.get_model(label)
+            names = {f.name for f in model._meta.get_fields() if getattr(f, 'concrete', False)}
+            for port, field in caches.items():
+                if not is_content_token(port):
+                    wrong.append(f'{label}: cache of « {port} », which is no text content token')
+                if not port_field_map(model).get(port) and port not in table_ports(model):
+                    wrong.append(f'{label}: cache of « {port} », a port nothing keeps')
+                if field not in names:
+                    wrong.append(f'{label}: cache « {field} » is no field of the model')
         self.assertGreater(listed, 10)
         self.assertEqual([], wrong)
 
@@ -318,6 +332,29 @@ class TheListingTravelsThroughTheManifestTest(SimpleTestCase):
         stranger, why = render_apps(self._manifest(mapping, model='Stranger')[0])
         self.assertIsNone(stranger)
         self.assertIn('inspector.port_fields', why)
+
+    def test_the_declared_cache_of_a_content_travels_too(self):
+        """`caches=` (2026-12-01, the composer's lyrics beside its description) : extracted from
+        the app's declaration (`inspector.port_caches`) and replayed by the generator."""
+        import ast
+        from django.apps import apps
+        from wama.common.manifests.builtin.app import _inspector
+        from wama.common.manifests.codegen.apps_gen import render_apps
+        from wama.common.utils.port_fields import registered_caches
+        declared = registered_caches()
+        self.assertTrue(declared, 'an app declares the cache of its content (the composer)')
+        for label, caches in declared.items():
+            app, model = label.split('.')[0], apps.get_model(label).__name__
+            self.assertEqual(caches, (_inspector(app).get('port_caches') or {}).get(model))
+        manifest, item = self._manifest({})
+        manifest['body']['inspector']['port_table'] = {item: ['work_text']}
+        manifest['body']['inspector']['port_caches'] = {item: {'work_text': 'prompt'}}
+        source, reason = render_apps(manifest)
+        self.assertIsNotNone(source, reason)
+        call = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call)
+                    and getattr(n.func, 'id', '') == 'register_port_fields')
+        self.assertEqual({'work_text': 'prompt'},
+                         ast.literal_eval(next(k.value for k in call.keywords if k.arg == 'caches')))
 
     def test_the_input_column_of_a_twin_is_the_field_of_a_port(self):
         """The extractor named the twin's input column after the FIRST FileField : the imager's
@@ -1000,22 +1037,74 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
 
     def test_a_content_that_is_given_as_a_document_is_never_replaced_by_a_setting(self):
         """A content the app also takes as a DOCUMENT keeps its original (decision of 2026-11-26) :
-        writing its cache through a setting never turns a versed `.pdf` into a `.txt`."""
+        writing its cache through a setting never turns a versed `.pdf` into a `.txt`. It follows
+        its cache where nothing is lost (2026-12-01, the composer's lyrics, typed in ⚙ AND versed) :
+        no file yet, or a `.txt` — rewritten as a `.txt`."""
+        from django.core.files.base import ContentFile
+        from wama.common.utils.media_paths import ReceivedInput
         from wama.common.utils.port_fields import (follow_typed_content, port_files,
-                                                   store_typed_content, typed_content_cache,
-                                                   typed_content_port)
+                                                   store_port_inputs, store_typed_content,
+                                                   typed_content_cache, typed_content_port,
+                                                   typed_content_text)
         versed = [m for m in self.models if not self._typed_only(m)]
         self.assertTrue(versed, 'an app takes its content as a document too (the synthesizer)')
         for model in versed:
-            with self.subTest(model=model._meta.label):
+            port, cache = typed_content_port(model), typed_content_cache(model)
+            with self.subTest(model=model._meta.label, case='a versed pdf'):
                 card = self._card(model)
-                store_typed_content(card, 'Texte versé.')
+                store_port_inputs(card, port, [ReceivedInput('texte.pdf', ContentFile(b'%PDF-1.4', name='texte.pdf'))])
                 card.refresh_from_db()
-                kept = port_files(card, typed_content_port(model))[0].name
-                setattr(card, typed_content_cache(model), 'Autre texte.')
+                kept = port_files(card, port)[0].name
+                setattr(card, cache, 'Autre texte.')
                 self.assertFalse(follow_typed_content(card, None))
                 card.refresh_from_db()
-                self.assertEqual(kept, port_files(card, typed_content_port(model))[0].name)
+                self.assertEqual(kept, port_files(card, port)[0].name)
+            with self.subTest(model=model._meta.label, case='no file, then a txt'):
+                card = self._card(model)
+                setattr(card, cache, 'Premier texte.')
+                self.assertTrue(follow_typed_content(card, None), 'no file yet : the text becomes one')
+                card.refresh_from_db()
+                self.assertEqual('Premier texte.', typed_content_text(card))
+                setattr(card, cache, 'Texte corrigé.')
+                self.assertTrue(follow_typed_content(card, None), 'a .txt follows its cache')
+                card.refresh_from_db()
+                self.assertEqual('Texte corrigé.', typed_content_text(card))
+
+    def test_a_process_that_writes_the_cache_takes_the_file_along(self):
+        """2026-12-01 : the composer's steps WRITE its lyrics (written by `write_lyrics`, heard by the
+        listening steps) — the task skeleton saves the fields a process returns, then the file of the
+        content follows them (`task_skeleton._follow_written_content`), like after a setting."""
+        from wama.common.utils.port_fields import typed_content_cache, typed_content_text
+        from wama.common.utils.task_skeleton import _follow_written_content
+        for model in self.models:
+            cache = typed_content_cache(model)
+            with self.subTest(model=model._meta.label):
+                card = self._card(model)
+                setattr(card, cache, 'Paroles écrites par un process.')
+                card.save(update_fields=[cache])
+                _follow_written_content(card, {cache: getattr(card, cache)})
+                card.refresh_from_db()
+                self.assertEqual('Paroles écrites par un process.', typed_content_text(card))
+                _follow_written_content(card, {'status': 'SUCCESS'})   # another field : nothing
+                self.assertEqual('Paroles écrites par un process.', typed_content_text(card))
+
+    def test_a_content_beside_an_instruction_names_its_own_cache(self):
+        """2026-12-01 : the composer has an instruction (its description, the panel's `source_text`)
+        AND a content (its lyrics) — the cache of the content is DECLARED (`register_port_fields(…,
+        caches=)`), never the instruction's field ; for every app that keeps a content, the cache is
+        a text column of its own."""
+        from django.db import models as dj
+        from wama.common.utils.port_fields import port_field, typed_content_cache
+        both = 0
+        for model in self.models:
+            cache = typed_content_cache(model)
+            with self.subTest(model=model._meta.label):
+                self.assertIsInstance(model._meta.get_field(cache), (dj.TextField, dj.CharField))
+                instruction = port_field(model, 'prompt')
+                if instruction:
+                    both += 1
+                    self.assertNotEqual(instruction, cache, 'the cache of the content is the instruction')
+        self.assertGreater(both, 0, 'an app keeps an instruction beside its content (the composer)')
 
     def test_writing_the_cache_through_a_setting_rewrites_the_file_and_releases_the_former(self):
         from wama.common.models import ReleasedFile
@@ -1087,6 +1176,20 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
             manifest = render_payload(extract('app', app), 'views', False)
             data = _donnees(manifest) if manifest else {'_raison': 'no manifest'}
             if data.get('_raison') or not data['entry'].get('adds'):
+                continue
+            if not data['entry'].get('content_port'):
+                # The card types an INSTRUCTION beside the content (2026-12-01, the composer's
+                # description and lyrics) : the content, posted under its port or its declared
+                # cache, is stored by the line of the second text.
+                from wama.common.utils.port_fields import typed_content_cache
+                with self.subTest(app=app, case='instruction beside the content'):
+                    source, reason = render_views(manifest)
+                    self.assertTrue(source, reason)
+                    cache = typed_content_cache(model)
+                    self.assertIn(f"kwargs['{cache}'] = posted_port(request, 'work_text', '{cache}')",
+                                  source)
+                    self.assertIn(f"store_typed_content(item, kwargs['{cache}'])", source)
+                judged += 1
                 continue
             with self.subTest(app=app):
                 self.assertTrue(data['entry'].get('content_port'), 'the card types a content')

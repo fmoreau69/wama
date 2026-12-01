@@ -329,9 +329,15 @@ def studio_node_ports(app_id):
         # modèle qui déclare d'obligation, c'est lui que suit la forme d'entrée (`entry_form`).
         first = (not rest or 'prompt' not in in_cats
                  or in_cats.index('prompt') < min(in_cats.index(c) for c in rest))
-        inputs.insert(0 if first else len(inputs),
-                      content or {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
-                                  'types': ['prompt'], 'multi': False})
+        # La consigne ET le contenu quand le domaine nomme les deux (le composer : sa description et
+        # ses paroles, 2026-12-01) — consigne d'abord (`INPUT_MODEL_MATCHING §6.13`, Q6) ; le
+        # contenu seul quand il est le texte de l'app (synthesizer, avatarizer, Translator).
+        prompt_port = {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
+                       'types': ['prompt'], 'multi': False}
+        texts = ([prompt_port] if content is None or 'prompt' in {t for t, _ in _domain_tokens(app_id)}
+                 else []) + ([content] if content else [])
+        at = 0 if first else len(inputs)
+        inputs[at:at] = texts
     for p in own:                                      # même règle que la branche des modèles
         if p['id'] not in {i['id'] for i in inputs}:
             inputs.append(p)

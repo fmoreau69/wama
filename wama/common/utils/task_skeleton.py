@@ -112,6 +112,18 @@ def _has_field(model, name: str) -> bool:
     return any(getattr(f, 'name', None) == name for f in model._meta.get_fields())
 
 
+def _follow_written_content(item, fields: dict) -> None:
+    """Un process a ÉCRIT le cache texte d'un contenu (les paroles écrites ou écoutées du composer,
+    2026-12-01) : le fichier de son port le SUIT (`port_fields.follow_typed_content`), comme après un
+    réglage enregistré (`batch_views.settings_saved`) — la règle « le fichier fait foi » ne connaît
+    pas d'écrivain de plus. Ne lève jamais : le résultat du process est déjà écrit."""
+    try:
+        from wama.common.utils.port_fields import follow_typed_content
+        follow_typed_content(item, touched=set(fields))
+    except Exception:
+        logger.warning('[task_skeleton] fichier du contenu de %s non suivi', item, exc_info=True)
+
+
 class LaunchSuperseded(BaseException):
     """Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
     plus en cours) ou l'a RELANCÉ (l'élément porte une autre tâche — `process_control.
@@ -1175,6 +1187,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     model.objects.filter(pk=item_id).update(**res['fields'])
                     for name, value in res['fields'].items():
                         setattr(item, name, value)
+                    _follow_written_content(item, res['fields'])
                 process_runs.safely(
                     process_runs.succeed, item, node, process_key=process_key,
                     output_ref=res.get('output_ref') or '',
@@ -1206,6 +1219,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         if _has_field(model, 'processing_seconds'):
             fields['processing_seconds'] = round(done_seconds + time.time() - t0, 1)
         model.objects.filter(pk=item_id).update(**fields)
+        if last_fields:
+            for name, value in last_fields.items():
+                setattr(item, name, value)
+            _follow_written_content(item, last_fields)
         if node is not None:          # None : le dernier process, optionnel, a échoué (ligne déjà dite)
             final_snapshot = None
             if spec is not None:

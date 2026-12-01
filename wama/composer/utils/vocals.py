@@ -40,6 +40,22 @@ def has_lyrics(text, stored_lyrics='') -> bool:
     return bool(tagged_lyrics(text or '')[1]) or bool(str(stored_lyrics or '').strip())
 
 
+def separate_lyrics(description, lyrics='') -> tuple:
+    """`(description, paroles)` d'une génération qu'on ÉCRIT : des paroles balisées tapées DANS la
+    description en sortent et deviennent celles de la card — elles priment sur celles qu'elle
+    portait, la règle de `prepare_prompt` (2026-12-01, `INPUT_MODEL_MATCHING §6.13`, Q5 : le
+    composer sépare ses paroles de sa description). Sans balise : inchangés. Lue par chaque
+    écrivain de la description — la card et l'outil d'ajout (`views.generate`), la ligne d'un lot
+    (`views.import_batch`), la ⚙ (`views._apply_generation_settings`) — et par la migration des
+    générations existantes. `prepare_prompt` lit encore une description balisée : le REPLI d'une
+    génération écrite avant cette règle, tant que la relance n'a pas joué sa migration."""
+    from wama.common.backends.music_generation_base import tagged_lyrics
+    caption, tagged = tagged_lyrics(description or '')
+    if not tagged:
+        return description or '', lyrics or ''
+    return caption, tagged
+
+
 def wants_vocals(mode, text, stored_lyrics='') -> bool:
     """La voix est-elle voulue ? `auto` : oui si le prompt porte des paroles balisées, ou si la
     card en porte (`lyrics`, posées par l'utilisateur ou écrites à un lancement précédent)."""

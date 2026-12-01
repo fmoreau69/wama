@@ -61,8 +61,8 @@ PARAMS = [
     # « auto » (seuls les modèles qui CHANTENT quand la voix est voulue).
     Param(name="vocals", type="select", label="Voix", icon="fa-microphone", chip=True,
           choices=VOCALS_CHOICES, default=VOCALS_AUTO,
-          help="« Auto » : chanté si le prompt porte des paroles balisées ([Verse], [Chorus]…) "
-               "sous la description, instrumental sinon. « Chanson » sans paroles : elles sont "
+          help="« Auto » : chanté si la card porte des paroles (le réglage « Paroles », ou "
+               "un fichier de paroles), instrumental sinon. « Chanson » sans paroles : elles sont "
                "écrites pour vous, dans une langue que le modèle chante. Seuls certains modèles "
                "chantent ; en automatique, le tirage les retient.",
           dom_id={"panel": "vocalsSelect", "item": "settingsVocals", "batch": "batchSettingsVocals"},
@@ -78,7 +78,8 @@ PARAMS = [
                "lancement si vous demandez une chanson (étape « Paroles écrites »), ou écoutées "
                "dans le morceau produit (« Paroles chantées »). « Écrire les paroles » les écrit "
                "tout de suite, à la longueur du morceau, pour les relire avant de lancer. Des "
-               "paroles écrites dans le prompt, sous la description, priment.",
+               "paroles balisées tapées dans la description y sont déplacées, et un fichier de "
+               "paroles se donne par son onglet de la card.",
           show_if={"field": "vocals", "in": [VOCALS_AUTO, VOCALS_SONG]},
           cap_from=SINGS_BINDING,
           # Le bouton « Écrire les paroles » (2026-11-08, décision de Fabien) : la même fonction que

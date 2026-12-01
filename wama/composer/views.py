@@ -360,11 +360,18 @@ def generate(request):
     # L'UI l'annonce dans le placeholder de la card d'entrée (INPUT_MODEL_MATCHING.md). Lu sous
     # l'id du port texte que la card déclare (`media_paths.posted_text`, 2026-11-26).
     from wama.common.utils.media_paths import posted_text
-    prompt = posted_text(request, 'composer', 'prompt')
+    # Deux textes, chacun par son RÔLE (2026-12-01) : la consigne (la description) et le contenu
+    # (les paroles, `work_text` — posées par l'outil d'ajout ou le Studio, `lyrics` en repli).
+    prompt = posted_text(request, 'composer', 'prompt', role='prompt')
+    posted_lyrics = posted_text(request, 'composer', 'lyrics', role='travail')
 
     # Réglages : la cascade COMMUNE (défauts du schéma ← réglages de l'auteur ← le POST), puis les
     # règles du composer (`composer_rules`) ; le modèle est validé.
     settings_values = composer_rules(new_generation_settings(user, post=request.POST))
+    # Les paroles SÉPARÉES de la description (`vocals.separate_lyrics`) ; elles deviennent le
+    # `.txt` de leur port une fois la génération créée, plus bas.
+    prompt, lyrics = vocals.separate_lyrics(prompt, posted_lyrics or settings_values.get('lyrics', ''))
+    settings_values['lyrics'] = lyrics
     model_id = settings_values['model']
     if not is_valid(model_id):
         return JsonResponse({'error': 'Modèle invalide'}, status=400)
@@ -394,6 +401,17 @@ def generate(request):
             joined.append((received[0], port_field(ComposerGeneration, port)))
         elif received.refusal:
             return JsonResponse({'error': received.refusal}, status=400)
+    # Un FICHIER de paroles versé sur leur port (2026-12-01, « on peut fournir un fichier de paroles
+    # en entrée ») : gardé tel quel, son texte devient le cache ; il prime sur un texte tapé — la
+    # règle de toute card (un document versé sur le port de contenu prime).
+    lyrics_file = received_inputs(request, user, 'composer', field='work_text')
+    if lyrics_file.refusal and not lyrics_file:
+        return JsonResponse({'error': lyrics_file.refusal}, status=400)
+    if lyrics_file:
+        from wama.common.app_registry import port_takes
+        if not port_takes('composer', ['document'], lyrics_file[0].name):
+            return JsonResponse({'error': f"Paroles : format non accepté ({lyrics_file[0].name})."},
+                                status=400)
 
     # Le morceau à reprendre PROPOSE ses réglages (`default_from` : sa durée, 2026-10-29) — la
     # naissance refaite avec lui ; le modèle, déjà choisi pour juger les ports, reste celui-là. Un
@@ -417,6 +435,18 @@ def generate(request):
 
     for received, field in joined:
         received.assign(gen, field)
+    # Les paroles deviennent le fichier de leur port (`work_text`, la table commune des entrées) :
+    # le document versé tel quel, sinon les paroles saisies en `.txt` ; la colonne `lyrics` en reste
+    # le cache (`port_fields`).
+    from wama.common.utils.port_fields import port_value, store_port_inputs, store_typed_content
+    if lyrics_file:
+        store_port_inputs(gen, 'work_text', [lyrics_file[0]])
+        from wama.common.utils.document_text import read_text
+        stored = port_value(gen, 'work_text')
+        gen.lyrics = read_text(stored.path).strip() if stored else ''
+        gen.save(update_fields=['lyrics'])
+    elif gen.lyrics:
+        store_typed_content(gen, gen.lyrics)
 
     # Wrap in batch-of-1
     _wrap_generation_in_batch(gen)
@@ -597,13 +627,20 @@ def import_batch(request):
     # et « Créer seulement » était illusoire + double lancement avec l'auto-start client).
     created_ids = []
     from wama.common.utils.batch_parsers import attach_line_inputs
+    from wama.common.utils.port_fields import store_typed_content
     for task_data, values, received, remote in lines:
+        # Une ligne de lot qui porte des paroles balisées : séparées de la description, comme à la
+        # card (`vocals.separate_lyrics`), puis rangées en `.txt` sur leur port.
+        prompt, lyrics = vocals.separate_lyrics(task_data['prompt'], values.get('lyrics', ''))
+        values = {**values, 'lyrics': lyrics}
         gen = ComposerGeneration.objects.create(
             **values,
             user=user,
-            prompt=task_data['prompt'],
+            prompt=prompt,
         )
         attach_line_inputs(gen, received, remote)
+        if gen.lyrics:
+            store_typed_content(gen, gen.lyrics)
         ComposerBatchItem.objects.create(
             batch=batch,
             generation=gen,
@@ -728,8 +765,13 @@ def _apply_generation_settings(gen, data):
     # l'enrichi garde l'original ; reprendre son prompt rend l'enrichi périmé, donc vidé.
     prompt = data.get('prompt')
     if prompt is not None and str(prompt).strip():
-        from wama.common.utils.app_metadata import apply_prompt_state
-        apply_prompt_state(gen, 'prompt', str(prompt).strip(), data.get('prompt_state'))
+        # Des paroles balisées tapées dans la description en sortent vers les paroles de la card
+        # (`vocals.separate_lyrics`, 2026-12-01) ; leur fichier suit à l'enregistrement
+        # (`batch_views.settings_saved`).
+        prompt, gen.lyrics = vocals.separate_lyrics(str(prompt).strip(), gen.lyrics)
+        if prompt:              # des paroles seules : la description d'avant reste
+            from wama.common.utils.app_metadata import apply_prompt_state
+            apply_prompt_state(gen, 'prompt', prompt, data.get('prompt_state'))
     # Format/qualité de sortie (early-binding, per-item) si fournis
     if data.get('output_format'):
         gen.output_format = data['output_format']

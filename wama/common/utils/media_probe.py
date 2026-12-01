@@ -315,16 +315,14 @@ def probe_media(path: str) -> dict:
     # le test commun `document_text.pages_without_text` ; attributs de la nature `document`.
     if ext == '.pdf':
         pages = None
+        # PyMuPDF seul, la librairie de la couche texte : le repli `pypdf` qui suivait n'était
+        # installé dans aucun venv (retiré le 2026-12-01 avec PyPDF2, R267).
         try:
             import fitz  # PyMuPDF (déjà utilisé par reader)
             with fitz.open(path) as doc:
                 pages = doc.page_count
         except Exception:
-            try:
-                from pypdf import PdfReader
-                pages = len(PdfReader(path).pages)
-            except Exception:
-                pass
+            pass
         if not pages:
             return {'media_type': 'pdf', 'properties': 'PDF'}
         properties = f"PDF • {pages} page{'s' if pages > 1 else ''}"

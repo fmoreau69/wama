@@ -117,17 +117,28 @@ def code_files():
     (ACE-Step : 413 fichiers), dont les imports sont LEURS dépendances — gradio, loguru, mlx… —, pas
     des usages de WAMA ; la librairie vendorisée est elle-même au registre. Les compter les
     attribuait à `common` et en faisait des candidats au semis.
+
+    Et hors des JUMELLES du bac à sable (2026-12-01) : des copies non versionnées de leur source,
+    dont les imports figés au jour de la copie ne disent rien de ce que WAMA utilise — leur source
+    est mesurée. Vécu au retrait de PyPDF2 : la copie de l'ancien lecteur du synthesizer, que rien
+    n'importe plus dans `synthesizer_01`, gardait la librairie « importée sans distribution ».
     """
     from django.conf import settings
+
+    from wama.common.sandbox import sandbox_labels
 
     base = _base_dir()
     vendor = getattr(settings, 'BACKEND_VENDOR_DIR', None)
     vendor = Path(vendor) if vendor else None
+    twins = set(sandbox_labels())
     for root in RACINES:
         for path in (base / root).rglob('*.py'):
             if EXCLUS & set(path.parts):
                 continue
             if vendor is not None and path.is_relative_to(vendor):
+                continue
+            parts = path.relative_to(base).parts
+            if len(parts) > 1 and parts[1] in twins:
                 continue
             yield path
 
