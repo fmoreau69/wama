@@ -28,13 +28,13 @@ voir le commentaire au-dessus de GROUPS.
 from wama.common.utils.app_metadata import keywords_palette
 from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
-from wama.common.utils.detections import DEPTH_SCALE, DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
+from wama.common.utils.detections import DEPTH_SPAN_M, DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
 )
 from wama.anonymizer.models import Media
-from wama.anonymizer.utils.model_config import DEPTH_SPEC, MODEL_SPEC
+from wama.anonymizer.utils.model_config import DEPTH_RESOLUTION, DEPTH_SPEC, MODEL_SPEC
 
 
 # Groupes de la modale ⚙ — CALQUÉS sur les sections du volet droit (la « bonne représentation ») :
@@ -188,9 +188,11 @@ PARAMS = derive_from_model(
         "depth_model": dict(
             type="select", label="Modèle de profondeur", icon="fa-layer-group", group="qualify",
             options_source="catalog", options_query=DEPTH_SPEC, options_auto=True,
+            options_resolution=DEPTH_RESOLUTION,
             help_source="anonymizer",
-            help_fallback={"auto": "Choisi au lancement selon le curseur Rapide ↔ Qualité et la "
-                                   "mémoire GPU libre."},
+            help_fallback={"auto": "Choisi au lancement parmi les modèles qui mesurent en mètres "
+                                   "(la profondeur floutée se règle en mètres), selon le curseur "
+                                   "Rapide ↔ Qualité et la mémoire GPU libre."},
             show_if={"field": "qualify_depth", "equals": True},
             stales=("qualify",),
         ),
@@ -212,16 +214,22 @@ PARAMS = derive_from_model(
         ),
         # Le PLAN à flouter (2026-11-28, étape 4 : « un curseur à deux poignées, le plan à
         # flouter, celui du milieu ») — le type commun `interval`. Ses repères sont les objets du
-        # document (`depth_positions`) : on voit où ils sont avant de borner. Remplace « Plans
+        # document (`depth_meters`) : on voit où ils sont avant de borner. Remplace « Plans
         # floutés » (premier plan / arrière-plan), dont il est la forme continue.
+        # En MÈTRES depuis le 2026-12-01 (décision de Fabien : « de 10 à 20 m, on prend de 0 à 10
+        # et de 20 m à l'infini ») : bouts ouverts, échelle logarithmique, la qualification par un
+        # modèle MÉTRIQUE (`depth_model`, `DEPTH_RESOLUTION`).
         "blur_depth_span": dict(
             type="interval", label="Profondeur floutée", icon="fa-layer-group", group="mode",
-            contexts=("item",), default={}, min=0, max=DEPTH_SCALE, step=1, unit="%",
-            min_label="Le plus proche", max_label="Le plus lointain", invertible=True,
-            options_from={"port": "detections", "property": "depth_positions"},
-            empty_label="La qualification avec profondeur dira où sont les objets.",
-            help="Les objets situés dans cette plage sont floutés, les autres restent nets. Les "
-                 "repères sous le curseur sont les objets trouvés.",
+            contexts=("item",), default={}, min=DEPTH_SPAN_M[0], max=DEPTH_SPAN_M[1], step="any",
+            unit="m", scale="log", open_ends=True, min_label="0 m", max_label="∞",
+            invertible=True,
+            options_from={"port": "detections", "property": "depth_meters"},
+            empty_label="La qualification avec profondeur, par un modèle qui mesure en mètres, "
+                        "dira où sont les objets.",
+            help="Distance à la caméra. Les objets situés dans cette plage sont floutés, les "
+                 "autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, "
+                 "jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés.",
             stales=("blur",),
         ),
         # Le SEUIL DE FLOUTAGE (2026-11-25, `ROADMAP §17quater`, décision de Fabien : « tout

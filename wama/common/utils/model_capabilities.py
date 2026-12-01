@@ -147,6 +147,9 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     # Détection / segmentation
     "classes":             "list[str] — classes détectables (YOLO)",
     "text_promptable":     "bool — segmentation par prompt texte (SAM3)",
+    # Profondeur monoculaire (2026-12-01) — le fait vit au moteur (`depth_engine.DEPTH_MODELS`,
+    # `metric_scale`), la découverte le porte ici ; une plage en mètres l'exige (`requires`).
+    "metric_depth":        "bool — la profondeur rendue est en MÈTRES, utilisable telle quelle ; False = à une échelle près",
     # Upscaling
     "scale":               "int — facteur d'agrandissement (x2, x4)",
     # Indices d'UI (champs de réglage pertinents pour ce moteur) — cf. enhancer

@@ -143,7 +143,7 @@ class WamaParamsFieldsTest(SimpleTestCase):
     def test_an_interval_fed_by_the_output_says_so_when_nothing_is_found(self):
         """Its marks come from the card's output (`options_from`) : without any, the slider would
         bound nothing — the field says why, and KEEPS its value."""
-        param = dict(self.SPAN, options_from={'port': 'detections', 'property': 'depth_positions'},
+        param = dict(self.SPAN, options_from={'port': 'detections', 'property': 'depth_meters'},
                      empty_label='La qualification dira où sont les objets.')
         html = self._render(param, {'blur_depth_span': {'low': 20, 'high': 60}})
         self.assertNotIn('type="range"', html)
@@ -194,6 +194,54 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.ctx.eval("out.checked = false; low.value = '0';")
         self.assertEqual({}, json.loads(self.ctx.eval(moved % ("high.value = '100'", 'high'))),
                          'the whole range, not inverted : no bound at all')
+
+    # ── …en MÈTRES : piste logarithmique et bouts ouverts (2026-12-01, la profondeur) ──────────
+
+    METRES = {'name': 'blur_depth_span', 'type': 'interval', 'label': 'Profondeur floutée',
+              'min': 0.5, 'max': 100, 'step': 'any', 'unit': 'm', 'scale': 'log', 'open_ends': True,
+              'invertible': True, 'min_label': '0 m', 'max_label': '∞'}
+
+    def test_a_logarithmic_interval_carries_positions_and_says_its_open_ends(self):
+        """Fabien (« de 10 à 20 m, on prend de 0 à 10 et de 20 m à l'infini ») : the handles carry a
+        POSITION on a logarithmic track (0,5 to 2 m takes the room of 25 to 100 m), the box its real
+        bounds ; a handle at an end leaves that side open, and the label says it."""
+        html = self._render(dict(self.METRES, choices=[[2, 2], [10, 10], [30, 30]]),
+                            {'blur_depth_span': {'low': 10, 'high': 20}})
+        self.assertIn('data-scale="log" data-min="0.5" data-max="100" data-open-ends="1"', html)
+        self.assertIn('class="wama-interval-low" min="0" max="1000" step="1" value="565"', html)
+        self.assertIn('class="wama-interval-high" min="0" max="1000" step="1" value="696"', html)
+        self.assertIn('left:26.20%', html, 'the 2 m object, on the logarithmic track')
+        self.assertIn('10 – 20 m', html)
+        said = lambda value: self._render(self.METRES, {'blur_depth_span': value})  # noqa: E731
+        self.assertIn('hors de 10 – 20 m', said({'low': 10, 'high': 20, 'outside': True}))
+        self.assertIn('jusqu’à 20 m', said({'low': 0.5, 'high': 20}))
+        self.assertIn('dès 10 m', said({'low': 10, 'high': 100}))
+        self.assertIn('en deçà de 10 m', said({'low': 10, 'high': 100, 'outside': True}))
+        self.assertNotIn('data-scale', self._render(self.SPAN), 'counter-proof : linear, as before')
+
+    def test_a_logarithmic_handle_posts_a_rounded_distance_and_both_ends_post_nothing(self):
+        self.ctx.eval(self.FAKES)
+        self.ctx.eval("""
+        var low = fakeInput(0), high = fakeInput(1000), out = fakeInput(0), said = { textContent: '' };
+        low.max = '1000'; high.max = '1000';
+        var ibox = fakeBox({ '.wama-interval-low': low, '.wama-interval-high': high,
+                             '.wama-interval-fill': { style: {} }, '.wama-interval-val': said,
+                             '.wama-interval-outside': out },
+                           { 'data-interval-for': 'hidden-id', 'data-unit': 'm', 'data-scale': 'log',
+                             'data-min': '0.5', 'data-max': '100', 'data-open-ends': '1' });
+        WamaParams.render(containerOf('[data-interval-for]', ibox), [], { context: 'item' });
+        """)
+        moved = "(function(){ %s; ibox.handlers.input({ target: %s }); return hiddenField.value; })()"
+        self.assertEqual({'low': 10, 'high': 100},
+                         json.loads(self.ctx.eval(moved % ("low.value = '565'", 'low'))),
+                         'two significant digits, as the server shows a distance')
+        self.assertEqual('dès 10 m', self.ctx.eval('said.textContent'))
+        self.assertEqual({'low': 10, 'high': 20, 'outside': True},
+                         json.loads(self.ctx.eval(moved % ("high.value = '696'; out.checked = true", 'high'))))
+        self.assertEqual('hors de 10 – 20 m', self.ctx.eval('said.textContent'))
+        self.ctx.eval("out.checked = false; high.value = '1000';")
+        self.assertEqual({}, json.loads(self.ctx.eval(moved % ("low.value = '0'", 'low'))),
+                         'both ends open, not inverted : no bound at all')
 
     def test_an_invertible_multiselect_swaps_its_boxes_in_one_gesture(self):
         """2026-11-28 (« the inversion per category of setting ») : one gesture swaps what is

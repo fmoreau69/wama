@@ -4926,10 +4926,43 @@ sont souvent les mêmes »*) ; puis B.
     la profondeur (`"outside"` dans la valeur). L'inversion d'ensemble (`blur_invert`) reste.
     ✅ *Confirmé par Fabien le 2026-12-01 : « L'inversion est pour chaque réglage l'inverse de la
     sélection. Pour la profondeur, si la sélection est de 10 à 20 m, on prend de 0 à 10 et de
-    20 m à l'infini » — ce que fait `within_depth_span` (`outside`). ⚠ La plage est en POSITIONS
+    20 m à l'infini » — ce que fait `within_depth_span` (`outside`). ⚠ La plage était en POSITIONS
     (0 le plus proche, 100 le plus lointain, échelle log), pas en mètres : ZoeDepth ne rend pas
     de mètres (`depth_engine.DEPTH_MODELS['zoedepth-kitti']['metric_scale'] = False`, échelle à
     ancrer) — question posée à Fabien.*
+    ✅ **Décision de Fabien (2026-12-01) : « (b) en mètres, puisque Depth Pro est le plus
+    rapide. »** Livré le jour même :
+    - **la plage en mètres** depuis la caméra (`detections.DEPTH_SPAN_M` = 0,5 à 100 m), bouts
+      OUVERTS — une poignée au plus près vaut « dès 0 m », au plus loin « jusqu'à l'infini » ;
+      l'exemple de Fabien (10 à 20 m inversé) floute 0–10 m et 20 m–∞ (`within_depth_span`). Les
+      repères sont les distances des objets (`depth_meters`, par objet, deux chiffres
+      significatifs comme le curseur, `depth_shown`) ; les positions de 0 à 100 sont retirées
+      (`REMOVAL_LEDGER R265`, 0 card ne portait de plage) ;
+    - **le type commun `interval` gagne deux déclarations** (`Param.scale = "log"`,
+      `Param.open_ends`, `INPUT_MODEL_MATCHING §7ter`) : piste logarithmique (0,5–2 m y prend la
+      place de 25–100 m) et bouts ouverts dits par le libellé (« dès 10 m », « en deçà de 10 m ») ;
+      le cas linéaire est inchangé ;
+    - **un modèle MÉTRIQUE** : la capacité de catalogue `metric_depth`, dérivée du moteur
+      (`model_registry._discover_depth_models` ← `DEPTH_MODELS[…]['metric_scale']`) ; le tirage
+      « auto » de la profondeur l'exige (`model_config.DEPTH_RESOLUTION`, affinage commun
+      `requires` ajouté à `auto_model.RESOLUTION_KEYS`, lu au lancement par
+      `tasks.depth_model_key` et par la prévision sous le select) ; repli : le modèle métrique du
+      moteur (`depth_engine.METRIC_DEPTH_MODEL`). Un modèle DÉSIGNÉ non métrique reste un choix de
+      l'utilisateur : la plage le dit sans effet (« la profondeur de cette qualification n'est pas
+      en mètres ») et les repères ne s'affichent pas. Effet : carte pleine, « auto » rend Depth Pro
+      au lieu de ZoeDepth (il était déjà tiré carte libre) — pic MESURÉ 3,7 Go, la déclaration du
+      catalogue dit 8 Go ;
+    - ⚠ **ce que le banc ne mesure pas** : l'exactitude des MÈTRES — `depth-order` mesure l'ordre.
+      Depth Pro est métrique par déclaration (et s'est montré aberrant derrière le vitrage du rig
+      du cam_analyzer, banc du 28/09) ; une mesure d'échelle (objets de taille connue, plaques)
+      reste à faire ;
+    - **pourquoi la vitesse avait « fluctué »** (question de Fabien) : le banc du 25/11 comptait le
+      CHARGEMENT dans le temps par image. Remesuré sur ses 23 images dans un processus neuf : le
+      premier `from transformers import AutoModelForDepthEstimation` coûte ~117 s (import et CUDA,
+      à travers `/mnt/d`), payés par le premier modèle chargé — Depth Pro ce jour-là (≈ 129 s / 23
+      ≈ 6 s par image). Ensuite : chargement 12 s (Depth Pro) et 8 s (ZoeDepth), 0,20 s et 0,41 s
+      par image. Ni un autre processus GPU (16 % d'occupation avant la mesure), ni la taille des
+      images. Consigné au moteur (`depth_engine`, en-tête de `DEFAULT_DEPTH_MODEL`).
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

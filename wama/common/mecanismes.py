@@ -2158,10 +2158,12 @@ MECHANISMS = (
               "ses pièces d'association au monde Data, `kinematics.track_association`) ; le seuil "
               "jugé par OBJET (`with_object_conf` : la meilleure confiance de l'objet, la règle "
               "« même objet » de `found_objects`, `_object_chains`). 2026-11-28 (étape 4) : la "
-              "PLACE d'un objet en profondeur, de 0 (le plus proche) à 100, par objet et sur une "
-              "échelle logarithmique (`depth_positions`, les repères d'un réglage `interval`), et "
-              "la sélection d'une PLAGE de profondeur (`within_depth_span`, un objet sans "
-              "profondeur jamais écarté) — à la place du choix premier plan / arrière-plan (R255)",
+              "sélection d'une PLAGE de profondeur (`within_depth_span`, un objet sans "
+              "profondeur jamais écarté) — à la place du choix premier plan / arrière-plan (R255) ; "
+              "en MÈTRES depuis le 2026-12-01 (décision de Fabien) : la distance d'un objet, par "
+              "objet (`depth_meters`, les repères d'un réglage `interval` à piste logarithmique et "
+              "bouts ouverts, `DEPTH_SPAN_M`), une qualification d'un modèle métrique exigée "
+              "(`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',

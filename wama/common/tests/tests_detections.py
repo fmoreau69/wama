@@ -887,13 +887,15 @@ class QualificationTest(SimpleTestCase):
         self.assertEqual([2], [f['i'] for f in kept['frames'] if any(
             d['label'] == 'face' for d in f['d'])])
         self.assertIs(out, dets.without_attributes(out, {'color': []}), 'nothing unticked')
-        self.assertEqual(('labels', 'colors', 'sizes', 'depth_positions', 'found_confidences'),
+        self.assertEqual(('labels', 'colors', 'sizes', 'depth_meters', 'found_confidences'),
                          OUTPUT_PROPERTIES['detections'],
                          'the attributes are read like the labels (`options_from`)')
 
-    def _depths(self, *depths):
-        """A two-frame video whose objects (one per depth) carry `attrs.depth` ; None : unmeasured."""
+    def _depths(self, *depths, metric=True):
+        """A two-frame video whose objects (one per depth) carry `attrs.depth` ; None : unmeasured.
+        `metric` : the depth model measured in metres (`depth_metric`, set by the qualification)."""
         doc = dets.new_document(media='video', width=400, height=100, fps=2, frame_count=2)
+        doc['depth_metric'] = metric
         for index in (0, 1):
             found = []
             for n, depth in enumerate(depths):
@@ -905,41 +907,56 @@ class QualificationTest(SimpleTestCase):
             dets.add(doc, index, found)
         return doc
 
-    def test_the_objects_are_placed_in_depth_between_the_nearest_and_the_farthest(self):
-        """2026-11-28 (step 4) : a POSITION from 0 (the nearest object) to 100 (the farthest), on
-        a logarithmic scale — in linear, one far object would crush all the others near 0 — so it
-        does not depend on the unit of the depth model."""
-        self.assertEqual([0, 34, 59, 100], dets.depth_positions(self._depths(2, 5, 10, 30)))
-        self.assertEqual([0, 34, 59, 100], dets.depth_positions(self._depths(0.2, 0.5, 1, 3)),
-                         'another unit, the same places')
-        self.assertEqual([], dets.depth_positions(self._depths(None, None)), 'no depth, no place')
-        self.assertEqual([], dets.depth_positions(self._depths(4, 4)),
-                         'one single depth : no plane to choose')
+    def test_the_objects_are_shown_at_their_distance_in_metres(self):
+        """2026-12-01 (Fabien : the span in METRES) : the distance of each object, as the slider
+        shows it (two significant digits) ; a depth that is not in metres shows nothing — it cannot
+        be bounded in metres."""
+        self.assertEqual([2, 5, 10, 30], dets.depth_meters(self._depths(2, 5, 10, 30)))
+        self.assertEqual([0.53, 1.3, 12, 57], dets.depth_meters(self._depths(0.534, 1.27, 12.4, 57.3)))
+        self.assertEqual([4], dets.depth_meters(self._depths(4, 4)), 'one distance, one mark')
+        self.assertEqual([], dets.depth_meters(self._depths(None, None)), 'no depth, no mark')
+        self.assertEqual([], dets.depth_meters(self._depths(2, 5, metric=False)),
+                         'a depth up to a scale factor is not a distance')
 
     def test_a_depth_span_keeps_the_objects_inside_it_and_never_drops_the_unmeasured(self):
         doc = self._depths(2, 5, 10, 30, None)
         labels = lambda d: [[round(x['box'][0] / 50) for x in f['d']] for f in d['frames']]  # noqa: E731
         self.assertIs(doc, dets.within_depth_span(doc, {}), 'no span : everything')
-        middle = dets.within_depth_span(doc, {'low': 30, 'high': 60})
+        middle = dets.within_depth_span(doc, {'low': 4, 'high': 12})
         self.assertEqual([[1, 2, 4], [1, 2, 4]], labels(middle),
-                         'the middle plane, and the object nobody measured')
+                         'from 4 to 12 m, and the object nobody measured')
         self.assertEqual(5, len(doc['frames'][0]['d']), 'the original is untouched')
         self.assertEqual([[0, 3, 4], [0, 3, 4]],
-                         labels(dets.within_depth_span(doc, {'low': 30, 'high': 60, 'outside': True})),
+                         labels(dets.within_depth_span(doc, {'low': 4, 'high': 12, 'outside': True})),
                          'inverted : what is OUTSIDE the span, the unmeasured one still kept')
-        self.assertEqual([[0, 1, 4], [0, 1, 4]], labels(dets.within_depth_span(doc, {'low': 0, 'high': 34})),
-                         'a bound is included as it is shown')
-        flat = self._depths(4, 4)
-        self.assertIs(flat, dets.within_depth_span(flat, {'low': 30, 'high': 60}),
-                      'no plane to choose : nothing is dropped without proof')
+        self.assertEqual([[0, 1, 3, 4], [0, 1, 3, 4]],
+                         labels(dets.within_depth_span(doc, {'low': 10, 'high': 20, 'outside': True})),
+                         "Fabien's example : 10 to 20 m inverted is 0 to 10 m and 20 m to infinity "
+                         '(a bound is included as it is shown : 10 m is in the span)')
+        unscaled = self._depths(2, 5, 10, 30, metric=False)
+        self.assertIs(unscaled, dets.within_depth_span(unscaled, {'low': 4, 'high': 12}),
+                      'not in metres : nothing is dropped without proof')
 
-    def test_an_object_keeps_its_place_in_depth_along_a_video(self):
+    def test_the_ends_of_the_depth_span_are_open(self):
+        """A handle at an END leaves that side open (`DEPTH_SPAN_M`) : at the nearest, from 0 m ;
+        at the farthest, to infinity — an object nearer than the track or beyond it is still in."""
+        nearest, farthest = dets.DEPTH_SPAN_M
+        doc = self._depths(0.3, 5, 300)
+        labels = lambda d: [round(x['box'][0] / 50) for x in d['frames'][0]['d']]  # noqa: E731
+        self.assertEqual([0, 1], labels(dets.within_depth_span(doc, {'low': nearest, 'high': 10})))
+        self.assertEqual([1, 2], labels(dets.within_depth_span(doc, {'low': 2, 'high': farthest})))
+        self.assertEqual([2], labels(dets.within_depth_span(doc, {'low': 50, 'high': 200})),
+                         'beyond the track is still the farthest end')
+        self.assertEqual([0, 2], labels(dets.within_depth_span(
+            doc, {'low': 2, 'high': 10, 'outside': True})), 'inverted, both open sides')
+
+    def test_an_object_keeps_its_distance_along_a_video(self):
         """Judged by OBJECT (the median of its measures), like a rank : a noisy measure on one
         frame does not make it blink in and out of the span."""
         doc = self._depths(2, 10, 30)
         doc['frames'][0]['d'][2]['attrs']['depth'] = 12     # one noisy frame for the far object
         doc['frames'][1]['d'][1].pop('attrs')               # the middle one unmeasured on a frame
-        kept = dets.within_depth_span(doc, {'low': 40, 'high': 80})
+        kept = dets.within_depth_span(doc, {'low': 5, 'high': 15})
         self.assertEqual([['o1'], ['o1']], [[d['track'] for d in f['d']] for f in kept['frames']])
 
     def test_a_concept_is_read_with_the_attributes_the_vocabularies_name(self):

@@ -272,7 +272,8 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         self.assertEqual('depthpro', loaded.call_args.kwargs['model_key'],
                          'loaded by its backend : the resource governor sees it')
         qualified = detections.read(os.path.join(self.root, self.media.qualified_file.name))
-        self.assertEqual([0, 100], detections.depth_positions(qualified))
+        self.assertTrue(qualified['depth_metric'], 'Depth Pro measures in metres')
+        self.assertEqual([2, 30], detections.depth_meters(qualified), 'the two faces, in metres')
         original = cv2.imread(str(self.input))
         near, far = (slice(8, 24), slice(8, 24)), (slice(40, 56), slice(40, 56))
 
@@ -281,31 +282,43 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
 
         self.assertGreater(min(changed(near), changed(far)), 20, 'without a span, both are blurred')
         before = self._started()
-        self._run(blur_depth_span={'low': 0, 'high': 50})
+        self._run(blur_depth_span={'low': 0.5, 'high': 10})
         after = self._started()
         self.assertEqual((before['detect'], before['qualify']), (after['detect'], after['qualify']),
                          'neither detected nor qualified again')
         self.assertNotEqual(before['blur'], after['blur'])
         self.assertGreater(changed(near), 20)
-        self.assertEqual(0, changed(far), 'the far face is outside the span : sharp')
-        self._run(blur_depth_span={'low': 0, 'high': 50, 'outside': True})
+        self.assertEqual(0, changed(far), 'the far face is beyond 10 m : sharp')
+        self._run(blur_depth_span={'low': 0.5, 'high': 10, 'outside': True})
         self.assertEqual(0, changed(near), 'inverted : the near face is the sharp one')
         self.assertGreater(changed(far), 20)
+        self._run(blur_depth_span={'low': 10, 'high': 20, 'outside': True})
+        self.assertGreater(min(changed(near), changed(far)), 20,
+                           "Fabien's example : 10 to 20 m inverted blurs 0 to 10 m and 20 m to infinity")
 
     def test_the_depth_model_is_the_one_of_the_card_else_the_common_draw_at_its_cursor(self):
         """« auto » is the draw of the COMMON selector among the installed models of the task, at
         the cursor the card's schema declares (`precision_level`) — never a model named here ;
-        nothing installed : the engine's measured default, which the route installs."""
-        media = Media(user=self.user, depth_model='huggingface:depthpro', precision_level=20)
-        self.assertEqual('huggingface:depthpro', tasks.depth_model_key(media))
+        since 2026-12-01 among the models that measure in METRES (the span is in metres), the
+        requirement the select's forecast reads too (`options_resolution`) ; nothing installed :
+        the engine's metric model, which the route installs."""
+        from wama.anonymizer.params import PARAMS_JSON
+        from wama.anonymizer.utils.model_config import DEPTH_RESOLUTION
+        media = Media(user=self.user, depth_model='huggingface:zoedepth-kitti', precision_level=20)
+        self.assertEqual('huggingface:zoedepth-kitti', tasks.depth_model_key(media),
+                         'a designated model stays the choice of the user')
         media.depth_model = 'auto'
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
                         return_value='huggingface:depthpro') as drawn:
             self.assertEqual('huggingface:depthpro', tasks.depth_model_key(media))
-        self.assertEqual(({'task': 'depth-estimation'}, 20),
-                         (drawn.call_args.kwargs['spec'], drawn.call_args.kwargs['quality_intent']))
+        self.assertEqual(({'task': 'depth-estimation'}, 20, ['metric_depth']),
+                         (drawn.call_args.kwargs['spec'], drawn.call_args.kwargs['quality_intent'],
+                          drawn.call_args.kwargs['requires']))
+        (select,) = [p for p in PARAMS_JSON if p['name'] == 'depth_model']
+        self.assertEqual(DEPTH_RESOLUTION, select['options_resolution'],
+                         'the forecast under the select draws like the launch')
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
-            self.assertEqual('huggingface:zoedepth-kitti', tasks.depth_model_key(media))
+            self.assertEqual('huggingface:depthpro', tasks.depth_model_key(media))
 
     def test_a_depth_model_no_backend_serves_fails_its_step_and_says_which(self):
         """No silent replacement by another model : the qualification step fails and names the

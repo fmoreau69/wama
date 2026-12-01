@@ -1582,6 +1582,11 @@ class ModelRegistry:
                 return
             depth_root = Path(depth_cfg)
             cached = depth_root.exists() and any(depth_root.rglob('*.safetensors'))
+            # Mesure-t-il en MÈTRES ? Le fait vit au moteur (`depth_engine.DEPTH_MODELS`,
+            # `metric_scale`) ; la capacité `metric_depth` le porte au catalogue, où le tirage le
+            # lit (`requires`, anonymizer, 2026-12-01). Le moteur est commun : aucune app importée.
+            from wama.common.backends.depth_engine import DEPTH_MODELS
+            metric = {key: bool(spec['metric_scale']) for key, spec in DEPTH_MODELS.items()}
             # Candidat retenu §[E] : Apple Depth Pro (métrique + focale estimée, natif transformers).
             # Retenu vs DA3 (2026-08-05) car intégration `AutoModelForDepthEstimation` sans package
             # custom, et l'intrinsèque estimé sert directement le re-calage du plan de sol. Une seule
@@ -1606,7 +1611,8 @@ class ModelRegistry:
                 # Vocabulaire canonique (model_capabilities) : tâche + entrées + modalités, comme
                 # SAM3/YOLO — pas de flag ad hoc, pour que select_model/matches_inputs filtrent.
                 capabilities={'task': 'depth-estimation', 'modalities': ['image', 'video'],
-                              'inputs_required': ['work_file']},
+                              'inputs_required': ['work_file'],
+                              'metric_depth': metric['depthpro']},
             )
             # ZoeDepth KITTI — défaut de la chaîne profondeur depuis le 2026-09-28 (banc sur les
             # images ENA : forme juste, échelle constante à ancrer ; Depth Pro aberrant sur ce rig).
@@ -1627,7 +1633,8 @@ class ModelRegistry:
                     is_downloaded=zoe_root.exists() and any(zoe_root.rglob('*.safetensors')),
                     extra_info={'install_dir': str(zoe_root)},     # cf. Depth Pro ci-dessus
                     capabilities={'task': 'depth-estimation', 'modalities': ['image', 'video'],
-                                  'inputs_required': ['work_file']},
+                                  'inputs_required': ['work_file'],
+                                  'metric_depth': metric['zoedepth-kitti']},
                 )
         except Exception as e:
             logger.debug(f"Could not discover depth models: {e}")

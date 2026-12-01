@@ -430,67 +430,71 @@ def without_attributes(doc: dict, skip) -> dict:
     return out
 
 
-#: L'étendue d'une POSITION en profondeur : 0 = l'objet le plus proche, 100 = le plus lointain.
-DEPTH_SCALE = 100
+#: L'étendue du curseur de PROFONDEUR, en MÈTRES depuis la caméra (2026-12-01, décision de
+#: Fabien : « si la sélection est de 10 à 20 m, on prend de 0 à 10 et de 20 m à l'infini ») —
+#: ses deux BOUTS sont OUVERTS : une poignée posée au plus près vaut « dès 0 m », une poignée posée
+#: au plus loin vaut « jusqu'à l'infini » (`within_depth_span`). Échelle logarithmique au curseur
+#: (`Param.scale`) : de 0,5 à 2 m y prend autant de place que de 25 à 100 m.
+DEPTH_SPAN_M = (0.5, 100)
 
 
-def _depth_positions(doc: dict) -> dict:
-    """`{id(détection): position}` de chaque détection dont l'OBJET porte une profondeur
-    (`attrs.depth`, `detection_attributes`) — sa place entre l'objet le plus proche (0) et le plus
-    lointain (`DEPTH_SCALE`) du document. Deux choix, dits ici une fois :
-      • par OBJET (la médiane de ses mesures, `_object_measures`) : un objet d'une vidéo garde sa
-        place d'une image à l'autre, comme pour un rang ;
-      • sur une échelle LOGARITHMIQUE : des objets à 2, 5, 10 et 30 m se rangent à 0, 34, 59 et
-        100 — en linéaire, un seul objet lointain écrase tous les autres près de 0. La position ne
-        dépend donc pas de l'unité : elle vaut pour un modèle de profondeur métrique ou non.
-    Vide quand le document n'a pas deux profondeurs distinctes : il n'y a pas de plan à choisir."""
-    from math import log
-    objects = _object_measures(doc)
-    depths = {det_id: measures['depth'] for det_id, measures in objects.items()
-              if (measures.get('depth') or 0) > 0}
-    if not depths:
+def _object_depths(doc: dict) -> dict:
+    """`{id(détection): mètres}` de chaque détection dont l'OBJET porte une profondeur
+    (`attrs.depth`, `detection_attributes`) — par OBJET, la médiane de ses mesures
+    (`_object_measures`) : un objet d'une vidéo garde sa distance d'une image à l'autre, comme pour
+    un rang. Vide quand la profondeur du document n'est pas en MÈTRES (`depth_metric`, posé par la
+    qualification d'après le modèle, `depth_engine.DEPTH_MODELS[…]['metric_scale']`) : une
+    profondeur à une échelle près ne se borne pas en mètres."""
+    if not doc.get('depth_metric'):
         return {}
-    near, far = min(depths.values()), max(depths.values())
-    if far <= near:
-        return {}
-    span = log(far) - log(near)
-    return {det_id: DEPTH_SCALE * (log(depth) - log(near)) / span
-            for det_id, depth in depths.items()}
+    return {det_id: measures['depth'] for det_id, measures in _object_measures(doc).items()
+            if (measures.get('depth') or 0) > 0}
 
 
-def depth_positions(doc: dict) -> list:
-    """Les POSITIONS en profondeur des objets du document (2026-11-28, `ROADMAP §17quater` étape
-    4), entières, sans doublon, de la plus proche à la plus lointaine — ce qu'un curseur de plage
-    montre sous lui (`Param.options_from`) pour qu'on voie où sont les objets. `[]` sans
-    profondeur."""
-    return sorted({int(round(position)) for position in _depth_positions(doc).values()})
+def depth_shown(meters: float) -> float:
+    """Une distance telle qu'elle est MONTRÉE et comparée : deux chiffres significatifs (0,534 →
+    0,53 ; 1,27 → 1,3 ; 12,4 → 12 ; 57,3 → 57) — la précision d'une profondeur monoculaire, et
+    celle du curseur (`wama-params.js`, `_roundShown`)."""
+    return float(f'{float(meters):.2g}')
+
+
+def depth_meters(doc: dict) -> list:
+    """Les DISTANCES des objets du document en mètres (2026-12-01, à la place des positions de 0 à
+    100 du 2026-11-28), arrondies comme le curseur les montre, sans doublon, de la plus proche à la
+    plus lointaine — ce qu'un curseur de plage montre sous lui (`Param.options_from`) pour qu'on
+    voie où sont les objets. `[]` sans profondeur en mètres."""
+    return sorted({depth_shown(depth) for depth in _object_depths(doc).values()})
 
 
 def within_depth_span(doc: dict, span) -> dict:
     """Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
-    d'un réglage `interval` (`{'low', 'high'}` sur `0…DEPTH_SCALE`, `'outside': True` pour garder
-    ce qui est hors d'elle ; `{}` : tout). Une copie, l'original intact, comme `without_labels`.
-    Un objet sans profondeur (pas qualifié, jamais mesuré) n'est JAMAIS écarté, et un document
-    sans plan à choisir (`_depth_positions`) reste entier : ce qu'on n'a pas vu n'est pas laissé
-    net."""
+    d'un réglage `interval` en mètres (`{'low', 'high'}` sur `DEPTH_SPAN_M`, dont les bouts sont
+    OUVERTS : `low` au plus près = dès 0 m, `high` au plus loin = jusqu'à l'infini ; `'outside':
+    True` pour garder ce qui est hors d'elle ; `{}` : tout). Une copie, l'original intact, comme
+    `without_labels`. Un objet sans profondeur (pas qualifié, jamais mesuré) n'est JAMAIS écarté,
+    et un document sans profondeur en mètres (`_object_depths`) reste entier : ce qu'on n'a pas vu
+    n'est pas laissé net."""
     if not span:
         return doc
+    nearest, farthest = DEPTH_SPAN_M
     try:
-        low, high = float(span.get('low', 0)), float(span.get('high', DEPTH_SCALE))
+        low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
     except (AttributeError, TypeError, ValueError):
         return doc
+    low = 0.0 if low <= nearest else low
+    high = float('inf') if high >= farthest else high
     outside = bool(span.get('outside'))
-    positions = _depth_positions(doc)
-    if not positions:
+    depths = _object_depths(doc)
+    if not depths:
         return doc
     out = dict(doc)
     out['frames'] = []
     for frame in doc.get('frames') or []:
         kept = []
         for det in frame.get('d') or []:
-            position = positions.get(id(det))
-            # Arrondie comme elle est montrée (`depth_positions`) : la borne incluse l'est vraiment.
-            if position is None or (low <= round(position) <= high) != outside:
+            depth = depths.get(id(det))
+            # Arrondie comme elle est montrée (`depth_meters`) : la borne incluse l'est vraiment.
+            if depth is None or (low <= depth_shown(depth) <= high) != outside:
                 kept.append(det)
         if kept:
             out['frames'].append({**frame, 'd': kept})

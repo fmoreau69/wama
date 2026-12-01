@@ -932,9 +932,39 @@
     if (typeof v === 'string') { try { v = JSON.parse(v || '{}'); } catch (e) { v = {}; } }
     return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
   }
-  function _intervalLabel(low, high, unit, outside) {
-    var text = _fmtNum(low, 2) + ' – ' + _fmtNum(high, 2) + (unit ? ' ' + unit : '');
+  // `open_ends` (2026-12-01, la profondeur en mètres : « de 0 à 10 et de 20 m à l'infini ») : une
+  // poignée posée à un BOUT laisse ce côté ouvert, et le libellé le dit (« dès 10 m »).
+  function _intervalLabel(low, high, unit, outside, openLow, openHigh) {
+    var u = unit ? ' ' + unit : '', a = _fmtNum(low, 2), b = _fmtNum(high, 2);
+    if (openLow && openHigh) return outside ? 'rien' : 'tout';
+    if (openLow) return (outside ? 'au-delà de ' : 'jusqu’à ') + b + u;
+    if (openHigh) return (outside ? 'en deçà de ' : 'dès ') + a + u;
+    var text = a + ' – ' + b + u;
     return outside ? 'hors de ' + text : text;
+  }
+  // La PISTE d'une plage : linéaire (les curseurs portent la valeur elle-même), ou LOGARITHMIQUE
+  // (`scale: "log"`, 2026-12-01 — de 0,5 à 2 m y prend la place de 25 à 100 m) : les curseurs
+  // portent alors une POSITION de 0 à INTERVAL_STEPS, la valeur s'en déduit, arrondie comme le
+  // serveur la montre (deux chiffres significatifs, `detections.depth_shown`).
+  var INTERVAL_STEPS = 1000;
+  function _roundShown(v) { return Number(Number(v).toPrecision(2)); }
+  function _intervalTrack(min, max, log) {
+    if (!(log && min > 0 && max > min)) {
+      return { log: false, toPos: function (v) { return v; }, toVal: function (pos) { return pos; } };
+    }
+    var span = Math.log(max / min);
+    return {
+      log: true,
+      toPos: function (v) {
+        var pos = Math.round(INTERVAL_STEPS * Math.log(Math.max(min, Math.min(max, v)) / min) / span);
+        return Math.max(0, Math.min(INTERVAL_STEPS, pos));
+      },
+      toVal: function (pos) {
+        if (pos <= 0) return min;
+        if (pos >= INTERVAL_STEPS) return max;
+        return Math.max(min, Math.min(max, _roundShown(min * Math.exp(pos / INTERVAL_STEPS * span))));
+      },
+    };
   }
   registerRenderer('interval', function (p, api) {
     var v = _intervalValue(api.value);
@@ -946,17 +976,26 @@
         '</div>' + hidden;
     }
     var min = Number(p.min != null ? p.min : 0), max = Number(p.max != null ? p.max : 100);
+    var track = _intervalTrack(min, max, p.scale === 'log');
     var low = (v.low != null && !isNaN(Number(v.low))) ? Number(v.low) : min;
     var high = (v.high != null && !isNaN(Number(v.high))) ? Number(v.high) : max;
     var outside = !!(p.invertible && v.outside);
-    var bounds = ' min="' + esc(min) + '" max="' + esc(max) + '" step="' + esc(p.step || 1) + '"';
+    var bounds = track.log
+      ? ' min="0" max="' + INTERVAL_STEPS + '" step="1"'
+      : ' min="' + esc(min) + '" max="' + esc(max) + '" step="' + esc(p.step || 1) + '"';
+    var pmin = track.toPos(min), pmax = track.toPos(max);
     var name = p.label || 'Plage';
     var ticks = marks.map(function (o) {
-      var at = (Number(o.value) - min) / ((max - min) || 1) * 100;
+      var at = (track.toPos(Number(o.value)) - pmin) / ((pmax - pmin) || 1) * 100;
       return (at >= 0 && at <= 100) ? '<i style="left:' + at.toFixed(2) + '%"></i>' : '';
     }).join('');
+    var ends = !!p.open_ends;
+    var scaleAttrs = (track.log ? ' data-scale="log" data-min="' + esc(min) + '" data-max="' + esc(max) + '"' : '') +
+      (ends ? ' data-open-ends="1"' : '');
+    var shown = _intervalLabel(low, high, p.unit || '', outside, ends && low <= min, ends && high >= max);
+    low = track.toPos(low); high = track.toPos(high);
     return '<div class="wama-interval' + (outside ? ' is-outside' : '') + '" data-interval-for="' +
-      api.id + '" data-unit="' + esc(p.unit || '') + '">' +
+      api.id + '" data-unit="' + esc(p.unit || '') + '"' + scaleAttrs + '>' +
       '<div class="wama-interval-track"><div class="wama-interval-rail">' +
       '<div class="wama-interval-fill"></div>' +
       '<div class="wama-interval-marks">' + ticks + '</div></div>' +
@@ -966,7 +1005,7 @@
       '" aria-label="' + esc(name) + ' : borne haute"></div>' +
       '<div class="d-flex justify-content-between small text-muted">' +
       '<span>' + esc(p.min_label || valueLabel(min, '', p.unit || '')) + '</span>' +
-      '<span class="wama-interval-val">' + esc(_intervalLabel(low, high, p.unit || '', outside)) + '</span>' +
+      '<span class="wama-interval-val">' + esc(shown) + '</span>' +
       '<span>' + esc(p.max_label || valueLabel(max, '', p.unit || '')) + '</span></div>' +
       (p.invertible
         ? '<div class="form-check small mb-0"><input class="form-check-input wama-interval-outside"' +
@@ -987,7 +1026,13 @@
       var lowEl = box.querySelector('.wama-interval-low'), highEl = box.querySelector('.wama-interval-high');
       var fill = box.querySelector('.wama-interval-fill'), label = box.querySelector('.wama-interval-val');
       var outsideEl = box.querySelector('.wama-interval-outside');
+      // Les curseurs portent des POSITIONS (`min`…`max` des inputs) ; une piste logarithmique dit
+      // ses vraies bornes sur la boîte (`data-min` / `data-max`), une linéaire les a sur ses inputs.
       var min = Number(lowEl.min), max = Number(lowEl.max);
+      var log = box.getAttribute('data-scale') === 'log';
+      var track = _intervalTrack(log ? Number(box.getAttribute('data-min')) : min,
+                                 log ? Number(box.getAttribute('data-max')) : max, log);
+      var ends = box.getAttribute('data-open-ends') === '1';
       function paint(moved) {
         var low = Number(lowEl.value), high = Number(highEl.value);
         if (low > high) {                      // la poignée bougée s'arrête à l'autre
@@ -1001,13 +1046,17 @@
         box.classList.toggle('is-outside', outside);
         // La poignée basse passe DESSUS quand les deux sont au maximum : sinon elle est inatteignable.
         lowEl.style.zIndex = (low >= max) ? 3 : '';
-        if (label) label.textContent = _intervalLabel(low, high, box.getAttribute('data-unit') || '', outside);
-        return { low: low, high: high, outside: outside };
+        var openLow = ends && low <= min, openHigh = ends && high >= max;
+        if (label) label.textContent = _intervalLabel(track.toVal(low), track.toVal(high),
+          box.getAttribute('data-unit') || '', outside, openLow, openHigh);
+        return { low: track.toVal(low), high: track.toVal(high), outside: outside,
+                 whole: low <= min && high >= max };
       }
       function write(moved) {
         var v = paint(moved);
-        var all = v.low <= min && v.high >= max && !v.outside;
-        hidden.value = JSON.stringify(all ? {} : (v.outside ? v : { low: v.low, high: v.high }));
+        var all = v.whole && !v.outside;
+        hidden.value = JSON.stringify(all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
+                                                             : { low: v.low, high: v.high }));
       }
       box.addEventListener('input', function (e) { write(e.target); });
       box.addEventListener('change', function (e) { write(e.target); });

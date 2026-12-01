@@ -1821,12 +1821,19 @@ classes et les descriptions (SAM3, LocateAnything).
   bornes ramenées dans celles du réglage et remises dans l'ordre, l'étendue entière redevient
   `{}`). Les choix lus sur la sortie (`options_from`) y sont des REPÈRES posés sous la piste — où
   sont les objets ; sans aucun, le champ dit son `empty_label` au lieu d'un curseur sans effet.
-  Pilote : `blur_depth_span` de l'anonymizer (« Profondeur floutée »), repères
-  `detections.depth_positions` — la place de chaque OBJET entre le plus proche (0) et le plus
-  lointain (100) du document, sur une échelle logarithmique (elle ne dépend pas de l'unité du
-  modèle de profondeur) ; le floutage ne garde que les objets de la plage
-  (`detections.within_depth_span`), un objet sans profondeur jamais écarté. Il remplace « Plans
-  floutés » (`REMOVAL_LEDGER R255`).
+  Pilote : `blur_depth_span` de l'anonymizer (« Profondeur floutée »), le floutage ne gardant que
+  les objets de la plage (`detections.within_depth_span`), un objet sans profondeur jamais écarté.
+  Il remplace « Plans floutés » (`REMOVAL_LEDGER R255`). **En MÈTRES depuis le 2026-12-01**
+  (décision de Fabien) : repères `detections.depth_meters` (la distance de chaque OBJET, deux
+  chiffres significatifs), ce qui a fait entrer deux déclarations au type (le cas linéaire est
+  inchangé) :
+  - `scale: "log"` — piste LOGARITHMIQUE : les curseurs portent une position de 0 à 1000, la
+    boîte ses vraies bornes (`data-min` / `data-max`) ; la valeur postée est la distance arrondie
+    comme le serveur la montre (`detections.depth_shown`, jumeau `_roundShown`) ;
+  - `open_ends: true` — une poignée posée à un BOUT laisse ce côté OUVERT, le libellé le dit
+    (« dès 10 m », « jusqu'à 20 m », « en deçà de 10 m » inversé) ; le LECTEUR serveur de la
+    valeur applique la même règle (`within_depth_span`, sur `DEPTH_SPAN_M` que le réglage
+    déclare). Les positions de 0 à 100 du 28/11 sont retirées (`REMOVAL_LEDGER R265`).
 - **L'INVERSION par réglage — `invertible` (2026-11-28 ; Fabien : « l'inversion par catégorie de
   réglage », à côté de l'inversion d'ensemble `blur_invert`)** : un `multiselect` reçoit un geste
   « Inverser » qui échange ses cases cochées et décochées — la valeur dit le résultat, aucun état

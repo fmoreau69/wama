@@ -74,6 +74,11 @@ MODEL_SPEC = {'task': ','.join(DETECTION_TASKS)}
 #: (`auto_model.model_for_task`).
 DEPTH_TASK = 'depth-estimation'
 DEPTH_SPEC = {'task': DEPTH_TASK}
+#: …et ce que « auto » EXIGE du modèle tiré (2026-12-01, décision de Fabien : la profondeur floutée
+#: se règle en MÈTRES) : une profondeur en mètres (capacité `metric_depth` du catalogue). Le select
+#: liste toute la tâche — un modèle désigné reste un choix de l'utilisateur, la plage le dit alors
+#: sans effet ; le lancement (`tasks.depth_model_key`) et la prévision sous le select lisent ceci.
+DEPTH_RESOLUTION = {'requires': ['metric_depth']}
 
 # =============================================================================
 # DESCRIPTIONS (source unique par-app — le registre les LIT, ne les hardcode plus ;

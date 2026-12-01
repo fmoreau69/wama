@@ -40,7 +40,12 @@ class DepthModelDeclarationTest(SimpleTestCase):
             info = reg._models.get(depth_engine.catalog_key(key))
             self.assertIsNotNone(info, key)
             self.assertEqual(info.platform_ref, spec['platform_ref'])
+            # 2026-12-01 : a span in METRES draws on this capability (`requires`) — the catalogue
+            # says what the engine declares, never a second statement of it.
+            self.assertIs(info.capabilities['metric_depth'], spec['metric_scale'], key)
         self.assertIn(depth_engine.catalog_key(), reg._models, 'the default has its catalogue line')
+        self.assertTrue(depth_engine.DEPTH_MODELS[depth_engine.METRIC_DEPTH_MODEL]['metric_scale'],
+                        'the fallback of a span in metres measures in metres')
 
 
 class DepthModelLoadingTest(SimpleTestCase):

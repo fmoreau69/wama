@@ -925,3 +925,44 @@ class DeclaredNeedsTest(TestCase):
             encoding='utf-8')
         self.assertIn("'needs=' + encodeURIComponent(pairs.join(','))", js)
         self.assertIn("n.el.addEventListener('change', refreshPreview)", js)
+
+
+class RequiredCapabilitiesTest(TestCase):
+    """2026-12-01 — the CAPABILITIES the drawn model must carry (`options_resolution.requires`, a
+    schema constant like `priority`) : the anonymizer's depth span is set in METRES, so its « auto »
+    draws among the models whose depth is metric only — at launch and in the forecast alike."""
+
+    URL = '/model-manager/api/models/options/'
+
+    # Two lines as the catalogue declares them (`model_registry._discover_depth_models`) : a line
+    # that no backend serves leaves the draw (`backend_missing`), the requirement would prove nothing.
+    LIGHT, METRIC = 'huggingface:zoedepth-kitti', 'huggingface:depthpro'
+
+    def setUp(self):
+        for key, vram, metric in ((self.LIGHT, 2.0, False), (self.METRIC, 8.0, True)):
+            AIModel.objects.create(
+                model_key=key, name=key.split(':')[1], model_type='vision', source='huggingface',
+                vram_gb=vram, is_available=True, is_downloaded=True, is_proposed=False,
+                composition={'runtime': {'engine': 'transformers'}},
+                capabilities={'task': 'depth-estimation', 'metric_depth': metric})
+        user = get_user_model().objects.create_user(username='requires_test', password='x')
+        self.client = Client()
+        self.client.force_login(user)
+
+    def test_the_draw_keeps_only_the_models_that_carry_the_required_capability(self):
+        from wama.common.utils.auto_model import RESOLUTION_KEYS, model_for_task, read_refinement
+        self.assertIn('requires', RESOLUTION_KEYS)
+        self.assertEqual(['metric_depth'], read_refinement('requires', 'metric_depth'))
+        self.assertEqual(self.LIGHT, model_for_task('depth-estimation', 'auto', quality_intent=0),
+                         'counter-proof : without the requirement, « fast » takes the lighter one')
+        self.assertEqual(self.METRIC, model_for_task('depth-estimation', 'auto', quality_intent=0,
+                                                     requires=['metric_depth']))
+
+    def test_the_forecast_says_the_model_the_launch_will_draw(self):
+        def preview(**query):
+            r = self.client.get(self.URL, {'task': 'depth-estimation', 'auto': '1',
+                                           'quality_intent': '0', **query})
+            self.assertEqual(200, r.status_code)
+            return r.json()['auto_preview']['id']
+        self.assertEqual(self.LIGHT, preview())
+        self.assertEqual(self.METRIC, preview(requires='metric_depth'))

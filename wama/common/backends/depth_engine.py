@@ -63,7 +63,17 @@ DEPTH_MODELS = {
 #   qualité (bootstrap apparié), Depth Pro le PLUS RAPIDE. Le tirage « auto » de l'anonymizer le
 #   lit désormais (`model_selector._without_costlier_twins`). Ce défaut-ci reste celui du
 #   cam_analyzer, choisi pour son rig (Depth Pro aberrant derrière vitrage, banc du 28/09).
+#   POURQUOI le 25/11 se trompait (remesuré le 2026-12-01 sur ses 23 images, processus neuf) : son
+#   chronomètre englobait le CHARGEMENT, divisé par 23 images. Le premier `from transformers import
+#   AutoModelForDepthEstimation` d'un processus coûte ~117 s (import + CUDA, à travers `/mnt/d`) ;
+#   le banc chargeait Depth Pro EN PREMIER, qui l'a payé seul (≈ 129 s / 23 ≈ 6 s par image).
+#   Une fois l'import fait : chargement Depth Pro 12 s, ZoeDepth 8 s ; par image 0,20 s contre
+#   0,41 s ; pic mémoire graphique 3,7 Go contre 2,2. Ni un autre processus GPU, ni la taille des
+#   images (326×580 à 2320×1304) n'y étaient pour quelque chose.
 DEFAULT_DEPTH_MODEL = 'zoedepth-kitti'
+#: Le modèle de ce moteur qui mesure en MÈTRES (`metric_scale`) — celui qu'une plage en mètres
+#: exige quand le catalogue n'en propose aucun d'installé (anonymizer, 2026-12-01).
+METRIC_DEPTH_MODEL = next(key for key, spec in DEPTH_MODELS.items() if spec['metric_scale'])
 
 # keep_loaded : un modèle de profondeur est coûteux à charger et identique pour toutes les
 # caméras/analyses → cache module (chargé 1×, réutilisé), patron `yolopv2_segmenter._MODEL_CACHE`.

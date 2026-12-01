@@ -222,7 +222,10 @@ def declared_cloud_keys(app_id: str, user):
 #: `specialization` (2026-10-28, le Translator) : la SPÉCIALITÉ exigée au tirage
 #: (`select_model(specialization=…)`) — un spécialiste n'entre jamais seul dans un lot
 #: généraliste ; la déclarer au schéma remplace l'argument qu'une glu passait à la main.
-RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization')
+#: `requires` (2026-12-01, l'anonymizer : une profondeur en mètres) : les CAPACITÉS que le modèle
+#: tiré doit porter (clés vraies de `capabilities`, la règle de `select_model(requires=…)`) — une
+#: constante du schéma, comme `priority`.
+RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization', 'requires')
 #: Les affinages à valeur UNIQUE (les autres sont des listes).
 SCALAR_RESOLUTION_KEYS = ('voice', 'specialization')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.

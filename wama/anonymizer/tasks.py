@@ -60,7 +60,8 @@ def qualify_eta(media):
     kind = 'vid' if unit == 'video_sec' else 'img'
     if getattr(media, 'qualify_depth', False):
         # Un modèle DÉSIGNÉ a sa propre clé (2026-11-28) : deux modèles de profondeur n'ont pas la
-        # même durée (ZoeDepth 1,1 s par image, Depth Pro 6,7 s) ; « auto » garde la clé d'avant.
+        # même durée (mesuré le 2026-12-01 : ZoeDepth 0,4 s par image, Depth Pro 0,2 s — les
+        # 1,1 s et 6,7 s du 25/11 comptaient le chargement) ; « auto » garde la clé d'avant.
         from wama.common.utils.auto_model import is_auto
         from wama.common.utils.model_keys import model_id
         chosen = getattr(media, 'depth_model', '')
@@ -74,13 +75,15 @@ def depth_model_key(media) -> str:
     §17quater` étape 4) : celui que la card désigne (`depth_model`), sinon le tirage du sélecteur
     commun parmi les modèles INSTALLÉS de la tâche (`auto_model.model_for_task`), arbitré par le
     curseur de la card — celui que son schéma déclare (`precision_level`), comme la prévision sous
-    le select. Aucun installé : le défaut mesuré du moteur, que la route installe."""
+    le select. Le tirage n'a que les modèles qui mesurent en MÈTRES (`DEPTH_RESOLUTION`, 2026-12-01 :
+    la profondeur floutée se règle en mètres). Aucun installé : le modèle métrique du moteur, que la
+    route installe."""
     from wama.common.backends import depth_engine
     from wama.common.utils.auto_model import model_for_task, quality_intent_of
-    from .utils.model_config import DEPTH_TASK
+    from .utils.model_config import DEPTH_RESOLUTION, DEPTH_TASK
     return (model_for_task(DEPTH_TASK, getattr(media, 'depth_model', ''), item=media,
-                           quality_intent=quality_intent_of(media, 'anonymizer'))
-            or depth_engine.catalog_key())
+                           quality_intent=quality_intent_of(media, 'anonymizer'), **DEPTH_RESOLUTION)
+            or depth_engine.catalog_key(depth_engine.METRIC_DEPTH_MODEL))
 
 
 def _record_output(media, written):
@@ -893,10 +896,18 @@ SKIPPED_ATTRIBUTES = {'blur_skip_colors': 'color', 'blur_skip_sizes': 'size'}
 
 
 def _said_depth_span(span) -> str:
-    """La plage de profondeur d'une card, dite à la console (« profondeur 20–60 % »)."""
-    from wama.common.utils.detections import DEPTH_SCALE
-    text = f"profondeur {span.get('low', 0):g}–{span.get('high', DEPTH_SCALE):g} %"
-    return f"hors de la {text}" if span.get('outside') else text
+    """La plage de profondeur d'une card, dite à la console (« profondeur 10–20 m », « profondeur
+    dès 10 m » : un bout du curseur est ouvert, `detections.DEPTH_SPAN_M`)."""
+    from wama.common.utils.detections import DEPTH_SPAN_M
+    nearest, farthest = DEPTH_SPAN_M
+    low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
+    if low <= nearest:
+        text = f"jusqu'à {high:g} m"
+    elif high >= farthest:
+        text = f"dès {low:g} m"
+    else:
+        text = f"{low:g}–{high:g} m"
+    return f"profondeur hors de « {text} »" if span.get('outside') else f"profondeur {text}"
 
 
 def blur_selection(media, doc, say=None) -> tuple:
@@ -951,12 +962,17 @@ def blur_selection(media, doc, say=None) -> tuple:
     skipped += [value for values in by_attribute.values() for value in values]
     if skipped:
         tell(f"Floutage : laissé net — {', '.join(skipped)}", 'info')
-    # …et le PLAN à flouter (2026-11-28, étape 4) : la plage de profondeur de la card — un objet
-    # sans profondeur reste flouté, un document sans plan à choisir reste entier.
+    # …et le PLAN à flouter (2026-11-28, étape 4 ; en mètres depuis le 2026-12-01) : la plage de
+    # profondeur de la card — un objet sans profondeur reste flouté, un document sans profondeur en
+    # mètres reste entier.
     span = getattr(media, 'blur_depth_span', None) or {}
     if span:
         within = detections.within_depth_span(doc, span)
-        if within is doc:
+        if within is doc and 'depth' in (doc.get('qualified') or ()) and not doc.get('depth_metric'):
+            tell("Floutage : plage de profondeur sans effet — la profondeur de cette qualification "
+                 "n'est pas en mètres (requalifier avec un modèle de profondeur métrique, ou "
+                 "« auto »).", 'warning')
+        elif within is doc:
             tell("Floutage : plage de profondeur sans effet — les objets n'ont pas "
                               "de profondeur (activer la qualification avec la profondeur).",
                      'warning')

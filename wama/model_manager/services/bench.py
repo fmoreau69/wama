@@ -868,8 +868,10 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
 
 
 # ── Profondeur : l'ORDRE des objets (2026-12-01) — ce dont l'anonymizer se sert ───────────────
-# L'anonymizer ne lit pas des mètres, il CLASSE : le plan d'un objet, son rang, sa place dans la
-# plage de profondeur floutée (`detections.depth_positions`). On mesure donc l'ordre, sans lidar :
+# L'anonymizer CLASSE : le plan d'un objet, son rang. (Sa plage de profondeur floutée se règle en
+# MÈTRES depuis le 2026-12-01, `detections.depth_meters` : ce banc ne mesure PAS l'exactitude des
+# mètres, seulement l'ordre — la plage n'admet qu'un modèle métrique, `metric_depth`, faute de
+# mesure de l'échelle à ce jour.) On mesure donc l'ordre, sans lidar :
 # sur un jeu de visages annotés (WIDER FACE val, la référence « vraies boîtes »), de deux visages
 # d'une même image dont l'un est nettement plus grand (`DEPTH_ORDER_RATIO`), le plus grand est le
 # plus proche. Une paire est MAL CLASSÉE quand le modèle ne le met pas devant — sa profondeur est
