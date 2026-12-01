@@ -26,9 +26,10 @@ urlpatterns = [
     # `upload-text/` retirée le 2026-11-27 : le texte saisi se dépose par `upload/`, sous `work_text`.
     # `text-preview/<pk>/` retirée le 2026-10-12 : la face Entrée de l'aperçu unifié sert le
     # texte (saisi, ou extrait du fichier), ouverte par le geste commun de la card.
-    # L'aperçu rend un FICHIER en une requête (chaîne de la synthèse) ; l'ancien flux SSE
-    # `voice-preview-stream/` est retiré le 2026-09-28.
-    path('voice-preview/', views.voice_preview, name='voice_preview'),
+    # « Écouter » (2026-12-01) : le texte de la card dit EN FLUX, la route `instant` de la capacité
+    # `instant_preview` ; elle remplace `voice-preview/` (les premiers mots en fichier, R266), qui
+    # remplaçait le flux SSE `voice-preview-stream/` (retiré le 2026-09-28).
+    path('instant/', views.instant, name='instant'),
     path('start/<int:pk>/', views.start, name='start'),
     path('start/<int:pk>/<str:process>/', views.start_process, name='start_process'),
     path('stop/<int:pk>/', views.stop, name='stop'),

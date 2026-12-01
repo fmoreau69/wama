@@ -1967,6 +1967,10 @@ APP_CATALOG = {
         'has_url_import': False,
         'has_youtube': False,
         'output_types': ('mp3', 'wav'),
+        # « Écouter » (2026-12-01, décision de Fabien, `CARD_DESIGN §11.8` exigence 6) : le résultat
+        # EN DIRECT de la card d'entrée — sa route `instant` dit le texte en FLUX ; un résultat
+        # SONORE (`output_types`) se demande au geste, pas à la frappe. Remplace l'aperçu de voix.
+        'instant_preview': True,
         'conventions': _conv(
             start=True,  # bouton de cycle commun ▶/⏹/↻ par card (clics délégués, synthesizer/js/index.js:13
                          #   + endpoint synthesizer:start) — l'ancien N/A datait d'avant le portage du

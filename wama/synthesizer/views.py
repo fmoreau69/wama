@@ -771,39 +771,37 @@ def batch_list(request):
     return JsonResponse({'batches': data})
 
 
-# ============= VOICE PREVIEW =============
+# ============= ÉCOUTER (le résultat EN DIRECT de la card d'entrée) =============
 
 @require_POST
-def voice_preview(request):
-    """Aperçu de la voix : les premiers mots du texte, rendus par LA chaîne de la synthèse.
+def instant(request):
+    """« Écouter » (2026-12-01, `CARD_DESIGN §11.8` exigence 6 — décision de Fabien, avis unanime du
+    concile du même jour) : le texte de la card, ENTIER, dit en FLUX dès son premier son, dans la
+    zone du résultat de la card d'entrée. La route `instant` de la capacité `instant_preview` ;
+    pour une app dont le résultat est un SON, la card l'appelle au geste « Écouter », pas à la
+    frappe (`wama-instant.js`, mode `listen`). Rien en file, rien en base.
 
-    Depuis le 2026-09-28 (CARD_DESIGN §11.11 Étape 3, note sur l'aperçu) : même nettoyage du
-    texte (`text_for_speech`), même tirage « auto », même voix, mêmes segments par moteur, même
-    assemblage et même vitesse/hauteur que le worker (`utils/speech_render`) — l'aperçu fait donc
-    entendre ce que la synthèse produira. Il remplace une chaîne à part (préparation en cache +
-    flux SSE de WAV en base64 recollés par le navigateur, en-têtes compris).
-
-    Le résultat est un FICHIER servi par URL, rangé comme les aperçus « pendant » des autres apps
-    (`output/partials/`, nom fixe réécrit à chaque aperçu), et la réponse a la forme d'un aperçu
-    commun (`url`, `mime_type`, `name`, `peaks`) : la page le rend par `renderInlinePreview` —
-    lecteur `WamaAudioPlayer`, onde dessinée des pics serveur, comme le transcriber.
-    """
+    La chaîne de la synthèse, sans en recopier une décision : même nettoyage du texte
+    (`text_for_speech`), même cascade des réglages (défauts du schéma ← réglages retenus ← le
+    POST, sans mémoire), même tirage « auto » et même voix (`resolve_tts_model`,
+    `speaker_wav_for`), mêmes pauses et même tirage (`speech_options`), même vitesse et même
+    hauteur — appliquées par la fréquence de lecture du flux, ce qui rend le son du fichier
+    (`common/tts/streaming.speech_stream_response`). Elle REMPLACE l'aperçu de voix (les premiers
+    mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266).
+    Hors du flux, par nature : le dialogue multi-voix de Higgs (rendu d'un bloc par le fichier)."""
     from wama.common.services.resource_governor import release_in_progress
     from wama.common.tts.service_client import TTSServiceLoadingError
+    from wama.common.tts.streaming import speech_stream_response
     from wama.common.tts.voice_refs import speaker_wav_for
-    from wama.common.utils.media_paths import get_app_media_path
     from wama.common.utils.tts_text import text_for_speech
-    from wama.common.utils.waveform import compute_peaks
-    from .utils.speech_render import preview_text, render_speech, resolve_tts_model
+    from .utils.speech_render import resolve_tts_model, speech_options
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    text = preview_text(text_for_speech(request.POST.get('text_content', '')))
+    text = text_for_speech(request.POST.get('instant_text', ''))
     if not text:
         return JsonResponse({'error': 'Le texte ne peut pas être vide'}, status=400)
-    # Les réglages de l'aperçu sont ceux que la synthèse aurait — la cascade COMMUNE (défauts du
-    # schéma ← réglages retenus ← le POST), sans rien mémoriser (2026-10-18 : vitesse, hauteur,
-    # voix et langue avaient chacune leur défaut écrit ici). Un nombre illisible est refusé par la
-    # porte commune, il n'est pas remplacé par un défaut en silence.
+    # Les réglages de l'écoute sont ceux que la synthèse aurait — la cascade COMMUNE, sans rien
+    # mémoriser ; un nombre illisible est refusé par la porte commune, jamais remplacé en silence.
     from wama.common.utils.param_schema import describe_refusals, schema_refusals
     refusals = schema_refusals(_SYNTH_PARAMS_JSON, request.POST)
     if refusals:
@@ -813,51 +811,25 @@ def voice_preview(request):
     if release_in_progress():
         return JsonResponse({'error': 'La carte graphique se libère : réessayez dans un instant.',
                              'busy': True}, status=503)
-
     default_model = VoiceSynthesis._meta.get_field('tts_model').get_default()
     voice_preset, language = chosen.get('voice_preset'), chosen.get('language')
-    speed, pitch = chosen.get('speed'), chosen.get('pitch')
     try:
         model = resolve_tts_model(chosen.get('tts_model') or default_model, voice_preset,
                                   chosen.get('quality_intent'), fallback=default_model)
-        speaker_wav = speaker_wav_for(model, voice_preset, user, language=language)
-        folder = Path(get_app_media_path('synthesizer', user.id, 'output')) / 'partials'
-        folder.mkdir(parents=True, exist_ok=True)
-        # Les PAUSES du volet (2026-10-18) viennent de la même cascade que le reste : l'aperçu
-        # fait entendre ce que la synthèse rendra.
-        final = render_speech(
-            text, str(folder / 'voice_preview.wav'),
-            model=model, language=language, voice_preset=voice_preset, speaker_wav=speaker_wav,
-            multi_speaker=request.POST.get('multi_speaker') == '1',
-            scene_description=request.POST.get('scene_description', ''),
-            speed=speed, pitch=pitch, read_timeout=60,
-            sentence_pause=chosen.get('sentence_pause'),
-            clause_pause=chosen.get('clause_pause'), sampling=sampling_options(chosen),
-            user=user)
+        return speech_stream_response(
+            text, model=model, language=language, voice_preset=voice_preset,
+            speaker_wav=speaker_wav_for(model, voice_preset, user, language=language),
+            options=speech_options(chosen.get('sentence_pause'), chosen.get('clause_pause'),
+                                   sampling_options(chosen)),
+            user=user, rate_factor=float(chosen.get('speed') or 1.0) * float(chosen.get('pitch') or 1.0),
+            read_timeout=60)
     except TTSServiceLoadingError:
         return JsonResponse({'error': 'Le service de synthèse vocale démarre : réessayez dans '
                                       'quelques secondes.', 'busy': True}, status=503)
     except (RuntimeError, ValueError) as exc:
         # La brique commune uniformise connexion/HTTP/délai en RuntimeError ; un moteur sans
-        # backend enregistré lève ValueError. Un aperçu ne réessaie pas : il le dit, vite.
+        # backend enregistré lève ValueError. Une écoute ne réessaie pas : elle le dit, vite.
         return JsonResponse({'error': str(exc)}, status=502)
-
-    import time
-    rel = os.path.relpath(final, settings.MEDIA_ROOT).replace('\\', '/')
-    peaks, duration = compute_peaks(final, buckets=400, dtype='uint8', with_duration=True)
-    label = dict(VoiceSynthesis._meta.get_field('tts_model').flatchoices).get(model, model)
-    return JsonResponse({
-        # `?v=` : le nom est fixe, le navigateur ne doit pas resservir l'aperçu précédent.
-        'url': f'{settings.MEDIA_URL}{rel}?v={int(time.time() * 1000)}',
-        'mime_type': 'audio/wav',
-        # Légende du lecteur commun (renderInlinePreview) : le moteur RÉEL, « auto » résolu.
-        'name': f'Aperçu — {label} · {len(text.split())} mots',
-        'peaks': peaks or [],
-        'duration': duration,
-        'model': model,
-        'model_label': label,
-        'word_count': len(text.split()),
-    })
 
 
 # ── Manipulation directe de la file (fabrique COMMUNE, variante liaison) ──────

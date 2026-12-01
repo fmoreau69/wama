@@ -115,6 +115,32 @@ class InstantResultCardTest(SimpleTestCase):
         self.assertIn('data-instant-input="ask"', zone)
         self.assertLess(html.index('id="ask"'), html.index('data-wama-live-result'))
 
+    def test_a_sound_is_listened_to_on_demand_and_a_text_follows_the_typing(self):
+        """2026-12-01 (« Écouter », the Synthesizer — CARD_DESIGN §11.8 exigence 6): the zone reads
+        the app's DECLARED output nature (`output_types` → `ports.entry.result`). A sound is asked
+        by a button and streamed (`data-instant-mode="listen"`), with nothing to copy; a text keeps
+        following the typing — the same card, no app name."""
+        from django.template.loader import render_to_string
+
+        from wama.common.app_registry import APP_CATALOG
+
+        def zone(outputs):
+            entry = dict(APP_CATALOG['composer'], output_types=outputs)
+            with mock.patch.dict(APP_CATALOG, {'composer': entry}), \
+                    mock.patch('wama.common.app_registry.app_instant_preview', return_value=True), \
+                    mock.patch('django.urls.reverse', return_value='/composer/instant/'):
+                html = render_to_string('common/_new_item_card_v4.html',
+                                        {'app_id': 'composer', 'prompt_input_id': 'ask'})
+            return html[html.index('data-wama-live-result'):]
+        sound, text = zone(('wav',)), zone(('txt',))
+        self.assertIn('data-instant-mode="listen"', sound)
+        self.assertIn('data-instant-listen', sound)
+        self.assertNotIn('data-instant-text', sound)
+        self.assertNotIn('data-live-copy', sound, 'a sound has nothing to copy')
+        self.assertNotIn('data-instant-mode', text)
+        self.assertIn('data-instant-text', text)
+        self.assertIn('data-live-copy', text)
+
     def test_the_brick_parses_in_v8(self):
         """Un .js ne casse jamais à la compilation : V8 fait foi (AGENTS.md §JS) — parse sans
         exécuter, la brique touchant au DOM."""

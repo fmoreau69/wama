@@ -56,17 +56,9 @@ bas du volet — jamais masquées.{% endcomment %}
 revient à la voix par défaut et réactive les moteurs grisés. Greffée sous la voix.{% endcomment %}
 <span id="voiceChip" class="d-block mt-1" style="display:none"></span>
 
-{% comment %}APERÇU DE LA VOIX — venu de la card d'entrée le 2026-09-28 (CARD_DESIGN §11.11 Étape 3 (b)) :
-il fait entendre les RÉGLAGES au-dessus (voix, vitesse, hauteur) sur le texte de la card. Hors de
-`#voicePresetGroup`, que Higgs masque : l'aperçu vaut pour tous les moteurs.
-Rendu COMMUN depuis le même jour : `previewAudioContainer` est l'hôte de `renderInlinePreview`
-(lecteur `WamaAudioPlayer` + onde des pics serveur) — plus de barre ni d'`<audio>` maison.{% endcomment %}
-<div id="voicePreviewZone" class="mb-3">
-    <button type="button" class="btn btn-outline-info btn-sm w-100" id="previewTextBtn">
-        <i class="fas fa-headphones"></i> Aperçu de la voix
-    </button>
-    <div id="previewAudioContainer" style="display:none;" class="mt-2"></div>
-</div>
+{% comment %}L'APERÇU DE LA VOIX (bouton du volet, 2026-09-28) est RETIRÉ le 2026-12-01 (R266) : « Écouter »,
+dans la zone du résultat de la card d'entrée, dit le texte ENTIER en flux avec ces réglages
+(`views.instant`, capacité `instant_preview`).{% endcomment %}
 
 <!-- Reset Button -->
 <button class="btn btn-outline-secondary btn-sm w-100" id="resetOptions">
@@ -93,9 +85,10 @@ prompt, SOIT d'un fichier de travail (décision de Fabien : « ça fait la même
   • onglet « Lot » (fichier de lot, intention déclarée) ;
   • PAS d'onglet voix : la voix de référence est le réglage `voice_preset` (volet, modale,
     inspecteur — `app_ports_carried_elsewhere`).
-Le titre reste dans la zone étendue (il nomme l'ENTRÉE ; voix, vitesse et aperçu : volet).{% endcomment %}
+Le titre reste dans la zone étendue (il nomme l'ENTRÉE ; voix, vitesse : volet). « Écouter » lit ces réglages
+(`instant_params_id`, l'hôte du volet que lit `WamaParams.read`).{% endcomment %}
 {% url 'synthesizer:batch_template' as synth_batch_template_url %}
-{% include 'common/_new_item_card_v4.html' with app_id='synthesizer' drop_zone_id='dropZoneSynthesizer' file_input_id='fileInput' folder_input_id='synthFolderInput' formats_label='Texte à synthétiser — TXT · PDF · DOCX · CSV · MD' show_batch_bar=True batch_template_url=synth_batch_template_url prompt_input_id='textContent' prompt_rows=2 prompt_placeholder='✍️ Écrivez le texte à synthétiser — ou déposez un fichier de travail' primary_btn_id='submitTextBtn' primary_btn_label='Ajouter à la file' primary_btn_icon='fa-plus' extra_zone_template='synthesizer/_new_item_extra.html' collapsible=True %}
+{% include 'common/_new_item_card_v4.html' with app_id='synthesizer' drop_zone_id='dropZoneSynthesizer' file_input_id='fileInput' folder_input_id='synthFolderInput' formats_label='Texte à synthétiser — TXT · PDF · DOCX · CSV · MD' show_batch_bar=True batch_template_url=synth_batch_template_url prompt_input_id='textContent' prompt_rows=2 prompt_placeholder='✍️ Écrivez le texte à synthétiser — ou déposez un fichier de travail' primary_btn_id='submitTextBtn' primary_btn_label='Ajouter à la file' primary_btn_icon='fa-plus' extra_zone_template='synthesizer/_new_item_extra.html' collapsible=True instant_params_id='synthPanelParams' %}
 
 
 {# Barre globale + ETA agrégée — brique commune (balayage bleu/vert permanent, toujours visible). #}
@@ -146,7 +139,6 @@ son pied, avec le libellé de relance qu'elle portait. La modale écrite dans ce
         urls: {
             upload: "{% url 'synthesizer:upload' %}",
             consolidate: "{% url 'synthesizer:consolidate' %}",
-            voicePreview: "/synthesizer/voice-preview/",
             start: "/synthesizer/start/",
             stop: "/synthesizer/stop/",
             progress: "/synthesizer/progress/",
@@ -218,7 +210,6 @@ window.SYNTH_PARAMS_SCHEMA = {{ params_json|script_json }};
     graft('inputMatchStatus', row('tts_model'), 'beforeend');
     graft('higgsOptions', row('quality_intent') || row('tts_model'), 'afterend');
     graft('voiceChip', voice, 'beforeend');
-    graft('voicePreviewZone', row('pitch'), 'afterend');
 })();
 
 // Inspecteur CONTEXTUEL (volet droit) : la section params (#synthPanelParams) devient « Réglages de

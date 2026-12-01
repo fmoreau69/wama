@@ -680,11 +680,6 @@ tr[data-status="failed"] .status {
     gap: 5px;
 }
 
-.voice-preview-btn {
-    padding: 5px 10px;
-    font-size: 0.875rem;
-}
-
 /*  === ALERTS === */
 .alert {
     border-radius: 10px;

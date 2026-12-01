@@ -17,6 +17,7 @@
       "has_url_import": false,
       "has_youtube": false,
       "inspector": true,
+      "instant_preview": true,
       "layout": true,
       "multi_format_download": null,
       "settings_modal_item": true
@@ -1874,6 +1875,7 @@
         "help",
         "import_individual_from_path",
         "index",
+        "instant",
         "merge",
         "move_to_batch",
         "progress",
@@ -1885,15 +1887,9 @@
         "start_process",
         "stop",
         "update_settings",
-        "upload",
-        "voice_preview"
+        "upload"
       ],
       "extra_routes": [
-        {
-          "name": "voice_preview",
-          "pattern": "voice-preview/",
-          "view": "views.voice_preview"
-        },
         {
           "name": "start",
           "pattern": "start/<int:pk>/",

@@ -729,28 +729,20 @@ def _tts_stream_response(text: str, voice: dict, options: dict, user):
     `StreamingHttpResponse` — ou None si le service ne répond pas (l'appelant rend la réponse
     entière). `X-Spoken` : le texte EFFECTIVEMENT dit, encodé pour un en-tête (l'écho de la voix se
     reconnaît sur lui)."""
+    # La réponse COMMUNE (`common/tts/streaming`, 2026-12-01) — celle d'« Écouter » des apps de
+    # synthèse aussi ; seule la politique (repli sur la réponse entière) est d'ici.
     try:
-        from urllib.parse import quote
-
-        from django.http import StreamingHttpResponse
-
-        from wama.common.tts.service_client import tts_stream_via_service
+        from wama.common.tts.streaming import speech_stream_response
         from wama.common.tts.voice_refs import speaker_wav_for
-        rate, chunks = tts_stream_via_service(
-            text, voice['model'], language=voice['language'], voice_preset=voice['voice_preset'],
+        return speech_stream_response(
+            text, model=voice['model'], language=voice['language'],
+            voice_preset=voice['voice_preset'],
             speaker_wav=speaker_wav_for(voice['model'], voice['voice_preset'], user,
                                         language=voice['language']),
-            options=options, user=user)
+            options=options, user=user, spoken=True)
     except Exception as e:
         logger.info(f"[kokoro_tts] flux indisponible ({e}) → réponse entière")
         return None
-    response = StreamingHttpResponse(chunks, content_type='audio/L16')
-    response['X-Sample-Rate'] = str(rate)
-    response['X-Spoken'] = quote(text)
-    # Aucun tampon entre le service et le navigateur (proxy frontal compris) : c'est tout l'objet.
-    response['X-Accel-Buffering'] = 'no'
-    response['Cache-Control'] = 'no-cache'
-    return response
 
 
 @require_http_methods(["POST"])

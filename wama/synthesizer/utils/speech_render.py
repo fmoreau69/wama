@@ -5,11 +5,14 @@ POURQUOI. L'aperçu de voix avait sa propre chaîne (vue SSE + cache + découpag
 concaténation des WAV côté navigateur, en-têtes compris) : il n'entendait donc pas ce que la
 synthèse produirait — texte non nettoyé, modèle « auto » envoyé tel quel au service, options
 Higgs ignorées, pas de limite de segment par moteur (CARD_DESIGN §11.11 Étape 3, note sur
-l'aperçu). Le worker et l'aperçu appellent désormais les mêmes fonctions ; seul le TEXTE diffère
-(tout le document / ses `PREVIEW_WORDS` premiers mots).
+l'aperçu). Le worker et l'aperçu appellent désormais les mêmes fonctions.
+Depuis le 2026-12-01, l'aperçu (20 puis 50 premiers mots rendus en fichier) est REMPLACÉ par
+« Écouter » dans la card d'entrée (`views.instant`, `CARD_DESIGN §11.8` exigence 6) : le texte
+ENTIER, en flux par la voix commune ; il emprunte d'ici le tirage du modèle et les options
+(`resolve_tts_model`, `speech_options`).
 
 Ce qui reste hors d'ici, par nature : la POLITIQUE d'attente d'un service pas encore chaud (le
-worker réessaie par Celery, l'aperçu échoue vite) et le nettoyage du texte, fait en amont par la
+worker réessaie par Celery, l'écoute échoue vite) et le nettoyage du texte, fait en amont par la
 brique commune `text_for_speech` (l'extracteur de document l'appelle pour la synthèse).
 
 ⚠ Candidate au commun (`common/tts/`) dès qu'une 2ᵉ app l'adopte : l'avatarizer fait UN appel
@@ -36,8 +39,6 @@ CHUNK_LIMITS = {  # wama:redondance-ok — limites de segment par moteur (info n
 DEFAULT_CHUNK_CHARS = 800
 #: Silence posé entre deux segments assemblés (ms).
 CHUNK_GAP_MS = 200
-#: Taille d'un aperçu : assez pour entendre la voix, assez court pour répondre en secondes.
-PREVIEW_WORDS = 50
 
 
 def resolve_tts_model(model, voice_preset, quality_intent, fallback):
@@ -87,11 +88,14 @@ def split_text_into_chunks(text, max_chars):
     return chunks
 
 
-def preview_text(text):
-    """Les `PREVIEW_WORDS` premiers mots — suivis de « ... » si le texte continue."""
-    words = (text or '').split()
-    head = ' '.join(words[:PREVIEW_WORDS])
-    return head + ('...' if len(words) > PREVIEW_WORDS else '')
+def speech_options(sentence_pause=0.0, clause_pause=0.0, sampling=None) -> dict:
+    """Les `options` qu'une synthèse passe au service — ses PAUSES bornées et ses réglages de
+    TIRAGE (`param_schema.sampling_options`). UNE construction pour le fichier (`render_speech`)
+    et pour l'écoute en flux de la card (`views.instant`, 2026-12-01) : ce qu'on entend en
+    direct est ce que la synthèse rendra."""
+    from wama.common.backends.tts_base import bounded_pause
+    return {'sentence_pause': bounded_pause(sentence_pause),
+            'clause_pause': bounded_pause(clause_pause), **sampling_options(sampling or {})}
 
 
 def render_speech(text, output_path, *, model, language, voice_preset, speaker_wav=None,
@@ -140,10 +144,8 @@ def render_speech(text, output_path, *, model, language, voice_preset, speaker_w
     say(f'Génération audio: {len(chunks)} segment(s) via service TTS...')
 
     extra = {} if read_timeout is None else {'read_timeout': read_timeout}
-    from wama.common.backends.tts_base import bounded_pause
-    sentence_pause, clause_pause = bounded_pause(sentence_pause), bounded_pause(clause_pause)
-    options = {'sentence_pause': sentence_pause, 'clause_pause': clause_pause,
-               **sampling_options(sampling or {})}
+    options = speech_options(sentence_pause, clause_pause, sampling)
+    sentence_pause = options['sentence_pause']
     gap_ms = int(sentence_pause * 1000) if sentence_pause else CHUNK_GAP_MS
     total = len(chunks)
     combined = AudioSegment.empty()

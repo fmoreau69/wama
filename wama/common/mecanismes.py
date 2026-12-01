@@ -405,9 +405,13 @@ MECHANISMS = (
               "du client depuis le 2026-10-28 (`service.py`, ex-`tts_service.py` à la racine). "
               "Et la voix AU FIL DE L'EAU (2026-10-28) : `tts_stream_via_service` → POST "
               "/tts/stream (PCM 16 bits, `TTSBackend.synthesize_stream`), joué par le canal "
-              "commun (`WamaApp.Speech.stream`) ou l'avatar (`WamaAvatar.streamPlayer`)",
+              "commun (`WamaApp.Speech.stream`) ou l'avatar (`WamaAvatar.streamPlayer`) ; UNE "
+              "réponse en flux vers le navigateur (`streaming.speech_stream_response`, 2026-12-01) "
+              "pour la voix de l'assistant et « Écouter » d'une app de synthèse — vitesse et "
+              "hauteur par la fréquence de lecture",
               'wama/common/tts/service_client.py', 'docs/construction/ui/MODES_QUEUE_UX.md §2bis',
-              annexes=('wama/common/tts/service.py', 'wama/common/tests/tests_tts_stream.py')),
+              annexes=('wama/common/tts/service.py', 'wama/common/tts/streaming.py',
+                       'wama/common/tests/tests_tts_stream.py')),
     Mechanism('tts_vocabulary', 'Vocabulaire TTS partagé',
               "Le JEU DE CHOIX unique de la parole synthétique — moteurs, langues, presets de "
               "voix, cartes moteur↔langue — et sa résolution (voix pour une langue, langue "
@@ -3159,7 +3163,10 @@ MECHANISMS = (
               "`instant_result_url`) ; une source, la route `instant` du manifeste, d'où dérivent "
               "la vue générée (la glu `tasks.instant_result` sur un élément NON enregistré, "
               "réglages par la cascade de l'ajout), sa route et le trou de glu. Délai de saisie, "
-              "seule la dernière réponse s'affiche (`CARD_DESIGN §11.11 D bis`)",
+              "seule la dernière réponse s'affiche (`CARD_DESIGN §11.11 D bis`). Un résultat SONORE "
+              "(nature de sortie déclarée, `ports.entry.result`, 2026-12-01) se demande au geste "
+              "« Écouter » et se joue EN FLUX (mode `listen`) — le Synthesizer, qui y a perdu son "
+              "aperçu de voix (R266)",
               'wama/common/static/common/js/wama-instant.js', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/tests/tests_instant_result.py',),
               depends_on=('new_item_card',)),

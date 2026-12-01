@@ -403,69 +403,21 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!textContent) return;
         // Entrée (sans Maj) ne saute plus vers la voix rapide : elle n'existe plus. Le texte
         // est l'entrée, la touche ne doit pas y insérer un saut de ligne involontaire —
-        // on donne la main au bouton d'aperçu, geste suivant le plus probable.
+        // on donne la main à « Écouter », geste suivant le plus probable : le bouton de la zone
+        // du résultat de SA card (`WamaInputSlots.resultZone`, 2026-12-01 — ex-aperçu du volet).
         textContent.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                const preview = document.getElementById('previewTextBtn');
-                if (preview) preview.focus();
+                const zone = window.WamaInputSlots && WamaInputSlots.resultZone(textContent);
+                const listen = zone && zone.querySelector('[data-instant-listen]');
+                if (listen) listen.focus();
             }
         });
     })();
 
-    // ── Aperçu de la voix — alignée sur le COMMUN le 2026-09-28 ────────────────────────────
-    // Le serveur rend les premiers mots par LA chaîne de la synthèse (`utils/speech_render`) et
-    // renvoie un aperçu de la forme COMMUNE (`url`, `mime_type`, `peaks`) ; la page ne fait que :
-    //   • réserver le canal de parole (`WamaApp.Speech.claim`) — un 2ᵉ clic ABANDONNE la requête
-    //     en vol, et une réponse périmée n'est jamais rendue ;
-    //   • rendre par `WamaMediaPreview.renderInline` — lecteur `WamaAudioPlayer`, onde
-    //     dessinée des pics serveur, exclusivité (page, onglets, voix) comprise ;
-    //   • lancer la lecture (`WamaAudioPlayer.play`), geste demandé par le clic.
-    // La légende du lecteur (`name`) dit le moteur RÉEL — « auto » résolu — et le nombre de mots.
-    // Ce qui vivait ici : flux SSE, WAV base64 recollés EN-TÊTES COMPRIS, `<audio>` nu.
-    const previewTextBtn = document.getElementById('previewTextBtn');
-    const PREVIEW_PLAYER = 'synthVoicePreview';
-
-    if (previewTextBtn) {
-        previewTextBtn.addEventListener('click', async () => {
-            const textContent = document.getElementById('textContent').value.trim();
-            if (!textContent) {
-                WamaApp.toast('Veuillez entrer du texte pour générer un aperçu.', 'warning');
-                return;
-            }
-            const host = document.getElementById('previewAudioContainer');
-            const turn = WamaApp.Speech.claim();
-            const label = previewTextBtn.innerHTML;
-            previewTextBtn.disabled = true;
-            previewTextBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Génération...';
-            try {
-                const formData = new FormData();
-                formData.append('text_content', textContent);
-                appendPanelSettings(formData);
-                const response = await fetch(URLS.voicePreview, {
-                    method: 'POST', headers: { 'X-CSRFToken': csrfToken },
-                    body: formData, signal: turn.signal,
-                });
-                const data = await response.json();
-                if (!turn.valid()) return;
-                if (!response.ok || !data.url) {
-                    WamaApp.toast(data.error || "Échec de l'aperçu", data.busy ? 'warning' : 'error');
-                    return;
-                }
-                host.dataset.playerId = PREVIEW_PLAYER;
-                host.style.display = 'block';
-                WamaMediaPreview.renderInline(host, data, true);
-                WamaAudioPlayer.play(PREVIEW_PLAYER);
-            } catch (error) {
-                // Abandon par un 2ᵉ clic ou une autre lecture : rien à signaler.
-                if (error && error.name === 'AbortError') return;
-                WamaApp.toast('Erreur: ' + error.message, 'error');
-            } finally {
-                previewTextBtn.disabled = false;
-                previewTextBtn.innerHTML = label;
-            }
-        });
-    }
+    // ── L'aperçu de la voix du volet est RETIRÉ le 2026-12-01 (R266) : « Écouter », dans la
+    // zone du résultat de la card d'entrée, dit le texte ENTIER en flux par la chaîne de la
+    // synthèse (`views.instant`, `wama-instant.js` mode `listen`).
 
     // Helper functions
     function escHtml(s) {

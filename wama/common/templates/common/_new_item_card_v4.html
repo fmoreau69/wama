@@ -379,7 +379,8 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% comment %}LA ZONE DU RÉSULTAT EN DIRECT — rien n'y est mis en file : « Ajouter à la file »
         reste le seul geste qui crée (geste explicite, 2026-11-25).
         · `instant_preview` (§11.11 D bis, 2026-10-16) : le résultat suit la frappe de la consigne
-          (`wama-instant.js`, route `instant` de l'app) ;
+          (`wama-instant.js`, route `instant` de l'app) ; un résultat SONORE (`ports.entry.result`, la
+          nature de sortie déclarée, 2026-12-01) se demande au geste « Écouter » et se joue en flux ;
         · `has_live_input` : l'app écrit ce qu'elle entend dans `[data-live-output]` et son état dans
           `[data-live-state]`, trouvés depuis son bouton (`WamaInputSlots.resultZone`) — la page ne
           passe aucun id ; le texte d'attente nomme le bouton de la card (`live_label`). Repliée dans
@@ -387,17 +388,27 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
           toujours montrée dans « Direct ».{% endcomment %}
         <section class="wama-entry-out{% if not instant_url %} is-idle{% endif %}" data-wama-live-result aria-label="Résultat en direct">
             <div class="wama-entry-out-head">
-                <span>{% if has_live %}Entendu en direct{% else %}Résultat{% endif %}</span>
+                <span>{% if has_live %}Entendu en direct{% elif ports.entry.result == 'audio' %}Écoute{% else %}Résultat{% endif %}</span>
                 {% if has_live %}<small class="text-muted ms-auto" data-live-state>En attente…</small>{% endif %}
+                {% if has_live or ports.entry.result != 'audio' %}
                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1{% if not has_live %} ms-auto{% endif %}" data-live-copy title="Copier le résultat">
                     <i class="fas fa-copy" aria-hidden="true"></i>
                 </button>
+                {% endif %}
             </div>
             {% if instant_url and ports.entry.prompt %}
             <div class="wama-instant" data-wama-instant data-instant-url="{{ instant_url }}"
                  data-instant-input="{{ prompt_input_id|default:'promptInput' }}"{% if instant_params_id %}
-                 data-instant-params="{{ instant_params_id }}"{% endif %}>
+                 data-instant-params="{{ instant_params_id }}"{% endif %}{% if ports.entry.result == 'audio' %}
+                 data-instant-mode="listen"{% endif %}>
+                {% if ports.entry.result == 'audio' %}
+                <button type="button" class="btn btn-sm btn-info" data-instant-listen>
+                    <i class="fas fa-headphones" aria-hidden="true"></i> Écouter
+                </button>
+                <p class="small text-muted mb-0 mt-2">Le texte entier, dit avec les réglages du volet dès son premier son ; « Ajouter à la file » en fait le fichier.</p>
+                {% else %}
                 <div class="wama-instant-text" data-instant-text aria-live="polite"></div>
+                {% endif %}
                 <small class="text-muted" data-instant-state></small>
             </div>
             <script src="{% static_v 'common/js/wama-instant.js' %}"></script>

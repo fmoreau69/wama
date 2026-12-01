@@ -1314,7 +1314,25 @@ Trois pièges, tous rencontrés :
    appliquées au seul fichier fini — sans cela, retour de l'écart que le 2026-09-28 avait retiré),
    moteurs lourds dits tels quels (premier son après la première phrase), coût d'une écoute hors
    file. ⚠ L'arbitre tiré ce jour-là (un petit modèle) a inventé un outil et n'a rien tranché : les
-   cinq avis seuls font foi. ⏳ Décision de Fabien ; (3) le Translator n'existe qu'en
+   cinq avis seuls font foi. ✅ **Décidé par Fabien et codé le même jour** — le Synthesizer
+   DÉCLARE `instant_preview` (`APP_CATALOG`, manifeste) ; la zone du résultat lit la NATURE de sortie
+   déclarée (`output_types` → `ports.entry.result`, tag `input_slots` — aucun nom d'app) : un SON se
+   demande au geste « Écouter » (`wama-instant.js`, mode `listen`, canal de parole commun
+   `WamaApp.Speech` : `claim` coupe toute autre voix, `stream` joue au fil de l'eau ; un second clic
+   arrête), un texte suit toujours la frappe. La route `synthesizer:instant` dit le texte ENTIER par
+   la chaîne de la synthèse (`text_for_speech`, cascade des réglages, `resolve_tts_model`,
+   `speaker_wav_for`, `speech_render.speech_options` — partagé avec le fichier) et la réponse en
+   flux COMMUNE (`common/tts/streaming.speech_stream_response`, celle de la voix de l'assistant
+   aussi). **Vitesse et hauteur dans le flux, sans calcul** : mesuré, `audio_processor._change_speed`
+   et `_change_pitch` font la MÊME opération — relire les échantillons à `fréquence × facteur` puis
+   rééchantillonner ; annoncer au lecteur `X-Sample-Rate = fréquence × vitesse × hauteur` rend donc
+   exactement le son du fichier. ⚠ Constat à trancher (Fabien) : la « vitesse » change aussi la
+   HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai depuis toujours, du
+   fichier comme du flux. L'aperçu de voix du volet est RETIRÉ (R266). Hors du flux : le dialogue
+   multi-voix de Higgs. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
+   « Écouter » → 200 `audio/L16`, « Arrêter » pendant, retour à « Écouter » à la fin ; à froid, un
+   moteur LOURD tiré par « auto » (Coqui XTTS, ~40 s de chargement) dépasse le délai de 60 s et le
+   refus se dit dans la zone. ⏳ (3) le Translator n'existe qu'en
    jumelle (`translator_01`) : il hérite de tout ceci sans une ligne, et sera la première app
    réelle « à la DeepL » quand il sera promu.
 7. **Les fichiers injectés d'une card doivent pouvoir se REMPLACER** (4ᵉ message, 30/08) :

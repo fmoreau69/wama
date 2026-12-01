@@ -378,52 +378,54 @@ class FrontReadsThePanelBySchemaTest(TestCase):
         self.assertIn('WamaQueueActions.onBatchSettings(', js)
 
 
-class VoicePreviewSharesTheSynthesisChainTest(TestCase):
-    """L'aperçu de voix passe par LA chaîne de la synthèse (2026-09-28).
+class ListenSharesTheSynthesisChainTest(TestCase):
+    """« Écouter » (2026-12-01, `CARD_DESIGN §11.8` exigence 6) : la route `instant` dit le texte
+    ENTIER en FLUX, par la chaîne de la synthèse — même nettoyage, même tirage « auto », mêmes
+    pauses, même vitesse et même hauteur (la fréquence de lecture du flux) — et ne crée rien. Elle
+    remplace l'aperçu de voix (les premiers mots rendus en fichier, R266), qui remplaçait lui-même
+    une chaîne SSE à part (2026-09-28). Le service est SIMULÉ : on mesure ce que la vue lui envoie
+    et la forme de ce qu'elle rend, pas la voix."""
 
-    Il avait la sienne (préparation en cache + flux SSE + WAV recollés par le navigateur) et
-    n'entendait donc pas ce que la synthèse produirait : texte non nettoyé, « auto » envoyé tel
-    quel au service, options Higgs ignorées (CARD_DESIGN §11.11 Étape 3, note sur l'aperçu).
-    Le service TTS est SIMULÉ (un vrai WAV d'une demi-seconde) : on mesure ce que la vue lui
-    envoie et la forme de ce qu'elle rend, pas la voix.
-    """
+    RATE = 24000
 
     def setUp(self):
         self.client = Client()
-        self.user = _utilisateur_autorise('voice_preview_user')
+        self.user = _utilisateur_autorise('listen_user')
         self.client.force_login(self.user)
         self.calls = []
 
-    def _fake_service(self, text, model, **kwargs):
-        import wave
+    def _fake_stream(self, text, model, **kwargs):
         self.calls.append({'text': text, 'model': model, **kwargs})
-        handle, path = tempfile.mkstemp(suffix='.wav')
-        os.close(handle)
-        with wave.open(path, 'wb') as out:
-            out.setnchannels(1)
-            out.setsampwidth(2)
-            out.setframerate(8000)
-            out.writeframes(b'\x00\x10' * 4000)
-        return path
+        return self.RATE, iter([b'\x00\x10' * 400])
 
     def _post(self, **fields):
         from unittest import mock
-        data = {'text_content': 'Bonjour 🎧 à tous.', 'tts_model': 'synthesizer:kokoro',
+        data = {'instant_text': 'Bonjour 🎧 à tous.', 'tts_model': 'synthesizer:kokoro',
                 'voice_preset': 'default', 'language': 'fr', 'speed': '1.0', 'pitch': '1.0'}
         data.update(fields)
-        with mock.patch('wama.synthesizer.utils.speech_render.tts_via_service',
-                        side_effect=self._fake_service), \
+        with mock.patch('wama.common.tts.service_client.tts_stream_via_service',
+                        side_effect=self._fake_stream), \
                 mock.patch('wama.common.services.resource_governor.release_in_progress',
                            return_value=False):
-            return self.client.post(reverse('synthesizer:voice_preview'), data)
+            return self.client.post(reverse('synthesizer:instant'), data)
 
-    def test_the_preview_answers_with_a_common_preview_payload(self):
-        response = self._post()
-        self.assertEqual(200, response.status_code, response.content[:300])
-        data = response.json()
-        self.assertEqual('audio/wav', data['mime_type'])
-        self.assertIn('/partials/voice_preview.wav?v=', data['url'])
-        self.assertTrue(data['peaks'], 'sans pics, le lecteur commun retéléchargerait le fichier')
+    def test_listening_streams_the_whole_text_and_creates_nothing(self):
+        before = VoiceSynthesis.objects.count()
+        text = ' '.join(f'mot{i}' for i in range(120)) + '.'
+        response = self._post(instant_text=text)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual('audio/L16', response['Content-Type'])
+        self.assertEqual(str(self.RATE), response['X-Sample-Rate'])
+        self.assertFalse(response.has_header('X-Spoken'), "le texte d'un utilisateur dans un en-tête")
+        self.assertEqual(b'\x00\x10' * 400, b''.join(response.streaming_content))
+        self.assertEqual(text, self.calls[0]['text'], 'le texte ENTIER, plus les premiers mots')
+        self.assertEqual(before, VoiceSynthesis.objects.count(), 'rien en file')
+
+    def test_speed_and_pitch_play_at_the_rate_the_file_would_get(self):
+        """La vitesse et la hauteur relisent les échantillons du fichier à `fréquence × facteur`
+        (`audio_processor`) : le flux annonce cette fréquence-là, le son est le même."""
+        response = self._post(speed='1.5', pitch='1.2')
+        self.assertEqual(str(round(self.RATE * 1.5 * 1.2)), response['X-Sample-Rate'])
 
     def test_the_text_is_cleaned_like_the_synthesis(self):
         self._post()
@@ -437,14 +439,9 @@ class VoicePreviewSharesTheSynthesisChainTest(TestCase):
         resolve.assert_called_once()
         self.assertEqual('synthesizer:kokoro', self.calls[0]['model'])
 
-    def test_higgs_options_reach_the_service(self):
-        self._post(multi_speaker='1', scene_description='[S1] une femme')
-        self.assertTrue(self.calls[0]['multi_speaker'])
-        self.assertEqual('[S1] une femme', self.calls[0]['scene_description'])
-
-    def test_the_pauses_of_the_panel_are_heard_in_the_preview(self):
-        """L'aperçu fait entendre les PAUSES réglées (2026-10-18) : lues par le lecteur dérivé du
-        schéma, comme à la création ; sans réglage, le défaut commun — celui de l'assistant."""
+    def test_the_pauses_of_the_panel_are_heard_while_listening(self):
+        """Les PAUSES réglées (2026-10-18), par la construction des options de la synthèse
+        (`speech_options`) ; sans réglage, le défaut commun — celui de l'assistant."""
         from wama.common.tts.constants import VOICE_PAUSE_SETTINGS
         self._post(sentence_pause='0.5', clause_pause='0.1')
         self.assertEqual({'sentence_pause': 0.5, 'clause_pause': 0.1}, self.calls[0]['options'])
@@ -454,7 +451,30 @@ class VoicePreviewSharesTheSynthesisChainTest(TestCase):
                           for name in ('sentence_pause', 'clause_pause')},
                          self.calls[0]['options'])
 
-    def test_worker_and_preview_share_one_render_function(self):
+    def test_an_empty_text_or_a_cold_service_is_said(self):
+        from unittest import mock
+
+        from wama.common.tts.service_client import TTSServiceLoadingError
+        self.assertEqual(400, self._post(instant_text='  ').status_code)
+        with mock.patch('wama.common.tts.service_client.tts_stream_via_service',
+                        side_effect=TTSServiceLoadingError('loading')), \
+                mock.patch('wama.common.services.resource_governor.release_in_progress',
+                           return_value=False):
+            cold = self.client.post(reverse('synthesizer:instant'), {'instant_text': 'Bonjour.'})
+        self.assertEqual(503, cold.status_code)
+        self.assertTrue(cold.json()['busy'])
+
+    def test_the_assistant_voice_and_listening_share_one_stream_response(self):
+        """UNE réponse en flux (`common/tts/streaming`) : celle de l'assistant n'en garde que sa
+        politique de repli ; l'aperçu de voix retiré ne répond plus."""
+        import inspect
+
+        from wama import views
+        self.assertIn('speech_stream_response(', inspect.getsource(views._tts_stream_response))
+        self.assertNotIn('StreamingHttpResponse(', inspect.getsource(views._tts_stream_response))
+        self.assertEqual(404, self.client.post('/synthesizer/voice-preview/', {}).status_code)
+
+    def test_worker_and_listening_share_one_render_chain(self):
         from wama.synthesizer import workers
         from wama.synthesizer.utils import speech_render
         self.assertIs(workers.render_speech, speech_render.render_speech)
@@ -633,21 +653,25 @@ class TheEntryCardKeepsOneHomePerSettingTest(TestCase):
             for dead in ('textVoiceQuick', 'textSpeedQuick', 'cloneVoiceOptions'):
                 self.assertNotIn(dead, js, f'{dead} dans {path.name}')
 
-    def test_the_voice_preview_lives_once_in_the_panel(self):
-        """L'aperçu fait entendre des RÉGLAGES : il a suivi la voix et la vitesse au volet
-        (2026-09-28, CARD_DESIGN §11.11 Étape 3 (b)). Un seul exemplaire, hors de la card, et
-        tout ce que `index.js` en lit est rendu — un id perdu rendrait l'aperçu muet."""
+    def test_listening_lives_in_the_result_zone_of_the_entry_card(self):
+        """« Écouter » (2026-12-01) : la zone du résultat de la card d'entrée, en mode `listen` (le
+        résultat de l'app est un SON), lue de la capacité `instant_preview` ; l'aperçu de voix du
+        volet est retiré (R266) — plus aucun de ses ids, ni dans la page ni dans le JS servi."""
         from pathlib import Path
 
         from django.conf import settings
         page = self._page()
-        for dom_id in ('previewTextBtn', 'previewAudioContainer'):
-            self.assertEqual(1, page.count(f'id="{dom_id}"'), dom_id)
-        card_zone = (Path(settings.BASE_DIR) / 'wama' / 'synthesizer' / 'templates' / 'synthesizer'
-                     / '_new_item_extra.html').read_text(encoding='utf-8')
-        self.assertNotIn('previewTextBtn', card_zone, "l'aperçu est revenu dans la card d'entrée")
-        self.assertNotIn('volet de droite', card_zone.split('{% endcomment %}')[-1],
-                         'la card commune le dit pour toutes les apps — pas de phrase par app')
+        self.assertEqual(1, page.count('data-instant-mode="listen"'))
+        self.assertEqual(1, page.count('data-instant-listen'))
+        self.assertIn('data-instant-params="synthPanelParams"', page, 'les réglages du volet')
+        for dead in ('previewTextBtn', 'previewAudioContainer', 'voicePreviewZone', 'voice-preview'):
+            self.assertNotIn(dead, page, dead)
+        base = Path(settings.BASE_DIR)
+        for path in (base / 'wama' / 'synthesizer' / 'static' / 'synthesizer' / 'js' / 'index.js',
+                     base / 'staticfiles' / 'synthesizer' / 'js' / 'index.js'):
+            js = path.read_text(encoding='utf-8')
+            for dead in ('previewTextBtn', 'voicePreview'):
+                self.assertNotIn(dead, js, f'{dead} dans {path}')
 
 
 class BarkIsInstalledByTheRouteTest(TestCase):
