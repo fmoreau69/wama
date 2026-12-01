@@ -240,11 +240,16 @@ class RealTranslatorTest(TestCase):
     def test_a_text_is_born_through_the_card_view_and_its_status_is_read(self):
         from wama.translator_01.models import TranslatorText
         user = RealWriterTest._account('translator_tool_user')
-        out = T.execute_tool('add_to_translator_01', {'prompt': 'Bonjour', 'target_language': 'en'},
+        # Its text to translate is a CONTENT (`work_text`, 2026-12-01) : typed, it becomes the `.txt`
+        # of its port — the document it is translated from —, its column keeping a cache of it.
+        out = T.execute_tool('add_to_translator_01', {'work_text': 'Bonjour', 'target_language': 'en'},
                              user)
         self.assertNotIn('error', out, out)
         text = TranslatorText.objects.get(pk=out['item_id'])
         self.assertEqual(('Bonjour', 'en', 'PENDING'), (text.prompt, text.target_language, text.status))
+        self.assertTrue(text.source_document.name.endswith('.txt'), text.source_document.name)
+        with text.source_document.open('rb') as handle:
+            self.assertEqual('Bonjour', handle.read().decode('utf-8'))
         rows = T.execute_tool('get_translator_01_status', {}, user)['jobs']
         self.assertEqual([(text.pk, 'en')], [(r['id'], r['target_language']) for r in rows])
         self.assertIn('text_id', T.tool_arg_names('start_translator_01'))

@@ -37,11 +37,9 @@ NOT_A_PORT = {
                                '(« le LOT n\'a pas de port »), never filled since (imager/tests.py) '
                                '— its removal is Fabien\'s decision',
     ('imager_01', 'prompt_file'): 'same as its source',
-    ('translator_01', 'source_document'): 'an app born from a manifest that names its work column '
-                                          '(`input_field: source_document`) while the homonym '
-                                          'column `work_file` receives the same file too — the '
-                                          'generated view stores it twice ; to settle',
 }
+#: Settled 2026-12-01 : `translator_01`'s `source_document` is the value of its port `work_text`
+#: (`inspector.port_fields` of its draft) ; the homonym column `work_file` is gone.
 
 
 def _corpus_capabilities() -> dict:
@@ -1095,6 +1093,13 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                 source, reason = render_views(manifest)
                 self.assertTrue(source, reason)
                 self.assertIn(f"store_typed_content(item, kwargs['{data['entry']['prompt_field']}'])",
+                              source)
+                # The text is read under its PORT first — what the assistant's and the Studio's add
+                # tool posts (`tool_api._deposit_on_card`) — then under its field, what the card
+                # posts (2026-12-01 : read under the field alone, synthesizer_01 answered « Rien à
+                # ajouter » to a text given by the assistant).
+                self.assertIn(f"kwargs['{data['entry']['prompt_field']}'] = posted_port(request, "
+                              f"'{data['entry']['content_port']}', '{data['entry']['prompt_field']}')",
                               source)
                 # … and under its OLD NAME : while the catalogue still calls it an instruction
                 # (`inspector.port_aliases` — the avatarizer's text to say, `prompt` → `work_text`),

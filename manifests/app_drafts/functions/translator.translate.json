@@ -9,10 +9,10 @@
       {
         "cardinality": "one",
         "data_type": "document",
-        "description": "Le document à traduire (TXT, MD, DOCX, PDF) ; ses pages scannées viennent avec les lignes du process OCR, quand il a eu lieu.",
+        "description": "Le texte à traduire : le `.txt` du texte saisi, ou le document versé (TXT, MD, DOCX, PDF) ; ses pages scannées viennent avec les lignes du process OCR, quand il a eu lieu.",
         "group": "travail",
-        "key": "work_file",
-        "optional": true,
+        "key": "work_text",
+        "optional": false,
         "produced_fields": [],
         "required_fields": []
       }

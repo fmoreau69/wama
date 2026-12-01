@@ -552,7 +552,12 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
     if adds:
         p_param = next((f for s in ((body.get('params') or {}).get('schemas') or {}).values()
                         for f in s or [] if f.get('name') == prompt_field), {})
-        placeholder = (p_param.get('help') or 'Décrivez ce que vous voulez obtenir…').replace("'", '’')
+        # Sans réglage de ce nom (un CONTENU saisi n'en est pas un — le texte à traduire du
+        # Translator, 2026-12-01), la description que le manifeste déclare pour le port saisi.
+        p_port = next((p for p in (body.get('ports') or {}).get('inputs') or []
+                       if p.get('id') and p.get('id') == entry.get('text_port')), {})
+        placeholder = (p_param.get('help') or p_port.get('description')
+                       or 'Décrivez ce que vous voulez obtenir…').replace("'", '’')
         # Le résultat INSTANTANÉ de la saisie poste les réglages du volet (`data-instant-params`,
         # `wama-instant.js`) : sans l'hôte nommé, la frappe ne voyait que les réglages enregistrés.
         instant_bits = (f" instant_params_id='{PID}PanelParams'"

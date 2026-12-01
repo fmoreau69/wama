@@ -9,9 +9,9 @@
       {
         "cardinality": "one",
         "data_type": "document",
-        "description": "Le document déposé : seules ses pages SANS couche texte (un scan) sont lues.",
+        "description": "Le texte à traduire, quand c'est un document versé : seules ses pages SANS couche texte (un scan) sont lues.",
         "group": "travail",
-        "key": "work_file",
+        "key": "work_text",
         "optional": false,
         "produced_fields": [],
         "required_fields": []

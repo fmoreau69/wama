@@ -570,16 +570,32 @@ def _app_manifest_file(path) -> tuple:
     return manifest, manifest_path
 
 
-def _born_manifest(label: str, entry: dict) -> tuple:
+def _introspected_data(label: str):
+    """La facette `data` des modèles de `label`, introspectée dans un SOUS-PROCESSUS — ce qu'on
+    lit après avoir RÉÉCRIT son `models.py` dans ce processus-ci, dont le registre des modèles
+    garde l'ancienne classe. Le second temps de la création de zéro, et la substitution d'une app
+    née d'un manifeste après un `models`. `(data, cause)` : `data` None si l'introspection ne rend
+    rien, `cause` la dernière ligne d'erreur du sous-processus."""
+    import json
+    r = _manage(['shell', '-c',
+                 'import json;from wama.common.manifests.builtin.app import _data;'
+                 f"print('DATA=' + json.dumps(_data('{label}')))"])
+    line = next((ln for ln in (r.stdout or '').splitlines() if ln.startswith('DATA=')), '')
+    return (json.loads(line[5:]) if line else None), _last_cause(r.stdout, r.stderr)
+
+
+def _born_manifest(label: str, entry: dict, fresh: bool = False) -> tuple:
     """`(manifeste, clé)` d'une app NÉE D'UN MANIFESTE : le fichier d'où elle est née, plus la
     facette `data` introspectée de ses modèles — le second temps de `_create_from_manifest`, que
     `views_gen` et `templates_gen` exigent. Ici l'app est installée : l'introspection se fait dans
-    le processus, sans le sous-processus qu'il fallait à la création."""
+    le processus — sauf `fresh`, quand ce processus vient de réécrire son `models.py` : il en
+    garde l'ancienne classe (2026-12-01 : une chaîne `models,views+templates` du translator rendait
+    ses vues avec une colonne retirée), le sous-processus de la création la lit à neuf."""
     from wama.common.manifests.builtin.app import _data
     manifest, _path = _app_manifest_file(entry['from_manifest'])
-    data = _data(label)
+    data, cause = _introspected_data(label) if fresh else (_data(label), '')
     if not (data or {}).get('models'):
-        raise CommandError(f'Introspection des modèles de {label} vide.')
+        raise CommandError(f'Introspection des modèles de {label} vide.' + (f' ({cause})' if cause else ''))
     manifest.setdefault('body', {})['data'] = data
     return manifest, manifest.get('key') or ''
 
@@ -1104,14 +1120,9 @@ class Command(BaseCommand):
                 return fail(f"{' '.join(step)} : {_last_cause(r.stdout, r.stderr)}")
 
         # 2. Deuxième temps : introspection des modèles créés → facette `data` → vues.
-        r = _manage(['shell', '-c',
-                     'import json;from wama.common.manifests.builtin.app import _data;'
-                     f"print('DATA=' + json.dumps(_data('{label}')))"])
-        line = next((ln for ln in (r.stdout or '').splitlines() if ln.startswith('DATA=')), '')
-        data = json.loads(line[5:]) if line else None
+        data, cause = _introspected_data(label)
         if not (data or {}).get('models'):
-            return fail(f'introspection des modèles de {label} vide '
-                        f'({_last_cause(r.stdout, r.stderr)})')
+            return fail(f'introspection des modèles de {label} vide ({cause})')
         second_manifest = json.loads(json.dumps(manifest))
         second_manifest['body']['data'] = data
         try:
@@ -1336,7 +1347,8 @@ class Command(BaseCommand):
         # 1. GÉNÉRATION depuis le manifeste LIVE de la source (l'app d'origine n'est que LUE) —
         #    ou, pour une app née d'un manifeste, depuis ce manifeste.
         if born:
-            manifest, src = _born_manifest(label, entry)
+            manifest, src = _born_manifest(
+                label, entry, fresh=label in getattr(self, '_rewritten_models', ()))
         else:
             from wama.common.manifests.ingest import extract
             manifest = extract('app', src)
@@ -1526,6 +1538,9 @@ class Command(BaseCommand):
         else:
             self.stdout.write(self.style.SUCCESS(
                 f'{requested} : GÉNÉRÉ tient ({" ; ".join(details) or "aucun écart"})'))
+            if born and 'models' in targets:
+                # Ce processus garde l'ancienne classe : la suite de la chaîne relit à neuf.
+                self._rewritten_models = {*getattr(self, '_rewritten_models', ()), label}
             if born:
                 # Régénérer une app née d'un manifeste RELIT aussi ce que le registre en retient
                 # (fiche de catalogue, déclarations) : sinon une facette ajoutée au manifeste ne

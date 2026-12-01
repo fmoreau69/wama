@@ -300,8 +300,12 @@ def studio_node_ports(app_id):
     # manifeste qui déclare `has_text_file_input` (le Translator) recevait deux ports « document ».
     # Un CONTENU texte que le domaine déclare porte aussi le fichier texte (même règle que la branche
     # des modèles, lue ici sur la déclaration — il n'y a pas de modèle).
-    own = [] if _domain_text_port(app_id) else app_own_input_ports(app_id)
-    covered = {t for p in own for t in p.get('types') or []}
+    # Il COUVRE aussi la nature qu'il prend en fichier (2026-12-01) : sans cela, une app qui déclare
+    # cette nature dans ses entrées (le Translator : `document`) gardait en plus le port générique
+    # `work` — deux onglets « document », et un argument `work` à son outil d'ajout.
+    content = _domain_text_port(app_id)
+    own = [] if content else app_own_input_ports(app_id)
+    covered = {t for p in own + ([content] if content else []) for t in p.get('types') or []}
     rest = [c for c in media_in if c not in covered]
     # Un jeton de TRAVAIL qu'un domaine déclare et qui couvre À LUI SEUL ce qui reste au port
     # générique EST le port de travail de l'app (l'imager : `work_image`, la forme que ses modèles

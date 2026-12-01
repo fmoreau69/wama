@@ -500,8 +500,9 @@ class TwinTranslatesAScanTest(TestCase):
         from wama.translator_01.models import TranslatorText
         upload = SimpleUploadedFile(path.name, path.read_bytes(), 'application/pdf')
         # The file under its PORT id, as the card posts it (`received_port`, 2026-11-26) — not
-        # under the model field it fills.
-        response = self.client.post('/translator_01/upload/', {'work_file': upload, **post})
+        # under the model field it fills. Its text to translate, typed or given (`work_text`,
+        # 2026-12-01).
+        response = self.client.post('/translator_01/upload/', {'work_text': upload, **post})
         self.assertEqual(200, response.status_code, response.content[:300])
         return TranslatorText.objects.get(pk=response.json()['id'])
 

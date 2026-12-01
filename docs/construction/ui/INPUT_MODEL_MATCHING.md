@@ -724,7 +724,7 @@ source) :
 | imager | `work_image` → `reference_image` (les deux domaines, un modèle), `prompt` homonyme | `prompt_file`, fichier de consignes du lot : la valeur d'aucun port — mais le premier FileField, que l'extracteur prend pour l'entrée de la jumelle |
 | synthesizer | `prompt` → `text_content`, `work_file` → `text_file`, `reference_voice` → `voice_reference` (porté par le réglage `voice_preset`) | `work_file` |
 | transcriber | `work_audio` → `audio`, `work_result` / `reference_result` homonymes | — |
-| writer_01, translator_01 (nés d'un manifeste) | tout homonyme | aucune déclaration nécessaire |
+| writer_01, translator_01 (nés d'un manifeste) | tout homonyme | aucune déclaration nécessaire — *depuis le 2026-12-01, translator_01 déclare `work_text` → `source_document` (son brouillon, `inspector.port_fields`)* |
 
 **Pourquoi renommer les colonnes n'est PAS la réponse** (proposition « option 4 » du 23/11,
 retirée) : elle garde une colonne PAR port. Toute nature nouvelle (un avatar vidéo demain) serait un
@@ -770,7 +770,10 @@ natures est exclu aussi : décision du 2026-09-30, le vocabulaire des rôles sui
    visent ses internes, absents du code généré.
    ⚠ Reste nommé : `translator_01` (né d'un manifeste qui déclare `input_field: source_document`)
    range son fichier de travail DEUX fois, dans `source_document` et dans la colonne homonyme
-   `work_file` (sa vue générée, ports secondaires) ; à trancher.
+   `work_file` (sa vue générée, ports secondaires) ; à trancher. ✅ *Tranché le 2026-12-01* : son
+   port de travail est `work_text`, déclaré dans `source_document` ; le gabarit des modèles donne à
+   un port la colonne que l'app déclare, jamais une seconde à son nom — la colonne `work_file` est
+   retirée de la jumelle (vide sur la base réelle). Détail plus bas, « le TRANSLATOR ».
    Ne sont PAS des copies, et restent : la spec du volet (`source_text`, clé de la valeur affichée ;
    `source_file`, un ORDRE d'affichage) et l'aperçu (`file_field`, le port qu'on montre) — des choix
    d'affichage, contrôlés : chacun doit nommer le champ d'un port de l'élément.
@@ -1185,7 +1188,7 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   normalise les entrées d'un nœud (`generic_runner._canonical_inputs`) : un texte reçu sous `prompt`
   arrive au port texte PRINCIPAL du nœud (`principal_text_port`) quand le nœud n'a pas de port de ce
   nom — garde `studio.tests_graph_flow.TheAvatarSpeaksFromTheStudioTest`, contre-épreuve rouge.
-  ⏳ Restent : translator, paroles du composer.
+  ⏳ Restent : translator (✅ le 2026-12-01, ci-dessous), paroles du composer.
   ✅ **Un seul lecteur du texte d'un document (2026-12-01, `REMOVAL_LEDGER R262`)** — relevé à la
   revérification du 30/11 comme deux extracteurs ; la mesure sur les 93 documents réels de la base en
   a trouvé QUATRE à côté de la couche texte commune `document_text` (synthesizer et lots par PyPDF2,
@@ -1200,6 +1203,54 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   (écart trouvé à la mesure : `\r\n` gardé sur 4 `.txt`). Pour le synthesizer, rien ne change sur ses
   57 documents réels ; la lecture « cellules jointes » de son CSV n'est pas reprise : les lots lisent le
   CSV BRUT pour sa structure, et aucun CSV réel n'existe. Reste : désinstaller PyPDF2 par la route.
+  ✅ **Le TRANSLATOR dit son texte comme un contenu (2026-12-01, `REMOVAL_LEDGER R263`)** — troisième
+  app, la première NÉE D'UN MANIFESTE (Fabien : « une app en développement, pas une jumelle ») : sa
+  source est son brouillon (`manifests/app_drafts/translator.json`), la jumelle `translator_01` se
+  régénère. Mesuré avant, base réelle : 1 card, un PDF versé, aucun texte saisi, colonne `work_file`
+  vide ; aucun modèle du catalogue ne déclare ses entrées (sa card vient du REPLI de
+  `studio_node_ports`, sur les domaines).
+  (1) *Le brouillon* : les ports `prompt` (« Texte à traduire », une consigne) et `work_file` (le
+  document, « l'un ou l'autre ») deviennent UN port `work_text` (saisi ou versé, requis, plusieurs
+  documents = un lot), que nomment ses deux domaines (Texte, Document) et ses deux process (OCR,
+  traduction) ; sa colonne est déclarée — `inspector.port_fields` : `work_text` → `source_document`,
+  la forme du synthesizer (`text_file`), pas un renommage de colonne (règle de ce §) ; le cache du
+  texte saisi reste `prompt` (`detail_spec.source_text`) — c'est lui que lit la glu du résultat
+  instantané, écrite et validée par le rôle `codegen` ; le réglage « Texte à traduire » est RETIRÉ :
+  un contenu n'est pas un réglage, sa copie en base ne s'édite jamais directement (décision du
+  26/11 ; le synthesizer n'en a pas non plus) — l'édition d'une entrée existante viendra de la
+  section Entrée (plan, étape 2). Le texte saisi devient le `.txt` de `source_document` à l'ajout
+  et se traduit comme un document versé (`translate_document`, bloc par bloc) ; le résultat
+  instantané, lui, traduit la frappe d'un seul tenant (`translate_text`, rien d'enregistré).
+  (2) *Quatre défauts du commun trouvés en chemin, corrigés* : le repli des ports gardait le port
+  générique `work` à côté d'un contenu texte qui couvre déjà sa nature fichier (le Translator liste
+  `document` dans ses entrées : deux onglets, un argument `work` à son outil d'ajout) —
+  `app_registry.studio_node_ports` ; l'onglet d'un contenu ouvrait la médiathèque NON filtrée (son
+  type `prompt` comptait comme une nature fichier ; le synthesizer aussi) — `input_slots` ; la vue
+  d'ajout générée lisait le texte saisi sous son CHAMP seulement, quand l'outil d'ajout de
+  l'assistant et du Studio le poste sous l'id du PORT (`_deposit_on_card`) — `synthesizer_01`
+  répondait « Rien à ajouter » à un texte donné par l'assistant : `views_gen` lit
+  `media_paths.posted_port(request, <port>, <champ>)` ; le gabarit des modèles (création de zéro)
+  donnait à un port une colonne à son nom même quand l'app en déclare une autre (le « deux fois »
+  ci-dessus) et ne rendait le cache d'un texte saisi que s'il était un réglage — `models_gen`.
+  Et un de la route : une chaîne `substitute <née d'un manifeste> 'models…,views…'` rendait les vues
+  avec le modèle que le processus avait chargé (une colonne retirée encore vidée par ⧉) — après un
+  `models`, une app née d'un manifeste s'introspecte dans un sous-processus, comme à sa création
+  (`app_sandbox._introspected_data`). L'aide de la cellule de saisie vient de la description du port
+  quand aucun réglage ne la porte (`templates_gen`).
+  (3) *Mesuré* : photo de ce que le commun calcule sur les 22 apps (ports, forme d'entrée, onglets,
+  arguments de l'outil d'ajout), avant/après, registre de la jumelle simulé en mémoire : seuls
+  `translator_01` (un port `work_text`, outil `add_to_translator_01(work_text, domain, …)`) et
+  l'onglet de la médiathèque du synthesizer et de sa jumelle (`all` → `document`) bougent. Jumelle
+  régénérée (`models+apps+params+function_specs`, `views+templates`) : migration
+  `translator_01/0005` (retrait de `work_file`) ; page rendue par le code neuf : la cellule de saisie
+  remplit `work_text`, un seul onglet requis ouvert sur les documents, la zone instantanée, plus de
+  réglage « Texte à traduire ». Gardes : `tests_catalogues` (un contenu texte : médiathèque sur sa
+  nature, aucun second port de travail pour elle — sur tout le catalogue), `tests_port_fields` (la
+  vue générée lit le port puis le champ), `tests_codegen_from_scratch` (chaque brouillon : une
+  colonne par port, le cache déclaré ; la route relit à neuf), `tests_born_app_tools` (le texte
+  donné à l'outil devient le `.txt` de la card) ; l'exemption `NOT_A_PORT` du translator est retirée.
+  ⚠ À la relance de gunicorn et des workers : `translator_01/0005` est déjà jouée (la route migre la
+  jumelle) — la page de la jumelle servie par l'ancien code échoue jusque-là.
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

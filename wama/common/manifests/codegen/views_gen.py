@@ -82,6 +82,9 @@ def card_entry(body: dict, fields=None) -> dict:
             # La saisie de la card est-elle un CONTENU ? Alors son texte devient un `.txt` sur ce
             # port une fois la card ajoutée (2026-11-29).
             'content_port': content_port_of(body, form['prompt']),
+            # L'id du port que la saisie REMPLIT : le texte s'y poste (l'outil d'ajout de
+            # l'assistant et du Studio, `tool_api._deposit_on_card`), la card le poste sous son champ.
+            'text_port': form['prompt'] or '',
             'work_port': form['work'] or ''}
 
 
@@ -1038,9 +1041,17 @@ def upload(request):
         work_post = d['entry'].get('work_port') or d['input_field']
         att_reglages = up_reglages
         if p_field:
-            att_reglages = (f"\n    _poste = request.POST.copy()\n    _poste.pop('{p_field}', None)"
+            # Le texte se lit sous l'id de son PORT, puis sous son champ (`media_paths.posted_port`,
+            # 2026-12-01) : la card poste le champ, l'outil d'ajout le port. Lu sous le champ seul,
+            # un texte donné par l'assistant à une card dont le port ne porte pas le nom de sa
+            # colonne (`work_text` → `text_content` de synthesizer_01) répondait « Rien à ajouter ».
+            names = list(dict.fromkeys(n for n in (d['entry'].get('text_port'), p_field) if n))
+            att_reglages = (f"\n    _poste = request.POST.copy()"
+                            + ''.join(f"\n    _poste.pop('{n}', None)" for n in names)
                             + up_reglages.replace('request.POST', '_poste')
-                            + f"\n    kwargs['{p_field}'] = (request.POST.get('{p_field}') or '').strip()")
+                            + "\n    from wama.common.utils.media_paths import posted_port"
+                            + f"\n    kwargs['{p_field}'] = posted_port(request, "
+                            + ', '.join(repr(n) for n in names) + ")")
         # Un CONTENU saisi (`content_port`, 2026-11-29 — décision de Fabien du 2026-11-26 : la
         # consigne reste une valeur, le contenu saisi devient un fichier) : une fois la card créée,
         # son texte devient le `.txt` de son port (`port_fields.store_typed_content` : la colonne du

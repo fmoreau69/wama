@@ -436,6 +436,21 @@ def render_models(manifest: dict) -> tuple:
     source_field = ingest.get('source')
     taken = set(_SPINE_FIELDS) | set(options) | {input_field, name_field, source_field}
     results = [(n, k) for n, k in declared_result_fields(body, input_field) if n not in taken]
+    # Le TEXTE de l'entrée que déclare la spec de détail (`detail_spec.source_text`, 2026-12-01) :
+    # le CACHE d'un contenu saisi (`work_text` — le texte à traduire du Translator). Un contenu n'est
+    # pas un réglage (décision du 2026-11-26 : sa copie en base n'est jamais éditée directement) ; le
+    # squelette, qui ne posait de colonne texte que pour un réglage, ne la rendait plus. Un PORT
+    # de l'app nommé là n'est pas une colonne (`port_fields.element_value`) ; le Translator garde
+    # son cache sous `prompt`, qui n'est plus un de ses ports.
+    _insp = body.get('inspector') or {}
+    _port_ids = {p.get('id') for p in ((body.get('ports') or {}).get('inputs') or [])}
+    cache = (_insp.get('detail_spec') or {}).get('source_text')
+    cache = (cache if isinstance(cache, str) and cache not in _port_ids
+             and cache not in taken | {n for n, _ in results} else '')
+    # Les ports dont l'app DÉCLARE la colonne (`inspector.port_fields`) ou la place dans la table
+    # commune des entrées (`port_table`) — lus par le lecteur des ports, jamais par un homonyme.
+    port_columns = dict((_insp.get('port_fields') or {}).get(item['name']) or {})
+    port_tabled = set((_insp.get('port_table') or {}).get(item['name']) or [])
     # Le fichier que l'aperçu désigne, s'il n'est ni l'entrée ni un résultat : une ENTRÉE de plus
     # (avatar, image de référence) — rangé côté entrées, jamais présumé résultat.
     preview_field = declared_preview_field(body)
@@ -497,6 +512,10 @@ def render_models(manifest: dict) -> tuple:
         l += ["    # Options (facette params — l'inverse de derive_from_model)"]
         l += [f'    {_champ_option(entrees[n])}' for n in options]
         l += ['']
+    if cache:
+        l += ["    # Texte de l'entrée (detail_spec.source_text) — le CACHE de son contenu saisi",
+              f"    {cache} = models.TextField(blank=True, default='')",
+              '']
     l += ['    # État de traitement (spine F5)',
           "    task_id = models.CharField(max_length=255, blank=True, default='')",
           '    STATUS_CHOICES = [']
@@ -539,11 +558,17 @@ def render_models(manifest: dict) -> tuple:
     _pipeline, _ = declared_pipeline(app_id)
     _steps = process_specs(_pipeline) if _pipeline else []
     if len(_steps) >= 2:
-        have = taken | {n for n, _k in results}
+        have = taken | {n for n, _k in results} | ({cache} if cache else set())
         step_outputs = [o for s in _steps for o in s['outputs'] if o not in have]
-        ports = [p.get('id') for p in ((body.get('ports') or {}).get('inputs') or [])
+        # Le champ d'un port : celui que l'app déclare, sinon son homonyme ; aucun pour un port de
+        # la table. Jusqu'au 2026-12-01 l'homonyme seul : le Translator, qui range son texte de
+        # travail dans `source_document`, recevait en plus une colonne `work_file` — le même
+        # fichier pouvait se ranger deux fois (`INPUT_MODEL_MATCHING §6.13`).
+        ports = [port_columns.get(p['id']) or p['id']
+                 for p in ((body.get('ports') or {}).get('inputs') or [])
                  if p.get('group') in ('travail', 'reference') and p.get('id')
-                 and p.get('id') not in have and p.get('id') not in step_outputs]
+                 and p['id'] not in port_tabled]
+        ports = [n for n in ports if n not in have and n not in step_outputs]
         if step_outputs or ports:
             l += ['    # Pipeline de la card (function_specs.PIPELINE) — sorties des process, ports.']
         for nom in dict.fromkeys(step_outputs):

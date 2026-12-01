@@ -62,6 +62,36 @@ class ManifestBornAppJoinsTheCatalogTest(SimpleTestCase):
     creation (Django loaded) and stored in the registry; the boot-time injection only reads it —
     `sandbox.py` stays pure."""
 
+    def test_a_born_app_is_read_afresh_once_this_process_rewrote_its_models(self):
+        """2026-12-01 : `substitute translator_01 'models+…,views+templates'` rendered the views from
+        the models the PROCESS had loaded — a removed column (`work_file`) was still listed for ⧉
+        to clear. After a `models` substitution of a born app, the next ones introspect it in a
+        subprocess, like its creation."""
+        from unittest import mock
+        from django.core.management.base import CommandError
+        from wama.common.management.commands import app_sandbox as S
+        entry = {'label': 'demo_01', 'generated_from': '',
+                 'from_manifest': 'manifests/app_drafts/writer.json'}
+        fresh, stale = {'models': [{'name': 'Fresh'}]}, {'models': [{'name': 'Stale'}]}
+        with mock.patch.object(S, '_introspected_data', return_value=(fresh, '')), \
+                mock.patch('wama.common.manifests.builtin.app._data', return_value=stale):
+            self.assertEqual(stale, S._born_manifest('demo_01', entry)[0]['body']['data'])
+            self.assertEqual(fresh, S._born_manifest('demo_01', entry, fresh=True)[0]['body']['data'])
+        # The substitution asks for the fresh reading once its models were rewritten here.
+        asked = []
+
+        def _record(label, entry, fresh=False):
+            asked.append(fresh)
+            raise CommandError('stop')
+        command = S.Command()
+        with mock.patch.object(S, 'load_registry', return_value=[entry]), \
+                mock.patch.object(S, '_born_manifest', _record):
+            for rewritten in (set(), {'demo_01'}):
+                command._rewritten_models = rewritten
+                with self.assertRaises(CommandError):
+                    command._substitute('demo_01', 'views')
+        self.assertEqual([False, True], asked)
+
     def test_the_stored_entry_is_injected_marked_as_sandbox(self):
         from unittest import mock
 
@@ -156,6 +186,39 @@ class DeclaredResultFieldsAreGeneratedTest(SimpleTestCase):
                     and isinstance(n.value, ast.Call))
         max_length = next(ast.literal_eval(k.value) for k in call.keywords if k.arg == 'max_length')
         self.assertGreaterEqual(max_length, max(len(v) for v, _ in states))
+
+    def test_every_draft_keeps_each_port_in_one_column_and_its_declared_text_cache(self):
+        """On every app draft (`manifests/app_drafts/`) : the skeleton gives a port the column its
+        app DECLARES (`inspector.port_fields`), never a second one named after the port, none for a
+        port of the common table ; and the text cache the panel declares (`detail_spec.source_text`
+        that names no port) is a column. Measured 2026-12-01 on the Translator : its text to
+        translate (`work_text`) lives in `source_document`, yet a homonym column `work_file` was
+        generated beside it ; its typed text, no longer a setting, had lost its cache column."""
+        from wama.common.manifests.codegen.models_gen import render_models
+        judged = 0
+        for path in sorted((Path(settings.BASE_DIR) / 'manifests' / 'app_drafts').glob('*.json')):
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            body = manifest.get('body') or {}
+            item = ((body.get('processing') or {}).get('model_spec') or {}).get('item') or {}
+            if manifest.get('manifest_kind') != 'app' or not item.get('name'):
+                continue
+            src, reason = render_models(manifest)
+            self.assertIsNotNone(src, f'{path.name}: {reason}')
+            fields = _class_fields(src, item['name'])
+            insp = body.get('inspector') or {}
+            listed = (insp.get('port_fields') or {}).get(item['name']) or {}
+            tabled = set((insp.get('port_table') or {}).get(item['name']) or [])
+            ports = {p.get('id') for p in (body.get('ports') or {}).get('inputs') or []}
+            with self.subTest(draft=path.name):
+                for port, field in listed.items():
+                    self.assertIn(field, fields, f'the declared column of {port}')
+                    self.assertNotIn(port, fields, f'a second column named after {port}')
+                self.assertFalse(tabled & fields, 'a port of the common table got a column')
+                cache = (insp.get('detail_spec') or {}).get('source_text')
+                if isinstance(cache, str) and cache not in ports:
+                    self.assertIn(cache, fields, 'the declared text cache of the entry')
+            judged += 1
+        self.assertGreaterEqual(judged, 2, 'the drafts are read (Writer, Translator)')
 
     def test_both_generation_paths_give_a_real_app_its_declared_result_fields(self):
         """Regenerating an app and creating it from scratch must give the SAME app: for every

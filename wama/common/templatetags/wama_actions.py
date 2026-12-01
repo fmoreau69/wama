@@ -498,6 +498,9 @@ def input_slots(app, domain=None):
         if typed_only(port):
             continue
         types = port.get('types') or []
+        # Les natures que l'onglet prend en FICHIER : un contenu texte (`work_text`) porte aussi le
+        # type `prompt`, celui de sa saisie — la médiathèque s'ouvrait alors non filtrée (2026-12-01).
+        file_types = [t for t in types if t != 'prompt']
         # Ce que l'app DÉCLARE pour les natures du port — la liste que l'upload vérifie ; pour
         # un port du résultat, celle que l'évaluation lit.
         accept = ((port.get('id') in result_ids and _result_reference_accept(app))
@@ -537,9 +540,9 @@ def input_slots(app, domain=None):
             'secondary_reference': secondary_reference,
             # `media_library_type` n'accepte qu'UNE valeur : un port multi-nature (converter)
             # ouvre la médiathèque non filtrée plutôt que sur une nature arbitraire.
-            'library_type': types[0] if len(types) == 1 else 'all',
+            'library_type': file_types[0] if len(file_types) == 1 else 'all',
             # Son LIBELLÉ (« Objets 3D », pas la clé `3d`) — table déclarée avec les catégories.
-            'library_type_label': _category_label(types[0] if len(types) == 1 else 'all'),
+            'library_type_label': _category_label(file_types[0] if len(file_types) == 1 else 'all'),
             # L'ONGLET d'ouverture de la médiathèque, quand l'app le déclare (`library_natures`).
             'library_prefer': library_nature_for(app, port.get('id')),
             # Son LIBELLÉ, celui de la nature (« Objet 3D », pas la clé `object3d`).

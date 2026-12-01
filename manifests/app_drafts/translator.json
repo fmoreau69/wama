@@ -50,26 +50,15 @@
     "ports": {
       "inputs": [
         {
-          "description": "Le texte à traduire, saisi directement dans la card. La traduction s'affiche pendant la frappe.",
-          "group": "prompt",
-          "id": "prompt",
-          "label": "Texte à traduire",
-          "multi": false,
-          "types": [
-            "prompt"
-          ]
-        },
-        {
-          "description": "Un document (TXT, MD, DOCX, PDF — ses pages scannées par l'OCR) traduit en gardant sa forme — ou le texte saisi ci-dessus : l'un ou l'autre.",
+          "description": "Le texte à traduire, saisi dans la card — sa traduction s'affiche pendant la frappe ; il devient un document texte (.txt). Ou un document versé (TXT, MD, DOCX, PDF — ses pages scannées par l'OCR), gardé tel quel et traduit dans sa forme.",
           "group": "travail",
-          "id": "work_file",
-          "label": "Fichier de travail",
+          "id": "work_text",
+          "label": "Texte à traduire",
           "multi": true,
-          "one_of": [
-            "prompt"
-          ],
-          "required": false,
+          "one_of": [],
+          "required": true,
           "types": [
+            "prompt",
             "document"
           ]
         }
@@ -94,7 +83,7 @@
           "icon": "fa-keyboard",
           "id": "text",
           "inputs": [
-            "prompt"
+            "work_text"
           ],
           "label": "Texte",
           "modes": []
@@ -106,7 +95,7 @@
           "icon": "fa-file-lines",
           "id": "document",
           "inputs": [
-            "work_file"
+            "work_text"
           ],
           "label": "Document",
           "modes": []
@@ -117,24 +106,6 @@
       "primary": "PARAMS_JSON",
       "schemas": {
         "PARAMS_JSON": [
-          {
-            "chip": false,
-            "contexts": [
-              "item",
-              "batch",
-              "panel"
-            ],
-            "default": "",
-            "help": "Le texte à traduire. Sa traduction s'affiche pendant la frappe.",
-            "icon": "fa-keyboard",
-            "label": "Texte à traduire",
-            "name": "prompt",
-            "section": "settings",
-            "stales": [
-              "translate"
-            ],
-            "type": "textarea"
-          },
           {
             "chip": true,
             "choices": [
@@ -327,7 +298,7 @@
             ],
             "default": false,
             "default_from": {
-              "port": "work_file",
+              "port": "work_text",
               "property": "needs_ocr"
             },
             "help": "Lit par OCR les pages d'un PDF qui n'ont pas de texte (un scan) et le texte dessiné dans ses images, pour les traduire à leur place. Coché d'office quand le document a des pages scannées — décochable ; à cocher pour traduire le texte de ses images.",
@@ -418,6 +389,11 @@
         "source_file": "source_document",
         "source_text": "prompt"
       },
+      "port_fields": {
+        "TranslatorText": {
+          "work_text": "source_document"
+        }
+      },
       "preview": {
         "file_field": "output_file",
         "user_field": "user"
@@ -503,7 +479,6 @@
             "-created_at"
           ],
           "params_fields": [
-            "prompt",
             "source_language",
             "target_language",
             "glossary",
