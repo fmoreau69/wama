@@ -1251,6 +1251,22 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   donné à l'outil devient le `.txt` de la card) ; l'exemption `NOT_A_PORT` du translator est retirée.
   ⚠ À la relance de gunicorn et des workers : `translator_01/0005` est déjà jouée (la route migre la
   jumelle) — la page de la jumelle servie par l'ancien code échoue jusque-là.
+  ✅ **Revérification des deux étapes (2026-12-01, relecteur au contexte neuf + relecture,
+  `REMOVAL_LEDGER R264`)** — corrigé : (a) la lecture d'un DOCX ne prenait que les nœuds `w:t` :
+  tabulations et sauts de ligne de ses runs revenus (`_paragraph_reading_text`, comme `python-docx` ;
+  mesuré : 68 et 46 dans l'article rPPG, le seul des 10 DOCX réels qui en porte — le seul des 93
+  documents qui change), une zone de texte lue une fois (`mc:Fallback` sauté à la lecture, gardé
+  pour l'occultation ; aucun DOCX réel n'en porte) ; (b) deux lecteurs du texte natif d'un PDF
+  oubliés par la mesure de l'étape 1 — l'extraction directe du reader et le PDF → texte du
+  converter — lisent `read_pdf_pages` (12 PDF réels : seul `wama_fiches` change, ses titres
+  recollés) ; (c) la colonne d'un port, relue trois fois dans le générateur, se lit
+  `models_gen.declared_port_storage` ; le filtre des natures fichier d'un port,
+  `app_registry.file_natures` ; un contenu déclaré entre dans le repli même si les entrées de l'app ne
+  listent pas `prompt` ; (d) le commit `682dc9dae` avait emporté trois hunks d'une autre session
+  (`tests_catalogues`), ressortis par `c207215a7`. Infirmé : le describer n'a pas perdu de format —
+  il ne déclare que des formats que `read_text` lit, et l'outil d'ajout refuse tout autre format
+  avant le worker (`tool_api._deposit_on_card`, `port_takes`). Limite dite : `_rejoin_spaced` recolle
+  deux mots d'une lettre séparés par une espace seulement déduite (aucun cas réel).
 - **Lecture du texte d'un dépôt (accord avec la session du créateur dérivé, 2026-11-26, `2fe4aa8a0`)** :
   `media_paths.posted_text` rend le PREMIER texte posté parmi tous les ports texte (l.708-713), la
   consigne et le contenu confondus — juste tant qu'il n'existe qu'un jeton texte (`prompt`, rôle

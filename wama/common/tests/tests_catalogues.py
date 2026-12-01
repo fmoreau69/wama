@@ -1904,6 +1904,19 @@ class AppCardPortsTest(TestCase):
         self.assertIn('work_text', studio)
         self.assertNotIn('work_file', studio)
 
+    def test_a_declared_text_content_enters_even_when_the_entries_do_not_list_prompt(self):
+        """2026-12-01, fresh-context review : the fallback inserted the domain's text content only
+        when the app's entries listed `prompt` — an app listing `document` alone lost that port AND
+        its text file port, which the content replaces."""
+        from unittest.mock import patch
+        from wama.common import app_registry
+        content = {'id': 'work_text', 'label': 'Texte de travail', 'group': 'travail',
+                   'types': ['prompt', 'document'], 'multi': True}
+        with self._catalog(input_types=('document',), has_text_file_input=True), \
+                patch.object(app_registry, '_domain_text_port', return_value=content):
+            ids = [p['id'] for p in app_registry.studio_node_ports(self.APP)['inputs']]
+        self.assertEqual(['work_text'], ids)
+
     def test_a_port_carried_by_a_setting_is_not_a_tab_but_stays_in_the_studio(self):
         from wama.common.app_registry import studio_node_ports
         from wama.common.templatetags import wama_actions

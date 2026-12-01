@@ -92,23 +92,18 @@ def _try_direct_extraction(file_path: str) -> str:
     Une page sans couche texte (`document_text.pages_without_text`, le test COMMUN au Translator
     et à l'Anonymizer, 2026-10-29) envoie tout le document à l'OCR : jusque-là, la seule moyenne
     du document décidait, et un PDF natif portant une annexe scannée perdait l'annexe en silence.
+
+    Le texte de chaque page est celui de la couche commune (`document_text.read_pdf_pages`,
+    2026-12-01 : titres en lettres espacées recollés) — il était relu ici, page par page.
     """
-    from wama.common.utils.document_text import pages_without_text
+    from wama.common.utils.document_text import pages_without_text, read_pdf_pages
     try:
         if pages_without_text(file_path):
             return ''
     except Exception:
         pass
     try:
-        try:
-            import pymupdf as fitz  # PyMuPDF >= 1.24
-        except ImportError:
-            import fitz  # legacy name
-        doc = fitz.open(file_path)
-        pages_text = []
-        for page in doc:
-            pages_text.append(page.get_text())
-        doc.close()
+        pages_text = read_pdf_pages(file_path)
         full_text = '\n\n'.join(t for t in pages_text if t.strip()).strip()
         # Heuristic: >= 20 chars per page on average → digital PDF
         avg_chars = len(full_text) / max(len(pages_text), 1)

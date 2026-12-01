@@ -692,9 +692,11 @@ MECHANISMS = (
               "document versé (synthesizer, avatarizer, describer, fichiers de lot, RAG et "
               "références, aperçu — quatre lecteurs le faisaient, deux par PyPDF2) : formats "
               "`READABLE_EXTS` (la couche, CSV brut, HTML par `url_ingest`), DOCX = son CONTENU "
-              "(corps, tableaux et zones de texte compris, notes ; ni en-têtes, ni pieds, ni "
-              "commentaires), PDF = texte natif par page, titres en lettres espacées recollés "
-              "(`_rejoin_spaced` : jamais deux mots collés), sans toucher aux segments. Le Writer "
+              "(corps, tableaux et zones de texte — lues une fois — compris, notes, tabulations et "
+              "sauts de ligne ; ni en-têtes, ni pieds, ni commentaires), PDF = texte natif par page, "
+              "titres en lettres espacées recollés (`_rejoin_spaced`, borné aux lignes qui portent "
+              "leurs propres espaces), sans toucher aux segments ; `read_pdf_pages`, la même lecture "
+              "page par page (extraction directe du reader, PDF → texte du converter). Le Writer "
               "reste le geste de qui veut REVOIR la mise en forme — ROADMAP §10.B, §16.4bis, "
               "vision §5.4, INPUT_MODEL_MATCHING §6.13",
               'wama/common/utils/document_text.py',

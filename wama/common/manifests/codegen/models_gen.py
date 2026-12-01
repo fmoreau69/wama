@@ -131,6 +131,21 @@ def declared_result_fields(body: dict, input_field: str = '') -> list:
     return found
 
 
+def declared_port_storage(body: dict, item: str = '') -> tuple:
+    """`({port: colonne}, {ports de la table})` que l'app DÉCLARE pour son modèle d'élément `item`
+    (défaut : `processing.item_model`, sinon `model_spec.item.name`) — `inspector.port_fields` et
+    `inspector.port_table`, la déclaration que `apps_gen` rejoue dans `register_port_fields`. LA
+    lecture du générateur de « où vit la valeur d'un port » : le gabarit des modèles (colonnes des
+    ports), la vue d'ajout (ports secondaires, champ de la saisie) — chacun la relisait à sa façon
+    (2026-12-01, revérification). Un port absent des deux vit dans sa colonne homonyme, s'il y en a
+    une : c'est la règle du lecteur commun (`port_fields.port_field`)."""
+    proc = body.get('processing') or {}
+    item = item or proc.get('item_model') or ((proc.get('model_spec') or {}).get('item') or {}).get('name') or ''
+    insp = body.get('inspector') or {}
+    return (dict((insp.get('port_fields') or {}).get(item) or {}),
+            set((insp.get('port_table') or {}).get(item) or []))
+
+
 def declared_preview_field(body: dict) -> str:
     """Le champ fichier que l'aperçu déclare (`inspector.preview.file_field`), ou ''.
     `apps_gen` l'enregistre tel quel : il doit donc EXISTER sur le modèle généré.
@@ -442,15 +457,12 @@ def render_models(manifest: dict) -> tuple:
     # squelette, qui ne posait de colonne texte que pour un réglage, ne la rendait plus. Un PORT
     # de l'app nommé là n'est pas une colonne (`port_fields.element_value`) ; le Translator garde
     # son cache sous `prompt`, qui n'est plus un de ses ports.
-    _insp = body.get('inspector') or {}
     _port_ids = {p.get('id') for p in ((body.get('ports') or {}).get('inputs') or [])}
-    cache = (_insp.get('detail_spec') or {}).get('source_text')
+    cache = ((body.get('inspector') or {}).get('detail_spec') or {}).get('source_text')
     cache = (cache if isinstance(cache, str) and cache not in _port_ids
              and cache not in taken | {n for n, _ in results} else '')
-    # Les ports dont l'app DÉCLARE la colonne (`inspector.port_fields`) ou la place dans la table
-    # commune des entrées (`port_table`) — lus par le lecteur des ports, jamais par un homonyme.
-    port_columns = dict((_insp.get('port_fields') or {}).get(item['name']) or {})
-    port_tabled = set((_insp.get('port_table') or {}).get(item['name']) or [])
+    # Les ports dont l'app DÉCLARE la colonne ou la place dans la table commune des entrées.
+    port_columns, port_tabled = declared_port_storage(body, item['name'])
     # Le fichier que l'aperçu désigne, s'il n'est ni l'entrée ni un résultat : une ENTRÉE de plus
     # (avatar, image de référence) — rangé côté entrées, jamais présumé résultat.
     preview_field = declared_preview_field(body)

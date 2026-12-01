@@ -500,7 +500,8 @@ def input_slots(app, domain=None):
         types = port.get('types') or []
         # Les natures que l'onglet prend en FICHIER : un contenu texte (`work_text`) porte aussi le
         # type `prompt`, celui de sa saisie — la médiathèque s'ouvrait alors non filtrée (2026-12-01).
-        file_types = [t for t in types if t != 'prompt']
+        from wama.common.app_registry import file_natures
+        file_types = file_natures(port)
         # Ce que l'app DÉCLARE pour les natures du port — la liste que l'upload vérifie ; pour
         # un port du résultat, celle que l'évaluation lit.
         accept = ((port.get('id') in result_ids and _result_reference_accept(app))

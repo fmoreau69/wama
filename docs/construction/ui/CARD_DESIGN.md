@@ -2247,7 +2247,8 @@ requête de détection (`media-probe/`) ne l'est pas —, `.add` et
 > chemin de la synthèse côté serveur** (mesuré le 2026-09-28, `synthesizer/views.py::voice_preview`
 > + `voice_preview_stream`, `index.js` « Preview text button ») — il n'entend donc pas ce que la
 > synthèse produira :
-> - texte NON passé par `text_for_speech` (la synthèse l'est, via `extract_text_from_file`) ;
+> - texte NON passé par `text_for_speech` (la synthèse l'est, via `extract_text_from_file` —
+>   `document_text.read_text` depuis le 2026-12-01, R262) ;
 > - modèle « auto » envoyé tel quel au service, sans `resolve_model_choice` ni l'exigence
 >   `supports_cloning` d'une voix clonée ;
 > - `multi_speaker` / `scene_description` (Higgs) postés par le JS mais IGNORÉS par la vue ;

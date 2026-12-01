@@ -229,8 +229,8 @@ def prompt_port_field(body: dict, fields=None) -> str:
     # Le champ que l'app DÉCLARE pour son port de consigne (`inspector.port_fields`, 2026-11-25 —
     # le lecteur commun `port_fields`) : la consigne d'avatarizer_01 et de synthesizer_01 vit dans
     # `text_content`, que rien ici ne nommait — leur ajout répondait « Rien à ajouter ».
-    item = (body.get('processing') or {}).get('item_model') or ''
-    listed = ((body.get('inspector') or {}).get('port_fields') or {}).get(item) or {}
+    from wama.common.manifests.codegen.models_gen import declared_port_storage
+    listed, _tabled = declared_port_storage(body)
     stated = [listed[p] for p in ports if listed.get(p) and exists(listed[p])]
     return next((t['field'] for t in targets if t.get('field') and exists(t['field'])),
                 next(iter(stated),
@@ -316,13 +316,14 @@ def _donnees(manifest: dict) -> dict:
     # ÉTAIT une colonne était reçu : la partition de composer_01 (`work_score` → `reference_score`)
     # ou l'avatar d'avatarizer_01 (→ `avatar_upload`) se perdaient en silence.
     # Le port dont le champ EST la colonne d'entrée se reçoit plus bas, comme le principal.
-    listed_fields = (((body.get('inspector') or {}).get('port_fields') or {}).get(item) or {})
+    from wama.common.manifests.codegen.models_gen import declared_port_storage
+    listed_fields, tabled = declared_port_storage(body, item)
     d['secondary_fields'] = {}
     for p in ((body.get('ports') or {}).get('inputs') or []):
         pid = p.get('id')
         if not pid or p.get('group') not in ('travail', 'reference'):
             continue
-        field = listed_fields.get(pid) or (pid if pid in champs else '')
+        field = '' if pid in tabled else (listed_fields.get(pid) or (pid if pid in champs else ''))
         if field and (field == d['input_field'] or field not in champs):
             continue
         if pid == d['entry'].get('work_port'):

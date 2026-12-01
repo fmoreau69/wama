@@ -209,6 +209,40 @@ def _paragraph_text(paragraph) -> str:
     return ''.join(node.text or '' for node in _own_texts(paragraph))
 
 
+#: Ce qu'un run rend en plus de ses `w:t` à la LECTURE, comme `python-docx` (`Run.text`) : une
+#: tabulation, un saut de ligne, un trait d'union insécable. Les segments (occultation, traduction)
+#: ne les prennent pas : leurs positions se comptent dans les seuls nœuds `w:t`.
+_RUN_MARKS = {'tab': '\t', 'ptab': '\t', 'br': '\n', 'cr': '\n', 'noBreakHyphen': '-'}
+_MC_FALLBACK = '{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback'
+
+
+def _paragraph_reading_text(paragraph) -> str:
+    """Le texte d'un paragraphe À LIRE (`read_text`) : ses propres nœuds `w:t` et les marques de
+    ses runs (`_RUN_MARKS`), dans l'ordre — « Nom\\tValeur », deux lignes d'un saut de ligne
+    restent séparées (2026-12-01 : `_paragraph_text` les collait, les lecteurs d'avant, `p.text`,
+    non). Un saut de page ou de colonne ne rend rien, comme `python-docx`."""
+    from docx.oxml.ns import qn
+    tag_p, tag_r, tag_t = qn('w:p'), qn('w:r'), qn('w:t')
+    marks = {qn('w:' + name): text for name, text in _RUN_MARKS.items()}
+    out = []
+    for node in paragraph.iter(tag_t, *marks):
+        parent = node.getparent()
+        if node.tag != tag_t and (parent is None or parent.tag != tag_r):
+            continue          # une tabulation des propriétés du paragraphe (`w:tabs`), pas du texte
+        owner = parent
+        while owner is not None and owner.tag != tag_p:
+            owner = owner.getparent()
+        if owner is not paragraph:
+            continue
+        if node.tag == tag_t:
+            out.append(node.text or '')
+        elif node.tag == qn('w:br') and node.get(qn('w:type')) not in (None, 'textWrapping'):
+            continue
+        else:
+            out.append(marks[node.tag])
+    return ''.join(out)
+
+
 def _rewrite_paragraph(paragraph, changes) -> None:
     """Remplace des passages d'un paragraphe à travers ses nœuds de texte (de la fin vers le
     début) : le nouveau texte prend la place dans le PREMIER nœud touché, les suivants sont rognés."""
@@ -1276,8 +1310,10 @@ def _rejoin_spaced(default: str, inhibited: str) -> str:
     espace déduite (`TEXT_INHIBIT_SPACES`) : la ligne n'est recollée que si elle porte ses PROPRES
     espaces (le fichier dit alors où finissent ses mots) et que chaque espace retirée sépare deux
     caractères isolés ou double une espace qui reste. Sinon — une ligne LaTeX, qui n'a aucun
-    glyphe d'espace ; une espace entre deux mots ; une formule « ρ ↑ » — `default` tel quel : deux
-    mots ne se collent jamais. Mesuré sur les PDF réels : seuls les titres espacés changent."""
+    glyphe d'espace ; une espace entre deux mots ; une formule « ρ ↑ » — `default` tel quel. Limite
+    connue (revérification du 2026-12-01) : sur une ligne qui porte ses propres espaces, deux mots
+    d'UNE lettre séparés par une espace déduite seulement (« y a » dessiné sans glyphe d'espace) se
+    recollent ; aucun cas sur les PDF réels, où seuls les titres espacés changent."""
     if ' ' not in inhibited.strip() or default.replace(' ', '') != inhibited.replace(' ', ''):
         return default
     out, j, spaced = [], 0, False
@@ -1310,6 +1346,16 @@ def _page_reading_text(page) -> str:
     return '\n'.join(_rejoin_spaced(a, b) for a, b in zip(lines, bare))
 
 
+def read_pdf_pages(path) -> list:
+    """Le texte natif de chaque page d'un PDF, dans l'ordre, sans OCR (une page scannée rend ''),
+    ses titres en lettres espacées recollés (`_page_reading_text`). LA lecture d'un PDF page par page
+    — celle de `read_text`, de l'extraction directe du reader et de la conversion PDF → texte du
+    converter, qui la recopiaient (`page.get_text()`, 2026-12-01)."""
+    import fitz
+    with fitz.open(str(path)) as pdf:
+        return [_page_reading_text(page) for page in pdf]
+
+
 def read_text(path) -> str:
     """Le texte ENTIER d'un document de `READABLE_EXTS`, à lire (le dire, le résumer, l'indexer,
     le découper en lignes de lot). Un texte brut ou un CSV : décodé comme la couche le décode ;
@@ -1327,9 +1373,10 @@ def read_text(path) -> str:
     if ext == '.docx':
         from docx.oxml.ns import qn
         document = _open_docx(path)
-        texts = (_paragraph_text(p) for part in _docx_parts(document, DOCX_CONTENT_PARTS)
-                 for p in part.element.iter(qn('w:p')))
+        # Une zone de texte, Word l'écrit DEUX fois (`mc:Choice`, et sa copie `mc:Fallback` pour les
+        # lecteurs anciens) : l'occultation doit voir les deux, la lecture une seule.
+        texts = (_paragraph_reading_text(p) for part in _docx_parts(document, DOCX_CONTENT_PARTS)
+                 for p in part.element.iter(qn('w:p'))
+                 if next(p.iterancestors(_MC_FALLBACK), None) is None)
         return '\n'.join(t for t in texts if t.strip())
-    import fitz
-    with fitz.open(str(path)) as pdf:
-        return '\n'.join(_page_reading_text(page) for page in pdf)
+    return '\n'.join(read_pdf_pages(path))

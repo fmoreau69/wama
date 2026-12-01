@@ -320,15 +320,18 @@ def studio_node_ports(app_id):
     if rest:
         inputs.append({'id': 'work', 'label': 'Entrée', 'group': 'travail',
                        'types': rest, 'multi': True})
-    if 'prompt' in in_cats:
+    # Le texte de l'app est son CONTENU quand un domaine le déclare (`work_text`, le synthesizer,
+    # 2026-11-26) — la forme que ses modèles donnent à la card —, sinon la consigne. Un contenu
+    # déclaré entre même quand ses entrées ne listent pas `prompt` (2026-12-01) : sans lui, l'app
+    # perdait ce port ET son fichier, que le contenu remplace (`own` vide ci-dessus).
+    if 'prompt' in in_cats or content:
         # L'ordre d'`input_types` EST la priorité d'entrée (imager : `('prompt', 'image')`) : sans
         # modèle qui déclare d'obligation, c'est lui que suit la forme d'entrée (`entry_form`).
-        first = not rest or in_cats.index('prompt') < min(in_cats.index(c) for c in rest)
-        # Le texte de l'app est son CONTENU quand un domaine le déclare (`work_text`, le synthesizer,
-        # 2026-11-26) — la forme que ses modèles donnent à la card —, sinon la consigne.
+        first = (not rest or 'prompt' not in in_cats
+                 or in_cats.index('prompt') < min(in_cats.index(c) for c in rest))
         inputs.insert(0 if first else len(inputs),
-                      _domain_text_port(app_id) or {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
-                                                    'types': ['prompt'], 'multi': False})
+                      content or {'id': 'prompt', 'label': 'Prompt', 'group': 'prompt',
+                                  'types': ['prompt'], 'multi': False})
     for p in own:                                      # même règle que la branche des modèles
         if p['id'] not in {i['id'] for i in inputs}:
             inputs.append(p)
@@ -425,12 +428,20 @@ def content_types(accept, app_id=None) -> list:
     return ['prompt'] + natures
 
 
+def file_natures(port) -> list:
+    """Les natures que le port prend en FICHIER : ses `types`, moins `prompt` — le type de sa
+    SAISIE quand c'est un texte (une consigne, un contenu `work_text`). LA règle, lue par
+    `typed_only`, l'onglet de la card (la médiathèque qu'il ouvre, `input_slots`), le filtre de
+    domaine et la forme d'entrée (2026-12-01 : chacun l'écrivait)."""
+    return [t for t in (port.get('types') or []) if t and t != 'prompt']
+
+
 def typed_only(port) -> bool:
     """Le port ne se remplit que par une SAISIE : une consigne, ou un contenu texte que l'app ne
     prend pas en fichier (`content_types`) — aucune nature de fichier parmi ses `types`. Lu par la
     card (pas d'onglet : sa cellule de saisie), l'outil d'ajout (une valeur y est toujours un texte)
     et les arguments d'arrivée de fichiers du Studio."""
-    return is_text_port(port) and not [t for t in (port.get('types') or []) if t and t != 'prompt']
+    return is_text_port(port) and not file_natures(port)
 
 
 def file_ports_for(app_id, category) -> list:
@@ -764,8 +775,7 @@ def ports_for_domain(app_id, domain, ports):
         if is_text_port(p):
             # Un CONTENU texte (`work_text`) passe toujours, comme la consigne : il se SAISIT ; ses
             # natures de fichier, elles, suivent celles que le domaine accepte.
-            kept.append(dict(p, types=['prompt'] + [t for t in (p.get('types') or [])
-                                                    if t != 'prompt' and t in natures]))
+            kept.append(dict(p, types=['prompt'] + [t for t in file_natures(p) if t in natures]))
             continue
         types = [t for t in (p.get('types') or []) if t in natures]
         if types:
@@ -917,7 +927,7 @@ def principal_entry(ports) -> dict:
     # le texte à dire du synthesizer, que le port s'appelle `prompt` ou `work_text`.
     prompt = principal_text_port(by_id.values())
     if form['work'] and prompt not in form['creating']:
-        kinds = tuple(t for t in by_id[form['work']].get('types') or [] if t and t != 'prompt')
+        kinds = tuple(file_natures(by_id[form['work']]))
         return {'input_kinds': kinds} if kinds else {}
     return {'primary_input': 'prompt'} if prompt else {}
 

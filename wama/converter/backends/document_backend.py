@@ -70,24 +70,18 @@ def _detect_pdf_engine() -> str | None:
 
 
 def _extract_pdf_text(pdf_path: str) -> str:
-    """Extract text from a PDF using PyMuPDF and return it as Markdown.
+    """Extract text from a PDF and return it as Markdown, one section per page.
 
-    PyMuPDF is already a WAMA dependency (used by Reader / Describer).
+    Le texte de chaque page est celui de la couche commune (`document_text.read_pdf_pages`,
+    2026-12-01 : titres en lettres espacées recollés) — il était relu ici par `page.get_text()`.
     """
-    try:
-        import fitz  # PyMuPDF
-    except ImportError as exc:
-        raise RuntimeError(
-            "PyMuPDF requis pour lire les PDF en entrée (pip install pymupdf)"
-        ) from exc
+    from wama.common.utils.document_text import read_pdf_pages
 
-    doc = fitz.open(pdf_path)
     lines = []
-    for page_num, page in enumerate(doc, start=1):
+    for page_num, text in enumerate(read_pdf_pages(pdf_path), start=1):
         lines.append(f"## Page {page_num}\n")
-        lines.append(page.get_text("text"))
+        lines.append(text)
         lines.append("")
-    doc.close()
     return "\n".join(lines)
 
 

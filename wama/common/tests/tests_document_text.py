@@ -943,6 +943,64 @@ class ReadTextTest(_TempDir):
         document.save(str(path))
         self.assertEqual('Premier paragraphe.\nUne cellule de tableau', read_text(path))
 
+    def test_a_docx_keeps_its_tabs_and_line_breaks_and_reads_a_text_box_once(self):
+        """2026-12-01, found by the fresh-context review : the reading took the `w:t` nodes only —
+        « Nom\\tValeur » came out glued, as did two lines of one soft break (the readers before,
+        `p.text`, kept both ; measured : 68 tabs and 46 breaks in the runs of one real article).
+        A tab STOP of the paragraph properties is not text ; a Word text box is written twice
+        (`mc:Choice` and its `mc:Fallback` copy) and read once — the occultation still sees both."""
+        import docx
+        from docx.enum.text import WD_BREAK
+        from docx.oxml import parse_xml
+        from docx.shared import Cm
+        from wama.common.utils.document_text import read_segments, read_text
+        document = docx.Document()
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(4))
+        run = paragraph.add_run('Nom')
+        run.add_tab()
+        run.add_text('Valeur')
+        run.add_break()
+        run.add_text('suite')
+        run.add_break(WD_BREAK.PAGE)
+        w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        box = ('<w:p {w} {mc}><w:r><mc:AlternateContent>'
+               '<mc:Choice Requires="wps"><w:p><w:r><w:t>Zone de texte</w:t></w:r></w:p></mc:Choice>'
+               '<mc:Fallback><w:p><w:r><w:t>Zone de texte</w:t></w:r></w:p></mc:Fallback>'
+               '</mc:AlternateContent></w:r></w:p>').format(w=w, mc=mc)
+        document.element.body.append(parse_xml(box))
+        path = self.dir / 'marks.docx'
+        document.save(str(path))
+        self.assertEqual('Nom\tValeur\nsuite\nZone de texte', read_text(path))
+        self.assertEqual(2, sum('Zone de texte' in s for s in read_segments(path)),
+                         'the occultation reads both copies of the text box')
+
+    def test_no_module_reads_a_pdf_page_beside_the_layer(self):
+        """2026-12-01, the review of step 1 : the reader's direct extraction and the converter's PDF
+        → Markdown still read each page by `page.get_text()` — two more readers of the same text,
+        missed by the measure. They read `read_pdf_pages`. A module that imports PyMuPDF and reads
+        a page's text outside the layer is a new reader (twins are copies, tests are witnesses)."""
+        import subprocess
+        from django.conf import settings
+        from wama.common.sandbox import LABEL_RE
+        base = Path(settings.BASE_DIR)
+        # The modules that import PyMuPDF, by `git grep` (reading every file costs 14 s under WSL).
+        listed = subprocess.run(
+            ['git', 'grep', '-lE', r'^\s*(import (fitz|pymupdf)|from (fitz|pymupdf)\b)', '--',
+             'wama', 'wama_lab', 'wama_data'], cwd=base, capture_output=True, text=True).stdout.split()
+        self.assertIn('wama/common/utils/document_text.py', listed, 'the scan sees the layer itself')
+        found = []
+        for rel in listed:
+            parts = rel.split('/')
+            if (not rel.endswith('.py') or '/tests' in rel or parts[-1].startswith('tests')
+                    or '/migrations/' in rel or rel == 'wama/common/utils/document_text.py'
+                    or (len(parts) > 2 and LABEL_RE.match(parts[1]))):
+                continue
+            if '.get_text(' in (base / rel).read_text(encoding='utf-8', errors='replace'):
+                found.append(rel)
+        self.assertEqual([], found)
+
     def test_an_html_page_gives_its_readable_text(self):
         from wama.common.utils.document_text import read_text
         src = self.dir / 'page.html'
