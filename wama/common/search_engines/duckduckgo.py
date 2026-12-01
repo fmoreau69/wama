@@ -55,7 +55,8 @@ class DuckDuckGoEngine(BaseSearchEngine):
             if not link or not link.get('href'):
                 continue
             url = _decode_href(link['href'])
-            if not url.startswith(('http://', 'https://')):
+            from wama.common.utils.source_ingest import is_remote
+            if not is_remote(url):
                 continue
             snippet = block.select_one('.result__snippet')
             hits.append(SearchHit(title=link.get_text(strip=True), url=url,

@@ -31,7 +31,8 @@ class ExaEngine(BaseSearchEngine):
         hits = []
         for row in (data.get('results') or []):
             url = row.get('url') or ''
-            if not url.startswith(('http://', 'https://')):
+            from wama.common.utils.source_ingest import is_remote
+            if not is_remote(url):
                 continue
             hits.append(SearchHit(
                 title=(row.get('title') or url).strip(),

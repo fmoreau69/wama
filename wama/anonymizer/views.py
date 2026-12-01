@@ -167,8 +167,9 @@ def windows_path_to_wsl(path):
     Convertit un chemin Windows D:\... en chemin WSL /mnt/d/...
     Ignore les URLs (http:// ou https://).
     """
+    from wama.common.utils.source_ingest import is_remote
     path = path.strip().replace('\\', '/')
-    if path.lower().startswith(('http://', 'https://')):
+    if is_remote(path):
         return path
     import re
     match = re.match(r'^([a-zA-Z]):/(.*)', path)

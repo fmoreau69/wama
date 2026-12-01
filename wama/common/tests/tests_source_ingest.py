@@ -43,6 +43,9 @@ class _Response:
     def iter_content(self, chunk_size=8192):
         yield self.content
 
+    def close(self):
+        pass
+
 
 def _refuse_private(url, *, allow_private=False):
     """Garde de test : refuse le réseau interne sans résoudre de DNS (aucune sortie réseau)."""
@@ -177,6 +180,48 @@ class OneVideoOfAPlaylistTest(SimpleTestCase):
         self.assertFalse(os.listdir(self.dir), 'nothing downloaded')
 
 
+class IsRemoteHasASingleHomeTest(SimpleTestCase):
+    """« Est-ce une adresse web ? » se lit à `source_ingest.is_remote`, dans les trois mondes, le
+    code GÉNÉRÉ des jumelles compris (2026-12-01, demande de Fabien : « il faut tout aligner »).
+    Huit recopies vivaient à côté, une sans passage en minuscules. Relevé par AST : un appel
+    `.startswith(...)` dont le tuple porte `http://` et `https://`."""
+
+    #: Les seules exceptions, chacune avec sa raison.
+    DECLARED_GAPS = {
+        'wama/settings.py': "les réglages se lisent avant les applications : rien de WAMA ne "
+                            "s'y importe",
+    }
+
+    @staticmethod
+    def _recopies(path):
+        import ast
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except (SyntaxError, UnicodeDecodeError):
+            return False
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'startswith' and node.args
+                    and isinstance(node.args[0], ast.Tuple)):
+                values = {e.value for e in node.args[0].elts if isinstance(e, ast.Constant)}
+                if {'http://', 'https://'} <= values:
+                    return True
+        return False
+
+    def test_no_module_recopies_the_rule(self):
+        from pathlib import Path
+
+        from django.conf import settings
+        base = Path(settings.BASE_DIR)
+        found = sorted(
+            str(p.relative_to(base)).replace('\\', '/')
+            for world in ('wama', 'wama_lab', 'wama_data') for p in (base / world).rglob('*.py')
+            if 'tests' not in p.name and 'migrations' not in p.parts and 'vendor' not in p.parts
+            and self._recopies(p))
+        self.assertEqual(sorted(['wama/common/utils/source_ingest.py', *self.DECLARED_GAPS]),
+                         found)
+
+
 class WebPageIsKeptAsHtmlTest(SimpleTestCase):
     """Une page web est gardée TELLE QUELLE — plus convertie en texte à l'import."""
 
@@ -195,6 +240,21 @@ class WebPageIsKeptAsHtmlTest(SimpleTestCase):
         self.assertEqual(os.path.basename(path), 'turgu1_uPDF.html')
         with open(path, 'rb') as fh:
             self.assertEqual(fh.read(), page)
+
+    def test_a_page_longer_than_the_page_bound_keeps_its_beginning_only(self):
+        """La borne est celle de la lecture d'une page pour le RAG (`web_search.DEFAULT_MAX_BYTES`,
+        un seul chiffre) ; une page qui la tient arrive entière (cas ci-dessus)."""
+        page = b'<!DOCTYPE html><html><body>' + b'x' * 64 + b'</body></html>'
+        head = _Response('https://example.org/long', headers={'Content-Type': 'text/html'})
+        get = _Response('https://example.org/long', content=page)
+        with mock.patch('wama.common.utils.url_guard.verifier_url', side_effect=_refuse_private), \
+                mock.patch('requests.head', return_value=head), \
+                mock.patch('requests.get', return_value=get), \
+                mock.patch('wama.common.utils.web_search.DEFAULT_MAX_BYTES', 32), \
+                self.assertLogs('wama.common.utils.url_ingest', level='WARNING'):
+            path = url_ingest.fetch_url_content('https://example.org/long', self.dir)
+        with open(path, 'rb') as fh:
+            self.assertEqual(fh.read(), page[:32])
 
     def test_a_download_without_extension_that_is_a_page_is_named_html(self):
         raw = os.path.join(self.dir, 'download')

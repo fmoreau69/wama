@@ -29,7 +29,8 @@ class SearxngEngine(BaseSearchEngine):
         hits = []
         for row in rows:
             url = row.get('url') or ''
-            if not url.startswith(('http://', 'https://')):
+            from wama.common.utils.source_ingest import is_remote
+            if not is_remote(url):
                 continue
             hits.append(SearchHit(
                 title=(row.get('title') or url).strip(),

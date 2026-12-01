@@ -279,8 +279,9 @@ def _source_nature(source, fname):
     commune (`url_ingest.url_nature` : une vidéo YouTube `watch?v=…` est une vidéo, pas un
     document) ; sinon l'extension du nom ; à défaut, un document (une page web). La nature
     EXACTE est posée au téléchargement, dès la création (`_derive_detected_type`)."""
+    from wama.common.utils.source_ingest import is_remote
     from wama.common.utils.url_ingest import url_nature
-    nature = url_nature(source) if source.lower().startswith(('http://', 'https://')) else ''
+    nature = url_nature(source) if is_remote(source) else ''
     if nature in ('image', 'video', 'audio'):
         return nature
     return file_nature(fname)

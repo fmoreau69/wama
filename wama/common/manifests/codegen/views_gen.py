@@ -1193,6 +1193,7 @@ def {_nom_bc}(request):
     from django.conf import settings as _settings
     from wama.common.utils.batch_parsers import parse_batch_file_from_request
     from wama.common.utils.media_paths import InputRefused, copy_into_app_input, designated_source
+    from wama.common.utils.source_ingest import is_remote
 
     user = _user(request)
     try:
@@ -1219,7 +1220,7 @@ def {_nom_bc}(request):
             continue
         try:
             kwargs = {{'user': user}}
-            if src.startswith(('http://', 'https://')):
+            if is_remote(src):
                 if not champ_source:
                     avertissements.append('URL non prise en charge (app sans ingest) : ' + src)
                     continue

@@ -578,7 +578,8 @@ def batch_create(request):
         if not src:
             continue
         try:
-            if src.startswith(('http://', 'https://')):
+            from wama.common.utils.source_ingest import is_remote
+            if is_remote(src):
                 # Nature connue AVANT le téléchargement (extension, plateforme : la table commune
                 # `url_ingest.url_nature`) ; inconnue (une page sans extension), c'est le `derive`
                 # déclaré qui la pose à l'arrivée du fichier. Le nom aussi arrive avec le fichier
