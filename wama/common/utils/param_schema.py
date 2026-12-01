@@ -265,6 +265,19 @@ class Param:
                                                 # pour UN élément reçoit ses `choices`
                                                 # (`process_pipeline.item_schema_choices`) ; sans
                                                 # sortie encore, aucun choix — `empty_label` le dit.
+    variants_from: Optional[dict] = None        # La DÉCLARATION du réglage dépend d'une propriété de
+                                                # la SORTIE de l'élément (2026-12-01, décision (a) de
+                                                # Fabien : l'unité de la profondeur floutée suit ce que
+                                                # sait faire le modèle) : {"port", "property"}, comme
+                                                # `options_from`. Le schéma servi pour UN élément reçoit
+                                                # la variante de la valeur lue (`item_schema_choices`),
+                                                # résolue AVANT ses choix ; sans sortie, la déclaration
+                                                # de base.
+    variants: Optional[dict] = None             # {valeur de la propriété: {attribut: valeur}} — ce qui
+                                                # change d'une variante à l'autre (unité, bornes,
+                                                # échelle, libellés, `options_from`). Un `interval` à
+                                                # variantes porte son UNITÉ dans sa valeur
+                                                # (`{"unit": …}`), assainie aux bornes de la variante.
     stores_unchecked: bool = False              # `multiselect` : la valeur liste les options
                                                 # DÉCOCHÉES — une exclusion. Une option qui apparaît
                                                 # plus tard (un objet qu'une nouvelle détection trouve)
@@ -1434,13 +1447,17 @@ def _coerce_list(raw):
     return out
 
 
-def _coerce_interval(raw, bounds=(None, None), invertible: bool = False) -> dict:
+def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, variants=None,
+                     unit: str = '') -> dict:
     """Une PLAGE assainie (réglage `interval`, 2026-11-28) — un objet `{"low", "high"}`, ou son
     JSON posté par un formulaire (le champ caché du rendu) : les deux bornes ramenées dans
     `bounds` (`(min, max)` du réglage), remises dans l'ordre ; `"outside": True` gardé quand le
     réglage est `invertible` (ce qui est HORS de la plage). `{}` quand rien n'est borné : aucune
     borne lisible, ou une plage qui couvre toute l'étendue sans être inversée — « tout », une
-    valeur à part entière."""
+    valeur à part entière.
+    Un réglage à VARIANTES (`Param.variants`, 2026-12-01) porte son unité dans sa valeur : les
+    bornes sont celles de la variante de cette unité (la déclaration de base sinon, `unit`), et
+    l'unité est gardée — sans elle, une position de 0 à 100 se lirait en mètres."""
     import json
     if isinstance(raw, str):
         try:
@@ -1449,6 +1466,16 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False) -> dict
             return {}
     if not isinstance(raw, dict):
         return {}
+    if variants:
+        units = {(v or {}).get('unit', unit): v or {} for v in variants.values()}
+        units.setdefault(unit, {})
+        own = str(raw.get('unit') or unit)
+        if own not in units:
+            return {}                        # une unité que le réglage ne déclare pas : rien de borné
+        variant = units[own]
+        bounds = (variant.get('min', bounds[0]), variant.get('max', bounds[1]))
+        out = _coerce_interval({k: v for k, v in raw.items() if k != 'unit'}, bounds, invertible)
+        return {**out, 'unit': own} if out else {}
     lowest, highest = bounds
     if lowest is None or highest is None:
         return {}                 # une plage se déclare bornée : sans étendue, rien à borner
@@ -1499,7 +1526,8 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
             continue
         if ptype == 'interval' and raw is not None:
             out[name] = _coerce_interval(raw, (_pget(p, 'min'), _pget(p, 'max')),
-                                         bool(_pget(p, 'invertible')))
+                                         bool(_pget(p, 'invertible')),
+                                         variants=_pget(p, 'variants'), unit=_pget(p, 'unit'))
             continue
         if ptype in EMPTY_IS_NONE_TYPES and raw == '':
             out[name] = None                    # vide = revenir à celle du MODÈLE (un choix)

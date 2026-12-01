@@ -365,6 +365,9 @@ def ground_plane_from_stored_depth(session, position):
     # diffèrent (110° H / 61° V avant-arrière → fx ≈ 134, fy ≈ 210 px). Jusqu'au 2026-09-28 la
     # déprojection prenait la focale unique ESTIMÉE par le modèle (`df.focal_px`) pour les deux
     # axes — mesuré ce jour-là : Depth Pro l'estime ~2× trop grande sur ce rig grand-angle.
+    # ⚠ Corrigé le 2026-12-01 (mesuré) : les 110° sont la FICHE ; sous ⚑ measured_camera_fov la
+    # géométrie rend le champ MESURÉ (73,7° avant → fx ≈ 256 px), et Depth Pro estime 296 px en
+    # médiane sur ces images — il ne se trompait pas de focale (`ROADMAP §17quater`).
     # Repli sur la focale stockée si la géométrie de la caméra est inconnue.
     geo = camera_geometry(session).get(position) or {}
     # Au plus `PLANE_MAX_FRAMES` cartes, réparties dans le temps : depuis l'échantillon des

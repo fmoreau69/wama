@@ -887,7 +887,8 @@ class QualificationTest(SimpleTestCase):
         self.assertEqual([2], [f['i'] for f in kept['frames'] if any(
             d['label'] == 'face' for d in f['d'])])
         self.assertIs(out, dets.without_attributes(out, {'color': []}), 'nothing unticked')
-        self.assertEqual(('labels', 'colors', 'sizes', 'depth_meters', 'found_confidences'),
+        self.assertEqual(('labels', 'colors', 'sizes', 'depth_meters', 'depth_positions', 'depth_unit',
+                          'found_confidences'),
                          OUTPUT_PROPERTIES['detections'],
                          'the attributes are read like the labels (`options_from`)')
 
@@ -949,6 +950,47 @@ class QualificationTest(SimpleTestCase):
                          'beyond the track is still the farthest end')
         self.assertEqual([0, 2], labels(dets.within_depth_span(
             doc, {'low': 2, 'high': 10, 'outside': True})), 'inverted, both open sides')
+
+    def test_a_model_that_does_not_measure_metres_is_bounded_by_relative_positions(self):
+        """2026-12-01 (Fabien's decision (a)) : the unit follows what the model knows — the place
+        of each object between the nearest (0) and the farthest (100) of the document, on a
+        logarithmic scale too ; the document says which unit holds (`depth_unit`)."""
+        unscaled = self._depths(2, 5, 10, 30, None, metric=False)
+        self.assertEqual(['%'], dets.depth_unit(unscaled))
+        self.assertEqual(['m'], dets.depth_unit(self._depths(2, 5)))
+        self.assertEqual([], dets.depth_unit(self._depths(None, None)), 'no depth, no unit')
+        self.assertEqual([0, 34, 59, 100], dets.depth_positions(unscaled))
+        labels = lambda d: [round(x['box'][0] / 50) for x in d['frames'][0]['d']]  # noqa: E731
+        self.assertEqual([1, 2, 4], labels(dets.within_depth_span(unscaled, {'low': 30, 'high': 60,
+                                                                             'unit': '%'})))
+        self.assertEqual([0, 3, 4], labels(dets.within_depth_span(
+            unscaled, {'low': 30, 'high': 60, 'unit': '%', 'outside': True})))
+        self.assertEqual([1, 2, 4], labels(dets.within_depth_span(
+            self._depths(2, 5, 10, 30, None), {'low': 30, 'high': 60, 'unit': '%'})),
+            'positions hold on a metric document too')
+
+    def test_switching_unit_keeps_the_chosen_objects_not_the_numbers(self):
+        """Changing the depth model translates the span THROUGH THE OBJECTS of a metric document :
+        the same objects stay in it ; an open end stays open ; nothing to translate through, the
+        span is kept as it is."""
+        metric = self._depths(2, 5, 10, 30, None)
+        labels = lambda d: [round(x['box'][0] / 50) for x in d['frames'][0]['d']]  # noqa: E731
+        span = {'low': 4, 'high': 12}
+        relative = dets.convert_depth_span(span, metric, '%')
+        self.assertEqual('%', relative['unit'])
+        self.assertEqual(labels(dets.within_depth_span(metric, span)),
+                         labels(dets.within_depth_span(metric, relative)), 'the same objects')
+        back = dets.convert_depth_span(relative, metric, 'm')
+        self.assertEqual(labels(dets.within_depth_span(metric, span)),
+                         labels(dets.within_depth_span(metric, back)))
+        self.assertEqual({'low': 0, 'high': 59, 'outside': True, 'unit': '%'},
+                         dets.convert_depth_span({'low': 0.5, 'high': 10, 'outside': True}, metric, '%'),
+                         'an open end stays open, the inversion is kept')
+        self.assertEqual(100, dets.convert_depth_span({'low': 5, 'high': 100}, metric, '%')['high'])
+        self.assertEqual({'low': 4, 'high': 12},
+                         dets.convert_depth_span(span, self._depths(2, 5, metric=False), '%'),
+                         'no metric document to go through : kept as it is')
+        self.assertIs(span, dets.convert_depth_span(span, metric, 'm'), 'already in that unit')
 
     def test_an_object_keeps_its_distance_along_a_video(self):
         """Judged by OBJECT (the median of its measures), like a rank : a noisy measure on one

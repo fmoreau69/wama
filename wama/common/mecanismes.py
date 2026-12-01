@@ -2177,7 +2177,10 @@ MECHANISMS = (
               "en MÈTRES depuis le 2026-12-01 (décision de Fabien) : la distance d'un objet, par "
               "objet (`depth_meters`, les repères d'un réglage `interval` à piste logarithmique et "
               "bouts ouverts, `DEPTH_SPAN_M`), une qualification d'un modèle métrique exigée "
-              "(`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265)",
+              "(`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265) puis "
+              "reviennent comme seconde UNITÉ, celle d'un modèle non métrique (`depth_unit`, "
+              "`depth_positions`), la plage traduite par les objets au changement de modèle "
+              "(`convert_depth_span`)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',

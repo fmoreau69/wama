@@ -1590,9 +1590,22 @@ class WhatTheCardShowsTest(TestCase):
             self.assertNotIn('choices', schema[0], 'the declared schema is untouched')
             self.assertIs(schema[1], served[1])
             self.assertEqual([], pipeline.output_property(item, 'another_port', 'labels'))
+            # 2026-12-01 : a VARIANT of the declaration chosen by a property of the same output,
+            # resolved BEFORE the choices (here the variant changes their source).
+            varying = [{'name': 'span', 'type': 'interval', 'unit': 'm',
+                        'options_from': {'port': 'detections', 'property': 'colors'},
+                        'variants_from': {'port': 'detections', 'property': 'labels'},
+                        'variants': {'face': {'unit': '%', 'options_from': {
+                            'port': 'detections', 'property': 'labels'}}}}]
+            resolved = item_schema_choices(varying, item)[0]
+            self.assertEqual(('%', [['face', 'face'], ['logo', 'logo']]),
+                             (resolved['unit'], resolved['choices']))
+            self.assertEqual('m', varying[0]['unit'], 'the declared schema is untouched')
             item.found_file = SimpleNamespace(name='')
             self.assertEqual([], item_schema_choices(schema, item)[0]['choices'],
                              'nothing rendered yet : no choice, the field says so')
+            self.assertEqual('m', item_schema_choices(varying, item)[0]['unit'],
+                             'no output yet : the declaration itself')
         self.assertEqual({'face': 2, 'logo': 1}, process_runs.found_by_label('detections', 'found.json'))
         self.assertIsNone(process_runs.found_by_label('video', 'found.json'), 'another type')
         process_runs.start(item, 'plan')

@@ -576,7 +576,16 @@ section qui la concerne et dans le CHANGELOG.
 > modèle sur ces images — prises derrière le vitrage (reflets d'habitacle visibles), en 384×248
 > **natif** (flux quad 800×500, `projects/ENA_CASA.md` : aucune image plus fine n'existe). Symptôme :
 > Depth Pro estime la focale avant/arrière à 227–324 px contre **≈ 134 px** réels, soit un champ faux
-> d'un facteur ~2 ; cause non tranchée entre vitrage et grand-angle basse définition. Étage 2 : les **4 plans de
+> d'un facteur ~2 ; cause non tranchée entre vitrage et grand-angle basse définition.
+> ⚠ *Constat corrigé le 2026-12-01 (mesuré) : les « ≈ 134 px réels » sont la focale de la FICHE
+> technique (110° H sur 384 px) ; la passe `camera_intrinsics` a mesuré le 2026-09-30 un champ de
+> 73,7° (avant) et 70,9° (arrière), soit fx ≈ 256 et ≈ 270 px — Depth Pro, qui estime 296 et
+> 301 px en médiane sur ces images, ne se trompait PAS de focale. Remesuré le même jour (lecture
+> seule, l'étage 2 nourri en mémoire) : redresser l'image de sa distorsion mesurée fait tomber les
+> cartes quasi uniformes de 8 à 3 (avant) et de 15 à 1 (arrière), sans rendre un plan de sol
+> plausible ; la basse définition est hors de cause (Depth Pro sur des images ordinaires réduites
+> à 384 px : même carte, corrélation de rang 0,997). Reste le vitrage, non prouvé faute d'images
+> prises sans lui (`ROADMAP §17quater`).* Étage 2 : les **4 plans de
 > sol sont REJETÉS par les gardes physiques** (hauteurs 0,04–1,1 m, pitch −12 à +6,5°) → repli
 > homographie, rien de dégradé. **Conséquence : ⚑ `depth_estimation` ON ne change aujourd'hui aucun
 > placement.** Étage 3 (overlay) : toujours **inexistant** — aucune vue ni JS ne lit `DepthFrame`.
@@ -587,7 +596,8 @@ section qui la concerne et dans le CHANGELOG.
 > ×0,33**, et retrouve le **même facteur** contre le pinhole (avant ×0,30, arrière ×0,34) ; DA-V2 Metric
 > Small ×2,2 à ×3,4 selon l'arbitre ; Depth Pro forme cassée. **La forme est juste, l'échelle est à
 > ANCRER** — de préférence par la hauteur connue de la caméra, pour que la profondeur reste
-> indépendante du pinhole (§E.2). ⚠ Le rig a une focale **anisotrope** (fx ≈ 134, fy ≈ 210 px) ~~que
+> indépendante du pinhole (§E.2). ⚠ Le rig a une focale **anisotrope** (fx ≈ 134, fy ≈ 210 px — valeurs
+> de FICHE ; mesurées depuis le 2026-09-30 : fx ≈ 256 px avant, ≈ 270 px arrière, `camera_intrinsics`) ~~que
 > `deproject_depth` ne sait pas porter (une seule focale) : défaut aussi de la production~~ → corrigé
 > le 2026-09-28 (`2f1aa9b6`) : `deproject_depth(…, focal_y_px=…)` porte fy
 > (`wama_data/functions/geometry/depth_geometry.py:32`, `:51`).

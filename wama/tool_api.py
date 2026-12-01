@@ -7453,6 +7453,12 @@ def _arg_text(entry, sig_param):
             bits.append('— valeur {"low": n, "high": n}'
                         + (', "outside": true pour garder ce qui est hors de la plage'
                            if entry.get('invertible') else '') + ' ; {} : tout')
+            # …et son UNITÉ quand elle change avec la sortie de l'élément (`variants`, 2026-12-01).
+            if entry.get('variants'):
+                units = [entry.get('unit') or ''] + [
+                    (v or {}).get('unit') or '' for v in entry['variants'].values()]
+                bits.append('; "unit": ' + ' | '.join(f'"{u}"' for u in dict.fromkeys(units) if u)
+                            + ' (celle de la qualification de l\'élément)')
         default = entry.get('default')
     else:
         ann = getattr(sig_param, 'annotation', inspect.Parameter.empty) if sig_param else None

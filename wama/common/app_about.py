@@ -84,15 +84,17 @@ ABOUT: dict = {
              'text': "Relevez le seuil de floutage, ou celui d'une seule classe sous « Ce qu'on "
                      "floute » : seuls les objets détectés avec plus de confiance seront floutés, "
                      "sans refaire la détection."},
-            # verified: wama/anonymizer/params.py:239 (detection_threshold, stales floutage) ; wama/anonymizer/params.py:249 (blur_class_thresholds, seuil par classe)
+            # verified: wama/anonymizer/params.py:253 (detection_threshold, stales floutage) ; wama/anonymizer/params.py:263 (blur_class_thresholds, seuil par classe)
             {'title': "Flouter un plan seulement",
              'text': "Activez la qualification avec la profondeur, puis réglez « Profondeur "
                      "floutée » dans les paramètres de la card : un curseur à deux poignées, en "
-                     "mètres depuis la caméra. Une poignée posée à un bout laisse ce côté ouvert "
+                     "mètres depuis la caméra (en positions, du plus proche au plus lointain, "
+                     "quand le modèle choisi ne mesure pas en mètres — la plage suit alors les "
+                     "mêmes objets). Une poignée posée à un bout laisse ce côté ouvert "
                      "(dès 0 m, jusqu'à l'infini). Les repères sous le curseur montrent où sont "
                      "les objets ; « Inverser » floute tout sauf cette plage — de 10 à 20 m "
                      "inversé floute de 0 à 10 m et au-delà de 20 m."},
-            # verified: wama/anonymizer/params.py:222 (blur_depth_span, type interval en mètres, scale log, open_ends, invertible) ; wama/anonymizer/tasks.py:970 (within_depth_span au floutage) ; wama/common/utils/detections.py:438 (DEPTH_SPAN_M, bouts ouverts)
+            # verified: wama/anonymizer/params.py:223 (blur_depth_span, type interval en mètres, scale log, open_ends, invertible, variante « % » par depth_unit) ; wama/anonymizer/tasks.py:1002 (within_depth_span au floutage) ; wama/common/utils/detections.py:438 (DEPTH_SPAN_M, bouts ouverts)
             {'title': "Choisir ce que l'aperçu montre",
              'text': "Sur l'aperçu des détections, trois boutons affichent ou masquent les "
                      "boîtes, les libellés et la confiance. C'est un choix d'affichage, gardé par "

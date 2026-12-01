@@ -1402,6 +1402,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ],
@@ -1475,6 +1477,8 @@
             "stores_unchecked": false,
             "type": "radio",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1547,6 +1551,8 @@
             "stores_unchecked": false,
             "type": "textarea",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1617,6 +1623,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1681,6 +1689,8 @@
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1743,6 +1753,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1805,6 +1817,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1867,6 +1881,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -1932,6 +1948,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2005,6 +2023,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2068,6 +2088,8 @@
             "stores_unchecked": true,
             "type": "multiselect",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2132,6 +2154,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2198,6 +2222,8 @@
             "stores_unchecked": false,
             "type": "mapping",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2261,6 +2287,8 @@
             "stores_unchecked": true,
             "type": "multiselect",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2324,6 +2352,8 @@
             "stores_unchecked": true,
             "type": "multiselect",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2341,7 +2371,7 @@
             "display_format": "",
             "dom_id": "",
             "effect_source": null,
-            "empty_label": "La qualification avec profondeur, par un modèle qui mesure en mètres, dira où sont les objets.",
+            "empty_label": "La qualification avec profondeur dira où sont les objets.",
             "group": "mode",
             "help": "Distance à la caméra. Les objets situés dans cette plage sont floutés, les autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés.",
             "help_fallback": null,
@@ -2387,6 +2417,27 @@
             "stores_unchecked": false,
             "type": "interval",
             "unit": "m",
+            "variants": {
+              "%": {
+                "help": "Place des objets entre le plus proche et le plus lointain (le modèle choisi ne mesure pas en mètres). Les objets situés dans cette plage sont floutés, les autres restent nets.",
+                "max": 100,
+                "max_label": "Le plus lointain",
+                "min": 0,
+                "min_label": "Le plus proche",
+                "open_ends": false,
+                "options_from": {
+                  "port": "detections",
+                  "property": "depth_positions"
+                },
+                "scale": "",
+                "step": 1,
+                "unit": "%"
+              }
+            },
+            "variants_from": {
+              "port": "detections",
+              "property": "depth_unit"
+            },
             "write_from": null
           },
           {
@@ -2462,6 +2513,8 @@
             "stores_unchecked": false,
             "type": "radio",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2524,6 +2577,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2588,6 +2643,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2650,6 +2707,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2714,6 +2773,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2778,6 +2839,8 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2840,6 +2903,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2905,6 +2970,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -2967,6 +3034,8 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -3029,6 +3098,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -3167,6 +3238,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
@@ -3260,6 +3333,8 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]
@@ -3893,7 +3968,7 @@
         "add_to_anonymizer": {
           "args": {
             "blur_class_thresholds": "mapping — Une plaque et un visage n'ont pas la même confiance : un seuil propre à une classe remplace le seuil commun pour elle. [0.05–1] (défaut : {})",
-            "blur_depth_span": "interval — Distance à la caméra. Les objets situés dans cette plage sont floutés, les autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés. [0.5–100m] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout (défaut : {})",
+            "blur_depth_span": "interval — Distance à la caméra. Les objets situés dans cette plage sont floutés, les autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés. [0.5–100m] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout ; \"unit\": \"m\" | \"%\" (celle de la qualification de l'élément) (défaut : {})",
             "blur_invert": "toggle — Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net. (défaut : False)",
             "blur_mode": "radio — Flou, pixellisation ou masque plein (noir) : la zone, ses bords et son fondu restent les mêmes. (choix : blur | pixelate | mask) (défaut : 'blur')",
             "blur_ratio": "range — Taille du noyau gaussien (impaire) ; en pixellisation, des blocs de sa moitié. [1–99] (défaut : 75)",

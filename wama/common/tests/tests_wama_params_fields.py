@@ -243,6 +243,30 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertEqual({}, json.loads(self.ctx.eval(moved % ("low.value = '0'", 'low'))),
                          'both ends open, not inverted : no bound at all')
 
+    def test_a_setting_with_variants_writes_its_unit_and_never_reads_another(self):
+        """2026-12-01 (decision (a) : the unit follows the model) — the variant served for the card
+        says its unit ; the value carries it ; a value in ANOTHER unit is not drawn as if it were
+        this one (metres taken for positions), it stays posted."""
+        relative = dict(self.SPAN, variants={'%': {'unit': '%'}})
+        html = self._render(relative, {'blur_depth_span': {'low': 20, 'high': 60, 'unit': '%'}})
+        self.assertIn('data-value-unit="%"', html)
+        self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="20"', html)
+        other = self._render(relative, {'blur_depth_span': {'low': 2, 'high': 9, 'unit': 'm'}})
+        self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="0"', other)
+        self.assertIn('&quot;unit&quot;:&quot;m&quot;', other, 'the value in metres is kept')
+        self.assertNotIn('data-value-unit', self._render(self.SPAN), 'counter-proof : no variants')
+        self.ctx.eval(self.FAKES)
+        self.ctx.eval("""
+        var low = fakeInput(20), high = fakeInput(60), out = fakeInput(0);
+        var ibox = fakeBox({ '.wama-interval-low': low, '.wama-interval-high': high,
+                             '.wama-interval-fill': { style: {} }, '.wama-interval-val': { textContent: '' },
+                             '.wama-interval-outside': out },
+                           { 'data-interval-for': 'hidden-id', 'data-unit': '%', 'data-value-unit': '%' });
+        WamaParams.render(containerOf('[data-interval-for]', ibox), [], { context: 'item' });
+        ibox.handlers.input({ target: low });
+        """)
+        self.assertEqual({'low': 20, 'high': 60, 'unit': '%'}, json.loads(self.ctx.eval('hiddenField.value')))
+
     def test_an_invertible_multiselect_swaps_its_boxes_in_one_gesture(self):
         """2026-11-28 (« the inversion per category of setting ») : one gesture swaps what is
         ticked and what is not ; the value says the result, no state of its own."""

@@ -1898,7 +1898,14 @@ classes et les descriptions (SAM3, LocateAnything).
   - `open_ends: true` — une poignée posée à un BOUT laisse ce côté OUVERT, le libellé le dit
     (« dès 10 m », « jusqu'à 20 m », « en deçà de 10 m » inversé) ; le LECTEUR serveur de la
     valeur applique la même règle (`within_depth_span`, sur `DEPTH_SPAN_M` que le réglage
-    déclare). Les positions de 0 à 100 du 28/11 sont retirées (`REMOVAL_LEDGER R265`).
+    déclare). Les positions de 0 à 100 du 28/11 sont retirées (`REMOVAL_LEDGER R265`)…
+  - …et reviennent le même jour comme SECONDE UNITÉ (décision (a) de Fabien : l'unité suit ce que
+    sait faire le modèle) : **`variants_from` + `variants`** — la DÉCLARATION d'un réglage dépend
+    d'une propriété de la sortie de l'élément (ici `depth_unit`, « m » ou « % »), résolue par
+    card avant ses choix (`process_pipeline.item_schema_choices`) ; un `interval` à variantes
+    porte son unité dans sa valeur (`{"unit": …}`), assainie aux bornes de CETTE unité, jamais
+    lue dans une autre au navigateur (`data-value-unit`). Mécanisme générique : tout réglage dont
+    la forme dépend de ce qu'un process a produit le déclare ainsi.
 - **L'INVERSION par réglage — `invertible` (2026-11-28 ; Fabien : « l'inversion par catégorie de
   réglage », à côté de l'inversion d'ensemble `blur_invert`)** : un `multiselect` reçoit un geste
   « Inverser » qui échange ses cases cochées et décochées — la valeur dit le résultat, aucun état

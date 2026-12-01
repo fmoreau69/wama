@@ -28,7 +28,8 @@ voir le commentaire au-dessus de GROUPS.
 from wama.common.utils.app_metadata import keywords_palette
 from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
-from wama.common.utils.detections import DEPTH_SPAN_M, DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS
+from wama.common.utils.detections import (DEPTH_SCALE, DEPTH_SPAN_M, DEPTH_UNIT_RELATIVE,
+                                          DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS)
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
@@ -225,11 +226,24 @@ PARAMS = derive_from_model(
             unit="m", scale="log", open_ends=True, min_label="0 m", max_label="∞",
             invertible=True,
             options_from={"port": "detections", "property": "depth_meters"},
-            empty_label="La qualification avec profondeur, par un modèle qui mesure en mètres, "
-                        "dira où sont les objets.",
+            empty_label="La qualification avec profondeur dira où sont les objets.",
             help="Distance à la caméra. Les objets situés dans cette plage sont floutés, les "
                  "autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, "
                  "jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés.",
+            # …et quand le modèle de la qualification ne mesure pas en mètres (décision (a) de
+            # Fabien, 2026-12-01 : « remplacer les mètres par ce que sait faire le modèle ») : la
+            # place de chaque objet entre le plus proche et le plus lointain du document, sur une
+            # échelle logarithmique elle aussi. L'unité suit le DOCUMENT qualifié (`depth_unit`) ;
+            # au changement de modèle, la qualification traduit la plage par les objets
+            # (`detections.convert_depth_span`).
+            variants_from={"port": "detections", "property": "depth_unit"},
+            variants={DEPTH_UNIT_RELATIVE: dict(
+                min=0, max=DEPTH_SCALE, step=1, unit=DEPTH_UNIT_RELATIVE, scale="",
+                open_ends=False, min_label="Le plus proche", max_label="Le plus lointain",
+                options_from={"port": "detections", "property": "depth_positions"},
+                help="Place des objets entre le plus proche et le plus lointain (le modèle choisi "
+                     "ne mesure pas en mètres). Les objets situés dans cette plage sont floutés, "
+                     "les autres restent nets.")},
             stales=("blur",),
         ),
         # Le SEUIL DE FLOUTAGE (2026-11-25, `ROADMAP §17quater`, décision de Fabien : « tout

@@ -2078,15 +2078,27 @@ def item_schema_choices(schema, item) -> list:
     """Le schéma servi pour UN élément, ses `options_from` RÉSOLUS (2026-11-19) : un réglage qui
     lit ses choix sur la sortie d'un process de la card (« ce qu'on floute » : les libellés que la
     détection a trouvés) reçoit les `choices` de cet élément — une copie, le schéma déclaré
-    intact. Sans pipeline, ou sans réglage à résoudre : le schéma tel quel."""
+    intact. Sans pipeline, ou sans réglage à résoudre : le schéma tel quel.
+    Une VARIANTE (`Param.variants_from`, 2026-12-01) se résout d'abord, sur la même sortie : la
+    valeur lue choisit les attributs qui remplacent ceux de la déclaration (l'unité de la profondeur
+    floutée suit le modèle qui l'a mesurée) — ses choix en suivent, ils peuvent changer de source."""
+    def attr_of(p, name):
+        return p.get(name) if isinstance(p, dict) else getattr(p, name, None)
+
     def source_of(p):
-        return p.get('options_from') if isinstance(p, dict) else getattr(p, 'options_from', None)
-    if not any(source_of(p) for p in schema or ()):
+        return attr_of(p, 'options_from')
+    if not any(source_of(p) or attr_of(p, 'variants_from') for p in schema or ()):
         return schema
     pipeline = pipeline_of(item)
     thresholds = item_thresholds(pipeline.app, item) if pipeline is not None else None
     out = []
     for p in schema:
+        varying = attr_of(p, 'variants_from')
+        if varying and pipeline is not None:
+            read = pipeline.output_property(item, varying.get('port') or '', varying.get('property') or '')
+            variant = (attr_of(p, 'variants') or {}).get(read[0]) if read else None
+            if variant:
+                p = {**(p if isinstance(p, dict) else p.to_dict()), **variant}
         source = source_of(p)
         if source and pipeline is not None:
             port = source.get('port') or ''

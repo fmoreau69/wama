@@ -82,8 +82,11 @@ def _writable_fields(model, schema):
             # setting's own bounds.
             low, high = float(p.get('min') or 0), float(p.get('max') or 100)
             quarter = round((high - low) / 4)
-            out.append((f.name, [{'low': low + quarter, 'high': high - quarter},
-                                 {'low': low, 'high': low + quarter}]))
+            # A setting with VARIANTS (2026-12-01) carries its unit in its value — that of the
+            # declaration here.
+            unit = {'unit': p.get('unit') or ''} if p.get('variants') else {}
+            out.append((f.name, [{'low': low + quarter, 'high': high - quarter, **unit},
+                                 {'low': low, 'high': low + quarter, **unit}]))
     return out
 
 
@@ -505,3 +508,24 @@ class IntervalCoercionTest(SimpleTestCase):
                          'the whole range INVERTED is a value : nothing is kept')
         self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'outside': True}),
                          'counter-proof : a setting that is not invertible drops it')
+
+    def test_a_setting_with_variants_keeps_the_unit_of_its_value_and_its_bounds(self):
+        """2026-12-01 (Fabien's decision (a) : the unit of the depth span follows the model) — a
+        setting with VARIANTS carries its unit in its value, coerced with the bounds of THAT unit :
+        positions from 0 to 100 are never read as metres, an undeclared unit bounds nothing."""
+        from wama.common.utils.param_schema import coerce_schema_values
+        schema = [{'name': 'span', 'type': 'interval', 'min': 0.5, 'max': 100, 'unit': 'm',
+                   'invertible': True, 'variants': {'%': {'min': 0, 'max': 100, 'unit': '%'}}}]
+
+        def of(raw):
+            return coerce_schema_values(schema, {'span': raw})['span']
+        self.assertEqual({'low': 0.5, 'high': 20, 'unit': 'm'}, of({'low': 0, 'high': 20, 'unit': 'm'}),
+                         'metres : brought inside 0.5–100')
+        self.assertEqual({'low': 0, 'high': 20, 'unit': '%'}, of({'low': 0, 'high': 20, 'unit': '%'}),
+                         'positions : 0 is a bound of their own')
+        self.assertEqual({'low': 10, 'high': 20, 'unit': 'm'}, of({'low': 10, 'high': 20}),
+                         'a value without a unit is in the unit of the declaration')
+        self.assertEqual({}, of({'low': 10, 'high': 20, 'unit': 'ft'}))
+        self.assertEqual({}, of({'low': 0, 'high': 100, 'unit': '%'}), 'the whole range, any unit')
+        self.assertEqual({'low': 20, 'high': 60, 'outside': True, 'unit': '%'},
+                         of({'low': 20, 'high': 60, 'outside': True, 'unit': '%'}))

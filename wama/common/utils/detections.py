@@ -436,19 +436,63 @@ def without_attributes(doc: dict, skip) -> dict:
 #: au plus loin vaut « jusqu'à l'infini » (`within_depth_span`). Échelle logarithmique au curseur
 #: (`Param.scale`) : de 0,5 à 2 m y prend autant de place que de 25 à 100 m.
 DEPTH_SPAN_M = (0.5, 100)
+#: …et, quand le modèle ne mesure PAS en mètres (2026-12-01, décision (a) de Fabien : « on pourrait
+#: remplacer les mètres sur le curseur par ce que sait faire le modèle »), la POSITION de chaque
+#: objet entre le plus proche (0) et le plus lointain (100) du document, sur une échelle
+#: logarithmique — ce qu'un tel modèle sait dire (l'ordre), mesuré : ZoeDepth classe bien dans une
+#: image, mais son échelle varie d'un facteur ~3 d'une image à l'autre (`ROADMAP §17quater`).
+DEPTH_SCALE = 100
+#: Les UNITÉS d'une plage de profondeur, portées par sa valeur (`{'unit': …}`) — celles que le
+#: curseur affiche : les mètres d'un modèle métrique, les positions relatives (en %) sinon.
+#: `depth_unit` dit celle d'un document.
+DEPTH_UNIT_METRES, DEPTH_UNIT_RELATIVE = 'm', '%'
+
+
+def _measured_depths(doc: dict) -> dict:
+    """`{id(détection): profondeur}` de chaque détection dont l'OBJET porte une profondeur
+    (`attrs.depth`, `detection_attributes`) — par OBJET, la médiane de ses mesures
+    (`_object_measures`) : un objet d'une vidéo garde sa distance d'une image à l'autre, comme pour
+    un rang. Dans l'unité du modèle, quelle qu'elle soit."""
+    return {det_id: measures['depth'] for det_id, measures in _object_measures(doc).items()
+            if (measures.get('depth') or 0) > 0}
 
 
 def _object_depths(doc: dict) -> dict:
-    """`{id(détection): mètres}` de chaque détection dont l'OBJET porte une profondeur
-    (`attrs.depth`, `detection_attributes`) — par OBJET, la médiane de ses mesures
-    (`_object_measures`) : un objet d'une vidéo garde sa distance d'une image à l'autre, comme pour
-    un rang. Vide quand la profondeur du document n'est pas en MÈTRES (`depth_metric`, posé par la
-    qualification d'après le modèle, `depth_engine.DEPTH_MODELS[…]['metric_scale']`) : une
+    """`_measured_depths` quand elles sont en MÈTRES (`depth_metric`, posé par la qualification
+    d'après le modèle, `depth_engine.DEPTH_MODELS[…]['metric_scale']`), sinon vide : une
     profondeur à une échelle près ne se borne pas en mètres."""
-    if not doc.get('depth_metric'):
+    return _measured_depths(doc) if doc.get('depth_metric') else {}
+
+
+def _depth_positions(doc: dict) -> dict:
+    """`{id(détection): position}` — la place de chaque objet mesuré entre le plus proche (0) et le
+    plus lointain (`DEPTH_SCALE`) du document, sur une échelle LOGARITHMIQUE (des objets à 2, 5, 10
+    et 30 m se rangent à 0, 34, 59 et 100) : elle ne dépend pas de l'unité du modèle. Vide sans
+    deux profondeurs distinctes."""
+    from math import log
+    depths = _measured_depths(doc)
+    if not depths:
         return {}
-    return {det_id: measures['depth'] for det_id, measures in _object_measures(doc).items()
-            if (measures.get('depth') or 0) > 0}
+    near, far = min(depths.values()), max(depths.values())
+    if far <= near:
+        return {}
+    return {det_id: DEPTH_SCALE * (log(depth) - log(near)) / (log(far) - log(near))
+            for det_id, depth in depths.items()}
+
+
+def depth_positions(doc: dict) -> list:
+    """Les POSITIONS relatives des objets (entières, sans doublon) — les repères du curseur quand
+    le modèle ne mesure pas en mètres. `[]` sans plan à choisir."""
+    return sorted({int(round(position)) for position in _depth_positions(doc).values()})
+
+
+def depth_unit(doc: dict) -> list:
+    """L'UNITÉ dans laquelle la profondeur de ce document se borne — `['m']` (un modèle métrique),
+    `['%']` (un autre : positions relatives), `[]` sans profondeur. Une liste : c'est une propriété de sortie
+    (`process_runs.OUTPUT_PROPERTIES`), que lit la variante d'un réglage (`Param.variants_from`)."""
+    if not _measured_depths(doc):
+        return []
+    return [DEPTH_UNIT_METRES if doc.get('depth_metric') else DEPTH_UNIT_RELATIVE]
 
 
 def depth_shown(meters: float) -> float:
@@ -466,38 +510,87 @@ def depth_meters(doc: dict) -> list:
     return sorted({depth_shown(depth) for depth in _object_depths(doc).values()})
 
 
+def _span_unit(span) -> str:
+    """L'unité que porte la valeur d'une plage — les mètres quand elle ne le dit pas (la valeur
+    d'avant l'unité, 2026-12-01, n'existait qu'en mètres)."""
+    return (span or {}).get('unit') or DEPTH_UNIT_METRES
+
+
 def within_depth_span(doc: dict, span) -> dict:
     """Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
-    d'un réglage `interval` en mètres (`{'low', 'high'}` sur `DEPTH_SPAN_M`, dont les bouts sont
-    OUVERTS : `low` au plus près = dès 0 m, `high` au plus loin = jusqu'à l'infini ; `'outside':
-    True` pour garder ce qui est hors d'elle ; `{}` : tout). Une copie, l'original intact, comme
-    `without_labels`. Un objet sans profondeur (pas qualifié, jamais mesuré) n'est JAMAIS écarté,
-    et un document sans profondeur en mètres (`_object_depths`) reste entier : ce qu'on n'a pas vu
-    n'est pas laissé net."""
+    d'un réglage `interval` (`{'low', 'high', 'unit'}` ; `'outside': True` pour garder ce qui est
+    hors d'elle ; `{}` : tout), dans l'une des deux unités :
+      • `'m'` : des mètres sur `DEPTH_SPAN_M`, dont les bouts sont OUVERTS (`low` au plus près =
+        dès 0 m, `high` au plus loin = jusqu'à l'infini) — un document qui n'est pas en mètres ne
+        se borne pas ainsi ;
+      • `'%'` : des positions de 0 à `DEPTH_SCALE` entre les objets du document (`_depth_positions`).
+    Une copie, l'original intact, comme `without_labels`. Un objet sans profondeur (pas qualifié,
+    jamais mesuré) n'est JAMAIS écarté, et un document qui ne se borne pas dans l'unité de la plage
+    reste entier : ce qu'on n'a pas vu n'est pas laissé net."""
     if not span:
         return doc
-    nearest, farthest = DEPTH_SPAN_M
+    unit = _span_unit(span)
+    nearest, farthest = DEPTH_SPAN_M if unit == DEPTH_UNIT_METRES else (0, DEPTH_SCALE)
     try:
         low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
     except (AttributeError, TypeError, ValueError):
         return doc
-    low = 0.0 if low <= nearest else low
-    high = float('inf') if high >= farthest else high
+    if unit == DEPTH_UNIT_METRES:
+        low = 0.0 if low <= nearest else low
+        high = float('inf') if high >= farthest else high
+        values, shown = _object_depths(doc), depth_shown
+    else:
+        values, shown = _depth_positions(doc), (lambda position: round(position))
     outside = bool(span.get('outside'))
-    depths = _object_depths(doc)
-    if not depths:
+    if not values:
         return doc
     out = dict(doc)
     out['frames'] = []
     for frame in doc.get('frames') or []:
         kept = []
         for det in frame.get('d') or []:
-            depth = depths.get(id(det))
-            # Arrondie comme elle est montrée (`depth_meters`) : la borne incluse l'est vraiment.
-            if depth is None or (low <= depth_shown(depth) <= high) != outside:
+            value = values.get(id(det))
+            # Arrondie comme elle est montrée (les repères) : la borne incluse l'est vraiment.
+            if value is None or (low <= shown(value) <= high) != outside:
                 kept.append(det)
         if kept:
             out['frames'].append({**frame, 'd': kept})
+    return out
+
+
+def convert_depth_span(span, doc: dict, unit: str):
+    """La même plage dans l'autre UNITÉ, traduite PAR LES OBJETS du document `doc` (2026-12-01,
+    décision (a) de Fabien : au changement de modèle de profondeur, on garde les objets choisis,
+    pas les nombres). La correspondance est celle de `_depth_positions` : la position d'une
+    distance entre l'objet le plus proche et le plus lointain, sur l'échelle logarithmique ; un
+    bout OUVERT reste ouvert. Ne traduit qu'avec un document en mètres (lui seul porte les deux
+    unités) ; sinon, et pour une plage vide ou déjà dans l'unité, rend `span` tel quel."""
+    from math import exp, log
+    if not span or _span_unit(span) == unit or not doc.get('depth_metric'):
+        return span
+    depths = _measured_depths(doc)
+    if not depths or max(depths.values()) <= min(depths.values()):
+        return span
+    near, far = min(depths.values()), max(depths.values())
+    nearest, farthest = DEPTH_SPAN_M
+    out = {k: v for k, v in span.items() if k == 'outside'}
+    if unit == DEPTH_UNIT_RELATIVE:
+        def position(metres, end):
+            if metres <= nearest or metres >= farthest:
+                return end
+            return int(round(min(DEPTH_SCALE, max(0, DEPTH_SCALE * (log(metres) - log(near))
+                                                  / (log(far) - log(near))))))
+        out.update(low=position(float(span.get('low', nearest)), 0),
+                   high=position(float(span.get('high', farthest)), DEPTH_SCALE))
+    else:
+        def metres(position, end):
+            if position <= 0 or position >= DEPTH_SCALE:
+                return end
+            return min(farthest, max(nearest, depth_shown(
+                near * exp(position / DEPTH_SCALE * (log(far) - log(near))))))
+        out.update(low=metres(float(span.get('low', 0)), nearest),
+                   high=metres(float(span.get('high', DEPTH_SCALE)), farthest))
+    out['unit'] = unit
     return out
 
 

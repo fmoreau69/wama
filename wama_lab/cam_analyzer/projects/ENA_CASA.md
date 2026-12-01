@@ -119,7 +119,9 @@ Dernière mise à jour : 2026-07-21.
   par les lignes droites — avant 0,69, arrière 0,55, gauche 0,53, droite 0,62 —, appliquée sous
   ⚑ `lens_distortion` / `measured_lens_distortion` (OFF, `utils/features.py:194`, `:233`) ; sans
   elle un garé « avance » de 17-22 % sur les latérales. L'essai k1 de la calib 2a (07-20) n'avait
-  pas de gain. `fx ≈ 134 px` sur ~384 px → **plafond de précision** à assumer.
+  pas de gain. `fx ≈ 134 px` sur ~384 px → **plafond de précision** à assumer. *(Corrigé le
+  2026-12-01 : 134 px est la focale de la FICHE (110° H) ; le champ MESURÉ — tableau ci-dessous,
+  ~74° avant — donne fx ≈ 256 px avant, ≈ 270 px arrière.)*
 
 #### Mesuré sur données (oct. 2026 — ajouté le 2026-10-31)
 | grandeur | valeur ENA_CASA | source |

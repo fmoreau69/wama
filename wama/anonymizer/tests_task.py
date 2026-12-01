@@ -295,6 +295,24 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         self._run(blur_depth_span={'low': 10, 'high': 20, 'outside': True})
         self.assertGreater(min(changed(near), changed(far)), 20,
                            "Fabien's example : 10 to 20 m inverted blurs 0 to 10 m and 20 m to infinity")
+        # 2026-12-01, decision (a) : switching to a model that does not measure metres requalifies,
+        # and the span is TRANSLATED through the objects — the same face stays blurred.
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='huggingface:zoedepth-kitti', name='ZoeDepth (KITTI)',
+                               model_type='vision', source='huggingface', is_downloaded=True,
+                               composition={'runtime': {'engine': 'transformers'}},
+                               capabilities={'task': 'depth-estimation'})
+        self._run(blur_depth_span={'low': 0.5, 'high': 10})
+        with mock.patch('wama.common.backends.depth_engine.estimate_depth',
+                        return_value=(self._depth_map(), None)), \
+                mock.patch('wama.common.backends.depth_engine.load'), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+            self._run(depth_model='huggingface:zoedepth-kitti')
+        self.assertEqual('SUCCESS', self.media.status, self.media.error_message)
+        self.media.refresh_from_db()
+        self.assertEqual({'low': 0, 'high': 59, 'unit': '%'}, self.media.blur_depth_span)
+        self.assertGreater(changed(near), 20)
+        self.assertEqual(0, changed(far), 'the same face as in metres stays sharp')
 
     def test_the_depth_model_is_the_one_of_the_card_else_the_common_draw_at_its_cursor(self):
         """« auto » is the draw of the COMMON selector among the installed models of the task, at

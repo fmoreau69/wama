@@ -4988,20 +4988,55 @@ sont souvent les mêmes »*) ; puis B.
       Aucune correspondance a priori ZoeDepth → mètres n'existe donc ;
     - **ZoeDepth ne fait pas gagner de temps** : chargement 8 s contre 12 s, mais 0,41 s par image
       contre 0,20 s ; seul gain, la mémoire (2,2 Go contre 3,7 Go).
-    ⏳ **Décisions attendues de Fabien** (proposées le 2026-12-01) : (a) l'unité du curseur SUIT le
-    modèle choisi — déclarée par sa capacité (`cap_from` sur `metric_depth`) : mètres pour un
-    modèle métrique, positions relatives au document (0–100, échelle log) sinon ; au changement de
-    modèle, la plage se convertit PAR LES OBJETS du document (on garde quels objets étaient dans la
-    plage, pas les nombres) — recommandée ; ou (b) les mètres seuls, ZoeDepth recalé image par
-    image sur les visages (taille connue). ⏳ Le modèle employé par chaque sous-process est ÉCRIT
-    (ligne de process `model_key`, révision `model_keys`) et PRÉVU sous chaque select (« Prévu :
-    … », visible quand le select l'est) ; aucune vue trouvée qui l'affiche sur la card après le
-    traitement — à vérifier à l'écran. ⏳ Cam Analyzer : la cause des cartes aberrantes de Depth
-    Pro reste non tranchée entre la vitre (24/96 cartes uniformes à 0,2–0,4 m, la distance du
-    vitrage) et l'optique grand-angle basse définition (focale estimée ×2) — test proposé :
-    réinjecter la focale réelle (~134 px). ⏳ La profondeur en VIDÉO (plans séparés d'une vidéo
-    générée, cohérents d'une image à l'autre) demande un modèle vidéo, relatif : aucun au
-    catalogue, prospection à faire.
+    ✅ **Décision (a) de Fabien (2026-12-01) : l'unité du curseur suit ce que sait faire le
+    modèle** — livrée le jour même, et l'échelle reste LOGARITHMIQUE quel que soit le modèle (la
+    finesse au premier plan) :
+    - **mètres** pour une qualification par un modèle métrique, **positions relatives** (0 = l'objet
+      le plus proche, 100 = le plus lointain du document, log) sinon — `detections.depth_unit`
+      (propriété de sortie), `depth_positions` revenue (R265 amendé) ;
+    - **une déclaration commune neuve** : un réglage dont la déclaration dépend d'une propriété de
+      la sortie de l'élément (`Param.variants_from` + `Param.variants`), résolue par card avant ses
+      choix (`process_pipeline.item_schema_choices`) ; un `interval` à variantes porte son UNITÉ
+      dans sa valeur (`{"unit": "m" | "%"}`), assainie aux bornes de cette unité
+      (`param_schema._coerce_interval`), jamais lue dans une autre au navigateur ; l'API de
+      l'assistant dit l'unité (`tool_api`) ;
+    - **au changement de modèle, mêmes objets** : la qualification traduit la plage PAR LES OBJETS
+      d'un document en mètres (`detections.convert_depth_span` ; l'ancien pour aller vers les
+      positions, le nouveau pour revenir aux mètres ; un bout ouvert reste ouvert) et le dit à la
+      console (`tasks._depth_span_in_unit_of`). Aucune correspondance a priori : la mesure ci-dessus
+      en montre l'impossibilité.
+    **Cam Analyzer, la cause des cartes aberrantes de Depth Pro (remesurée le 2026-12-01, lecture
+    seule)** : la FOCALE n'y est pour rien — les « ≈ 134 px réels » étaient la fiche (110° H), le
+    champ MESURÉ (`camera_intrinsics`, 30/09 : 73,7° avant, 70,9° arrière) donne fx ≈ 256 / 270 px,
+    Depth Pro estime 296 / 301 px (constats corrigés : CHAINE §E, `ENA_CASA.md`, `depth_estimator`).
+    En profondeur, la focale ne fait d'ailleurs que mettre la carte à l'échelle (`transformers`,
+    `post_process_depth_estimation` : profondeur ∝ focale) : elle ne peut pas casser une forme. La
+    BASSE DÉFINITION est hors de cause (images ordinaires réduites à 384 px : corrélation de rang
+    0,997 avec la pleine taille, échelle ×1,04). La DISTORSION en explique une part : l'étage 2
+    (`ground_plane_from_stored_depth`, nourri en mémoire) sur image redressée par la distorsion
+    mesurée — cartes quasi uniformes 8 → 3 (avant), 15 → 1 (arrière) — mais le plan de sol reste
+    rejeté (tangage −26°, hauteur 0,17 m). Reste le VITRAGE (reflets d'habitacle), non prouvé faute
+    d'images prises sans lui. ⚠ Les cartes Depth Pro du 28/09 ne sont plus stockées (l'étage 1 a
+    été rejoué avec ZoeDepth).
+    ⏳ **Un jeu d'ÉVALUATION de la profondeur** (demande de Fabien : « tant qu'on ne pose pas les
+    choses correctement, on risque de tourner en rond ») — la mesure par les visages n'est qu'un
+    arbitre indirect (taille supposée, focale estimée). Les bancs de référence publiés pour la
+    profondeur métrique monoculaire (Depth Pro les cite) : **DIODE** (intérieur + extérieur, laser,
+    val de 771 images, ~2,6 Go ; profondeurs lointaines en extérieur), **KITTI** (conduite,
+    lidar), **NYUv2** et **iBims-1** (intérieur), **ETH3D**, **Middlebury**, **Sintel** / **Spring**
+    (vidéo, synthétiques), **Booster** (surfaces transparentes et spéculaires — le cas du vitrage,
+    scènes d'intérieur). Proposé : DIODE val d'abord, puis KITTI ; ⚠ licences à vérifier au fichier
+    avant tout téléchargement (non affichées dans ce qui a été lu). Route WAMA : un lecteur de
+    vérité terrain de profondeur dans `dataset_formats.READERS` (il n'y a aujourd'hui que des
+    boîtes), une référence sous la racine des jeux (`bench.benchmark_reference`), un protocole de
+    banc métrique (AbsRel, δ < 1,25, PAR BANDE DE DISTANCE) rangé comme `depth-order`
+    (`ResultEvaluation` + items) — que le sélecteur lit déjà. Décision de Fabien attendue (jeu,
+    licence, place sur le partage : chantier « datasets du partage », `WAMA_APPRENTISSAGE §8ter`).
+    ⏳ Le modèle employé par chaque sous-process est ÉCRIT (ligne de process `model_key`, révision
+    `model_keys`) et PRÉVU sous chaque select (« Prévu : … », visible quand le select l'est) ;
+    aucune vue trouvée qui l'affiche sur la card après le traitement — à vérifier à l'écran.
+    ⏳ La profondeur en VIDÉO (plans séparés d'une vidéo générée, cohérents d'une image à l'autre)
+    demande un modèle vidéo, relatif : aucun au catalogue, prospection à faire.
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

@@ -332,11 +332,13 @@ def _read_detections(output_type: str, output_ref: str):
 #: se lisent comme les libellés : un réglage les choisit parmi ce qui a été qualifié.
 #: `depth_meters` (2026-12-01, à la place des positions de 0 à 100 du 2026-11-28, elles-mêmes à la
 #: place de `planes`) : où sont les objets en profondeur, en mètres — les repères d'un curseur de
-#: plage (`interval`).
+#: plage (`interval`). Le même jour (décision (a) de Fabien) : `depth_positions` revient pour un
+#: modèle qui ne mesure pas en mètres, et `depth_unit` dit laquelle des deux unités vaut pour le
+#: document — ce que lit la VARIANTE du réglage (`Param.variants_from`).
 #: `found_confidences` (2026-11-25) : les objets par cran de confiance, `{libellé: {cran: n}}` — ce
 #: qui dit combien d'objets d'un libellé dépassent son seuil (« Ce qu'on floute » les compte).
-OUTPUT_PROPERTIES = {'detections': ('labels', 'colors', 'sizes', 'depth_meters',
-                                    'found_confidences')}
+OUTPUT_PROPERTIES = {'detections': ('labels', 'colors', 'sizes', 'depth_meters', 'depth_positions',
+                                    'depth_unit', 'found_confidences')}
 
 
 def output_property(output_type: str, output_ref: str, prop: str):

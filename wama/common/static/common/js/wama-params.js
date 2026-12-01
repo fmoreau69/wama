@@ -977,9 +977,14 @@
     }
     var min = Number(p.min != null ? p.min : 0), max = Number(p.max != null ? p.max : 100);
     var track = _intervalTrack(min, max, p.scale === 'log');
-    var low = (v.low != null && !isNaN(Number(v.low))) ? Number(v.low) : min;
-    var high = (v.high != null && !isNaN(Number(v.high))) ? Number(v.high) : max;
-    var outside = !!(p.invertible && v.outside);
+    // Un réglage à VARIANTES (`variants`, 2026-12-01) porte son unité dans sa valeur : une valeur
+    // d'une autre unité que la variante servie ne se lit pas comme si c'était la même (des mètres
+    // pris pour des positions) — les poignées partent de toute l'étendue, la valeur reste postée.
+    var own = p.variants ? (v.unit || p.unit || '') : '';
+    var readable = !p.variants || own === (p.unit || '');
+    var low = (readable && v.low != null && !isNaN(Number(v.low))) ? Number(v.low) : min;
+    var high = (readable && v.high != null && !isNaN(Number(v.high))) ? Number(v.high) : max;
+    var outside = !!(readable && p.invertible && v.outside);
     var bounds = track.log
       ? ' min="0" max="' + INTERVAL_STEPS + '" step="1"'
       : ' min="' + esc(min) + '" max="' + esc(max) + '" step="' + esc(p.step || 1) + '"';
@@ -991,7 +996,8 @@
     }).join('');
     var ends = !!p.open_ends;
     var scaleAttrs = (track.log ? ' data-scale="log" data-min="' + esc(min) + '" data-max="' + esc(max) + '"' : '') +
-      (ends ? ' data-open-ends="1"' : '');
+      (ends ? ' data-open-ends="1"' : '') +
+      (p.variants ? ' data-value-unit="' + esc(p.unit || '') + '"' : '');
     var shown = _intervalLabel(low, high, p.unit || '', outside, ends && low <= min, ends && high >= max);
     low = track.toPos(low); high = track.toPos(high);
     return '<div class="wama-interval' + (outside ? ' is-outside' : '') + '" data-interval-for="' +
@@ -1052,11 +1058,14 @@
         return { low: track.toVal(low), high: track.toVal(high), outside: outside,
                  whole: low <= min && high >= max };
       }
+      var valueUnit = box.getAttribute('data-value-unit');
       function write(moved) {
         var v = paint(moved);
         var all = v.whole && !v.outside;
-        hidden.value = JSON.stringify(all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
-                                                             : { low: v.low, high: v.high }));
+        var out = all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
+                                        : { low: v.low, high: v.high });
+        if (!all && valueUnit !== null) out.unit = valueUnit;   // l'unité de la variante servie
+        hidden.value = JSON.stringify(out);
       }
       box.addEventListener('input', function (e) { write(e.target); });
       box.addEventListener('change', function (e) { write(e.target); });

@@ -871,6 +871,7 @@ def _qualify(media, ctx):
     # piste) ; une image : sur elle.
     step = max(1, int(round(float(doc.get('fps') or 0)))) if video else 1
     qualified = detection_attributes.qualify(doc, frames(), depth=depth, depth_every=step)
+    converted = _depth_span_in_unit_of(media, qualified) if depth is not None else None
     rel, target = ctx.output_place('.json', nature='detections', source_name=media.file.path,
                                    model='qualified')
     detections.write(target, qualified)
@@ -881,13 +882,40 @@ def _qualify(media, ctx):
                                         ('plans', 'planes'))
                      if name != 'plans' or depth is not None)
     _console(user.id, f"Qualification — {said}")
+    fields = {'qualified_file': rel}
+    if converted is not None:
+        media.blur_depth_span = fields['blur_depth_span'] = converted
+        _console(user.id, f"Qualification — la profondeur floutée suit le modèle : "
+                          f"{_said_depth_span(converted)}, mêmes objets")
     return {
-        'fields': {'qualified_file': rel},
+        'fields': fields,
         'output_ref': rel,
         'label': os.path.basename(getattr(media.file, 'name', '') or '') or f"média #{media.id}",
         'console_success': "Qualification ✔",
         'models': [depth_key] if depth is not None else None,
     }
+
+
+def _depth_span_in_unit_of(media, qualified):
+    """La plage de profondeur de la card TRADUITE dans l'unité du document qui vient d'être qualifié,
+    ou None si rien ne change (2026-12-01, décision (a) de Fabien : au changement de modèle, on garde
+    les objets choisis, pas les nombres). La traduction passe par les objets d'un document en MÈTRES
+    (`detections.convert_depth_span`) : l'ancien pour aller vers les positions, le nouveau pour
+    revenir aux mètres. Aucun document en mètres : la plage reste telle quelle (le floutage le dit)."""
+    from wama.common.utils import detections
+    span = getattr(media, 'blur_depth_span', None) or {}
+    unit = (detections.depth_unit(qualified) or [None])[0]
+    if not span or unit is None:
+        return None
+    previous = {}
+    if media.qualified_file:
+        try:
+            previous = detections.read(media.qualified_file.path)
+        except Exception:
+            previous = {}
+    basis = previous if previous.get('depth_metric') else qualified
+    converted = detections.convert_depth_span(span, basis, unit)
+    return converted if converted != span else None
 
 
 #: « Ce qu'on floute » sur les ATTRIBUTS d'une qualification : réglage → attribut écarté. (Le
@@ -897,8 +925,12 @@ SKIPPED_ATTRIBUTES = {'blur_skip_colors': 'color', 'blur_skip_sizes': 'size'}
 
 def _said_depth_span(span) -> str:
     """La plage de profondeur d'une card, dite à la console (« profondeur 10–20 m », « profondeur
-    dès 10 m » : un bout du curseur est ouvert, `detections.DEPTH_SPAN_M`)."""
-    from wama.common.utils.detections import DEPTH_SPAN_M
+    dès 10 m » : un bout du curseur est ouvert, `detections.DEPTH_SPAN_M` ; « profondeur 20–60 % »
+    en positions relatives, l'unité d'un modèle qui ne mesure pas en mètres)."""
+    from wama.common.utils.detections import DEPTH_SCALE, DEPTH_SPAN_M, DEPTH_UNIT_RELATIVE
+    if span.get('unit') == DEPTH_UNIT_RELATIVE:
+        text = f"{span.get('low', 0):g}–{span.get('high', DEPTH_SCALE):g} %"
+        return f"profondeur hors de « {text} »" if span.get('outside') else f"profondeur {text}"
     nearest, farthest = DEPTH_SPAN_M
     low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
     if low <= nearest:
@@ -968,10 +1000,12 @@ def blur_selection(media, doc, say=None) -> tuple:
     span = getattr(media, 'blur_depth_span', None) or {}
     if span:
         within = detections.within_depth_span(doc, span)
-        if within is doc and 'depth' in (doc.get('qualified') or ()) and not doc.get('depth_metric'):
-            tell("Floutage : plage de profondeur sans effet — la profondeur de cette qualification "
-                 "n'est pas en mètres (requalifier avec un modèle de profondeur métrique, ou "
-                 "« auto »).", 'warning')
+        if (within is doc and 'depth' in (doc.get('qualified') or ()) and not doc.get('depth_metric')
+                and (span.get('unit') or detections.DEPTH_UNIT_METRES) == detections.DEPTH_UNIT_METRES):
+            # Une plage en mètres qu'aucun document en mètres n'a pu traduire (2026-12-01).
+            tell("Floutage : plage de profondeur sans effet — elle est en mètres et la profondeur de "
+                 "cette qualification ne l'est pas : la régler à nouveau sur le curseur (positions).",
+                 'warning')
         elif within is doc:
             tell("Floutage : plage de profondeur sans effet — les objets n'ont pas "
                               "de profondeur (activer la qualification avec la profondeur).",
