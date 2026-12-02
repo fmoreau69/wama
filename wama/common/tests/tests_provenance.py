@@ -158,6 +158,25 @@ class RegleDeReferenceTest(ProvenanceMixin, TestCase):
         self.assertEqual(64, len(sha256_of(src, limite=10000)))
 
 
+class TheProvenanceOfATwinIsNotTheOneOfItsAppTest(TestCase):
+
+    def test_two_cards_of_the_same_number_in_two_apps_keep_each_their_origin(self):
+        """A sandbox twin has the same model names: without the app in the key, its card #n overwrote
+        the origin of the real card #n (2026-12-02)."""
+        from types import SimpleNamespace
+        from wama.common.utils.provenance import provenance_of, record_provenance
+        user = User.objects.create_user('prov_twin', password='x')
+        cards = []
+        for app in ('describer', 'describer_01'):
+            model = type('Description', (), {'_meta': SimpleNamespace(app_label=app)})
+            card = model()
+            card.pk, card.user = 7, user
+            record_provenance(card, 'input_file', kind='temp', ref=f'from {app}')
+            cards.append(card)
+        self.assertEqual(['from describer', 'from describer_01'],
+                         [provenance_of(card, 'input_file').ref for card in cards])
+
+
 class TheOutputsGoBesideTheirSourceTest(TestCase):
     """2026-12-02, Fabien : « placer les fichiers intermédiaires et de sorties à côté des fichiers
     d'entrée pointés ». A card born from a file of a CONNECTED folder leaves a copy of its results
@@ -211,9 +230,73 @@ class TheOutputsGoBesideTheirSourceTest(TestCase):
         place(self.card)
         tree = self._tree()
         self.assertEqual(b'of the user', tree['album/song_audio.wav'])
-        self.assertEqual(b'second run', tree['album/song_audio (2).wav'])
-        self.assertNotIn('album/song_audio (3).wav', tree)
+        self.assertEqual(b'second run', tree['album/song_audio (1).wav'])
         self.assertEqual(4, len(tree), tree)
+
+    def test_a_copy_the_user_corrected_survives_the_next_run(self):
+        """Found by the review of 2026-12-02: the name alone said « mine », so a transcription corrected
+        in its folder was lost at the next run."""
+        from wama.common.services.output_placement import place
+        place(self.card)
+        for corrected in (b'RESULT', b'corrected by hand'):           # same size, then another one
+            with self.subTest(corrected=corrected):
+                (self.home / 'album' / 'song_audio.wav').write_bytes(corrected)
+                (self.media / 'song_audio.wav').write_bytes(b'run ' + corrected)
+                place(self.card)
+                tree = self._tree()
+                self.assertEqual(corrected, tree['album/song_audio.wav'])
+                self.assertEqual(b'run ' + corrected, tree['album/song_audio (1).wav'])
+
+    def test_nothing_is_written_when_the_source_cannot_be_reached(self):
+        """An unmounted share leaves an EMPTY local folder: writing there fills the server's disk,
+        out of the user's sight."""
+        from wama.common.services.output_placement import place
+        (self.home / 'album' / 'song.mp3').unlink()
+        done = place(self.card)
+        self.assertIn('song.mp3', done['error'])
+        self.assertEqual(([], {}), (done['files'], self._tree()))
+
+    def test_a_copy_of_the_card_and_a_card_derived_from_it_go_to_the_same_place(self):
+        from wama.common.services.output_placement import destination_of
+        from wama.common.utils.queue_duplication import duplicate_instance
+        expected = destination_of(self.card)[1]
+        self.assertEqual(expected, destination_of(duplicate_instance(self.card))[1])
+        derived = type(self.card).objects.create(user=self.user, prompt='p', derived_from=self.card)
+        self.assertEqual(expected, destination_of(derived)[1])
+
+    def test_the_parts_and_the_readable_forms_of_a_score_are_placed_too(self):
+        from unittest import mock
+        from wama.common.services.output_placement import place
+        (self.media / 'song_drums.wav').write_bytes(b'drums')
+        (self.media / 'song_score.abc').write_text('X:1\nL:1/4\nK:C\nCDEF|\n', encoding='utf-8')
+        model = type(self.card)
+        model.objects.create(user=self.user, prompt='p', derived_from=self.card, derived_role='drums',
+                             melody_reference='song_drums.wav')
+        model.objects.filter(pk=self.card.pk).update(extracted_score='song_score.abc')
+        self.card.refresh_from_db()
+        with mock.patch('wama.common.utils.score_export.abc_to_pdf', return_value=b'%PDF'):
+            self.assertEqual('', place(self.card)['error'])
+        steps = f'album/song_composer{self.card.pk}/'
+        self.assertEqual({'song_remix.wav', 'song_drums.wav', 'song_score.abc', 'song_score.pdf',
+                          'song_score.musicxml', 'song_score.mid'},
+                         {name.removeprefix(steps) for name in self._tree() if name.startswith(steps)})
+
+    def test_a_folder_sent_again_does_not_bring_the_results_back_as_inputs(self):
+        import json
+        from unittest import mock
+        from django.urls import reverse
+        from wama.common.services.output_placement import place, without_placed
+        files = place(self.card)['files']
+        source = f'mounts/{self.mount.pk}/album/song.mp3'
+        self.assertEqual([source], without_placed([source, *files], self.user))
+        self.assertEqual(files, without_placed(files, self.user), 'the results alone ARE what is sent')
+        self.client.force_login(self.user, backend='django.contrib.auth.backends.ModelBackend')
+        sent = []
+        with mock.patch('wama.filemanager.views.importer_for',
+                        return_value=lambda path, user: sent.append(Path(path).name) or {'id': 1}):
+            self.client.post(reverse('filemanager:api_import'), json.dumps(
+                {'folder': f'mounts/{self.mount.pk}', 'app': 'transcriber'}), content_type='application/json')
+        self.assertEqual(['song.mp3'], sent)
 
     def test_nothing_is_written_without_the_option_nor_in_the_folder_of_another(self):
         from wama.common.services.output_placement import place, request_placement, set_placement

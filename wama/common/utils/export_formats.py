@@ -419,10 +419,11 @@ def lot_content_entries(lot_url: str, items) -> list:
     if not lot_url:
         return []
     items = list(items or ())
-    fields = {}
+    fields, held = {}, {}
     for item in items:
         for found in step_outputs(item, on_disk=False):
             fields.setdefault(found['field'], found)
+            held[found['field']] = held.get(found['field'], 0) + 1
     inputs = any(offers_inputs(item) for item in items)
     if not inputs and not fields:
         return []
@@ -432,7 +433,9 @@ def lot_content_entries(lot_url: str, items) -> list:
     if inputs:
         out.append({'value': 'content:inputs', 'label': str(_('Les entrées')),
                     'icon': 'fas fa-file-import', 'url': f'{lot_url}{join}content=inputs'})
-    out += [_step_entry(found, lot_url, found['label']) for found in fields.values()]
+    founds = list(fields.values())
+    out += [_step_entry(found, lot_url, label, pdf=held[found['field']] <= LOT_PDF_LIMIT)
+            for found, label in zip(founds, _labels(founds))]
     out[0] = {**out[0], 'separator': True, 'heading': str(_('Choisir le contenu'))}
     return out
 
@@ -453,7 +456,23 @@ def card_content_entries(item, url: str) -> list:
              'icon': 'fas fa-file-import', 'url': f'{url}{join}content=inputs'}]
 
 
-def _step_entry(found: dict, url: str, label: str) -> dict:
+#: Au-delà, le menu d'un lot n'offre plus ses partitions en PDF : 2 à 3 s chacune, dans UNE requête.
+LOT_PDF_LIMIT = 30
+
+
+def _labels(founds: list, with_names: bool = False) -> list:
+    """Le libellé de chaque sortie d'étape. Deux partitions d'une même étape (le Reader : l'ABC et le
+    MusicXML lu) se distinguent par leur format ; un autre fichier porte son nom sur une card."""
+    from collections import Counter
+    from pathlib import Path
+    from wama.common.utils.score_export import is_score
+    seen = Counter(found['label'] for found in founds)
+    return [f"{o['label']} ({Path(o['name']).suffix.lstrip('.')})" if is_score(o['name']) and seen[o['label']] > 1
+            else o['label'] if is_score(o['name']) or not with_names else f"{o['label']} — {o['name']}"
+            for o in founds]
+
+
+def _step_entry(found: dict, url: str, label: str, pdf: bool = True) -> dict:
     """L'entrée de menu d'UNE sortie d'étape, d'une card ou d'un lot. Une PARTITION s'offre dans les
     formats qu'on peut emporter (`score_export.SCORE_FORMATS`, 2026-12-02) : le clic donne le premier
     (le PDF, lisible), `variants` les autres, sur la même ligne — une card en porte jusqu'à cinq."""
@@ -463,7 +482,7 @@ def _step_entry(found: dict, url: str, label: str) -> dict:
            'url': address}
     if is_score(found['name']):
         variants = [{'value': fmt, 'label': entry(fmt)['label'], 'url': f'{address}&format={fmt}'}
-                    for fmt in SCORE_FORMATS]
+                    for fmt in SCORE_FORMATS if pdf or fmt != 'pdf']
         out.update(url=variants[0]['url'], icon='fas fa-music', variants=variants)
     return out
 
@@ -503,9 +522,8 @@ def step_output_entries(item, url: str) -> list:
     """Les entrées du menu ⬇ d'une card pour ses sorties d'étapes (`step_outputs`) : l'adresse de
     téléchargement de l'élément avec `?output=<champ>`, que la vue commune sert
     (`item_views.make_item_views` → `download`)."""
-    from wama.common.utils.score_export import is_score
-    entries_ = [_step_entry(o, url, o['label'] if is_score(o['name']) else f"{o['label']} — {o['name']}")
-                for o in step_outputs(item)] if url else []
+    founds = step_outputs(item) if url else []
+    entries_ = [_step_entry(o, url, label) for o, label in zip(founds, _labels(founds, with_names=True))]
     if entries_:
         entries_[0] = {**entries_[0], 'separator': True, 'heading': str(_('Sorties des étapes'))}
     return entries_

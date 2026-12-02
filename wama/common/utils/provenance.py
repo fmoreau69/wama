@@ -126,11 +126,11 @@ def record_provenance(instance, field, *, kind, ref='', original_name='',
             empreinte = sha256_of(source_path)
 
         obj, _ = InputProvenance.objects.update_or_create(
+            app=instance._meta.app_label,
             object_type=type(instance).__name__,
             object_id=instance.pk,
             field=field,
             defaults={
-                'app': instance._meta.app_label,
                 'kind': kind,
                 'ref': ref or '',
                 'original_name': original_name or (Path(source_path).name if source_path else ''),
@@ -224,9 +224,31 @@ def provenance_of(instance, field):
     try:
         from wama.common.models import InputProvenance
         return InputProvenance.objects.filter(
-            object_type=type(instance).__name__, object_id=instance.pk, field=field).first()
+            app=instance._meta.app_label, object_type=type(instance).__name__, object_id=instance.pk,
+            field=field).first()
     except Exception:
         return None
+
+
+def copy_provenance(source, copy):
+    """La copie d'une card partage les fichiers de la première : elle en garde l'origine, champ par
+    champ, là où elle désigne encore le MÊME fichier (2026-12-02). Ne lève jamais."""
+    try:
+        from wama.common.models import InputProvenance
+
+        def named(card, field):
+            value = getattr(card, field, None)
+            return getattr(value, 'name', value) or ''
+        for row in InputProvenance.objects.filter(
+                app=source._meta.app_label, object_type=type(source).__name__, object_id=source.pk):
+            if hasattr(copy, row.field) and named(copy, row.field) != named(source, row.field):
+                continue
+            InputProvenance.objects.get_or_create(
+                app=row.app, object_type=row.object_type, object_id=copy.pk, field=row.field,
+                defaults={name: getattr(row, name) for name in
+                          ('kind', 'ref', 'original_name', 'sha256', 'size', 'user_id')})
+    except Exception as exc:
+        logger.debug('copy_provenance ignoré (%s#%s) : %s', type(source).__name__, source.pk, exc)
 
 
 def referenced_by(kind, ref):

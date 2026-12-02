@@ -2331,7 +2331,9 @@ class InputProvenance(models.Model):
         ordering = ['-created_at']
         constraints = [
             # UNE provenance par champ d'entrée : la réécrire remplace, elle ne s'empile pas.
-            models.UniqueConstraint(fields=['object_type', 'object_id', 'field'],
+            # L'APP en fait partie (2026-12-02) : une jumelle a les mêmes noms de modèles, sa card de
+            # même numéro écrasait la provenance de la vraie.
+            models.UniqueConstraint(fields=['app', 'object_type', 'object_id', 'field'],
                                     name='une_provenance_par_entree'),
         ]
         indexes = [

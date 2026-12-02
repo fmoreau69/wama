@@ -782,7 +782,9 @@ utiliser un **split button dropdown Bootstrap** — un bouton principal (format 
 > de l'assistant (`get_item_result` → `downloads`). Rien n'est stocké : la conversion se fait à la demande
 > depuis l'ABC — donc depuis la version CORRIGÉE — et se garde en cache. Le PDF est la gravure de la page
 > (`WamaScorePlayer.printable`, les mêmes options) imprimée par le navigateur serveur
-> (`page_pdf.html_pdf`) : 2 à 3 s par partition, ce qui borne le PDF d'un très gros lot. Brique :
+> (`page_pdf.html_pdf`) : 2 à 3 s par partition ; au-delà de `LOT_PDF_LIMIT` partitions (30), le menu
+> d'un lot ne l'offre plus. Deux partitions d'une même étape (le Reader) se distinguent par leur format.
+> Reste : le MusicXML manque à l'export de la page d'édition, et « Tout » garde l'ABC brut. Brique :
 > `common/utils/score_export.py` ; gardes `tests_downloads.AScoreIsTakenAwayInReadableFormatsTest`.
 
 > ✅ **DEPUIS LE 2026-08-23 : NE PLUS RECOPIER LE MARKUP CI-DESSOUS.** Il est rendu par la brique

@@ -371,6 +371,23 @@ class AScoreIsTakenAwayInReadableFormatsTest(TheCardOffersTheOutputsOfItsStepsTe
             with self.subTest(expected=expected):
                 self.assertEqual([expected], [name for name, _d in archive.entries])
 
+    def test_two_scores_of_one_step_are_told_apart_and_a_big_lot_gives_no_pdf(self):
+        """The Reader's step writes an ABC and a MusicXML: two lines « Partition » said nothing. A PDF
+        takes 2 to 3 s: a hundred of them do not fit in one request."""
+        from unittest import mock
+        from wama.common.utils import export_formats
+        founds = [{'field': f, 'label': 'Partition', 'name': n, 'path': Path(n)}
+                  for f, n in (('a', 's.abc'), ('b', 's.musicxml'))]
+        with mock.patch.object(export_formats, 'step_outputs', lambda item, on_disk=True: founds), \
+                mock.patch.object(export_formats, 'offers_inputs', lambda item: False):
+            self.assertEqual(['Partition (abc)', 'Partition (musicxml)'],
+                             [e['label'] for e in export_formats.step_output_entries(object(), '/x/')])
+            for count, first in ((export_formats.LOT_PDF_LIMIT, 'pdf'),
+                                 (export_formats.LOT_PDF_LIMIT + 1, 'musicxml')):
+                scores = export_formats.lot_content_entries('/x/', [object()] * count)[1:]
+                self.assertEqual(['Partition (abc)', 'Partition (musicxml)'], [e['label'] for e in scores])
+                self.assertEqual({first}, {e['variants'][0]['value'] for e in scores})
+
     def test_the_assistant_gives_the_same_links(self):
         from wama import tool_api
         gen = self._card()
@@ -394,6 +411,28 @@ class AScoreConvertsWithoutTheServerLeakingTest(SimpleTestCase):
                 out = abc_to_musicxml(f'X:1\n{line}\nK:C\nCDEF|\n')
                 self.assertIn('<step>C</step>', out)
                 self.assertNotIn('secret of the server', out)
+        # The library cuts its lines with `splitlines`: a form feed or a Unicode separator begins one.
+        for cut in '\x0b\x0c\x1c\x85\u2028\r':
+            with self.subTest(cut=repr(cut)):
+                self.assertNotIn('secret of the server', abc_to_musicxml(
+                    f'X:1{cut}%%abc-include {secret.name}\nK:C\nCDEF|\n'))
+
+    def test_a_page_where_nothing_was_engraved_is_not_a_pdf(self):
+        """abcjs's failure leaves a blank page: never served, never kept in the cache."""
+        import tempfile
+        from unittest import mock
+        from wama.common.utils.score_export import _NOT_ENGRAVED, abc_to_pdf
+        blank = Path(tempfile.mkdtemp()) / 'blank.pdf'
+        self.addCleanup(blank.parent.rmdir)
+
+        def html_pdf(page, *, fetch, page_path):
+            self.assertIn(_NOT_ENGRAVED, page)
+            blank.write_bytes(b'%PDF blank')
+            fetch(_NOT_ENGRAVED)
+            return blank
+        with mock.patch('wama.common.services.page_pdf.html_pdf', html_pdf), self.assertRaises(ValueError):
+            abc_to_pdf('X:1\nK:C\nC|')
+        self.assertFalse(blank.exists())
 
     def test_the_page_engraved_by_the_server_cannot_be_broken_by_the_text(self):
         from wama.common.utils.score_export import _print_page

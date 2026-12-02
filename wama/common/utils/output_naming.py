@@ -111,6 +111,20 @@ def user_file_name(name: str, default: str = 'fichier') -> str:
     return _souche_utilisateur(str(name or '').replace('\\', '-').replace('/', '-'), defaut=default)
 
 
+def free_name(folder, name: str, yields=None) -> str:
+    """`name` s'il est libre dans `folder`, sinon le premier ` (1)`, ` (2)`… avant l'extension : un
+    fichier écrit À CÔTÉ d'une source n'en remplace aucun. `yields(chemin)` : celui-là peut céder sa
+    place (2026-12-02, le dépôt des résultats). La règle du converter « en place », sortie de lui."""
+    stem, ext = os.path.splitext(name)
+    candidate, rank = name, 0
+    while True:
+        path = os.path.join(str(folder), candidate)
+        if not os.path.lexists(path) or (yields is not None and yields(path)):
+            return candidate
+        rank += 1
+        candidate = f'{stem} ({rank}){ext}'
+
+
 def output_tag(app: str) -> str:
     """Mot de process de l'app : déclaré dans `APP_CATALOG`, sinon table de repli, sinon l'app."""
     try:

@@ -303,14 +303,5 @@ def _build_inplace_name(output_dir, input_filename: str, output_format: str) -> 
     Adds ' (N)' before the extension if a file with that name already exists,
     so the source is never overwritten and successive conversions don't clash.
     """
-    stem = Path(input_filename).stem
-    ext = output_format.lower()
-    candidate = f"{stem}.{ext}"
-    if not (Path(output_dir) / candidate).exists():
-        return candidate
-    n = 1
-    while True:
-        candidate = f"{stem} ({n}).{ext}"
-        if not (Path(output_dir) / candidate).exists():
-            return candidate
-        n += 1
+    from wama.common.utils.output_naming import free_name
+    return free_name(output_dir, f'{Path(input_filename).stem}.{output_format.lower()}')

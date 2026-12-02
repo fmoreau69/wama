@@ -35,6 +35,12 @@ def _static_file(rel):
     return Path(found) if found else None
 
 
+def static_version(rel) -> int:
+    """La date du fichier statique servi (0 : absent) — ce qui distingue deux versions d'un script."""
+    found = _static_file(rel)
+    return int(found.stat().st_mtime) if found else 0
+
+
 def static_fetch(target):
     """Le `fetch` d'une page qui ne demande que des STATIQUES (une partition gravée) : aucune vue
     jouée, aucun utilisateur ; tout le reste est un 404."""

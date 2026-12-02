@@ -1320,6 +1320,9 @@ def api_import_to_app(request):
             for p in folder_root.rglob('*')
             if p.is_file() and p.suffix.lower() in exts
         )
+        if folder.startswith('mounts/'):
+            from wama.common.services.output_placement import without_placed
+            file_paths = without_placed(file_paths, user)
         if not file_paths:
             return JsonResponse({'imported': False, 'count': 0, 'results': [], 'errors': [],
                                  'message': 'Aucun fichier compatible dans ce dossier'})

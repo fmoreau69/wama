@@ -368,6 +368,9 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     obj.save()
     if received:
         _copy_files_to(obj, for_user)
+    else:
+        from wama.common.utils.provenance import copy_provenance
+        copy_provenance(instance, obj)
     # Ses entrées gardées hors colonne (table commune, `port_fields`, 2026-11-25) : le MÊME fichier,
     # partagé comme une colonne — recopié chez son nouveau propriétaire pour une card reçue.
     from wama.common.utils.port_fields import copy_inputs

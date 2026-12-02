@@ -94,10 +94,20 @@ résultats à côté de la source, et les fichiers de ses étapes dans un sous-d
 `<source>_<app><id>/`. La source se lit dans la provenance (`InputProvenance`, nature `mount`), les
 fichiers par l'écrivain du bouton ⬇. Brique : `common/services/output_placement.py`.
 
-Les quatre règles ci-dessus y sont tenues, la 3ᵉ précisée : une relance remplace ce que LA MÊME card
-avait déposé (journal `RunOutcome`, signal `depose`) ; un fichier qui n'est pas d'elle n'est JAMAIS
-écrasé (` (2)`). L'échec d'un dépôt prévient le propriétaire, la card reste réussie. Opt-in : sans
-l'option, WAMA n'écrit rien chez l'utilisateur. Garde : `tests_provenance.
+Ce qui est déposé : le résultat (au premier format que cette card sait rendre), les fichiers de ses
+étapes, une partition aussi en PDF, MusicXML et MIDI, et les pistes séparées (ses cards dérivées). La
+copie d'une card, et une card dérivée, déposent au même endroit que leur modèle.
+
+Les quatre règles ci-dessus, précisées par la revérification du même jour : une relance remplace ce que
+LA MÊME card avait déposé ET que personne n'a touché depuis (empreinte au journal `RunOutcome`, signal
+`depose`) ; une copie corrigée sur place, ou tout autre fichier, n'est JAMAIS écrasée (` (1)`). Une
+relance dont le résultat change de NOM (autre modèle) laisse l'ancien à côté : rien n'est effacé chez
+l'utilisateur (règle 1 avant règle 3). Le fichier source doit être encore joignable — un partage
+décroché laisse un dossier vide du SERVEUR, où l'on écrirait sans que personne le voie ; un stockage
+distant est remonté d'abord. L'échec d'un dépôt prévient le propriétaire, la card reste réussie ; ⚠ un
+nuage (rclone) accepte la copie dans son cache puis l'envoie : son refus (quota) n'est qu'au journal des
+montages. Un dossier renvoyé en entier ne reprend pas en entrée les résultats déposés
+(`without_placed`). Opt-in : sans l'option, WAMA n'écrit rien chez l'utilisateur. Garde : `tests_provenance.
 TheOutputsGoBesideTheirSourceTest`, et le squelette sur les dix apps (`tests_task_skeleton_contract`).
 
 ⏳ **Ce qui reste** : la DESTINATION d'une ligne de lot (`-o` qui serait un dossier — toujours un nom

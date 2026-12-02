@@ -46,7 +46,10 @@ def abc_to_musicxml(abc: str) -> str:
     ligne `abc-include` aussi : `abc2xml` lirait ce fichier du SERVEUR dans la partition."""
     from abc_xml_converter.abc2xml import fixDoctype, getXmlDocs
     from wama.common.utils.score_timing import without_sync
-    text = re.sub(r'(?mi)^(%%|I:)\s*abc-include.*(\n|\Z)', '', without_sync(abc))
+    # Ligne par ligne au sens de la LIBRAIRIE (`splitlines` : saut de page, séparateur Unicode…) : un
+    # motif en `^` laissait passer une inclusion placée après l'un d'eux.
+    text = '\n'.join(line for line in without_sync(abc).splitlines()
+                     if not re.match(r'(?i)(%%|I:)\s*abc-include', line))
     if not text.strip():
         raise ValueError('partition vide')
     documents = getXmlDocs(text)
@@ -62,6 +65,10 @@ def _print_scripts() -> list:
             if 'abcjs' in path or path.endswith(('wama-score.js', 'wama-score-player.js'))]
 
 
+#: L'adresse que la page demande quand rien n'a été gravé : une page blanche n'est pas une partition.
+_NOT_ENGRAVED = '/partition-non-gravee'
+
+
 def _print_page(abc: str, title: str) -> str:
     """La page HTML qui grave `abc` (elle ne demande que des statiques)."""
     from django.conf import settings
@@ -69,14 +76,19 @@ def _print_page(abc: str, title: str) -> str:
     source = json.dumps(abc).replace('<', '\\u003c')
     # Une partition extraite n'a pas de titre écrit (`T:`) : le nom donné l'est au-dessus.
     heading = '' if not title or re.search(r'(?m)^T:\s*\S', abc) else f'<h1>{html.escape(title)}</h1>'
-    scripts = ''.join(f'<script src="{settings.STATIC_URL}{path}"></script>' for path in _print_scripts())
+    # La version de chaque script entre dans la page, donc dans la clé du cache.
+    from wama.common.services.page_pdf import static_version
+    scripts = ''.join(f'<script src="{settings.STATIC_URL}{path}?v={static_version(path)}"></script>'
+                      for path in _print_scripts())
     return ('<!doctype html><html><head><meta charset="utf-8">'
             f'<title>{html.escape(title or "Partition")}</title>'
             '<style>body{margin:0 12mm;background:#fff;color:#000}'
             'h1{font:600 18px serif;text-align:center;margin:8mm 0 0}'
             'svg{width:100%;height:auto;page-break-inside:avoid}</style></head><body>'
-            f'{heading}{scripts}<script>document.body.insertAdjacentHTML("beforeend", '
-            f'WamaScorePlayer.printable({source}));</script></body></html>')
+            f'{heading}{scripts}<script>(function () {{ var engraved = "";'
+            f'try {{ engraved = WamaScorePlayer.printable({source}); }} catch (e) {{}}'
+            f'document.body.insertAdjacentHTML("beforeend", engraved.indexOf("<svg") >= 0 ? engraved : '
+            f'"<img src={_NOT_ENGRAVED}>"); }})();</script></body></html>')
 
 
 def abc_to_pdf(abc: str, title: str = '') -> bytes:
@@ -86,9 +98,18 @@ def abc_to_pdf(abc: str, title: str = '') -> bytes:
     from wama.common.utils.score_timing import without_sync
     if not str(abc or '').strip():
         raise ValueError('partition vide')
-    out = html_pdf(_print_page(without_sync(abc), title), fetch=static_fetch, page_path='/partition/')
+    blank = []
+
+    def fetch(target):
+        if target.startswith(_NOT_ENGRAVED):
+            blank.append(target)
+        return static_fetch(target)
+    out = html_pdf(_print_page(without_sync(abc), title), fetch=fetch, page_path='/partition/')
     if out is None:
         raise RuntimeError('PDF indisponible : aucun navigateur sur le serveur')
+    if blank:
+        out.unlink(missing_ok=True)           # jamais gardée au cache
+        raise ValueError('partition illisible : rien à graver')
     return out.read_bytes()
 
 
