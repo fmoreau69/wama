@@ -492,12 +492,22 @@ pas des décisions de Fabien.
   verdict d'un modèle SANS note (inchangé). Avant/après sur 1 890 tirages réels : 22 différences,
   toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
   (`ROADMAP §17quater`, étape 4).
-- 🔄 **2026-12-01 — un SECOND banc pour la même tâche : les mètres** (`bench --task depth-metric`,
-  vérité terrain laser DIODE, δ1 manqué en taux par image). Mesuré, NON rangé : rangé à côté de
-  `depth-order`, il ferait s'abstenir l'étage interne pour la profondeur (« une échelle ou aucune »,
-  `_internal_values`). ⏳ Question posée à Fabien : la mesure qui compte suit l'EXIGENCE du lot
-  (`requires`) — un lot borné à `metric_depth` lit les mètres, un lot libre l'ordre. Elle vaut pour
-  toute tâche qui aura deux bancs (détection : visages et plaques, déjà dans ce cas).
+- ✅ **2026-12-01 — un SECOND banc pour la même tâche : les mètres** (`bench --task depth-metric`,
+  vérité terrain laser DIODE, δ1 manqué en taux par image). Rangé à côté de `depth-order`, il
+  aurait fait s'abstenir l'étage interne pour la profondeur (« une échelle ou aucune »,
+  `_internal_values`). **Règle décidée par Fabien le jour même : la mesure qui compte suit
+  l'EXIGENCE du tirage.** Une mesure rangée dit la capacité qu'elle départage
+  (`detail['requirement']`, lu par `internal_quality.internal_scores`) ; quand un lot a plusieurs
+  mesures comparables, un tirage qui exige cette capacité (`select_model(requires=…)`, jusqu'à
+  `_quality_ladder` et `_internal_values`) lit celle-là, un tirage libre lit celle qui n'en
+  départage aucune ; s'il en reste plusieurs, l'étage s'abstient comme avant. Le nom de la
+  capacité vit au moteur (`depth_engine.METRIC_CAPABILITY`). Tirages réels (66 lots, 1 932
+  tirages, budget de mémoire graphique égal) : aucune différence entre l'ancien et le nouveau code
+  avant le rangement, aucune entre avant et après le rangement des deux lignes (Depth Pro δ1 manqué
+  0,564, ZoeDepth 0,909). Sur ces données, l'ancien code (étage interne abstenu) tire lui aussi
+  Depth Pro : la règle ne se voit que là où deux mesures rangées divergent — gardée par
+  `tests_internal_quality` et sa contre-épreuve. ⏳ La détection (visages et plaques,
+  deux bancs déjà) n'a pas encore d'exigence qui les départage : elle s'abstient toujours.
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a

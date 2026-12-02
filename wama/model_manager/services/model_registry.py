@@ -1585,7 +1585,7 @@ class ModelRegistry:
             # Mesure-t-il en MÈTRES ? Le fait vit au moteur (`depth_engine.DEPTH_MODELS`,
             # `metric_scale`) ; la capacité `metric_depth` le porte au catalogue, où le tirage le
             # lit (`requires`, anonymizer, 2026-12-01). Le moteur est commun : aucune app importée.
-            from wama.common.backends.depth_engine import DEPTH_MODELS
+            from wama.common.backends.depth_engine import DEPTH_MODELS, METRIC_CAPABILITY
             metric = {key: bool(spec['metric_scale']) for key, spec in DEPTH_MODELS.items()}
             # Candidat retenu §[E] : Apple Depth Pro (métrique + focale estimée, natif transformers).
             # Retenu vs DA3 (2026-08-05) car intégration `AutoModelForDepthEstimation` sans package
@@ -1615,7 +1615,7 @@ class ModelRegistry:
                 # SAM3/YOLO — pas de flag ad hoc, pour que select_model/matches_inputs filtrent.
                 capabilities={'task': 'depth-estimation', 'modalities': ['image', 'video'],
                               'inputs_required': ['work_file'],
-                              'metric_depth': metric['depthpro']},
+                              METRIC_CAPABILITY: metric['depthpro']},
             )
             # ZoeDepth KITTI — défaut de la chaîne profondeur depuis le 2026-09-28 (banc sur les
             # images ENA : forme juste, échelle constante à ancrer ; Depth Pro aberrant sur ce rig).
@@ -1637,7 +1637,7 @@ class ModelRegistry:
                     extra_info={'install_dir': str(zoe_root)},     # cf. Depth Pro ci-dessus
                     capabilities={'task': 'depth-estimation', 'modalities': ['image', 'video'],
                                   'inputs_required': ['work_file'],
-                                  'metric_depth': metric['zoedepth-kitti']},
+                                  METRIC_CAPABILITY: metric['zoedepth-kitti']},
                 )
         except Exception as e:
             logger.debug(f"Could not discover depth models: {e}")

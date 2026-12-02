@@ -359,6 +359,8 @@ class DepthMetricTest(TestCase):
         self.assertEqual((0.5, 'lower', bench.DEPTH_METRIC_PROTOCOL),
                          (row.value, row.direction, row.protocol))
         self.assertEqual({'good.png': [0, 16], 'bad.png': [16, 16]}, row.detail[PER_ITEM_KEY])
+        self.assertEqual('metric_depth', row.detail['requirement'],
+                         'the measure says what it decides : a draw that requires metres reads it')
         self.assertEqual(('huggingface:depthpro', 2, 'image'),
                          (speed.call_args.args[0], speed.call_args.kwargs['size'],
                           speed.call_args.kwargs['unit']))

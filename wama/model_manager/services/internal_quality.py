@@ -46,7 +46,8 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
     Une échelle : `{scale, metric, protocol, direction, value, items, references,
-    reference_set, reference_words, unit, measured_until, population, rank}` — `rank` (1 = le
+    reference_set, reference_words, unit, requirement, measured_until, population, rank}` —
+    `requirement` : la capacité que la mesure départage (`detail['requirement']`), '' sinon ; `rank` (1 = le
     meilleur) et `population` ne valent que parmi les modèles mesurés sur EXACTEMENT les mêmes
     références ; `rank` est None quand le modèle y est seul. `reference_set` NOMME ce jeu de
     références (empreinte courte) : deux échelles de même nom ne se comparent que s'il est égal —
@@ -75,6 +76,9 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
         g['errors'] += float(detail.get('errors') or 0)
         g['reference_words'] += float(detail.get('reference_length') or 0)
         g['unit'] = detail.get('unit') or g.get('unit') or 'word'
+        # La CAPACITÉ que la mesure départage (2026-12-01) : les mètres d'une profondeur, quand la
+        # même tâche a aussi une mesure de l'ordre — le tirage qui l'exige lit celle-ci.
+        g['requirement'] = detail.get('requirement') or g.get('requirement') or ''
         g['items'].add((r.app, r.object_type, r.object_id))
         g['references'].add(r.reference_sha256)
         if g['measured_until'] is None or r.measured_at > g['measured_until']:
@@ -95,6 +99,8 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
                  'reference_words': round(g['reference_words'], 1),
                  # 'word' | 'character' | 'second' — ce que compte `reference_words`.
                  'unit': g.get('unit') or 'word',
+                 # La capacité que la mesure départage, '' sinon (`model_selector._internal_values`).
+                 'requirement': g.get('requirement') or '',
                  'measured_until': g['measured_until'].isoformat(),
                  'population': 1, 'rank': None}
         scales.setdefault(model_key, []).append(entry)

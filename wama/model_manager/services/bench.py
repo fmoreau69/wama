@@ -1077,7 +1077,7 @@ def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, li
 
     import cv2
 
-    from wama.common.backends.depth_engine import clear_model_cache
+    from wama.common.backends.depth_engine import METRIC_CAPABILITY, clear_model_cache
     from wama.common.backends.manager import backend_instance_for_key
     from wama.common.services.resource_governor import gpu_safe_mode
     from wama.common.utils.dataset_formats import read_depth_map
@@ -1134,6 +1134,9 @@ def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, li
                       'protocol': DEPTH_METRIC_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
                       'detail': {'errors': missed, 'reference_length': judged, 'unit': PIXEL_UNIT,
+                                 # Ce que la mesure départage : un tirage qui exige des mètres la
+                                 # lit, un tirage libre lit l'ordre (`_internal_values`).
+                                 'requirement': METRIC_CAPABILITY,
                                  'images': len(entries), 'metres': metric, 'shape': shape,
                                  'groups': groups, PER_ITEM_KEY: per_item,
                                  'ms_per_image': round(1000 * elapsed / len(entries), 1)}})

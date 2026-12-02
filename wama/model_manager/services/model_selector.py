@@ -190,7 +190,7 @@ def is_cloud(model) -> bool:
     return getattr(model, 'execution', None) == EXECUTION_CLOUD
 
 
-def _internal_values(batch) -> tuple:
+def _internal_values(batch, requires=None) -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables)` : la valeur (plus haut =
     mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de références
     (`internal_quality.internal_scores`, `reference_set`), `({}, set())` si rien ne s'y compare ;
@@ -206,7 +206,12 @@ def _internal_values(batch) -> tuple:
         l'envers d'un score ;
       • UNE échelle ou aucune : si le lot se compare sur plusieurs (des détecteurs mesurés sur les
         visages ET sur les plaques), on ne choisit pas laquelle compte — l'étage s'abstient, et le
-        tri descend d'un étage comme avant. *Mieux vaut l'égalité qu'un classement inventé.*"""
+        tri descend d'un étage comme avant. *Mieux vaut l'égalité qu'un classement inventé.*
+    Sauf quand l'EXIGENCE du tirage dit laquelle compte (2026-12-01, décision de Fabien, la
+    profondeur : l'ordre et les mètres) : une mesure rangée dit la capacité qu'elle départage
+    (`requirement`, `internal_quality.internal_scores`) ; un tirage qui exige cette capacité
+    (`requires`) lit cette mesure-là, un tirage qui n'exige rien lit celle qui n'en départage
+    aucune. Une seule reste : elle compte ; sinon, l'étage s'abstient comme avant."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
@@ -222,12 +227,17 @@ def _internal_values(batch) -> tuple:
     groups = {}
     for key, entries in scores.items():
         for e in entries:
-            group = (e['scale'], e['reference_set'], e['direction'], e['metric'], e['protocol'])
+            group = (e['scale'], e['reference_set'], e['direction'], e['metric'], e['protocol'],
+                     e.get('requirement') or '')
             groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
+    if len(comparable) > 1:
+        wanted = set(requires or ())
+        comparable = [(g, values) for g, values in comparable
+                      if (g[5] in wanted if wanted else not g[5])]
     if len(comparable) != 1:
         return {}, set()
-    (_scale, _refs, direction, metric, protocol), values = comparable[0]
+    (_scale, _refs, direction, metric, protocol, _requirement), values = comparable[0]
     sign = -1.0 if direction == 'lower' else 1.0
     try:
         from .internal_quality import indistinguishable_pairs
@@ -316,9 +326,11 @@ class QualityLadder(NamedTuple):
     ties: frozenset = frozenset()
 
 
-def _quality_ladder(pool, family=None) -> QualityLadder:
+def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     """L'échelle des signaux de `_quality_scalars`, avec l'étage et les bornes (cf. `QualityLadder`).
-    Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI."""
+    Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI. `requires` : ce que
+    le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
+    lot en a plusieurs (`_internal_values`)."""
     from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale,
                                  orderable_value, scale_population_bounds,
                                  shared_percentile_values)
@@ -343,7 +355,7 @@ def _quality_ladder(pool, family=None) -> QualityLadder:
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties = _internal_values(batch)
+    internal, ties = _internal_values(batch, requires)
     if internal:
         return QualityLadder(internal, False, 'internal', ties=frozenset(ties))
 
@@ -509,7 +521,7 @@ def domain_q(domain: dict):
 
 
 def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_intent=None,
-                  report: Optional[dict] = None):
+                  report: Optional[dict] = None, requires=None):
     """
     Parmi `models`, le meilleur compromis QUALITÉ/COÛT au poids du CURSEUR (0-100) :
 
@@ -547,7 +559,7 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # L'échelle ne couvre que les modèles COMPARABLES entre eux (2026-09-26) : le classement
     # se fait sur eux, pas sur le lot entier. Un modèle que rien ne mesure ne gagne pas par
     # défaut — et il ne fait plus tomber les autres d'un étage.
-    ladder = _quality_ladder(pool, family)
+    ladder = _quality_ladder(pool, family, requires)
     values = ladder.values
     rankable = [m for m in pool if id(m) in values] or pool
 
@@ -950,8 +962,9 @@ def select_model(
         if prefer_loaded and (_w * 100.0) < QUALITY_OFFLOAD_THRESHOLD:
             loaded = [m for m in pool if m.is_loaded or m.model_key in residents]
             if loaded:
-                return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report)
-        return _best_by_vram(pool, budget, benchmark_family, quality_intent, report)
+                return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report,
+                                     requires)
+        return _best_by_vram(pool, budget, benchmark_family, quality_intent, report, requires)
 
     # Priorité explicite : le 1er palier ayant des candidats l'emporte (domine la VRAM).
     if priority:

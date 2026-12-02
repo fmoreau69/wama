@@ -5064,13 +5064,13 @@ sont souvent les mêmes »*) ; puis B.
     ensuite ; une large part de son erreur est d'ÉCHELLE par image (0,44 → 0,82 une fois l'échelle
     calée) — ses « 10 m » sont une indication, pas une mesure. Au-delà de 30 m, même la FORME se
     perd : c'est le bout ouvert du curseur. Concorde avec la mesure par les visages.
-    ⏳ **Ranger la mesure (décision de Fabien)** : le sélecteur ne lit qu'UNE mesure interne par lot
-    (`model_selector._internal_values`, « une échelle ou aucune ») ; ranger le banc métrique à côté
-    du banc d'ordre ferait s'abstenir l'étage interne pour la profondeur — aujourd'hui sans effet
-    (l'anonymizer exige un modèle métrique, il n'en reste qu'un), mais la règle « même qualité → le
-    moins coûteux » ne jouerait plus. Proposé : la mesure qui compte suit l'EXIGENCE du lot (un lot
-    borné à `metric_depth` lit la mesure en mètres, un lot libre l'ordre) — une règle commune du
-    sélecteur, à décider avant de ranger. ⏳ KITTI : déposer l'archive dans
+    ✅ **Ranger la mesure — règle décidée par Fabien (2026-12-01, « ok pour ta proposition ») : la
+    mesure qui compte suit l'EXIGENCE du tirage** (`model_selector._internal_values`, détail au
+    `WAMA_QUALITE §4`) : le banc des mètres dit la capacité qu'il départage
+    (`detail['requirement']` = `depth_engine.METRIC_CAPABILITY`) ; un tirage libre de la profondeur
+    lit l'ordre (la règle « même qualité → le moins coûteux » continue de jouer), un tirage qui
+    exige des mètres lit les mètres. Mesure rangée (`--record`) après la vérification des tirages
+    réels. ⏳ KITTI : déposer l'archive dans
     `archives/kitti_depth_selection/v1/`, le lecteur est prêt (`read_kitti_depth`).
     ⏳ Le modèle employé par chaque sous-process est ÉCRIT (ligne de process `model_key`, révision
     `model_keys`) et PRÉVU sous chaque select (« Prévu : … », visible quand le select l'est) ;

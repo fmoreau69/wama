@@ -733,7 +733,9 @@ MECHANISMS = (
               "Q3 (2026-10-14, `model_selector._internal_values`). Depuis le 2026-12-01, deux "
               "modèles se comparent ITEM par ITEM (`indistinguishable_pairs`, bootstrap apparié de "
               "`wama_data.functions.uncertainty`) : de deux modèles indiscernables, le moins "
-              "coûteux est tiré (`model_selector._without_costlier_twins`)",
+              "coûteux est tiré (`model_selector._without_costlier_twins`). Une mesure dit la "
+              "capacité qu'elle départage (`requirement`, 2026-12-01) : de plusieurs mesures d'un "
+              "lot, celle de l'EXIGENCE du tirage compte (les mètres d'une profondeur, l'ordre sinon)",
               'wama/model_manager/services/internal_quality.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/model_manager/tests/tests_internal_quality.py',),
               depends_on=('result_evaluation',)),

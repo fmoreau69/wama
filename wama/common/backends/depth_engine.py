@@ -74,6 +74,10 @@ DEFAULT_DEPTH_MODEL = 'zoedepth-kitti'
 #: Le modèle de ce moteur qui mesure en MÈTRES (`metric_scale`) — celui qu'une plage en mètres
 #: exige quand le catalogue n'en propose aucun d'installé (anonymizer, 2026-12-01).
 METRIC_DEPTH_MODEL = next(key for key, spec in DEPTH_MODELS.items() if spec['metric_scale'])
+#: Le NOM de cette capacité au catalogue (`model_capabilities`), en un seul endroit : la découverte
+#: l'écrit (`model_registry`), un tirage l'exige (`requires`, l'anonymizer), le banc des mètres la
+#: départage (`bench.DEPTH_METRIC_PROTOCOL`, `detail['requirement']`).
+METRIC_CAPABILITY = 'metric_depth'
 
 # keep_loaded : un modèle de profondeur est coûteux à charger et identique pour toutes les
 # caméras/analyses → cache module (chargé 1×, réutilisé), patron `yolopv2_segmenter._MODEL_CACHE`.

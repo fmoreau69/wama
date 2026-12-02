@@ -127,12 +127,13 @@ def _upscaler(key, vram_gb):
 
 
 def _bench_row(object_id, model_key, value, *, metric='lpips', direction='lower',
-               reference='div2k-val'):
+               reference='div2k-val', requirement=''):
     return ResultEvaluation.objects.create(
         app='model_manager', object_type='UpscaleBench', object_id=object_id, model_key=model_key,
         metric=metric, value=value, direction=direction, protocol='bicubic_x4_v1',
         reference_sha256=reference, detail={'errors': value * 100, 'reference_length': 100,
-                                            'unit': 'image'})
+                                            'unit': 'image',
+                                            **({'requirement': requirement} if requirement else {})})
 
 
 class InternalStageInSelectionTest(TestCase):
@@ -212,6 +213,20 @@ class InternalStageInSelectionTest(TestCase):
         _bench_row(2, 'enhancer:small', 29.0, metric='psnr', direction='higher')
         self.assertEqual('enhancer:big', self._drawn(),
                          'the stage abstains: the ladder goes down to the size, as before')
+
+    def test_the_measure_that_counts_follows_what_the_draw_requires(self):
+        """2026-12-01, Fabien (the depth : the ORDER, and the METRES) : a measure says the capability
+        it decides (`requirement`) — a draw that requires it reads that one, a free draw reads the
+        one that decides none ; the two no longer make the stage abstain."""
+        from wama.model_manager.services.model_selector import select_model
+        _bench_row(1, 'enhancer:big', 0.30)
+        _bench_row(2, 'enhancer:small', 0.20)
+        _bench_row(1, 'enhancer:big', 32.0, metric='psnr', direction='higher', requirement='scale')
+        _bench_row(2, 'enhancer:small', 29.0, metric='psnr', direction='higher', requirement='scale')
+        self.assertEqual('enhancer:small', self._drawn(100), 'free : the measure tied to nothing')
+        self.assertEqual('enhancer:big', select_model(model_type='upscaling', quality_intent=100,
+                                                      requires=['scale']).model_key,
+                         'requiring the capability : the measure that decides it')
 
 
 class CostlierTwinsTest(SimpleTestCase):

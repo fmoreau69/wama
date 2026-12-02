@@ -78,7 +78,8 @@ DEPTH_SPEC = {'task': DEPTH_TASK}
 #: se règle en MÈTRES) : une profondeur en mètres (capacité `metric_depth` du catalogue). Le select
 #: liste toute la tâche — un modèle désigné reste un choix de l'utilisateur, la plage le dit alors
 #: sans effet ; le lancement (`tasks.depth_model_key`) et la prévision sous le select lisent ceci.
-DEPTH_RESOLUTION = {'requires': ['metric_depth']}
+from wama.common.backends.depth_engine import METRIC_CAPABILITY  # noqa: E402  (le nom, au moteur)
+DEPTH_RESOLUTION = {'requires': [METRIC_CAPABILITY]}
 
 # =============================================================================
 # DESCRIPTIONS (source unique par-app — le registre les LIT, ne les hardcode plus ;
