@@ -89,6 +89,12 @@ class RetentionFollowsTheDeletionRuleTest(TestCase):
                 missing.append(model._meta.label)
         self.assertEqual([], missing, 'apps de file hors rétention')
 
+    def test_a_model_is_declared_once(self):
+        """The reader was declared twice: its cards counted double in the notice and the calendar."""
+        from wama.common.services.retention import RETENTION_MODELS
+        labels = [entry['model'] for entry in RETENTION_MODELS]
+        self.assertEqual(sorted(set(labels)), sorted(labels))
+
     def _home(self, model):
         from wama.common.utils.media_paths import app_media_dir
         return app_media_dir(model._meta.app_label, self.user.id, 'output')

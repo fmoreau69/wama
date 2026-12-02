@@ -439,11 +439,18 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     ses ENTRÉES (`ElementInput`, 2026-11-25 — mesuré le jour même : sept lignes de témoins du
     nocturne survivaient à leurs cards) : même adressage, même raison — une ligne sans card ne se
     relit jamais. Seule la LIGNE s'oublie : son fichier n'est jamais effacé ici, il devient un
-    fichier que plus rien ne désigne, comme celui d'une colonne quand une card part sans son retrait."""
-    from wama.common.models import ElementInput, PipelineExtension, ProcessRun
+    fichier que plus rien ne désigne, comme celui d'une colonne quand une card part sans son retrait.
+
+    Et ses VERSIONS (`ItemRevision`, 2026-12-02) : elles portent le contenu de ses résultats, qui ne
+    doit pas survivre à une card partie par une cascade (compte supprimé, visiteur purgé). Elles sont
+    rangées sous la SURFACE de l'élément (`audio_enhancer`), que `_element_model` résout ; une app que
+    ce processus ne connaît pas garde les siennes (`unknown_goes`) — une jumelle retirée emporte déjà
+    ses versions (`app_sandbox`)."""
+    from wama.common.models import ElementInput, ItemRevision, PipelineExtension, ProcessRun
     total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
-    for model in (ProcessRun, PipelineExtension, ElementInput):
-        found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk)
+    for model in (ProcessRun, PipelineExtension, ElementInput, ItemRevision):
+        found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk,
+                                   unknown_goes=model is not ItemRevision)
         total['orphans'] += found['orphans']
         total['deleted'] += found['deleted']
         for key, n in found['by_type'].items():
@@ -451,11 +458,23 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     return total
 
 
-def _forget_orphans_of(table, *, dry_run: bool, chunk: int) -> dict:
-    """Le balayage de `forget_orphans` sur UNE table adressée comme `ProcessRun`."""
-    from datetime import timedelta
-
+def _element_model(app: str, object_type: str):
+    """Le modèle d'élément désigné par `(app, type)` — `app` est une app Django, ou la SURFACE qui
+    déclare ce modèle (`audio_enhancer`). None s'il est introuvable ici."""
     from django.apps import apps
+
+    from wama.common.utils.detail_registry import DetailRegistry
+    try:
+        return apps.get_model(app, object_type)
+    except LookupError:
+        model = (DetailRegistry.get(app) or {}).get('model')
+        return model if model is not None and model.__name__ == object_type else None
+
+
+def _forget_orphans_of(table, *, dry_run: bool, chunk: int, unknown_goes: bool = True) -> dict:
+    """Le balayage de `forget_orphans` sur UNE table adressée comme `ProcessRun`. `unknown_goes` :
+    les lignes d'un modèle introuvable partent (sauf celles d'une jumelle au registre)."""
+    from datetime import timedelta
 
     from wama.common.sandbox import sandbox_labels
 
@@ -469,10 +488,9 @@ def _forget_orphans_of(table, *, dry_run: bool, chunk: int) -> dict:
     by_type, doomed = {}, []
     for app, object_type in old.values_list('app', 'object_type').distinct().order_by():
         rows = old.filter(app=app, object_type=object_type)
-        try:
-            model = apps.get_model(app, object_type)
-        except LookupError:
-            ids = [] if app in twins else list(rows.values_list('pk', flat=True))
+        model = _element_model(app, object_type)
+        if model is None:
+            ids = (list(rows.values_list('pk', flat=True)) if unknown_goes and app not in twins else [])
         else:
             ids, pk_field = [], model._meta.pk
             object_ids = list(rows.values_list('object_id', flat=True).distinct().order_by())

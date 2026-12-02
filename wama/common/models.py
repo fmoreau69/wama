@@ -1434,7 +1434,8 @@ class ItemRevision(models.Model):
 
     Adressage : la convention de `RunOutcome` (`app` + nom du modèle + pk), sans FK générique,
     pour la même raison écrite là-bas. Le numéro est propre à chaque élément et ne se réutilise
-    jamais — une révision n'est jamais effacée ni renumérotée.
+    jamais — une révision n'est ni renumérotée ni effacée tant que vit sa card ; celle-ci supprimée,
+    elle l'emporte (`revisions.forget`, 2026-12-02).
     """
 
     ORIGIN_PROCESS = 'process'

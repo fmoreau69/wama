@@ -247,7 +247,7 @@ class UserProfile(models.Model):
     notify_sound = models.BooleanField(default=True, db_default=True,
                                        verbose_name='Son des notifications')
 
-    # Rétention des médias (purge automatique). 0 = illimité ; bornée par WAMA_MAX_RETENTION_DAYS.
+    # Rétention des médias (purge automatique). 0 = illimité ; bornée par la règle imposée au compte.
     media_retention_days = models.PositiveIntegerField(
         default=0,
         verbose_name='Conservation des médias (jours)',

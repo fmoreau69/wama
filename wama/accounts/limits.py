@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import cached_property
 
 logger = logging.getLogger(__name__)
 
@@ -88,31 +89,60 @@ def is_stricter(value, than) -> bool:
 
 # ── Les règles imposées ─────────────────────────────────────────────────────────────────────────
 
-def load_rules() -> dict:
-    """`{(sujet, id): {clé: valeur}}` de toutes les règles — lues une fois par passe."""
+class Rules(dict):
+    """`{(sujet, id): {clé: valeur}}` de toutes les règles, lues une fois par passe — avec ce qui dit
+    qui elles couvrent : l'arbre des unités et les adhésions aux projets, lus au premier besoin, une
+    fois pour tous les comptes."""
+
+    @cached_property
+    def unit_chains(self) -> dict:
+        """`{code d'unité: [ids de l'unité puis de ses parents]}`."""
+        return {unit.code: [u.pk for u in reversed(unit.ancestors())] for unit in _units()}
+
+    @cached_property
+    def projects(self) -> dict:
+        """`{id du compte: [ids de ses projets]}`."""
+        from wama.common.models import ProjectMembership
+        found = {}
+        for user_id, project_id in ProjectMembership.objects.values_list('user_id', 'project_id'):
+            found.setdefault(user_id, []).append(project_id)
+        return found
+
+
+def _units() -> list:
+    """Les unités de l'établissement, parents DÉJÀ liés : `ancestors()` ne coûte plus de requête."""
+    from wama.common.models import OrgUnit
+    units = {unit.pk: unit for unit in OrgUnit.local()}
+    for unit in units.values():
+        if unit.parent_id in units:
+            unit.parent = units[unit.parent_id]
+    return list(units.values())
+
+
+def load_rules() -> Rules:
     from .models import UsageLimit
-    rules = {}
+    rules = Rules()
     for kind, pk, key, value in UsageLimit.objects.values_list('subject_type', 'subject_id', 'key',
                                                                'value'):
         rules.setdefault((kind, pk), {})[key] = value
     return rules
 
 
-def _levels(user, kinds):
+def _levels(user, rules: Rules):
     """`(sujet, ids)` qui couvrent `user`, du plus au moins spécifique : lui, ses projets, son unité
     puis ses parents, ses rôles métier. Un niveau qu'aucune règle ne vise ne coûte pas de requête."""
-    from wama.common.models import OrgUnit, profile_org_codes, user_projects
+    from wama.common.models import profile_org_codes
 
     from .models import AccessGrant
     from .permissions import GROUP_PREFIX
+    kinds = {kind for kind, _pk in rules}
     yield AccessGrant.SUBJECT_USER, [user.pk]
     if AccessGrant.SUBJECT_PROJECT in kinds:
-        yield AccessGrant.SUBJECT_PROJECT, sorted(user_projects(user))
+        yield AccessGrant.SUBJECT_PROJECT, rules.projects.get(user.pk, [])
     if AccessGrant.SUBJECT_ORGUNIT in kinds:
-        codes = profile_org_codes(getattr(user, 'profile', None))
-        for unit in OrgUnit.local().filter(code__in=codes):
-            for ancestor in reversed(unit.ancestors()):
-                yield AccessGrant.SUBJECT_ORGUNIT, [ancestor.pk]
+        for code in profile_org_codes(getattr(user, 'profile', None)):
+            for pk in rules.unit_chains.get(code, ()):
+                yield AccessGrant.SUBJECT_ORGUNIT, [pk]
     if AccessGrant.SUBJECT_ROLE in kinds:
         yield AccessGrant.SUBJECT_ROLE, [g.pk for g in user.groups.all()
                                          if g.name.startswith(GROUP_PREFIX)]
@@ -128,11 +158,15 @@ def general_rule(key: str, rules=None) -> int:
     return int(getattr(settings, LIMITS[key].setting, 0) or 0) if LIMITS[key].setting else 0
 
 
-def rule_for(user, key: str, rules=None) -> int:
+def rule_for(user, key: str, rules=None, *, inherited: bool = False) -> int:
     """La règle IMPOSÉE à `user` : la plus spécifique qui le concerne, sinon la générale. Plusieurs
-    au même niveau (deux projets, deux rôles) : la plus large, comme les droits se cumulent."""
+    au même niveau (deux projets, deux rôles) : la plus large, comme les droits se cumulent.
+    `inherited` : sans celle posée sur son compte."""
+    from .models import AccessGrant
     rules = load_rules() if rules is None else rules
-    for kind, ids in _levels(user, {kind for kind, _pk in rules}):
+    for kind, ids in _levels(user, rules):
+        if inherited and kind == AccessGrant.SUBJECT_USER:
+            continue
         posed = [rules[(kind, pk)][key] for pk in ids if key in rules.get((kind, pk), {})]
         if posed:
             return widest(posed)
@@ -168,8 +202,25 @@ def applied(user, key: str, rules=None) -> int:
     if not _is_account(user):
         return 0
     rule = rule_for(user, key, rules)
+    if not rule:
+        return own_choice(user, key)
     in_force = int(_state(user, key).get('applied') or 0)
     return strictest(own_choice(user, key), in_force if is_stricter(rule, in_force) else rule)
+
+
+def starts(user, key: str):
+    """Quand la règle ANNONCÉE à `user` s'appliquera, ou None (déjà en vigueur, ou pas encore dite)."""
+    state = _state(user, key)
+    if not state.get('pending') or not state.get('since'):
+        return None
+    return datetime.fromisoformat(state['since']) + timedelta(days=notice_days())
+
+
+def raise_hint(user, key: str) -> str:
+    """« , ou augmentez la limite dans votre profil » — dit seulement à qui elle n'est pas IMPOSÉE."""
+    rule = rule_for(user, key)
+    return ('' if rule and effective(user, key) == rule
+            else ", ou augmentez la limite dans votre profil")
 
 
 def _accounts():
@@ -195,41 +246,49 @@ def notice_days() -> int:
 
 
 def settle(now=None) -> int:
-    """Fait avancer les préavis, une fois par nuit AVANT toute purge : une règle plus stricte que
-    celle en vigueur prévient le compte et attend ; son préavis écoulé, elle s'applique. Rend le
-    nombre de comptes prévenus."""
+    """Fait avancer les préavis, une fois par nuit AVANT toute purge. Une règle plus stricte que celle
+    en vigueur s'ANNONCE, et son préavis part de cette annonce : si elle n'a pas pu être écrite, rien
+    n'est retenu et la nuit suivante recommence. Le préavis écoulé, la règle s'applique. Un compte
+    INACTIF ne lit pas ses messages : ce qui valait pour lui ne bouge pas, il sera prévenu à son
+    retour. Rend le nombre de comptes prévenus."""
     from django.utils import timezone
 
     from wama.common.utils.user_settings import save_user_app_settings
     now = now or timezone.now()
     rules, told = load_rules(), 0
+
+    def waiting(rule, in_force, since):
+        return ({'applied': rule} if now - since >= timedelta(days=notice_days())
+                else {'applied': in_force, 'pending': rule, 'since': since.isoformat()})
+
     for user in _accounts():
-        fresh = {}
+        states, fresh = {}, {}
         for key in LIMITS:
             state, rule = _state(user, key), rule_for(user, key, rules)
             in_force, pending = int(state.get('applied') or 0), int(state.get('pending') or 0)
             if not is_stricter(rule, in_force):
                 new = {'applied': rule}
-            else:
-                since = datetime.fromisoformat(state['since']) if pending and state.get('since') else None
-                # Resserrée pendant le préavis : il repart, la personne n'avait pas lu ce chiffre.
-                if since is None or is_stricter(rule, pending):
-                    since = now
-                    if is_stricter(rule, own_choice(user, key)):
-                        fresh[key] = rule
-                new = ({'applied': rule} if now - since >= timedelta(days=notice_days())
-                       else {'applied': in_force, 'pending': rule, 'since': since.isoformat()})
+            elif not user.is_active:
+                new = {'applied': in_force}
+            elif pending and state.get('since') and not is_stricter(rule, pending):
+                new = waiting(rule, in_force, datetime.fromisoformat(state['since']))
+            else:                     # jamais dite, ou resserrée depuis : la personne n'a pas lu ce chiffre
+                fresh[key] = (rule, in_force)
+                continue
             if new != (state or {'applied': 0}):
-                save_user_app_settings(user, STATE_APP, {STATE_PREFIX + key: new})
-        if fresh and user.is_active:
-            _announce(user, fresh, now)
+                states[key] = new
+        if fresh and _announce(user, {key: rule for key, (rule, _before) in fresh.items()}, now):
             told += 1
+            states.update({key: waiting(rule, before, now) for key, (rule, before) in fresh.items()})
+        if states:
+            save_user_app_settings(user, STATE_APP,
+                                   {STATE_PREFIX + key: state for key, state in states.items()})
     return told
 
 
-def _announce(user, fresh: dict, now) -> None:
+def _announce(user, fresh: dict, now) -> bool:
     """Prévient `user` des règles qui vont s'appliquer à lui : dans WAMA toujours (elle précède une
-    suppression), par e-mail s'il en reçoit."""
+    suppression), par e-mail s'il en reçoit. Rend vrai si la notification est ÉCRITE dans WAMA."""
     from django.urls import reverse
     from django.utils import timezone
 
@@ -240,10 +299,13 @@ def _announce(user, fresh: dict, now) -> None:
     body = (f"À partir du {starts}, l'administration de WAMA applique à votre compte :\n{lines}\n"
             "Téléchargez ou rangez dans la médiathèque (elle n'est jamais purgée) ce que vous "
             "souhaitez garder.")
-    title = f"Conservation de vos données limitée à partir du {starts}"
-    notify_in_app([user], NOTICE_KIND, title, body, url=reverse('accounts:profile'), app='accounts')
+    title = f"De nouvelles limites s'appliqueront à votre compte à partir du {starts}"
+    if not notify_in_app([user], NOTICE_KIND, title, body, url=reverse('accounts:profile'),
+                         app='accounts'):
+        return False
     if getattr(user.profile, 'notify_email', False):
         notify_user(user, f"[WAMA] {title}", f"Bonjour {user.username},\n\n{body}\n\n— WAMA")
+    return True
 
 
 # ── Lire et poser (page des limites, profil, assistant) ─────────────────────────────────────────
@@ -264,7 +326,8 @@ def profile_rows(user) -> list:
         rule = rule_for(user, limit.key, rules)
         rows.append({'key': limit.key, 'label': limit.label, 'unit': limit.unit, 'help': limit.help,
                      'choice': own_choice(user, limit.key), 'choosable': limit.key in names,
-                     'rule': rule, 'rule_text': describe(limit.key, rule) if rule else ''})
+                     'rule': rule, 'rule_text': describe(limit.key, rule) if rule else '',
+                     'starts': starts(user, limit.key) if rule else None})
     return rows
 
 
@@ -273,14 +336,14 @@ def _subjects() -> list:
     règle peut viser, du moins au plus spécifique."""
     from django.contrib.auth.models import Group
 
-    from wama.common.models import OrgUnit, Project
+    from wama.common.models import Project
 
     from .models import AccessGrant
     from .permissions import GROUP_PREFIX, ROLES
     roles = [(g.pk, ROLES.get(g.name[len(GROUP_PREFIX):], g.name), '', ())
              for g in Group.objects.filter(name__startswith=GROUP_PREFIX).order_by('name')]
     units = []
-    for unit in OrgUnit.local().select_related('parent'):
+    for unit in _units():
         above = unit.ancestors(include_self=False)
         units.append((unit.pk, unit.name, ' → '.join(u.name for u in above),
                       tuple((AccessGrant.SUBJECT_ORGUNIT, u.pk) for u in reversed(above))))
@@ -305,9 +368,9 @@ def table() -> list:
 
     def inherited(kind, pk, above, key):
         if kind == AccessGrant.SUBJECT_USER:
-            return rule_for(accounts[pk], key, {k: v for k, v in rules.items() if k != (kind, pk)})
+            return rule_for(accounts[pk], key, rules, inherited=True)
         if kind == EVERYONE:
-            return general_rule(key, {})
+            return general_rule(key, Rules())
         posed = next((rules[s][key] for s in above if key in rules.get(s, {})), None)
         return general_rule(key, rules) if posed is None else posed
 
@@ -346,15 +409,29 @@ def choose(user, values: dict) -> dict:
     return {key: effective(user, key) for key in LIMITS if key in names}
 
 
+def _subject_exists(subject_type: str, subject_id: int) -> bool:
+    from django.contrib.auth.models import Group
+
+    from wama.common.models import OrgUnit, Project
+
+    from .models import AccessGrant
+    from .permissions import GROUP_PREFIX
+    if subject_type == EVERYONE:
+        return subject_id == 0
+    found = {AccessGrant.SUBJECT_ROLE: lambda: Group.objects.filter(name__startswith=GROUP_PREFIX),
+             AccessGrant.SUBJECT_ORGUNIT: OrgUnit.local, AccessGrant.SUBJECT_PROJECT: Project.objects.all,
+             AccessGrant.SUBJECT_USER: _accounts}.get(subject_type)
+    return bool(found) and found().filter(pk=subject_id).exists()
+
+
 def set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict:
     """Pose (nombre, 0 = sans limite) ou RETIRE (None ou '') la règle `key` d'un sujet. Rend
     `{'value', 'notice_days'}`. Lève `LimitRefused` — le droit d'écrire est à l'appelant (admin)."""
     from .models import UsageLimit
     if key not in LIMITS:
         raise LimitRefused(f"Limite inconnue : {key}")
-    known = {kind: {row[0] for row in rows} for kind, _label, rows in _subjects()}
     subject_id = _number(subject_id)
-    if subject_id not in known.get(subject_type, ()):
+    if not _subject_exists(subject_type, subject_id):
         raise LimitRefused("Sujet inconnu.")
     value = None if value is None or value == '' else _number(value)
     target = {'subject_type': subject_type, 'subject_id': subject_id, 'key': key}

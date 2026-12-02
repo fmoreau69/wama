@@ -1180,6 +1180,15 @@
       "detail_spec": {
         "engine": "backend",
         "engine_effective": "used_backend",
+        "result_data": [
+          "segments_json",
+          "summary",
+          "key_points",
+          "action_items",
+          "coherence_score",
+          "coherence_notes",
+          "coherence_suggestion"
+        ],
         "result_text": "text",
         "source_file": "audio",
         "source_type": {

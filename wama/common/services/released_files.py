@@ -271,6 +271,7 @@ def notify_long_unused(now=None) -> int:
     """
     from collections import defaultdict
     from datetime import timedelta
+    from wama.accounts.limits import MEDIA_DAYS, raise_hint
     from wama.common.models import ReleasedFile
     from wama.common.services.retention import retention_days_by_user
     from wama.common.utils.notifications import notify_in_app
@@ -295,7 +296,7 @@ def notify_long_unused(now=None) -> int:
             body = (f"Plus aucune card ne les utilise : {_names(files)}. Votre durée de conservation "
                     f"est de {days} jours : ils seront supprimés à partir du {first:%d/%m/%Y}. "
                     "« Garder », dans la médiathèque (onglet « Inutilisés »), leur redonne cette "
-                    "durée ; elle se règle dans votre profil.")
+                    f"durée{raise_hint(user, MEDIA_DAYS)}.")
         else:
             title = f'{len(files)} fichier(s) inutilisé(s) depuis plus de {unused_notice_days()} jours'
             body = (f"Plus aucune card ne les utilise : {_names(files)}. Ils occupent encore votre "
@@ -345,7 +346,7 @@ def purge_expired_released(now=None) -> dict:
         notify_in_app(
             [user], 'files_deleted', f'{len(gone)} fichier(s) inutilisé(s) supprimé(s)',
             body=(f"Supprimés au terme de votre durée de conservation ({retention[user.pk]} jours) : "
-                  f"{_names(gone)}. Plus aucune card ne les utilisait. La durée se règle dans votre "
-                  "profil."),
+                  f"{_names(gone)}. Plus aucune card ne les utilisait. Votre profil dit la durée qui "
+                  "s'applique à votre compte."),
             url=reverse('accounts:profile'))
     return {'deleted': deleted, 'users': len(due)}

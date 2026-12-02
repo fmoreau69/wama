@@ -393,6 +393,33 @@ class OrphanLinesTest(TestCase):
                              set(ElementInput.objects.values_list('pk', flat=True)))
             self.assertTrue((Path(tmp) / 'x' / 'kept.png').is_file(), 'the file is never erased')
 
+    def test_the_versions_of_a_vanished_card_go_and_a_surface_keeps_its_own(self):
+        """They carry the content of its results (2026-12-02). A version is filed under the SURFACE
+        (`audio_enhancer`), which is no Django app : read as « unknown model », every version of every
+        living card of that surface would have gone."""
+        from datetime import timedelta
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import record_revision
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.detail_registry import DetailRegistry
+        user = get_user_model().objects.create_user('version_orphans', password='x')
+        surfaces = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
+        self.assertTrue(any(name != model._meta.app_label for name, model in surfaces),
+                        'no surface differs from its app : the trap is not measured')
+        kept, gone = set(), set()
+        for name, model in surfaces:
+            alive, vanished = _instance(model, user), _instance(model, user)
+            kept.add(record_revision(name, alive).pk)
+            gone.add(record_revision(name, vanished).pk)
+            model.objects.filter(pk=vanished.pk).delete()      # a cascade : no card removal
+        kept.add(ItemRevision.objects.create(app='ghost_03', object_type='Thing', object_id=1, number=1).pk)
+        ItemRevision.objects.update(
+            created_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
+        process_runs.forget_orphans()
+        self.assertEqual(kept, set(ItemRevision.objects.values_list('pk', flat=True)))
+
     def test_the_sweep_runs_every_night_on_the_default_queue(self):
         from django.conf import settings
         from wama.common import tasks

@@ -179,6 +179,24 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertFalse(os.path.exists(os.path.join(
                 self.root, rel.rsplit('/', 1)[0], 'revisions', f'kept_{item.pk}.r{r2.number}.md')))
 
+    def test_a_version_that_did_not_rewrite_a_file_is_made_of_the_one_before(self):
+        """The composer: a score corrected by hand, then renders only. Under a limit of 2, the copy of
+        the score must stay: the kept renders were made from it."""
+        from wama.common.services.revisions import keep_outputs, kept_file, record_revision
+        self._limit(2)
+        for model in self.models:
+            app = model._meta.app_label
+            keep_outputs(app)
+            item, field, rel = self._card(model)
+            first = record_revision(app, item, output_fields=[field])
+            self._write(rel, 'version 2')
+            corrected = record_revision(app, item, output_fields=[field], origin='manual')
+            for _ in range(4):
+                record_revision(app, item, output_fields=[])
+            item.refresh_from_db()
+            self.assertEqual('', kept_file(app, item, first.number, field))
+            self.assertEqual('version 2', self._read(kept_file(app, item, corrected.number, field)))
+
     def test_a_copy_a_kept_version_points_at_survives_the_limit(self):
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
         self._limit(1)

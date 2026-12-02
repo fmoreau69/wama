@@ -51,7 +51,6 @@ RETENTION_MODELS = [
     {'model': 'avatarizer.AvatarJob', 'path_lists': ['native_outputs']},
     {'model': 'converter.ConversionJob'},
     {'model': 'describer.Description'},
-    {'model': 'reader.ReadingItem'},
 ]
 
 
@@ -213,12 +212,20 @@ def expirations_for(user, start, end):
     """Médias de `user` qui EXPIRENT dans `[start, end)` : `[{app, model, id, expires_at}]`.
 
     Même règle que la purge (`date + rétention`, épinglés exemptés) — c'est ce qui les rend
-    affichables au calendrier sans deuxième définition de l'expiration (2026-09-28).
+    affichables au calendrier sans deuxième définition de l'expiration (2026-09-28). Pendant le
+    préavis d'une durée imposée, c'est elle qui se montre : rien n'expire avant qu'elle ne s'applique.
     """
-    days = retention_days_for(user)
-    if not days:
+    from wama.accounts.limits import MEDIA_DAYS, effective, starts
+    days, begins = retention_days_for(user), None
+    announced = starts(user, MEDIA_DAYS)
+    if announced and effective(user, MEDIA_DAYS) != days:
+        days, begins = effective(user, MEDIA_DAYS), announced
+    if not days or (begins and begins >= end):
         return []
     delta = timezone.timedelta(days=days)
+    # Ce qui a déjà passé la durée à venir part le jour où elle s'applique.
+    since = None if begins and start <= begins < end else start - delta
+    until = end - delta
     out = []
     for entry in RETENTION_MODELS:
         try:
@@ -227,14 +234,14 @@ def expirations_for(user, start, end):
             continue
         date_field = entry.get('date', 'created_at')
         qs = Model.objects.filter(**{
-            f"{entry.get('user', 'user')}_id": user.pk,
-            f'{date_field}__gte': start - delta, f'{date_field}__lt': end - delta,
+            f"{entry.get('user', 'user')}_id": user.pk, f'{date_field}__lt': until,
+            **({f'{date_field}__gte': since} if since else {}),
         })
         if entry.get('pin'):
             qs = qs.exclude(**{entry['pin']: True})
         for pk, created in qs.values_list('pk', date_field)[:1000]:
             out.append({'app': Model._meta.app_label, 'model': entry['model'], 'id': pk,
-                        'expires_at': created + delta})
+                        'expires_at': max(created + delta, begins) if begins else created + delta})
     return out
 
 

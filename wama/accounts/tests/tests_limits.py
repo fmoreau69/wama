@@ -143,13 +143,57 @@ class NoticeBeforeDeletionTest(_Base):
         self._rule('everyone', None, key, 60)
         self.assertEqual(60, limits.applied(self.user, key))
 
-    def test_a_choice_of_the_person_applies_at_once_and_spares_a_useless_notice(self):
+    def test_a_choice_of_the_person_applies_at_once_and_the_rule_is_told_all_the_same(self):
+        """Told only to those it bites today, a rule would bite without a word the day they widen
+        their own choice."""
+        now = timezone.now()
         for key in limits.LIMITS:
             self._own(key, 10)
             self._rule('everyone', None, key, 30)
             self.assertEqual(10, limits.applied(self.user, key))
-        limits.settle(timezone.now())
-        self.assertEqual(0, self._told(), 'already stricter than the rule: nothing changes for them')
+        limits.settle(now)
+        self.assertEqual(1, self._told())
+
+    def test_a_notice_that_could_not_be_written_starts_nothing(self):
+        from unittest import mock
+        now = timezone.now()
+        for key in limits.LIMITS:
+            self._rule('everyone', None, key, 30)
+        with mock.patch('wama.common.utils.notifications.notify_in_app', return_value=0):
+            self.assertEqual(0, limits.settle(now))
+        limits.settle(now + timedelta(days=4))
+        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.LIMITS}, 'told today only')
+        limits.settle(now + timedelta(days=7))
+        self.assertEqual({30}, {limits.applied(self.user, key) for key in limits.LIMITS})
+
+    def test_an_inactive_account_loses_nothing_until_it_can_read_the_notice(self):
+        now = timezone.now()
+        get_user_model().objects.filter(pk=self.user.pk).update(is_active=False)
+        for key in limits.LIMITS:
+            self._rule('everyone', None, key, 30)
+        for day in (0, 3, 30):
+            limits.settle(now + timedelta(days=day))
+        self.user = self._fresh()
+        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.LIMITS})
+        get_user_model().objects.filter(pk=self.user.pk).update(is_active=True)
+        limits.settle(now + timedelta(days=31))
+        self.assertEqual(1, self._told())
+        self.assertEqual({0}, {limits.applied(self._fresh(), key) for key in limits.LIMITS})
+
+    def test_the_calendar_shows_what_an_announced_duration_will_delete(self):
+        from wama.common.services.retention import expirations_for
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.describer.models import Description
+        now = timezone.now()
+        old, recent = _instance(Description, self.user), _instance(Description, self.user)
+        Description.objects.filter(pk=old.pk).update(created_at=now - timedelta(days=100))
+        Description.objects.filter(pk=recent.pk).update(created_at=now - timedelta(days=10))
+        self._rule('everyone', None, limits.MEDIA_DAYS, 30)
+        limits.settle(now)
+        begins = limits.starts(self.user, limits.MEDIA_DAYS)
+        shown = {row['id']: row['expires_at'] for row in expirations_for(self.user, now, now + timedelta(days=60))}
+        self.assertEqual({old.pk: begins, recent.pk: now + timedelta(days=20)}, shown)
+        self.assertEqual([], expirations_for(self.user, now, now + timedelta(days=2)), 'nothing before it applies')
 
     def test_the_nightly_purge_deletes_only_after_the_notice(self):
         from wama.common.services.retention import upcoming_expirations
@@ -200,6 +244,23 @@ class LimitsPageTest(_Base):
         self._post(subject_type='orgunit', subject_id=self.lab.pk, key=key, value='')
         self.assertEqual(1, UsageLimit.objects.count(), 'an emptied cell removes the rule')
 
+    def test_the_page_costs_the_same_for_one_account_or_many(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        key = next(iter(limits.LIMITS))
+        for kind, subject in (('role', self.role), ('orgunit', self.lab), ('project', self.project)):
+            self._rule(kind, subject, key, 10)
+
+        def cost():
+            with CaptureQueriesContext(connection, ) as seen:
+                limits.table()
+            return len(seen)
+        before = cost()
+        for n in range(8):
+            unit = OrgUnit.objects.create(code=f'LIM-{n}', name=f'U{n}', parent=self.team)
+            self._account(f'limits_many_{n}', org_entity_code=unit.code)
+        self.assertEqual(before, cost())
+
     def test_a_wrong_key_subject_or_value_is_refused(self):
         self.client.force_login(self.admin)
         key = next(iter(limits.LIMITS))
@@ -208,6 +269,8 @@ class LimitsPageTest(_Base):
                      {'subject_type': 'everyone', 'subject_id': 0, 'key': key, 'value': -1},
                      {'subject_type': 'everyone', 'subject_id': 0, 'key': key, 'value': 'x'}):
             self.assertEqual(400, self._post(**body).status_code, body)
+        self.assertEqual(400, self.client.post(reverse('accounts:usage-limit-set'), '[]',
+                                               content_type='application/json').status_code)
         self.assertFalse(UsageLimit.objects.exists())
 
     def test_the_profile_card_shows_the_choice_and_the_imposed_rule(self):

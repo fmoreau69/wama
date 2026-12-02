@@ -566,7 +566,7 @@
                         <small class="text-body-secondary d-block">{{ row.help }}</small>
                         {% if row.rule %}
                         <small class="text-warning-emphasis d-block">
-                            <i class="fas fa-lock me-1"></i>Limite fixée par l'administration : {{ row.rule_text }}.
+                            <i class="fas fa-lock me-1"></i>Limite fixée par l'administration : {{ row.rule_text }}{% if row.starts %}, à partir du {{ row.starts|date:"d/m/Y" }}{% endif %}.
                             {% if row.choosable %}Vous pouvez choisir moins, pas plus.{% endif %}
                         </small>
                         {% endif %}

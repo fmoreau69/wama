@@ -501,17 +501,9 @@ def purge_expired_media_task(dry_run=False):
     return res
 
 
-def _raise_hint(user, key) -> str:
-    """« ou augmentez votre durée » — dit seulement à qui la durée n'est pas IMPOSÉE."""
-    from wama.accounts.limits import effective, rule_for
-    rule = rule_for(user, key)
-    return ('' if rule and effective(user, key) == rule
-            else ", ou augmentez votre durée de conservation dans votre profil")
-
-
 def _send_retention_notices(upcoming, days):
     from django.contrib.auth.models import User
-    from wama.accounts.limits import MEDIA_DAYS, effective
+    from wama.accounts.limits import MEDIA_DAYS, effective, raise_hint
     from wama.common.utils.notifications import notify_user
     for user_id, items in (upcoming or {}).items():
         try:
@@ -526,7 +518,7 @@ def _send_retention_notices(upcoming, days):
                 f"Bonjour {user.username},\n\n"
                 f"{total} de vos médias seront supprimés dans {days} jour(s) (rétention de "
                 f"{effective(user, MEDIA_DAYS)} j).\n\n"
-                f"Téléchargez ce que vous souhaitez conserver{_raise_hint(user, MEDIA_DAYS)}."
+                f"Téléchargez ce que vous souhaitez conserver{raise_hint(user, MEDIA_DAYS)}."
                 "\n\n— WAMA"
             )
             notify_user(user, "[WAMA] Médias bientôt supprimés", body)
@@ -537,7 +529,7 @@ def _send_retention_notices(upcoming, days):
 def _send_temp_notices(upcoming, days):
     """Pré-avis du DOSSIER TEMPORAIRE — même canal que celui des cards (`notify_user`)."""
     from django.contrib.auth.models import User
-    from wama.accounts.limits import TEMP_DAYS, effective
+    from wama.accounts.limits import TEMP_DAYS, effective, raise_hint
     from wama.common.utils.notifications import notify_user
     for user_id, count in (upcoming or {}).items():
         try:
@@ -551,7 +543,7 @@ def _send_temp_notices(upcoming, days):
                 f"jour(s) (conservation de {effective(user, TEMP_DAYS)} j). Ceux qu'une "
                 "card ou la médiathèque utilise sont épargnés.\n\n"
                 "Rangez dans la médiathèque ce que vous souhaitez garder (elle n'est jamais purgée)"
-                f"{_raise_hint(user, TEMP_DAYS)}.\n\n— WAMA"
+                f"{raise_hint(user, TEMP_DAYS)}.\n\n— WAMA"
             )
             notify_user(user, "[WAMA] Fichiers temporaires bientôt supprimés", body)
         except Exception:  # pragma: no cover

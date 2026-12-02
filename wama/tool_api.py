@@ -5321,20 +5321,26 @@ def set_usage_limit(user, key: str, value: int = None, subject_type: str = 'me',
                 return {'error': "value requis : le nombre choisi, 0 pour aucune limite."}
             if not _truthy(confirm):
                 return _unconfirmed('Régler ma limite', key=key, value=value)
-            return {'key': key, 'value': int(value), 'applies_to': 'me',
-                    'effective': limits.choose(user, {key: value})[key], **_page_link('accounts:profile')}
+            effective = limits.choose(user, {key: value})[key]
+            return {'key': key, 'value': int(value), 'applies_to': 'me', 'effective': effective,
+                    **_page_link('accounts:profile')}
         if refusal := _account_admin_refusal(user, "Imposer une limite"):
             return refusal
         rows = next((s['rows'] for s in limits.table() if s['kind'] == subject_type), None)
         if rows is None:
             return {'error': "subject_type inconnu : me, everyone, role, orgunit, project ou user."}
         wanted = (subject or '').strip().lower()
-        found = rows if subject_type == limits.EVERYONE else next(
-            (hits for hits in ([row for row in rows if wanted and wanted == str(row[part]).lower()]
-                               for part in ('label', 'detail')) if hits), [])
+        def names(row):
+            # Son nom ; le code d'un projet ; une unité aussi par son chemin, pour deux homonymes.
+            full = f"{row['detail']} → {row['label']}" if row['detail'] else row['label']
+            return {'project': (row['label'], row['detail']), 'orgunit': (row['label'], full)}.get(
+                subject_type, (row['label'],))
+
+        found = rows if subject_type == limits.EVERYONE else [
+            row for row in rows if wanted and wanted in (str(name).lower() for name in names(row))]
         if len(found) != 1:
-            return {'error': f"« {subject} » désigne {len(found)} sujet(s) : donnez son nom exact.",
-                    'known': [row['label'] for row in rows][:60]}
+            return {'error': f"« {subject} » désigne {len(found)} sujet(s) : donnez l'un des noms connus.",
+                    'known': [names(row)[-1] for row in rows][:60]}
         if not _truthy(confirm):
             return _unconfirmed('Imposer une limite' if value is not None else 'Retirer une limite imposée',
                                 key=key, value=value, subject=found[0]['label'])

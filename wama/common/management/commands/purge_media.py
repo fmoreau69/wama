@@ -1,5 +1,5 @@
 """
-Purge des médias expirés selon la rétention par utilisateur (UserProfile.media_retention_days).
+Purge des médias expirés selon la rétention par utilisateur (son choix ou une règle imposée, `accounts.limits`).
   python manage.py purge_media            # purge réelle
   python manage.py purge_media --dry-run  # simulation (compte sans supprimer)
 """

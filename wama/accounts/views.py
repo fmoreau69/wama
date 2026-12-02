@@ -1252,7 +1252,7 @@ def usage_limit_set(request):
         data = json.loads(request.body)
         done = limits.set_rule(request.user, data.get('subject_type'), data.get('subject_id'),
                                data.get('key'), data.get('value'))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, AttributeError):
         return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
     except limits.LimitRefused as refusal:
         return JsonResponse({'success': False, 'error': str(refusal)}, status=400)

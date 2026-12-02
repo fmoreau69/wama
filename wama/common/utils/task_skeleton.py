@@ -1132,6 +1132,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             # Ce que le lancement a déjà rendu lors d'une livraison précédente : sa part de barre
             # et ses secondes restent comptées (`_launch_done`).
             done_share, done_seconds, used = _launch_done(pipeline, item, task_ref, steps)
+            if not done_share:            # 1ʳᵉ livraison : le résultat d'avant est encore là
+                from wama.common.services.revisions import keep_current_result
+                keep_current_result(app_id, item)
             total_share = (done_share
                            + sum(spec.share if spec is not None else 1 for *_x, spec in steps)) or 1
             written, carried_label = {}, None

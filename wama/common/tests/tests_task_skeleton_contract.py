@@ -203,6 +203,38 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual(['première passe'], kept)
         self.assertGreater(checked, 0, 'no adopter names a text result')
 
+    def test_the_first_rerun_of_a_former_card_keeps_what_it_replaces(self):
+        """A card done before the versions kept their values holds its result nowhere else: the rerun
+        overwrote it. It joins the revision that produced it, whose settings and models are right."""
+        from django.contrib.auth import get_user_model
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import kept_value
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.task_skeleton import run_item_task
+        checked = 0
+        for app, model in _adopters():
+            field = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_text')
+            if not isinstance(field, str) or field not in {f.name for f in model._meta.concrete_fields}:
+                continue
+            checked += 1
+            user = get_user_model().objects.create_user(f'former_{app}', password='x')
+            item = _instance(model, user)
+            model.objects.filter(pk=item.pk).update(**{field: 'résultat d’avant', 'status': 'RUNNING'})
+            former = ItemRevision.objects.create(app=app, object_type=model.__name__, object_id=item.pk,
+                                                 number=1, settings={'model': 'former'}, outputs=[])
+
+            def glue(item, ctx, model=model, field=field):
+                model.objects.filter(pk=item.pk).update(**{field: 'nouveau'})
+                return {}
+            with self.subTest(app=app), \
+                    mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+                run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=glue)
+                self.assertEqual(['résultat d’avant', 'nouveau'],
+                                 [kept_value(app, item, n, field)[1] for n in (1, 2)])
+                former.refresh_from_db()
+                self.assertEqual({'model': 'former'}, former.settings)
+        self.assertGreater(checked, 0, 'no adopter names a text result')
+
     def test_the_data_of_a_result_is_kept_with_it(self):
         """`result_data` of the detail spec: the timed segments of a transcript, its summary… Written
         by the glue itself, they were in no version (claimed on 2026-12-02, measured false)."""

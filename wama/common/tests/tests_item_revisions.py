@@ -169,6 +169,14 @@ class OutputsTest(_Base):
                          [revisions.keeps_value(r, 'options_legacy') for r in made])
         self.assertTrue(made[0].outputs[0]['purged'])
 
+    def test_the_current_value_of_a_field_never_goes_under_a_limit(self):
+        made = [self._version('a'), self._version('b')]
+        for _ in range(4):
+            revisions.record_revision('converter', self.item, output_fields=[])
+        revisions.prune_values('converter', self.item, keep=1)
+        self.assertEqual([(False, None), (True, {'text': 'b'})],
+                         [revisions.kept_value('converter', self.item, r.number, 'options_legacy') for r in made])
+
     def test_a_deleted_card_takes_its_versions_with_it(self):
         """They carry the content of its results: it must not outlive the card."""
         from wama.common.models import ItemRevision
