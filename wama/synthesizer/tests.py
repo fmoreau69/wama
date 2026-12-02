@@ -262,11 +262,11 @@ class PanelVoiceFieldIsGeneratedTest(TestCase):
 
     def test_the_panel_carries_a_host_instead_of_hand_written_voice_options(self):
         # Depuis le 2026-10-11 le VOLET ENTIER est généré dans `#synthPanelFields` ; la ligne de
-        # la voix y reçoit l'id de son ancienne enveloppe, que Higgs masque et que voiceSlot désigne.
+        # la voix y reçoit l'id de son ancienne enveloppe, que voiceSlot désigne.
         page = self._page()
         self.assertIn('id="synthPanelFields"', page)
         self.assertIn("voice.id = 'voicePresetGroup'", page,
-                      'la zone de la voix reste nommée : Higgs la masque, voiceSlot la désigne')
+                      'la zone de la voix reste nommée : voiceSlot la désigne')
         # Une seule des dix options Bark suffit à signer la liste écrite à la main.
         self.assertNotIn('<option value="bark_v2_en_0"', page)
         self.assertNotIn('id="customVoicesGroup"', page)

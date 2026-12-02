@@ -180,17 +180,15 @@ window.SYNTH_PARAMS_SCHEMA = {{ params_json|script_json }};
             return p.options_source === 'voices' ? voiceGroups : WamaParams.resolvePageOptions(p, values);
         },
     });
-    // GREFFES des zones hors schéma, chacune sous le champ qu'elle accompagne. Les lignes de la
-    // langue et de la voix reçoivent les ids de leurs anciennes enveloppes : Higgs les masque
-    // (index.js) et l'appariement désigne la zone de la voix (`voiceSlot(zoneId)`) — c'est le
-    // pont de MIGRATION du `dom_id`, appliqué à une ligne.
+    // GREFFES des zones hors schéma, chacune sous le champ qu'elle accompagne. La ligne de la voix
+    // reçoit l'id de son ancienne enveloppe : l'appariement la désigne (`voiceSlot(zoneId)`) —
+    // c'est le pont de MIGRATION du `dom_id`, appliqué à une ligne.
     function row(name) { return host.querySelector('[data-param-row="' + name + '"]'); }
     function graft(id, ref, where) {
         var el = document.getElementById(id);
         if (el && ref) ref.insertAdjacentElement(where, el);
     }
-    var lang = row('language'), voice = row('voice_preset');
-    if (lang) lang.id = 'languageGroup';
+    var voice = row('voice_preset');
     if (voice) voice.id = 'voicePresetGroup';
     graft('inputMatchStatus', row('tts_model'), 'beforeend');
     graft('voiceChip', voice, 'beforeend');

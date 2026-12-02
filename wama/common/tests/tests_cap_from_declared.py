@@ -411,3 +411,43 @@ class CapabilityNamedSettingsTest(SimpleTestCase):
         models = [{'supports_hotwords': True, 'supports_timestamps': True},
                   {'vision': True, 'tools': True, 'inputs_required': ['prompt']}]
         self.assertEqual(set(), self._named(schema, models))
+
+
+class ThePagesReadCapabilitiesNotModelNamesTest(SimpleTestCase):
+    """What a page offers under a model comes from its CAPACITIES, never from its NAME (2026-12-02).
+    The synthesizer hid the language and the voice under Higgs by a regular expression on the
+    model's key, claiming the engine handled them — `higgs_backend.process` reads both : the user
+    could not choose them, and the engine received the hidden values. Every app, the models it
+    declares (`model_declarations`) ; comments are not code (`_AppFiles`)."""
+
+    #: Pages that still WRITE a model's name — display only, none decides what can be set. This
+    #: list can only shrink.
+    DECLARED_GAPS = {
+        'enhancer/templates/enhancer/index.html': 'the help list names three upscalers by hand',
+        'reader/static/reader/js/reader.js': 'a table of engine labels, beside the catalogue names',
+    }
+
+    def _hits(self):
+        import re
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.model_declarations import declarations
+        hits, measured = {}, 0
+        for app, spec in APP_CATALOG.items():
+            ids = sorted((i for i in declarations(app) if len(i) >= 4), key=len, reverse=True)
+            if (spec or {}).get('sandbox') or not ids:
+                continue
+            measured += 1
+            files = cc._AppFiles(app)
+            name = r'(?<![\w/-])(?:' + '|'.join(map(re.escape, ids)) + r')(?![\w-])'
+            for pattern in cc.TEMPLATES + cc.JS:
+                for path in files.glob(pattern):
+                    found = files._find_in([path], name, code=True)
+                    if found:
+                        hits[found.rsplit(':', 1)[0]] = found
+        return hits, measured
+
+    def test_no_page_decides_by_the_name_of_a_model(self):
+        hits, measured = self._hits()
+        self.assertGreaterEqual(measured, 5, 'the apps that declare their models were read')
+        self.assertEqual([], sorted(v for k, v in hits.items() if k not in self.DECLARED_GAPS))
+        self.assertEqual([], sorted(set(self.DECLARED_GAPS) - set(hits)), 'a gap closed leaves the list')

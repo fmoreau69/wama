@@ -54,34 +54,13 @@ document.addEventListener('DOMContentLoaded', function() {
     // select de langue (init dans index.html), dérivé des `languages`/`fallback_languages`
     // déclarées au catalogue. Le champ dit lui-même ce qu'il accepte.
 
-    // === Higgs Audio : langue et voix masquées ===
-    // Le dialogue et la scène de Higgs sont des réglages du SCHÉMA depuis le 2026-12-01, grisés sous
-    // les autres moteurs par ce que le moteur dit lire (`reads_settings`) : plus de zone montrée ici.
-    function toggleHiggsOptions(modelValue) {
-        const languageGroup = document.getElementById('languageGroup');
-        const voicePresetGroup = document.getElementById('voicePresetGroup');
-        // Suffixe TOLÉRÉ (même règle qu'engine_for_model côté serveur) : les valeurs du
-        // select sont des clés catalogue ENTIÈRES depuis le 01/09 (`synthesizer:higgs-audio`)
-        // — la comparaison au nom nu ne matchait plus jamais, les options Higgs avaient
-        // silencieusement disparu (défaut latent relevé le 02/09).
-        const isHiggs = /(^|:)higgs-audio$/.test(modelValue || '');
-
-        // Higgs handles language internally, hide language/voice preset selectors
-        if (languageGroup) languageGroup.style.display = isHiggs ? 'none' : '';
-        if (voicePresetGroup) voicePresetGroup.style.display = isHiggs ? 'none' : '';
-    }
+    // La bascule qui CACHAIT la langue et la voix sous Higgs est retirée le 2026-12-02 (R273) : elle
+    // disait « Higgs gère la langue en interne », or `higgs_backend.process` lit la langue ET la voix de
+    // référence — l'utilisateur ne pouvait plus les choisir, et le moteur recevait les valeurs cachées.
+    // Ce que le champ accepte sous un modèle vient de ses CAPACITÉS (`langFilter`, `voices_of`).
 
     // Le curseur d'INTENTION n'est plus basculé ici (2026-10-11) : son `show_if` (tts_model = auto),
     // déclaré au schéma, le montre et le cache dans le volet généré comme dans les modales.
-
-    const ttsModelSelect = document.getElementById('tts_model');
-    if (ttsModelSelect) {
-        ttsModelSelect.addEventListener('change', (e) => {
-            toggleHiggsOptions(e.target.value);
-        });
-        // Initialize on page load
-        toggleHiggsOptions(ttsModelSelect.value);
-    }
 
     // Les réglages du VOLET, tels que la synthèse les reçoit — UNE lecture pour toute création
     // (dépôt, texte, aperçu, lot, import du gestionnaire) et pour « Démarrer tout ». Le lecteur
