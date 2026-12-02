@@ -1074,6 +1074,8 @@
   // création la poste sous `<champ>__designated` par `appendInput`. Un fichier choisi ensuite
   // dans l'input la remplace (le `change` natif efface la désignation, cf. plus bas).
   const DESIGNATION_SUFFIX = '__designated';
+  // Miroir de `media_paths.KEEP_RAG_SUFFIX` : « garder aussi dans mon RAG » sur un port de contexte.
+  const KEEP_RAG_SUFFIX = '__keep_rag';
 
   /** Pose une désignation (`{designation, name}`) — ou PLUSIEURS, une liste (2026-11-03 : un dépôt
    *  de N fichiers de l'arbre sur le port principal, qui en fera un lot) — dans un input de port,
@@ -1411,6 +1413,12 @@
         } else {
           posted = appendInput(fd, input, port.field || 'file');
         }
+        // « Garder aussi dans mon RAG » (2026-12-02) : la case du volet d'un port de CONTEXTE —
+        // décochée par défaut ; cochée, le serveur range AUSSI ses fichiers au RAG
+        // (`media_paths.keep_in_rag_field`, `port_fields.store_received_ports`).
+        const pane = port.inputId && document.querySelector('[data-port-input="' + port.inputId + '"]');
+        const keep = pane && pane.querySelector('[data-port-keep-rag]');
+        if (posted && keep && keep.checked) fd.append((port.field || 'file') + KEEP_RAG_SUFFIX, '1');
         if (posted) return;
         const url = urlOf(port);
         const value = url && url.value.trim();

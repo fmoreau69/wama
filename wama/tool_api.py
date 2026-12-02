@@ -5922,6 +5922,7 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         limit = 50
     docs = list_rag(user, level=level or '', query=query or '')
     rows = [{
+        'document_id': d.get('pk'),
         'source_id': d['source_id'],
         'source_ref': d['source_ref'],
         'level': d['niveau'],
@@ -5932,10 +5933,41 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         'reindex_due': d['vectorises'] < d['fragments'],
         'added_at': d['ajoute_le'].isoformat() if d['ajoute_le'] else None,
     } for d in docs[:limit]]
-    received = [{'source_ref': r['source_ref'], 'owner': r['owner'], 'shared_with': r['scope'],
-                 'to_me': r['to_me'], 'set_aside': r['set_aside'], 'fragments': r['fragments']}
+    received = [{'document_id': r['pk'], 'source_ref': r['source_ref'], 'owner': r['owner'],
+                 'shared_with': r['scope'], 'to_me': r['to_me'], 'set_aside': r['set_aside'],
+                 'fragments': r['fragments']}
                 for r in list_received_rag(user)[:limit]]
     return {'documents': rows, 'total': len(docs), 'returned': len(rows), 'received': received}
+
+
+#: Le texte d'un document du RAG rendu au plus à l'assistant : un document, pas un corpus.
+RAG_DOCUMENT_MAX_CHARS = 20_000
+
+
+@tool_effect(READ)
+def read_rag_document(user, document_id: int) -> dict:
+    """
+    Read the whole text of ONE document of the RAG — one of the user's ("Mon RAG") or one shared
+    with them —, as « Depuis mon RAG » does on an entry card to join it as context. Use it to
+    quote or work from a known document; to SEARCH the RAG, call `memory_recall`.
+
+    Args:
+        document_id: the `document_id` that `list_my_rag` gives (theirs or received).
+
+    Returns:
+        {"document_id", "name", "text", "truncated"} or {"error"} — a document the user cannot
+        read is answered like an absent one.
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.memory.index import rag_document_text
+
+    document = rag_document_text(user, document_id)
+    if document is None:
+        return {'error': f"Document {document_id} introuvable dans votre RAG."}
+    text = document['text']
+    return {'document_id': document_id, 'name': document['name'],
+            'text': text[:RAG_DOCUMENT_MAX_CHARS], 'truncated': len(text) > RAG_DOCUMENT_MAX_CHARS}
 
 
 @tool_effect(READ)
@@ -6160,6 +6192,8 @@ TOOL_REGISTRY = {
     'list_my_notifications': list_my_notifications,
     'list_my_shares':        list_my_shares,
     'list_my_rag':           list_my_rag,
+    # …et le texte d'UN document (2026-12-02), celui que « Depuis mon RAG » joint à une card.
+    'read_rag_document':     read_rag_document,
     'get_my_profile':        get_my_profile,
     # Mémoire & RAG — LECTURE SEULE et scopée (jalon 8, WAMA_MEMORY.md). Transverse : ce que
     # l'assistant retrouve, c'est ce que SON utilisateur possède, dans n'importe quelle app.
@@ -6342,6 +6376,7 @@ TOOL_APP_OVERRIDE = {
     'list_my_notifications': None,
     'list_my_shares':        None,
     'list_my_rag':           None,
+    'read_rag_document':     None,
     'get_my_profile':        None,
     # Mémoire : transverse par nature (elle agrège les 12 apps) et LECTURE SEULE, scopée par
     # `scoped_visible_q`. La garder derrière une app la rendrait inutile depuis les autres.
@@ -8208,6 +8243,7 @@ ROUTE_TOOLS = {
     'common:api_notifications_recent': 'list_my_notifications',   # the bell's poller of that list
     'common:rag_ajouter': 'add_item_to_rag',     # `memory.index` ; by path : `add_file_to_rag`
     'common:rag_level': 'set_rag_document_level',               # `memory.index.set_rag_level`
+    'common:rag_documents': 'read_rag_document',     # `memory.index.rag_document_text` (« Depuis mon RAG »)
     'common:registres_etat': 'list_registries',                   # `registries.overview`
     'common:conformity_refresh': 'dev_run_operation',   # `conformity` : `measure_and_write_conformity`
     'filemanager:api_search': 'find_user_files',  # the tool reads the tree's declared scope

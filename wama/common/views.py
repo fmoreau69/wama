@@ -1831,6 +1831,25 @@ def _rag_card_add(user, card, url, **where):
 
 
 @login_required
+@require_GET
+def rag_documents(request):
+    """« Depuis mon RAG » (2026-12-02) : les documents que le compte peut choisir comme CONTEXTE
+    d'une card (`index.pickable_rag` — les siens et ceux qu'on lui a partagés), ou, avec `pk`, le
+    texte de l'un d'eux (`index.rag_document_text`) — que la card range dans son port de contexte
+    comme un fichier `.txt` (`wama-rag-pick.js`). Un document que le compte ne voit pas rend 404,
+    comme un absent."""
+    from .memory.index import pickable_rag, rag_document_text
+
+    pk = request.GET.get('pk')
+    if pk is None:
+        return JsonResponse({'documents': pickable_rag(request.user)})
+    document = rag_document_text(request.user, pk)
+    if document is None:
+        return JsonResponse({'error': 'Document introuvable.'}, status=404)
+    return JsonResponse(document)
+
+
+@login_required
 @require_POST
 def rag_level(request):
     """Change le NIVEAU d'un document du RAG (`source_id`, `niveau`, `org_unit`, `project`) —

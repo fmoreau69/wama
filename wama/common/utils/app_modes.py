@@ -195,6 +195,19 @@ INPUT_TYPES = {
     # Premier consommateur : le Writer, pour garder un style d'un document à l'autre d'une série.
     'reference_layout': {'label': 'Modèle de mise en page', 'kind': 'file', 'accept': 'document', 'multi': False, 'port': 'reference',
                          'description': "Un document dont on reprend la FORME (mise en page, styles, structure) — jamais le contenu."},
+    # Le CONTEXTE d'une card (2026-12-02, décision de Fabien : « ajouter des fichiers contextuels
+    # directement dans la card sans pour autant les ajouter à son RAG », `WAMA_MEMORY` 4ᵉ surface,
+    # le port « Contexte » réservé depuis le 2026-09-30). Rôle référence × `document`, comme
+    # `reference_document` — mais pas lui : celui-là NOURRIT le contenu d'une génération (le Writer
+    # rédige depuis lui), un seul fichier, dans une colonne ; le contexte est lu par les process
+    # qui ANALYSENT (résumé, cohérence : noms, sigles, faits), PLUSIEURS documents, et il suit la
+    # card sans entrer au RAG. `context` le marque pour les lecteurs communs : la lecture
+    # (`card_context`), la case « garder aussi dans mon RAG » et la tuile « Depuis mon RAG » de la
+    # card (`input_slots`). Une app l'offre en le nommant dans les entrées de son domaine.
+    'context_document': {'label': 'Contexte', 'kind': 'file', 'accept': 'document', 'multi': True, 'port': 'reference',
+                         'context': True,
+                         'description': "Des documents lus pour CETTE card (noms, sigles, faits du projet) : "
+                                        "ils la suivent et n'entrent pas dans votre RAG."},
     # ── Entrées consommées par l'APP, jamais par un modèle (2026-09-23) ─────────────────
     # Les jetons ci-dessus sont lus par un MODÈLE (ils arrivent par ses `inputs_required`/
     # `inputs_optional`). Ces deux-là sont lus par l'app AUTOUR du modèle : aucun moteur ne les
@@ -476,7 +489,8 @@ APP_MODES = {
     #   groupement de file par nature est de l'ORGANISATION, pas un mode).
     'describer': {'domains': [
         {'id': 'description', 'label': 'Description', 'icon': 'fa-comment-dots',
-         'accepts': ('image', 'video', 'audio', 'document'), 'inputs': ['work_file'], 'modes': []},
+         'accepts': ('image', 'video', 'audio', 'document'), 'inputs': ['work_file', 'context_document'],
+         'modes': []},
     ]},
 }
 

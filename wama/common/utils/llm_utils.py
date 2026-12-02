@@ -968,6 +968,23 @@ def extract_json_from_llm(text: str) -> Optional[dict]:
 #    porte passe les siens (`**param_schema.sampling_of(item, 'llm_')`).
 # ─────────────────────────────────────────────────────────────────────────────
 
+def with_context(messages: list, context: str) -> list:
+    """Les `messages` d'un appel, avec le CONTEXTE de la card (`common/utils/card_context`,
+    2026-12-02) : des documents que l'utilisateur a joints à CETTE card (ou choisis dans son RAG),
+    donnés au modèle comme un message système juste après le premier — pour les noms, sigles et
+    faits, jamais comme un texte à résumer ou à recopier. Sans contexte, les messages inchangés.
+    LA règle, que lisent les fonctions de résumé et de cohérence (`context=`)."""
+    context = (context or '').strip()
+    if not context:
+        return messages
+    block = {'role': 'system', 'content': (
+        "Contexte fourni par l'utilisateur pour cette tâche (documents de référence). Sers-t'en "
+        "pour les noms propres, les sigles, les termes et les faits ; ne le résume pas et ne le "
+        "recopie pas.\n\n" + context)}
+    at = 1 if messages and messages[0].get('role') == 'system' else 0
+    return messages[:at] + [block] + messages[at:]
+
+
 def generate_meeting_summary(
     text: str,
     language: str = 'fr',
@@ -977,6 +994,7 @@ def generate_meeting_summary(
     temperature: Optional[float] = STEADY_TEMPERATURE,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
+    context: str = '',
 ) -> str:
     """
     Generate a structured meeting summary (compte-rendu de réunion).
@@ -1023,6 +1041,7 @@ def generate_meeting_summary(
             ),
         },
     ]
+    messages = with_context(messages, context)
 
     # think=False + budget suffisant + retry (cf. generate_structured_summary).
     result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
@@ -1079,6 +1098,7 @@ def verify_text_coherence(
     temperature: Optional[float] = STEADY_TEMPERATURE,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
+    context: str = '',
 ) -> dict:
     """
     Verify text coherence and suggest corrections.
@@ -1135,6 +1155,7 @@ def verify_text_coherence(
             ),
         },
     ]
+    messages = with_context(messages, context)
 
     # think=False : tâche de sortie JSON → pas de raisonnement qui consomme le budget
     # de tokens (cause des réponses vides avec les modèles « thinking » type qwen3).
@@ -1351,6 +1372,7 @@ def generate_structured_summary(
     temperature: Optional[float] = STEADY_TEMPERATURE,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
+    context: str = '',
 ) -> dict:
     """
     Generate a structured summary (summary, key_points, action_items).
@@ -1400,6 +1422,7 @@ def generate_structured_summary(
             ),
         },
     ]
+    messages = with_context(messages, context)
 
     # think=False (sortie JSON) + num_predict suffisant + 1 retry : sans ça, un texte long
     # fait que le modèle « thinking » épuise son budget en raisonnement → JSON vide.

@@ -1,0 +1,14 @@
+{% comment %}Les modalités PROPRES à un port de CONTEXTE (`context_document`, 2026-12-02, `WAMA_MEMORY`
+4ᵉ surface) — incluses par la card v4 dans le volet d'un port que `input_slots` marque `context` :
+· « Depuis mon RAG » : choisir des documents déjà au RAG ; leur texte entre dans le port comme un
+  fichier `.txt` (`wama-rag-pick.js`), la card garde le contexte tel qu'il était au choix ;
+· « garder aussi dans mon RAG » : décochée par défaut (décision de Fabien) — cochée, les fichiers
+  du port entrent AUSSI au RAG à l'ajout (`port_fields.store_received_ports`).{% endcomment %}
+{% load wama_static %}
+<div class="wama-mod wama-mod-rag" data-mod="rag">
+    <button type="button" class="btn btn-sm btn-outline-info py-0" data-port-rag-pick title="Choisir des documents de votre RAG">
+        <i class="fas fa-book-open"></i> Depuis mon RAG
+    </button>
+    <label class="small mb-0"><input type="checkbox" class="form-check-input me-1" data-port-keep-rag> garder aussi dans mon RAG</label>
+</div>
+<script src="{% static_v 'common/js/wama-rag-pick.js' %}"></script>

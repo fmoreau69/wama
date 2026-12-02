@@ -259,6 +259,10 @@ def _summarize_step(item, ctx):
     opts = _options(item)
     nature = nature_of(item)
     language = opts.get('output_language') or 'fr'
+    # Le CONTEXTE de la card (documents joints, ou choisis dans le RAG — 2026-12-02) : lu par la
+    # brique commune, donné au modèle pour les noms, sigles et faits.
+    from wama.common.utils.card_context import card_context
+    context = card_context(item, console=ctx.console)['text']
     if opts.get('summary_type') == 'meeting':
         source = _meeting_source(item, nature)
         if not source.strip():
@@ -267,7 +271,7 @@ def _summarize_step(item, ctx):
         model, provider = llm_for(opts, nature, 'meeting')   # heavy tier sous « auto »
         ctx.console(f"Rédaction du compte-rendu de réunion — modèle : {model}")
         summary, label = generate_meeting_summary(source, language=language, model=model,
-                                                  provider=provider,
+                                                  provider=provider, context=context,
                                                   **sampling_of(opts, 'llm_')), \
             'compte-rendu'
     else:
@@ -278,7 +282,7 @@ def _summarize_step(item, ctx):
         ctx.console(f"Génération du résumé LLM — modèle : {model}")
         summary = generate_structured_summary(item.result_text, content_hint=nature,
                                               language=language, model=model,
-                                              provider=provider,
+                                              provider=provider, context=context,
                                               **sampling_of(opts, 'llm_'))['summary']
         label = 'résumé'
     ctx.console(f"{label.capitalize()} généré ✓")
@@ -299,9 +303,11 @@ def _coherence_step(item, ctx):
     nature = nature_of(item)
     model, provider = llm_for(opts, nature, 'scientific')   # heavy tier sous « auto »
     ctx.console(f"Vérification de cohérence — modèle : {model}")
+    from wama.common.utils.card_context import card_context
     coherence = verify_text_coherence(item.result_text, content_hint=nature,
                                       language=opts.get('output_language') or 'fr',
                                       model=model, provider=provider,
+                                      context=card_context(item, console=ctx.console)['text'],
                                       **sampling_of(opts, 'llm_'))
     ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100 ✓")
     notes = '\n'.join(coherence['notes'])

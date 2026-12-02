@@ -327,6 +327,40 @@ def store_port_inputs(element, port: str, received) -> int:
     return len(received)
 
 
+def store_received_ports(request, user, element, app_name: str) -> str:
+    """Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
+    son modèle DÉCLARE vivre dans la table commune (`register_port_fields(…, table=…)`), sous l'id
+    du port (`media_paths.received_port`) — le geste des vues générées (`views_gen`, ports
+    secondaires), pour une vue écrite à la main (le Describer et son contexte, 2026-12-02). Un port
+    qui n'a rien reçu ne change pas.
+
+    « Garder aussi dans mon RAG » (`media_paths.keep_in_rag_field`, posté par la card pour un port de
+    CONTEXTE dont la case est cochée) : chaque fichier rangé entre AUSSI au RAG par le geste du
+    gestionnaire (`memory.index.add_file_to_rag`), au niveau des ajouts du profil — un geste de
+    l'utilisateur, jamais l'inertie (la case est décochée par défaut).
+
+    Rend '' ou la réserve à dire (une désignation refusée, un fichier que le RAG n'a pas pris) :
+    l'élément est créé quand même, la réserve se dit (`warning`)."""
+    from wama.common.app_registry import is_context_token
+    from wama.common.utils.media_paths import keep_in_rag_field, received_port
+    said = []
+    for port in table_ports(element):
+        received = received_port(request, user, app_name, port)
+        if received.refusal:
+            said.append(received.refusal)
+        if not received:
+            continue
+        store_port_inputs(element, port, received)
+        if is_context_token(port) and request.POST.get(keep_in_rag_field(port)):
+            from wama.common.memory.index import add_file_to_rag
+            for row in input_rows(element, port):
+                name = getattr(row.file, 'name', '') or ''
+                res = add_file_to_rag(user, name) if name else {}
+                if res.get('erreur'):
+                    said.append(f"{row.original_name or name} : {res['erreur']}")
+    return ' ; '.join(said)
+
+
 def store_by_nature(element, ports, received) -> str:
     """UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
     (un `ReceivedInput`) se range sur celui des `ports` que sa NATURE désigne — la règle de

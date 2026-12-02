@@ -296,6 +296,9 @@ urlpatterns = [
     path('api/memories/reject/', views.memories_reject, name='memories_reject'),
     path('api/rag/ajouter/', views.rag_ajouter, name='rag_ajouter'),
     path('api/rag/retirer/', views.rag_retirer, name='rag_retirer'),
+    # « Depuis mon RAG » (2026-12-02) : les documents à choisir comme contexte d'une card, et le
+    # texte de l'un d'eux (`?pk=`), que la card range dans son port de contexte.
+    path('api/rag/documents/', views.rag_documents, name='rag_documents'),
     # Le NIVEAU d'un document déjà au RAG (2026-11-26) : privé ↔ labo, sans relire ni réindexer.
     path('api/rag/niveau/', views.rag_level, name='rag_level'),
     path('rag/reindex/', views.rag_reindex, name='rag_reindex'),

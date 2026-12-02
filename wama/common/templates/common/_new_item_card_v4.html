@@ -168,6 +168,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                             <span>Médiathèque</span>
                             <small>{% if p.library_prefer %}onglet : {{ p.library_prefer_label }}{% elif p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
                         </div>
+                        {% if p.context %}{% include 'common/_context_port_mods.html' %}{% endif %}
                     </div>
                 </div>
                 <div class="wama-port-face wama-port-face-files" data-port-face="files">
@@ -285,13 +286,14 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                                GÉNÉRÉ de composer_01, qui ne passe pas `reference_hint` (composer et
                                imager le passent à l'include ; un appelant ne le doit pas).{% endcomment %}
                             <small>{% firstof p.description reference_hint 'depuis le poste' %}</small>
-                            <input type="file" id="{{ rid }}" accept="{{ p.accept }}" style="display:none">
+                            <input type="file" id="{{ rid }}"{% if p.multi %} multiple{% endif %} accept="{{ p.accept }}" style="display:none">
                         </div>
                         <div class="wama-mod wama-mod-library" data-mod="library" data-mod-library-btn title="Choisir dans la médiathèque">
                             <i class="fas fa-photo-film wama-mod-g text-info"></i>
                             <span>Médiathèque</span>
                             <small>{% if p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
                         </div>
+                        {% if p.context %}{% include 'common/_context_port_mods.html' %}{% else %}
                         <div class="wama-mod wama-mod-url" data-mod="url">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text bg-body border-secondary text-info px-2"><i class="fas fa-link"></i></span>
@@ -303,6 +305,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                             </div>
                             <small>téléchargée au lancement — un fichier joint prime</small>
                         </div>
+                        {% endif %}
                     </div>
                 </div>
                 <div class="wama-port-face wama-port-face-files" data-port-face="files">

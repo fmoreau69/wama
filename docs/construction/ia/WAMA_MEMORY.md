@@ -1159,6 +1159,43 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > prompt, `process_prompt_for`) — le même point que la lecture du RAG par le Describer (§7septies).
 > Plan à valider avec Fabien avant construction. À distinguer du nœud de sortie « Ajouter au RAG »
 > du Studio et de la card v4 de « Mon RAG », qui ALIMENTENT le RAG.
+> ✅ **Livré le 2026-12-02 (Fabien : « ok, tu peux dérouler »), premier client le Describer** :
+> - **un port, `context_document`** (`app_modes.INPUT_TYPES`, marqué `context`) : rôle référence ×
+>   `document`, PLUSIEURS fichiers, jamais requis. Ce n'est pas `reference_document` : celui-là
+>   nourrit le contenu d'une génération (le Writer), un seul fichier, dans une colonne. Une app
+>   l'offre en le nommant dans les entrées de son domaine (le Describer) ; il entre sur les deux
+>   chemins de `studio_node_ports` comme un port de l'APP (`_app_context_ports`), donc la card, le
+>   Studio et l'outil d'ajout de l'assistant (`add_to_<app>`, argument du même nom) le reçoivent
+>   de la même déclaration ;
+> - **le rangement** : la table commune des entrées (`register_port_fields(…, table=…)`), par
+>   `port_fields.store_received_ports` — le geste des ports secondaires des vues générées, pour une
+>   vue écrite à la main ; la card le porte à la duplication et le libère au retrait sans une ligne
+>   de plus ;
+> - **① « garder aussi dans mon RAG »** : une case du volet du port, décochée par défaut ; cochée,
+>   chaque fichier rangé entre aussi au RAG par le geste du gestionnaire (`add_file_to_rag`). La case
+>   voyage avec l'envoi de la card (`media_paths.keep_in_rag_field`, miroir JS) ;
+> - **② « Depuis mon RAG »** (`wama-rag-pick.js`, route `common:rag_documents`) : la liste des
+>   documents que le compte peut lire — les siens et ceux qu'on lui a partagés, la règle de
+>   « Partagés avec moi » (`index.pickable_rag`) ; un document choisi est relu, recomposé de ses
+>   fragments sans leur recouvrement (`index.rag_document_text`), et entre dans le port comme un
+>   `.txt`. Les deux gestes remplissent donc le MÊME port, et la card garde son contexte tel qu'il
+>   était au choix — ce qui sert aussi la reproductibilité d'une passe ;
+> - **la lecture** : `common/utils/card_context.card_context(élément)` — les ports marqués `context`
+>   que le modèle range, chaque document sous son nom, borné (`CONTEXT_MAX_CHARS`), un fichier
+>   illisible nommé et sauté, ce qui est lu dit en console ; donnée au modèle par
+>   `llm_utils.with_context` (un message système après le premier : « pour les noms, sigles et
+>   faits, ni résumé ni recopié »), paramètre `context=` de `generate_meeting_summary`,
+>   `generate_structured_summary` et `verify_text_coherence`. Le Describer le passe à son résumé
+>   et à sa cohérence.
+> **Attesté** : `tests_memory.CardContextTest` (toute app qui le nomme l'offre, aucune autre ; lu,
+> nommé, borné ; rangé, au RAG seulement si demandé ; recomposition d'un long document),
+> `RagSharingTest.test_from_my_rag_offers_what_i_may_read_and_nothing_before_my_answer`.
+> ⏳ **Restes** : le contexte n'est pas SURVEILLÉ par les process (changer le contexte ne périme pas
+> le résumé) — la photo d'un port de la table ne lit que son premier fichier (`port_value`), et
+> ajouter la clé périmerait d'un coup les cards existantes : à mesurer avant ; le Writer (sa jumelle
+> `writer_01`) et le chemin de consigne (`process_prompt_for`, Hook B) ; le rappel AUTOMATIQUE du
+> RAG déclaré par point d'usage (§7septies) reste à faire — le contexte choisi en est le geste
+> manuel.
 
 ### Le niveau LABO est OPÉRATIONNEL depuis le 2026-08-22 — ce qui manquait n'était pas le LDAP
 
@@ -1426,6 +1463,10 @@ cible de consigne (`PROMPT_TARGETS` / facette `prompts`) ou le process (résumé
 (`rag_niveaux_rappel`), un réglage de card les surcharge ; les sources utilisées (`rag_sources`,
 déjà rendues) se montrent sur la card. La page « Mon RAG » reste celle de l'ÉCRITURE et du
 choix des niveaux.
+🔄 **2026-12-02 — le geste MANUEL est livré, le rappel automatique reste** : le contexte d'une card
+(fichiers joints ou documents choisis « Depuis mon RAG ») est lu par `card_context` et donné au
+résumé et à la cohérence du Describer (`llm_utils.with_context`) — détail à la 4ᵉ surface (§9quater).
+Le rappel déclaré par point d'usage (`rag` sur la cible ou le process) n'est pas écrit.
 
 ## 8. La mémoire « émotionnelle » — RÉSERVÉE, non implémentée (décision 2026-08-20)
 

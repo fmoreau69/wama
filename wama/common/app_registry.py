@@ -354,7 +354,9 @@ def studio_node_ports(app_id):
     # sont hors grille). La frontière : un COMPORTEMENT dérivé suit la source, une
     # DÉCLARATION lue reste littérale.
     for kind, spec in _domain_tokens(app_id):
-        if spec.get('port') != 'reference':
+        # Un CONTEXTE est un port de l'APP, à sa forme propre, sur les deux chemins
+        # (`_app_context_ports`, 2026-12-02) : il ne se lit pas ici.
+        if spec.get('port') != 'reference' or spec.get('context'):
             continue
         acc = spec.get('accept')
         types = normalize_types([acc]) if acc else (media_in or ['image'])
@@ -462,9 +464,32 @@ def file_ports_for(app_id, category) -> list:
 def _app_result_port_shapes(app_id, present):
     """Ports d'`app_result_ports` à la forme de `studio_node_ports` (obligation comprise — jamais
     requis), moins ceux déjà présents — les deux chemins (modèles déclarants, repli) les reçoivent
-    pareil."""
+    pareil. Avec eux, les ports de CONTEXTE que l'app déclare (`_app_context_ports`)."""
     ids = {p.get('id') for p in present}
-    return [p for p in app_result_ports(app_id) if p['id'] not in ids]
+    shapes = [p for p in app_result_ports(app_id) if p['id'] not in ids]
+    ids |= {p['id'] for p in shapes}
+    return shapes + [p for p in _app_context_ports(app_id) if p['id'] not in ids]
+
+
+def is_context_token(token) -> bool:
+    """Le jeton est-il un CONTEXTE de card (`context`, `app_modes.INPUT_TYPES` : `context_document`,
+    2026-12-02) — des documents lus par les process de l'app, qui suivent la card sans entrer au
+    RAG ? LA règle, lue par les ports (`_app_context_ports`), la card (`input_slots`) et la lecture
+    (`common/utils/card_context`)."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    return bool((INPUT_TYPES.get(token) or {}).get('context'))
+
+
+def _app_context_ports(app_id) -> list:
+    """Les ports de CONTEXTE qu'un domaine de l'app nomme dans ses entrées — consommés par l'APP
+    (ses process d'analyse), jamais par un modèle : ils entrent sur les deux chemins de
+    `studio_node_ports`, comme les ports du résultat. Jamais requis — et sans clé `required` : une
+    obligation DÉCLARÉE sur un port fait lire la forme d'entrée sur les seules déclarations
+    (`entry_form`), et le port de travail du repli, qui n'en porte pas, cesserait d'être exigé."""
+    return [{'id': token, 'label': spec.get('label', token), 'group': 'reference',
+             'types': normalize_types([spec['accept']]), 'multi': bool(spec.get('multi')),
+             'description': spec.get('description', '')}
+            for token, spec in _domain_tokens(app_id) if is_context_token(token)]
 
 
 def _domaine_dune_tache(task):

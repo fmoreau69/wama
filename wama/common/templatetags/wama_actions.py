@@ -520,7 +520,7 @@ def input_slots(app, domain=None):
              one_of=alternatives.get(p.get('id'), p.get('one_of')))
         if p.get('id') in oblig else p for p in ports])
     primary_seen = reference_seen = False
-    from wama.common.app_registry import typed_only
+    from wama.common.app_registry import is_context_token, typed_only
     for port in ports:
         # Une consigne, ou un contenu que l'app ne prend qu'en SAISIE (le texte à dire de
         # l'avatarizer, 2026-11-29) : la cellule de saisie le porte, il n'a pas d'onglet.
@@ -598,6 +598,9 @@ def input_slots(app, domain=None):
             # tuile Importer se câble comme celle d'une référence (`data-port-import-self`), et la
             # médiathèque y DÉSIGNE le fichier.
             'import_self': node is not None,
+            # Un port de CONTEXTE (`app_registry.is_context_token`, 2026-12-02) : ses modalités
+            # propres (« Depuis mon RAG », « garder aussi dans mon RAG ») à la place de l'URL.
+            'context': is_context_token(port.get('id')),
         })
     if node is not None:
         slots.entry = dict(slots.entry, work_suffices=False)

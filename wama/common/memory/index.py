@@ -582,6 +582,62 @@ def anchor_of(user, source_id):
         scope_org_unit_id=first.scope_org_unit_id, scope_project_id=first.scope_project_id)
 
 
+def _join_chunks(contents) -> str:
+    """Le texte d'un document recomposé de ses fragments, dans l'ordre (`ordinal`) : le
+    recouvrement que le découpage laisse entre deux fragments voisins (`split_text`,
+    `CHUNK_OVERLAP`) ne se répète pas. Un recouvrement se reconnaît sur au moins `CHUNK_OVERLAP //
+    4` caractères (quelques lettres communes sont une coïncidence) ; sans lui, les deux fragments
+    sont séparés par un saut de ligne."""
+    text = ''
+    least = max(1, CHUNK_OVERLAP // 4)
+    for part in contents:
+        part = (part or '').strip()
+        if not text:
+            text = part
+            continue
+        overlap = next((k for k in range(min(len(text), len(part), CHUNK_OVERLAP), least - 1, -1)
+                        if text.endswith(part[:k])), 0)
+        text += part[overlap:] if overlap else '\n' + part
+    return text
+
+
+def pickable_rag(user) -> list:
+    """Les documents que `user` peut choisir comme CONTEXTE d'une card (« Depuis mon RAG »,
+    2026-12-02) : les siens et ceux qu'on lui a partagés — la lecture de toute liste
+    (`scoping.listable_by`), celle de « Partagés avec moi ». `[{'pk', 'name', 'owner', 'mine'}]`,
+    les siens d'abord ; `pk` est l'ancre (`RagDocument`)."""
+    from ..models import RagChunk, RagDocument
+    from ..utils.scoping import listable_by
+
+    for source_id in (RagChunk.objects.filter(user=user).values_list('source_id', flat=True)
+                      .distinct()):
+        anchor_of(user, source_id)                  # un document d'avant l'ancre la reçoit ici
+    documents = (listable_by(RagDocument.objects.all(), user).select_related('user')
+                 .order_by('-created_at'))
+    return sorted(({'pk': d.pk, 'name': d.name, 'owner': d.user.get_username(),
+                    'mine': d.user_id == user.pk} for d in documents),
+                  key=lambda d: not d['mine'])
+
+
+def rag_document_text(user, pk):
+    """Le TEXTE d'un document du RAG que `user` peut lire (le sien, ou partagé avec lui — la règle
+    de `pickable_rag`), recomposé de ses fragments : `{'name', 'text'}`, ou None quand il ne le
+    voit pas (un document d'autrui non partagé se tait comme un absent)."""
+    from ..models import RagChunk, RagDocument
+    from ..utils.scoping import listable_by
+
+    try:
+        pk = int(pk)
+    except (TypeError, ValueError):
+        return None
+    document = listable_by(RagDocument.objects.all(), user).filter(pk=pk).first()
+    if document is None:
+        return None
+    contents = (RagChunk.objects.filter(user_id=document.user_id, source_id=document.source_id)
+                .order_by('ordinal').values_list('content', flat=True))
+    return {'name': document.name, 'text': _join_chunks(contents)}
+
+
 def list_received_rag(user):
     """Les documents d'AUTRES comptes que le rappel de `user` peut retrouver : partagés à une unité
     qui le couvre, à un projet dont il est membre, ou à lui en personne (2026-12-01). Ce que « Mon

@@ -436,6 +436,17 @@ def designation_field(field: str) -> str:
     return f'{field}{DESIGNATION_SUFFIX}'
 
 
+#: Le suffixe du champ POST qui demande de GARDER AUSSI au RAG les fichiers d'un port de contexte
+#: (« garder aussi dans mon RAG », 2026-12-02) — miroir de `KEEP_RAG_SUFFIX` dans
+#: `wama-app-base.js`, comme la désignation.
+KEEP_RAG_SUFFIX = '__keep_rag'
+
+
+def keep_in_rag_field(field: str) -> str:
+    """Le champ POST qui demande de garder aussi au RAG les fichiers du port `field`."""
+    return f'{field}{KEEP_RAG_SUFFIX}'
+
+
 class ReceivedInput:
     """UN fichier reçu par une vue d'upload : téléversé, ou DÉSIGNÉ.
 

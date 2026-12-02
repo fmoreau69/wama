@@ -196,6 +196,7 @@ def upload(request):
     # contrat du créateur dérivé de la card, 2026-11-26), ou sous `file`, le nom que la page poste
     # (`media_paths.received_work`) : une désignation se POINTE au lieu d'être recopiée.
     from wama.common.utils.media_paths import received_work
+    from wama.common.utils.port_fields import store_received_ports
     received = received_work(request, user, 'describer', 'file')
     uploaded_file = received[0] if received else None
 
@@ -220,8 +221,10 @@ def upload(request):
             filename=fname,
             detected_type=_source_nature(media_url, fname),
         )
+        context_warning = store_received_ports(request, user, description, 'describer')
         _wrap_description_in_batch(description)
         return JsonResponse({
+            **({'warning': context_warning} if context_warning else {}),
             'id': description.id,
             'filename': description.filename,
             'source_url': media_url,
@@ -257,10 +260,13 @@ def upload(request):
     properties = get_file_properties(description)
     description.properties = properties
     description.save()
+    # Les ports sans colonne — le CONTEXTE de la card (`context_document`, 2026-12-02).
+    context_warning = store_received_ports(request, user, description, 'describer')
 
     _wrap_description_in_batch(description)
 
     return JsonResponse({
+        **({'warning': context_warning} if context_warning else {}),
         'id': description.id,
         'filename': description.filename,
         'file_size': description.format_file_size(),

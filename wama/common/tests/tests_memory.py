@@ -1063,6 +1063,40 @@ class RagSharingTest(TestCase):
         self.assertTrue(self._answer(person, grant)['done'])
         return grant
 
+    def test_from_my_rag_offers_what_i_may_read_and_nothing_before_my_answer(self):
+        """« Depuis mon RAG » (2026-12-02) lit la règle de « Partagés avec moi » : un document
+        proposé n'est ni listé ni lisible chez son destinataire avant son accord ; après, son texte
+        se relit tel que l'auteur l'a confié. Un document d'autrui non partagé se tait (404)."""
+        def picked(user):
+            self.client.force_login(user)
+            listed = self.client.get('/common/api/rag/documents/').json()['documents']
+            text = self.client.get(f'/common/api/rag/documents/?pk={self.document.pk}')
+            self.client.force_login(self.owner)
+            return [d['pk'] for d in listed], text
+
+        mine, text = picked(self.owner)
+        self.assertEqual([self.document.pk], mine)
+        self.assertEqual('le protocole des essais de freinage', text.json()['text'])
+        grant = self._offer(self.member)
+        listed, text = picked(self.member)
+        self.assertNotIn(self.document.pk, listed)
+        self.assertEqual(404, text.status_code)
+        self._answer(self.member, grant)
+        listed, text = picked(self.member)
+        self.assertIn(self.document.pk, listed)
+        self.assertEqual(200, text.status_code)
+        self.assertEqual(404, picked(self.outsider)[1].status_code)
+        # L'assistant lit le même document par son outil, sous la même règle.
+        from wama import tool_api
+        read = tool_api.execute_tool('read_rag_document', {'document_id': self.document.pk},
+                                     user=self.member)
+        self.assertEqual('le protocole des essais de freinage', read.get('text'), read)
+        self.assertIn('error', tool_api.execute_tool('read_rag_document',
+                                                     {'document_id': self.document.pk},
+                                                     user=self.outsider))
+        listing = tool_api.execute_tool('list_my_rag', {}, user=self.member)
+        self.assertEqual([self.document.pk], [r['document_id'] for r in listing['received']])
+
     def test_the_project_level_is_one_level_among_the_others(self):
         from wama.common.memory.index import add_text_to_rag
         from wama.common.memory.store import _visible_rag
@@ -1263,3 +1297,113 @@ class RagSharingTest(TestCase):
         received = [r for r in shares_overview(self.member)['received']
                     if r.get('surface') == 'rag']
         self.assertEqual([self.document.pk], [r['pk'] for r in received])
+
+class CardContextTest(TestCase):
+    """Le CONTEXTE d'une card (2026-12-02, décision de Fabien : « ajouter des fichiers contextuels
+    directement dans la card sans pour autant les ajouter à son RAG », et « un sélecteur en modale à
+    partir du RAG ») : le port `context_document`, offert par toute app qui le nomme dans ses entrées,
+    rangé dans la table commune, lu par `card_context` et donné au modèle par `llm_utils.with_context`.
+    Les apps sont TROUVÉES par leur déclaration, jamais nommées."""
+
+    def setUp(self):
+        from wama.common import app_registry
+        from wama.common.utils.detail_registry import DetailRegistry
+        self.u = User.objects.create_user('card_context_a', password='x')
+        self.client.force_login(self.u)
+        self.apps = [app for app in sorted(app_registry.APP_CATALOG)
+                     if app_registry._app_context_ports(app)
+                     and (DetailRegistry.get(app) or {}).get('model') is not None]
+        self.assertTrue(self.apps, 'au moins une app offre un contexte (le Describer, 2026-12-02)')
+        self.app = self.apps[0]
+        self.model = DetailRegistry.get(self.app)['model']
+        self.port = app_registry._app_context_ports(self.app)[0]['id']
+
+    def _card(self):
+        from unittest import mock
+
+        from django.db.models.signals import post_save
+        with mock.patch.object(post_save, 'send', return_value=[]):   # ni ingestion, ni crochet
+            return self.model.objects.create(user=self.u)
+
+    def _received(self, name, text):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from wama.common.utils.media_paths import ReceivedInput
+        return ReceivedInput(name, SimpleUploadedFile(name, text.encode('utf-8')))
+
+    def test_every_app_that_names_a_context_offers_it_on_its_card_and_its_node(self):
+        from wama.common.app_registry import is_context_token, studio_node_ports
+        from wama.common.templatetags.wama_actions import input_slots
+        for app in self.apps:
+            port = next(p for p in studio_node_ports(app)['inputs'] if is_context_token(p['id']))
+            self.assertEqual(('reference', True, False, ['document']),
+                             (port['group'], port['multi'], bool(port.get('required')), port['types']), app)
+            slot = next(s for s in input_slots(app) if s['id'] == port['id'])
+            self.assertTrue(slot['context'], app)
+        from wama.common.app_registry import APP_CATALOG
+        for app in APP_CATALOG:                 # une app sans contexte n'en montre aucun
+            if app not in self.apps:
+                self.assertFalse(any(s.get('context') for s in input_slots(app)), app)
+        from wama.common.services.journal import app_queue_url
+        # La page servie (un compte qui a accès à l'app : l'accès n'est pas ce qu'on juge ici).
+        self.client.force_login(User.objects.create_superuser('card_context_admin', password='x'))
+        response = self.client.get(app_queue_url(self.app))
+        self.assertEqual(200, response.status_code)
+        page = response.content.decode()
+        for mark in ('data-port-rag-pick', 'data-port-keep-rag', 'wama-rag-pick.js',
+                     f'data-port-pane="{self.port}"'):
+            self.assertIn(mark, page)
+
+    def test_the_context_is_read_named_and_bounded_and_given_to_the_model(self):
+        from wama.common.utils.card_context import card_context
+        from wama.common.utils.llm_utils import with_context
+        from wama.common.utils.port_fields import store_port_inputs
+        card = self._card()
+        self.assertEqual({'text': '', 'sources': [], 'truncated': False}, card_context(card))
+        store_port_inputs(card, self.port, [self._received('sigles.md', 'LESCOT : le laboratoire.'),
+                                            self._received('logo.png', 'pas un texte'),
+                                            self._received('projet.txt', 'Le projet SIMU.')])
+        said = []
+        found = card_context(card, console=said.append)
+        self.assertEqual(['sigles.md', 'logo.png', 'projet.txt'], found['sources'])
+        self.assertEqual('### sigles.md\nLESCOT : le laboratoire.\n\n### projet.txt\nLe projet SIMU.',
+                         found['text'])
+        self.assertIn('sigles.md', said[0])
+        self.assertTrue(card_context(card, max_chars=10)['truncated'])
+        messages = [{'role': 'system', 'content': 'règle'}, {'role': 'user', 'content': 'tâche'}]
+        given = with_context(messages, found['text'])
+        self.assertEqual(['system', 'system', 'user'], [m['role'] for m in given])
+        self.assertIn('LESCOT', given[1]['content'])
+        self.assertIs(messages, with_context(messages, '  '))
+
+    def test_the_deposit_stores_the_context_and_keeps_it_in_my_rag_only_when_asked(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import RequestFactory
+
+        from wama.common.utils.media_paths import keep_in_rag_field
+        from wama.common.utils.port_fields import input_rows, store_received_ports
+
+        def deposit(card, keep):
+            data = {self.port: SimpleUploadedFile('notes.md', 'Les essais SIMU.'.encode('utf-8'))}
+            if keep:
+                data[keep_in_rag_field(self.port)] = '1'
+            request = RequestFactory().post('/x/', data)
+            request.user = self.u
+            return store_received_ports(request, self.u, card, self.app)
+
+        card = self._card()
+        self.assertEqual('', deposit(card, keep=False))
+        self.assertEqual(['notes.md'], [r.original_name for r in input_rows(card, self.port)])
+        self.assertFalse(RagChunk.objects.filter(user=self.u).exists(), "le contexte n'entre pas au RAG")
+        other = self._card()
+        self.assertEqual('', deposit(other, keep=True))
+        self.assertTrue(RagChunk.objects.filter(user=self.u, content__contains='SIMU').exists())
+
+    def test_a_long_document_is_given_back_whole_from_its_fragments(self):
+        from wama.common.memory.index import _join_chunks
+        text = ' '.join(f'Phrase {i} du protocole des essais, avec ses mesures.' for i in range(80))
+        chunks = split_text(text)
+        self.assertGreater(len(chunks), 2)
+        self.assertEqual(text, _join_chunks(chunks))
+        self.assertEqual('a\nb', _join_chunks(['a', 'b']), 'sans recouvrement, rien ne se perd')
+
