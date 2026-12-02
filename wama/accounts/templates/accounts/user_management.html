@@ -34,6 +34,15 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
                 <a href="{% url 'accounts:app-access-matrix' %}" class="btn btn-outline-info me-2">
                     <i class="fas fa-table-cells-large"></i> Accès aux applications
                 </a>
+                {% comment %}Forme `as` : un gabarit relu avant le code qui déclare la route ne rend rien,
+                au lieu d'échouer.{% endcomment %}
+                {% url 'accounts:usage-limits' as limits_url %}
+                {% if limits_url %}
+                <a href="{{ limits_url }}" class="btn btn-outline-info me-2"
+                   title="Durées de conservation et nombre de versions : pour tous, par rôle, entité, projet ou compte">
+                    <i class="fas fa-gauge-high"></i> Limites
+                </a>
+                {% endif %}
                 {% if directory_ready %}
                 <button class="btn btn-outline-success me-2" data-bs-toggle="modal" data-bs-target="#directoryModal"
                         title="Retrouver les personnes d'une unité et préparer leur compte, inactif, avant leur première connexion">

@@ -34,6 +34,8 @@ urlpatterns = [
     path('profile/api-keys/', views.api_keys_list, name='profile-api-keys'),
     path('profile/api-keys/<slug:slug>/', views.api_key_save, name='profile-api-key-save'),
     path('manage/app-access/', views.app_access_matrix, name='app-access-matrix'),
+    path('manage/limits/', views.usage_limits, name='usage-limits'),
+    path('manage/limits/set/', views.usage_limit_set, name='usage-limit-set'),
     # L'accès aux apps du bac à sable (2026-11-02) : demande, page, réponse, accord, retrait.
     path('app-access/request/', views.app_access_request, name='app-access-request'),
     path('app-access/grant/', views.app_access_grant, name='app-access-grant'),

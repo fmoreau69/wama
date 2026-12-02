@@ -5,12 +5,13 @@ la relance suivante, ou la correction du fond à la main, réécrivait au même 
 ne pouvait plus que dire « le fichier a changé depuis » (`outputs_changed_since`). Revenir à la
 version précédente était impossible (constat de Fabien sur le Writer). Décision du jour : une app
 qui le DÉCLARE garde la copie des fichiers de ses 20 dernières révisions + des publiées. Depuis le
-2026-12-02 (Fabien : « on conserve tout ») : de TOUTES ses révisions, un plafond ne vaut que déclaré.
+2026-12-02 (Fabien : « on conserve tout ») : de TOUTES ses révisions, sauf limite du compte.
 
 Le contrat, pour CHAQUE modèle installé qui porte la liste (`KeptOutputsMixin`), sans en nommer un :
   - une révision copie ses fichiers de sortie, et la copie ne bouge plus quand le vivant change ;
-  - au-delà du nombre gardé, la copie part et la révision le dit (`purged`) — une révision
-    PUBLIÉE garde la sienne ;
+  - un contenu INCHANGÉ ne se recopie pas : la version pointe la copie que la card garde déjà ;
+  - au-delà de la limite du COMPTE (`accounts.limits`, 0 = toutes), la copie part et la révision le
+    dit (`purged`) — une révision PUBLIÉE garde la sienne, une copie encore pointée reste ;
   - une app qui ne le déclare pas ne copie rien ;
   - la liste est vue par le retrait d'une card (elle est déclarée à la rétention), et une copie
     de la card (⧉) repart sans elle.
@@ -101,7 +102,7 @@ class KeptRevisionOutputsTest(TestCase):
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
         for model in self.models:
             app = model._meta.app_label
-            keep_outputs(app, keep=20)
+            keep_outputs(app)
             item, field, rel = self._card(model)
             first = record_revision(app, item, output_fields=[field])
             self._write(rel, 'version 2')
@@ -111,7 +112,12 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertEqual('version 2', self._read(kept_file(app, item, second.number, field)))
             self.assertEqual(rel, first.outputs[0]['path'], 'the revision still names the live file')
 
-    def test_without_a_cap_every_version_keeps_its_copy(self):
+    def _limit(self, versions):
+        """The account's own limit (`accounts.limits`), read again by the next record."""
+        from wama.accounts.limits import KEPT_VERSIONS, choose
+        choose(self.user, {KEPT_VERSIONS: versions})
+
+    def test_without_a_limit_every_version_keeps_its_content(self):
         """Decision of 2026-12-02: « keep everything with the same rules as before versions; the
         user can then delete versions from the card » — no version goes by itself."""
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
@@ -119,22 +125,51 @@ class KeptRevisionOutputsTest(TestCase):
             app = model._meta.app_label
             keep_outputs(app)
             item, field, rel = self._card(model)
-            numbers = [record_revision(app, item, output_fields=[field]).number for _ in range(25)]
+            numbers = []
+            for n in range(25):
+                self._write(rel, f'version {n}')
+                numbers.append(record_revision(app, item, output_fields=[field]).number)
             item.refresh_from_db()
-            self.assertTrue(all(kept_file(app, item, n, field) for n in numbers))
+            self.assertEqual([f'version {n}' for n in range(25)],
+                             [self._read(kept_file(app, item, n, field)) for n in numbers])
 
-    def test_beyond_the_kept_count_the_copy_goes_and_the_revision_says_so(self):
-        from wama.common.models import ItemRevision
-        from wama.common.services.revisions import keep_outputs, kept_file, publish, record_revision
+    def test_an_unchanged_file_is_pointed_at_never_copied_again(self):
+        """Fabien, 2026-12-02: « an unchanged file is not copied again […] we simply point to the
+        unchanged file ». A version that comes back to a former content points to that copy too."""
+        from wama.common.services.revisions import keep_outputs, kept_file, record_revision
+        from wama.common.utils.file_references import listed_paths
         for model in self.models:
             app = model._meta.app_label
-            keep_outputs(app, keep=2)
+            keep_outputs(app)
             item, field, rel = self._card(model)
-            r1 = record_revision(app, item, output_fields=[field])
-            publish(app, item, r1.number, user=self.user)
-            r2 = record_revision(app, item, output_fields=[field])
-            r3 = record_revision(app, item, output_fields=[field])
-            r4 = record_revision(app, item, output_fields=[field])
+            paths = []
+            for text in ('version 1', 'version 1', 'version 2', 'version 1'):
+                self._write(rel, text)
+                number = record_revision(app, item, output_fields=[field]).number
+                item.refresh_from_db()
+                paths.append(kept_file(app, item, number, field))
+                self.assertEqual(text, self._read(paths[-1]))
+            self.assertEqual([paths[0], paths[0], paths[0]], [paths[0], paths[1], paths[3]])
+            folder = os.path.join(self.root, os.path.dirname(paths[0]))
+            self.assertEqual(2, len(os.listdir(folder)), 'two contents, two files')
+            kept = [path for name, path in listed_paths(item) if name == 'kept_outputs']
+            self.assertEqual(sorted({paths[0], paths[2]}), sorted(kept), 'each file counted once')
+
+    def test_beyond_the_limit_of_the_account_the_copy_goes_and_the_revision_says_so(self):
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import keep_outputs, kept_file, publish, record_revision
+        self._limit(2)
+        for model in self.models:
+            app = model._meta.app_label
+            keep_outputs(app)
+            item, field, rel = self._card(model)
+            made = []
+            for n in range(1, 5):
+                self._write(rel, f'version {n}')
+                made.append(record_revision(app, item, output_fields=[field]))
+                if n == 1:
+                    publish(app, item, made[0].number, user=self.user)
+            r1, r2, r3, r4 = made
             item.refresh_from_db()
             self.assertTrue(kept_file(app, item, r1.number, field), 'a published revision keeps its file')
             self.assertEqual('', kept_file(app, item, r2.number, field))
@@ -143,6 +178,18 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertTrue(gone.outputs[0].get('purged'), 'the revision stays and says its file is gone')
             self.assertFalse(os.path.exists(os.path.join(
                 self.root, rel.rsplit('/', 1)[0], 'revisions', f'kept_{item.pk}.r{r2.number}.md')))
+
+    def test_a_copy_a_kept_version_points_at_survives_the_limit(self):
+        from wama.common.services.revisions import keep_outputs, kept_file, record_revision
+        self._limit(1)
+        for model in self.models:
+            app = model._meta.app_label
+            keep_outputs(app)
+            item, field, _rel = self._card(model)
+            record_revision(app, item, output_fields=[field])
+            last = record_revision(app, item, output_fields=[field])
+            item.refresh_from_db()
+            self.assertEqual('version 1', self._read(kept_file(app, item, last.number, field)))
 
     def test_an_app_that_does_not_declare_it_copies_nothing(self):
         from wama.common.services.revisions import record_revision
@@ -161,7 +208,7 @@ class KeptRevisionOutputsTest(TestCase):
         from wama.common.utils.queue_duplication import duplicate_instance
         for model in self.models:
             app = model._meta.app_label
-            keep_outputs(app, keep=20)
+            keep_outputs(app)
             item, field, _rel = self._card(model)
             revision = record_revision(app, item, output_fields=[field])
             item.refresh_from_db()
@@ -227,7 +274,7 @@ class KeptVersionsInASurfaceTest(TestCase):
         from wama.common.services.revisions import keep_outputs
         for model in self.models:
             app, base, save = self._probe(model)
-            keep_outputs(app, keep=20)
+            keep_outputs(app)
             save('# Fond\nDeuxième texte.\n')
             save('# Fond\nTroisième texte.\n')
             listed = self.client.get(base + 'revisions/').json()

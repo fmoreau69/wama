@@ -236,7 +236,7 @@
         }
       },
       "processing_time": true,
-      "revisions": {"keep": 20},
+      "revisions": {},
       "statuses": ["PENDING", "AWAITING_RESOURCES", "RUNNING", "SUCCESS", "FAILURE"],
       "tasks": [
         {"file": "tasks.py", "function": "write_document_task", "lifecycle": true,

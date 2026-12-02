@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Limites des comptes — WAMA{% endblock %}
+
+{% comment %}Les limites et les sujets viennent de `accounts.limits` (déclaration + règles posées) : aucune
+colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte grisé dit de quoi.{% endcomment %}
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div>
+            <h4 class="text-body-emphasis mb-0"><i class="fas fa-gauge-high me-2"></i>Limites des comptes</h4>
+            <small class="text-body-secondary">
+                Une case vide hérite du niveau au-dessus (texte grisé). <b>0 = sans limite.</b>
+                La règle la plus précise l'emporte : compte, projet, entité, rôle, tout le monde.
+                Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
+            </small>
+        </div>
+        <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-users me-1"></i> Utilisateurs
+        </a>
+    </div>
+
+    <div class="alert alert-secondary py-2 small">
+        <i class="fas fa-bell me-1"></i>
+        Une limite plus stricte ne supprime rien tout de suite : les comptes concernés sont prévenus la
+        nuit suivante, et elle s'applique {{ notice_days }} jour(s) plus tard. Une limite plus large vaut
+        aussitôt.
+    </div>
+
+    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' placeholder='Rechercher une entité, un projet, un compte…' %}
+    <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
+    <div id="limitsMsg" class="small mb-2" role="status" style="min-height:1.25rem;"></div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle border-secondary" id="limitsTable"
+               data-url="{% url 'accounts:usage-limit-set' %}">
+            <thead>
+                <tr>
+                    <th>Pour</th>
+                    {% for limit in limits %}
+                    <th title="{{ limit.help }}" style="cursor:help;">{{ limit.label }}
+                        <small class="text-body-secondary fw-normal d-block">{{ limit.unit }}</small></th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            {% for section in sections %}
+            <tbody data-f-groupe="{{ section.kind }}">
+                {% if section.kind != 'everyone' %}
+                <tr><td colspan="{{ ncols }}" class="fw-bold text-info py-1"
+                        style="background:rgba(var(--wama-link-rgb), .08);">{{ section.label }}</td></tr>
+                {% endif %}
+                {% for row in section.rows %}
+                <tr class="limit-row">
+                    <td class="{% if section.kind != 'everyone' %}ps-4{% else %}fw-semibold{% endif %}">{{ row.label }}
+                        {% if row.detail %}<small class="text-body-secondary d-block">{{ row.detail }}</small>{% endif %}</td>
+                    {% for cell in row.cells %}
+                    <td>
+                        <input type="number" min="0" step="1"
+                               class="form-control form-control-sm bg-body text-body-emphasis border-secondary limit-cell"
+                               style="max-width:11rem;" value="{{ cell.value|default_if_none:'' }}"
+                               placeholder="{{ cell.inherited }}" aria-label="{{ row.label }}"
+                               data-subject-type="{{ section.kind }}" data-subject-id="{{ row.id }}" data-key="{{ cell.key }}">
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% empty %}
+                <tr><td colspan="{{ ncols }}" class="ps-4 small text-body-secondary">Aucun pour le moment.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const table = document.getElementById('limitsTable');
+    const message = document.getElementById('limitsMsg');
+    const say = (text, failed) => {
+        message.textContent = text;
+        message.className = 'small mb-2 ' + (failed ? 'text-danger' : 'text-success');
+    };
+    table.querySelectorAll('.limit-cell').forEach((cell) => {
+        let saved = cell.value;
+        cell.addEventListener('change', async () => {
+            if (!cell.checkValidity()) { say('Un nombre entier positif est attendu (0 = sans limite).', true); return; }
+            try {
+                const response = await WamaApp.csrfFetch(table.dataset.url, WamaApp.csrfToken(), {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ subject_type: cell.dataset.subjectType, subject_id: cell.dataset.subjectId,
+                                           key: cell.dataset.key, value: cell.value }),
+                });
+                const answer = await response.json();
+                if (!answer.success) throw new Error(answer.error || 'Enregistrement refusé');
+                saved = cell.value;
+                table.querySelectorAll('.limit-cell').forEach((other) => {
+                    const d = other.dataset;
+                    other.placeholder = answer.inherited[`${d.subjectType}:${d.subjectId}:${d.key}`] || '';
+                });
+                say('✓ Enregistré' + (answer.value === null ? ' : la règle est retirée.' : '.'));
+            } catch (error) {
+                cell.value = saved;
+                say(error.message || 'Erreur réseau', true);
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

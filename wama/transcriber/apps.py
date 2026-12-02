@@ -190,6 +190,10 @@ class TranscriberConfig(AppConfig):
             'engine': 'backend',
             'engine_effective': 'used_backend',
             'result_text': 'text',
+            # Le reste du résultat, que la révision garde avec le texte (2026-12-02) : les segments
+            # horodatés et leurs locuteurs, le résumé, la cohérence.
+            'result_data': ['segments_json', 'summary', 'key_points', 'action_items',
+                            'coherence_score', 'coherence_notes', 'coherence_suggestion'],
             # Plus d'`extra` (2026-11-23) : les réglages du volet sont ceux du SCHÉMA, tous, pour
             # toute app (`detail_from_spec`) — la liste de quatre écrite ici en taisait les autres.
         })

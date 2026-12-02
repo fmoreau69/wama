@@ -5180,6 +5180,82 @@ def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
 
 
 @tool_effect(READ)
+def list_usage_limits(user) -> dict:
+    """
+    Read the limits that apply to the user's account: how long cards and temporary files are kept,
+    how many versions of a card are kept, and what the administration imposes. An administrator also
+    gets every rule in force, for everyone, by role, unit, project or account.
+
+    Returns:
+        {"mine": [{"key", "label", "unit", "choice", "imposed"}], "rules"?: [{"subject_type",
+         "subject", "key", "value"}], "page", "link"} or {"error"} — 0 means no limit.
+    """
+    if refusal := _signed_in_refusal(user, "Lecture des limites"):
+        return refusal
+    from wama.accounts import limits
+    from wama.accounts.permissions import is_admin_tier
+    mine = [{'key': row['key'], 'label': row['label'], 'unit': row['unit'], 'choice': row['choice'],
+             'imposed': row['rule']} for row in limits.profile_rows(user)]
+    if not is_admin_tier(user):
+        return {'mine': mine, **_page_link('accounts:profile')}
+    rules = [{'subject_type': section['kind'], 'subject': row['label'], 'key': cell['key'],
+              'value': cell['value']} for section in limits.table() for row in section['rows']
+             for cell in row['cells'] if cell['value'] is not None]
+    return {'mine': mine, 'rules': rules, **_page_link('accounts:usage-limits')}
+
+
+@tool_effect(WRITE, approval=True)
+def set_usage_limit(user, key: str, value: int = None, subject_type: str = 'me', subject: str = '',
+                    confirm: bool = False) -> dict:
+    """
+    Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
+    role, a unit, a project or an account. A stricter rule later deletes what exceeds it, after each
+    account concerned has been told; list_usage_limits gives the keys.
+
+    Args:
+        key:          the limit, from list_usage_limits.
+        value:        the number, 0 for no limit; omit it to remove an imposed rule.
+        subject_type: me, everyone, role, orgunit, project or user.
+        subject:      the name of the role, unit, project or account (not for me and everyone).
+        confirm:      true once the user has agreed to the limit and to whom it applies.
+
+    Returns:
+        {"key", "value", "applies_to", "effective"?, "notice_days"?, "page", "link"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Réglage d'une limite"):
+        return refusal
+    from wama.accounts import limits
+    try:
+        if subject_type == 'me':
+            if value is None:
+                return {'error': "value requis : le nombre choisi, 0 pour aucune limite."}
+            if not _truthy(confirm):
+                return _unconfirmed('Régler ma limite', key=key, value=value)
+            return {'key': key, 'value': int(value), 'applies_to': 'me',
+                    'effective': limits.choose(user, {key: value})[key], **_page_link('accounts:profile')}
+        if refusal := _account_admin_refusal(user, "Imposer une limite"):
+            return refusal
+        rows = next((s['rows'] for s in limits.table() if s['kind'] == subject_type), None)
+        if rows is None:
+            return {'error': "subject_type inconnu : me, everyone, role, orgunit, project ou user."}
+        wanted = (subject or '').strip().lower()
+        found = rows if subject_type == limits.EVERYONE else next(
+            (hits for hits in ([row for row in rows if wanted and wanted == str(row[part]).lower()]
+                               for part in ('label', 'detail')) if hits), [])
+        if len(found) != 1:
+            return {'error': f"« {subject} » désigne {len(found)} sujet(s) : donnez son nom exact.",
+                    'known': [row['label'] for row in rows][:60]}
+        if not _truthy(confirm):
+            return _unconfirmed('Imposer une limite' if value is not None else 'Retirer une limite imposée',
+                                key=key, value=value, subject=found[0]['label'])
+        done = limits.set_rule(user, subject_type, found[0]['id'], key, value)
+    except limits.LimitRefused as refusal:
+        return {'error': str(refusal)}
+    return {'key': key, 'value': done['value'], 'applies_to': found[0]['label'],
+            'notice_days': done['notice_days'], **_page_link('accounts:usage-limits')}
+
+
+@tool_effect(READ)
 def get_account_details(user, username: str) -> dict:
     """
     Read the record of one WAMA account, as the right panel of the accounts page shows it: its
@@ -6228,6 +6304,10 @@ TOOL_REGISTRY = {
     'preregister_accounts':    preregister_accounts,
     'activate_accounts':       activate_accounts,
     'get_account_details':     get_account_details,
+    # Les limites d'un compte (2026-12-02, `accounts.limits`) : la sienne, ou celle qu'un
+    # administrateur impose — garde dans le corps.
+    'list_usage_limits':       list_usage_limits,
+    'set_usage_limit':         set_usage_limit,
     # Mes données d'annuaire et mon métier (2026-11-25) : choisir ce que le profil garde,
     # demander un rôle ; un administrateur répond (garde dans `role_requests.answer`).
     'get_my_directory_data':   get_my_directory_data,

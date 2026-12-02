@@ -539,39 +539,39 @@
                 </div>
             </div>
 
-            <!-- ── Conservation des médias ──────────────────────────────── -->
+            <!-- ── Conservation : les limites du compte (`accounts.limits`) ─────── -->
             <div class="card bg-body border-secondary mb-4">
                 <div class="card-header border-secondary">
-                    <h5 class="mb-0"><i class="fas fa-clock-rotate-left me-2"></i>Conservation des médias</h5>
+                    <h5 class="mb-0"><i class="fas fa-clock-rotate-left me-2"></i>Conservation</h5>
                 </div>
                 <div class="card-body">
-                    <p class="text-muted small mb-3">
-                        Au-delà de ces durées, ce qui est concerné est supprimé automatiquement
-                        (vous êtes prévenu quelques jours avant). <strong>0 = illimité.</strong>
+                    <p class="text-body-secondary small mb-3">
+                        Au-delà de ces limites, ce qui est concerné est supprimé automatiquement (vous êtes
+                        prévenu quelques jours avant une durée). <strong>0 = sans limite.</strong>
                     </p>
-                    <div class="d-flex gap-2 align-items-center mb-2 flex-wrap">
-                        <label for="retentionDays" class="small text-body-emphasis" style="min-width: 15rem;">
-                            Cards des applications et leurs fichiers
-                        </label>
-                        <input type="number" id="retentionDays" min="0" step="1"
-                               value="{{ profile.media_retention_days }}"
-                               class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
-                               style="max-width: 120px;">
-                        <span class="text-muted small">jours</span>
+                    {% for row in limit_rows %}
+                    <div class="mb-3">
+                        <div class="d-flex gap-2 align-items-center flex-wrap">
+                            <label for="limit-{{ row.key }}" class="small text-body-emphasis" style="min-width: 15rem;">
+                                {{ row.label }}
+                            </label>
+                            {% if row.choosable %}
+                            <input type="number" id="limit-{{ row.key }}" min="0" step="1" value="{{ row.choice }}"
+                                   data-limit="{{ row.key }}"
+                                   class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
+                                   style="max-width: 120px;">
+                            <span class="text-body-secondary small">{{ row.unit }}</span>
+                            {% endif %}
+                        </div>
+                        <small class="text-body-secondary d-block">{{ row.help }}</small>
+                        {% if row.rule %}
+                        <small class="text-warning-emphasis d-block">
+                            <i class="fas fa-lock me-1"></i>Limite fixée par l'administration : {{ row.rule_text }}.
+                            {% if row.choosable %}Vous pouvez choisir moins, pas plus.{% endif %}
+                        </small>
+                        {% endif %}
                     </div>
-                    <div class="d-flex gap-2 align-items-center mb-2 flex-wrap">
-                        <label for="tempRetentionDays" class="small text-body-emphasis" style="min-width: 15rem;">
-                            Dossier temporaire
-                        </label>
-                        <input type="number" id="tempRetentionDays" min="0" step="1"
-                               value="{{ profile.temp_retention_days }}"
-                               class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
-                               style="max-width: 120px;">
-                        <span class="text-muted small">jours</span>
-                    </div>
-                    <p class="text-muted small mb-2">
-                        Les fichiers du dossier temporaire qu'une card utilise sont toujours gardés.
-                    </p>
+                    {% endfor %}
                     <p class="small mb-3" style="color:var(--wama-collab-link);">
                         <i class="fas fa-photo-film me-1"></i>
                         La médiathèque n'est jamais purgée : y ranger un fichier, c'est le garder.
@@ -1235,21 +1235,16 @@ document.getElementById('saveNotifyBtn').addEventListener('click', async () => {
     }
 });
 
-// ── Conservation des médias ───────────────────────────────────────────────────
+// ── Conservation : les limites du compte ──────────────────────────────────────
 document.getElementById('saveRetentionBtn').addEventListener('click', async () => {
-    const media_retention_days = parseInt(document.getElementById('retentionDays').value || '0', 10);
-    const temp_retention_days = parseInt(document.getElementById('tempRetentionDays').value || '0', 10);
+    const fields = [...document.querySelectorAll('[data-limit]')];
+    const chosen = Object.fromEntries(fields.map(f => [f.dataset.limit, parseInt(f.value || '0', 10)]));
     const msg = document.getElementById('retentionMsg');
     try {
-        const data = await postJson(RETENTION_URL, { media_retention_days, temp_retention_days });
-        if (data.success) {
-            let txt = '✓ Enregistré';
-            if (data.effective && data.effective !== media_retention_days)
-                txt += ` (cards : ${data.effective} j appliqués — plafond admin)`;
-            if (data.effective_temp && data.effective_temp !== temp_retention_days)
-                txt += ` (temporaire : ${data.effective_temp} j appliqués — plafond admin)`;
-            showMsg(msg, txt);
-        } else showMsg(msg, data.error || 'Erreur', true);
+        const data = await postJson(RETENTION_URL, chosen);
+        if (!data.success) { showMsg(msg, data.error || 'Erreur', true); return; }
+        const bounded = Object.keys(chosen).some(k => data.effective[k] !== chosen[k]);
+        showMsg(msg, '✓ Enregistré' + (bounded ? " — la limite fixée par l'administration reste appliquée" : ''));
     } catch(e) { showMsg(msg, 'Erreur réseau', true); }
 });
 

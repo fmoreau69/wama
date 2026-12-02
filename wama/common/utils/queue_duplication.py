@@ -186,20 +186,24 @@ def release_card_files(instance) -> int:
     # (`port_fields`, `ElementInput`, 2026-11-25) — sous la même règle, puis les lignes oubliées.
     from wama.common.utils.port_fields import release_inputs
     released += release_inputs(instance)
-    # La card emporte aussi ses LIGNES D'EXÉCUTION (ROUTE §10.6 4.1) : une ligne dont l'élément
-    # n'existe plus ne serait plus jamais lue. C'est le seul geste de ce verbe qui ne touche pas
-    # un fichier — il est ici parce que ce verbe EST le retrait de la card, dans les dix apps.
     # Son FICHIER DE TRAVAIL (ce que ses process ajoutés ont rangé, `function_process`) est libéré
     # comme ses fichiers : annoncé, jamais effacé en silence.
     from wama.common.services import function_process
     if function_process.release_work_file(instance):
         released += 1
-    from wama.common.services import process_runs
-    process_runs.safely(process_runs.forget, instance)
-    # … et ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2).
-    from wama.common.services import card_pipelines
-    process_runs.safely(card_pipelines.forget, instance)
+    forget_traces(instance)
     return released
+
+
+def forget_traces(instance) -> None:
+    """Ce qu'une card emporte avec elle et qui n'est PAS un fichier — par son retrait
+    (`release_card_files`) comme par la purge de rétention (`retention.purge_element`) : ses LIGNES
+    D'EXÉCUTION (ROUTE §10.6 4.1 — une ligne dont l'élément n'existe plus ne serait plus jamais lue),
+    ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2) et ses VERSIONS
+    (2026-12-02 : elles portent le contenu de ses résultats). Ne lève jamais."""
+    from wama.common.services import card_pipelines, process_runs, revisions
+    for forget in (process_runs.forget, card_pipelines.forget, revisions.forget):
+        process_runs.safely(forget, instance)
 
 
 def release_held_file(instance, file_name: str, *, holder, holder_field: str, origin: str) -> bool:

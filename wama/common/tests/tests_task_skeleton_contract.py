@@ -184,6 +184,33 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual(['première passe'], kept)
         self.assertGreater(checked, 0, 'no adopter names a text result')
 
+    def test_the_data_of_a_result_is_kept_with_it(self):
+        """`result_data` of the detail spec: the timed segments of a transcript, its summary… Written
+        by the glue itself, they were in no version (claimed on 2026-12-02, measured false)."""
+        from django.db.models import IntegerField, JSONField
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import kept_value
+        from wama.common.utils.detail_registry import DetailRegistry
+        checked = 0
+        for app, model in _adopters():
+            names = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_data') or []
+            if not names:
+                continue
+            checked += 1
+            values = {n: ([{'text': n}] if isinstance(model._meta.get_field(n), JSONField)
+                          else 7 if isinstance(model._meta.get_field(n), IntegerField) else n)
+                      for n in names}
+
+            def glue(item, ctx, model=model, values=values):
+                model.objects.filter(pk=item.pk).update(**values)
+                return {}
+            with self.subTest(app=app):
+                item = self._run(app, model, glue)
+                number = ItemRevision.objects.get(app=app, object_type=model.__name__,
+                                                  object_id=item.pk).number
+                self.assertEqual(values, {n: kept_value(app, item, number, n)[1] for n in names})
+        self.assertGreater(checked, 0, 'no adopter names the data of its result')
+
     def test_the_fingerprint_a_process_gives_of_its_output_is_kept_in_the_revision(self):
         """A result that is not one field (a transcript's text AND its speaker turns) is known by
         the fingerprint its glue already gives to make the downstream stale."""

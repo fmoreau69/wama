@@ -267,23 +267,17 @@ class UserProfile(models.Model):
                   "sont supprimés automatiquement.",
     )
 
-    @staticmethod
-    def _capped(days):
-        """min(choix user, plafond admin `WAMA_MAX_RETENTION_DAYS`) ; 0 = illimité des deux côtés."""
-        from django.conf import settings
-        cap = int(getattr(settings, 'WAMA_MAX_RETENTION_DAYS', 0) or 0)
-        user = int(days or 0)
-        if user and cap:
-            return min(user, cap)
-        return user or cap
+    # Nombre de VERSIONS gardées d'une card (2026-12-02, décision de Fabien : « ajoute-le comme
+    # paramètre dans le profil utilisateur à 0 par défaut (sans limite) »). `db_default` : le code
+    # EN SERVICE crée encore des profils sans connaître la colonne.
+    kept_versions = models.PositiveIntegerField(
+        default=0, db_default=0,
+        verbose_name="Versions gardées d'une card",
+        help_text="0 = toutes. Au-delà, le contenu des versions les plus anciennes est supprimé.",
+    )
 
-    def effective_retention_days(self):
-        """Rétention effective des cards et de leurs fichiers (plafond admin compris)."""
-        return self._capped(self.media_retention_days)
-
-    def effective_temp_retention_days(self):
-        """Rétention effective du dossier temporaire (même plafond admin)."""
-        return self._capped(self.temp_retention_days)
+    # Ce que ces limites valent VRAIMENT — le choix ci-dessus et la règle qu'un administrateur
+    # impose (à tous, à un rôle, une entité, un projet, une personne) : `accounts.limits`.
 
     def wants_notification(self, success):
         """L'utilisateur veut-il être notifié PAR E-MAIL pour cet événement (succès/échec) ?"""
@@ -401,6 +395,35 @@ class AccessGrant(models.Model):
     def __str__(self):
         return (f'{self.subject_type}#{self.subject_id} · {self.effect} {self.level} · '
                 f'{self.kind}:{self.element_id} · {self.state}')
+
+
+class UsageLimit(models.Model):
+    """La valeur qu'un administrateur IMPOSE à une limite (`accounts.limits.LIMITS`) pour un sujet :
+    tout le monde, un rôle métier, une entité, un projet, une personne — le vocabulaire et la
+    précédence d'`AccessGrant` (`PROFILES_PERMISSIONS §8.2`). SEULES LES EXCEPTIONS sont stockées :
+    pas de ligne = la règle du niveau au-dessus ; 0 = sans limite, et lève celle du dessus.
+
+    Ce n'est pas un `AccessGrant` : lui ouvre ou ferme un élément du catalogue, se demande et se
+    répond ; une limite est un NOMBRE, posé par un administrateur."""
+    SUBJECT_CHOICES = [('everyone', 'Tout le monde'), *AccessGrant.SUBJECT_CHOICES]
+
+    subject_type = models.CharField(max_length=16, choices=SUBJECT_CHOICES)
+    subject_id = models.PositiveBigIntegerField(default=0)      # 0 pour « tout le monde »
+    key = models.CharField(max_length=48)
+    value = models.PositiveIntegerField(default=0)
+    set_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Limite imposée'
+        verbose_name_plural = 'Limites imposées'
+        ordering = ['key', 'subject_type', 'subject_id']
+        constraints = [models.UniqueConstraint(fields=['subject_type', 'subject_id', 'key'],
+                                               name='usage_limit_one_per_subject')]
+
+    def __str__(self):
+        return f'{self.key}={self.value} ({self.subject_type} #{self.subject_id})'
 
 
 class ProviderKey(models.Model):

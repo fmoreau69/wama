@@ -132,6 +132,9 @@ def register_app_detail_spec(app_name, model_class, spec):
        #     sert DEUX domaines ; absent = le schéma du domaine que sert la surface
        #     (`app_modes`, `params_schema` du domaine), sinon le principal (`spec_schema`) ;
        #   • COLLECTION de résultats — `result_files` : le champ qui porte la liste ;
+       #   • DONNÉES DU RÉSULTAT — `result_data` (2026-12-02) : les champs qui portent le résultat à
+       #     côté de `result_text` et des fichiers (les segments horodatés d'une transcription, son
+       #     résumé). L'inspecteur ne les affiche pas ; la VERSION les garde (`revisions`) ;
        #   • PREMIER ÉLÉMENT D'UNE LISTE — dans la forme « premier champ non vide » ci-dessus,
        #     un champ qui porte une liste rend son premier élément (`['output_video',
        #     'output_images']` : la vidéo, sinon la première image).

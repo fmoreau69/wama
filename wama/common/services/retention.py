@@ -1,6 +1,6 @@
 """
-Rétention des médias — purge automatique des sorties au-delà de la durée choisie par l'utilisateur
-(`UserProfile.media_retention_days`, bornée par `settings.WAMA_MAX_RETENTION_DAYS`).
+Rétention des médias — purge automatique au-delà de la durée qui vaut pour le compte : son choix, ou
+celle qu'un administrateur lui impose, préavis écoulé (`accounts.limits`, qui porte la règle).
 
 Déclaratif + introspection : on enregistre seulement le modèle (et d'éventuels champs de chemins JSON) ;
 les **FileField/ImageField sont découverts automatiquement** et EFFACÉS via `safe_delete_file`
@@ -102,7 +102,7 @@ def purge_element(obj):
     (`ui_smoke`) efface par lui les cards que ses scénarios laissent — il les effaçait par
     `QuerySet.delete()` et des `unlink` à la main, sans la règle de propriété et sans la table."""
     from wama.common.utils.file_references import is_referenced_elsewhere, listed_paths
-    from wama.common.utils.queue_duplication import owns_file, safe_delete_file
+    from wama.common.utils.queue_duplication import forget_traces, owns_file, safe_delete_file
     # 1) FileField/ImageField découverts automatiquement → EFFACÉS (propriété + partage respectés).
     for f in obj._meta.fields:
         if isinstance(f, models.FileField):  # ImageField hérite de FileField
@@ -132,22 +132,29 @@ def purge_element(obj):
                 rel, label=row._meta.label, pk=row.pk, field='file'):
             _delete_path(rel)
         row.delete()
-    # 3) Supprimer l'enregistrement.
+    # 3) Ses traces (lignes d'exécution, ajouts de pipeline, versions), puis l'enregistrement.
+    forget_traces(obj)
     obj.delete()
 
 
+def _retentions(key, future=False):
+    """{user_id: jours} des comptes à durée FINIE pour cette limite — celle qui efface aujourd'hui,
+    ou (`future`) celle qui vaudra au bout du préavis d'une règle imposée."""
+    from wama.accounts import limits
+    return limits.by_user(key, limits.effective if future else limits.applied)
+
+
 def _users_with_retention():
-    """{user_id: effective_days} pour les users concernés (plafond global inclus)."""
-    from django.conf import settings
-    from wama.accounts.models import UserProfile
-    cap = int(getattr(settings, 'WAMA_MAX_RETENTION_DAYS', 0) or 0)
-    out = {}
-    qs = UserProfile.objects.all() if cap else UserProfile.objects.filter(media_retention_days__gt=0)
-    for p in qs.select_related('user'):
-        days = p.effective_retention_days()
-        if days and days > 0:
-            out[p.user_id] = days
-    return out
+    """{user_id: jours} de la rétention des cards et de leurs fichiers."""
+    from wama.accounts.limits import MEDIA_DAYS
+    return _retentions(MEDIA_DAYS)
+
+
+def _notice_window(now, days_ahead, current, future):
+    """`(depuis, jusqu'à)` des dates de ce qui sera supprimé d'ici `days_ahead` jours : pas déjà
+    expiré (`depuis` None : rien ne l'est aujourd'hui), expiré à ce terme sous la durée à venir."""
+    since = now - timezone.timedelta(days=current) if current else None
+    return since, now - timezone.timedelta(days=future) + timezone.timedelta(days=days_ahead)
 
 
 def purge_expired_media(dry_run=False):
@@ -191,14 +198,15 @@ def purge_expired_media(dry_run=False):
 
 
 def retention_days_by_user():
-    """{user_id: jours} de tous les utilisateurs à rétention FINIE (plafond global inclus) — lu une
+    """{user_id: jours} de tous les utilisateurs à rétention FINIE (règle imposée comprise) — lu une
     fois par passe par ceux qui traitent tous les utilisateurs (`released_files`)."""
     return _users_with_retention()
 
 
 def retention_days_for(user):
-    """Rétention EFFECTIVE d'un utilisateur, en jours (plafond global inclus) ; 0 = aucune."""
-    return _users_with_retention().get(getattr(user, 'pk', None), 0)
+    """Rétention d'un utilisateur, en jours (règle imposée comprise) ; 0 = aucune."""
+    from wama.accounts.limits import MEDIA_DAYS, by_user
+    return by_user(MEDIA_DAYS, only=user).get(getattr(user, 'pk', None), 0)
 
 
 def expirations_for(user, start, end):
@@ -240,18 +248,10 @@ def expirations_for(user, start, end):
 #   - l'âge est celui de la DERNIÈRE MODIFICATION du fichier (un fichier remplacé repart à zéro) ;
 #   - le pré-avis (J-N) prévient avant, comme pour les cards.
 
-def _temp_retentions():
-    """{user_id: jours} des utilisateurs dont le dossier temporaire a une durée (plafond inclus)."""
-    from django.conf import settings
-    from wama.accounts.models import UserProfile
-    cap = int(getattr(settings, 'WAMA_MAX_RETENTION_DAYS', 0) or 0)
-    qs = UserProfile.objects.all() if cap else UserProfile.objects.filter(temp_retention_days__gt=0)
-    out = {}
-    for p in qs:
-        days = p.effective_temp_retention_days()
-        if days and days > 0:
-            out[p.user_id] = days
-    return out
+def _temp_retentions(future=False):
+    """{user_id: jours} des utilisateurs dont le dossier temporaire a une durée."""
+    from wama.accounts.limits import TEMP_DAYS
+    return _retentions(TEMP_DAYS, future)
 
 
 def _temp_files(user_id):
@@ -297,11 +297,12 @@ def upcoming_temp_expirations(days_ahead):
     from wama.common.utils.file_references import is_referenced_elsewhere
     out = {}
     now = timezone.now()
-    for user_id, days in _temp_retentions().items():
-        soon = now - timezone.timedelta(days=days) + timezone.timedelta(days=days_ahead)
-        still = now - timezone.timedelta(days=days)
+    current = _temp_retentions()
+    for user_id, days in _temp_retentions(future=True).items():
+        since, until = _notice_window(now, days_ahead, current.get(user_id), days)
         n = sum(1 for _path, rel, mtime in _temp_files(user_id)
-                if still <= mtime < soon and not is_referenced_elsewhere(rel))
+                if (since is None or since <= mtime) and mtime < until
+                and not is_referenced_elsewhere(rel))
         if n:
             out[user_id] = n
     return out
@@ -312,7 +313,8 @@ def upcoming_expirations(days_ahead):
     {user_id: [(model_label, count), ...]} des médias expirant dans <= days_ahead jours.
     Pour pré-avis email (câblage notification séparé).
     """
-    retentions = _users_with_retention()
+    from wama.accounts.limits import MEDIA_DAYS
+    current, coming = _users_with_retention(), _retentions(MEDIA_DAYS, future=True)
     now = timezone.now()
     out = {}
     for entry in RETENTION_MODELS:
@@ -322,12 +324,11 @@ def upcoming_expirations(days_ahead):
             continue
         date_field = entry.get('date', 'created_at')
         user_field = entry.get('user', 'user')
-        for user_id, days in retentions.items():
-            soon = now - timezone.timedelta(days=days) + timezone.timedelta(days=days_ahead)
-            still = now - timezone.timedelta(days=days)
+        for user_id, days in coming.items():
+            since, until = _notice_window(now, days_ahead, current.get(user_id), days)
             n = Model.objects.filter(**{
-                f'{user_field}_id': user_id,
-                f'{date_field}__lt': soon, f'{date_field}__gte': still,
+                f'{user_field}_id': user_id, f'{date_field}__lt': until,
+                **({f'{date_field}__gte': since} if since else {}),
             }).count()
             if n:
                 out.setdefault(user_id, []).append((entry['model'], n))

@@ -107,7 +107,8 @@ def listed_paths(instance) -> list:
     """`[(champ, chemin relatif à MEDIA_ROOT)]` pour chaque entrée des listes de chemins DÉCLARÉES
     de cette card (`path_list_fields`). Une entrée est un chemin, ou un dict qui le porte sous
     `path` ; absolue ou relative, elle est rendue relative. Une entrée hors de MEDIA_ROOT est
-    sautée. Modèle sans liste déclarée : `[]`."""
+    sautée. Un fichier que plusieurs entrées désignent (deux versions au même contenu,
+    `revisions.keep_files`) n'est rendu qu'une fois. Modèle sans liste déclarée : `[]`."""
     out = []
     for model, name in path_list_fields():
         if not isinstance(instance, model):
@@ -117,7 +118,7 @@ def listed_paths(instance) -> list:
             continue
         for entry in value:
             rel = _entry_rel(entry)
-            if rel:
+            if rel and (name, rel) not in out:
                 out.append((name, rel))
     return out
 

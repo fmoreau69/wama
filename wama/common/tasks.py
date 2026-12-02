@@ -427,6 +427,16 @@ def purge_expired_media_task(dry_run=False):
     from wama.common.services.retention import purge_expired_media, upcoming_expirations
     from django.conf import settings
 
+    # LIMITES IMPOSÉES (2026-12-02) : les règles posées par un administrateur avancent leur préavis
+    # AVANT toute purge — aucune ne supprime rien qu'elle n'ait annoncé. Si ce passage échoue, la
+    # purge continue sur ce qui était déjà en vigueur (`limits.applied`).
+    if not dry_run:
+        try:
+            from wama.accounts.limits import settle
+            settle()
+        except Exception as e:  # pragma: no cover
+            logger.warning("préavis des limites imposées a échoué : %s", e)
+
     # Pré-avis (J-N) — réutilise la brique notifications.
     try:
         notice_days = int(getattr(settings, 'WAMA_RETENTION_NOTICE_DAYS', 3) or 0)
@@ -469,8 +479,17 @@ def purge_expired_media_task(dry_run=False):
     return res
 
 
+def _raise_hint(user, key) -> str:
+    """« ou augmentez votre durée » — dit seulement à qui la durée n'est pas IMPOSÉE."""
+    from wama.accounts.limits import effective, rule_for
+    rule = rule_for(user, key)
+    return ('' if rule and effective(user, key) == rule
+            else ", ou augmentez votre durée de conservation dans votre profil")
+
+
 def _send_retention_notices(upcoming, days):
     from django.contrib.auth.models import User
+    from wama.accounts.limits import MEDIA_DAYS, effective
     from wama.common.utils.notifications import notify_user
     for user_id, items in (upcoming or {}).items():
         try:
@@ -484,9 +503,9 @@ def _send_retention_notices(upcoming, days):
             body = (
                 f"Bonjour {user.username},\n\n"
                 f"{total} de vos médias seront supprimés dans {days} jour(s) (rétention de "
-                f"{prof.effective_retention_days()} j).\n\n"
-                "Téléchargez ce que vous souhaitez conserver, ou augmentez votre durée de "
-                "conservation dans votre profil.\n\n— WAMA"
+                f"{effective(user, MEDIA_DAYS)} j).\n\n"
+                f"Téléchargez ce que vous souhaitez conserver{_raise_hint(user, MEDIA_DAYS)}."
+                "\n\n— WAMA"
             )
             notify_user(user, "[WAMA] Médias bientôt supprimés", body)
         except Exception:  # pragma: no cover
@@ -496,6 +515,7 @@ def _send_retention_notices(upcoming, days):
 def _send_temp_notices(upcoming, days):
     """Pré-avis du DOSSIER TEMPORAIRE — même canal que celui des cards (`notify_user`)."""
     from django.contrib.auth.models import User
+    from wama.accounts.limits import TEMP_DAYS, effective
     from wama.common.utils.notifications import notify_user
     for user_id, count in (upcoming or {}).items():
         try:
@@ -506,10 +526,10 @@ def _send_temp_notices(upcoming, days):
             body = (
                 f"Bonjour {user.username},\n\n"
                 f"{count} fichier(s) de votre dossier temporaire seront supprimés dans {days} "
-                f"jour(s) (conservation de {prof.effective_temp_retention_days()} j). Ceux qu'une "
+                f"jour(s) (conservation de {effective(user, TEMP_DAYS)} j). Ceux qu'une "
                 "card ou la médiathèque utilise sont épargnés.\n\n"
-                "Rangez dans la médiathèque ce que vous souhaitez garder (elle n'est jamais purgée), "
-                "ou augmentez la durée de conservation dans votre profil.\n\n— WAMA"
+                "Rangez dans la médiathèque ce que vous souhaitez garder (elle n'est jamais purgée)"
+                f"{_raise_hint(user, TEMP_DAYS)}.\n\n— WAMA"
             )
             notify_user(user, "[WAMA] Fichiers temporaires bientôt supprimés", body)
         except Exception:  # pragma: no cover

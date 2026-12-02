@@ -1025,9 +1025,11 @@ MECHANISMS = (
               "`RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture "
               "posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. "
               "Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) GARDE la copie "
-              "des fichiers de TOUTES ses révisions — aucune ne part d'elle-même, elle vit autant "
-              "que sa card (2026-12-02, décision de Fabien ; un plafond `keep` ne vaut que déclaré, "
-              "au-delà la révision dit « fichier purgé ») (`KeptOutputsMixin`, liste "
+              "des fichiers de ses révisions, qui vivent autant que sa card (2026-12-02, décisions de "
+              "Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card "
+              "garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la "
+              "révision dit « fichier purgé » ; une card supprimée emporte ses versions "
+              "(`forget`) (`KeptOutputsMixin`, liste "
               "déclarée à la rétention). Un champ de "
               "DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections "
               "des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, "
@@ -3772,8 +3774,21 @@ MECHANISMS = (
               annexes=('wama/common/services/config_backup.py',
                        'wama/common/services/media_backup.py',
                        'wama/model_manager/services/remote_backup.py')),
+    Mechanism('account_limits', "Limites d'un compte, choisies ou imposées",
+              "Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, "
+              "demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Limites » "
+              "(gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, "
+              "`set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge "
+              "par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du "
+              "dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, "
+              "jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce "
+              "qui supprime lit `applied`, jamais `effective`",
+              'wama/accounts/limits.py',
+              'docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter',
+              annexes=('wama/accounts/tests/tests_limits.py',), depends_on=('app_access',)),
     Mechanism('retention', 'Rétention des médias',
-              "Purge automatique des sorties au-delà de la durée choisie par l'utilisateur (FileField découverts)",
+              "Purge automatique des cards et du dossier temporaire au-delà de la durée qui vaut pour le "
+              "compte — la sienne ou une règle imposée, préavis écoulé (FileField découverts)",
               'wama/common/services/retention.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md'),
     Mechanism('audio_decode', 'Décodage audio robuste',
               "Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + repli ffmpeg. "

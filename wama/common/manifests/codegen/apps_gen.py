@@ -192,12 +192,11 @@ def render_apps(manifest: dict) -> tuple:
     revisions = proc.get('revisions')
     if revisions is not None:
         # Fichiers de RÉVISION gardés (`processing.revisions`, 2026-10-13, `WAMA_COLLABORATION
-        # §7.2`) : la brique les copie, la rétention les voit par la liste déclarée. `{}` = toutes
-        # les versions se gardent (2026-12-02) ; `keep` = un plafond, seulement s'il est déclaré.
-        keep = revisions.get('keep') if isinstance(revisions, dict) else None
+        # §7.2`) : la brique les copie, la rétention les voit par la liste déclarée. Combien
+        # de versions se gardent est une limite du COMPTE (2026-12-02), pas de l'app.
         # `fields` (le composer, 2026-11-01) : les seules sorties dont la copie se garde.
         fields = (revisions.get('fields') if isinstance(revisions, dict) else None) or ()
-        kept_args = (f', keep={int(keep)}' if keep else '') + (f', fields={tuple(fields)!r}' if fields else '')
+        kept_args = f', fields={tuple(fields)!r}' if fields else ''
         lignes += [
             '        from wama.common.services.revisions import KEPT_FIELD, keep_outputs',
             f"        keep_outputs('{app_id}'{kept_args})",

@@ -385,14 +385,13 @@ class DeclaredRevisionKeepingIsGeneratedTest(SimpleTestCase):
                 return [getattr(b, 'id', '') for b in node.bases]
         return []
 
-    def _render(self, keep, fields=None, *, every_version=False):
+    def _render(self, keeps, fields=None):
         from wama.common.manifests.codegen.apps_gen import render_apps
         from wama.common.manifests.codegen.models_gen import render_models
         manifest = json.loads(DRAFT.read_text(encoding='utf-8'))
         proc = manifest['body']['processing']
-        if keep or every_version:
-            proc['revisions'] = {**({'keep': keep} if keep else {}),
-                                 **({'fields': fields} if fields else {})}
+        if keeps:
+            proc['revisions'] = {'fields': fields} if fields else {}
         else:
             proc.pop('revisions', None)
         models_src, reason = render_models(manifest)
@@ -401,31 +400,22 @@ class DeclaredRevisionKeepingIsGeneratedTest(SimpleTestCase):
         self.assertIsNotNone(apps_src, reason)
         return models_src, apps_src
 
-    def test_a_declared_count_gives_the_mixin_and_the_declarations(self):
-        models_src, apps_src = self._render(7)
+    def test_a_keeping_app_gets_the_mixin_and_the_declarations(self):
+        """How many versions are kept is a limit of the ACCOUNT (2026-12-02): the app only says that
+        it keeps them — an empty `processing.revisions` is enough, and no number is generated."""
+        models_src, apps_src = self._render(True)
         self.assertIn('KeptOutputsMixin', self._bases(models_src, 'WriterDocument'))
         self.assertNotIn('kept_outputs', _class_fields(models_src, 'WriterDocument'),
                          'the list comes from the mixin, not from a generated column')
         calls = {(c.func.id if isinstance(c.func, ast.Name) else '') for c in ast.walk(ast.parse(apps_src))
                  if isinstance(c, ast.Call)}
         self.assertTrue({'keep_outputs', 'register_retention_model'} <= calls, calls)
-        self.assertIn('keep=7', apps_src)
+        self.assertNotIn('keep=', apps_src)
         compile(models_src, 'models.py', 'exec')
         compile(apps_src, 'apps.py', 'exec')
 
-    def test_keeping_every_version_replays_no_cap(self):
-        """Decision of 2026-12-02 (« keep everything, the user deletes a version from the card »):
-        `processing.revisions` without `keep` keeps every version — still the mixin and the
-        declarations, no number."""
-        models_src, apps_src = self._render(None, every_version=True)
-        self.assertIn('KeptOutputsMixin', self._bases(models_src, 'WriterDocument'))
-        call = next(c for c in ast.walk(ast.parse(apps_src))
-                    if isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'keep_outputs')
-        self.assertEqual([], [k.arg for k in call.keywords if k.arg == 'keep'])
-        compile(apps_src, 'apps.py', 'exec')
-
     def test_an_app_that_does_not_declare_it_gets_nothing(self):
-        models_src, apps_src = self._render(None)
+        models_src, apps_src = self._render(False)
         self.assertNotIn('KeptOutputsMixin', models_src)
         self.assertNotIn('keep_outputs', apps_src)
         self.assertNotIn('register_retention_model', apps_src)
@@ -433,7 +423,7 @@ class DeclaredRevisionKeepingIsGeneratedTest(SimpleTestCase):
     def test_the_kept_fields_are_replayed(self):
         """The composer keeps its scores, not its render (`keep_outputs(fields=…)`) : a twin that
         kept everything would copy ~100 MB of audio per revision (2026-11-01)."""
-        _models_src, apps_src = self._render(5, ['score_a', 'score_b'])
+        _models_src, apps_src = self._render(True, ['score_a', 'score_b'])
         call = next(c for c in ast.walk(ast.parse(apps_src))
                     if isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'keep_outputs')
         fields = next(k.value for k in call.keywords if k.arg == 'fields')

@@ -137,6 +137,55 @@ class OutputsTest(_Base):
         self.assertEqual([], revisions.outputs_changed_since(revision, self.item),
                          'a process fingerprint cannot be recomputed without its glue')
 
+    def _version(self, text):
+        from wama.converter.models import ConversionJob
+        ConversionJob.objects.filter(pk=self.item.pk).update(options_legacy={'text': text})
+        self.item.refresh_from_db()
+        return revisions.record_revision('converter', self.item, output_fields=['options_legacy'],
+                                         values={'options_legacy': self.item.options_legacy})
+
+    def test_an_unchanged_value_is_written_once_and_read_from_every_version(self):
+        made = [self._version(text) for text in ('a', 'a', 'a', 'b')]
+        held = [revisions.VALUE_KEY in r.outputs[0] for r in made]
+        self.assertEqual([True, False, False, True], held)
+        self.assertEqual(['a', 'a', 'a', 'b'], [
+            revisions.kept_value('converter', self.item, r.number, 'options_legacy')[1]['text'] for r in made])
+        self.assertTrue(all(revisions.keeps_value(r, 'options_legacy') for r in made))
+
+    def test_a_value_a_kept_version_points_at_moves_to_it_when_its_holder_is_lightened(self):
+        made = [self._version(text) for text in ('a', 'a', 'a')]
+        revisions.prune_values('converter', self.item, keep=2)
+        read = [revisions.kept_value('converter', self.item, r.number, 'options_legacy') for r in made]
+        self.assertEqual([(False, None), (True, {'text': 'a'}), (True, {'text': 'a'})], read)
+
+    def test_the_limit_of_the_account_applies_to_the_values_at_the_next_version(self):
+        from wama.accounts.limits import KEPT_VERSIONS, choose
+        made = [self._version(text) for text in 'abc']
+        choose(self.user, {KEPT_VERSIONS: 2})
+        made.append(self._version('d'))
+        for r in made:
+            r.refresh_from_db()
+        self.assertEqual([False, False, True, True],
+                         [revisions.keeps_value(r, 'options_legacy') for r in made])
+        self.assertTrue(made[0].outputs[0]['purged'])
+
+    def test_a_deleted_card_takes_its_versions_with_it(self):
+        """They carry the content of its results: it must not outlive the card."""
+        from wama.common.models import ItemRevision
+        from wama.common.services.retention import purge_element
+        from wama.common.utils.queue_duplication import release_card_files
+        from wama.converter.models import ConversionJob
+        for removal in (release_card_files, purge_element):
+            with self.subTest(removal=removal.__name__):
+                item = ConversionJob.objects.create(user=self.user, input_filename='x.png')
+                other = ConversionJob.objects.create(user=self.user, input_filename='y.png')
+                for card in (item, other):
+                    revisions.record_revision('converter', card)
+                gone = item.pk
+                removal(item)
+                self.assertFalse(ItemRevision.objects.filter(app='converter', object_id=gone).exists())
+                self.assertEqual(1, revisions.revisions_of('converter', other).count())
+
     def test_a_file_overwritten_since_the_revision_is_named(self):
         """Until outputs are immutable, the fingerprint keeps the history honest."""
         self._write_output(b'first result')

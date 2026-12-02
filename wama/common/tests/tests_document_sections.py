@@ -224,7 +224,7 @@ class AdjustmentBasisTest(TestCase):
         from wama.common.utils.media_paths import app_media_dir
         for model in self.models:
             app = model._meta.app_label
-            keep_outputs(app, keep=20)
+            keep_outputs(app)
             source, output = [f.name for f in model._meta.concrete_fields
                               if isinstance(f, models.FileField)][:2]
             item = _instance(model, self.user)

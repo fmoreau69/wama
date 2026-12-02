@@ -271,7 +271,10 @@ def profile_view(request):
     except Exception:
         liaisons = []
 
+    from wama.accounts.limits import profile_rows
     return render(request, 'accounts/profile.html', {
+        # Les limites du compte : son choix, et ce qu'un administrateur lui impose.
+        'limit_rows': profile_rows(request.user),
         'token': token_obj.key,
         'profile': profile,
         'languages': LANGUAGE_CHOICES,
@@ -826,30 +829,19 @@ def inspector_autoplay_update(request):
 @login_required
 @require_POST
 def retention_update(request):
-    """AJAX: enregistre les DEUX durées de conservation (0 = illimité) — les cards et leurs fichiers
-    (`media_retention_days`), le dossier temporaire (`temp_retention_days`, 2026-10-02, D9). Une
-    clé absente garde sa valeur : un appelant qui ne connaît que la première ne remet pas l'autre
-    à zéro."""
+    """AJAX: enregistre les limites que la personne CHOISIT (0 = sans limite) — celles que déclare
+    `accounts.limits` et dont son profil porte le champ. Une clé absente garde sa valeur : un
+    appelant qui n'en connaît qu'une ne remet pas les autres à zéro."""
+    from wama.accounts.limits import LimitRefused, choose, own_choice
     try:
         data = json.loads(request.body)
+        effective = choose(request.user, data if isinstance(data, dict) else {})
     except json.JSONDecodeError:
         return JsonResponse({'error': 'JSON invalide'}, status=400)
-    profile, _ = UserProfile.objects.get_or_create(user=request.user)
-    fields = []
-    for key in ('media_retention_days', 'temp_retention_days'):
-        if key not in data:
-            continue
-        try:
-            setattr(profile, key, max(0, int(data.get(key) or 0)))
-        except (TypeError, ValueError):
-            return JsonResponse({'error': 'Valeur invalide'}, status=400)
-        fields.append(key)
-    if fields:
-        profile.save(update_fields=fields)
-    return JsonResponse({'success': True, 'media_retention_days': profile.media_retention_days,
-                         'temp_retention_days': profile.temp_retention_days,
-                         'effective': profile.effective_retention_days(),
-                         'effective_temp': profile.effective_temp_retention_days()})
+    except LimitRefused as refusal:
+        return JsonResponse({'error': str(refusal)}, status=400)
+    return JsonResponse({'success': True, 'effective': effective,
+                         **{key: own_choice(request.user, key) for key in effective}})
 
 
 @login_required
@@ -1234,6 +1226,39 @@ def app_access_toggle(request):
         return JsonResponse({'error': 'champ invalide'}, status=400)
 
     return JsonResponse({'success': True})
+
+
+@admin_required
+def usage_limits(request):
+    """Les LIMITES des comptes (2026-12-02, demande de Fabien) : pour chaque limite déclarée
+    (`accounts.limits.LIMITS`), la règle de tout le monde, puis celles qui la surchargent par rôle,
+    entité, projet et compte. Une case vide hérite ; elle montre de quoi."""
+    from wama.accounts import limits
+    return render(request, 'accounts/usage_limits.html', {
+        'limits': list(limits.LIMITS.values()), 'sections': limits.table(),
+        'ncols': len(limits.LIMITS) + 1,
+        'notice_days': limits.notice_days(),
+        'volet': VOLET_AUCUN,                   # tableau pleine largeur, cf. la matrice d'accès
+    })
+
+
+@admin_required
+@require_POST
+def usage_limit_set(request):
+    """AJAX : pose ou retire UNE règle (`limits.set_rule`) et rend ce dont chaque case hérite
+    désormais — une règle générale change ce que montrent toutes les autres."""
+    from wama.accounts import limits
+    try:
+        data = json.loads(request.body)
+        done = limits.set_rule(request.user, data.get('subject_type'), data.get('subject_id'),
+                               data.get('key'), data.get('value'))
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
+    except limits.LimitRefused as refusal:
+        return JsonResponse({'success': False, 'error': str(refusal)}, status=400)
+    return JsonResponse({'success': True, **done, 'inherited': {
+        f"{section['kind']}:{row['id']}:{cell['key']}": cell['inherited']
+        for section in limits.table() for row in section['rows'] for cell in row['cells']}})
 
 
 def _email_taken(email, exclude_pk=None) -> bool:

@@ -7,7 +7,7 @@ from wama.accounts.models import UserProfile, AppAccessPolicy
 class UserProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'account_tier', 'preferred_language',
                     'notify_email', 'notify_on', 'notify_sound', 'media_retention_days',
-                    'temp_retention_days')
+                    'temp_retention_days', 'kept_versions')
     list_filter = ('account_tier', 'preferred_language', 'notify_email', 'notify_on',
                    'notify_sound')
     search_fields = ('user__username', 'user__email')
