@@ -1536,6 +1536,32 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
     contraire ;
   - les nouveaux modèles ne répondent pas comme les anciens. Le concile et les rôles qui tiraient
     Mistral Small tireront un autre membre : à relire au premier concile après la bascule.
+
+  ✅ **Bascule constatée le 2026-12-02, 01:10-01:40 (relecture nocturne, mesurée en base).**
+  - La DINUM a retiré les modèles APRÈS la relecture du 2026-12-01 (01:10, listes encore
+    complètes) : la fenêtre « entre la bascule et 01:10 » a donc duré **une journée**, pas
+    quelques heures. Le concile du 2026-12-02 (00:30) y est tombé : un chapeau tiré sur
+    `qwen3-coder-30b-a3b-instruct` (404), REMPLACÉ par le relais des sous-agents
+    (`assistant_engine._replacement_lane`) par `mistral-small-3-2-24b-instruct-2506` — retiré
+    lui aussi (404). Le relais a fonctionné ; c'est le catalogue qui était en retard.
+  - La relecture du 2026-12-02 a relu les trois clés Albert (huit modèles listés au lieu
+    d'onze) ; `retire_unlisted` a marqué `qwen3-coder-30b-a3b-instruct`,
+    `mistral-small-3-2-24b-instruct-2506` et `qwen3-vl-embedding-8b` indisponibles, et
+    `lightonocr-3-4b` est né en tâche OCR. Les sous-agents ne tirent plus que `gpt-oss-120b`,
+    `gemma-4-31b-it` et `deepseek-v4-flash-0731` chez Albert (`_sub_agent_candidates`, mesuré).
+  - `lightonocr-2-1b` n'est pas marquée mais SUPPRIMÉE : Albert la déclare désormais ALIAS de
+    `lightonocr-3-4b` (`aliases` de la liste gardée sur la clé), donc `drop_renamed` la tient
+    pour un ancien nom (aucun historique d'exécution). Son manifeste est sorti du corpus par
+    l'export à la clé (`_gone_model_keys`).
+  - ⚠ **Constat du 28/11 corrigé** : « les manifestes des lignes retirées sortent du corpus au
+    prochain export » est FAUX pour une ligne MARQUÉE indisponible (non désinstallée) —
+    `_gone_model_keys` ne retire qu'une ligne désinstallée ou supprimée, et le refresh des
+    « déjà semés » ré-exporte les trois manifestes (« inchangé », mesuré à la clé). Leur sort —
+    les traiter comme une désinstallation ou les garder comme une ligne écartée — est une
+    décision de Fabien.
+  - Ce qui raccourcirait la fenêtre la prochaine fois : un 404 « ne connaît pas ce modèle »
+    (`llm_utils.provider_error_text`) est le fait de l'ACTEUR qui sait, au sens de
+    `retire_unlisted` ; il pourrait relancer la relecture des clés de la source. Proposé, pas fait.
 - **ILaaS (fédération d'inférence de l'ESR) — déclarée le 2026-10-07**, source `ilaas`
   (`https://llm.ilaas.fr/v1`, protocole OpenAI, `hosting='sovereign'`). Elle délivre des clés
   d'**APPLICATION** (une par service, validée par un admin ILaaS) : la source se déclare donc
