@@ -7616,6 +7616,12 @@ def _arg_text(entry, sig_param):
                     (v or {}).get('unit') or '' for v in entry['variants'].values()]
                 bits.append('; "unit": ' + ' | '.join(f'"{u}"' for u in dict.fromkeys(units) if u)
                             + ' (celle de la qualification de l\'élément)')
+        # Un réglage qui n'AGIT que si un autre est posé (`show_if`, 2026-12-02 : `qualify_depth`
+        # sans `qualify_objects` était ignoré sans un mot) — à l'écran il est caché, ici il se DIT.
+        condition = entry.get('show_if')
+        if isinstance(condition, dict) and condition.get('field') and 'equals' in condition:
+            bits.append(f"(n'agit que si {condition['field']} = "
+                        f"{json.dumps(condition['equals'], ensure_ascii=False)})")
         default = entry.get('default')
     else:
         ann = getattr(sig_param, 'annotation', inspect.Parameter.empty) if sig_param else None

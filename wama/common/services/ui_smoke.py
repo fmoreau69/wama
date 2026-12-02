@@ -781,6 +781,32 @@ def witness_video_objects(index: int) -> list:
     return found
 
 
+def _qualified_witness(doc: dict, frames: int = 0, size=None) -> dict:
+    """Le document témoin qualifié comme le fait la qualification d'une card : couleur, taille,
+    profondeur en MÈTRES (`depth_metric`, posé comme le pose la glu de l'anonymizer). Une IMAGE est
+    qualifiée sur l'image témoin ; une VIDÉO (`frames` images de `size`) sur des images unies, la
+    couleur n'y disant que le fond — la distance, elle, suit la carte synthétique."""
+    import io as _io
+
+    import numpy as np
+    from PIL import Image
+
+    from wama.common.utils.detection_attributes import qualify
+    if frames:
+        width, height = size
+        image = np.full((height, width, 3), (60, 60, 200), dtype=np.uint8)
+        images = ((index, image) for index in range(frames))
+    else:
+        image = np.asarray(Image.open(_io.BytesIO(_witness_image('.png'))).convert('RGB'))[:, :, ::-1].copy()
+        images = [(0, image)]
+
+    def depth(frame):
+        rows = np.linspace(1.0, 20.0, frame.shape[0], dtype=np.float32)
+        return np.repeat(rows[:, None], frame.shape[1], axis=1)
+    doc['depth_metric'] = True
+    return qualify(doc, images, depth=depth)
+
+
 def _witness_detections(video: bool = False) -> bytes:
     """Les détections du média témoin, au format du type commun — écrites par SON écrivain
     (`detections.write`), jamais resérialisées ici. `video` : celles de la VIDÉO témoin
@@ -798,12 +824,18 @@ def _witness_detections(video: bool = False) -> bytes:
         for index in range(count):
             detections.add(doc, index, [detections.detection(box=box, label=label, conf=0.9)
                                         for label, box in witness_video_objects(index)])
+        doc = _qualified_witness(doc, frames=count, size=(width, height))
     else:
         width, height = WITNESS_IMAGE_SIZE
         doc = detections.new_document(media='image', width=width, height=height, engine='temoin',
                                       classes=sorted({label for label, _box in WITNESS_OBJECTS}))
         detections.add(doc, 0, [detections.detection(box=box, label=label, conf=0.9)
                                 for label, box in WITNESS_OBJECTS])
+        # QUALIFIÉES (2026-12-02) : couleur, taille et DISTANCE en mètres, par la vraie
+        # qualification (`detection_attributes.qualify`) sur l'image témoin et une carte de
+        # profondeur synthétique (de 1 m en haut à 20 m en bas) — les réglages qu'une page lit sur
+        # la sortie (couleurs, tailles, plage de profondeur) ont alors de quoi se montrer.
+        doc = _qualified_witness(doc)
     fd, path = tempfile.mkstemp(prefix='wama_temoin_', suffix='.json')
     os.close(fd)
     try:

@@ -106,6 +106,24 @@ class SchemaArgumentsTest(SimpleTestCase):
                     self.assertEqual(bool(p.get('invertible')), '"outside"' in prop['description'])
         self.assertGreater(seen, 0, 'no span setting measured : the guard would run empty')
 
+    def test_a_setting_that_acts_only_under_another_says_so(self):
+        """2026-12-02 (`qualify_depth` set alone through the assistant was ignored without a word) :
+        whatever the tool, an argument shown only when another setting has a value (`show_if`)
+        says on its line which one — on screen it is hidden, to a model it is told."""
+        from wama.tool_api import tool_param_schema
+        seen = 0
+        for name in TOOL_REGISTRY:
+            properties = tool_input_schema(name)['properties']
+            for p in tool_param_schema(name):
+                cond = p.get('show_if')
+                if not (isinstance(cond, dict) and cond.get('field') and 'equals' in cond
+                        and p['name'] in properties):
+                    continue
+                seen += 1
+                with self.subTest(tool=name, argument=p['name']):
+                    self.assertIn(f"n'agit que si {cond['field']} = ", properties[p['name']]['description'])
+        self.assertGreater(seen, 0, 'no conditional setting measured : the guard would run empty')
+
     def test_the_union_of_schemas_opens_a_setting_open_in_any_domain_whatever_the_order(self):
         """The rule itself, on declared schemas : the counter-proof of the catalogue test stayed
         green — in the enhancer the OPEN domain comes first, so a union keeping the first

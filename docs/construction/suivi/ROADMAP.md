@@ -5085,6 +5085,29 @@ sont souvent les mêmes »*) ; puis B.
     aucune vue trouvée qui l'affiche sur la card après le traitement — à vérifier à l'écran.
     ⏳ La profondeur en VIDÉO (plans séparés d'une vidéo générée, cohérents d'une image à l'autre)
     demande un modèle vidéo, relatif : aucun au catalogue, prospection à faire.
+    **Éprouvé de bout en bout (2026-12-02, Fabien : « est-ce que tout est fonctionnel ? »)** — sur
+    le service relancé (vrais workers, vrais modèles), compte de test, par les outils de l'assistant
+    (la route d'un dépôt) ; cards et fichiers retirés ensuite :
+    - « le visage de la personne la plus proche » (selfie géant, 3 467 objets) : plan compris
+      (`face`, rang `nearest`, relié à `person`), qualification avec profondeur déclenchée par la
+      consigne (Depth Pro), UN visage flouté — à 1,33 m (4 détections, celles des deux détecteurs de
+      visages réunis sur le même) ;
+    - « visages » + qualification avec profondeur : 2 181 visages floutés ; plage « jusqu'à 5 m » :
+      466 ; inversée : 1 715 (466 + 1 715 = 2 181) ; seul le floutage rejoué (détection et
+      qualification non relancées) ;
+    - « voiture rouge » (une image de la rue SEQ08) : plan compris (`car`, couleur `red`), couleurs
+      qualifiées, 2 voitures floutées sur 51 objets.
+    ⚠ Trouvé en passant : `qualify_depth` posé SANS `qualify_objects` (possible par l'assistant, pas
+    à l'écran où il est caché) était ignoré sans un mot — la ligne de chaque argument conditionnel
+    le dit désormais, pour tous les outils (`tool_api._arg_text`, garde `tests_mcp_server`) ; le
+    libellé de la profondeur ne parle plus de « premier plan / arrière-plan ».
+    **Scénario de gestes ajouté** `common.surface_output_settings` (générique : toute surface à
+    témoin dont un réglage se lit sur la sortie) : le témoin des détections est QUALIFIÉ par la vraie
+    qualification (`ui_smoke._qualified_witness`, carte synthétique de 1 à 20 m) ; couleurs,
+    tailles, seuils par classe, libellés et plage de profondeur montrent leurs choix sur les pages de
+    correction image et vidéo ; la plage déplacée s'enregistre par la route commune dans SON unité ;
+    la sortie repassée en profondeur non métrique, la plage passe à sa variante. Contre-épreuve
+    (témoin non qualifié) : rouge.
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

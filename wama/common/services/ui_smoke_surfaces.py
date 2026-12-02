@@ -2705,9 +2705,177 @@ def check_panel_fit(page_hook=None):
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
 
 
+def _output_fed(surface) -> list:
+    """Les réglages de la surface qui se lisent sur la SORTIE de l'élément (`options_from`,
+    `variants_from`) — ceux que le scénario des réglages de sortie joue. Aucune app nommée."""
+    from wama.common.utils.param_schema import schema_for_app
+    names = set(surface.settings or ())
+    return [p for p in (schema_for_app(surface.app) or [])
+            if p.get('name') in names and (p.get('options_from') or p.get('variants_from'))]
+
+
+#: Ce que montre la brique des réglages, par réglage lu sur la sortie : sa forme, ses choix (cases
+#: ou repères), l'unité de sa valeur et l'échelle de sa piste (une plage).
+_FED_FIELDS_JS = """(names) => { const out = {};
+    const host = document.querySelector('.wama-brick-settings');
+    if (!host) return null;
+    names.forEach(name => {
+        const hidden = host.querySelector(`[name="${name}"], [data-param="${name}"]`);
+        const id = hidden && hidden.id;
+        const interval = id && host.querySelector(`[data-interval-for="${id}"]`);
+        const multi = id && host.querySelector(`[data-multiselect-for="${id}"]`);
+        const mapping = id && host.querySelector(`[data-mapping-for="${id}"]`);
+        out[name] = interval ? {kind: 'interval', marks: interval.querySelectorAll('.wama-interval-marks i').length,
+                                unit: interval.getAttribute('data-value-unit'),
+                                scale: interval.getAttribute('data-scale'), id: id}
+                  : multi ? {kind: 'multiselect', choices: multi.querySelectorAll('input[data-multiselect-value]').length}
+                  : mapping ? {kind: 'mapping', choices: mapping.querySelectorAll('[data-mapping-row]').length}
+                  : {kind: hidden ? 'other' : 'absent'};
+    });
+    return out; }"""
+
+#: Le GESTE sur une plage : la poignée basse posée à une position de la piste, dit comme un geste.
+_MOVE_LOW_JS = """([id, position]) => {
+    const box = document.querySelector(`[data-interval-for="${id}"]`);
+    const low = box.querySelector('.wama-interval-low');
+    low.value = String(position);
+    low.dispatchEvent(new Event('input', {bubbles: true}));
+    low.dispatchEvent(new Event('change', {bubbles: true}));
+    return document.getElementById(id).value; }"""
+
+
+def _stored(model, pk, name):
+    return getattr(model.objects.get(pk=pk), name)
+
+
+def _unscaled_outputs(model, pk):
+    """Les documents de détections de l'élément témoin, repassés en profondeur NON métrique — ce que
+    rendrait un modèle qui ne mesure pas en mètres (la variante « positions » de la plage)."""
+    from django.db.models import FileField
+
+    from wama.common.utils import detections
+    item = model.objects.get(pk=pk)
+    for field in model._meta.get_fields():
+        if isinstance(field, FileField) and str(getattr(item, field.name, '') or '').endswith('.json'):
+            path = getattr(item, field.name).path
+            doc = detections.read(path)
+            doc['depth_metric'] = False
+            detections.write(path, doc)
+
+
+def _output_settings_on(context, token, surface, pk, fed, faults, checked, reverse):
+    """Une surface ouverte sur son témoin : chaque réglage lu sur la sortie montre ses choix ; une
+    plage à piste logarithmique reçoit un geste, enregistré par la route commune dans SON unité ;
+    la sortie repassée en profondeur non métrique, la plage se montre dans l'unité de sa variante."""
+    context.add_cookies(_cookie(token))
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
+    names = [p['name'] for p in fed]
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_selector('.wama-brick-settings', timeout=20000)
+    page.wait_for_timeout(1500)
+    shown = page.evaluate(_FED_FIELDS_JS, names) or {}
+    # Un réglage lu sur la sortie SANS contrôle (`other`) montre son message vide : aucun choix.
+    empty = [n for n, f in shown.items()
+             if (f['kind'] == 'interval' and not f['marks'])
+             or (f['kind'] in ('multiselect', 'mapping') and not f['choices'])
+             or f['kind'] in ('absent', 'other')]
+    if empty:
+        faults.append(f"{surface.id} : réglage(s) lu(s) sur la sortie sans choix ni repère : {empty} ({shown})")
+    model = surface.model_class()
+    for p in fed:
+        field = shown.get(p['name']) or {}
+        if field.get('kind') != 'interval' or field.get('scale') != 'log':
+            continue
+        posted = json.loads(page.evaluate(_MOVE_LOW_JS, [field['id'], 600]) or '{}')
+        page.wait_for_timeout(2500)                       # la pause d'enregistrement de la brique
+        stored = _in_plain_thread(_stored, model, pk, p['name'])
+        if not (isinstance(stored, dict) and stored.get('unit') == field['unit']
+                and float(stored.get('low', 0)) > float(p.get('min') or 0)):
+            faults.append(f"{surface.id} : la plage « {p['name']} » déplacée n'est pas enregistrée "
+                          f"dans son unité (posté {posted}, en base {stored}, unité {field['unit']})")
+        if p.get('variants'):
+            _in_plain_thread(_unscaled_outputs, model, pk)
+            page.reload(wait_until='load', timeout=45000)
+            page.wait_for_selector('.wama-brick-settings', timeout=20000)
+            page.wait_for_timeout(1500)
+            again = (page.evaluate(_FED_FIELDS_JS, [p['name']]) or {}).get(p['name']) or {}
+            expected = {v.get('unit') for v in p['variants'].values()} - {field['unit']}
+            if again.get('unit') not in expected or not again.get('marks'):
+                faults.append(f"{surface.id} : sortie non métrique, la plage « {p['name']} » ne passe "
+                              f"pas à sa variante ({again}, attendu une unité parmi {sorted(expected)})")
+        checked.append(f"{surface.id}:{p['name']}")
+    errors = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    if errors:
+        faults.append(f"{surface.id} : erreurs JS {errors[:3]}")
+    checked.extend(f"{surface.id}:{n}" for n in names if f"{surface.id}:{n}" not in checked)
+
+
+def check_surface_output_settings():
+    """Sur chaque surface à témoin, les réglages lus sur la SORTIE de l'élément (2026-12-02 : couleurs,
+    tailles, plage de profondeur de l'anonymizer) — (ok, détail). Le témoin porte des détections
+    QUALIFIÉES (`ui_smoke._qualified_witness`) ; rien n'est lancé, témoins retirés en sortie."""
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    surfaces, refused = _witness_surfaces()
+    targets = [(s, fed) for s in surfaces for fed in [_output_fed(s)] if fed]
+    if not targets:
+        raise SkipScenario("aucune surface à témoin ne déclare de réglage lu sur la sortie")
+    faults, checked = list(refused), []
+    sessions_before = _session_keys()
+    with ExitStack() as guards:
+        cleaned = [guards.enter_context(guard)
+                   for guard in witness_guards([s for s, _fed in targets], 'output_settings')]
+        plan = []
+        for surface, fed in targets:
+            token, uid = _test_session_key(surface.app), _test_account_id(surface.app)
+            if not (token and uid):
+                faults.append(f"{surface.id} : aucun compte de test disponible")
+                continue
+            try:
+                plan.append((surface, fed, token, _in_plain_thread(mount_witness, surface, uid)))
+            except Exception as error:
+                faults.append(str(error))
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                for surface, fed, token, pk in plan:
+                    context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    try:
+                        _output_settings_on(context, token, surface, pk, fed, faults, checked, reverse)
+                    except Exception as error:
+                        faults.append(f"{surface.id} : {type(error).__name__} — {str(error)[:200]}")
+                    finally:
+                        context.close()
+            finally:
+                browser.close()
+    _drop_new_sessions(sessions_before)
+    if faults:
+        return False, ' ; '.join(faults)[:1200]
+    return True, (f"{len(checked)} réglage(s) lu(s) sur la sortie, montrés avec leurs choix : "
+                  f"{', '.join(checked)} ; {sum(_total_nettoye(c) for c in cleaned)} objet(s) "
+                  f"témoin(s) retiré(s)")
+
+
 def register_surface_scenarios():
     """Les scénarios communs des surfaces (vignettes de briques, disposition, clavier) — aucun GPU."""
     from wama.common.services.nightly_tests import register
+
+    register(
+        id='common.surface_output_settings', app='common', stage='ui',
+        description=("Surfaces : les réglages lus sur la SORTIE de l'élément (couleurs, tailles, "
+                     "plage de profondeur) montrent leurs choix sur le témoin qualifié ; la plage "
+                     "logarithmique déplacée s'enregistre dans SON unité par la route commune ; la "
+                     "sortie repassée en profondeur non métrique, la plage passe à sa variante "
+                     "(positions) — aucune tâche lancée, témoins retirés"),
+        run=lambda ctx: check_surface_output_settings(),
+        timeout_s=240, vram_gb=0.0,
+    )
 
     register(
         id='common.ui_bricks_capture', app='common', stage='ui',

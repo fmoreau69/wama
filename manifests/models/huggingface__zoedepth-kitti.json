@@ -4,6 +4,7 @@
       "inputs_required": [
         "work_file"
       ],
+      "metric_depth": false,
       "modalities": [
         "image",
         "video"

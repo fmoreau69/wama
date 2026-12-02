@@ -180,11 +180,12 @@ PARAMS = derive_from_model(
             stales=("qualify",),
         ),
         "qualify_depth": dict(
-            type="toggle", label="Avec la profondeur (premier plan / arrière-plan)",
+            type="toggle", label="Avec la profondeur (distance des objets)",
             icon="fa-layer-group", group="qualify",
             show_if={"field": "qualify_objects", "equals": True},
             help="Situe chaque objet en profondeur dans la scène, par un modèle de profondeur "
-                 "(une image par seconde sur une vidéo).",
+                 "(une image par seconde sur une vidéo) : « Profondeur floutée » choisit alors une "
+                 "plage de distances, et « le plus proche » se comprend dans la consigne.",
             stales=("qualify",),
         ),
         # Le MODÈLE de profondeur (2026-11-28, étape 4, décision de Fabien : « choisi comme tout
