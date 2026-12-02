@@ -227,6 +227,9 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual('enhancer:big', select_model(model_type='upscaling', quality_intent=100,
                                                       requires=['scale']).model_key,
                          'requiring the capability : the measure that decides it')
+        self.assertEqual('enhancer:small', select_model(model_type='upscaling', quality_intent=100,
+                                                        requires=['task']).model_key,
+                         'requiring what no measure decides : the measure tied to nothing')
 
 
 class CostlierTwinsTest(SimpleTestCase):

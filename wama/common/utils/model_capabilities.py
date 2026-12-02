@@ -65,6 +65,10 @@ CATEGORY_LABELS = {"logo": "Logos"}
 
 # ── Vocabulaire canonique : clé → description (documentation vivante) ──────────
 # Les valeurs indiquent le TYPE attendu. Un modèle ne déclare que les clés pertinentes pour son type.
+#: Une clé que du CODE nomme (2026-12-01) : la profondeur en mètres — la découverte l'écrit
+#: (`model_registry`), un tirage l'exige (`requires`), le banc des mètres la départage. Déclarée
+#: ICI, au vocabulaire, et lue de là (revérification du 2026-12-02 : elle était aussi écrite au moteur).
+METRIC_DEPTH = 'metric_depth'
 CANONICAL_CAPABILITIES: Dict[str, str] = {
     # Communes / structurelles
     "modalities":          "list[str] ⊂ {image,video,audio,document,text,3d} — média(s) traité(s)",
@@ -149,7 +153,7 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     "text_promptable":     "bool — segmentation par prompt texte (SAM3)",
     # Profondeur monoculaire (2026-12-01) — le fait vit au moteur (`depth_engine.DEPTH_MODELS`,
     # `metric_scale`), la découverte le porte ici ; une plage en mètres l'exige (`requires`).
-    "metric_depth":        "bool — la profondeur rendue est en MÈTRES, utilisable telle quelle ; False = à une échelle près",
+    METRIC_DEPTH:          "bool — la profondeur rendue est en MÈTRES, utilisable telle quelle ; False = à une échelle près",
     # Upscaling
     "scale":               "int — facteur d'agrandissement (x2, x4)",
     # Indices d'UI (champs de réglage pertinents pour ce moteur) — cf. enhancer

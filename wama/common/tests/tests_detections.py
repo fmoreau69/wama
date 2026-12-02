@@ -974,23 +974,38 @@ class QualificationTest(SimpleTestCase):
         the same objects stay in it ; an open end stays open ; nothing to translate through, the
         span is kept as it is."""
         metric = self._depths(2, 5, 10, 30, None)
+        # The new model places the SAME objects elsewhere (its own scale) : positions 0, 50, 82, 100
+        # here, where the metric document puts them at 0, 34, 59, 100.
+        other = self._depths(1, 3, 6, 9, None, metric=False)
         labels = lambda d: [round(x['box'][0] / 50) for x in d['frames'][0]['d']]  # noqa: E731
         span = {'low': 4, 'high': 12}
-        relative = dets.convert_depth_span(span, metric, '%')
+        self.assertEqual([1, 2, 4], labels(dets.within_depth_span(metric, span)))
+        relative = dets.convert_depth_span(span, metric, other, '%')
         self.assertEqual('%', relative['unit'])
-        self.assertEqual(labels(dets.within_depth_span(metric, span)),
-                         labels(dets.within_depth_span(metric, relative)), 'the same objects')
-        back = dets.convert_depth_span(relative, metric, 'm')
-        self.assertEqual(labels(dets.within_depth_span(metric, span)),
-                         labels(dets.within_depth_span(metric, back)))
-        self.assertEqual({'low': 0, 'high': 59, 'outside': True, 'unit': '%'},
-                         dets.convert_depth_span({'low': 0.5, 'high': 10, 'outside': True}, metric, '%'),
+        self.assertEqual([1, 2, 4], labels(dets.within_depth_span(other, relative)),
+                         'the same objects in the new document, whatever its scale')
+        back = dets.convert_depth_span(relative, other, metric, 'm')
+        self.assertEqual([1, 2, 4], labels(dets.within_depth_span(metric, back)), 'and back')
+        self.assertEqual({'low': 0, 'high': 82, 'outside': True, 'unit': '%'},
+                         dets.convert_depth_span({'low': 0.5, 'high': 10, 'outside': True}, metric,
+                                                 other, '%'),
                          'an open end stays open, the inversion is kept')
-        self.assertEqual(100, dets.convert_depth_span({'low': 5, 'high': 100}, metric, '%')['high'])
+        self.assertEqual(100, dets.convert_depth_span({'low': 5, 'high': 100}, metric, other, '%')['high'])
+        tiny = dets.convert_depth_span({'low': 0.5, 'high': 0.5}, metric, other, '%')
+        self.assertEqual([0, 4], labels(dets.within_depth_span(other, tiny)),
+                         'up to 0,5 m (no object inside) never becomes « everything » : at most the '
+                         'nearest, by the extent')
+        redone = self._depths(2, 5, 10, 30, None)
+        for frame in redone['frames']:
+            for det in frame['d']:
+                det['track'] = 'new-' + det['track']          # detection done again : new objects
+        self.assertEqual({'low': 26, 'high': 66, 'unit': '%'},
+                         dets.convert_depth_span(span, metric, redone, '%'),
+                         'no common object : through the extent of the metric document')
         self.assertEqual({'low': 4, 'high': 12},
-                         dets.convert_depth_span(span, self._depths(2, 5, metric=False), '%'),
-                         'no metric document to go through : kept as it is')
-        self.assertIs(span, dets.convert_depth_span(span, metric, 'm'), 'already in that unit')
+                         dets.convert_depth_span(span, self._depths(2, 5, metric=False), other, '%'),
+                         'nothing to go through : kept as it is')
+        self.assertIs(span, dets.convert_depth_span(span, metric, other, 'm'), 'already in that unit')
 
     def test_an_object_keeps_its_distance_along_a_video(self):
         """Judged by OBJECT (the median of its measures), like a rank : a noisy measure on one

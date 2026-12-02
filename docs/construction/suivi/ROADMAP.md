@@ -5000,11 +5000,19 @@ sont souvent les mêmes »*) ; puis B.
       dans sa valeur (`{"unit": "m" | "%"}`), assainie aux bornes de cette unité
       (`param_schema._coerce_interval`), jamais lue dans une autre au navigateur ; l'API de
       l'assistant dit l'unité (`tool_api`) ;
-    - **au changement de modèle, mêmes objets** : la qualification traduit la plage PAR LES OBJETS
-      d'un document en mètres (`detections.convert_depth_span` ; l'ancien pour aller vers les
-      positions, le nouveau pour revenir aux mètres ; un bout ouvert reste ouvert) et le dit à la
-      console (`tasks._depth_span_in_unit_of`). Aucune correspondance a priori : la mesure ci-dessus
-      en montre l'impossibilité.
+    - **au changement de modèle, mêmes objets** : la qualification traduit la plage par l'IDENTITÉ
+      des objets — ceux de la plage dans l'ancienne qualification, retrouvés par leur clé
+      (`object_keys`) dans la nouvelle, en donnent les bornes (`detections.convert_depth_span` ; un
+      bout ouvert reste ouvert ; sans objet commun, par l'étendue d'un document en mètres) — et le
+      dit à la console (`tasks._depth_span_in_unit_of`). *Revérification du 2026-12-02 (relecteur
+      neuf) : la première version traduisait par l'étendue du seul ancien document, qui ne
+      garantissait pas les mêmes objets, et ouvrait un bout sans regarder de quel côté.* Au plus
+      près : un modèle qui ne range pas les objets dans le même ordre peut en faire entrer un de
+      plus. Aucune correspondance a priori : la mesure ci-dessus en montre l'impossibilité.
+      ⏳ La jumelle `anonymizer_01` déclare encore l'ancienne plage en positions (0 card, mesuré) :
+      à sa régénération. ⏳ Le manifeste du modèle Depth Pro (`manifests/models/huggingface__depthpro.json`)
+      dit encore 8 Go et ignore `metric_depth` : il se ré-exporte APRÈS la synchro du catalogue au
+      démarrage (le manifeste est extrait de la base).
     **Cam Analyzer, la cause des cartes aberrantes de Depth Pro (remesurée le 2026-12-01, lecture
     seule)** : la FOCALE n'y est pour rien — les « ≈ 134 px réels » étaient la fiche (110° H), le
     champ MESURÉ (`camera_intrinsics`, 30/09 : 73,7° avant, 70,9° arrière) donne fx ≈ 256 / 270 px,

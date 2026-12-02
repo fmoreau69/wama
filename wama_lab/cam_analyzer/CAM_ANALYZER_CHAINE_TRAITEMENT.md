@@ -597,7 +597,8 @@ section qui la concerne et dans le CHANGELOG.
 > Small ×2,2 à ×3,4 selon l'arbitre ; Depth Pro forme cassée. **La forme est juste, l'échelle est à
 > ANCRER** — de préférence par la hauteur connue de la caméra, pour que la profondeur reste
 > indépendante du pinhole (§E.2). ⚠ Le rig a une focale **anisotrope** (fx ≈ 134, fy ≈ 210 px — valeurs
-> de FICHE ; mesurées depuis le 2026-09-30 : fx ≈ 256 px avant, ≈ 270 px arrière, `camera_intrinsics`) ~~que
+> de FICHE ; mesurées depuis le 2026-09-30 : fx ≈ 256 px avant, ≈ 270 px arrière, `camera_intrinsics`,
+> qui SUPPOSE des pixels carrés — l'anisotropie elle-même n'est donc pas remesurée) ~~que
 > `deproject_depth` ne sait pas porter (une seule focale) : défaut aussi de la production~~ → corrigé
 > le 2026-09-28 (`2f1aa9b6`) : `deproject_depth(…, focal_y_px=…)` porte fy
 > (`wama_data/functions/geometry/depth_geometry.py:32`, `:51`).

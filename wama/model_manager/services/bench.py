@@ -303,6 +303,16 @@ RECALL_PROTOCOL = 'containment_v1'
 RECALL_APP, RECALL_OBJECT = 'model_manager', 'DetectionBench'
 
 
+def beside_reference(sample: str, path: str) -> str:
+    """Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
+    sous la racine des jeux : aucun chemin du partage n'est écrit dans WAMA), ou absolu — rendu
+    absolu et normalisé. Une seule écriture pour toutes les références (revérification du
+    2026-12-02 : la règle était recopiée par chacune)."""
+    if path and not os.path.isabs(path):
+        return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(sample)), path))
+    return path
+
+
 def read_recall_reference(sample: str) -> dict:
     """La reference d'un banc de rappel (JSON) : `media` (chemin, relatif au fichier ou
     absolu), `class`, `min_height`, `containers` (une liste de boites [x1,y1,x2,y2] par image,
@@ -310,9 +320,7 @@ def read_recall_reference(sample: str) -> dict:
     import json
     with open(sample, encoding='utf-8') as f:
         ref = json.load(f)
-    media = ref.get('media') or ''
-    if media and not os.path.isabs(media):
-        media = os.path.join(os.path.dirname(os.path.abspath(sample)), media)
+    media = beside_reference(sample, ref.get('media') or '')
     if not (media and os.path.isfile(media) and ref.get('class') and ref.get('containers')):
         raise ValueError(f"{sample} : reference de rappel incomplete (media, class, containers)")
     ref['media'] = media
@@ -495,10 +503,9 @@ def read_boxes_reference(sample: str) -> dict:
     from wama.common.utils.dataset_formats import READERS
     with open(sample, encoding='utf-8') as f:
         ref = json.load(f)
-    base = os.path.dirname(os.path.abspath(sample))
     for key in ('images', 'annotations'):
-        if ref.get(key) and not os.path.isabs(ref[key]):
-            ref[key] = os.path.normpath(os.path.join(base, ref[key]))
+        if ref.get(key):
+            ref[key] = beside_reference(sample, ref[key])
     if ref.get('format') not in READERS:
         raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} ({', '.join(READERS)})")
     if not (ref.get('class') and os.path.isdir(ref.get('images') or '')
@@ -735,8 +742,9 @@ UPSCALE_OBJECT = 'UpscaleBench'
 UPSCALE_METRIC = 'lpips'
 #: Unité de la vitesse d'un agrandisseur : un mégapixel d'ENTRÉE.
 MEGAPIXEL_UNIT = 'megapixel'
-#: Extensions lues comme images d'une référence « dossier d'images ».
-IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
+#: Extensions lues comme images d'une référence « dossier d'images » — celles des jeux publiés
+#: (`dataset_formats`, le même ensemble ; revérification du 2026-12-02 : elles étaient recopiées ici).
+from wama.common.utils.dataset_formats import IMAGE_EXTENSIONS  # noqa: E402
 
 
 def read_image_reference(sample: str) -> dict:
@@ -745,9 +753,7 @@ def read_image_reference(sample: str) -> dict:
     import json
     with open(sample, encoding='utf-8') as f:
         ref = json.load(f)
-    images = ref.get('images') or ''
-    if images and not os.path.isabs(images):
-        images = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(sample)), images))
+    images = beside_reference(sample, ref.get('images') or '')
     if not os.path.isdir(images):
         raise ValueError(f"{sample} : dossier d'images introuvable ({images})")
     ref['images'] = images
@@ -1014,9 +1020,7 @@ def read_depth_reference(sample: str) -> dict:
         ref = json.load(f)
     if ref.get('format') not in DEPTH_READERS:
         raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} ({', '.join(DEPTH_READERS)})")
-    root = ref.get('root') or ''
-    if not os.path.isabs(root):
-        root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(sample)), root))
+    root = beside_reference(sample, ref.get('root') or '')
     if not os.path.isdir(root):
         raise ValueError(f"{sample} : dossier introuvable {root}")
     ref['root'] = root
@@ -1221,6 +1225,11 @@ CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidat
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
              'depth-order', 'depth-metric')
 SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, 'depth-order', 'depth-metric')
+#: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
+#: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
+#: mesure, mais sans vérité : `RECORDING` ne le dit pas).
+GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, 'depth-order',
+                'depth-metric')
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 

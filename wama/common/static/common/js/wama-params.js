@@ -980,7 +980,9 @@
     // Un réglage à VARIANTES (`variants`, 2026-12-01) porte son unité dans sa valeur : une valeur
     // d'une autre unité que la variante servie ne se lit pas comme si c'était la même (des mètres
     // pris pour des positions) — les poignées partent de toute l'étendue, la valeur reste postée.
-    var own = p.variants ? (v.unit || p.unit || '') : '';
+    // Une valeur SANS unité est dans celle de la DÉCLARATION (`base_unit`, posé par la résolution
+    // de la variante), comme au serveur — jamais dans celle de la variante servie.
+    var own = p.variants ? (v.unit || p.base_unit || p.unit || '') : '';
     var readable = !p.variants || own === (p.unit || '');
     var low = (readable && v.low != null && !isNaN(Number(v.low))) ? Number(v.low) : min;
     var high = (readable && v.high != null && !isNaN(Number(v.high))) ? Number(v.high) : max;

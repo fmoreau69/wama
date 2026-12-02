@@ -33,8 +33,9 @@ voir le commentaire au-dessus de GROUPS.
 from wama.common.utils.app_metadata import keywords_palette
 from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
-from wama.common.utils.detections import (DEPTH_SCALE, DEPTH_SPAN_M, DEPTH_UNIT_RELATIVE,
-                                          DETECTION_FLOOR, MEASURED_CLASS_THRESHOLDS)
+from wama.common.utils.detections import (DEPTH_SCALE, DEPTH_SPAN_M, DEPTH_UNIT_METRES,
+                                          DEPTH_UNIT_RELATIVE, DETECTION_FLOOR,
+                                          MEASURED_CLASS_THRESHOLDS)
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
@@ -228,7 +229,7 @@ PARAMS = derive_from_model(
         "blur_depth_span": dict(
             type="interval", label="Profondeur floutée", icon="fa-layer-group", group="mode",
             contexts=("item",), default={}, min=DEPTH_SPAN_M[0], max=DEPTH_SPAN_M[1], step="any",
-            unit="m", scale="log", open_ends=True, min_label="0 m", max_label="∞",
+            unit=DEPTH_UNIT_METRES, scale="log", open_ends=True, min_label="0 m", max_label="∞",
             invertible=True,
             options_from={"port": "detections", "property": "depth_meters"},
             empty_label="La qualification avec profondeur dira où sont les objets.",
@@ -246,6 +247,7 @@ PARAMS = derive_from_model(
                 min=0, max=DEPTH_SCALE, step=1, unit=DEPTH_UNIT_RELATIVE, scale="",
                 open_ends=False, min_label="Le plus proche", max_label="Le plus lointain",
                 options_from={"port": "detections", "property": "depth_positions"},
+                empty_label="Un seul plan mesuré : rien à départager en profondeur.",
                 help="Place des objets entre le plus proche et le plus lointain (le modèle choisi "
                      "ne mesure pas en mètres). Les objets situés dans cette plage sont floutés, "
                      "les autres restent nets.")},

@@ -1624,8 +1624,9 @@ class WhatTheCardShowsTest(TestCase):
                         'variants': {'face': {'unit': '%', 'options_from': {
                             'port': 'detections', 'property': 'labels'}}}}]
             resolved = item_schema_choices(varying, item)[0]
-            self.assertEqual(('%', [['face', 'face'], ['logo', 'logo']]),
-                             (resolved['unit'], resolved['choices']))
+            self.assertEqual(('%', 'm', [['face', 'face'], ['logo', 'logo']]),
+                             (resolved['unit'], resolved['base_unit'], resolved['choices']),
+                             'the declaration\'s unit travels with the variant')
             self.assertEqual('m', varying[0]['unit'], 'the declared schema is untouched')
             item.found_file = SimpleNamespace(name='')
             self.assertEqual([], item_schema_choices(schema, item)[0]['choices'],

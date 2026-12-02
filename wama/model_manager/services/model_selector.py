@@ -210,8 +210,9 @@ def _internal_values(batch, requires=None) -> tuple:
     Sauf quand l'EXIGENCE du tirage dit laquelle compte (2026-12-01, décision de Fabien, la
     profondeur : l'ordre et les mètres) : une mesure rangée dit la capacité qu'elle départage
     (`requirement`, `internal_quality.internal_scores`) ; un tirage qui exige cette capacité
-    (`requires`) lit cette mesure-là, un tirage qui n'exige rien lit celle qui n'en départage
-    aucune. Une seule reste : elle compte ; sinon, l'étage s'abstient comme avant."""
+    (`requires`) lit cette mesure-là, un tirage qui n'exige rien — ou rien qu'une mesure départage
+    — lit celle qui n'en départage aucune. Une seule reste : elle compte ; sinon, l'étage s'abstient
+    comme avant."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
@@ -232,9 +233,11 @@ def _internal_values(batch, requires=None) -> tuple:
             groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
     if len(comparable) > 1:
+        # La mesure de l'exigence du tirage ; à défaut (rien d'exigé, ou une exigence qu'aucune
+        # mesure ne départage), la mesure qui n'en départage aucune.
         wanted = set(requires or ())
-        comparable = [(g, values) for g, values in comparable
-                      if (g[5] in wanted if wanted else not g[5])]
+        comparable = ([(g, values) for g, values in comparable if g[5] in wanted]
+                      or [(g, values) for g, values in comparable if not g[5]])
     if len(comparable) != 1:
         return {}, set()
     (_scale, _refs, direction, metric, protocol, _requirement), values = comparable[0]

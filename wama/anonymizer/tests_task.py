@@ -310,7 +310,8 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
             self._run(depth_model='huggingface:zoedepth-kitti')
         self.assertEqual('SUCCESS', self.media.status, self.media.error_message)
         self.media.refresh_from_db()
-        self.assertEqual({'low': 0, 'high': 59, 'unit': '%'}, self.media.blur_depth_span)
+        self.assertEqual({'low': 0, 'high': 0, 'unit': '%'}, self.media.blur_depth_span,
+                         'the near face alone was in the span : it alone is, at its new place')
         self.assertGreater(changed(near), 20)
         self.assertEqual(0, changed(far), 'the same face as in metres stays sharp')
 

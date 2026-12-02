@@ -1904,8 +1904,19 @@ classes et les descriptions (SAM3, LocateAnything).
     d'une propriété de la sortie de l'élément (ici `depth_unit`, « m » ou « % »), résolue par
     card avant ses choix (`process_pipeline.item_schema_choices`) ; un `interval` à variantes
     porte son unité dans sa valeur (`{"unit": …}`), assainie aux bornes de CETTE unité, jamais
-    lue dans une autre au navigateur (`data-value-unit`). Mécanisme générique : tout réglage dont
-    la forme dépend de ce qu'un process a produit le déclare ainsi.
+    lue dans une autre au navigateur (`data-value-unit`) ; une valeur SANS unité est dans celle de
+    la déclaration, au serveur comme au navigateur (`base_unit`, posé par la résolution —
+    revérification du 2026-12-02). Mécanisme générique : tout réglage dont la forme dépend de ce
+    qu'un process a produit le déclare ainsi.
+    **Pourquoi pas `cap_from`** (la liaison d'un réglage aux CAPACITÉS du modèle choisi) : l'unité
+    se lit sur ce qui a été MESURÉ, pas sur le modèle choisi — « auto » ne dit son modèle qu'au
+    lancement, et les positions relatives se calculent sur les objets du document qualifié ;
+    `variants_from` est le jumeau d'`options_from` (lu sur la sortie), comme `cap_from` l'est du
+    select de modèle. **Au changement de modèle**, la qualification traduit la plage par
+    l'IDENTITÉ des objets (`detections.convert_depth_span` : ceux de la plage dans l'ancienne
+    qualification, retrouvés par `object_keys` dans la nouvelle, en donnent les bornes ; à défaut
+    d'objet commun, par l'étendue d'un document en mètres) — au plus près : un modèle qui ne range
+    pas les objets dans le même ordre peut en faire entrer un de plus entre les bornes.
 - **L'INVERSION par réglage — `invertible` (2026-11-28 ; Fabien : « l'inversion par catégorie de
   réglage », à côté de l'inversion d'ensemble `blur_invert`)** : un `multiselect` reçoit un geste
   « Inverser » qui échange ses cases cochées et décochées — la valeur dit le résultat, aucun état

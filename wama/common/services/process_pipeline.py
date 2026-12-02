@@ -2105,7 +2105,10 @@ def item_schema_choices(schema, item) -> list:
             read = pipeline.output_property(item, varying.get('port') or '', varying.get('property') or '')
             variant = (attr_of(p, 'variants') or {}).get(read[0]) if read else None
             if variant:
-                p = {**(p if isinstance(p, dict) else p.to_dict()), **variant}
+                base = p if isinstance(p, dict) else p.to_dict()
+                # L'unité de la DÉCLARATION voyage avec la variante : une valeur sans unité se lit
+                # dans celle-là, au navigateur comme au serveur (`_coerce_interval`, `_span_unit`).
+                p = {**base, **variant, 'base_unit': base.get('unit') or ''}
         source = source_of(p)
         if source and pipeline is not None:
             port = source.get('port') or ''

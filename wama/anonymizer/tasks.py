@@ -899,9 +899,9 @@ def _qualify(media, ctx):
 def _depth_span_in_unit_of(media, qualified):
     """La plage de profondeur de la card TRADUITE dans l'unité du document qui vient d'être qualifié,
     ou None si rien ne change (2026-12-01, décision (a) de Fabien : au changement de modèle, on garde
-    les objets choisis, pas les nombres). La traduction passe par les objets d'un document en MÈTRES
-    (`detections.convert_depth_span`) : l'ancien pour aller vers les positions, le nouveau pour
-    revenir aux mètres. Aucun document en mètres : la plage reste telle quelle (le floutage le dit)."""
+    les objets choisis, pas les nombres). La traduction passe par les OBJETS : ceux de la plage dans
+    l'ancienne qualification, retrouvés dans la nouvelle (`detections.convert_depth_span`). Rien à
+    traduire : la plage reste telle quelle (le floutage le dit)."""
     from wama.common.utils import detections
     span = getattr(media, 'blur_depth_span', None) or {}
     unit = (detections.depth_unit(qualified) or [None])[0]
@@ -913,8 +913,7 @@ def _depth_span_in_unit_of(media, qualified):
             previous = detections.read(media.qualified_file.path)
         except Exception:
             previous = {}
-    basis = previous if previous.get('depth_metric') else qualified
-    converted = detections.convert_depth_span(span, basis, unit)
+    converted = detections.convert_depth_span(span, previous, qualified, unit)
     return converted if converted != span else None
 
 
@@ -1006,6 +1005,11 @@ def blur_selection(media, doc, say=None) -> tuple:
             tell("Floutage : plage de profondeur sans effet — elle est en mètres et la profondeur de "
                  "cette qualification ne l'est pas : la régler à nouveau sur le curseur (positions).",
                  'warning')
+        elif within is doc and detections.depth_unit(doc):
+            # Une profondeur mesurée, mais un seul plan (revérification du 2026-12-02 : le message
+            # disait « pas de profondeur ») — des positions relatives n'ont rien à départager.
+            tell("Floutage : plage de profondeur sans effet — un seul plan mesuré, rien à "
+                 "départager.", 'info')
         elif within is doc:
             tell("Floutage : plage de profondeur sans effet — les objets n'ont pas "
                               "de profondeur (activer la qualification avec la profondeur).",

@@ -254,6 +254,11 @@ class WamaParamsFieldsTest(SimpleTestCase):
         other = self._render(relative, {'blur_depth_span': {'low': 2, 'high': 9, 'unit': 'm'}})
         self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="0"', other)
         self.assertIn('&quot;unit&quot;:&quot;m&quot;', other, 'the value in metres is kept')
+        served = dict(relative, base_unit='m')
+        unitless = self._render(served, {'blur_depth_span': {'low': 2, 'high': 9}})
+        self.assertIn('class="wama-interval-low" min="0" max="100" step="1" value="0"', unitless,
+                      'a value without a unit is in the DECLARATION\'s unit (metres), as the server '
+                      'reads it — never drawn as positions')
         self.assertNotIn('data-value-unit', self._render(self.SPAN), 'counter-proof : no variants')
         self.ctx.eval(self.FAKES)
         self.ctx.eval("""

@@ -54,7 +54,8 @@ import os
 from django.core.management.base import BaseCommand, CommandError
 
 from wama.model_manager.services.bench import (
-    CANDIDATES, RECORDING, SAMPLING, SWEEPING, available_tasks, models_for_task, run_bench,
+    CANDIDATES, GROUND_TRUTH, RECORDING, SAMPLING, SWEEPING, available_tasks, models_for_task,
+    run_bench,
 )
 
 
@@ -199,9 +200,10 @@ class Command(BaseCommand):
                 self.stdout.write(f"      seuil {threshold}  rappel {row['recall']}  {quality}"
                                   f"  detections {row['detections']}")
 
-        # Un banc à RÉFÉRENCE (vraies boîtes, profondeur mesurée, agrandissement par construction :
-        # ceux qui savent ranger leur mesure) a sa vérité terrain ; le rappel ne vaut que sans elle.
-        if task not in RECORDING:
+        # Un banc jugé contre une VÉRITÉ (`GROUND_TRUTH`) dit une qualité ; le rappel ne vaut que
+        # sans elle (revérification du 2026-12-02 : la condition lisait « sait ranger », et la
+        # vitesse range sans vérité).
+        if task not in GROUND_TRUTH:
             self.stdout.write(self.style.NOTICE(
                 "\nCe sont des mesures COMPARABLES, pas des notes de qualite : compter des sorties ne "
                 "dit pas si elles sont justes. Sans verite terrain, ce tableau classe des candidats a "

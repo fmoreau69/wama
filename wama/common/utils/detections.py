@@ -527,71 +527,132 @@ def within_depth_span(doc: dict, span) -> dict:
     Une copie, l'original intact, comme `without_labels`. Un objet sans profondeur (pas qualifié,
     jamais mesuré) n'est JAMAIS écarté, et un document qui ne se borne pas dans l'unité de la plage
     reste entier : ce qu'on n'a pas vu n'est pas laissé net."""
-    if not span:
+    reading = _span_reading(span, doc) if span else None
+    if reading is None:
         return doc
-    unit = _span_unit(span)
-    nearest, farthest = DEPTH_SPAN_M if unit == DEPTH_UNIT_METRES else (0, DEPTH_SCALE)
-    try:
-        low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
-    except (AttributeError, TypeError, ValueError):
-        return doc
-    if unit == DEPTH_UNIT_METRES:
-        low = 0.0 if low <= nearest else low
-        high = float('inf') if high >= farthest else high
-        values, shown = _object_depths(doc), depth_shown
-    else:
-        values, shown = _depth_positions(doc), (lambda position: round(position))
+    inside, values = reading
     outside = bool(span.get('outside'))
-    if not values:
-        return doc
     out = dict(doc)
     out['frames'] = []
     for frame in doc.get('frames') or []:
         kept = []
         for det in frame.get('d') or []:
             value = values.get(id(det))
-            # Arrondie comme elle est montrée (les repères) : la borne incluse l'est vraiment.
-            if value is None or (low <= shown(value) <= high) != outside:
+            if value is None or inside(value) != outside:
                 kept.append(det)
         if kept:
             out['frames'].append({**frame, 'd': kept})
     return out
 
 
-def convert_depth_span(span, doc: dict, unit: str):
-    """La même plage dans l'autre UNITÉ, traduite PAR LES OBJETS du document `doc` (2026-12-01,
-    décision (a) de Fabien : au changement de modèle de profondeur, on garde les objets choisis,
-    pas les nombres). La correspondance est celle de `_depth_positions` : la position d'une
-    distance entre l'objet le plus proche et le plus lointain, sur l'échelle logarithmique ; un
-    bout OUVERT reste ouvert. Ne traduit qu'avec un document en mètres (lui seul porte les deux
-    unités) ; sinon, et pour une plage vide ou déjà dans l'unité, rend `span` tel quel."""
+def _span_reading(span, doc: dict):
+    """`(est_dedans(valeur), {id(détection): valeur})` d'une plage lue sur un document, dans l'UNITÉ
+    de la plage — ou None quand le document ne se borne pas dans cette unité (ou la plage est
+    illisible). Une seule lecture pour la plage (`within_depth_span`) et sa traduction
+    (`convert_depth_span`) : les bouts ouverts des mètres, l'arrondi tel qu'il est montré (la borne
+    incluse l'est vraiment)."""
+    unit = _span_unit(span)
+    nearest, farthest = DEPTH_SPAN_M if unit == DEPTH_UNIT_METRES else (0, DEPTH_SCALE)
+    try:
+        low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if unit == DEPTH_UNIT_METRES:
+        low = 0.0 if low <= nearest else low
+        high = float('inf') if high >= farthest else high
+        values, shown = _object_depths(doc), depth_shown
+    else:
+        values, shown = _depth_positions(doc), (lambda position: round(position))
+    if not values:
+        return None
+    return (lambda value: low <= shown(value) <= high), values
+
+
+def _values_by_object(doc: dict, unit: str) -> dict:
+    """`{clé d'objet: valeur}` dans `unit` — la clé d'`object_keys`, la même d'une qualification à
+    l'autre des mêmes détections (une piste, ou la chaîne de ses maillons)."""
+    values = _object_depths(doc) if unit == DEPTH_UNIT_METRES else _depth_positions(doc)
+    if not values:
+        return {}
+    object_of = object_keys(doc)
+    return {object_of[id(det)]: values[id(det)]
+            for frame in doc.get('frames') or [] for det in frame.get('d') or []
+            if id(det) in values and id(det) in object_of}
+
+
+def convert_depth_span(span, before: dict, after: dict, unit: str):
+    """La même plage dans l'autre UNITÉ, traduite PAR LES OBJETS (2026-12-01, décision (a) de
+    Fabien : au changement de modèle de profondeur, on garde les objets choisis, pas les nombres).
+    Les objets de la plage dans le document d'AVANT (`_span_reading`), retrouvés par leur clé
+    (`object_keys`) dans celui d'APRÈS, en donnent les bornes : la plus proche et la plus lointaine
+    de leurs nouvelles valeurs (revérification du 2026-12-02 : la première version traduisait par
+    l'étendue du seul ancien document, qui ne garantissait pas les mêmes objets). Un bout OUVERT
+    reste ouvert, l'inversion est gardée. ⚠ Au plus près : si le nouveau modèle ne range pas les
+    objets dans le même ORDRE, un objet étranger peut tomber entre les bornes. Aucun objet commun
+    (une détection refaite entre-temps) : la correspondance par l'étendue d'un document en mètres
+    (`_by_extent`). Plage vide, déjà dans l'unité, ou rien pour traduire : `span` tel quel."""
+    if not span or _span_unit(span) == unit:
+        return span
+    reading = _span_reading(span, before)
+    now = _values_by_object(after, unit)
+    if reading is not None and now:
+        inside, values = reading
+        object_of = object_keys(before)
+        chosen = {object_of[det_id] for det_id, value in values.items()
+                  if det_id in object_of and inside(value)}
+        kept = [now[key] for key in chosen if key in now]
+        if kept:
+            return _bounded(span, unit, min(kept), max(kept))
+    basis = before if before.get('depth_metric') else after
+    return _by_extent(span, basis, unit)
+
+
+def _span_is_open(span) -> tuple:
+    """`(bas ouvert, haut ouvert)` d'une plage dans son unité : en mètres, une borne posée au bout
+    de `DEPTH_SPAN_M` (le bas au plus près, le haut au plus loin — chacun de SON côté) ; en
+    positions, au bout de l'échelle."""
+    unit = _span_unit(span)
+    nearest, farthest = DEPTH_SPAN_M if unit == DEPTH_UNIT_METRES else (0, DEPTH_SCALE)
+    return (float(span.get('low', nearest)) <= nearest, float(span.get('high', farthest)) >= farthest)
+
+
+def _bounded(span, unit: str, low: float, high: float) -> dict:
+    """La plage traduite `[low, high]` dans `unit`, ses bouts ouverts gardés ouverts, arrondie comme
+    elle est montrée, l'inversion gardée."""
+    open_low, open_high = _span_is_open(span)
+    if unit == DEPTH_UNIT_METRES:
+        nearest, farthest = DEPTH_SPAN_M
+        low = nearest if open_low else min(farthest, max(nearest, depth_shown(low)))
+        high = farthest if open_high else min(farthest, max(nearest, depth_shown(high)))
+    else:
+        low = 0 if open_low else int(round(min(DEPTH_SCALE, max(0, low))))
+        high = DEPTH_SCALE if open_high else int(round(min(DEPTH_SCALE, max(0, high))))
+    out = {k: v for k, v in span.items() if k == 'outside'}
+    out.update(low=low, high=high, unit=unit)
+    return out
+
+
+def _by_extent(span, doc: dict, unit: str):
+    """Le repli de `convert_depth_span` : la correspondance par l'ÉTENDUE d'un document en mètres
+    (`_depth_positions` : la position d'une distance entre l'objet le plus proche et le plus
+    lointain, log). Sans document en mètres, `span` tel quel."""
     from math import exp, log
-    if not span or _span_unit(span) == unit or not doc.get('depth_metric'):
+    if not doc.get('depth_metric'):
         return span
     depths = _measured_depths(doc)
     if not depths or max(depths.values()) <= min(depths.values()):
         return span
     near, far = min(depths.values()), max(depths.values())
     nearest, farthest = DEPTH_SPAN_M
-    out = {k: v for k, v in span.items() if k == 'outside'}
     if unit == DEPTH_UNIT_RELATIVE:
-        def position(metres, end):
-            if metres <= nearest or metres >= farthest:
-                return end
-            return int(round(min(DEPTH_SCALE, max(0, DEPTH_SCALE * (log(metres) - log(near))
-                                                  / (log(far) - log(near))))))
-        out.update(low=position(float(span.get('low', nearest)), 0),
-                   high=position(float(span.get('high', farthest)), DEPTH_SCALE))
+        def convert(metres):
+            return DEPTH_SCALE * (log(max(metres, 1e-6)) - log(near)) / (log(far) - log(near))
+        low, high = float(span.get('low', nearest)), float(span.get('high', farthest))
     else:
-        def metres(position, end):
-            if position <= 0 or position >= DEPTH_SCALE:
-                return end
-            return min(farthest, max(nearest, depth_shown(
-                near * exp(position / DEPTH_SCALE * (log(far) - log(near))))))
-        out.update(low=metres(float(span.get('low', 0)), nearest),
-                   high=metres(float(span.get('high', DEPTH_SCALE)), farthest))
-    out['unit'] = unit
-    return out
+        def convert(position):
+            return near * exp(position / DEPTH_SCALE * (log(far) - log(near)))
+        low, high = float(span.get('low', 0)), float(span.get('high', DEPTH_SCALE))
+    return _bounded(span, unit, convert(low), convert(high))
 
 
 _REQUEST_KEYS = ('attrs', 'rank', 'of')
