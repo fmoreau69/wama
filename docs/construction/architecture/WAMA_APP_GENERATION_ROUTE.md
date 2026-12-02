@@ -8929,8 +8929,10 @@ de mots et une piste d'oculométrie).
 >   l'écrire. Le menu garde l'état d'une card que la file rafraîchit (`replaceWith`), et n'offre
 >   le geste que dans une app dont un process compose les cards dérivées. ⏳ les cards d'un lot
 >   composé (les calques), l'export d'un lot, ~~`remix_without` (« Pistes à retirer ») qui dit
->   encore le même retrait par un réglage~~ (retiré, R270), la jumelle `composer_01` (sa refusion ignore l'état ;
->   le geste ne lui est pas offert), l'état rendu par le serveur dans le gabarit de la card.
+>   encore le même retrait par un réglage~~ (retiré le 01/12, R270 — ANNULÉ le 02/12 : le réglage
+>   est devenu LE fait, ci-dessous), la jumelle `composer_01` (générée avant : sa refusion lit
+>   « Pistes à retirer » comme avant, le geste ne lui est pas offert tant qu'elle n'est pas
+>   régénérée), l'état rendu par le serveur dans le gabarit de la card.
 > - *La card qui porte un lot de calques a pour résultat la composition des cards ACTIVES, dans
 >   l'ordre du lot* (en parallèle, la loi de la marche 4) : composée en direct dans l'aperçu (comme
 >   la table de mixage des pistes), un fichier n'est produit qu'à l'export ; désactiver un calque
@@ -9017,8 +9019,29 @@ de mots et une piste d'oculométrie).
 >   (`stem_mix`, résidu gardé) — concile en six chapeaux du même jour : trois avis exploitables
 >   (faits, intuition, bénéfices), la critique hors sujet, les idées en échec (modèle Albert
 >   retiré, 404) ; la synthèse garde la soustraction, propose UN champ et un mode « Retirer /
->   Conserver » et une note sur le résidu selon le modèle de séparation. ⏳ décision de Fabien sur
->   le mode « Conserver » et la note.
+>   Conserver » et une note sur le résidu selon le modèle de séparation. ✅ Fabien, le même jour :
+>   « Ok pour la soustraction ». ⏳ décision de Fabien sur le mode « Conserver » et la note.
+>   **Revérification du 2026-12-02** (relecteur neuf, après la relance) — ramené : ① les DROITS
+>   (le geste écrit la card SOURCE : il faut pouvoir la modifier aussi, route et outil) ; ② UNE
+>   découpe et UNE règle de nom pour le réglage (`derived_cards.part_names`, `names_part` : le
+>   rôle ou le libellé, sans la casse), lues par l'état des cards ET par la refusion
+>   (`removed_stems`) — elles divergeaient (« Batterie; Voix » retirait deux pistes que leurs
+>   cards montraient actives ; « Voix », libellé de `vocals` et de `voice`, faisait refuser la
+>   piste `voice`) ; ③ l'écriture par l'écrivain de réglages DÉCLARÉ (`write_element_settings`),
+>   sous verrou de la ligne — le premier jet posait la valeur par `setattr`, sur un constat
+>   périmé (un texte vidé EST une valeur depuis le 25/11, `param_schema.emptied_values`) ; ④ la
+>   file RELIT l'état quand une card entière y arrive, et la card source est redemandée après le
+>   geste : sa ⚙, préremplie d'un `remix_without` d'avant, effaçait la désactivation à
+>   l'enregistrement ; ⑤ l'état se lit sur le pipeline DÉCLARÉ (plus de requête par card).
+>   Gardes : le scénario « un seul lancement » joué (`composer.tests_parts`), le Studio et l'outil
+>   d'ajout mesurés, chaque surface qui compose, le générateur (`tests_codegen_agreement`).
+>   Restes nommés : une card DÉSACTIVÉE puis SUPPRIMÉE laisse son nom dans le réglage (la piste
+>   reste retirée ; une fois son fichier purgé, la refusion refuse en nommant la piste, et le
+>   réglage se corrige à la ⚙) ; la TABLE DE MIXAGE montre une piste retirée sans pouvoir la
+>   rendre (avant le 01/12, un niveau 0 l'écrivait dans le réglage ; depuis, un niveau 0 est un
+>   niveau) — ⏳ décision de Fabien : un bouton « Désactiver / Réactiver » par piste, qui écrit le
+>   même réglage ; le manifeste d'app du composer (`manifest_export --check` : 11 pertes, dont
+>   celles d'autres sessions) et la jumelle `composer_01`, à régénérer ensemble.
 >
 > **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
 > - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait

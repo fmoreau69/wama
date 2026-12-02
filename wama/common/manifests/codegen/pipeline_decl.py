@@ -150,7 +150,9 @@ def process_specs(pipeline: dict) -> list:
             'writes': list(declared.get('writes') or []),
             'from_selection': declared.get('from_selection', ''),
             'cut_inputs': list(declared.get('cut_inputs') or []),
-            'composes_derived': str(declared.get('composes_derived') or ''),
+            # Le NOM d'un réglage (2026-12-02) ; la première forme, un booléen, ne nomme rien.
+            'composes_derived': (declared.get('composes_derived')
+                                 if isinstance(declared.get('composes_derived'), str) else ''),
         })
     return out
 

@@ -117,6 +117,62 @@ def check_family_gestures(surface, field):
         InputProvenance.objects.filter(pk__in=stale).delete()
 
 
+#: L'état d'une card dérivée et de sa source, dans la page ET au serveur (la route commune).
+_ACTIVITY_JS = """async ([source, part, label]) => {
+    const card = document.querySelector('.wama-derived .wama-card[data-id="' + part + '"]:not(.is-batch)');
+    const queue = card && card.closest('[data-wama-dnd][data-card-active-url]');
+    const under = card && card.closest('.wama-derived[data-derived-of="' + source + '"]');
+    const holder = [...document.querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
+        .filter(c => !(under && under.contains(c)))[0];
+    let served = null;
+    if (queue) {
+        const r = await fetch(queue.dataset.cardActiveUrl + '?ids=' + part, {headers: {Accept: 'application/json'}});
+        served = r.ok ? ((await r.json()).inactive || []).includes(String(part)) : null;
+    }
+    const gear = holder && holder.querySelector('.settings-btn, [data-action="settings"]');
+    return {shown: !!(card && card.classList.contains('wama-card-inactive')), served: served,
+            probed: !!(holder && holder.__wamaProbe),
+            gear: gear ? Object.values(gear.dataset).some(v => String(v).toLowerCase().split(/[,;\\n]+/)
+                             .map(s => s.trim()).includes(String(label).toLowerCase())) : null};
+}"""
+
+
+def _turned_off_and_on(page, source_id, part_id, label) -> list:
+    """« Désactiver » puis « Réactiver » une card dérivée, par son menu (clic droit) : l'état montré
+    sur la card, l'état que le SERVEUR dit, la card SOURCE redemandée (sa ⚙ porte le réglage que le
+    geste a écrit — sinon elle l'effacerait à l'enregistrement), puis le retour."""
+    args = [source_id, part_id, label]
+    card = f'.wama-derived .wama-card[data-id="{part_id}"]:not(.is-batch)'
+    verdicts = []
+    for entry, off in (('Désactiver', True), ('Réactiver', False)):
+        # Un repère sur le NŒUD de la card source : absent après le geste, la card a été remplacée.
+        page.evaluate("""([source, part]) => {
+            const under = document.querySelector('.wama-derived[data-derived-of="' + source + '"]');
+            [...document.querySelectorAll('.wama-card[data-id="' + source + '"]:not(.is-batch)')]
+                .filter(c => !(under && under.contains(c))).forEach(c => { c.__wamaProbe = true; });
+        }""", [source_id, part_id])
+        page.locator(card).first.click(button='right', timeout=10000)
+        try:
+            page.wait_for_selector('.wama-card-menu:visible', timeout=8000)
+            page.locator(f'.wama-card-menu .wama-cm-item:has-text("{entry}")').first.click(timeout=8000)
+            page.wait_for_function(
+                """([sel, off]) => { const c = document.querySelector(sel);
+                                     return !!c && c.classList.contains('wama-card-inactive') === off; }""",
+                arg=[card, off], timeout=10000)
+        except Exception as exc:
+            verdicts.append((False, f'« {entry} » du menu de la card : {type(exc).__name__}'))
+            return verdicts
+        page.wait_for_timeout(1500)         # la source redemandée, puis la relecture de l'état
+        seen = page.evaluate(_ACTIVITY_JS, args)
+        verdicts.append((seen['shown'] is off and seen['served'] is off,
+                         f'« {entry} » : la card le montre ({seen["shown"]}) et le serveur le dit '
+                         f'({seen["served"]})'))
+        verdicts.append((not seen['probed'] and seen['gear'] in (off, None),
+                         f'« {entry} » : la card source est redemandée (remplacée : {not seen["probed"]}), '
+                         f'sa ⚙ porte le réglage écrit ({seen["gear"]})'))
+    return verdicts
+
+
 def _played(surface, field, app, path, jeton):
     """Le passage lui-même : montage gardé, gestes, verdict."""
     from playwright.sync_api import sync_playwright
@@ -126,6 +182,7 @@ def _played(surface, field, app, path, jeton):
         # jumelle s'ouvre sous le compte dev — montée sous le compte standard, sa file était vide.
         source, lot, stem, inner, cards = _mount_family(surface, field, _test_account_id(app))
         ids = [source.pk, lot.pk, inner.pk]
+        part_label = cards[1].derived_label or cards[1].derived_role     # lu AVANT le navigateur
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -191,6 +248,10 @@ def _played(surface, field, app, path, jeton):
                             page.wait_for_selector('.modal.show', state='detached', timeout=8000)
                         page.wait_for_timeout(500)
                     verdicts.append((shown, f'⚙ {label} ouvre sa modale'))
+                # « Désactiver » puis « Réactiver » une card du lot rangé (2026-12-02) — là où la
+                # file l'offre (un process de l'app compose ses cards dérivées).
+                if page.evaluate("() => !!document.querySelector('[data-wama-dnd][data-card-active-url]')"):
+                    verdicts += _turned_off_and_on(page, source.pk, cards[1].pk, part_label)
                 # ⧉ du lot rangé puis 🗑 du doublon : la source et son lot restent.
                 before = state['lots']
                 with page.expect_navigation(wait_until='load', timeout=30000):

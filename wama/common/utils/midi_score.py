@@ -134,16 +134,15 @@ def instrument_keys(text: str) -> list:
     à l'envers (2026-11-13, les pistes demandées à un séparateur par requête) : un libellé français
     connu donne sa clé (« Cordes » → `string ensemble`), le premier du vocabulaire quand deux clés
     le partagent ; un nom inconnu est gardé tel quel, en minuscules — un modèle par requête sait le
-    lire. Séparateurs : virgule, point-virgule, retour à la ligne ; doublons retirés."""
-    import re
+    lire. La découpe est celle des listes de parties (`derived_cards.part_names` : virgule,
+    point-virgule, retour à la ligne) ; doublons retirés."""
+    from wama.common.utils.derived_cards import part_names
     by_label = {}
     for key, label in INSTRUMENT_LABELS.items():
         by_label.setdefault(label.lower(), key)
     keys = []
-    for raw in re.split(r'[,;\n]+', text or ''):
-        word = ' '.join(raw.split()).lower()
-        if not word:
-            continue
+    for raw in part_names(text):
+        word = raw.lower()
         key = word if word in INSTRUMENT_LABELS else by_label.get(word, word)
         if key not in keys:
             keys.append(key)

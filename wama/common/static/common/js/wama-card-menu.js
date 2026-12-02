@@ -579,6 +579,24 @@
         });
     }
 
+    /** La card SOURCE d'une card dérivée, redemandée au serveur (2026-12-02) : le geste vient
+     *  d'écrire un de ses réglages — ce que ses process montrent (« périmé ») en dépend. La file
+     *  dit la source (`data-derived-of`) et l'adresse d'une card (`data-card-url`) ; le
+     *  remplacement est celui de tout réglage enregistré (`WamaApp.fetchCard`). */
+    function refreshSourceCard(card) {
+        var under = card.closest('.wama-derived[data-derived-of]');
+        var queue = file(card);
+        if (!under || !queue || !global.WamaApp || !WamaApp.fetchCard) return;
+        var id = under.dataset.derivedOf;
+        var source = Array.prototype.filter.call(
+            queue.querySelectorAll('.wama-card[data-id="' + id + '"]:not(.is-batch)'),
+            function (c) { return !under.contains(c); })[0];
+        var entry = source && source.closest('[data-card-url]');
+        if (!entry) return;
+        WamaApp.fetchCard(entry.dataset.cardUrl, id)
+            .then(function (fresh) { if (fresh && source.isConnected) source.replaceWith(fresh); });
+    }
+
     function cardActiveEntry(card, d) {
         if (!d.cardActiveUrl || !card.dataset.id || !card.closest('.wama-derived')) return null;
         var inactive = card.classList.contains(INACTIVE_CLASS);
@@ -595,12 +613,46 @@
                         var queue = file(card), key = queue && activityKey(queue, card.dataset.id);
                         if (key) { if (res.active) inactiveKeys.delete(key); else inactiveKeys.add(key); }
                         card.classList.toggle(INACTIVE_CLASS, !res.active);
+                        if (res.changed) refreshSourceCard(card);
                         dire(res.active ? 'Réactivée : elle entre de nouveau dans ce que compose sa card.'
                                         : 'Désactivée : ce que compose sa card se fait sans elle — '
                                           + 'rien n’est retiré.', 'ok');
                     });
             },
         };
+    }
+
+    var REREAD_AFTER_MS = 400;         // une rafale de cards remplacées, puis UNE relecture
+
+    /** Lit les cards dérivées DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
+     *  ces cards : ce que le serveur dit fait foi (une card réactivée ailleurs redevient active). */
+    function readInactive(queue) {
+        var cards = Array.prototype.slice.call(
+            queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)'));
+        if (!cards.length) return;
+        var ids = cards.map(function (c) { return c.dataset.id; });
+        fetch(queue.dataset.cardActiveUrl + '?ids=' + encodeURIComponent(ids.join(',')),
+              { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (res) {
+                if (!res) return;
+                ids.forEach(function (id) { inactiveKeys.delete(activityKey(queue, id)); });
+                (res.inactive || []).forEach(function (id) {
+                    inactiveKeys.add(activityKey(queue, id));
+                });
+                applyInactive(queue);
+            })
+            .catch(function () { /* état non lu : les cards gardent l'état retenu */ });
+    }
+
+    /** Une card ENTIÈRE est-elle arrivée dans la file (remplacée par un rafraîchissement, née) ? */
+    function cardCameIn(records) {
+        return records.some(function (record) {
+            return Array.prototype.some.call(record.addedNodes || [], function (node) {
+                return node.nodeType === 1 && ((node.matches && node.matches('.wama-card'))
+                    || (node.querySelector && node.querySelector('.wama-card')));
+            });
+        });
     }
 
     /** Les cards dérivées DÉSACTIVÉES d'une file, marquées au chargement — UNE requête par file. */
@@ -610,23 +662,19 @@
             // reprend l'état retenu : un changement de classe n'est pas un ajout de nœud, l'observateur
             // ne se relance pas lui-même.
             if (global.MutationObserver) {
-                new MutationObserver(function () { applyInactive(queue); })
-                    .observe(queue, { childList: true, subtree: true });
-            }
-            var cards = Array.prototype.slice.call(
-                queue.querySelectorAll('.wama-derived .wama-card[data-id]:not(.is-batch)'));
-            if (!cards.length) return;
-            var ids = cards.map(function (c) { return c.dataset.id; });
-            fetch(queue.dataset.cardActiveUrl + '?ids=' + encodeURIComponent(ids.join(',')),
-                  { headers: { 'Accept': 'application/json' } })
-                .then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (res) {
-                    ((res && res.inactive) || []).forEach(function (id) {
-                        inactiveKeys.add(activityKey(queue, id));
-                    });
+                var again = null;
+                new MutationObserver(function (records) {
                     applyInactive(queue);
-                })
-                .catch(function () { /* état non lu : les cards restent montrées actives */ });
+                    // L'état est un RÉGLAGE de la card source (2026-12-02), que sa ⚙, la sélection
+                    // ou l'assistant changent aussi : la file remplace alors la card source — on
+                    // RELIT l'état de ses cards, une fois la rafale passée. Un avancement qui
+                    // réécrit un texte n'est pas une card qui arrive : aucune relecture.
+                    if (!cardCameIn(records || [])) return;
+                    clearTimeout(again);
+                    again = setTimeout(function () { readInactive(queue); }, REREAD_AFTER_MS);
+                }).observe(queue, { childList: true, subtree: true });
+            }
+            readInactive(queue);
         });
     }
 

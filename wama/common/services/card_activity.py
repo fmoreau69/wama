@@ -15,11 +15,12 @@ retirer » pour la refusion du composer). Ce réglage EST l'état :
   • il se règle comme tout réglage du schéma — volet, ⚙ d'une card ou d'un lot, Studio, assistant —
     avant comme après la naissance des parties ;
   • désactiver une card dérivée y AJOUTE son nom (`derived_label`, sinon son rôle), la réactiver
-    l'en RETIRE — écrit sur la source, suivi de ce que tout enregistrement de réglages entraîne
-    (`batch_views.settings_saved`) ;
+    l'en RETIRE — par l'écrivain de réglages déclaré de l'app (`batch_views.write_element_settings`,
+    celui de sa ⚙, du Studio et de la sélection) ;
   • l'état d'une card s'y LIT (son rôle ou son libellé y figure, sans tenir compte de la casse).
-Le réglage est une liste de noms séparés par des virgules ; ce qu'un nom désigne pour l'app (un
-libellé du vocabulaire des instruments) reste sa lecture à elle (`composer.tasks.removed_stems`).
+Le réglage est une liste TAPÉE de noms ; sa découpe et ce qu'un nom désigne sont UNE règle, celle
+des cards dérivées (`derived_cards.part_names`, `names_part` : le rôle ou le libellé de la partie,
+sans la casse) — la glu qui compose lit le réglage par elle aussi (`composer.tasks.removed_stems`).
 Une card dont la source ne compose rien est active, et ne se désactive pas : le geste n'est offert
 que là où un process compose (`wama_actions._card_active_url`).
 """
@@ -36,21 +37,23 @@ def composing_setting(card) -> tuple:
     source = getattr(card, 'derived_from', None) if getattr(card, 'derived_from_id', None) else None
     if source is None:
         return None, ''
-    from wama.common.services.process_pipeline import pipeline_of
-    pipeline = pipeline_of(source)
+    # Le pipeline DÉCLARÉ par l'app, pas celui de la card (`pipeline_of`) : ce qu'une card ajoute à
+    # son pipeline ne peut pas composer (`process_pipeline._NOT_ADDABLE`), et lire l'ajout de chaque
+    # source coûtait une requête par card à chaque chargement de file.
+    from wama.common.services.process_pipeline import app_pipeline
+    pipeline = app_pipeline(source._meta.app_label)
     for spec in (pipeline.specs if pipeline else ()):
         if isinstance(spec.composes_derived, str) and spec.composes_derived:
             return source, spec.composes_derived
     return None, ''
 
 
-def _names(value) -> list:
-    return [token.strip() for token in str(value or '').split(',') if token.strip()]
-
-
-def _own_names(card) -> set:
-    return {str(name).casefold() for name in (getattr(card, 'derived_role', ''),
-                                             getattr(card, 'derived_label', '')) if name}
+def _named(card, value) -> bool:
+    """Le réglage `value` nomme-t-il cette card ? La découpe et la règle communes des parties
+    (`derived_cards.part_names`, `names_part`) : son rôle ou son libellé, sans la casse."""
+    from wama.common.utils.derived_cards import names_part, part_names
+    role, label = getattr(card, 'derived_role', ''), getattr(card, 'derived_label', '')
+    return any(names_part(name, role, label) for name in part_names(value))
 
 
 def is_active(card) -> bool:
@@ -59,8 +62,7 @@ def is_active(card) -> bool:
     source, setting = composing_setting(card)
     if not setting:
         return True
-    own = _own_names(card)
-    return not any(name.casefold() in own for name in _names(getattr(source, setting, '')))
+    return not _named(card, getattr(source, setting, ''))
 
 
 def inactive_ids(items) -> set:
@@ -70,51 +72,36 @@ def inactive_ids(items) -> set:
 
 
 def set_active(card, active: bool) -> bool:
-    """Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté.
-    Rend True quand le réglage a changé. Lève `RuntimeError` en le disant quand rien ne compose
-    cette card."""
+    """Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté —
+    par l'écrivain de réglages DÉCLARÉ de l'app, celui de sa ⚙, de son lot, du Studio et de la
+    sélection (`batch_views.write_element_settings`), avec ses règles et ses refus. Rend True quand
+    le réglage a changé. Lève `RuntimeError` en le disant quand rien ne compose cette card, ou que
+    l'app refuse la valeur."""
+    from django.db import transaction
+
+    from wama.common.utils.batch_views import element_declaration, write_element_settings
+    from wama.common.utils.derived_cards import names_part, part_names
     source, setting = composing_setting(card)
     if not setting:
         raise RuntimeError("Rien ne compose cette card : elle ne se désactive pas.")
-    names = _names(getattr(source, setting, ''))
-    own = _own_names(card)
-    kept = [name for name in names if name.casefold() not in own]
-    wanted = kept if active else kept + [getattr(card, 'derived_label', '') or card.derived_role]
-    if wanted == names:
-        return False
-    # Le réglage est une liste de noms (un texte) : il s'écrit tel quel sur la source, puis ce que
-    # tout enregistrement de réglages entraîne (`batch_views.settings_saved`). L'écrivain de la ⚙
-    # (`write_element_settings`) n'est pas pris : il tient un champ VIDE pour « ne pas toucher » —
-    # la dernière partie réactivée ne viderait pas le réglage —, et il n'est inscrit qu'une fois
-    # les vues de l'app chargées (une tâche, l'assistant hors d'une page).
-    from wama.common.utils.batch_views import settings_saved
-    setattr(source, setting, ', '.join(wanted))
-    source.save(update_fields=[setting])
-    settings_saved(source, [setting])
+    role, label = card.derived_role, getattr(card, 'derived_label', '')
+    element_declaration(type(source))        # un processus sans les vues de l'app les charge
+    # Lire, modifier, écrire sous VERROU de la ligne de la source : deux cards désactivées au même
+    # instant (deux onglets, l'assistant et la page) écrivent le même réglage — sans lui, la
+    # seconde écriture effaçait la première.
+    with transaction.atomic():
+        fresh = type(source).objects.select_for_update().get(pk=source.pk)
+        names = part_names(getattr(fresh, setting, ''))
+        kept = [name for name in names if not names_part(name, role, label)]
+        wanted = kept if active else kept + [label or role]
+        if wanted == names:
+            return False
+        value = ', '.join(wanted)
+        try:
+            # Vide compris : pour un réglage de texte, le vide est une valeur
+            # (`param_schema.emptied_values`) — la dernière partie réactivée vide le réglage.
+            write_element_settings(fresh, {setting: value})
+        except (ValueError, LookupError) as refused:
+            raise RuntimeError(str(refused)) from refused
+    setattr(source, setting, value)          # la source déjà chargée par l'appelant suit
     return True
-
-
-# ── TRANSITION jusqu'à la relance de WAMA (2026-12-02) ───────────────────────────────────────────
-# Le code EN SERVICE (gunicorn, workers démarrés avant ce changement) appelle encore deux noms de la
-# première forme, et importe ce module au moment de l'appel, donc LE FICHIER DE L'ARBRE : sans eux,
-# toute suppression de card répondait 500 (`release_card_files` → `forget`, alerte d'une session
-# sœur, mesurée au navigateur). Ils répondent selon la règle d'aujourd'hui. À RETIRER après la
-# relance (aucun appelant dans le code de l'arbre : `git grep "card_activity.forget"`).
-
-def forget(item) -> int:
-    """Transition : la card part — plus aucune ligne à retirer (l'état vit dans le réglage de sa
-    source). Rend 0."""
-    return 0
-
-
-def inactive_roles(source) -> list:
-    """Transition : les rôles (triés) des cards dérivées de `source` qui sont désactivées."""
-    related = getattr(source, 'derived_cards', None)
-    if related is None or getattr(source, 'pk', None) is None:
-        return []
-    try:
-        derived = list(related.all())
-    except Exception:
-        logger.warning("[card_activity] cards dérivées de %s illisibles", source, exc_info=True)
-        return []
-    return sorted({d.derived_role for d in derived if d.derived_role and not is_active(d)})

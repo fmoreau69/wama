@@ -423,7 +423,7 @@ class StemSeparationTest(_InputProcessCase):
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         voice, rate = self._real_audio(gen)
         # The drums leave the remix by turning their CARD off (2026-12-01, « une refusion ne prend
-        # que les cards actives » — the setting « Pistes à retirer » is retired).
+        # que les cards actives ») — which WRITES « Pistes à retirer » (2026-12-02, one fact).
         card_activity.set_active(self._stems(gen)['drums'], False)
         ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True)
         gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
@@ -462,12 +462,36 @@ class StemSeparationTest(_InputProcessCase):
         original, _ = sf.read(str(Path(self.tmp) / gen.melody_reference.name), always_2d=True)
         self.assertLess(float(np.abs(same.T - original).max()), 1e-6)
 
+    def test_separating_then_remixing_without_a_stem_is_one_launch(self):
+        """2026-12-02 (Fabien : « on rétablit le studio mais parfaitement aligné ») : what the
+        retirement of « Pistes à retirer » had taken from the Studio, the add tool and the lots —
+        the setting given at the card's BIRTH, before any stem card exists, and ONE launch that
+        separates then remixes without that stem. The stem cards are born showing it."""
+        import numpy as np
+        from wama.common.services import card_activity
+        mixed = []
+
+        def fake_mix(original, stems, gains):
+            mixed.append(dict(gains))
+            return np.zeros((2, 64)), 44100
+
+        with mock.patch('wama.common.utils.stem_mix.mix', side_effect=fake_mix):
+            gen = self._run(separate_stems=True, remix_stems=True, remix_without='batterie',
+                            melody_reference=self._cover())
+        states = self._states(gen)
+        self.assertEqual((JOB_SUCCESS, JOB_SUCCESS), (states['separate'], states['remix']),
+                         gen.error_message)
+        self.assertEqual([{'vocals': 1.0, 'drums': 0.0}], mixed, 'the stem named ahead is left aside')
+        self.assertTrue(ComposerGeneration.objects.get(pk=gen.pk).remix_audio)
+        self.assertEqual({'vocals': True, 'drums': False},
+                         {role: card_activity.is_active(card) for role, card in self._stems(gen).items()})
+
     def test_chosen_stems_are_remixed_from_a_right_click_on_them(self):
         """2026-11-16, Fabien : « sélection multiple des pistes à refusionner et le clic droit ». The
         common route (`api_process_on_selection`) reads what the step DECLARES it takes from a
-        selection (`ProcessSpec.from_selection`) : the chosen stems' cards are ACTIVE, the others
-        turned OFF (2026-12-01, `card_activity` — « une refusion ne prend que les cards actives »),
-        then the ▶ of the step on the ORIGIN card.
+        selection (`ProcessSpec.from_selection`) : the stems NOT chosen are written in « Pistes à
+        retirer » (2026-12-02, one fact) — their cards show turned OFF, the chosen ones active
+        (`card_activity`) —, then the ▶ of the step on the ORIGIN card.
         Refused, and said : cards from two songs, a card that is no stem, every stem chosen, and
         a step that does not start from a selection."""
         from django.urls import reverse
@@ -521,6 +545,12 @@ class StemSeparationTest(_InputProcessCase):
         self.assertEqual({'vocals': 1.0, 'drums': 0.0}, remix_gains(stems, 'batterie', {'drums': '1.5'}))
         with self.assertRaisesRegex(RuntimeError, 'Piano'):
             remix_gains(stems, 'Piano')
+        # A name designates the stem whose KEY or LABEL it equals, whatever the case — the rule
+        # that tells each stem card's state (`derived_cards.names_part`), read with the same
+        # splitting (`part_names`). Through the whole vocabulary, a label two keys share (« Voix » :
+        # `vocals`, `voice`) came back as the first, and the stem `voice` was refused.
+        self.assertEqual({'voice': 0.0, 'drums': 0.0},
+                         remix_gains({'voice': 'v.wav', 'drums': 'd.wav'}, 'Voix;\nDRUMS'))
         # The LEVELS of the live mix (2026-11-17) : a gain per stem, written as text ; a stem the
         # separation no longer gives is nothing to set.
         self.assertEqual({'vocals': 0.5, 'drums': 1.25},
@@ -635,12 +665,8 @@ class StemSeparationTest(_InputProcessCase):
         remix = PIPELINE.spec('remix')
         self.assertEqual((True, False), (PIPELINE.applies(remix, fresh), PIPELINE.applies(remix, drums)),
                          'not separated yet : the remix can be asked with the separation')
-        # … and WHAT it leaves aside, in the same launch (2026-12-02 : the retirement of the
-        # setting had taken that from the Studio, the assistant and the lots) — before any card of
-        # stem exists, the setting is there, in the card's ⚙ as in the add tool's schema.
-        self.assertNotIn('remix_without', inapplicable_settings(fresh))
-        from wama.common.utils.param_schema import schema_for_app
-        self.assertIn('remix_without', {p['name'] for p in schema_for_app('composer')})
+        # … and WHAT it leaves aside, in the same launch : played by
+        # `test_separating_then_remixing_without_a_stem_is_one_launch`.
         self.client.force_login(self.user)
         config = self.client.get(f'/common/surface/composer/score/{drums.pk}/').context['config']
         self.assertEqual({'separate', 'remix'}, set(config['excluded']) & {'separate', 'remix'})

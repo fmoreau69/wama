@@ -4095,8 +4095,11 @@ MECHANISMS = (
               "« Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout "
               "réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / "
               "Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route "
-              "`common:api_card_active`, outil `set_card_active`), LU sur la card ; il périme le "
-              "process comme tout réglage surveillé. La première forme (une table `InactiveCard`, "
+              "`common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages "
+              "déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU "
+              "sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la "
+              "liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle "
+              "ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, "
               "seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition "
               "d'un lot), l'export d'un lot",
               'wama/common/services/card_activity.py',

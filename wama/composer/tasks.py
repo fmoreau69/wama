@@ -502,17 +502,25 @@ def _separate(gen, ctx):
 
 def removed_stems(stems, without: str) -> list:
     """Les pistes que la refusion laisse de côté : celles que nomme « Pistes à retirer »
-    (`remix_without`, libellés du vocabulaire commun ou clés, `midi_score.instrument_keys`) — LE
-    fait, porté par la card du morceau (2026-12-02, décision de Fabien : la seule vérité, que la
-    désactivation d'une card de piste ÉCRIT, `card_activity`, comme le faisait la sélection). Un
-    nom qu'aucune piste ne porte est refusé en le disant — jamais un retrait silencieusement sans
+    (`remix_without`) — LE fait, porté par la card du morceau (2026-12-02, décision de Fabien : la
+    seule vérité, que la désactivation d'une card de piste ÉCRIT, `card_activity`, comme le faisait
+    la sélection). Un nom désigne la piste dont il égale la clé ou le libellé, sans la casse : la
+    règle des cards dérivées (`derived_cards.names_part`), celle qui dit l'état de chaque card de
+    piste — la refusion et les cards ne peuvent pas lire le réglage différemment (la première
+    forme passait par le vocabulaire entier, `instrument_keys` : un libellé que deux clés
+    partagent, « Voix », revenait à la première et la piste `voice` était refusée). Un nom
+    qu'aucune piste ne porte est refusé en le disant — jamais un retrait silencieusement sans
     effet."""
-    from wama.common.utils.midi_score import instrument_keys, instrument_label
-    removed = list(instrument_keys(without or ''))
-    unknown = [key for key in removed if key not in stems]
+    from wama.common.utils.derived_cards import names_part, part_names
+    from wama.common.utils.midi_score import instrument_label
+    names = part_names(without)
+    removed = [key for key in stems
+               if any(names_part(name, key, instrument_label(key)) for name in names)]
+    unknown = [name for name in names
+               if not any(names_part(name, key, instrument_label(key)) for key in stems)]
     if unknown:
         have = ', '.join(instrument_label(key) for key in stems)
-        raise RuntimeError(f"Pistes à retirer inconnues : {', '.join(instrument_label(k) for k in unknown)}"
+        raise RuntimeError(f"Pistes à retirer inconnues : {', '.join(unknown)}"
                            f" — pistes de la card : {have}.")
     return removed
 
@@ -634,7 +642,7 @@ def remix_from_selection(gen, roles) -> dict:
         raise ValueError(f"Pas une piste séparée : {', '.join(odd)} — choisir parmi "
                          f"{', '.join(instrument_label(s) for s in stems)}.")
     if set(stems) <= set(roles):
-        # Rien à retirer : ce serait le morceau d'origine — et un réglage vide ne s'écrit pas.
+        # Rien à retirer : ce serait le morceau d'origine.
         raise ValueError("Toutes les pistes sont choisies : " + REMIX_UNCHANGED)
     # Les choisies restent TELLES QUELLES : les niveaux d'un mixage d'avant ne s'y appliquent plus.
     return {'remix_stems': True, 'remix_levels': None,

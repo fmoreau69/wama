@@ -408,10 +408,12 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
         Same for the steps that IMPOSE a process when switched on (`required_by_steps`,
         2026-11-18) : a twin without them would not level before denoising. And for the inputs a
         process receives AS THE CARD CUT THEM (`cut_inputs`, 2026-11-29) : a twin without them
-        would process the whole file under a card that masks a part of it."""
+        would process the whole file under a card that masks a part of it. And for the SETTING
+        that tells the states of the derived cards a process composes (`composes_derived`,
+        2026-12-02) : a twin without it would not offer « Désactiver » on its parts."""
         from wama.common.manifests.codegen.function_specs_gen import render_function_specs
         from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
-        for field in ('domains', 'required_by_steps', 'cut_inputs'):
+        for field in ('domains', 'required_by_steps', 'cut_inputs', 'composes_derived'):
             measured = 0
             for app, manifest in self.manifests.items():
                 pipeline, _ = declared_pipeline(app)
@@ -427,7 +429,8 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
                     with self.subTest(field=field, app=app, process=spec['key']):
                         measured += bool(spec[field])
                         if spec[field]:
-                            self.assertIn(f"{field}={tuple(spec[field])!r}", line)
+                            written = spec[field] if isinstance(spec[field], str) else tuple(spec[field])
+                            self.assertIn(f"{field}={written!r}", line)
                         else:
                             self.assertNotIn(f'{field}=', line)
             self.assertTrue(measured, f'no manifest declares `{field}`: nothing measured')

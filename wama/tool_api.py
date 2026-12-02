@@ -3977,7 +3977,9 @@ def set_card_active(user, app: str, pk, active: bool) -> dict:
     the composer leaves the mix, a layer leaves what its holder composes. The item keeps its place,
     its settings and its files; turning it back on brings it back. What the holder composes from
     its items reads this state (the composer's remix of its separated tracks), and a result already
-    made becomes outdated.
+    made becomes outdated. This state IS a setting of the holder — the one that names the items
+    left aside (the composer's `remix_without`, « Pistes à retirer ») : turning an item off adds its
+    name there, and that setting can be given ahead, before the items exist (add_to_<app>).
 
     Args:
         app:    app id the item belongs to.
@@ -3998,7 +4000,9 @@ def set_card_active(user, app: str, pk, active: bool) -> dict:
     instance = model.objects.filter(pk=pk).first()
     if instance is None:
         return {'error': f"Élément #{pk} introuvable dans '{app}'."}
-    if not can_edit(user, instance):
+    # Le geste écrit un réglage de la card SOURCE (2026-12-02) : il faut pouvoir la modifier aussi.
+    holder = card_activity.composing_setting(instance)[0]
+    if not can_edit(user, instance) or (holder is not None and not can_edit(user, holder)):
         return {'error': 'forbidden', 'hint': "Cet élément n'est pas modifiable par ce compte."}
     try:
         changed = card_activity.set_active(instance, bool(active))

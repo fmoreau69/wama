@@ -2725,12 +2725,14 @@ class ACardCarriesItsPipelineTest(TestCase):
         self.assertEqual([False, True, False], [p is not self.declared for p in pipelines])
 
 
-def _composing_surface():
-    """The first preview surface whose pipeline has a process that COMPOSES the derived cards of a
-    card (`ProcessSpec.composes_derived` naming a setting) and whose cards derive from one another
-    — `(app, model, setting)`, read from the registries, never named."""
+def _composing_surfaces() -> list:
+    """Every preview surface whose pipeline has a process that COMPOSES the derived cards of a card
+    (`ProcessSpec.composes_derived` naming a setting) and whose cards derive from one another —
+    `(app, model, setting)`, read from the registries, never named : a generated twin that declares
+    it is tried like the app it mirrors."""
     from wama.common.services.process_pipeline import app_pipeline
     from wama.common.utils.preview_utils import PreviewRegistry
+    found = []
     for app in sorted(PreviewRegistry.list_registered()):
         model = PreviewRegistry.get_model(app)
         pipeline = app_pipeline(app)
@@ -2740,8 +2742,21 @@ def _composing_surface():
             continue
         setting = next((s.composes_derived for s in pipeline.specs if s.composes_derived), '')
         if setting:
-            return app, model, setting
-    return None, None, ''
+            found.append((app, model, setting))
+    return found
+
+
+def _on_each_composing_surface(test):
+    """Runs the test once per composing surface, each with its own source card and part."""
+    import functools
+
+    @functools.wraps(test)
+    def run(self):
+        for app, model, setting in self.surfaces:
+            with self.subTest(app=app):
+                self._arrange(app, model, setting)
+                test(self)
+    return run
 
 
 class ACardTurnedOffTest(TestCase):
@@ -2752,14 +2767,19 @@ class ACardTurnedOffTest(TestCase):
     read on the card. The route and the tool are twins ; the gesture is offered only where a
     process composes."""
 
+    ROLE, OTHER_ROLE = 'witness part', 'other part'
+
     def setUp(self):
-        self.app, self.model, self.setting = _composing_surface()
-        if self.model is None:
+        self.surfaces = _composing_surfaces()
+        if not self.surfaces:
             self.skipTest('no surface whose process composes derived cards')
-        self.user = get_user_model().objects.create_superuser('card_off', password='x')
+
+    def _arrange(self, app, model, setting):
+        self.app, self.model, self.setting = app, model, setting
+        self.user = get_user_model().objects.create_superuser(f'card_off_{app}', password='x')
         self.source = _instance(self.model, self.user)
         self.part = _instance(self.model, self.user)
-        self.part.derived_from, self.part.derived_role = self.source, 'drums'
+        self.part.derived_from, self.part.derived_role = self.source, self.ROLE
         self.part.save(update_fields=['derived_from', 'derived_role'])
 
     def _source(self):
@@ -2768,6 +2788,7 @@ class ACardTurnedOffTest(TestCase):
     def _part(self):
         return self.model.objects.get(pk=self.part.pk)
 
+    @_on_each_composing_surface
     def test_the_state_of_a_part_is_the_setting_its_source_names(self):
         from wama.common.services import card_activity
         part = self._part()
@@ -2775,16 +2796,22 @@ class ACardTurnedOffTest(TestCase):
         self.assertTrue(card_activity.set_active(part, False))
         self.assertFalse(card_activity.set_active(self._part(), False), 'already off : unchanged')
         written = getattr(self._source(), self.setting)
-        self.assertIn((part.derived_label or 'drums').casefold(), written.casefold())
+        self.assertIn((part.derived_label or self.ROLE).casefold(), written.casefold())
         self.assertFalse(card_activity.is_active(self._part()))
         self.assertTrue(card_activity.set_active(self._part(), True))
         self.assertEqual('', getattr(self._source(), self.setting), 'the last one back : emptied')
         # The SAME fact set AHEAD (the Studio, the assistant, a lot) is read on the card.
-        self.model.objects.filter(pk=self.source.pk).update(**{self.setting: 'DRUMS'})
+        # A TYPED list : comma, semicolon or new line (`derived_cards.part_names`), the role or the
+        # label whatever the case (`names_part`) ; turning the card back on keeps the other names.
+        self.model.objects.filter(pk=self.source.pk).update(
+            **{self.setting: 'Another part;\n' + self.ROLE.upper()})
         self.assertFalse(card_activity.is_active(self._part()), 'its role, whatever the case')
+        self.assertTrue(card_activity.set_active(self._part(), True))
+        self.assertEqual('Another part', getattr(self._source(), self.setting))
         with self.assertRaisesMessage(RuntimeError, 'Rien ne compose'):
             card_activity.set_active(self._source(), False)
 
+    @_on_each_composing_surface
     def test_the_setting_is_reachable_ahead_and_outdates_what_composes(self):
         """The setting is a setting of the app's SCHEMA in every context (panel, card, lot) — the
         Studio's node and the assistant's add tool read the schema — and turning a part off
@@ -2796,6 +2823,16 @@ class ACardTurnedOffTest(TestCase):
         self.assertIn(self.setting, declared)
         self.assertTrue({'panel', 'item', 'batch'} <= set(declared[self.setting].get('contexts') or ()),
                         declared[self.setting].get('contexts'))
+        # The two surfaces that say everything BEFORE the parts exist : the Studio's node (its
+        # schema, `node_params.node_schema`) and the assistant's add tool (what it keeps of a call,
+        # `sanitize_tool_args`) — measured, not deduced from « they read the schema ».
+        from wama import tool_api
+        from wama.studio.services.node_params import node_schema
+        node = node_schema(self.app)
+        self.assertIsNotNone(node, 'the Studio offers the app')
+        self.assertIn(self.setting, {p['name'] for p in node['params']})
+        kept, ignored = tool_api.sanitize_tool_args(f'add_to_{self.app}', {self.setting: 'Witness'})
+        self.assertEqual(('Witness', []), (kept.get(self.setting), list(ignored)))
         pipeline = app_pipeline(self.app)
         spec = next(s for s in pipeline.specs if s.composes_derived == self.setting)
         before = pipeline.snapshot(spec, self._source())
@@ -2818,6 +2855,7 @@ class ACardTurnedOffTest(TestCase):
             offered += composes
         self.assertGreaterEqual(offered, 1, 'at least one app composes its derived cards')
 
+    @_on_each_composing_surface
     def test_the_route_and_the_tool_turn_it_off_for_who_may_edit_it(self):
         from django.urls import reverse
         from wama import tool_api
@@ -2830,7 +2868,7 @@ class ACardTurnedOffTest(TestCase):
                                  {'ids': f'{part.pk},999999'}).json()
         self.assertEqual([str(part.pk)], listed['inactive'])
         self.assertEqual(400, self.client.post(url, {'active': 'maybe'}).status_code)
-        other = get_user_model().objects.create_user('card_off_other', password='x')
+        other = get_user_model().objects.create_user(f'card_off_other_{self.app}', password='x')
         self.client.force_login(other)
         self.assertEqual(404, self.client.post(url, {'active': 'true'}).status_code)
         self.assertEqual([], self.client.get(reverse('common:api_card_active', args=[self.app, 0]),
@@ -2838,6 +2876,24 @@ class ACardTurnedOffTest(TestCase):
                          'a state is read only for the cards one may list')
         done = tool_api.set_card_active(self.user, self.app, part.pk, True)
         self.assertEqual((True, True), (done['active'], done['changed']), done)
+        # The gesture WRITES a setting of the SOURCE card : a part one may edit under a source one
+        # may not is refused, by the route as by the tool — and nothing is written.
+        own = _instance(self.model, other)
+        own.derived_from, own.derived_role = self.source, self.OTHER_ROLE
+        own.save(update_fields=['derived_from', 'derived_role'])
+        own_url = reverse('common:api_card_active', args=[self.app, own.pk])
+        self.assertEqual(404, self.client.post(own_url, {'active': 'false'}).status_code)
+        # The tool, past the APP's door (this account has none : its refusal would hide the one
+        # measured here) — refused on the ELEMENT (`hint`), its own part being editable.
+        with mock.patch.object(tool_api, '_refus_app', return_value=None):
+            refused = tool_api.set_card_active(other, self.app, own.pk, False)
+        self.assertEqual(('forbidden', True), (refused.get('error'), 'hint' in refused), refused)
+        self.assertEqual('', getattr(self._source(), self.setting))
+        # Nothing composes the source itself : a request without object, not a failure.
+        self.client.force_login(self.user)
+        self.assertEqual(400, self.client.post(
+            reverse('common:api_card_active', args=[self.app, self.source.pk]),
+            {'active': 'false'}).status_code)
 
 
 class AnAddedProcessRunsByTheCommonGlueTest(TestCase):

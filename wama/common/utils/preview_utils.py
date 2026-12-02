@@ -1137,9 +1137,9 @@ _ACTIVE_WORDS = {'true': True, '1': True, 'false': False, '0': False}
 def card_active(request, app_name: str, pk):
     """ACTIVER ou DÉSACTIVER une card dans ce qui la compose (2026-12-01, décision de Fabien : « on
     a qu'à la désactiver ») — jumelle de l'outil `set_card_active`. Adressée comme l'aperçu.
-      • POST `{active}` (formulaire ou JSON) : il faut pouvoir MODIFIER l'élément
-        (`scoping.editable_or_404`) ; la card reste à sa place avec ses réglages et ses fichiers
-        (`card_activity`) ;
+      • POST `{active}` (formulaire ou JSON) : il faut pouvoir MODIFIER l'élément ET sa card
+        source, dont le geste écrit le réglage (`scoping.editable_or_404`) ; la card reste à sa
+        place avec ses réglages et ses fichiers (`card_activity`) ;
       • GET `?ids=1,2,…` (`pk` 0) : `{inactive: [ids]}` parmi les cards que le compte peut voir
         (`scoping.listable_by`) — UNE requête pour que le menu de card montre les désactivées."""
     import json
@@ -1154,13 +1154,20 @@ def card_active(request, app_name: str, pk):
     if request.method == 'GET':
         ids = [i for i in (request.GET.get('ids') or '').split(',') if i.strip()][:500]
         try:
-            seen = list(listable_by(model_class.objects.filter(pk__in=ids), _viewer(request)))
+            cards = model_class.objects.filter(pk__in=ids)
+            if any(f.name == 'derived_from' for f in model_class._meta.get_fields()):
+                cards = cards.select_related('derived_from')    # l'état se lit sur la source
+            seen = list(listable_by(cards, _viewer(request)))
         except (ValueError, TypeError):
             return JsonResponse({'error': "Identifiants illisibles."}, status=400)
         return JsonResponse({'app': app_name, 'inactive': sorted(card_activity.inactive_ids(seen))})
     if request.method != 'POST':
         return JsonResponse({'error': 'GET ou POST.'}, status=405)
     instance = editable_or_404(model_class, _viewer(request), pk=pk)
+    # Le geste ÉCRIT un réglage de la card SOURCE (2026-12-02) : il faut pouvoir la modifier aussi.
+    holder = card_activity.composing_setting(instance)[0]
+    if holder is not None:
+        editable_or_404(type(holder), _viewer(request), pk=holder.pk)
     raw = request.POST.get('active')
     if raw is None:
         try:
@@ -1174,7 +1181,9 @@ def card_active(request, app_name: str, pk):
     try:
         changed = card_activity.set_active(instance, active)
     except RuntimeError as refused:
-        return JsonResponse({**result, 'error': str(refused)}, status=503)
+        # Rien ne compose cette card : une demande sans objet, pas une panne (le 503 datait de la
+        # table de la première forme, qui pouvait manquer avant une relance).
+        return JsonResponse({**result, 'error': str(refused)}, status=400)
     return JsonResponse({**result, 'active': active, 'changed': changed})
 
 

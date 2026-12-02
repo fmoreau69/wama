@@ -42,6 +42,31 @@ logger = logging.getLogger(__name__)
 ORIGIN_DEPTH = 16
 
 
+def part_names(text) -> list:
+    """Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
+    point-virgule ou un retour à la ligne, espaces resserrés, dans l'ordre, tels que tapés (la casse
+    se juge à la comparaison). LA découpe d'une telle liste (2026-12-02) : le vocabulaire des
+    instruments la lit pour les pistes à extraire (`midi_score.instrument_keys`), l'état des cards
+    dérivées et la refusion pour les parties laissées de côté (`names_part`)."""
+    import re
+    names = []
+    for raw in re.split(r'[,;\n]+', str(text or '')):
+        name = ' '.join(raw.split())
+        if name:
+            names.append(name)
+    return names
+
+
+def names_part(name, role, label='') -> bool:
+    """Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
+    process lui a donnée) ou son LIBELLÉ (`derived_label`, ce que sa card affiche), sans tenir
+    compte de la casse. UNE règle (2026-12-02) pour l'état d'une card dérivée (`card_activity`) et
+    pour ce qu'un process qui compose laisse de côté (la refusion du composer) : les deux lisent le
+    même réglage, ils ne peuvent pas le comprendre différemment."""
+    wanted = str(name or '').casefold()
+    return bool(wanted) and wanted in {str(role or '').casefold(), str(label or '').casefold()}
+
+
 def origin_of(card):
     """La card d'ORIGINE d'une card dérivée — sa source, remontée jusqu'à celle qui n'en a pas ;
     la card elle-même sinon. Une piste séparée tient le TEMPS de son mélange, à l'échantillon près

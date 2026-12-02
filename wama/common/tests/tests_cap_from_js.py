@@ -2057,8 +2057,21 @@ class PreviewModalTest(SimpleTestCase):
         (`replaceWith`), and the server does not write the state in the card's template — the card
         menu keeps the states it read or set, and gives them back to every card that comes in."""
         marking = self._body('wama-card-menu.js', 'function markInactiveCards')
-        self.assertIn('new MutationObserver(function () { applyInactive(queue); })', marking)
-        self.assertIn('inactiveKeys.add(', marking)
+        self.assertIn('applyInactive(queue);', marking[marking.index('new MutationObserver('):])
+        # 2026-12-02 : the state is a SETTING of the source card, that its ⚙, the selection or the
+        # assistant change too — the states are READ AGAIN when a whole card comes in (the queue
+        # replaced the source), never on a progress text ; what the server says REPLACES what was
+        # kept (a card turned back on elsewhere is active again).
+        self.assertIn('if (!cardCameIn(records || [])) return;', marking)
+        self.assertIn('readInactive(queue); }, REREAD_AFTER_MS)', marking)
+        reading = self._body('wama-card-menu.js', 'function readInactive')
+        self.assertLess(reading.index('inactiveKeys.delete('), reading.index('inactiveKeys.add('))
+        # The gesture wrote a setting of the SOURCE card : it is asked again (what its processes
+        # show depends on it), by the queue's own way of replacing a card.
+        self.assertIn('if (res.changed) refreshSourceCard(card);',
+                      self._body('wama-card-menu.js', 'function cardActiveEntry'))
+        self.assertIn('WamaApp.fetchCard(entry.dataset.cardUrl, id)',
+                      self._body('wama-card-menu.js', 'function refreshSourceCard'))
         entry = self._body('wama-card-menu.js', 'function cardActiveEntry')
         self.assertIn('inactiveKeys.delete(key)', entry)
         self.assertIn('inactiveKeys.add(key)', entry)
