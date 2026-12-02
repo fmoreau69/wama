@@ -667,6 +667,27 @@ MECHANISMS = (
                        'wama/common/templates/common/operations.html',
                        'wama/common/tests/tests_operations.py'),
               depends_on=('service_supervision', 'nightly_tests')),
+    Mechanism('supervision', 'Supervision — ce qui attend une décision, lu en un endroit',
+              "Registre DÉCLARATIF, sans table (décision de Fabien, 2026-12-02, `ROADMAP §29` 6c) : "
+              "chaque domaine déclare une fois ce qui attend chez lui (`PendingKind` : comment le "
+              "lire, à quelle VITESSE il se tranche, par quel geste EXISTANT) depuis son `ready()` — "
+              "le substrat (`supervision_builtin` : promotion, demande d'accès, partage proposé, "
+              "souvenirs, sorties de rôle), la gestion des modèles, les comptes ; le registre n'en "
+              "nomme aucun. `waiting(user)` relit les magasins, `decide` délègue au geste du "
+              "domaine. Quatre vitesses : d'un mot, après inspection (ligne non décidable sans lien "
+              "d'inspection), sur sa page, au terminal (vue avec sa commande, jamais appliquée). "
+              "Lu par la section « Supervision » de la page Exploitation (`_supervision.html`, "
+              "`wama-supervision.js`) et par l'assistant (`list_pending_decisions`, "
+              "`decide_pending`). À côté de `_proposals_queue.html`, la file d'UN registre avec son "
+              "plan déplié",
+              'wama/common/supervision.py', 'docs/construction/suivi/ROADMAP.md §29',
+              annexes=('wama/common/supervision_builtin.py',
+                       'wama/model_manager/supervision.py',
+                       'wama/accounts/supervision.py',
+                       'wama/common/templates/common/_supervision.html',
+                       'wama/common/static/common/js/wama-supervision.js',
+                       'wama/common/tests/tests_supervision.py'),
+              depends_on=('operations',)),
     Mechanism('document_text', 'Couche TEXTE d\'un document — lire, réécrire sur place',
               "Lire les passages d'un document (segments : page d'un PDF natif, paragraphe `w:p` "
               "d'un DOCX — corps, tableaux, zones de texte, en-têtes, pieds, commentaires, notes —, "
@@ -2852,8 +2873,12 @@ MECHANISMS = (
               "(`CONVERTER_OUTPUT_FORMATS`), non un format de téléchargement ; et, pour toute app "
               "qui rend ses éléments, leurs textes réunis en un document (`_joined_texts`). "
               "Depuis le 2026-11-27, le CONTENU de l'archive au choix (`lot_content_entries` : "
-              "tout par dossier de card, les entrées déclarées, chaque sortie d'étape — servi par "
-              "`ResultArchive.add_contents`)",
+              "tout par dossier de card, les entrées, chaque sortie d'étape — servi par "
+              "`ResultArchive.add_contents`). Depuis le 2026-12-02, « les entrées » sont ce que la "
+              "card a REÇU — le fichier de chacun de ses ports et sa consigne en `.txt` "
+              "(`port_fields.card_inputs`) —, le ⬇ d'UNE card offre les mêmes contenus "
+              "(`card_content_entries`, `download?content=`), et une sortie d'étape JSON qu'une "
+              "surface montre comme texte est offerte (`surfaces.text_fields` : paroles horodatées)",
               'wama/common/utils/export_formats.py', 'docs/construction/architecture/WAMA_APP_CONVENTIONS.md §6.3',
               annexes=('wama/common/templates/common/_download_button.html',
                        'wama/common/templatetags/wama_actions.py')),

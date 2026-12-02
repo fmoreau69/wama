@@ -1,0 +1,45 @@
+{% load wama_static %}{% comment %}
+Section « Supervision » — brique COMMUNE (`wama-supervision.js`, 2026-12-02) : tout ce qui attend
+la décision du compte, lu au registre déclaratif (`common/supervision.py` → `supervision.waiting`).
+Aucune nature n'est nommée ici : chaque ligne dit la sienne, sa vitesse (d'un mot, après
+inspection, sur sa page, au terminal), son lien d'inspection et, quand elle se tranche ici, ses
+deux boutons — qui postent au registre (`common:api_supervision_decide`).
+
+À côté de `_proposals_queue.html` (la file « Propositions à valider » de la page d'UN registre, avec
+le plan déplié) : celle-ci réunit TOUTES les natures, une ligne chacune, et y mène par « Inspecter ».
+
+Paramètres : `waiting` (les lignes), `supervision_api` (l'adresse de décision), `nature` (le mot
+de la facette de la barre commune, facultatif).
+{% endcomment %}
+<div class="wama-cat-grid" data-wama-supervision data-decide-url="{{ supervision_api }}"
+     data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  {% for row in waiting %}
+  <div class="wama-cat-card" data-id="{{ row.kind }}:{{ row.id }}" data-kind="{{ row.kind }}" data-item="{{ row.id }}"
+       {% if nature %}data-f-nature="{{ nature }}"{% endif %}
+       data-s-order="{{ forloop.counter }}" data-s-label="{{ row.label }}"
+       data-s-since="{{ row.since|date:'c' }}">
+    <h4><i class="fas {{ row.icon }} me-1"></i>{{ row.label }}</h4>
+    <div class="wama-cat-desc">{{ row.kind_label }}{% if row.detail %} — {{ row.detail }}{% endif %}</div>
+    <div class="wama-cat-meta">
+      {% if row.by %}Proposé par {{ row.by }}{% if row.since %} · {% endif %}{% endif %}{% if row.since %}{{ row.since|date:"d/m/Y H:i" }}{% endif %}
+      <span class="badge text-bg-secondary ms-1">{{ row.speed_label }}</span>
+    </div>
+    {% if not row.decidable and row.how %}<div class="wama-cat-meta">{{ row.how }}</div>{% endif %}
+    <div class="wama-cat-actions">
+      {% if row.inspect_url %}
+      <a class="btn btn-outline-secondary btn-sm" href="{{ row.inspect_url }}">
+        <i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>Inspecter</a>
+      {% endif %}
+      {% if row.decidable %}
+      <button type="button" class="btn btn-outline-success btn-sm" data-supervision-accept="1">
+        <i class="fas fa-check me-1" aria-hidden="true"></i>Valider</button>
+      <button type="button" class="btn btn-outline-danger btn-sm" data-supervision-accept="0">
+        <i class="fas fa-times me-1" aria-hidden="true"></i>Refuser</button>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <p class="text-body-secondary mb-0">Rien n'attend votre décision.</p>
+  {% endfor %}
+</div>
+<script src="{% static_v 'common/js/wama-supervision.js' %}"></script>

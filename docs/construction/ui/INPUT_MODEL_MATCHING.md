@@ -1387,6 +1387,14 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
     deux `kind: intent` du pipeline de prompts (`manifests/app_drafts/writer.json:70-118,246-260`) ;
     le matériau passe par `reference_document`. Il reste donc en base — à revoir quand l'app sera
     terminée (Fabien : « faire au mieux avec l'existant »).
+  - ✅ **Livré le 2026-12-02** (le plan s'était arrêté à UN fichier d'entrée par card ; demande de
+    Fabien : « ce n'est pas seulement les fichiers d'entrée, c'est aussi les fichiers
+    intermédiaires […] Peut-être que le chantier n'a pas été au bout ») : « Les entrées » et
+    « Tout » réunissent le fichier de CHAQUE port de la card et sa consigne en `.txt`
+    (`port_fields.card_inputs`, `instruction_fields`), sur le ⬇ d'un lot ET d'une card
+    (`export_formats.card_content_entries`) ; les paroles horodatées sont offertes parmi les
+    sorties d'étape (`surfaces.text_fields`). Détail : `WAMA_APP_CONVENTIONS §6.3`, « contenu au
+    choix ».
   - **Le ZIP « résultat + entrées »** est une OPTION du menu du bouton ⬇, pas le défaut (Fabien) :
     l'utilisateur prend le seul média de sortie, ou l'ensemble pour la reproductibilité. Le menu
     porte déjà des entrées à adresse et à titre de section (`_download_button.html:61-71,99-109`,

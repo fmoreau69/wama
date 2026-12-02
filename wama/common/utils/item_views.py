@@ -574,6 +574,20 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         # peut s'y lire (synthesizer, composer : `output_filename` de la ligne).
         item.batch_link = link_row_of(item)
         declared = _element()['zip']
+        # Le CONTENU au choix (`?content=all|inputs`, 2026-12-02) : la même archive que celle d'un
+        # lot (`ResultArchive.add_contents`), pour une card.
+        content = request.GET.get('content') or ''
+        if content:
+            if content not in ('all', 'inputs'):
+                return JsonResponse({'error': f'contenu inconnu : {content}'}, status=400)
+            from wama.common.utils.batch_common import card_label_of
+            archive = ResultArchive()
+            archive.add_contents(work_model, [item], request, content, declared,
+                                 folder_of=card_label_of)
+            if not archive.entries:
+                return JsonResponse({'error': 'Rien à télécharger'}, status=404)
+            return FileResponse(archive.zip(), as_attachment=True,
+                                filename=f'{export_stem(work_model, item, declared)}_{content}.zip')
         archive = ResultArchive()
         archive.add_elements(work_model, [item], request, declared)
         if not archive.entries:

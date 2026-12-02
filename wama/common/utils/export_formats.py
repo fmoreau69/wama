@@ -329,7 +329,11 @@ def step_outputs(item, on_disk=True) -> list:
     de l'étape. Offerts au ⬇ de la card à côté de son résultat (2026-11-19, décision de Fabien :
     « avec tous les médias que porte la card, comment gère-t-on le bouton de téléchargement ? » —
     il ne donnait que le rendu du cover). Un fichier de DONNÉES (un index JSON) n'est pas offert :
-    c'est une écriture interne de l'étape. `[]` sans pipeline. `on_disk=False` : les champs
+    c'est une écriture interne de l'étape — SAUF celui qu'une surface de l'app montre comme TEXTE
+    (`surfaces.text_fields` : les paroles horodatées du composer, un contenu que
+    `INPUT_MODEL_MATCHING §6.13` range parmi ses fichiers ; elles étaient écartées avec les index
+    par la seule extension — relevé du 2026-12-02, demande de Fabien : « la partition et les
+    paroles d'une nouvelle chanson rendue »). `[]` sans pipeline. `on_disk=False` : les champs
     remplis seuls, sans lire le disque (le menu d'un lot, rendu à chaque affichage de la file)."""
     import os
     from pathlib import Path
@@ -340,11 +344,21 @@ def step_outputs(item, on_disk=True) -> list:
     except Exception:
         return []
     out = []
+    shown_as_text = None
     for spec in (pipeline.ordered() if pipeline is not None else ()):
         for field in spec.outputs:
             name = getattr(getattr(item, field, None), 'name', '') or ''
-            if not name or name.lower().endswith('.json'):
+            if not name:
                 continue
+            if name.lower().endswith('.json'):
+                if shown_as_text is None:        # lu une fois, et seulement devant un JSON
+                    try:
+                        from wama.common.surfaces import text_fields
+                        shown_as_text = text_fields(item._meta.app_label)
+                    except Exception:
+                        shown_as_text = set()
+                if field not in shown_as_text:
+                    continue
             path = Path(settings.MEDIA_ROOT) / name
             if on_disk is False or path.is_file():
                 out.append({'field': field, 'label': spec.label or spec.key,
@@ -373,6 +387,26 @@ def has_declared_result(item):
     return False
 
 
+def offers_inputs(item) -> bool:
+    """La card porte-t-elle de quoi remplir « Les entrées » de son archive ? Sans le disque (le menu
+    se rend à chaque affichage de la file), du moins coûteux au plus coûteux : ses COLONNES — le
+    texte de son contenu (le cache de son port de contenu) ou de sa consigne
+    (`port_fields.instruction_fields`, rendue en `.txt` à l'export) —, puis une ligne de la table
+    commune des entrées (UNE requête, pour un modèle qui y range un port), puis son entrée déclarée
+    (`batch_identity.entry_file`). Ce que `port_fields.card_inputs` réunira."""
+    if not hasattr(item, '_meta'):               # pas un élément de file : rien à réunir
+        return False
+    from wama.common.utils.port_fields import (holds_table_input, instruction_fields,
+                                               typed_content_cache)
+    names = [typed_content_cache(item), *instruction_fields(item).values()]
+    if any(str(getattr(item, name, '') or '').strip() for name in names if name):
+        return True
+    if holds_table_input(item):
+        return True
+    from wama.common.services.batch_identity import entry_file
+    return bool(entry_file(item))
+
+
 def lot_content_entries(lot_url: str, items) -> list:
     """Les CONTENUS qu'un lot offre à son ⬇, à côté de l'archive de ses résultats (2026-11-27,
     demande de Fabien : « laisser le choix à l'utilisateur de ce qu'il veut dans le zip »,
@@ -386,8 +420,7 @@ def lot_content_entries(lot_url: str, items) -> list:
     for item in items:
         for found in step_outputs(item, on_disk=False):
             fields.setdefault(found['field'], found['label'])
-    from wama.common.services.batch_identity import entry_file
-    inputs = any(entry_file(item) for item in items)
+    inputs = any(offers_inputs(item) for item in items)
     if not inputs and not fields:
         return []
     join = '&' if '?' in lot_url else '?'
@@ -400,6 +433,22 @@ def lot_content_entries(lot_url: str, items) -> list:
              'url': f'{lot_url}{join}output={field}'} for field, label in fields.items()]
     out[0] = {**out[0], 'separator': True, 'heading': str(_('Choisir le contenu'))}
     return out
+
+
+def card_content_entries(item, url: str) -> list:
+    """Les CONTENUS qu'UNE card offre à son ⬇, à côté de son résultat et de ses sorties d'étapes
+    (2026-12-02, plan du 26/11 — « l'option résultat + entrées du bouton ⬇ ») : tout (ses entrées,
+    ses résultats, ses fichiers d'étapes) et ses entrées seules — les mêmes contenus que le menu
+    d'un lot (`lot_content_entries`), servis par le ⬇ de l'élément (`?content=`). [] quand la card
+    ne porte aucune entrée (rien à réunir : son ⬇ suffit)."""
+    if not url or item is None or not offers_inputs(item):
+        return []
+    join = '&' if '?' in url else '?'
+    return [{'value': 'content:all', 'label': str(_('Tout : entrées et sorties')),
+             'icon': 'fas fa-folder-tree', 'url': f'{url}{join}content=all',
+             'separator': True, 'heading': str(_('Choisir le contenu'))},
+            {'value': 'content:inputs', 'label': str(_('Les entrées')),
+             'icon': 'fas fa-file-import', 'url': f'{url}{join}content=inputs'}]
 
 
 def step_output_entries(item, url: str) -> list:

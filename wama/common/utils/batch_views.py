@@ -253,20 +253,40 @@ def settings_saved(item, touched) -> None:
     """Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
     celle de son lot, une étape du Studio) : ce qu'un réglage entraîne HORS de l'élément, que la
     fonction de réglage ne peut pas faire (elle sert aussi à vérifier, sans rien écrire). Le
-    fichier d'un contenu texte suit son cache (`port_fields.follow_typed_content`, 2026-11-29) —
-    en SAISIE (`typed=True`, 2026-12-02) : un texte corrigé dans un réglage prend le chemin d'un
-    texte tapé à la card ou d'un fichier versé, il devient le fichier du port.
+    fichier d'un contenu texte suit son cache (`port_fields.follow_typed_content`, 2026-11-29).
+
+    C'est une SAISIE (`typed=True`, 2026-12-02 : un texte corrigé dans un réglage prend le chemin
+    d'un texte tapé à la card ou d'un fichier versé, il devient le fichier du port) à DEUX
+    conditions, lues et non supposées : le schéma de l'app DÉCLARE ce cache parmi ses réglages (les
+    paroles du composer, le texte à dire de l'avatarizer — pas le texte du synthesizer, que sa ⚙ ne
+    propose pas et qui n'est qu'une forme nettoyée de son document), et l'écriture dit l'avoir
+    CHANGÉ. `touched=None` (« tous les champs », sans dire lesquels ont changé) n'est jamais une
+    saisie : le fichier présent se garde, la règle d'un process (relevé par le relecteur au
+    contexte neuf — la ⚙ d'un lot aurait remplacé un document versé par son texte nettoyé).
     Ne lève jamais : les réglages sont enregistrés, un écart se journalise."""
     from wama.common.utils import port_fields
     follow = getattr(port_fields, 'follow_typed_content', None)   # un service lancé avant elle
     if follow is None:
         return
     try:
-        follow(item, None if touched is None else list(touched), typed=True)
+        changed = None if touched is None else list(touched)
+        follow(item, changed, typed=changed is not None and _content_is_a_setting(item))
     except Exception:
         import logging
         logging.getLogger(__name__).warning('[réglages] contenu texte de %s non suivi', item,
                                             exc_info=True)
+
+
+def _content_is_a_setting(item) -> bool:
+    """Le schéma de réglages de l'app DÉCLARE-t-il le cache du contenu texte de cet élément ? Seule
+    une app qui propose ce texte dans sa ⚙ le fait TAPER là (`settings_saved`)."""
+    from wama.common.utils.port_fields import typed_content_cache
+    cache = typed_content_cache(item)
+    if not cache:
+        return False
+    schema = (element_declaration(type(item)) or {}).get('schema')
+    schema = schema(item) if callable(schema) else schema
+    return cache in {p.get('name') for p in (schema or []) if isinstance(p, dict)}
 
 
 def write_element_settings(item, data) -> list:
@@ -458,8 +478,12 @@ class ResultArchive:
         """Ajoute ce que le menu ⬇ d'un lot a CHOISI (`export_formats.lot_menu`, 2026-11-27,
         demande de Fabien : « laisser le choix à l'utilisateur de ce qu'il veut dans le zip ») :
 
-          * `inputs`          — l'ENTRÉE déclarée de chaque card (`batch_identity.entry_file`), quel
-                                que soit son état : les pistes d'un lot de cards dérivées ;
+          * `inputs`          — ce que chaque card a REÇU, quel que soit son état : le fichier de
+                                CHACUN de ses ports (`port_fields.card_inputs` — les paroles, la
+                                partition, une voix de référence, un contexte… ; l'entrée
+                                déclarée, `batch_identity.entry_file`, porte son vrai nom), et sa
+                                consigne rendue en `.txt` (elle reste en base : aucun fichier
+                                stocké, `INPUT_MODEL_MATCHING §6.13`) ;
           * `output:<champ>`  — ce fichier d'étape de chaque card (`export_formats.step_outputs`,
                                 ce que le ⬇ d'une card offre par `?output=`) ;
           * `all`             — par card, un DOSSIER à son nom (`folder_of`) : son entrée, ses
@@ -489,22 +513,70 @@ class ResultArchive:
             stem, ext = os.path.splitext(named)
             return stem if ext and (ext[1:].lower() in known or ext.lower() == served.lower()) else named
 
-        def input_paths(item):
-            """L'entrée déclarée de la card : `[(chemin ABSOLU d'un fichier présent, nom)]` (ou rien)."""
-            name = entry_file(item)
-            path = Path(settings.MEDIA_ROOT) / name if name else None
-            if path is None or not path.is_file():
-                return []
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.port_fields import card_inputs, input_rows
+
+        reader = getattr(getattr(request, 'user', None), 'pk', None)
+
+        def received_name(item, name, path):
+            """Le nom d'un fichier d'un AUTRE port : celui sous lequel il a été reçu (la table
+            commune des entrées le garde, `original_name`), sinon celui du disque."""
+            if item.pk not in received_names:
+                received_names[item.pk] = {
+                    row.file.name: row.original_name for row in input_rows(item)
+                    if row.file and getattr(row, 'original_name', '')}
+            told = received_names[item.pk].get(name)
+            if not told:
+                return path.name
+            return user_file_name(without_known_extension(told, path.suffix)) + path.suffix
+
+        received_names = {}
+
+        def received(item):
+            """Les autres ports de la card (voix de référence, contexte, consigne…) : à SON
+            propriétaire seulement. Un compte qui la reçoit en partage garde ce qu'il recevait —
+            l'entrée déclarée —, tant que rien ne décide de lui servir le reste."""
+            return card_inputs(item) if getattr(item, 'user_id', None) == reader else []
+
+        def declared_name(path, item, name=''):
+            """Le nom de l'entrée DÉCLARÉE : le vrai, celui que la card dit — sa provenance, sinon
+            le nom sous lequel la table commune des entrées l'a reçue."""
             told = told_names.get(item.pk)
             if not told:
-                return [(path, path.name)]
+                return received_name(item, name, path) if name else path.name
             if not path.suffix:                     # rien à comparer : le nom tel qu'il est dit
-                return [(path, user_file_name(told))]
-            return [(path, user_file_name(without_known_extension(told, path.suffix)) + path.suffix)]
+                return user_file_name(told)
+            return user_file_name(without_known_extension(told, path.suffix)) + path.suffix
+
+        def input_paths(item):
+            """Les entrées de la card : `[(chemin ABSOLU d'un fichier présent, nom)]` — l'entrée
+            déclarée d'abord, sous son vrai nom, puis le fichier de chacun de ses autres ports."""
+            main = entry_file(item)
+            names = [main] if main else []
+            names += [value.name for _port, value in received(item)
+                      if not isinstance(value, str) and value.name != main]
+            found = []
+            for name in names:
+                path = Path(settings.MEDIA_ROOT) / name
+                if path.is_file():
+                    found.append((path, declared_name(path, item, name) if name == main
+                                  else received_name(item, name, path)))
+            return found
+
+        def instructions(item):
+            """Les CONSIGNES de la card, rendues en texte : `[(nom, texte)]` — le libellé du port."""
+            return [(f"{(INPUT_TYPES.get(port) or {}).get('label') or port}.txt", value)
+                    for port, value in received(item) if isinstance(value, str)]
+
         if content == 'inputs':
+            several = len(items) > 1
             for item in items:
                 for path, told in input_paths(item):
                     self.add_file(path, told)
+                for name, text in instructions(item):
+                    owner = (folder_of(item) if folder_of else '') or element_label(item)
+                    self.add_bytes(f'{user_file_name(owner)} - {name}' if several and owner
+                                   else name, text)
             return ''
         if content.startswith('output:'):
             field = content.split(':', 1)[1]
@@ -525,6 +597,8 @@ class ResultArchive:
             for path, told in input_paths(item):
                 self.add_file(path, told)
                 taken.add(path.resolve())
+            for name, text in instructions(item):
+                self.add_bytes(name, text)
             fmt = self.add_elements(work_model, [item], request, declaration) or fmt
             taken |= {Path(d).resolve() for _n, d in self.entries[start:] if isinstance(d, Path)}
             for found in step_outputs(item):
@@ -883,22 +957,26 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             idle_of = getattr(process_pipeline, 'inapplicable_settings', None)
             idle = set(idle_of(item)) if idle_of else set()
             data = {k: v for k, v in data.items() if k not in idle}
+            before = columns_snapshot(item)
             try:
                 touched = _write_one(item, data)
             except ValueError as refusal:
                 return None, JsonResponse({'error': str(refusal)}, status=400)
             if touched is None or touched:
-                pending.append((item, touched))
-        for item, touched in pending:
+                # Ce que l'écriture a CHANGÉ (un écrivain qui rend None ne le dit pas) : c'est ce
+                # que lit `settings_saved` — la règle de `write_element_settings`.
+                pending.append((item, touched,
+                                columns_changed(item, before) if touched is None else touched))
+        for item, touched, changed in pending:
             if touched is None:
                 item.save()
             else:
                 item.save(update_fields=touched)
-            settings_saved(item, touched)
+            settings_saved(item, changed)
         for item, body in pipelines:
             card_pipelines.set_added_body(item, body or None,
                                           source={'type': 'batch', 'ref': str(b.pk)})
-        return len({i.pk for i, _t in pending} | {i.pk for i, _b in pipelines}), None
+        return len({i.pk for i, _t, _c in pending} | {i.pk for i, _b in pipelines}), None
 
     def _schema_of(item):
         """Le schéma de CET élément, lu UNE fois par geste (retenu sur l'instance) : les réglages

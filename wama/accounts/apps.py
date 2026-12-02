@@ -30,6 +30,10 @@ class AccountsConfig(AppConfig):
                               order=90,
                               description="Gestion des comptes, de leurs profils et rôles, et "
                                           "des droits d'accès aux applications.")
+        # Ce qui attend une décision dans son domaine (accès à une app, rôle métier) — poussé
+        # au registre de la supervision (2026-12-02).
+        from .supervision import register_kinds
+        register_kinds()
         # Sa scène de proximité, montée par la brique commune des constellations.
         from .constellation import register_scene
         register_scene()

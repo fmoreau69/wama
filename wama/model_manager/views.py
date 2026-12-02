@@ -1918,31 +1918,14 @@ def api_prospect_install_options(request):
 def api_manifest_proposals(request):
     """Propositions de manifestes EN ATTENTE (bac à sable du magasin), chacune avec son PLAN :
     champs comblés, divergences non appliquées, erreurs. Rien n'est écrit (`proposals.plan`)."""
-    # Forme `import <module> as …` : le détecteur de consommateurs de la carte des mécanismes
-    # ne reconnaît pas `from wama.common.manifests import proposals` (doc_facts, 19/08).
-    import wama.common.manifests.proposals as proposals
-    items = []
-    for obj in proposals.pending(request.GET.get('kind') or None):
-        try:
-            items.append({'id': obj.pk, 'name': obj.name, **proposals.plan(obj)})
-        except Exception as e:
-            items.append({'id': obj.pk, 'kind': obj.manifest_kind, 'key': obj.key,
-                          'errors': [f"plan impossible : {type(e).__name__}: {e}"]})
-    # Backends proposés par le rôle `backend` (marche B2) : même geste, autre nature — du CODE,
-    # que « Valider » écrit dans wama/common/backends/ (`backend_proposals.apply`).
-    import wama.common.services.backend_proposals as backend_proposals
+    # Manifestes ET backends proposés (marche B2 : du CODE, que « Valider » écrit dans
+    # wama/common/backends/) — UNE lecture, celle que la supervision lit aussi
+    # (`supervision.waiting_proposals`, 2026-12-02).
     from wama.accounts.permissions import is_admin_tier
+    from .supervision import waiting_proposals
     # Un développeur LIT la file (il y propose) ; seul un administrateur la décide — la page
     # masque alors Valider/Rejeter (`api_manifest_proposal_decide`).
-    # Le verdict de « Valider » MAINTENANT (`refusals`), comme le plan d'un manifeste — celui du
-    # fichier est celui du rôle, à son heure, sous les contrôles de son heure (2026-11-08).
-    backends = []
-    for b in backend_proposals.pending():
-        try:
-            b['checks'] = {**(b.get('checks') or {}), 'errors': backend_proposals.refusals(b['file'])}
-        except Exception as e:
-            b['checks'] = {**(b.get('checks') or {}), 'errors': [f"contrôles impossibles : {e}"]}
-        backends.append(b)
+    items, backends = waiting_proposals(request.GET.get('kind') or None)
     return JsonResponse({'success': True, 'proposals': items, 'backends': backends,
                          'can_decide': is_admin_tier(request.user)})
 

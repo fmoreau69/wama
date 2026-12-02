@@ -263,6 +263,69 @@ def port_files(element, port: str) -> list:
     return [value] if value else []
 
 
+def instruction_fields(model) -> dict:
+    """`{port: champ}` des CONSIGNES que le modèle d'élément garde en base : les ports de rôle
+    `prompt` (`app_modes.INPUT_TYPES`) qu'il range (`port_field` : déclaré, sinon homonyme) — sauf
+    le champ qui est le CACHE de son contenu texte (`typed_content_cache` : une app peut garder le
+    texte de son document dans un champ nommé `prompt` ; ce n'est pas une consigne, son fichier le
+    dit déjà)."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    cache = typed_content_cache(model)
+    found = {}
+    for port, spec in INPUT_TYPES.items():
+        field = port_field(model, port) if spec.get('port') == 'prompt' else ''
+        if field and field != cache:
+            found[port] = field
+    return found
+
+
+def holds_table_input(element) -> bool:
+    """Une ligne de la table commune des entrées porte-t-elle un FICHIER pour cette card ? UNE
+    requête, et seulement pour un modèle qui y range un port. Ne lève jamais."""
+    if not table_ports(element):
+        return False
+    try:
+        return _rows(element).exclude(file='').exists()
+    except Exception:
+        return False
+
+
+def card_inputs(element) -> list:
+    """Ce que la card a REÇU, port par port : `[(port, valeur)]` — un fichier par rang pour un port
+    de fichier (colonne ou table, `port_files`), le TEXTE pour une consigne gardée en base (port de
+    rôle `prompt`, `instruction_fields`). Les ports sont ceux de la card
+    (`app_registry.studio_node_ports`) et ceux que son modèle range (`port_field_map`,
+    `table_ports`, ses consignes) ; un fichier que deux ports désignent n'est rendu qu'une fois.
+    Lu par l'archive au contenu choisi (`batch_views.add_contents`) : « tout média qui accompagne
+    le process » (Fabien, 2026-12-02). Ne lève jamais."""
+    from wama.common.app_registry import studio_node_ports
+    from wama.common.utils.app_modes import INPUT_TYPES
+    model = type(element)
+    try:
+        offered = [p['id'] for p in (studio_node_ports(model._meta.app_label) or {}).get('inputs') or []]
+    except Exception:
+        offered = []
+    instructions = instruction_fields(model)
+    found, seen = [], set()
+    for port in dict.fromkeys([*offered, *port_field_map(model), *table_ports(model), *instructions]):
+        if (INPUT_TYPES.get(port) or {}).get('port') == 'prompt':
+            field = instructions.get(port)
+            text = str(getattr(element, field, '') or '').strip() if field else ''
+            if text:
+                found.append((port, text))
+            continue
+        try:
+            files = port_files(element, port)
+        except Exception:
+            files = []
+        for value in files:
+            name = getattr(value, 'name', '') or ''
+            if name and name not in seen:
+                seen.add(name)
+                found.append((port, value))
+    return found
+
+
 def _legacy_value(element, port: str):
     """REPLI sur l'ancienne colonne d'un port passé dans la table (`legacy`) : la valeur qu'elle
     garde POUR CE PORT, ou None. Une colonne qu'ont partagée plusieurs ports rend son fichier au

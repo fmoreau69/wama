@@ -1,0 +1,293 @@
+"""The SUPERVISION registry (`common/supervision.py`, 2026-12-02 — Fabien : « chaque élément à
+valider vit uniquement sur la page de son domaine »).
+
+A declarative registry, no table of its own : each domain says once what waits there, who decides,
+at which SPEED, and by which EXISTING gesture. Three readers — the « Supervision » section of the
+Exploitation page, the assistant, and whatever comes next — and not one line per domain in them.
+
+A contract tested ONCE, on the declarations : a domain that registers a kind enters these guards
+without a line of test.
+"""
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from wama.accounts.permissions import set_account_tier
+from wama.common import supervision
+from wama.common.supervision import DECIDABLE, INSPECT, KINDS, PAGE, SPEEDS, TERMINAL, WORD, PendingKind
+
+
+class EveryKindIsAnHonestStatementTest(TestCase):
+    """What each domain registered : readable, and decidable exactly when its speed says so."""
+
+    def test_every_reader_and_gesture_resolves(self):
+        self.assertTrue(KINDS, 'no domain registered a kind')
+        for kind in KINDS.values():
+            with self.subTest(kind=kind.key):
+                self.assertTrue(callable(supervision._resolve(kind.pending)))
+                self.assertIn(kind.speed, SPEEDS)
+                self.assertEqual(kind.speed in DECIDABLE, bool(kind.decide),
+                                 'a gesture exactly for what is decided here')
+                if kind.decide:
+                    self.assertTrue(callable(supervision._resolve(kind.decide)))
+                else:
+                    self.assertTrue(kind.how, 'what is not decided here says what to do instead')
+
+    def test_the_gestures_the_doctrine_keeps_for_the_supervisor_are_never_decided_here(self):
+        """Applying a role output writes into `wama/` : seen here, applied at the terminal ; a
+        memory is validated on its page (a personal gesture, with its scope)."""
+        self.assertEqual(TERMINAL, KINDS['role_output'].speed)
+        self.assertEqual(PAGE, KINDS['memory'].speed)
+        # What writes for good — or cedes a card — is read before it is decided.
+        self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request')})
+
+    def test_the_registry_knows_no_domain_each_one_pushes_its_own(self):
+        """`AGENTS.md`, the rule of the worlds : the registry module names no producer."""
+        import inspect
+        source = inspect.getsource(supervision)
+        homes = {kind.pending.split(':')[0] for kind in KINDS.values()}
+        self.assertNotIn('wama.common.supervision', homes, 'a kind lives in the registry itself')
+        self.assertTrue({'wama.common.supervision_builtin', 'wama.model_manager.supervision',
+                         'wama.accounts.supervision'} <= homes)
+        for home in homes:
+            self.assertNotIn(home.rsplit('.', 1)[0] + '.' + home.rsplit('.', 1)[1], source)
+
+    def test_every_gesture_turns_down_what_does_not_exist_and_says_so(self):
+        """Each domain's gesture, reached with an id nothing bears : a said « no », never an error
+        — the path of every adapter, without one line per domain."""
+        from django.contrib.auth import get_user_model
+        admin = get_user_model().objects.create_superuser('sup_adapters', password='x')
+        set_account_tier(admin, 'admin')
+        for kind in KINDS.values():
+            if not kind.decide:
+                continue
+            with self.subTest(kind=kind.key):
+                report = supervision._resolve(kind.decide)(admin, '999999999', True)
+                self.assertIs(False, report.get('done'), report)
+                self.assertTrue(report.get('reason'), report)
+
+    def test_a_dishonest_statement_is_turned_down(self):
+        cases = {'a speed nobody knows': dict(speed='fast', decide='m:f'),
+                 'decided here without a gesture': dict(speed=WORD),
+                 'a gesture for what is not decided here': dict(speed=TERMINAL, decide='m:f')}
+        for said, fields in cases.items():
+            with self.subTest(said=said), self.assertRaises(ValueError):
+                supervision.register(PendingKind('_t', 'x', 'fa-x', pending='m:f',
+                                                 **{'speed': WORD, **fields}))
+        with self.assertRaises(ValueError):            # a key already taken by another statement
+            supervision.register(PendingKind('manifest', 'x', 'fa-x', PAGE, 'm:f'))
+        self.assertNotIn('_t', KINDS)
+
+
+def _two(user):
+    return [{'id': 7, 'label': 'un', 'can_decide': True, 'inspect_url': '/x/'},
+            {'id': 8, 'label': 'deux', 'can_decide': False}]
+
+
+def _bare(user):
+    return [{'id': 7, 'label': 'un', 'can_decide': True}]
+
+
+def _answer(user, item_id, accept):
+    return {'done': True, 'state': 'granted' if accept else 'refused', 'who': user.username}
+
+
+class TheRegistryReadsAndDelegatesTest(TestCase):
+    """With one witness kind : what `waiting` renders, what `decide` turns down, what it hands on."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user('supervised', password='x')
+
+    def setUp(self):
+        witness = PendingKind('_witness', 'Témoin', 'fa-vial', WORD, f'{__name__}:_two',
+                              f'{__name__}:_answer')
+        seen = PendingKind('_seen', 'Vu', 'fa-eye', TERMINAL, f'{__name__}:_two', how='au terminal')
+        patcher = mock.patch.dict(KINDS, {'_witness': witness, '_seen': seen}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_what_waits_says_its_kind_its_speed_and_whether_it_is_decided_here(self):
+        rows = supervision.waiting(self.user)
+        self.assertEqual([('_witness', '7', True), ('_witness', '8', False),
+                          ('_seen', '7', False), ('_seen', '8', False)],
+                         [(r['kind'], r['id'], r['decidable']) for r in rows])
+        self.assertEqual({'Témoin', 'Vu'}, {r['kind_label'] for r in rows})
+        self.assertEqual(SPEEDS[WORD], rows[0]['speed_label'])
+        self.assertEqual([], supervision.waiting(mock.Mock(is_authenticated=False)))
+
+    def test_what_must_be_inspected_is_not_decided_without_its_link(self):
+        """INSPECT promises something to read : a row of that speed with no inspection link is
+        shown, never decided — the one thing that tells the two speeds apart mechanically."""
+        blind = PendingKind('_blind', 'x', 'fa-x', INSPECT, f'{__name__}:_two', f'{__name__}:_answer')
+        with mock.patch.dict(KINDS, {'_blind': blind}, clear=True):
+            rows = supervision.waiting(self.user, '_blind')
+            self.assertEqual([('7', True), ('8', False)], [(r['id'], r['decidable']) for r in rows])
+            self.assertEqual([], supervision.waiting(self.user, '_witness'), 'one kind is read')
+        no_link = PendingKind('_blind', 'x', 'fa-x', INSPECT, f'{__name__}:_bare', f'{__name__}:_answer')
+        with mock.patch.dict(KINDS, {'_blind': no_link}, clear=True):
+            self.assertFalse(supervision.waiting(self.user)[0]['decidable'])
+            self.assertFalse(supervision.decide(self.user, '_blind', 7, True)['done'])
+
+    def test_a_kind_that_cannot_be_read_does_not_hide_the_others(self):
+        broken = PendingKind('_broken', 'x', 'fa-x', PAGE, f'{__name__}:_missing', how='x')
+        with mock.patch.dict(KINDS, {'_broken': broken, **KINDS}, clear=True):
+            self.assertEqual(4, len(supervision.waiting(self.user)))
+
+    def test_a_decision_goes_to_the_gesture_of_its_domain(self):
+        self.assertEqual({'done': True, 'state': 'granted', 'who': 'supervised'},
+                         supervision.decide(self.user, '_witness', 7, True))
+        self.assertEqual('refused', supervision.decide(self.user, '_witness', '7', False)['state'])
+
+    def test_what_the_account_may_not_decide_is_turned_down_and_said(self):
+        for kind, item in (('_witness', 8),          # read, but not for this account to decide
+                           ('_witness', 99),         # not waiting at all
+                           ('_seen', 7),             # decided at the terminal
+                           ('nothing', 1)):          # no such kind
+            with self.subTest(kind=kind, item=item):
+                report = supervision.decide(self.user, kind, item, True)
+                self.assertFalse(report['done'])
+                self.assertTrue(report['reason'])
+        self.assertIn('au terminal', supervision.decide(self.user, '_seen', 7, True)['reason'])
+
+
+class WhatWaitsInTheSubstrateTest(TestCase):
+    """The kinds of the substrate, on their real stores — each reads what ITS rule lets an account see."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.author = User.objects.create_user('sup_author', password='x')
+        cls.admin = User.objects.create_user('sup_admin', password='x')
+        set_account_tier(cls.admin, 'admin')
+
+    def _kinds(self, user):
+        return [r['kind'] for r in supervision.waiting(user)]
+
+    def test_a_promotion_waits_for_an_administrator_and_is_decided_by_the_common_answer(self):
+        from wama.common.models import ObjectGrant, PromptSkill
+        from wama.common.services.access_requests import request_promotion
+        skill = PromptSkill.objects.create(owner=self.author, name='sup-skill', text='x')
+        grant = request_promotion(self.author, skill)
+        self.assertNotIn('promotion', self._kinds(self.author))
+        row = next(r for r in supervision.waiting(self.admin) if r['kind'] == 'promotion')
+        self.assertEqual((str(grant.pk), True, WORD), (row['id'], row['decidable'], row['speed']))
+        self.assertIn(reverse('common:access_request', args=[grant.pk]), row['inspect_url'])
+        # The author cannot decide it ; the administrator refuses it by the registry.
+        self.assertFalse(supervision.decide(self.author, 'promotion', grant.pk, True)['done'])
+        self.assertTrue(supervision.decide(self.admin, 'promotion', grant.pk, False)['done'])
+        grant.refresh_from_db()
+        self.assertEqual(ObjectGrant.STATE_REFUSED, grant.state)
+        self.assertNotIn('promotion', self._kinds(self.admin))
+
+    def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
+        from wama.common.models import MemoryItem
+        for text in ('un', 'deux'):
+            MemoryItem.objects.create(kind=MemoryItem.KIND_SEMANTIC, provenance='test', content=text,
+                                      content_hash=text, subject='s', user=self.author,
+                                      visibility=MemoryItem.VIS_PRIVATE)
+        row = next(r for r in supervision.waiting(self.author) if r['kind'] == 'memory')
+        self.assertEqual(('2 souvenirs à valider', False, reverse('common:memories')),
+                         (row['label'], row['decidable'], row['inspect_url']))
+        self.assertNotIn('memory', self._kinds(self.admin), 'the private memory of another account')
+
+    def test_a_role_output_is_seen_with_its_command_and_only_the_latest_of_a_subject(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            def write(name, **data):
+                (Path(folder) / name).write_text(json.dumps(
+                    {'status': 'PENDING_HUMAN_VALIDATION', **data}), encoding='utf-8')
+            write('codegen_app_01_step_2026-10-01_10-00.json', role='codegen')
+            write('codegen_app_01_step_2026-10-02_10-00.json', role='codegen')
+            write('task_fix_2026-10-03_10-00.json', role='task', mode='write')
+            write('task_read_2026-10-03_11-00.json', role='task', mode='read')
+            write('codegen_app_02_step_2026-10-01_10-00.json', role='codegen', status='APPLIED')
+            with mock.patch('wama.common.services.backend_proposals.outputs_dir',
+                            return_value=Path(folder)):
+                rows = [r for r in supervision.waiting(self.admin) if r['kind'] == 'role_output']
+                self.assertEqual([], [r for r in supervision.waiting(self.author)
+                                      if r['kind'] == 'role_output'], 'developers and administrators')
+        self.assertEqual({'codegen_app_01_step_2026-10-02_10-00.json', 'task_fix_2026-10-03_10-00.json'},
+                         {r['id'] for r in rows})
+        self.assertTrue(all(not r['decidable'] and r['speed'] == TERMINAL for r in rows))
+        self.assertIn('wama-dev-ai/run_task.py --apply wama-dev-ai/outputs/task_fix_2026-10-03_10-00.json',
+                      {r['detail'] for r in rows})
+
+
+class TheSurfacesReadTheRegistryTest(TestCase):
+    """The page section and the assistant's two tools read `supervision` — nothing of their own."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = get_user_model().objects.create_superuser('sup_page_admin', password='x')
+        set_account_tier(cls.admin, 'admin')
+
+    def setUp(self):
+        witness = PendingKind('_witness', 'Témoin', 'fa-vial', WORD, f'{__name__}:_two',
+                              f'{__name__}:_answer')
+        patcher = mock.patch.dict(KINDS, {'_witness': witness}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_exploitation_page_shows_what_waits_and_its_route_decides(self):
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse('common:operations')).content.decode()
+        self.assertIn('data-wama-supervision', page)
+        self.assertIn('data-kind="_witness" data-item="7"', page)
+        # Decided here : two buttons ; not for this account : none, the row stays readable.
+        first, second = page.split('data-item="7"')[1], page.split('data-item="8"')[1]
+        self.assertIn('data-supervision-accept="1"', first.split('data-item="8"')[0])
+        self.assertNotIn('data-supervision-accept', second.split('</section>')[0])
+        url = reverse('common:api_supervision_decide')
+        done = self.client.post(url, {'kind': '_witness', 'id': '7', 'accept': '1'})
+        self.assertEqual((200, 'granted'), (done.status_code, done.json()['state']))
+        self.assertEqual(400, self.client.post(url, {'kind': '_witness', 'id': '8',
+                                                     'accept': '1'}).status_code)
+
+    def test_the_assistant_lists_and_decides_through_the_same_registry(self):
+        from wama import tool_api
+        from wama.tool_api import TOOL_REGISTRY, needs_approval
+        told = tool_api.list_pending_decisions(self.admin)
+        self.assertEqual((2, ['7', '8']), (told['count'], [r['id'] for r in told['waiting']]))
+        self.assertEqual({'kind', 'kind_label', 'id', 'label', 'detail', 'speed', 'speed_label',
+                          'decidable', 'inspect_url', 'how', 'by', 'since'}, set(told['waiting'][0]))
+        self.assertEqual('granted', tool_api.decide_pending(self.admin, '_witness', '7', True)['state'])
+        self.assertFalse(tool_api.decide_pending(self.admin, '_witness', '8', True)['done'])
+        self.assertIn('list_pending_decisions', TOOL_REGISTRY)
+        # A decision waits for the user's « oui » : the model never approves it itself.
+        self.assertTrue(needs_approval('decide_pending'))
+        self.assertFalse(needs_approval('list_pending_decisions'))
+
+    def test_the_served_script_parses_and_posts_what_the_row_says(self):
+        """The script of the section, as SERVED (`staticfiles/`) : it knows no kind — it posts the
+        row's `kind`, `id` and the answer to the address the block bears."""
+        from pathlib import Path
+        from django.conf import settings
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'wama-supervision.js'
+        source = Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-supervision.js'
+        self.assertEqual(source.read_bytes(), served.read_bytes(), 'the served copy lags')
+        ctx = MiniRacer()
+        ctx.eval("""
+            var posted = null, toasts = [];
+            var window = { WamaApp: { csrfToken: function () { return 't'; },
+                                      csrfHeaders: function (t, h) { return h; },
+                                      toast: function (m) { toasts.push(m); } } };
+            function fetch(url, options) { posted = { url: url, body: options.body };
+                return { then: function () { return { then: function () { return { catch: function () {} }; } }; } }; }
+        """)
+        ctx.eval(served.read_text(encoding='utf-8'))
+        ctx.eval("""
+            var card = { dataset: { kind: 'promotion', item: '12' },
+                         querySelectorAll: function () { return []; } };
+            window.WamaSupervision._decide({ dataset: { decideUrl: '/decide/' } }, card, false, null);
+        """)
+        self.assertEqual({'url': '/decide/', 'body': 'kind=promotion&id=12&accept=0'},
+                         dict(ctx.eval('posted')))

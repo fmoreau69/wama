@@ -763,7 +763,9 @@ utiliser un **split button dropdown Bootstrap** — un bouton principal (format 
 > porte la card, comment gère-t-on le bouton de téléchargement ? » — il ne donnait que le rendu du
 > cover). Le ⬇ d'une card lit son élément dans le contexte (`elem`) et ajoute, sous « Sorties des
 > étapes », chaque fichier que les étapes de son pipeline ont écrit (`ProcessSpec.outputs`,
-> `export_formats.step_outputs` ; un fichier de données JSON n'est pas offert). La vue commune le
+> `export_formats.step_outputs` ; un fichier de données JSON n'est pas offert — sauf celui qu'une
+> surface de l'app montre comme TEXTE, `surfaces.text_fields`, 2026-12-02 : les paroles horodatées
+> du composer étaient écartées avec les index, par la seule extension). La vue commune le
 > sert par `?output=<champ>`, seulement un champ que le pipeline déclare comme sortie et que le disque
 > porte (`item_views.make_item_views` → `download`). Aucune ligne de gabarit d'app : toute app à
 > pipeline en profite. Une barre de file (`queue`, `split=False`) n'en reçoit pas. Garde :
@@ -1911,17 +1913,24 @@ multiples »).** Le même ⬇ unique offre, sous « Choisir le contenu » (`expo
 lu par `lot_menu`) : **Tout** — un dossier par card, à son nom de file (`batch_common.card_label_of` :
 « Batterie », « Piano » pour des pistes ; sans l'extension d'un nom de fichier quand WAMA la connaît,
 `app_registry.media_extensions`), son entrée, ses résultats et ses fichiers d'étapes, chacun
-une fois (`batch_download?content=all`) ; **Les entrées** — l'entrée DÉCLARÉE de chaque card
-(`source_file` de sa spec de détail, lu par `batch_identity.entry_file`), quel que soit son état
-(`?content=inputs`), sous son VRAI nom — celui que la card et le titre du lot disent
+une fois (`batch_download?content=all`) ; **Les entrées** — ce que chaque card a REÇU, quel que
+soit son état (`?content=inputs`) : depuis le 2026-12-02 (Fabien : « tout média qui accompagne le
+process »), le fichier de CHACUN de ses ports (`port_fields.card_inputs` — paroles, partition,
+voix de référence, contexte… ; le plan du 26/11 s'arrêtait à UN fichier, l'entrée déclarée) et sa
+CONSIGNE rendue en `.txt` au nom de son port (`port_fields.instruction_fields` ; elle reste en
+base) — à son propriétaire ; un compte qui reçoit la card en partage garde l'entrée déclarée seule.
+L'entrée DÉCLARÉE (`source_file` de sa spec de détail, lu par `batch_identity.entry_file`) vient
+d'abord, sous son VRAI nom — celui que la card et le titre du lot disent
 (`batch_identity.element_entries`, la provenance ; la copie de travail peut porter un suffixe),
 rendu sûr pour une archive (`output_naming.user_file_name` : un titre importé par URL garde sa
 « / » en tiret et perd ce que Windows refuse), l'extension restant celle du fichier servi (sans
 doubler une extension identique). 2026-12-01/02 : le ZIP les nommait par leur nom sur disque.
-⚠ Une entrée rangée dans la table des entrées (`ElementInput`, l'avatar de l'avatarizer) garde son
-vrai nom dans `ElementInput.original_name`, que `element_entry` ne lit pas encore (seule la
-provenance) : son ZIP et le titre de son lot disent encore le nom sur disque (la bonne lecture
-existe : `card_context`, `input_rows`) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
+Une entrée rangée dans la table des entrées (`ElementInput`, l'avatar de l'avatarizer) porte dans
+le ZIP le nom sous lequel elle a été reçue (`ElementInput.original_name`, 2026-12-02) ; ⚠ le titre
+de son lot dit encore le nom sur disque (`element_entry` ne lit que la provenance). **Le ⬇ d'UNE
+card offre les mêmes contenus** (`export_formats.card_content_entries` : « Tout », « Les
+entrées », servis par `download?content=`) dès qu'elle a un résultat ou une sortie d'étape — sans
+eux son ⬇ reste désactivé ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
 le ⬇ d'une card offre déjà (`export_formats.step_outputs`, `?output=<champ>`). Servi par
 `ResultArchive.add_contents`, nom d'archive suffixé du contenu. L'entrée « Archive ZIP des
 résultats » n'est offerte que si une card réussie a un résultat déclaré (`result_file` ou

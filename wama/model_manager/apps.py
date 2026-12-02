@@ -42,6 +42,10 @@ class ModelManagerConfig(AppConfig):
         register_surface('model_manager', world='transverse', label='Gestion des modèles',
                          url_name='model_manager:index', icon='fa-microchip',
                          nav_hide=True, order=30, gate='registries')
+        # Ce qui attend une décision chez elle (manifestes et backends proposés) — poussé au
+        # registre de la supervision (2026-12-02).
+        from .supervision import register_kinds
+        register_kinds()
         # Ses pages du menu du compte (2026-10-14) — la gestion des modèles y RENVOIE à sa
         # surface, sans redire sa route. `access='account'` : les trois vues sont `login_required`
         # (la politique `registries` et la fermeture au visiteur se lisent du chemin).

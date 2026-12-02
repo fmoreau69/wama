@@ -1096,6 +1096,43 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                 card.refresh_from_db()
                 self.assertEqual('Premier texte.', typed_content_text(card))
 
+    def test_a_setting_is_a_typing_only_when_the_schema_offers_it_and_says_it_changed(self):
+        """Relevé par le relecteur au contexte neuf (2026-12-02) : la ⚙ d'un LOT écrit « tous les
+        champs » (`touched=None`) — prise pour une saisie, elle remplaçait le document versé d'une
+        synthèse par son texte nettoyé. Une écriture qui ne dit pas ce qu'elle a changé n'est
+        jamais une saisie ; et le cache d'une app dont la ⚙ ne propose pas le texte (le
+        synthesizer : un texte DÉRIVÉ de son document) ne se tape jamais dans un réglage."""
+        from django.core.files.base import ContentFile
+        from wama.common.utils.batch_views import _content_is_a_setting, settings_saved
+        from wama.common.utils.media_paths import ReceivedInput
+        from wama.common.utils.port_fields import (port_files, store_port_inputs,
+                                                   typed_content_cache, typed_content_port)
+        offered = derived = 0
+        for model in (m for m in self.models if not self._typed_only(m)):
+            port, cache = typed_content_port(model), typed_content_cache(model)
+            card = self._card(model)
+            store_port_inputs(card, port, [ReceivedInput('texte.md', ContentFile(
+                b'# Titre\nle texte verse\n', name='texte.md'))])
+            setattr(card, cache, 'le texte nettoye')
+            card.save(update_fields=[cache])
+            card.refresh_from_db()
+            kept = port_files(card, port)[0].name
+            with self.subTest(model=model._meta.label, case='all fields, none named'):
+                settings_saved(card, None)
+                card.refresh_from_db()
+                self.assertEqual(kept, port_files(card, port)[0].name)
+            with self.subTest(model=model._meta.label, case='the cache, named'):
+                settings_saved(card, [cache])
+                card.refresh_from_db()
+                if _content_is_a_setting(card):
+                    offered += 1
+                    self.assertNotEqual(kept, port_files(card, port)[0].name, 'typed in its ⚙')
+                else:
+                    derived += 1
+                    self.assertEqual(kept, port_files(card, port)[0].name, 'a derived cache')
+        self.assertGreater(offered, 0, 'an app offers its content in ⚙ (the lyrics of the composer)')
+        self.assertGreater(derived, 0, 'an app keeps a derived cache (the synthesizer)')
+
     def test_a_process_that_writes_the_cache_takes_the_file_along(self):
         """2026-12-01 : the composer's steps WRITE its lyrics (written by `write_lyrics`, heard by the
         listening steps) — the task skeleton saves the fields a process returns, then the file of the

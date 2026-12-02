@@ -5420,6 +5420,56 @@ def request_role(user, role: str, reason: str = '') -> dict:
 
 
 @tool_effect(READ)
+def list_pending_decisions(user) -> dict:
+    """
+    EVERYTHING that waits for the user's decision, whatever its domain — proposed manifests and
+    backends (administrators), promotions, access requests on their cards, shares proposed to
+    them, sandbox-app and role requests, memories to validate, role outputs to apply. The same
+    list as the « Supervision » section of the Exploitation page (the declarative registry).
+
+    Each item says how it is decided (`speed`): 'word' — answer with decide_pending once the user
+    says so; 'inspect' — show its `detail` (its plan) and its `inspect_url` FIRST, decide only on
+    an explicit go; 'page' / 'terminal' — never decided here: give `inspect_url` or `how`.
+
+    Returns:
+        {"waiting": [{"kind", "id", "label", "detail", "speed", "decidable", "inspect_url",
+                      "how", "by", "since"}], "count"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    from wama.common import supervision
+    rows = [{k: row.get(k) for k in ('kind', 'kind_label', 'id', 'label', 'detail', 'speed',
+                                     'speed_label', 'decidable', 'inspect_url', 'how', 'by', 'since')}
+            for row in supervision.waiting(user)]
+    return _local_times({'waiting': rows, 'count': len(rows)})
+
+
+@tool_effect(WRITE, approval=True)
+def decide_pending(user, kind: str, item_id: str, accept: bool) -> dict:
+    """
+    VALIDATE or REFUSE one item of list_pending_decisions — the user's decision, never yours: call
+    it only when they say so, after showing them what it is. For an item of speed 'inspect' (a
+    manifest, a backend) show its `detail` and its `inspect_url` first. An item of speed 'page' or
+    'terminal' is refused here, with what to do instead. It reaches the SAME gesture as the
+    tool of the item's own domain (decide_model_proposal, answer_share_offer, answer_app_access,
+    answer_role_request), which stay for a caller already in that domain — one registry, whatever
+    the domain ; it always waits for the user's « oui ».
+
+    Args:
+        kind:    the item's `kind` (list_pending_decisions).
+        item_id: the item's `id`.
+        accept:  true to validate, false to refuse.
+
+    Returns:
+        {"done": true, ...} or {"done": false, "reason"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common import supervision
+    return supervision.decide(user, str(kind or ''), str(item_id or ''), _truthy(accept))
+
+
+@tool_effect(READ)
 def list_role_requests(user) -> dict:
     """
     List the requests for a business role: your own with their state, and for an administrator
@@ -6358,6 +6408,8 @@ TOOL_REGISTRY = {
     'get_my_directory_data':   get_my_directory_data,
     'set_my_directory_data':   set_my_directory_data,
     'request_role':            request_role,
+    'list_pending_decisions':  list_pending_decisions,
+    'decide_pending':          decide_pending,
     'list_role_requests':      list_role_requests,
     'answer_role_request':     answer_role_request,
     # Ranger une SORTIE d'app en médiathèque — 3ᵉ surface du même geste (menu « … » + route
@@ -6566,6 +6618,10 @@ TOOL_APP_OVERRIDE = {
     'get_my_calendar':       None,
     'list_my_notifications': None,
     'list_my_shares':        None,
+    # La SUPERVISION (2026-12-02) : transverse — ce qui attend le compte, tous domaines ; chaque
+    # nature garde sa règle de lecture et de décision dans son domaine (`common/supervision.py`).
+    'list_pending_decisions': None,
+    'decide_pending':         None,
     'list_my_rag':           None,
     'read_rag_document':     None,
     'get_my_profile':        None,
@@ -8440,6 +8496,7 @@ ROUTE_TOOLS = {
     # The « Exploitation » page (2026-11-14) relays to the DEVELOPMENT tools, which the assistant
     # reaches through its development surface — the same tools, one path.
     'common:api_operations_run': 'dev_run_operation',
+    'common:api_supervision_decide': 'decide_pending',
     'common:api_operations_jobs': 'dev_list_jobs',
     # The domain of an app page (2026-11-12) : `open_page(page, domain=…)` keeps it for the account.
     'common:api_page_domain': 'open_page',

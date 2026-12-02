@@ -70,8 +70,11 @@ ROLES = {
                    'args': {'hf': str, 'dry_run': bool, 'seed_candidate': bool}},
     'integrator': {'script': 'run_integrator.py',
                    'args': {'manifest': str, 'candidate': str, 'need': str, 'dry_run': bool}},
+    # `applies` : la commande qui APPLIQUE la sortie du rôle, AU TERMINAL — le geste du
+    # superviseur, que la surface n'expose pas ; la supervision la DIT (`supervision_builtin`).
     'codegen':    {'script': 'run_codegen.py',
-                   'args': {'app': str, 'task': str, 'truth': str}},
+                   'args': {'app': str, 'task': str, 'truth': str},
+                   'applies': 'manage.py app_sandbox glue <app> <sortie>'},
     # Marche B2 (2026-09-29) : écrit le BACKEND d'un modèle installé ; sa proposition se valide
     # au model manager, qui seul l'écrit dans wama/common/backends/.
     'backend':    {'script': 'run_backend.py',
@@ -80,7 +83,8 @@ ROLES = {
     # « wama-dev-ai ne touche pas au code ») — l'autre voie, à côté de la génération et de
     # l'intégration. Lecture seule, ou édits PROPOSÉS ; `--apply` n'est volontairement pas admis.
     'task':       {'script': 'run_task.py',
-                   'args': {'task': str, 'files': str, 'write': bool}},
+                   'args': {'task': str, 'files': str, 'write': bool},
+                   'applies': 'wama-dev-ai/run_task.py --apply <sortie>'},
     # Brouillon du manifeste `app` d'une app NOUVELLE (2026-10-15, même décision) : le maillon de
     # la route « dépôt → app » qu'aucun rôle ne produisait (ROUTE §10.5). L'app naît ensuite par
     # `dev_sandbox(action="create", manifest=…)`, dans le bac à sable.

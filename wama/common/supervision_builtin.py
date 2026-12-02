@@ -1,0 +1,150 @@
+"""Ce qui attend une décision dans le SUBSTRAT — poussé au registre de la supervision
+(`common/supervision.py`) depuis `CommonConfig.ready()`, comme `registries_builtin` pour les
+registres : les demandes portées par `ObjectGrant` (accès à une card, partage proposé, promotion
+d'un élément d'auteur), la file de revue des souvenirs, et les sorties de rôle qui s'appliquent au
+terminal.
+
+Chaque lecteur est CELUI qui existe (`sharing.pending_requests`, la lecture de « Mes partages » ;
+`store.review_queue`) et chaque geste le service que la page appelle déjà
+(`access_requests.answer_any`) : rien n'est re-décidé ici."""
+from .supervision import INSPECT, PAGE, TERMINAL, WORD, PendingKind, register
+
+
+def _request_rows(user, offered: bool) -> list:
+    """Les demandes ENTRANTES de `user` (`sharing.pending_requests`), d'une sorte : les partages
+    qu'on lui PROPOSE, ou les demandes d'accès sur ses éléments."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import request_page_url
+    from wama.common.services.sharing import pending_requests
+    rows = []
+    for found in pending_requests(user)[0]:
+        if bool(found.get('verb')) != offered:
+            continue
+        grant = ObjectGrant(pk=found['id'])
+        said = (f"{found['who']} vous propose « {found['label']} »" if offered else
+                f"{found['who']} demande « {found['level']} » sur « {found['label']} »")
+        rows.append({'id': found['id'], 'label': said, 'detail': found.get('app') or '',
+                     'since': found.get('created_at'), 'by': found.get('who') or '',
+                     'inspect_url': request_page_url(grant)})
+    return rows
+
+
+def pending_access_requests(user) -> list:
+    """Les demandes d'accès sur un élément dont `user` est le PROPRIÉTAIRE. Accepter une demande de
+    propriété CÈDE l'élément : la ligne s'inspecte (son lien mène à la demande, où le
+    consentement se valide)."""
+    return _request_rows(user, offered=False)
+
+
+def pending_share_offers(user) -> list:
+    """Les partages PROPOSÉS à `user`, qu'il n'a pas encore acceptés."""
+    return _request_rows(user, offered=True)
+
+
+def pending_promotions(user) -> list:
+    """Les promotions au système demandées par un auteur — pour un administrateur, celui qui les
+    tranche (`access_requests.answer_promotion`)."""
+    from wama.accounts.permissions import is_admin_tier
+    if not is_admin_tier(user):
+        return []
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import _label, request_page_url, target
+    rows = []
+    for grant in (ObjectGrant.objects.filter(state=ObjectGrant.STATE_REQUESTED,
+                                             level=ObjectGrant.LEVEL_SYSTEM)
+                  .select_related('beneficiary')):
+        obj = target(grant)
+        if obj is not None:
+            who = getattr(grant.beneficiary, 'username', '?')
+            rows.append({'id': grant.pk, 'since': grant.created_at, 'by': who,
+                         'label': f"{who} demande la promotion de « {_label(obj)} »",
+                         'detail': obj._meta.verbose_name, 'inspect_url': request_page_url(grant)})
+    return rows
+
+
+def decide_grant(user, item_id, accept: bool) -> dict:
+    """Une ligne `ObjectGrant` — demande d'accès, promotion ou partage proposé : le service que la
+    page de la demande appelle (`access_requests.answer_any`). Un consentement exigé ne se donne
+    pas d'ici : la réponse renvoie à la page de la demande."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import (AccessRequestRefused, answer_any,
+                                                      request_page_url)
+    from wama.common.services.card_transfer import TransferConsentRequired
+    from wama.common.services.sharing import RefusDePartage
+    grant = ObjectGrant.objects.filter(pk=int(item_id)).first()
+    if grant is None:
+        return {'done': False, 'reason': 'demande introuvable'}
+    try:
+        return {'done': True, **answer_any(user, grant, accept)}
+    except TransferConsentRequired as exc:
+        return {'done': False, 'reason': 'un consentement est à valider sur la page de la demande',
+                'inspect_url': request_page_url(grant), 'statement': exc.statement}
+    except (AccessRequestRefused, RefusDePartage, PermissionError, ValueError) as exc:
+        return {'done': False, 'reason': str(exc)}
+
+
+def pending_memories(user) -> list:
+    """La file de revue des souvenirs de `user` (`memory.store.review_queue`) — UNE ligne, son
+    compte : un souvenir se valide sur sa page (un geste personnel, avec sa portée)."""
+    from django.urls import reverse
+
+    from wama.common.memory.store import review_queue
+    count = review_queue(user).count()
+    if not count:
+        return []
+    return [{'id': 'queue', 'can_decide': False, 'inspect_url': reverse('common:memories'),
+             'label': '1 souvenir à valider' if count == 1 else f'{count} souvenirs à valider'}]
+
+
+def pending_role_outputs(user) -> list:
+    """Les sorties de rôle qui attendent d'être appliquées AU TERMINAL — vues ici, jamais
+    appliquées. Les rôles concernés et leur commande se lisent à la déclaration des rôles
+    (`dev_tools.ROLES[…]['applies']`) : aucun n'est nommé ici. La DERNIÈRE sortie de chaque sujet
+    seule (le nom sans son horodatage) : un rôle relancé remplace son brouillon précédent — mesuré
+    le 2026-12-02, 38 fichiers en attente pour une poignée de sujets."""
+    from wama.accounts.permissions import is_admin_tier, is_developer
+    if not (is_admin_tier(user) or is_developer(user)):
+        return []
+    import json
+    import re
+
+    from wama.common.services.backend_proposals import outputs_dir
+    from wama.common.services.dev_tools import ROLES
+    rows, subjects = [], set()
+    for role, spec in ROLES.items():
+        command = spec.get('applies')
+        if not command:
+            continue
+        for path in sorted(outputs_dir().glob(f'{role}_*.json'), reverse=True):
+            if path.name.endswith('.manifest.json'):
+                continue
+            subject = re.sub(r'_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?\.json$', '', path.name)
+            if subject in subjects:
+                continue
+            subjects.add(subject)
+            try:
+                data = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if data.get('status') != 'PENDING_HUMAN_VALIDATION' or data.get('mode') == 'read':
+                continue                         # une réponse en lecture seule ne s'applique pas
+            rows.append({'id': path.name, 'can_decide': False, 'label': f'{role} — {path.name}',
+                         'detail': command.replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')})
+    return rows
+
+
+register(PendingKind('promotion', 'Promotion au système', 'fa-arrow-up-from-bracket', WORD,
+                     'wama.common.supervision_builtin:pending_promotions',
+                     'wama.common.supervision_builtin:decide_grant'))
+register(PendingKind('access_request', "Demande d'accès", 'fa-user-lock', INSPECT,
+                     'wama.common.supervision_builtin:pending_access_requests',
+                     'wama.common.supervision_builtin:decide_grant'))
+register(PendingKind('share_offer', 'Partage proposé', 'fa-share-nodes', WORD,
+                     'wama.common.supervision_builtin:pending_share_offers',
+                     'wama.common.supervision_builtin:decide_grant'))
+register(PendingKind('memory', 'Souvenirs à valider', 'fa-brain', PAGE,
+                     'wama.common.supervision_builtin:pending_memories',
+                     how='la page « Mes souvenirs » (valider, rejeter, décider de la portée)'))
+register(PendingKind('role_output', 'Sortie de rôle à appliquer', 'fa-terminal', TERMINAL,
+                     'wama.common.supervision_builtin:pending_role_outputs',
+                     how="appliquer reste un geste du superviseur, au terminal (la commande est dite)"))

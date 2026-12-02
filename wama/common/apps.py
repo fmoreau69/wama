@@ -142,6 +142,9 @@ class CommonConfig(AppConfig):
         # C'est ce qui donne aux pages catalogue leur bouton sans une ligne d'UI par page.
         try:
             from . import registries_builtin  # noqa: F401
+            # Ce qui attend une décision dans le substrat, poussé au registre de la supervision
+            # (2026-12-02) — les autres domaines poussent les leurs depuis leur `ready()`.
+            from . import supervision_builtin  # noqa: F401
             from .registries import run_startup
             run_startup()
             # Les Registres sont un OUTIL gardé par la politique d'accès (2026-10-13) : comme tout

@@ -214,6 +214,23 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     return {'state': grant.state, **report}
 
 
+def answer_any(user, grant: ObjectGrant, accept: bool, consent: bool = False) -> dict:
+    """RÉPONDRE à une ligne `ObjectGrant`, quelle que soit sa nature — la MARQUE décide : un partage
+    PROPOSÉ se tranche par son destinataire (`answer_offer`), une PROMOTION par un administrateur
+    (`answer_promotion`), une demande d'accès par le propriétaire (`answer`). Un service, lu par la
+    page de la demande (`views.api_access_request_answer`), la supervision
+    (`supervision_builtin.decide_grant`) et, par elle, l'assistant (`tool_api.decide_pending`) — ce
+    choix vivait dans la vue (2026-12-02). Lève les refus motivés de chaque geste."""
+    if getattr(grant, 'offered', False):
+        return answer_offer(user, grant, accept)
+    if grant.level == ObjectGrant.LEVEL_SYSTEM:
+        try:
+            return answer_promotion(user, grant, accept)
+        except (PermissionError, ValueError) as exc:
+            raise AccessRequestRefused(str(exc)) from exc
+    return answer(user, grant, accept, consent=consent)
+
+
 def withdraw_offers(lines) -> int:
     """Retire les PROPOSITIONS encore sans réponse parmi `lines` (`ObjectGrant`) — l'auteur les
     reprend, ou l'élément disparaît : elles ne se répondent plus. LA clôture d'une proposition,

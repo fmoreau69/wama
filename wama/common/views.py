@@ -181,10 +181,15 @@ def operations_page(request):
     surveillance, une opération une tâche de fond du serveur de développement."""
     from django.urls import reverse
 
+    from . import supervision
     from .operations import NATURES, operations
     from .services.journal import TRIS
     from .services.nightly_tests import recent_reports
     return render(request, 'common/operations.html', {
+        # La SUPERVISION (2026-12-02) : tout ce qui attend la décision de ce compte, lu au registre
+        # déclaratif (`common/supervision.py`) — aucune nature n'est nommée ici.
+        'waiting': supervision.waiting(request.user),
+        'supervision_api': reverse('common:api_supervision_decide'),
         'operations': operations(),
         'reports': recent_reports(),
         # La barre commune des pages de gestion : la NATURE d'une tuile en facette (déclarée —
@@ -199,6 +204,19 @@ def operations_page(request):
         'services_api': reverse('model_manager:api_services'),
         'services_control_api': reverse('model_manager:api_service_control'),
     })
+
+
+@_operations_admin
+@require_POST
+def api_supervision_decide(request):
+    """Tranche un élément de la section « Supervision » — POST `kind`, `id`, `accept` (1|0). Le
+    registre fait le reste (`supervision.decide`) : il refuse ce que la lecture de ce compte ne
+    porte pas comme décidable, et délègue au geste du domaine."""
+    from . import supervision
+    report = supervision.decide(request.user, request.POST.get('kind') or '',
+                                request.POST.get('id') or '',
+                                request.POST.get('accept') in ('1', 'true'))
+    return JsonResponse(report, status=200 if report.get('done') else 400)
 
 
 @_operations_admin
@@ -2745,30 +2763,17 @@ def api_access_request_answer(request, pk: int):
     """POST `accept` (1|0), `consent` — le PROPRIÉTAIRE répond. Accepter la propriété cède l'élément
     (« Transférer à… ») ; un consentement manquant revient avec son texte à valider."""
     from wama.common.models import ObjectGrant
-    from wama.common.services.access_requests import AccessRequestRefused, answer
+    from wama.common.services.access_requests import AccessRequestRefused, answer_any
     from wama.common.services.card_transfer import TransferConsentRequired
     from wama.common.services.sharing import RefusDePartage
     grant = ObjectGrant.objects.filter(pk=pk).first()
     if grant is None:
         return JsonResponse({'done': False, 'reason': 'demande introuvable'}, status=404)
     try:
-        if getattr(grant, 'offered', False):
-            # Une PROPOSITION de partage, répondue ou non : son destinataire la tranche
-            # (`answer_offer`) — la MARQUE décide, comme pour la page.
-            from wama.common.services.access_requests import answer_offer
-            return JsonResponse({'done': True, **answer_offer(
-                request.user, grant, request.POST.get('accept') in ('1', 'true'))})
-        if grant.level == ObjectGrant.LEVEL_SYSTEM:
-            # Une PROMOTION : un administrateur la tranche (`answer_promotion`).
-            from wama.common.services.access_requests import answer_promotion
-            try:
-                report = answer_promotion(request.user, grant,
-                                          request.POST.get('accept') in ('1', 'true'))
-            except (PermissionError, ValueError) as exc:
-                raise AccessRequestRefused(str(exc)) from exc
-            return JsonResponse({'done': True, **report})
-        report = answer(request.user, grant, request.POST.get('accept') in ('1', 'true'),
-                        consent=request.POST.get('consent') in ('1', 'true', 'on'))
+        # La MARQUE de la ligne décide du geste (partage proposé, promotion, demande d'accès) :
+        # `access_requests.answer_any`, le service que lisent aussi la supervision et l'assistant.
+        report = answer_any(request.user, grant, request.POST.get('accept') in ('1', 'true'),
+                            consent=request.POST.get('consent') in ('1', 'true', 'on'))
     except TransferConsentRequired as exc:
         return JsonResponse({'done': False, 'consent_required': True, 'statement': exc.statement})
     except (AccessRequestRefused, RefusDePartage) as exc:

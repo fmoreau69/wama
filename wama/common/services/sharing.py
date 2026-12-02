@@ -236,6 +236,24 @@ def shares_overview(user, limit: int = 200) -> dict:
                 seen.add(key)
                 bucket.append(describe(entry, surface, model, is_mine))
 
+    incoming, outgoing = pending_requests(user)
+    # Les éléments de CATALOGUE qu'un compte possède (skills de prompt, thèmes de charte,
+    # fonctions et modèles d'utilisateur — `ROADMAP §29`) : la même page, pas une seconde.
+    cat_shared, cat_received = _catalogue_shares(user, limit)
+    app_shared, app_received, app_incoming, app_outgoing = _sandbox_app_shares(user)
+    return {'shared': shared + cat_shared + app_shared,
+            'received': received + cat_received + app_received,
+            'incoming': incoming + app_incoming, 'outgoing': outgoing + app_outgoing}
+
+
+def pending_requests(user) -> tuple:
+    """`(entrantes, sortantes)` — les demandes d'accès et les PROPOSITIONS de partage qui attendent,
+    dans les deux sens : à `user` de répondre, ou les siennes en attente. UNE lecture, pour la page
+    « Partages » (`shares_overview`) et pour la supervision (`supervision_builtin`, 2026-12-02 — elle
+    vivait dans `shares_overview`). Une proposition porte `verb` (entrante) ou `mine` (sortante)."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import _label, target
     incoming, outgoing = [], []
     for grant in ObjectGrant.objects.filter(state=ObjectGrant.STATE_REQUESTED).select_related(
             'beneficiary'):
@@ -266,13 +284,7 @@ def shares_overview(user, limit: int = 200) -> dict:
         elif getattr(obj, 'user_id', None) == user.pk:
             outgoing.append({**row, 'who': grant.beneficiary.username,
                              'mine': f"Votre proposition à {grant.beneficiary.username}"})
-    # Les éléments de CATALOGUE qu'un compte possède (skills de prompt, thèmes de charte,
-    # fonctions et modèles d'utilisateur — `ROADMAP §29`) : la même page, pas une seconde.
-    cat_shared, cat_received = _catalogue_shares(user, limit)
-    app_shared, app_received, app_incoming, app_outgoing = _sandbox_app_shares(user)
-    return {'shared': shared + cat_shared + app_shared,
-            'received': received + cat_received + app_received,
-            'incoming': incoming + app_incoming, 'outgoing': outgoing + app_outgoing}
+    return incoming, outgoing
 
 
 def _sandbox_app_shares(user):

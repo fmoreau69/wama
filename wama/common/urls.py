@@ -310,6 +310,7 @@ urlpatterns = [
     path('api/page-domain/', views.api_page_domain, name='api_page_domain'),
     # La page « Exploitation » (2026-11-14) : processus à relancer, opérations déclarées, rapports.
     path('operations/', views.operations_page, name='operations'),
+    path('api/supervision/decide/', views.api_supervision_decide, name='api_supervision_decide'),
     path('api/operations/run/', views.api_operations_run, name='api_operations_run'),
     path('api/operations/jobs/', views.api_operations_jobs, name='api_operations_jobs'),
     path('modes-demo/', views.modes_demo, name='modes_demo'),

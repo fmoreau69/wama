@@ -1086,6 +1086,16 @@ def surfaces_of(app: str) -> list:
     return [s for s in SURFACES.values() if s.app == app]
 
 
+def text_fields(app: str) -> set:
+    """Les champs fichier qu'une surface de l'app MONTRE COMME TEXTE (`Surface.texts` → `reads`) :
+    un contenu que l'utilisateur lit — une partition ABC, des paroles horodatées — à la différence
+    d'un `documents` (un JSON que la page lit comme donnée : des détections, des segments). Lu par
+    le ⬇ d'une card, qui offre une sortie d'étape de cette sorte quelle que soit son extension
+    (`export_formats.step_outputs`, 2026-12-02)."""
+    return {found.reads[role] for found in surfaces_of(app) for role in found.texts
+            if found.reads.get(role)}
+
+
 #: Module déclarant d'une app — même règle que le catalogue de fonctions : le registre ne
 #: connaît pas ses producteurs, il importe `<app>.surfaces` s'il existe.
 DECLARING_MODULE = 'surfaces'

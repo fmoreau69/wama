@@ -262,6 +262,41 @@ class TheCardOffersTheOutputsOfItsStepsTest(TestCase):
             with self.subTest(field=field):
                 self.assertEqual(404, self.client.get(url, {'output': field}).status_code)
 
+    def test_a_json_output_shown_as_text_is_a_content_the_others_stay_internal(self):
+        """2026-12-02 (Fabien : « la partition et les paroles d'une nouvelle chanson rendue ») — the
+        extension alone left the timed lyrics out with the indexes. What tells them apart is a
+        DECLARATION : a surface of the app shows the file as text (`surfaces.text_fields`). For
+        every app with a pipeline, every output of its steps, no app named."""
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.surfaces import text_fields
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.export_formats import step_outputs
+        shown = internal = 0
+        for surface in DetailRegistry.registered_apps():
+            model = (DetailRegistry.get(surface) or {}).get('model')
+            try:
+                pipeline = pipeline_of(model()) if model is not None else None
+            except Exception:
+                pipeline = None
+            if pipeline is None:
+                continue
+            fields = list(dict.fromkeys(f for spec in pipeline.ordered() for f in spec.outputs))
+            texts = text_fields(model._meta.app_label)
+            card = model()
+            for field in fields:
+                rel = f'users/x/{surface}/output/{field}.json'
+                (Path(self.media) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(self.media) / rel).write_bytes(b'{}')
+                setattr(card, field, rel)
+            offered = {found['field'] for found in step_outputs(card)}
+            for field in fields:
+                with self.subTest(surface=surface, field=field):
+                    self.assertEqual(field in texts, field in offered)
+                    shown += field in texts
+                    internal += field not in texts
+        self.assertGreater(shown, 0, 'a step writes a JSON its page shows as text (timed lyrics)')
+        self.assertGreater(internal, 0, 'a step writes a JSON no page shows as text (an index)')
+
 
 class PasDeDropdownReconstruitEnJSTests(SimpleTestCase):
     """⚠ Garde-fou jumeau du précédent, côté JS (2026-08-30).
@@ -485,6 +520,73 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                 with self.subTest(spec=spec), mock.patch.object(DetailRegistry, 'get',
                                                                 return_value={'spec': spec}):
                     self.assertIs(expected, has_declared_result(item))
+
+    def test_the_inputs_of_a_card_are_every_port_and_its_instruction(self):
+        """2026-12-02 (Fabien : « tout média qui accompagne le process ») — the plan of 2026-11-26
+        (`INPUT_MODEL_MATCHING §6.13`, « le ZIP résultat + entrées ») left « the inputs » at ONE
+        declared file. They are what the card RECEIVED : the file of each of its ports (a typed
+        content lives in the common table, not in the declared entry) and its instruction, rendered
+        as text at export (it stays in base). For every app whose card keeps a typed content — on
+        the ⬇ of ONE card, which offers the same contents as a lot."""
+        import io
+        import zipfile
+        from django.urls import NoReverseMatch
+        from wama.common.tests.tests_queue_delete_contract import (SuppressionDansChaqueAppTest,
+                                                                   _instance)
+        from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.export_formats import card_content_entries
+        from wama.common.utils.port_fields import (card_inputs, port_field, store_typed_content,
+                                                   typed_content_cache, typed_content_port)
+        judged = with_instruction = 0
+        for surface in DetailRegistry.registered_apps():
+            model = (DetailRegistry.get(surface) or {}).get('model')
+            if model is None or not typed_content_port(model):
+                continue
+            try:
+                url_of = lambda pk, app=model._meta.app_label: reverse(f'{app}:download', args=[pk])  # noqa: E731
+                url_of(1)
+            except NoReverseMatch:
+                continue
+            with self.subTest(surface=surface):
+                account = SuppressionDansChaqueAppTest._compte_pour(self, surface)
+                card = _instance(model, account)
+                self.assertTrue(store_typed_content(card, 'Un texte de travail.'))
+                # An instruction is the field of the `prompt` port — never the field that is the
+                # CACHE of the content (a twin keeps the text of its document in a `prompt` field).
+                instruction = port_field(model, 'prompt')
+                if instruction == typed_content_cache(model):
+                    instruction = ''
+                if instruction:
+                    type(card).objects.filter(pk=card.pk).update(**{instruction: 'Une consigne.'})
+                    with_instruction += 1
+                card.refresh_from_db()
+                ports = {port for port, _value in card_inputs(card)}
+                self.assertIn(typed_content_port(model), ports)
+                self.client.force_login(account)
+                url = url_of(card.pk)
+                self.assertEqual(['content:all', 'content:inputs'],
+                                 [e['value'] for e in card_content_entries(card, url)])
+                answer = self.client.get(url, {'content': 'inputs'})
+                self.assertEqual(200, answer.status_code, getattr(answer, 'content', b'')[:200])
+                names = zipfile.ZipFile(io.BytesIO(b''.join(answer.streaming_content))).namelist()
+                self.assertTrue(any(n.endswith('.txt') and n != 'Prompt.txt' for n in names), names)
+                self.assertEqual(bool(instruction), f"{INPUT_TYPES['prompt']['label']}.txt" in names,
+                                 names)
+                self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
+                # An account that RECEIVES the card takes away its declared entry at most : the
+                # other ports (a reference voice, a context, the instruction) are its owner's.
+                from types import SimpleNamespace
+                from wama.common.utils.batch_views import ResultArchive
+                received = ResultArchive()
+                received.add_contents(model, [card], SimpleNamespace(user=SimpleNamespace(pk=-1)),
+                                      'inputs')
+                self.assertLessEqual(len(received._used), 1, received._used)
+                self.assertFalse(any(n.startswith(INPUT_TYPES['prompt']['label'])
+                                     for n in received._used), received._used)
+                judged += 1
+        self.assertGreater(judged, 0, 'an app keeps a typed content and serves the ⬇ of a card')
+        self.assertGreater(with_instruction, 0, 'an app has an instruction beside its content')
 
     def _family(self, model):
         """A source and the lot of its two derived cards, each holding its input file."""

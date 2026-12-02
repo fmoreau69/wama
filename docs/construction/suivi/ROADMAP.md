@@ -9272,6 +9272,43 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        la page de chaque registre (décision de Fabien du 2026-11-07, `WAMA_VOLETS §2`) ; sans son
        paramètre `kind` elle liste toutes les familles, backends compris. **Décision de Fabien
        attendue.**
+     - ✅ **Décidé par Fabien le 2026-12-02 (« Ok pour 1 : registre déclaratif », « Pour 2, ok
+       aussi ») et livré le jour même** : la brique est un REGISTRE déclaratif, sans table —
+       `wama/common/supervision.py` (`PendingKind` : comment LIRE ce qui attend, à quelle VITESSE
+       il se tranche, par quel geste EXISTANT ; `waiting`, `decide`). Il ne garde aucun état : il
+       relit le magasin de chaque domaine et délègue la décision au geste que le domaine a déjà.
+       Chaque domaine pousse ses natures depuis son `ready()` — le substrat
+       (`common/supervision_builtin.py` : promotion, demande d'accès, partage proposé, souvenirs,
+       sorties de rôle), la gestion des modèles (`model_manager/supervision.py` : manifeste,
+       backend), les comptes (`accounts/supervision.py` : accès à une app, rôle métier) ; le
+       module du registre n'en nomme aucun. Trois lecteurs : la section « Supervision » de la page
+       Exploitation (`common/_supervision.html`, `wama-supervision.js`, route
+       `common:api_supervision_decide`), et l'assistant (`list_pending_decisions`,
+       `decide_pending` — accord demandé à chaque fois).
+       **Les deux vitesses, appliquées** : `word` (partage proposé, promotion, accès à une app,
+       rôle) ; `inspect` (manifeste, backend, demande d'accès à une card — l'accepter peut la
+       CÉDER) : une ligne sans lien d'inspection n'est pas décidable ; `page` (souvenirs : sur leur
+       page) et `terminal` (glu d'app, tâche de développement : VUES avec leur commande, lue à
+       `dev_tools.ROLES[…]['applies']`, jamais appliquées) sont refusées par `decide`.
+       **Une seule lecture par nature** : la file des propositions et la supervision lisent
+       `model_manager.supervision.waiting_proposals` ; « Mes partages » et la supervision lisent
+       `sharing.pending_requests` ; la page d'une demande et la supervision répondent par
+       `access_requests.answer_any`.
+       **Ce que « sans table » coûte, dit** : pas d'historique commun des décisions (chaque
+       domaine garde le sien, quand il en garde un) ; pas d'identifiant unique (une ligne se
+       désigne par nature + identifiant du domaine) ; chaque affichage relit chaque magasin, dont
+       le plan de chaque manifeste ; les sorties de rôle restent des fichiers, sans « qui, quand »
+       uniforme (D2 n'est donc PAS soldé : l'état « appliquée » reste écrit trois fois).
+     - ⏳ **Restent** : (a) trois voies hors du registre — le droit d'installer une librairie
+       (`Library.is_allowed`), un candidat de prospection (`AIModel.is_proposed`), un compte en
+       attente de modération ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
+       manifeste ou un backend (D1, sous-décisions 1a à 1d) ; (c) les outils propres à un domaine
+       (`decide_model_proposal`, `answer_share_offer`, `answer_app_access`, `answer_role_request`)
+       coexistent avec `decide_pending` — même geste au bout, mais `answer_share_offer` répond
+       sans accord quand `decide_pending` en demande un : à unifier ou à assumer ; (d) la section
+       est réservée aux administrateurs (la page Exploitation) : un propriétaire non administrateur
+       tranche ses demandes par « Mes partages » ou par l'assistant ; (e) l'état commun d'une
+       sortie de rôle (D2).
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne

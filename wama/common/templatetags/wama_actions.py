@@ -74,14 +74,19 @@ def download_button(context, app, url, ready, available=None, title=None, empty_
     file (`queue`, `split=False`) n'en reçoit pas.
     """
     from django.utils.translation import gettext as _t
-    from wama.common.utils.export_formats import (available_formats, entries, entries_for_app,
-                                                  step_output_entries)
+    from wama.common.utils.export_formats import (available_formats, card_content_entries, entries,
+                                                  entries_for_app, step_output_entries)
     if available is None and item is not None:
         available = available_formats(app, item)
     shown = entries(formats) if formats is not None else entries_for_app(app, available)
     element = item if item is not None else context.get('elem')
     steps = (step_output_entries(element, url)
              if element is not None and split and not queue and formats is None else [])
+    # Le CONTENU au choix (2026-12-02) : tout, ou les entrées — les mêmes que le menu d'un lot.
+    # Seulement à côté d'un résultat ou d'une sortie d'étape : il ne rend pas ACTIF le bouton d'une
+    # card qui n'a encore rien produit (`CARD_DESIGN` : sans résultat, le ⬇ reste désactivé).
+    if (ready or steps) and element is not None and split and not queue and formats is None:
+        steps = steps + card_content_entries(element, url)
     if steps:
         # Le premier format déclaré reste le geste du bouton ; sans format déclaré, le résultat
         # lui-même (l'adresse nue), quand il existe ; sinon la première sortie d'étape.
