@@ -575,13 +575,14 @@ chantier (le type de source « dossier du partage » manque toujours à `DATASET
 4. ⏳ les copies `_CarLP_` à classes renumérotées : dérivés décrits, ou supprimés (l'original est là) ;
 5. ⏳ les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
    jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable —
-   en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur `README.wama.md`.
+   en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur fichier de provenance (README.wama.md
+   du jeu, sur le partage).
 
 ✅ **Exécuté le 2026-12-01 — la part SÛRE** (Fabien : « fais déjà ce qui est sûr et on revient sur ce
 qui nécessite décision ») : **42 déplacements** de la table ci-dessus, tous par RENOMMAGE sur le
 partage (jamais copie puis effacement), chacun vérifié — liste (chemin, taille) identique avant /
 après, MD5 des annotations identique, ancien chemin disparu —, une ligne `MOVES.csv` chacun
-(≈ 230 Go, dont VGGFace2-HQ 1 160 250 fichiers). Un `README.wama.md` par jeu rangé (ancien
+(≈ 230 Go, dont VGGFace2-HQ 1 160 250 fichiers). Un fichier de provenance par jeu rangé, sur le partage (README.wama.md : ancien
 emplacement, origine — l'adresse Roboflow relue dans le README du jeu —, licence citée ou « À
 ÉTABLIR »). Noms des dérivés Roboflow : `<projet>_v<version>_<suffixe du labo>`
 (`face_detection_mik1i_v18_face_640px` — deux versions d'un même projet). FDDB : `originalPics.tar`
@@ -589,6 +590,10 @@ emplacement, origine — l'adresse Roboflow relue dans le README du jeu —, lic
 `sources/fddb/v1/originalPics`). La référence `plates_lpr_v11_val_v1` réécrite dans le même geste ;
 relue par `bench.read_boxes_reference` : 2 048 images, 2 195 boîtes (WIDER : 39 112 boîtes). Seuls
 des dossiers devenus VIDES retirés (`rmdir`). `README.md` du partage complété, `incoming/` créé.
+Le détail des vérifications (empreintes avant / après de chaque déplacement) est déposé à côté de
+`MOVES.csv` : `MOVES_2026-12-01_verification.jsonl`. Revérification du 2026-12-02 : les deux
+archives sans README (`vggface2_hq`, `fddb`) en ont un, et une licence DÉDUITE (`wider_face_yolo`)
+ou lue ailleurs que dans un README (`ufdd`, `coco128`) le dit.
 **Restent en place** : les points 3 et 4 ; hors de la table (à décider) : `FACES/~Autres/MALF`,
 `cao18.pdf`, `Wider.DEPLACE.txt` (la note du 10/10), `FACE_DETECTION/~Archives` ; tout
 `EMOTION_RECOGNITION/` — archives et extractions mêlées dans `ZIPS/` (`CK/`, `KDEF/`… extraits À

@@ -2794,9 +2794,10 @@ Ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier, 
 
 - **Domicile** : `wama/common/services/batch_identity.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3quater](../construction/ui/CARD_DESIGN.md)
 - **Module** : IDENTITÉ D'UN LOT — ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier et la page des partages disent d'un lot (2026-10-19, demande de Fabien : « seul le numéro identifie un batch, pas son contenu »).
-- **API publique** (13) :
+- **API publique** (14) :
   - `entry_file(element) -> str` — Le fichier d'ENTRÉE déclaré d'un élément (`spec.source_file` de sa spec de détail), en
   - `element_entry(element, origins=None) -> dict` — L'entrée DÉCLARÉE d'un élément : `{'name', 'text', 'nature', 'origin'}` (`''` / None quand
+  - `element_entries(elements) -> list` — Les entrées déclarées de `elements`, dans leur ordre — leurs provenances lues en UNE
   - `read_title(element) -> str` — Le titre LU dans le contenu d'un élément (spec `content_title` de sa fiche), ou ''.
   - `content_title(elements) -> str` — Le titre que portent les éléments d'un lot : celui que le plus d'entre eux ont LU (une page
   - `read_page(element)` — Le numéro de page LU dans le contenu d'un élément (spec `content_page` de sa fiche), ou None.
@@ -2871,7 +2872,8 @@ Une règle unique pour les 8 apps à liaison PRÉCOCE, en deux familles : entré
 
 - **Domicile** : `wama/common/utils/output_naming.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Nom du fichier de SORTIE — une règle unique pour toutes les apps.
-- **API publique** (2) :
+- **API publique** (3) :
+  - `user_file_name(name: str, default: str='fichier') -> str` — Un nom D'ORIGINE donné à un fichier qu'on rend à l'utilisateur (une entrée d'archive) : la
   - `output_tag(app: str) -> str` — Mot de process de l'app : déclaré dans `APP_CATALOG`, sinon table de repli, sinon l'app.
   - `compose_output_name(*, app: str, model: str='', ext: str='', source_name: str='', item_id=None, index: int=None, total: int=1, nature: str='') -> str` — Compose le nom du fichier de sortie. Rend un NOM, jamais un chemin.
 

@@ -465,22 +465,27 @@ class ResultArchive:
                                 chaque fichier une fois.
         Rend le format des résultats rendus (`all`), sinon ''."""
         from django.conf import settings
-        from wama.common.services.batch_identity import _origins_for, element_entry, entry_file
+        from wama.common.services.batch_identity import element_entries, entry_file
         from wama.common.utils.export_formats import step_outputs
+        from wama.common.utils.output_naming import user_file_name
 
         # L'entrée porte son VRAI nom, celui que la card et le titre du lot disent (la provenance,
-        # `batch_identity.element_entry`) — la copie de travail peut porter un suffixe (2026-12-01).
-        # Le nom garde l'extension du fichier SERVI : celle du nom d'origine ne s'ôte que si WAMA la
-        # connaît (`media_extensions`, la règle du nom de dossier ci-dessous) — « Sonate Op. 27 »
-        # garde son point.
+        # `batch_identity.element_entries`) — la copie de travail peut porter un suffixe
+        # (2026-12-01) —, rendu sûr pour une archive (`output_naming.user_file_name` : un titre
+        # importé par URL porte des « / » et des caractères que Windows refuse). Le nom garde
+        # l'extension du fichier SERVI ; celle du nom d'origine s'ôte quand c'est la même, ou quand
+        # WAMA la connaît (`media_extensions`, la règle du nom de dossier ci-dessous) — « Sonate
+        # Op. 27 » garde son point.
         import os
         from wama.common.app_registry import media_extensions
+        items = list(items)
         known = {ext for exts in media_extensions().values() for ext in exts}
-        origins = _origins_for(items) if content in ('inputs', 'all') else {}
+        told_names =({item.pk: entry.get('name') or '' for item, entry
+                       in zip(items, element_entries(items))} if content in ('inputs', 'all') else {})
 
-        def without_known_extension(named):
+        def without_known_extension(named, served=''):
             stem, ext = os.path.splitext(named)
-            return stem if ext[1:].lower() in known else named
+            return stem if ext and (ext[1:].lower() in known or ext.lower() == served.lower()) else named
 
         def input_paths(item):
             """L'entrée déclarée de la card : `[(chemin ABSOLU d'un fichier présent, nom)]` (ou rien)."""
@@ -488,8 +493,12 @@ class ResultArchive:
             path = Path(settings.MEDIA_ROOT) / name if name else None
             if path is None or not path.is_file():
                 return []
-            told = Path(element_entry(item, origins).get('name') or '').name
-            return [(path, f'{without_known_extension(told)}{path.suffix}' if told else path.name)]
+            told = told_names.get(item.pk)
+            if not told:
+                return [(path, path.name)]
+            if not path.suffix:                     # rien à comparer : le nom tel qu'il est dit
+                return [(path, user_file_name(told))]
+            return [(path, user_file_name(without_known_extension(told, path.suffix)) + path.suffix)]
         if content == 'inputs':
             for item in items:
                 for path, told in input_paths(item):

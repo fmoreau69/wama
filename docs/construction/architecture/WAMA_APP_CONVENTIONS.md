@@ -1914,9 +1914,14 @@ lu par `lot_menu`) : **Tout** — un dossier par card, à son nom de file (`batc
 une fois (`batch_download?content=all`) ; **Les entrées** — l'entrée DÉCLARÉE de chaque card
 (`source_file` de sa spec de détail, lu par `batch_identity.entry_file`), quel que soit son état
 (`?content=inputs`), sous son VRAI nom — celui que la card et le titre du lot disent
-(`batch_identity.element_entry`, la provenance ; la copie de travail peut porter un suffixe),
-l'extension restant celle du fichier servi (2026-12-01 : le ZIP les nommait par leur nom sur
-disque) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
+(`batch_identity.element_entries`, la provenance ; la copie de travail peut porter un suffixe),
+rendu sûr pour une archive (`output_naming.user_file_name` : un titre importé par URL garde sa
+« / » en tiret et perd ce que Windows refuse), l'extension restant celle du fichier servi (sans
+doubler une extension identique). 2026-12-01/02 : le ZIP les nommait par leur nom sur disque.
+⚠ Une entrée rangée dans la table des entrées (`ElementInput`, l'avatar de l'avatarizer) garde son
+vrai nom dans `ElementInput.original_name`, que `element_entry` ne lit pas encore (seule la
+provenance) : son ZIP et le titre de son lot disent encore le nom sur disque (la bonne lecture
+existe : `card_context`, `input_rows`) ; et **chaque sortie d'étape** que porte au moins une card — les fichiers que
 le ⬇ d'une card offre déjà (`export_formats.step_outputs`, `?output=<champ>`). Servi par
 `ResultArchive.add_contents`, nom d'archive suffixé du contenu. L'entrée « Archive ZIP des
 résultats » n'est offerte que si une card réussie a un résultat déclaré (`result_file` ou

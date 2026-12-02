@@ -105,6 +105,15 @@ def element_entry(element, origins=None) -> dict:
     return {'name': name, 'text': text, 'nature': nature, 'origin': origin}
 
 
+def element_entries(elements) -> list:
+    """Les entrées déclarées de `elements`, dans leur ordre — leurs provenances lues en UNE
+    requête (`_origins_for`). La lecture publique : `element_entry(e)` seul, sans provenances, rend
+    le nom du fichier sur disque, pas le vrai nom."""
+    elements = list(elements)
+    origins = _origins_for(elements)
+    return [element_entry(e, origins) for e in elements]
+
+
 def read_title(element) -> str:
     """Le titre LU dans le contenu d'un élément (spec `content_title` de sa fiche), ou ''."""
     from wama.common.utils.detail_registry import spec_value

@@ -551,15 +551,28 @@ class TheLotMenuOffersItsContentsTest(TestCase):
                 # An input bears its REAL name, the one its card says (its provenance,
                 # `batch_identity.element_entry`) — the working copy may carry a suffix ; the
                 # extension is the served file's when WAMA knows the original one.
-                from wama.common.services.batch_identity import entry_file
                 from wama.common.utils.provenance import record_provenance
                 form = DetailRegistry.get(DetailRegistry.surface_of(model))['spec']['source_file']
-                first = items[0]
-                record_provenance(first, form[0] if isinstance(form, (list, tuple)) else form,
-                                  kind='upload', original_name='Kick (master).mp3')
-                told = sorted(['Kick (master).wav'] + [s for s in stems if s != Path(entry_file(first)).name])
-                self.assertEqual(told, names({'content': 'inputs'}))
-                self.assertEqual(told, sorted(n.split('/', 1)[1] for n in names({'content': 'all'})))
+                field = form[0] if isinstance(form, (list, tuple)) else form
+                first, second = items[0], items[1]
+                record_provenance(first, field, kind='upload', original_name='Kick (master).mp3')
+                record_provenance(second, field, kind='upload', original_name='Kick (master).mp3')
+                self.assertEqual(['Kick (master).wav', 'Kick (master)_2.wav'], names({'content': 'inputs'}),
+                                 'two cards of the same real name : neither overwrites the other')
+                self.assertEqual(['Kick (master).wav'] * 2,
+                                 sorted(n.split('/', 1)[1] for n in names({'content': 'all'})),
+                                 'in its own folder, each keeps the name as it is said')
+                # A title imported by URL keeps its « / » as a character, and loses what Windows
+                # refuses (`output_naming.user_file_name`) ; a name without an extension takes the
+                # served one ; an extension WAMA does not know is not doubled when it is the served one.
+                record_provenance(first, field, kind='url', original_name='AC/DC – Live: Why?.mp3')
+                record_provenance(second, field, kind='upload', original_name='Sonate Op. 27')
+                self.assertEqual(['AC-DC – Live Why.wav', 'Sonate Op. 27.wav'], names({'content': 'inputs'}))
+                rel = f'stems/{model._meta.model_name}_{second.pk}_notes_ab12.xyz'
+                (Path(self.tmp) / rel).write_bytes(b'notes')
+                model.objects.filter(pk=second.pk).update(**{field: rel})
+                record_provenance(second, field, kind='upload', original_name='notes.xyz')
+                self.assertEqual(['AC-DC – Live Why.wav', 'notes.xyz'], names({'content': 'inputs'}))
                 self.assertEqual(400, self.client.get(url, {'content': 'nothing'}).status_code)
                 # Another account never gets the files of this lot : the lot is read for the accounts
                 # that may see it (`_batch_read` → `scoping.visible_or_404`) before any content is chosen.

@@ -102,6 +102,15 @@ def _souche_utilisateur(valeur: str, *, defaut: str = 'fichier') -> str:
     return valeur or defaut
 
 
+def user_file_name(name: str, default: str = 'fichier') -> str:
+    """Un nom D'ORIGINE donné à un fichier qu'on rend à l'utilisateur (une entrée d'archive) : la
+    règle de `_souche_utilisateur` — accents et espaces gardés, rien qui casse un chemin ni
+    qu'interdise Windows —, mais une barre oblique y est un CARACTÈRE du nom (le titre d'un média
+    importé par URL : « AC/DC – Live »), pas un séparateur : elle devient un tiret, comme dans un
+    nom de dossier d'archive, au lieu de couper le nom (2026-12-02)."""
+    return _souche_utilisateur(str(name or '').replace('\\', '-').replace('/', '-'), defaut=default)
+
+
 def output_tag(app: str) -> str:
     """Mot de process de l'app : déclaré dans `APP_CATALOG`, sinon table de repli, sinon l'app."""
     try:
