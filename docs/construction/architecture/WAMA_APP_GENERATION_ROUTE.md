@@ -7393,6 +7393,20 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   alignées entre cards. Pendant le traitement, `WamaApp.updateProcessRows(card, rows)`
 >   (commun, `wama-app-base.js`) met les points à jour depuis les `processes` que la vue de
 >   progression renvoie — le re-rendu complet n'arrive qu'à la fin.
+>   ✅ **2026-12-01 (card #176, Fabien : « c'est le même modèle sur toutes les étapes, c'est
+>   normal ? »)** — non : chaque ligne retenait le modèle de la CARD, nivellement compris. Le
+>   modèle d'une ligne est désormais celui que SON étape emploie : celui de la card pour une
+>   étape qui l'emploie (`AppPipeline.employs_card_model` — `card_model` déclaré, ou l'étape
+>   SURVEILLE le réglage du sélecteur, le champ `engine` de la spec de détail que lit déjà
+>   `employed_models` ; sans sélecteur, la règle d'avant), sinon celui que sa glu charge
+>   (`ctx.ensure_model`) ou rend (`res['models']`), sinon aucun — UNE lecture,
+>   `task_skeleton._step_models`. Et une card « en attente de ressources » entre deux étapes est
+>   EN VOL pour le navigateur (`WAMA_STATES.open` ← `process_runs.OPEN_STATES`,
+>   `WamaApp.isOpenStatus`) : la face suivie ne passait plus sur la Sortie, ⏹ remplace ▶, le lot
+>   la compte en cours. ⏳ Restent, nommées par la revérification : ~15 copies de la décision
+>   « en cours » dans les scripts d'apps (stopper avant relance, état textuel du Transcriber,
+>   `wama-assistant-chat.js`), et la place du modèle à côté de chaque étape (« ça prend trop de
+>   place », décision d'affichage de Fabien attendue).
 > - **L'adaptateur unique de l'état montré** : `AppPipeline.shown_state(item)`. L'élément reste
 >   la vérité de ce qui est EN VOL (`RUNNING` / `AWAITING_RESOURCES`, posés par le lanceur avant
 >   toute ligne) ; hors de ces deux états, dès qu'un process a tourné, c'est l'état DÉDUIT des
