@@ -3693,6 +3693,21 @@ image → vision, document → lecteurs de lot, budgets bornés) et les replie d
 4. **1er adopteur : le DESCRIBER** (VLM/LLM : un document de domaine guide la description) ;
    **2ᵉ : l'ASSISTANT** (même brique, portée conversation).
 
+🔄 **Construit le 2026-12-02 — avec un ÉCART à ce plan, relevé à la revérification, à trancher par
+Fabien** (`WAMA_MEMORY` 4ᵉ surface, `9bb1b3e97` + `a2e224582`). Ce qui suit le plan : un jeton
+(`context_document`), jetable par construction (table commune des entrées, aucun `RagChunk`), lu par
+`comprehend_files` (`common/utils/card_context`), « garder aussi dans mon RAG » par un geste (une
+case décochée), plus « Depuis mon RAG » (décision du 2026-12-01). **L'écart** : le port n'est PAS
+dérivé des modèles — il est déclaré par le DOMAINE du Describer (`app_modes`, port consommé par
+l'APP, `app_registry._app_context_ports`), et il est lu par le RÉSUMÉ et la COHÉRENCE (le LLM de
+`llm_for`), pas par le modèle de description (VLM). Conséquences : rien n'est grisé dans
+`WamaInputMatch`, et la description elle-même n'en profite pas. Raison du choix fait : les deux
+process qui le lisent n'appellent pas le modèle de la card, et le catalogue de ces LLM ne porte pas
+d'`inputs_optional`. **À trancher** : garder la déclaration d'app pour les process d'analyse, ou
+passer à la déclaration par les modèles du plan (et faire lire le contexte au modèle de
+description), ou les deux. Le plan n'avait pas été relu avant la construction : c'est la faute
+que nomme `AGENTS.md` (« vérifier la route avant de proposer »).
+
 ✅ **Premier adopteur RÉEL : le Writer** (bac à sable, 2026-10-01 → 10-05) — avant le describer
 prévu ci-dessus, parce que la route « app de zéro » l'a demandé. Deux cibles : `prompt` avec le
 document de référence (lu pour son CONTENU), `style_instruction` avec le modèle de mise en page

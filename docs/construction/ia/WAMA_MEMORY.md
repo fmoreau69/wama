@@ -1221,7 +1221,10 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > remplace des documents de la médiathèque en le DISANT, la médiathèque remplace des documents
 > choisis au RAG comme elle le fait sur tout port. Deux répartiteurs des sources vers le RAG (la
 > card de « Mon RAG », `views._rag_card_add` ; le nœud du Studio, `_sink_rag`), aux règles
-> d'erreur différentes : à réunir dans `memory.index`.
+> d'erreur différentes : à réunir dans `memory.index`. **Écart au plan du 2026-09-30, à trancher
+> par Fabien** (`WAMA_LLM.md` « CONTEXTE JETABLE », point 1) : le plan dérivait le port des
+> MODÈLES qui lisent un contexte (grisant les autres) et le faisait lire à la description ; il est
+> ici déclaré par le domaine et lu par le résumé et la cohérence.
 
 ### Le niveau LABO est OPÉRATIONNEL depuis le 2026-08-22 — ce qui manquait n'était pas le LDAP
 
