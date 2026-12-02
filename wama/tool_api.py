@@ -5516,6 +5516,37 @@ def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
 
 
 @tool_effect(WRITE)
+def add_text_to_rag(user, text: str, title: str = '', level: str = '', org_unit: str = '',
+                    project: str = '') -> dict:
+    """
+    Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
+    gesture as typing it in the entry card of « Mon RAG ». Adding the same text again updates it,
+    it is never duplicated.
+
+    Call it only when the user asks to add, keep or remember a text in the RAG — never on your
+    own initiative. A file is added with `add_file_to_rag`, a page with `add_url_to_rag`.
+
+    Args:
+        text:     the text itself.
+        title:    how « Mon RAG » names it; empty = its first words.
+        level:    'user' (private, default of the profile), 'unit' (the user's main unit) or
+                  'project' (the members of a project).
+        org_unit: the lab code; leave empty, the user's main unit is used.
+        project:  the project (code or id), only when the user belongs to several.
+
+    Returns:
+        {"source_id", "fragments", "etat", "niveau", "origine", "message"} or {"error"}
+    """
+    # MÊME geste que le texte saisi dans la card de « Mon RAG » (`views._rag_card_add`).
+    if not str(text or '').strip():
+        return {'error': 'Texte vide : rien à ajouter au RAG.'}
+    from wama.common.memory import index as rag_index
+    ref = (title or '').strip() or ' '.join(str(text).split()[:8])
+    return _rag_answer(rag_index.add_text_to_rag(user, str(text), source_ref=ref, level=level,
+                                                    org_unit=org_unit, project=project))
+
+
+@tool_effect(WRITE)
 def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = '',
                     project: str = '') -> dict:
     """
@@ -6238,6 +6269,8 @@ TOOL_REGISTRY = {
     # …et une PAGE WEB par son adresse (2026-11-26), lue par la même brique gardée que
     # `read_web_page`.
     'add_url_to_rag': add_url_to_rag,
+    # …et un TEXTE donné (2026-12-02), comme la saisie de la card de « Mon RAG ».
+    'add_text_to_rag': add_text_to_rag,
     # …et le NIVEAU d'un document déjà au RAG (2026-11-26), privé ↔ labo.
     'set_rag_document_level': set_rag_document_level,
     # La doc de WAMA elle-même (corpus SYSTÈME, WAMA_MEMORY §7quinquies) — LECTURE SEULE,
@@ -7049,7 +7082,7 @@ def _card_creator(label: str):
          rien lancer. Ce qu'elle refuse revient tel qu'elle le dit."""
     import inspect
 
-    from wama.common.app_registry import studio_node_ports
+    from wama.common.app_registry import holds_several, studio_node_ports
     from wama.common.utils.app_modes import get_domains
 
     ports = [p for p in ((studio_node_ports(label) or {}).get('inputs') or []) if p.get('id')]
@@ -7067,6 +7100,8 @@ def _card_creator(label: str):
         f"port of the card, a file by its path (find_user_files), an http(s) URL or the name of a "
         f"media-library asset" + (", `domain` to name the domain that receives it (empty: the one "
                                   "its file's nature designates)" if several else "")
+        + "".join(f"; `{p['id']}` takes SEVERAL files for this one element (a list)"
+                  for p in ports if holds_several(p))
         + f". It is NOT started: call `start_<surface>` (the `surface` returned).")
     creator.__signature__ = inspect.Signature(
         [inspect.Parameter('user', inspect.Parameter.POSITIONAL_OR_KEYWORD)]
@@ -7077,6 +7112,19 @@ def _card_creator(label: str):
         + [inspect.Parameter('params', inspect.Parameter.VAR_KEYWORD)],
         return_annotation=dict)
     return creator
+
+
+def _values(given) -> list:
+    """Les valeurs non vides d'un argument qui en prend PLUSIEURS (une chaîne, une liste, ou une
+    liste écrite en texte JSON — la règle de `_arrival`) : un port qui tient plusieurs fichiers
+    pour un élément (`app_registry.holds_several`)."""
+    if isinstance(given, str) and given.lstrip().startswith('['):
+        try:
+            given = json.loads(given)
+        except ValueError:
+            pass
+    return [v.strip() for v in (given if isinstance(given, (list, tuple)) else [given])
+            if isinstance(v, str) and v.strip()]
 
 
 def _single(given, label: str):
@@ -7218,8 +7266,13 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     domain = str(kwargs.pop('domain', '') or '').strip()
     if domain and domain not in served:
         return {'error': f"Domaine inconnu : '{domain}'. Domaines : {', '.join(served)}"}
+    from wama.common.app_registry import holds_several
     try:
-        given = {p['id']: _single(kwargs.pop(p['id'], None), p.get('label') or p['id']) for p in ports}
+        # Un port qui tient plusieurs fichiers POUR l'élément (le contexte, `holds_several`) les
+        # prend en liste ; tout autre port, une valeur.
+        given = {p['id']: (_values(kwargs.pop(p['id'], None)) if holds_several(p)
+                           else _single(kwargs.pop(p['id'], None), p.get('label') or p['id']))
+                 for p in ports}
     except ValueError as e:
         return {'error': str(e)}
     given = {pid: value for pid, value in given.items() if value}
@@ -7244,6 +7297,9 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
                 files[pid] = as_file
             continue
         try:
+            if isinstance(value, list):
+                files[pid] = [_port_file(user, app, domain, by_id[pid], v) for v in value]
+                continue
             (results if pid in result_ports else files)[pid] = _port_file(
                 user, app, domain, by_id[pid], value)
         except InputRefused as e:
@@ -7252,11 +7308,13 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
         return {'error': f"{', '.join(by_id[p].get('label') or p for p in results)} : ce port porte "
                          f"sur le résultat d'un élément — donnez aussi le fichier à traiter."}
     if not domain:
-        first = next(iter(files.values()), None)
+        # Le domaine se tire du fichier de l'ÉLÉMENT, jamais d'un port qui en tient plusieurs.
+        first = next((v for v in files.values() if not isinstance(v, list)), None)
         domain = (app_modes.arrival_domain(app, first) if first else None) or (served[0] if served else '')
     domain_ports = {p['id']: p for p in ports_for_domain(app, domain, ports)}
     posted = {}
-    for pid, path in files.items():
+    for pid, path in ((pid, p) for pid, held in files.items()
+                      for p in (held if isinstance(held, list) else [held])):
         found = designated_file(path, user)
         target = pid if pid in domain_ports else next(
             (q for q, p in domain_ports.items() if not _is_text_port(p)

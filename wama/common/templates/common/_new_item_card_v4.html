@@ -149,7 +149,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             {% with pid=card_id|default:'newItemCard'|add:'-'|add:p.id %}
             <div class="wama-port-pane{% if forloop.first %} is-active{% endif %}{% if p.required %} is-required{% endif %}{% if p.one_of %} is-required-one-of{% endif %}{% if p.one_of_first %} is-one-of-first{% endif %}"
                  id="{{ pid }}-pane" data-port-pane="{{ p.id }}" data-port-kind="file" data-port-input="{{ pid }}-input"
-                 data-port-library="{{ p.library_type }}"{% if p.library_prefer %} data-port-library-prefer="{{ p.library_prefer }}"{% endif %}>
+                 data-port-library="{{ p.library_type }}"{% if p.library_prefer %} data-port-library-prefer="{{ p.library_prefer }}"{% endif %}{% if p.holds_several %} data-port-several{% endif %}>
                 <div class="wama-port-face wama-port-face-mods is-active" data-port-face="mods">
                     <div class="wama-mods">
                         <div class="drop-zone wama-mod wama-mod-import" id="{{ pid }}-drop" data-mod="import" data-port-import-self>
@@ -168,7 +168,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                             <span>Médiathèque</span>
                             <small>{% if p.library_prefer %}onglet : {{ p.library_prefer_label }}{% elif p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
                         </div>
-                        {% if p.context %}{% include 'common/_context_port_mods.html' %}{% endif %}
+                        {% if p.context and not compose_only %}{% include 'common/_context_port_mods.html' %}{% endif %}
                     </div>
                 </div>
                 <div class="wama-port-face wama-port-face-files" data-port-face="files">
@@ -268,7 +268,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             {% with rid=reference_input_id|default:'referenceInput' %}
             <div class="wama-port-pane{% if forloop.first %} is-active{% endif %}" id="{{ reference_zone_id|default:'referenceSlot' }}"
                  data-port-pane="{{ p.id }}" data-port-kind="file" data-port-input="{{ rid }}"
-                 data-port-library="{{ p.library_type }}">
+                 data-port-library="{{ p.library_type }}"{% if p.holds_several %} data-port-several{% endif %}>
                 <div class="wama-port-face wama-port-face-mods is-active" data-port-face="mods">
                     <div class="wama-mods">
                         {% comment %}ORDRE CONSTANT des modalités sur TOUS les ports : Importer · Médiathèque ·
@@ -293,7 +293,9 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                             <span>Médiathèque</span>
                             <small>{% if p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
                         </div>
-                        {% if p.context %}{% include 'common/_context_port_mods.html' %}{% else %}
+                        {% comment %}Le contexte n'a pas ses modalités propres dans la card du Studio
+                        (`compose_only`) : elle retient des désignations, et sa modale ne charge pas de script.{% endcomment %}
+                        {% if p.context %}{% if not compose_only %}{% include 'common/_context_port_mods.html' %}{% endif %}{% else %}
                         <div class="wama-mod wama-mod-url" data-mod="url">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text bg-body border-secondary text-info px-2"><i class="fas fa-link"></i></span>

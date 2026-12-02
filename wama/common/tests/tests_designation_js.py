@@ -394,6 +394,10 @@ class DesignationJsTest(SimpleTestCase):
             src = (SERVED / rel).read_text(encoding='utf-8')
             found = re.findall(r"DESIGNATION_SUFFIX = '([^']+)'", src)
             self.assertEqual([DESIGNATION_SUFFIX], found, rel)
+        # Même miroir pour « garder aussi dans mon RAG » d'un port de contexte (2026-12-02).
+        from wama.common.utils.media_paths import KEEP_RAG_SUFFIX
+        src = (SERVED / 'common/js/wama-app-base.js').read_text(encoding='utf-8')
+        self.assertEqual([KEEP_RAG_SUFFIX], re.findall(r"KEEP_RAG_SUFFIX = '([^']+)'", src))
 
     def test_append_file_and_input_post_a_file_or_a_designation(self):
         ctx = _mini_racer(self)

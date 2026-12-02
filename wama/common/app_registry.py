@@ -356,7 +356,7 @@ def studio_node_ports(app_id):
     for kind, spec in _domain_tokens(app_id):
         # Un CONTEXTE est un port de l'APP, à sa forme propre, sur les deux chemins
         # (`_app_context_ports`, 2026-12-02) : il ne se lit pas ici.
-        if spec.get('port') != 'reference' or spec.get('context'):
+        if spec.get('port') != 'reference' or is_context_token(kind):
             continue
         acc = spec.get('accept')
         types = normalize_types([acc]) if acc else (media_in or ['image'])
@@ -480,13 +480,22 @@ def is_context_token(token) -> bool:
     return bool((INPUT_TYPES.get(token) or {}).get('context'))
 
 
+def holds_several(port) -> bool:
+    """Le port tient PLUSIEURS fichiers pour UN élément — un port `multi` qui n'est pas de travail
+    (le contexte d'une card, 2026-12-02) : ses fichiers partent ENSEMBLE avec l'élément. Plusieurs
+    fichiers sur un port de TRAVAIL font au contraire un LOT, un élément chacun. LA règle, lue par
+    la card (`input_slots`, l'envoi `WamaApp.addToQueue`), l'outil d'ajout de l'assistant
+    (`tool_api._deposit_on_card`) et les arguments du Studio (`generic_runner._file_arguments`)."""
+    return isinstance(port, dict) and bool(port.get('multi')) and port.get('group') != 'travail'
+
+
 def _app_context_ports(app_id) -> list:
     """Les ports de CONTEXTE qu'un domaine de l'app nomme dans ses entrées — consommés par l'APP
     (ses process d'analyse), jamais par un modèle : ils entrent sur les deux chemins de
     `studio_node_ports`, comme les ports du résultat. Jamais requis — et sans clé `required` : une
     obligation DÉCLARÉE sur un port fait lire la forme d'entrée sur les seules déclarations
     (`entry_form`), et le port de travail du repli, qui n'en porte pas, cesserait d'être exigé."""
-    return [{'id': token, 'label': spec.get('label', token), 'group': 'reference',
+    return [{'id': token, 'label': spec.get('label', token), 'group': spec.get('port'),
              'types': normalize_types([spec['accept']]), 'multi': bool(spec.get('multi')),
              'description': spec.get('description', '')}
             for token, spec in _domain_tokens(app_id) if is_context_token(token)]

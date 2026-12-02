@@ -1180,22 +1180,48 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   fragments sans leur recouvrement (`index.rag_document_text`), et entre dans le port comme un
 >   `.txt`. Les deux gestes remplissent donc le MÊME port, et la card garde son contexte tel qu'il
 >   était au choix — ce qui sert aussi la reproductibilité d'une passe ;
-> - **la lecture** : `common/utils/card_context.card_context(élément)` — les ports marqués `context`
->   que le modèle range, chaque document sous son nom, borné (`CONTEXT_MAX_CHARS`), un fichier
->   illisible nommé et sauté, ce qui est lu dit en console ; donnée au modèle par
+> - **la lecture** : `common/utils/card_context.card_context(élément)` TROUVE les fichiers des ports
+>   marqués `context` que le modèle range, et les fait lire par la lecture des fichiers de référence
+>   d'une consigne (`reference_comprehension.comprehend_files` : texte d'un document, description
+>   d'une image, budget par fichier et global, un fichier illisible ignoré, ce qui est pris dit en
+>   console) — une seule règle pour « des fichiers joints à un appel » (la première version la
+>   recopiait, ramenée à la revérification du même jour) ; donnée au modèle par
 >   `llm_utils.with_context` (un message système après le premier : « pour les noms, sigles et
 >   faits, ni résumé ni recopié »), paramètre `context=` de `generate_meeting_summary`,
 >   `generate_structured_summary` et `verify_text_coherence`. Le Describer le passe à son résumé
 >   et à sa cohérence.
-> **Attesté** : `tests_memory.CardContextTest` (toute app qui le nomme l'offre, aucune autre ; lu,
-> nommé, borné ; rangé, au RAG seulement si demandé ; recomposition d'un long document),
+> - **plusieurs fichiers POUR un élément** (`app_registry.holds_several` : un port `multi` qui n'est
+>   pas de travail) : ses fichiers partent ENSEMBLE avec chaque élément, jamais en lot — la card le
+>   marque (`data-port-several`, lu par `WamaApp.addToQueue`), le Studio ne le compte ni en arrivée
+>   ni en fichier unique (`generic_runner._file_arguments`), l'outil d'ajout le prend en liste
+>   (`tool_api._deposit_on_card`). Relevé par le relecteur neuf de la revérification du même jour :
+>   deux documents de contexte faisaient un LOT de deux descriptions ;
+> - **« garder aussi dans mon RAG » par le TEXTE** (`index.add_document_text_to_rag`) : un lot de
+>   N cards porte N copies du fichier, le RAG n'en garde qu'un document ;
+> - **dans la card du Studio** (`compose_only`), le contexte n'a pas ses modalités propres : elle
+>   retient des désignations, et sa modale ne charge pas de script ;
+> - **l'assistant** : `add_text_to_rag` (le texte saisi dans la card de « Mon RAG »), à côté de
+>   `read_rag_document`.
+> **Attesté** : `tests_memory.CardContextTest` (toute app qui le nomme l'offre, aucune autre ; lu
+> par la lecture commune, borné par son budget ; rangé, au RAG seulement si demandé, un document
+> pour N cards ; plusieurs fichiers de contexte, un élément ; recomposition d'un long document),
+> `UrlToRagTest.test_the_assistant_tool_is_the_same_gesture`, le miroir JS du suffixe
+> (`tests_designation_js`) ; dix-sept contre-épreuves rouges,
 > `RagSharingTest.test_from_my_rag_offers_what_i_may_read_and_nothing_before_my_answer`.
 > ⏳ **Restes** : le contexte n'est pas SURVEILLÉ par les process (changer le contexte ne périme pas
 > le résumé) — la photo d'un port de la table ne lit que son premier fichier (`port_value`), et
 > ajouter la clé périmerait d'un coup les cards existantes : à mesurer avant ; le Writer (sa jumelle
 > `writer_01`) et le chemin de consigne (`process_prompt_for`, Hook B) ; le rappel AUTOMATIQUE du
 > RAG déclaré par point d'usage (§7septies) reste à faire — le contexte choisi en est le geste
-> manuel.
+> manuel. **Le générateur ne suit pas encore** : une vue générée range ses ports de la table par
+> sa propre boucle (`views_gen`, ports secondaires) et ignore « garder aussi dans mon RAG » — à
+> porter sur `store_received_ports`, et la jumelle `describer_01` à régénérer, ce qu'empêche la
+> migration `common/0047` tant qu'elle n'est pas jouée sur la base (le juge du bac à sable lit
+> `ObjectGrant.offered`). Un port tient des fichiers OU des désignations : « Depuis mon RAG »
+> remplace des documents de la médiathèque en le DISANT, la médiathèque remplace des documents
+> choisis au RAG comme elle le fait sur tout port. Deux répartiteurs des sources vers le RAG (la
+> card de « Mon RAG », `views._rag_card_add` ; le nœud du Studio, `_sink_rag`), aux règles
+> d'erreur différentes : à réunir dans `memory.index`.
 
 ### Le niveau LABO est OPÉRATIONNEL depuis le 2026-08-22 — ce qui manquait n'était pas le LDAP
 

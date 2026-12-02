@@ -25,14 +25,23 @@
     }
 
     function stem(name) {
+        // Les lettres de TOUTES les langues restent (« Procédure », pas « Proc dure ») : `\p{L}`.
         var base = String(name || 'document').replace(/\.[A-Za-z0-9]{1,5}$/, '');
-        return (base.replace(/[^\w\s.-]+/g, ' ').trim().slice(0, 60) || 'document') + '.txt';
+        return (base.replace(/[^\p{L}\p{N}\s._-]+/gu, ' ').trim().slice(0, 60) || 'document') + '.txt';
     }
 
-    /** Ajoute `files` à ce que l'input tient déjà (`WamaApp.injectFiles` REMPLACE). */
+    /** Ajoute `files` à ce que l'input tient déjà (`WamaApp.injectFiles` REMPLACE). Un port tient
+     *  des fichiers OU des désignations (médiathèque) : des documents désignés y seraient remplacés
+     *  — c'est DIT, jamais tu. */
     function append(input, files) {
         var held = Array.prototype.slice.call(input.files || []);
         var app = global.WamaApp || {};
+        var pointed = app.designationsOf ? app.designationsOf(input) : [];
+        if (pointed.length) {
+            say('Remplacés par les documents de votre RAG : '
+                + pointed.map(function (d) { return d.name || d.path; }).join(', ')
+                + ' (pris dans la médiathèque). Joignez-les à nouveau depuis le poste si besoin.', 'warning');
+        }
         if (app.injectFiles) return app.injectFiles(input, held.concat(files));
         return false;
     }

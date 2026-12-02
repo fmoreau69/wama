@@ -8,22 +8,17 @@ choisi (`wama-rag-pick.js`), rangé comme un `.txt`. La card garde donc son cont
 au moment du choix, et la duplication, le retrait et la copie d'une card le portent sans une ligne
 de plus (`port_fields`, table commune des entrées).
 
-Ce module en est la LECTURE, une fois pour toutes les apps : un process d'analyse (le résumé et la
-cohérence du Describer, premier client) demande `card_context(élément)` et passe son texte à la
-fonction de `llm_utils` qui l'appelle (`context=`, `llm_utils.with_context`). Il ne connaît aucune
-app : les ports lus sont ceux que le vocabulaire marque `context` et que le modèle de l'élément
-range. Un document qui ne se lit pas comme un texte est nommé, pas lu.
+Ce module TROUVE les fichiers de contexte d'une card ; il ne les LIT pas lui-même. La lecture est
+celle des fichiers de référence d'une consigne (`reference_comprehension.comprehend_files`, le hook
+de la PromptPipeline) : texte d'un document, description d'une image, budget par fichier et global,
+un fichier illisible ignoré, ce qui est pris dit en console — une seule règle pour « des fichiers
+joints à un appel » (revérification du 2026-12-02 : la première version la recopiait). Un process
+d'analyse (le résumé et la cohérence du Describer, premier client) demande `card_context(élément)`
+et passe son texte à la fonction de `llm_utils` qui l'appelle (`context=`, `llm_utils.with_context`).
+Il ne connaît aucune app : les ports lus sont ceux que le vocabulaire marque `context` et que le
+modèle de l'élément range.
 """
 from __future__ import annotations
-
-import logging
-import os
-
-logger = logging.getLogger(__name__)
-
-#: Le texte de contexte gardé au plus pour un appel : un modèle de langage local lit ~8 000
-#: caractères de source (`llm_utils.generate_meeting_summary`) ; le contexte n'en prend pas plus.
-CONTEXT_MAX_CHARS = 8_000
 
 
 def context_ports(model) -> list:
@@ -38,47 +33,21 @@ def context_ports(model) -> list:
             if is_context_token(token) and (token in held or port_field(model, token))]
 
 
-def card_context(element, *, max_chars: int = CONTEXT_MAX_CHARS, console=None) -> dict:
-    """Le contexte de `element` : `{'text', 'sources', 'truncated'}` — chaque document sous son nom
-    (`### <nom>`), dans l'ordre des rangs ; `sources` les nomme tous, `truncated` dit qu'une borne a
-    coupé. `{'text': '', 'sources': [], 'truncated': False}` sans contexte. Ne lève jamais : un
-    document illisible est nommé dans `sources` et sauté. `console` (celle du process,
-    `ctx.console`) : ce qui est lu y est DIT, une ligne — rien sans contexte."""
-    found = _read_context(element, max_chars)
-    if console is not None and found['sources']:
-        console(f"Contexte de la card : {', '.join(found['sources'])}"
-                + (' (tronqué)' if found['truncated'] else ''))
-    return found
+def context_files(element) -> list:
+    """Les fichiers de contexte de `element` (`FieldFile`), port par port, dans l'ordre des rangs."""
+    from wama.common.utils.port_fields import port_files
+    return [value for port in context_ports(element) for value in port_files(element, port)]
 
 
-def _read_context(element, max_chars: int) -> dict:
-    from pathlib import Path
-
-    from wama.common.utils.port_fields import input_rows, port_files
-    from wama.common.utils.reference_comprehension import TEXT_DOCUMENT_EXTS, read_document_text
-
-    parts, sources, used, truncated = [], [], 0, False
-    for port in context_ports(element):
-        names = {getattr(row.file, 'name', ''): row.original_name for row in input_rows(element, port)}
-        for value in port_files(element, port):
-            name = names.get(getattr(value, 'name', '')) or os.path.basename(getattr(value, 'name', ''))
-            sources.append(name)
-            if used >= max_chars:
-                truncated = True
-                continue
-            try:
-                path = Path(value.path)
-                text = (read_document_text(path) if path.suffix.lower() in TEXT_DOCUMENT_EXTS
-                        else '') or ''
-            except Exception as e:              # fichier absent, dépendance manquante : sauté, nommé
-                logger.warning('[card_context] %s illisible : %s', name, e)
-                text = ''
-            text = text.strip()
-            if not text:
-                continue
-            room = max_chars - used
-            if len(text) > room:
-                text, truncated = text[:room] + '…', True
-            parts.append(f'### {name}\n{text}')
-            used += len(text)
-    return {'text': '\n\n'.join(parts), 'sources': sources, 'truncated': truncated}
+def card_context(element, *, console=None, language: str = 'fr') -> str:
+    """Le contexte de `element`, en un bloc de texte prêt à donner au modèle — '' sans contexte.
+    La lecture et ses bornes sont celles de `comprehend_files` ; `console` (celle du process,
+    `ctx.console`) reçoit ce qu'elle dit. Ne lève jamais."""
+    from wama.common.utils.reference_comprehension import comprehend_files
+    paths = []
+    for value in context_files(element):
+        try:
+            paths.append(value.path)
+        except Exception:                           # stockage sans chemin local : ignoré
+            continue
+    return comprehend_files(paths, language=language, console=console) if paths else ''

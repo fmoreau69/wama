@@ -376,7 +376,17 @@ def add_upload_to_rag(user, received, *, level='', org_unit='', project=''):
         return _refusal('utilisateur requis', 403)
     name = os.path.basename(getattr(received, 'name', '') or 'document')
     with received.readable_path() as disk_path:
-        text, rejection = _document_text(disk_path, name)
+        return add_document_text_to_rag(user, disk_path, name, level=level, org_unit=org_unit,
+                                        project=project)
+
+
+def add_document_text_to_rag(user, disk_path, name, *, level='', org_unit='', project=''):
+    """Le TEXTE d'un document lu sur le disque entre au RAG sous son nom (`name`), par les règles
+    d'un document texte (`_document_text`) : le même texte re-ajouté met le document à jour
+    (`adhoc:<uid>:<empreinte>`, `add_text_to_rag`) — d'où son usage par le téléversement de « Mon
+    RAG » et par « garder aussi dans mon RAG » d'un port de contexte, où N cards portent chacune
+    sa copie du même fichier (`port_fields.store_received_ports`) : un seul document au RAG."""
+    text, rejection = _document_text(disk_path, name)
     if rejection:
         return rejection
     res = add_text_to_rag(user, text, source_ref=name, level=level, org_unit=org_unit,
@@ -601,19 +611,21 @@ def _join_chunks(contents) -> str:
     return text
 
 
+#: Les documents proposés au choix « Depuis mon RAG », au plus — les plus récents.
+PICKABLE_MAX = 200
+
+
 def pickable_rag(user) -> list:
     """Les documents que `user` peut choisir comme CONTEXTE d'une card (« Depuis mon RAG »,
     2026-12-02) : les siens et ceux qu'on lui a partagés — la lecture de toute liste
     (`scoping.listable_by`), celle de « Partagés avec moi ». `[{'pk', 'name', 'owner', 'mine'}]`,
-    les siens d'abord ; `pk` est l'ancre (`RagDocument`)."""
-    from ..models import RagChunk, RagDocument
+    les siens d'abord, `PICKABLE_MAX` au plus ; `pk` est l'ancre (`RagDocument`). Une lecture,
+    sans écriture : un document d'avant l'ancre (migration `common/0045`) n'y figure pas."""
+    from ..models import RagDocument
     from ..utils.scoping import listable_by
 
-    for source_id in (RagChunk.objects.filter(user=user).values_list('source_id', flat=True)
-                      .distinct()):
-        anchor_of(user, source_id)                  # un document d'avant l'ancre la reçoit ici
     documents = (listable_by(RagDocument.objects.all(), user).select_related('user')
-                 .order_by('-created_at'))
+                 .order_by('-created_at')[:PICKABLE_MAX])
     return sorted(({'pk': d.pk, 'name': d.name, 'owner': d.user.get_username(),
                     'mine': d.user_id == user.pk} for d in documents),
                   key=lambda d: not d['mine'])

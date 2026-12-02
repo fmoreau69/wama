@@ -1954,6 +1954,7 @@ def rag_view(request):
     from .services.sharing import instance_registry
     from .services.calendar import next_occurrence
     from .services.journal import app_queue_url
+    from .utils.reference_comprehension import TEXT_DOCUMENT_EXTS
 
     LIBELLE = {'user': 'Mon RAG (privé)', 'unit': "RAG d'unité",
                'project': 'RAG du projet', 'public': 'Public'}
@@ -2022,6 +2023,9 @@ def rag_view(request):
         'share_surface': getattr(instance_registry(RagDocument), 'key', ''),
         # Ce qu'on m'a partagé : un partage se CONSTATE aussi chez qui le reçoit.
         'recus': list_received_rag(request.user),
+        # Les documents que la card prend : ceux dont le texte se lit tel quel, la règle de
+        # l'ajout (`reference_comprehension.TEXT_DOCUMENT_EXTS`), jamais une liste écrite ici.
+        'entry_formats': ' · '.join(sorted(ext.lstrip('.').upper() for ext in TEXT_DOCUMENT_EXTS)),
         # « Mon RAG » : liste de documents, tout est dans le corps (WAMA_VOLETS §2).
         'volet': volet(medias=False, actions=False),
     })

@@ -335,29 +335,41 @@ def store_received_ports(request, user, element, app_name: str) -> str:
     qui n'a rien reçu ne change pas.
 
     « Garder aussi dans mon RAG » (`media_paths.keep_in_rag_field`, posté par la card pour un port de
-    CONTEXTE dont la case est cochée) : chaque fichier rangé entre AUSSI au RAG par le geste du
-    gestionnaire (`memory.index.add_file_to_rag`), au niveau des ajouts du profil — un geste de
-    l'utilisateur, jamais l'inertie (la case est décochée par défaut).
+    CONTEXTE dont la case est cochée) : le texte de chaque fichier rangé entre AUSSI au RAG, sous son
+    nom d'origine (`memory.index.add_document_text_to_rag`), au niveau des ajouts du profil — un
+    geste de l'utilisateur, jamais l'inertie (la case est décochée par défaut). Par son TEXTE et non
+    par son chemin : un lot de N cards en porte N copies, le RAG n'en garde qu'un document.
 
-    Rend '' ou la réserve à dire (une désignation refusée, un fichier que le RAG n'a pas pris) :
-    l'élément est créé quand même, la réserve se dit (`warning`)."""
+    Rend '' ou la réserve à dire (une désignation refusée, un fichier que le RAG n'a pas pris, un
+    port qui n'a pas pu se ranger) : l'élément est créé quand même, la réserve se dit (`warning`) —
+    ne lève jamais."""
+    import logging
+    import os
+
     from wama.common.app_registry import is_context_token
     from wama.common.utils.media_paths import keep_in_rag_field, received_port
     said = []
     for port in table_ports(element):
-        received = received_port(request, user, app_name, port)
-        if received.refusal:
-            said.append(received.refusal)
-        if not received:
-            continue
-        store_port_inputs(element, port, received)
-        if is_context_token(port) and request.POST.get(keep_in_rag_field(port)):
-            from wama.common.memory.index import add_file_to_rag
+        try:
+            received = received_port(request, user, app_name, port)
+            if received.refusal:
+                said.append(received.refusal)
+            if not received:
+                continue
+            store_port_inputs(element, port, received)
+            if not (is_context_token(port) and request.POST.get(keep_in_rag_field(port))):
+                continue
+            from wama.common.memory.index import add_document_text_to_rag
             for row in input_rows(element, port):
-                name = getattr(row.file, 'name', '') or ''
-                res = add_file_to_rag(user, name) if name else {}
+                if not getattr(row.file, 'name', ''):
+                    continue
+                name = row.original_name or os.path.basename(row.file.name)
+                res = add_document_text_to_rag(user, row.file.path, name)
                 if res.get('erreur'):
-                    said.append(f"{row.original_name or name} : {res['erreur']}")
+                    said.append(f"{name} : {res['erreur']}")
+        except Exception as e:                     # la card existe : on DIT ce qui manque
+            logging.getLogger(__name__).warning('[port_fields] %s non rangé : %s', port, e)
+            said.append(f"{port} : non rangé ({type(e).__name__})")
     return ' ; '.join(said)
 
 

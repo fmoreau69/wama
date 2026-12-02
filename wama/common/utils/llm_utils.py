@@ -971,18 +971,20 @@ def extract_json_from_llm(text: str) -> Optional[dict]:
 def with_context(messages: list, context: str) -> list:
     """Les `messages` d'un appel, avec le CONTEXTE de la card (`common/utils/card_context`,
     2026-12-02) : des documents que l'utilisateur a joints à CETTE card (ou choisis dans son RAG),
-    donnés au modèle comme un message système juste après le premier — pour les noms, sigles et
-    faits, jamais comme un texte à résumer ou à recopier. Sans contexte, les messages inchangés.
-    LA règle, que lisent les fonctions de résumé et de cohérence (`context=`)."""
+    ajoutés au message SYSTÈME — pour les noms, sigles et faits, jamais comme un texte à résumer ou
+    à recopier. Dans le premier message système, jamais un second : certains gabarits de
+    conversation n'en acceptent qu'un, en tête. Sans contexte, les messages inchangés. LA règle,
+    que lisent les fonctions de résumé et de cohérence (`context=`)."""
     context = (context or '').strip()
     if not context:
         return messages
-    block = {'role': 'system', 'content': (
-        "Contexte fourni par l'utilisateur pour cette tâche (documents de référence). Sers-t'en "
-        "pour les noms propres, les sigles, les termes et les faits ; ne le résume pas et ne le "
-        "recopie pas.\n\n" + context)}
-    at = 1 if messages and messages[0].get('role') == 'system' else 0
-    return messages[:at] + [block] + messages[at:]
+    block = ("Contexte fourni par l'utilisateur pour cette tâche (documents de référence). Sers-t'en "
+             "pour les noms propres, les sigles, les termes et les faits ; ne le résume pas et ne le "
+             "recopie pas.\n\n" + context)
+    if messages and messages[0].get('role') == 'system':
+        head = dict(messages[0], content=f"{messages[0].get('content') or ''}\n\n{block}".strip())
+        return [head] + list(messages[1:])
+    return [{'role': 'system', 'content': block}] + list(messages)
 
 
 def generate_meeting_summary(

@@ -262,7 +262,7 @@ def _summarize_step(item, ctx):
     # Le CONTEXTE de la card (documents joints, ou choisis dans le RAG — 2026-12-02) : lu par la
     # brique commune, donné au modèle pour les noms, sigles et faits.
     from wama.common.utils.card_context import card_context
-    context = card_context(item, console=ctx.console)['text']
+    context = card_context(item, console=ctx.console, language=language)
     if opts.get('summary_type') == 'meeting':
         source = _meeting_source(item, nature)
         if not source.strip():
@@ -307,7 +307,8 @@ def _coherence_step(item, ctx):
     coherence = verify_text_coherence(item.result_text, content_hint=nature,
                                       language=opts.get('output_language') or 'fr',
                                       model=model, provider=provider,
-                                      context=card_context(item, console=ctx.console)['text'],
+                                      context=card_context(item, console=ctx.console,
+                                                           language=opts.get('output_language') or 'fr'),
                                       **sampling_of(opts, 'llm_'))
     ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100 ✓")
     notes = '\n'.join(coherence['notes'])

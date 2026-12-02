@@ -1188,8 +1188,14 @@ MECHANISMS = (
               "élément par son texte canonique, un FICHIER remonté à l'élément dont il est la "
               "sortie, sinon lu s'il porte déjà du texte (`reference_comprehension.read_document_text`) "
               "et refusé, en le disant, s'il n'en porte pas. Depuis le 2026-11-26, une PAGE WEB par "
-              "son adresse (`add_url_to_rag`, « Ajouter une page web » de « Mon RAG » et outil de "
-              "l'assistant), lue par la lecture gardée de `web_search.read_web_page`. Le NIVEAU "
+              "son adresse (`add_url_to_rag`, outil de l'assistant), lue par la lecture gardée de "
+              "`web_search.read_web_page`. Depuis le 2026-12-02, « Mon RAG » s'alimente par la "
+              "card d'entrée v4 COMMUNE, aux ports du nœud « Ajouter au RAG » "
+              "(`BuiltinNode.card_ports`) : texte saisi, document du poste ou de la médiathèque "
+              "(`add_upload_to_rag`, `add_file_to_rag`), adresse d'une page ; le résultat se dit "
+              "dans la card. « Depuis mon RAG » (`wama-rag-pick.js`, route `rag_documents`, outil "
+              "`read_rag_document`) joint le texte d'un document lisible au port de CONTEXTE "
+              "d'une card, sans le retirer du RAG. Le NIVEAU "
               "d'un document se change après coup (`set_rag_level`, outil `set_rag_document_level`) ; "
               "depuis le 2026-12-01 il se PARTAGE par la modale des cards, sur son ancre "
               "`RagDocument` : unité principale, projet, personnes (ni le public ni une unité "
@@ -1202,7 +1208,8 @@ MECHANISMS = (
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',
               # Le domicile est le JS : c'est LUI qui rend le geste universel (menu « … » global).
               # Les vues sont l'annexe serveur — la seule porte d'écriture offerte à l'UI.
-              annexes=('wama/common/templates/common/rag.html',),
+              annexes=('wama/common/templates/common/rag.html',
+                       'wama/common/static/common/js/wama-rag-pick.js'),
               symbol='rag/ajouter',
               depends_on=('card_menu', 'memory')),
     Mechanism('qc', 'Contrôle qualité de sortie',
@@ -1508,7 +1515,11 @@ MECHANISMS = (
     Mechanism('prompt_pipeline', 'Pipeline de prompts',
               "Traduction/enrichissement centralisés, déclarés par PROMPT_TARGETS ; fichiers de "
               "référence compris et repliés (`reference_field`), lus pour leur CONTENU ou leur "
-              "FORME (`reference_reading`, 05/10 — le modèle de mise en page du Writer)",
+              "FORME (`reference_reading`, 05/10 — le modèle de mise en page du Writer). Le "
+              "CONTEXTE d'une card (port `context_document`, 2026-12-02 : fichiers joints ou "
+              "choisis « Depuis mon RAG ») se lit par la même compréhension (`card_context`) et "
+              "se donne aux process qui analysent (`llm_utils.with_context` — résumé et cohérence "
+              "du Describer)",
               'wama/common/utils/prompt_enrichment.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/utils/app_metadata.py',
                        'wama/common/utils/prompt_pipeline.py',
@@ -1518,6 +1529,8 @@ MECHANISMS = (
                        # Les mots-clés d'un auteur (`PromptKeyword`, ROADMAP §29 4ter, 27/10).
                        'wama/media_library/keywords.py',
                        'wama/common/utils/reference_comprehension.py',
+                       # Le contexte d'une card, lu par la même compréhension (2026-12-02).
+                       'wama/common/utils/card_context.py',
                        'wama/common/static/common/js/wama-prompt-chips.js',
                        'wama/common/static/common/js/wama-prompt-enrich.js')),
     # Promu d'`ASSUMED_LOCAL` le 2026-10-16 (« un module assumé qui gagne des consommateurs

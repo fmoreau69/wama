@@ -938,6 +938,13 @@ class UrlToRagTest(TestCase):
         self.assertTrue(RagChunk.objects.filter(user=self.u, source_ref='https://lab.example/equipe/').exists())
         self.assertEqual({'error'}, set(tool_api.add_url_to_rag(self.u, 'pas une adresse')))
         self.assertIsNone(tool_api.app_id_for_tool('add_url_to_rag'))
+        # Le texte saisi dans la card de « Mon RAG » a son outil (2026-12-02), idempotent.
+        note = {'text': 'Le glossaire du projet SIMU.', 'title': 'glossaire'}
+        out = tool_api.execute_tool('add_text_to_rag', note, user=self.u)
+        self.assertNotIn('error', out, out)
+        self.assertEqual('inchangé', tool_api.execute_tool('add_text_to_rag', note, user=self.u)['etat'])
+        self.assertEqual(1, RagChunk.objects.filter(user=self.u, source_ref='glossaire').count())
+        self.assertIn('error', tool_api.execute_tool('add_text_to_rag', {'text': '  '}, user=self.u))
 
 
 class RagLevelTest(TestCase):
@@ -1354,26 +1361,34 @@ class CardContextTest(TestCase):
                      f'data-port-pane="{self.port}"'):
             self.assertIn(mark, page)
 
-    def test_the_context_is_read_named_and_bounded_and_given_to_the_model(self):
-        from wama.common.utils.card_context import card_context
+    def test_the_context_is_read_like_the_reference_files_of_a_call_and_given_to_the_model(self):
+        """La lecture est celle des fichiers de référence d'une consigne (`comprehend_files`) :
+        une seule règle pour « des fichiers joints à un appel », budget compris."""
+        from wama.common.utils.card_context import card_context, context_files
         from wama.common.utils.llm_utils import with_context
         from wama.common.utils.port_fields import store_port_inputs
+        from wama.common.utils.reference_comprehension import _BUDGETS
         card = self._card()
-        self.assertEqual({'text': '', 'sources': [], 'truncated': False}, card_context(card))
+        self.assertEqual('', card_context(card))
         store_port_inputs(card, self.port, [self._received('sigles.md', 'LESCOT : le laboratoire.'),
-                                            self._received('logo.png', 'pas un texte'),
-                                            self._received('projet.txt', 'Le projet SIMU.')])
+                                            self._received('archive.bin', 'pas un document'),
+                                            self._received('projet.txt', 'Le projet SIMU. ' * 400)])
+        self.assertEqual(3, len(context_files(card)))
         said = []
-        found = card_context(card, console=said.append)
-        self.assertEqual(['sigles.md', 'logo.png', 'projet.txt'], found['sources'])
-        self.assertEqual('### sigles.md\nLESCOT : le laboratoire.\n\n### projet.txt\nLe projet SIMU.',
-                         found['text'])
-        self.assertIn('sigles.md', said[0])
-        self.assertTrue(card_context(card, max_chars=10)['truncated'])
+        text = card_context(card, console=said.append)
+        self.assertIn('LESCOT : le laboratoire.', text)
+        self.assertIn('Le projet SIMU.', text)
+        self.assertNotIn('pas un document', text, "un fichier qui ne se lit pas est ignoré")
+        self.assertLessEqual(len(text), _BUDGETS['content'][1] + 200, 'le budget de la lecture commune')
+        self.assertIn('2 fichier(s)', said[0])
         messages = [{'role': 'system', 'content': 'règle'}, {'role': 'user', 'content': 'tâche'}]
-        given = with_context(messages, found['text'])
-        self.assertEqual(['system', 'system', 'user'], [m['role'] for m in given])
-        self.assertIn('LESCOT', given[1]['content'])
+        given = with_context(messages, text)
+        self.assertEqual(['system', 'user'], [m['role'] for m in given], 'un seul message système')
+        self.assertTrue(given[0]['content'].startswith('règle'))
+        self.assertIn('LESCOT', given[0]['content'])
+        self.assertEqual('règle', messages[0]['content'], "les messages de l'appelant ne changent pas")
+        self.assertEqual(['system', 'user'],
+                         [m['role'] for m in with_context([{'role': 'user', 'content': 't'}], text)])
         self.assertIs(messages, with_context(messages, '  '))
 
     def test_the_deposit_stores_the_context_and_keeps_it_in_my_rag_only_when_asked(self):
@@ -1398,6 +1413,44 @@ class CardContextTest(TestCase):
         other = self._card()
         self.assertEqual('', deposit(other, keep=True))
         self.assertTrue(RagChunk.objects.filter(user=self.u, content__contains='SIMU').exists())
+        # Une seconde card du même lot porte sa copie du fichier : le RAG garde UN document.
+        self.assertEqual('', deposit(self._card(), keep=True))
+        self.assertEqual(1, RagChunk.objects.filter(user=self.u, content__contains='SIMU')
+                         .values('source_id').distinct().count())
+
+    def test_several_context_files_go_with_one_element_never_as_a_lot(self):
+        """Un port qui tient plusieurs fichiers POUR l'élément (`app_registry.holds_several`) : la
+        card le marque (`data-port-several`, lu par l'envoi), le Studio ne le compte ni en arrivée
+        ni en fichier unique, et l'outil d'ajout de l'assistant le prend en liste — un élément, N
+        fichiers de contexte (relevé par la revérification du 2026-12-02 : un lot naissait)."""
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from wama import tool_api
+        from wama.common.templatetags.wama_actions import input_slots
+        from wama.common.utils.port_fields import input_rows
+        from wama.studio.services.generic_runner import (primary_argument, single_file_arguments,
+                                                         work_arguments)
+        self.assertTrue(next(s for s in input_slots(self.app) if s['id'] == self.port)['holds_several'])
+        self.assertNotIn(self.port, single_file_arguments(self.app) | work_arguments(self.app))
+        admin = User.objects.create_superuser('card_context_tool', password='x')
+
+        def placed(name, text):
+            rel = f'users/{admin.id}/temp/{name}'
+            target = Path(settings.MEDIA_ROOT) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding='utf-8')
+            self.addCleanup(lambda: target.unlink(missing_ok=True))
+            return rel
+
+        out = tool_api.execute_tool(f'add_to_{self.app}', {
+            primary_argument(self.app): placed('reunion.md', 'Le compte rendu de la réunion.'),
+            self.port: [placed('sigles.md', 'LESCOT.'), placed('projet.md', 'SIMU.')]}, user=admin)
+        self.assertNotIn('error', out, out)
+        element = self.model.objects.get(pk=out['item_id'])
+        self.assertEqual(2, len(input_rows(element, self.port)))
+        self.assertEqual(1, self.model.objects.filter(user=admin).count(), 'un élément, pas un lot')
 
     def test_a_long_document_is_given_back_whole_from_its_fragments(self):
         from wama.common.memory.index import _join_chunks

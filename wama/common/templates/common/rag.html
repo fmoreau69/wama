@@ -114,7 +114,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
   de vos ajouts choisi ci-dessus ; ce qui est entré se dit DANS la card (`_rag_entry_result.html`) et
   la liste se relit sans recharger la page.{% endcomment %}
   <div id="ragEntry" data-url="{% url 'common:rag_ajouter' %}">
-    {% include 'common/_new_item_card_v4.html' with app_id='rag_output' card_id='ragEntryCard' drop_zone_id='ragDropZone' file_input_id='ragFileInput' prompt_input_id='ragText' primary_btn_id='ragAddBtn' primary_btn_label='Ajouter au RAG' primary_btn_icon='fa-book-open' prompt_placeholder="Écrivez ou collez un texte à confier à l'IA…" formats_label="Un document texte (TXT, MD, PDF, DOCX, HTML…) — un média se confie par l'app qui en produit le texte" url_hint="L'adresse d'une page web : son texte est lu" extra_zone_template='common/_rag_entry_result.html' %}
+    {% include 'common/_new_item_card_v4.html' with app_id='rag_output' card_id='ragEntryCard' drop_zone_id='ragDropZone' file_input_id='ragFileInput' prompt_input_id='ragText' primary_btn_id='ragAddBtn' primary_btn_label='Ajouter au RAG' primary_btn_icon='fa-book-open' prompt_placeholder="Écrivez ou collez un texte à confier à l'IA…" formats_label=entry_formats url_hint="L'adresse d'une page web : son texte est lu" extra_zone_template='common/_rag_entry_result.html' %}
   </div>
 
   {% comment %}Barre COMMUNE (`common/_filter_bar.html`) en mode `server` — même geste que le

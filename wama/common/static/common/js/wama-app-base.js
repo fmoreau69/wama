@@ -1368,6 +1368,16 @@
         return Object.assign({ inputId: port.inputId, field: port.id }, extra[port.inputId] || {});
       });
     };
+    // Un port qui tient PLUSIEURS fichiers POUR l'élément (`app_registry.holds_several`, le contexte
+    // d'une card, 2026-12-02 — `data-port-several` sur son volet) : ses fichiers partent ENSEMBLE
+    // avec chaque élément, ils ne font jamais un lot.
+    const paneOf = function (port) {
+      return port.inputId ? document.querySelector('[data-port-input="' + port.inputId + '"]') : null;
+    };
+    const holdsSeveral = function (port) {
+      const pane = paneOf(port);
+      return !!(pane && pane.hasAttribute('data-port-several'));
+    };
     const promptValue = function (el) {
       const enrich = global.WamaPromptEnrich && global.WamaPromptEnrich.get
         && global.WamaPromptEnrich.get(el);
@@ -1381,7 +1391,7 @@
     // Seul un input `multiple` peut en tenir plusieurs — le port principal de la card v4, et tout
     // port dont le jeton déclare `multi` (2026-11-18 : plusieurs partitions sur le composer).
     const lotsOf = function () {
-      return portsOf().map(function (port) {
+      return portsOf().filter(function (port) { return !holdsSeveral(port); }).map(function (port) {
         return { inputId: port.inputId, field: port.field || 'file',
                  entries: inputEntries(document.getElementById(port.inputId)) };
       }).filter(function (held) { return held.entries.length > 1; });
@@ -1410,14 +1420,18 @@
           only.entries.forEach(function (entry) {
             posted = appendFile(fd, port.field || 'file', entry) || posted;
           });
+        } else if (holdsSeveral(port)) {
+          posted = false;
+          inputEntries(input).forEach(function (entry) {
+            posted = appendFile(fd, port.field || 'file', entry) || posted;
+          });
         } else {
           posted = appendInput(fd, input, port.field || 'file');
         }
         // « Garder aussi dans mon RAG » (2026-12-02) : la case du volet d'un port de CONTEXTE —
         // décochée par défaut ; cochée, le serveur range AUSSI ses fichiers au RAG
         // (`media_paths.keep_in_rag_field`, `port_fields.store_received_ports`).
-        const pane = port.inputId && document.querySelector('[data-port-input="' + port.inputId + '"]');
-        const keep = pane && pane.querySelector('[data-port-keep-rag]');
+        const keep = paneOf(port) && paneOf(port).querySelector('[data-port-keep-rag]');
         if (posted && keep && keep.checked) fd.append((port.field || 'file') + KEEP_RAG_SUFFIX, '1');
         if (posted) return;
         const url = urlOf(port);
@@ -1450,6 +1464,9 @@
         if (input) { try { input.value = ''; } catch (e) { /* lecture seule */ } clearDesignation(input); }
         const url = urlOf(port);
         if (url) url.value = '';
+        // « Garder aussi dans mon RAG » redevient décochée : un choix par ajout, jamais l'inertie.
+        const keep = paneOf(port) && paneOf(port).querySelector('[data-port-keep-rag]');
+        if (keep) keep.checked = false;
       });
     }
 
