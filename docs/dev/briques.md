@@ -2756,7 +2756,9 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (5) :
+- **API publique** (7) :
+  - `part_names(text) -> list` — Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
+  - `names_part(name, role, label='') -> bool` — Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
   - `origin_of(card)` — La card d'ORIGINE d'une card dérivée — sa source, remontée jusqu'à celle qui n'en a pas ;
   - `family_lot(source, derived)` — Le lot qui reçoit une card dérivée NEUVE de `source` — `derived` : ses cards dérivées déjà
   - `family_in_one_lot(lot, model)` — `(source, [cards dérivées])` quand `lot` est une famille rangée ENSEMBLE — une seule card
@@ -3759,7 +3761,7 @@ Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AV
 
 ### Card désactivée (active / inactive dans ce qui la compose)
 
-Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active`), LU sur la card ; il périme le process comme tout réglage surveillé. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition d'un lot), l'export d'un lot
+Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active` — par l'écrivain de réglages déclaré, `write_element_settings`, et il faut pouvoir modifier la card source), LU sur la card ; il périme le process comme tout réglage surveillé. UNE découpe de la liste tapée et UNE règle de nom (`derived_cards.part_names`, `names_part` : le rôle ou le libellé, sans la casse), lues aussi par la glu qui compose. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition d'un lot), l'export d'un lot
 
 - **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce que sa card source COMPOSE — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 », revue le 2026-12-02.
@@ -3767,9 +3769,7 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
   - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
   - `is_active(card) -> bool` — La card est-elle active dans ce que sa source compose ? Son nom (rôle ou libellé) absent du
   - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées.
-  - `set_active(card, active: bool) -> bool` — Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté.
-  - `forget(item) -> int` — Transition : la card part — plus aucune ligne à retirer (l'état vit dans le réglage de sa
-  - `inactive_roles(source) -> list` — Transition : les rôles (triés) des cards dérivées de `source` qui sont désactivées.
+  - `set_active(card, active: bool) -> bool` — Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté —
 
 ### Chemins média
 
