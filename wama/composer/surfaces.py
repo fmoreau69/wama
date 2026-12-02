@@ -152,8 +152,9 @@ register_surface(Surface(
     # La COMPLÈTE d'abord quand elle existe (2026-11-17, demande de Fabien : « si on l'a demandée,
     # c'est elle qu'on veut voir ») ; la réduite reste au choix « Partition ».
     edits_first=ALSO_EDITED,
-    # Les niveaux du mixage : le réglage de la refusion (`params.py`) ; une piste se retire en
-    # désactivant sa card (2026-12-01, « Pistes à retirer » retiré).
+    # Les niveaux du mixage : le réglage de la refusion (`params.py`). Les pistes retirées
+    # (« Pistes à retirer ») ne s'écrivent pas ici : le geste « Désactiver » d'une card de piste les
+    # écrit (`card_activity`, 2026-12-02), et chaque piste arrive avec son état (`active`).
     settings=('remix_levels',),
     # L'original et ses pistes, servis avec le niveau que la refusion leur donnerait.
     context={'stems': 'stem_tracks'},

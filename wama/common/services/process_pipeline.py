@@ -57,9 +57,6 @@ NODE_KEY = '@node'
 #: `ROUTE §10.7.14 ⑱`) : `{port: plages masquées}` — les gestes de la card vivent dans l'emploi de
 #: son fichier (la table des entrées), pas dans un de ses champs.
 CUT_KEY = '@cut'
-#: Clé de la photo qui porte les cards DÉRIVÉES désactivées que le process compose
-#: (`composes_derived`, `card_activity`, 2026-12-01) : leurs rôles, triés.
-ACTIVITY_KEY = '@inactive'
 
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
@@ -379,10 +376,12 @@ class ProcessSpec:
                   WAMA : un résultat DATÉ reçoit les plages et garde les temps de la source (il
                   tombe sous l'aperçu), un MÉDIA rendu ne garde que les plages, bout à bout.
       composes_derived  le process COMPOSE les cards dérivées de la card (le mélange des pistes
-                  séparées) : une card dérivée DÉSACTIVÉE n'y entre pas (`card_activity`, décision
-                  de Fabien du 2026-12-01 — « on a qu'à la désactiver »), et leurs états entrent
-                  dans sa photo (`ACTIVITY_KEY`) : en désactiver une le périme, la réactiver
-                  retrouve la photo d'avant. Sa glu lit `card_activity.inactive_roles(item)`.
+                  séparées) ; la valeur NOMME le réglage de la card qui dit les parties laissées
+                  de côté (« Pistes à retirer » : `remix_without`). Ce réglage est l'ÉTAT de ses
+                  cards dérivées (`card_activity`, décisions de Fabien des 2026-12-01 et 02) :
+                  réglable d'avance comme tout réglage (Studio, assistant, lot), écrit par la
+                  désactivation d'une card, lu par la glu ; il périme le process comme tout
+                  réglage qu'il surveille. '' : le process ne compose rien.
     """
     key: str
     label: str = ''
@@ -412,7 +411,7 @@ class ProcessSpec:
     from_selection: object = None
     pipeline: str = ''
     cut_inputs: tuple = ()
-    composes_derived: bool = False
+    composes_derived: str = ''
 
 
 def output_fingerprint(ref: str) -> str:
@@ -859,7 +858,8 @@ class AppPipeline:
                              # 2026-11-29 : écrit seulement quand il est posé (ajout pur).
                              **({'cut_inputs': list(spec.cut_inputs)} if spec.cut_inputs else {}),
                              # 2026-12-01 : écrit seulement quand il est posé (ajout pur).
-                             **({'composes_derived': True} if spec.composes_derived else {})}}
+                             **({'composes_derived': spec.composes_derived}
+                                if spec.composes_derived else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1097,13 +1097,6 @@ class AppPipeline:
         cut = self.cut_of(spec, item)
         if cut:
             taken[CUT_KEY] = cut
-        # Les cards DÉRIVÉES désactivées d'un process qui les compose (`composes_derived`) : en
-        # désactiver une le périme ; aucune désactivée, la photo est celle d'avant.
-        if spec.composes_derived:
-            from wama.common.services.card_activity import inactive_roles
-            off = inactive_roles(item)
-            if off:
-                taken[ACTIVITY_KEY] = off
         return taken
 
     def cut_of(self, spec: ProcessSpec, item) -> dict:

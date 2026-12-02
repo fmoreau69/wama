@@ -8918,10 +8918,9 @@ de mots et une piste d'oculométrie).
 > - *Désactiver une card d'un lot sans la retirer* : un état actif / inactif commun à toutes les
 >   apps ; le Composer s'en sert le premier (une piste se désactive au lieu d'être retirée ou mise
 >   à zéro). ✅ le soir même pour les cards DÉRIVÉES (`common/services/card_activity.py`) : une
->   table commune `InactiveCard` adressée comme `ProcessRun` — le précédent de `BatchLabel`, une
->   table plutôt qu'une colonne à côté de la position sur dix modèles —, partie avec la card et
->   balayée avec les orphelins ; `ProcessSpec.composes_derived` met leurs états dans la photo du
->   process qui les compose (`ACTIVITY_KEY`) ; geste « Désactiver / Réactiver » du menu « … » d'une
+>   table commune `InactiveCard` adressée comme `ProcessRun` (retirée le 2026-12-02, R271 : l'état
+>   est désormais le réglage que le process qui compose déclare — ci-dessous, « un seul fait ») ;
+>   geste « Désactiver / Réactiver » du menu « … » d'une
 >   card dérivée, route `common:api_card_active`, outil `set_card_active` ; la refusion du
 >   Composer et son mélange en direct laissent une piste désactivée de côté. Pas encore vu à
 >   l'écran. Revérification du même soir (relecteur neuf) : le mixeur en direct recevait une
@@ -9006,7 +9005,20 @@ de mots et une piste d'oculométrie).
 >   revérification a trouvé une capacité PERDUE : « séparer, puis refusionner sans X » en un seul
 >   lancement (Studio, outil d'ajout, ⚙ de lot, volet) n'a plus de quoi dire les pistes à laisser,
 >   puisque leurs cards n'existent qu'après la séparation ; un cover tiré de la refusion échoue dès
->   la création. ⏳ décision de Fabien.
+>   la création.
+> - ✅ **2026-12-02 — UN SEUL FAIT** (Fabien : « on rétablit le studio mais parfaitement aligné […]
+>   ne doit-on pas remettre ce qu'on a retiré »). Avant R270, la refusion était déjà alignée : un
+>   fait, « Pistes à retirer », porté par la card du morceau, écrit par tous les gestes (volet, ⚙,
+>   lot, Studio, assistant, la sélection, la table de mixage), lu par la refusion. R270 annulé :
+>   le réglage revient ; le process qui compose NOMME ce réglage (`ProcessSpec.composes_derived =
+>   'remix_without'`) ; la désactivation d'une card de piste l'ÉCRIT et son état s'y LIT
+>   (`card_activity`) ; la table `InactiveCard`, seconde vérité née après les cards, est retirée
+>   (R271) ; un niveau 0 du mixage reste un niveau. Calcul : retrancher de l'original, toujours
+>   (`stem_mix`, résidu gardé) — concile en six chapeaux du même jour : trois avis exploitables
+>   (faits, intuition, bénéfices), la critique hors sujet, les idées en échec (modèle Albert
+>   retiré, 404) ; la synthèse garde la soustraction, propose UN champ et un mode « Retirer /
+>   Conserver » et une note sur le résidu selon le modèle de séparation. ⏳ décision de Fabien sur
+>   le mode « Conserver » et la note.
 >
 > **Retours de Fabien sur la zone temporelle** (même soir, en testant le Transcriber) :
 > - ✅ *Les pistes d'une face suivent l'usage de l'app* : l'entrée d'une card du Transcriber montrait

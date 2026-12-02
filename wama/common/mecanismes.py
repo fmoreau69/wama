@@ -4066,16 +4066,17 @@ MECHANISMS = (
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
-              "card porteuse COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "
-              "de Fabien : « on a qu'à la désactiver. Pas la peine de refusionner »). UNE ligne par "
-              "card désactivée (`InactiveCard`, adressée comme `ProcessRun`, le précédent de "
-              "`BatchLabel` : une table commune plutôt qu'une colonne sur dix modèles) ; partie avec "
-              "la card (`release_card_files`) et balayée avec les orphelins. Un process qui compose "
-              "les cards dérivées le DÉCLARE (`ProcessSpec.composes_derived`) : leurs états entrent "
-              "dans sa photo (`ACTIVITY_KEY`). Geste « Désactiver / Réactiver » du menu « … » d'une "
-              "card dérivée (`wama-card-menu.js`), route `common:api_card_active`, outil "
-              "`set_card_active`. Premier adopteur : la refusion des pistes du composer. ⏳ les "
-              "calques (la composition d'un lot), l'export d'un lot",
+              "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "
+              "de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un "
+              "alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de "
+              "la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, "
+              "« Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout "
+              "réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / "
+              "Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route "
+              "`common:api_card_active`, outil `set_card_active`), LU sur la card ; il périme le "
+              "process comme tout réglage surveillé. La première forme (une table `InactiveCard`, "
+              "seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition "
+              "d'un lot), l'export d'un lot",
               'wama/common/services/card_activity.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('derived_cards', 'process_pipeline', 'tool_api')),

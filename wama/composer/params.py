@@ -195,18 +195,29 @@ PARAMS = [
     # une card du lot depuis le 2026-11-17). Ne périme qu'elle-même.
     Param(name="remix_stems", type="toggle", label="Refusion des pistes",
           icon="fa-sliders",
-          help="Recompose le morceau à partir de ses pistes séparées, sans celles dont la card est "
-               "désactivée (menu « … » de la card de la piste : par exemple sans la batterie, sans "
-               "la voix). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la "
-               "séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu "
-               "de la card.",
+          help="Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire "
+               "(« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la "
+               "batterie, sans la voix). Le morceau d'origine sert de base : ce qu'on garde n'est "
+               "pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des "
+               "pistes » de l'aperçu de la card.",
           dom_id={"panel": "remixStems", "item": "settingsRemixStems",
                   "batch": "batchSettingsRemixStems"},
           contexts=PANEL_ITEM_BATCH, stales=("remix",)),
-    # « Pistes à retirer » (`remix_without`) RETIRÉ le 2026-12-01 (décision de Fabien : « une
-    # refusion ne prend que les cards actives et non les cards sélectionnées ») : une piste se
-    # retire de la refusion en DÉSACTIVANT sa card (`card_activity`), un seul chemin. La colonne
-    # reste en base, plus lue ni écrite (`REMOVAL_LEDGER`).
+    # « Pistes à retirer » : LE fait de la refusion (2026-12-02, décision de Fabien, après le retrait
+    # du 2026-12-01 qui avait privé le Studio, l'assistant et les lots de toute refusion en un seul
+    # lancement — R270 annulé) : posé sur la card du morceau, AVANT comme après la séparation ; la
+    # désactivation d'une card de piste l'ÉCRIT (`ProcessSpec.composes_derived` le nomme,
+    # `card_activity`), comme la sélection (clic droit) ; l'état de chaque card de piste s'y LIT.
+    Param(name="remix_without", type="text", label="Pistes à retirer",
+          icon="fa-volume-xmark",
+          help="Les pistes à retirer de la refusion, séparées par des virgules (ex. « Batterie, "
+               "Voix ») — les noms des pistes séparées. Se règle avant la séparation ; ensuite, "
+               "désactiver la card d'une piste (menu « … ») l'ajoute ici, la réactiver l'en retire. "
+               "Vide : le morceau d'origine, intact.",
+          default="",
+          dom_id={"panel": "remixWithout", "item": "settingsRemixWithout",
+                  "batch": "batchSettingsRemixWithout"},
+          contexts=PANEL_ITEM_BATCH, stales=("remix",)),
     # Les NIVEAUX (2026-11-17) : ce que règle le mixage en temps réel de la page d'édition (brique
     # « Mixage »), une piste par clé — sur la page seulement, comme les noms des intervenants.
     # La BORNE d'un niveau (2026-11-17) se déclare ICI, une fois : le curseur de la brique et la
@@ -215,7 +226,8 @@ PARAMS = [
     Param(name="remix_levels", type="mapping", label="Niveaux des pistes", icon="fa-sliders",
           help="Le niveau de chaque piste dans la refusion (1 = telle quelle, 0,5 = à moitié, "
                "1,5 = plus fort, 2 au plus) — réglé à l'oreille dans la page d'édition ; une piste "
-               "se retire de la refusion en désactivant sa card (menu « … »).",
+               "à 0 reste un niveau : on la RETIRE par « Pistes à retirer » ou en désactivant sa "
+               "card.",
           min=0.0, max=2.0,
           contexts=("surface",), stales=("remix",)),
     # LE COVER REPREND LA REFUSION (2026-11-18, décision de Fabien : « le cover peut se faire à

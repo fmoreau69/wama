@@ -117,10 +117,8 @@ def _remix_applies(gen, model_key) -> bool:
     refusion est privée de son entrée (`starved`) et la bande le dit. Ce test exigeait l'index des
     pistes : une card pas encore séparée tenait la refusion pour « sans objet », donc ses réglages
     disparaissaient de sa ⚙ (`process_pipeline.inapplicable_settings`) — on ne pouvait pas demander
-    « séparer, puis refusionner sans la batterie » d'un seul lancement. ⚠ 2026-12-01 : depuis que la
-    refusion lit l'état des cards de pistes (R270), ce « d'un seul lancement » n'a plus de quoi dire
-    quelles pistes laisser — les cards n'existent qu'après la séparation ; à rétablir (décision de
-    Fabien attendue, `ROUTE §10.7.6`)."""
+    « séparer, puis refusionner sans la batterie » d'un seul lancement (rétabli le 2026-12-02 :
+    « Pistes à retirer » revient, la désactivation d'une card de piste l'écrit)."""
     return not getattr(gen, 'derived_role', '')
 
 
@@ -358,9 +356,9 @@ PIPELINE = register_app_pipeline(_APP, (
                 outputs=('remix_audio',), eta='composer.tasks:remix_eta',
                 # Clic droit sur des pistes choisies (2026-11-16) : elles restent, les autres partent.
                 from_selection='composer.tasks:remix_from_selection',
-                # Une piste dont la card est DÉSACTIVÉE n'entre pas (2026-12-01, « on a qu'à la
-                # désactiver ») : son état entre dans la photo de la refusion.
-                composes_derived=True),
+                # L'état de ses cards de pistes EST « Pistes à retirer » (2026-12-02) : désactiver
+                # une card l'y écrit (`card_activity`), un seul fait, réglable aussi d'avance.
+                composes_derived='remix_without'),
     # La partition EXTRAITE ne dépend que de l'audio (remarque d'ae, 2026-10-03) : changer le
     # modèle de RENDU ne la périme pas — s'il cesse de suivre une partition, c'est `applies` qui
     # écarte le process, pas la péremption. `source_url` remplit l'audio au lancement.

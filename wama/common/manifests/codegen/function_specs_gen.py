@@ -232,9 +232,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # Les ports que le process reçoit tels que la card les a COUPÉS (2026-11-29).
         if s.get('cut_inputs'):
             args.append(f"cut_inputs={tuple(s['cut_inputs'])!r}")
-        # Le process compose les cards dérivées : une card désactivée n'y entre pas (2026-12-01).
+        # Le process compose les cards dérivées : le réglage qui dit leurs états (2026-12-02).
         if s.get('composes_derived'):
-            args.append("composes_derived=True")
+            args.append(f"composes_derived={str(s['composes_derived'])!r}")
         lines.append(f"    ProcessSpec({', '.join(args)}),")
     model_kw = ', model_of=_requested_model' if model_field else ''
     lines += [f"), label={(pipeline.get('name') or app_key)!r},",

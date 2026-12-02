@@ -105,7 +105,7 @@
         "kind": "function",
         "params": {},
         "process": {
-          "composes_derived": true,
+          "composes_derived": "remix_without",
           "degree": "optional",
           "eta": "composer.tasks:remix_eta",
           "from_selection": "composer.tasks:remix_from_selection",
@@ -121,6 +121,7 @@
           "toggle": "remix_stems",
           "watched": [
             "remix_stems",
+            "remix_without",
             "remix_levels",
             "melody_reference",
             "source_url"

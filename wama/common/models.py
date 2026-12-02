@@ -1683,36 +1683,6 @@ class PipelineExtension(models.Model):
         return f"{self.app}:{self.object_type}#{self.object_id} · {added} process ajouté(s)"
 
 
-class InactiveCard(models.Model):
-    """Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, décision de Fabien : « si on veut
-    retirer une piste dans le composer ou un calque sur une image ou une vidéo, on a qu'à la
-    désactiver. Pas la peine de refusionner »). Elle reste à sa place, avec ses réglages et ses
-    fichiers ; ce que sa card porteuse COMPOSE (le mélange des pistes, un lot de calques) se fait
-    sans elle, et la réactiver la rend. UNE ligne par card désactivée, retirée à la réactivation :
-    une card sans ligne est active — aucune card existante ne change.
-
-    Adressage : celui de `PipelineExtension` (`app` = label Django du modèle de l'élément,
-    `object_id` en texte) — une table commune plutôt qu'une colonne sur les dix modèles d'élément
-    (le précédent de `BatchLabel`). Service : `common/services/card_activity.py`.
-    """
-
-    app = models.CharField(max_length=32, db_index=True)
-    object_type = models.CharField(max_length=64)
-    object_id = models.CharField(max_length=64)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        verbose_name = 'Card désactivée'
-        verbose_name_plural = 'Cards désactivées'
-        constraints = [
-            models.UniqueConstraint(fields=['app', 'object_type', 'object_id'],
-                                    name='inactive_card_unique_card'),
-        ]
-
-    def __str__(self):
-        return f"{self.app}:{self.object_type}#{self.object_id} · désactivée"
-
-
 class ResultEvaluation(models.Model):
     """
     La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière

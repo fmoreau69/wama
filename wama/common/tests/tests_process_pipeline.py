@@ -2724,82 +2724,86 @@ class ACardCarriesItsPipelineTest(TestCase):
         self.assertEqual([False, True, False], [p is not self.declared for p in pipelines])
 
 
-def _derived_surface():
-    """The first preview surface whose cards can derive from one another (`DerivedCardMixin`) —
-    read from the registry, never named."""
+def _composing_surface():
+    """The first preview surface whose pipeline has a process that COMPOSES the derived cards of a
+    card (`ProcessSpec.composes_derived` naming a setting) and whose cards derive from one another
+    — `(app, model, setting)`, read from the registries, never named."""
+    from wama.common.services.process_pipeline import app_pipeline
     from wama.common.utils.preview_utils import PreviewRegistry
     for app in sorted(PreviewRegistry.list_registered()):
         model = PreviewRegistry.get_model(app)
-        if model is not None and any(f.name == 'derived_from' for f in model._meta.get_fields()):
-            return app, model
-    return None, None
+        pipeline = app_pipeline(app)
+        if model is None or pipeline is None:
+            continue
+        if not any(f.name == 'derived_from' for f in model._meta.get_fields()):
+            continue
+        setting = next((s.composes_derived for s in pipeline.specs if s.composes_derived), '')
+        if setting:
+            return app, model, setting
+    return None, None, ''
 
 
 class ACardTurnedOffTest(TestCase):
-    """2026-12-01 (Fabien : « on a qu'à la désactiver ») : a card turned off keeps its place, its
-    settings and its files ; one line of a common table addressed like `ProcessRun`
-    (`InactiveCard`, `card_activity`), none for an active card. A process that composes the derived
-    cards (`composes_derived`) has their states in its photo : turning one off outdates it, turning
-    it back on gives the photo back. The line goes with the card ; the route and the tool are twins."""
+    """2026-12-01 (Fabien : « on a qu'à la désactiver »), revu le 2026-12-02 (« un alignement
+    complet ») : a derived card turned off keeps its place, its settings and its files ; its state
+    IS the setting its source DECLARES for the parts left aside (`ProcessSpec.composes_derived`) —
+    one fact, set ahead like any setting (Studio, assistant, lot), written by the card's gesture,
+    read on the card. The route and the tool are twins ; the gesture is offered only where a
+    process composes."""
 
     def setUp(self):
-        self.app, self.model = _derived_surface()
+        self.app, self.model, self.setting = _composing_surface()
         if self.model is None:
-            self.skipTest('no surface whose cards derive from one another')
+            self.skipTest('no surface whose process composes derived cards')
         self.user = get_user_model().objects.create_superuser('card_off', password='x')
+        self.source = _instance(self.model, self.user)
+        self.part = _instance(self.model, self.user)
+        self.part.derived_from, self.part.derived_role = self.source, 'drums'
+        self.part.save(update_fields=['derived_from', 'derived_role'])
 
-    def _card(self):
-        return _instance(self.model, self.user)
+    def _source(self):
+        return self.model.objects.get(pk=self.source.pk)
 
-    def test_a_card_is_active_until_turned_off_and_back_on(self):
-        from wama.common.models import InactiveCard
+    def _part(self):
+        return self.model.objects.get(pk=self.part.pk)
+
+    def test_the_state_of_a_part_is_the_setting_its_source_declares(self):
         from wama.common.services import card_activity
-        item = self._card()
-        self.assertTrue(card_activity.is_active(item))
-        self.assertTrue(card_activity.set_active(item, False))
-        self.assertFalse(card_activity.set_active(item, False), 'already off : nothing changes')
-        self.assertFalse(card_activity.is_active(self.model.objects.get(pk=item.pk)))
-        self.assertTrue(card_activity.set_active(item, True))
-        self.assertFalse(InactiveCard.objects.exists(), 'active again : no line')
+        part = self._part()
+        self.assertTrue(card_activity.is_active(part))
+        self.assertTrue(card_activity.set_active(part, False))
+        self.assertFalse(card_activity.set_active(self._part(), False), 'already off : unchanged')
+        written = getattr(self._source(), self.setting)
+        self.assertIn((part.derived_label or 'drums').casefold(), written.casefold())
+        self.assertFalse(card_activity.is_active(self._part()))
+        self.assertTrue(card_activity.set_active(self._part(), True))
+        self.assertEqual('', getattr(self._source(), self.setting), 'the last one back : emptied')
+        # The SAME fact set AHEAD (the Studio, the assistant, a lot) is read on the card.
+        self.model.objects.filter(pk=self.source.pk).update(**{self.setting: 'DRUMS'})
+        self.assertFalse(card_activity.is_active(self._part()), 'its role, whatever the case')
+        with self.assertRaisesMessage(RuntimeError, 'Rien ne compose'):
+            card_activity.set_active(self._source(), False)
 
-    def test_a_composing_process_photo_follows_its_derived_cards(self):
+    def test_the_setting_is_reachable_ahead_and_outdates_what_composes(self):
+        """The setting is a setting of the app's SCHEMA in every context (panel, card, lot) — the
+        Studio's node and the assistant's add tool read the schema — and turning a part off
+        outdates the process that composes, like any setting it watches."""
         from wama.common.services import card_activity
-        from wama.common.services.process_pipeline import ACTIVITY_KEY
-        source, track = self._card(), self._card()
-        track.derived_from, track.derived_role = source, 'drums'
-        track.save(update_fields=['derived_from', 'derived_role'])
-        composing, plain = ProcessSpec('mix', composes_derived=True), ProcessSpec('other')
-        pipeline = AppPipeline(self.app, (composing, plain), label='Demo')
-        before = pipeline.snapshot(composing, self.model.objects.get(pk=source.pk))
-        self.assertNotIn(ACTIVITY_KEY, before, 'nothing turned off : the photo of before')
-        card_activity.set_active(track, False)
-        self.assertEqual(['drums'], pipeline.snapshot(
-            composing, self.model.objects.get(pk=source.pk))[ACTIVITY_KEY])
-        self.assertNotIn(ACTIVITY_KEY, pipeline.snapshot(plain, source), 'only who composes')
-        card_activity.set_active(track, True)
-        self.assertEqual(before, pipeline.snapshot(composing, self.model.objects.get(pk=source.pk)))
-
-    def test_the_line_goes_with_the_card_and_an_orphan_is_swept(self):
-        from datetime import timedelta
-        from django.utils import timezone
-        from wama.common.models import InactiveCard
-        from wama.common.services import card_activity
-        from wama.common.utils.queue_duplication import release_card_files
-        gone, orphan = self._card(), self._card()
-        card_activity.set_active(gone, False)
-        release_card_files(gone)
-        self.assertFalse(InactiveCard.objects.filter(**process_runs.address(gone)).exists())
-        card_activity.set_active(orphan, False)
-        address = process_runs.address(orphan)
-        self.model.objects.filter(pk=orphan.pk).delete()
-        InactiveCard.objects.filter(**address).update(
-            created_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
-        process_runs.forget_orphans()
-        self.assertFalse(InactiveCard.objects.filter(**address).exists())
+        from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.utils.param_schema import schema_for_app
+        declared = {p['name']: p for p in schema_for_app(self.app)}
+        self.assertIn(self.setting, declared)
+        self.assertTrue({'panel', 'item', 'batch'} <= set(declared[self.setting].get('contexts') or ()),
+                        declared[self.setting].get('contexts'))
+        pipeline = app_pipeline(self.app)
+        spec = next(s for s in pipeline.specs if s.composes_derived == self.setting)
+        before = pipeline.snapshot(spec, self._source())
+        card_activity.set_active(self._part(), False)
+        self.assertNotEqual(before, pipeline.snapshot(spec, self._source()), 'outdated')
 
     def test_the_card_menu_offers_it_only_where_a_process_composes_the_derived_cards(self):
-        """Revérification of the same evening : the gesture was offered on every derived card of
-        every app with a preview — it is offered where a process of the app's pipeline DECLARES it
+        """Revérification of 2026-12-01 : the gesture was offered on every derived card of every
+        app with a preview — it is offered where a process of the app's pipeline DECLARES it
         composes them (`composes_derived`), read for every registered surface."""
         from wama.common.services.process_pipeline import app_pipeline
         from wama.common.templatetags.wama_actions import _card_active_url
@@ -2816,22 +2820,22 @@ class ACardTurnedOffTest(TestCase):
     def test_the_route_and_the_tool_turn_it_off_for_who_may_edit_it(self):
         from django.urls import reverse
         from wama import tool_api
-        item = self._card()
-        url = reverse('common:api_card_active', args=[self.app, item.pk])
+        part = self.part
+        url = reverse('common:api_card_active', args=[self.app, part.pk])
         self.client.force_login(self.user)
         said = self.client.post(url, {'active': 'false'}).json()
-        self.assertEqual((False, True), (said['active'], said['changed']))
+        self.assertEqual((False, True), (said['active'], said['changed']), said)
         listed = self.client.get(reverse('common:api_card_active', args=[self.app, 0]),
-                                 {'ids': f'{item.pk},999999'}).json()
-        self.assertEqual([str(item.pk)], listed['inactive'])
+                                 {'ids': f'{part.pk},999999'}).json()
+        self.assertEqual([str(part.pk)], listed['inactive'])
         self.assertEqual(400, self.client.post(url, {'active': 'maybe'}).status_code)
         other = get_user_model().objects.create_user('card_off_other', password='x')
         self.client.force_login(other)
         self.assertEqual(404, self.client.post(url, {'active': 'true'}).status_code)
         self.assertEqual([], self.client.get(reverse('common:api_card_active', args=[self.app, 0]),
-                                             {'ids': str(item.pk)}).json()['inactive'],
+                                             {'ids': str(part.pk)}).json()['inactive'],
                          'a state is read only for the cards one may list')
-        done = tool_api.set_card_active(self.user, self.app, item.pk, True)
+        done = tool_api.set_card_active(self.user, self.app, part.pk, True)
         self.assertEqual((True, True), (done['active'], done['changed']), done)
 
 

@@ -203,10 +203,10 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
     # REFUSION (2026-11-16, demande de Fabien : « refusionner les stems pour recréer un audio complet
     # ou partiel, par exemple en retirant seulement la batterie ») : process OPTIONNEL `remix` après
     # `separate` — l'original MOINS les pistes retirées (`common/utils/stem_mix.py` : rien de ce
-    # qu'on garde n'est re-synthétisé). `remix_without` : RETIRÉ le 2026-12-01 (décision de
-    # Fabien : « une refusion ne prend que les cards actives ») — une piste se retire en
-    # DÉSACTIVANT sa card (`card_activity`) ; la colonne reste, plus lue ni écrite, sa valeur reprise
-    # en cards désactivées (migration `0038`). `remix_audio` : le
+    # qu'on garde n'est re-synthétisé). `remix_without` (« Pistes à retirer ») : LE fait de la
+    # refusion — réglable d'avance (volet, ⚙, lot, Studio, assistant), écrit aussi par le geste
+    # « Désactiver » d'une card de piste, et l'état de ces cards s'y lit (`card_activity`,
+    # 2026-12-02 : un seul fait ; retiré la veille, R270, rétabli). `remix_audio` : le
     # morceau recomposé, sortie de l'étape (l'onglet « Refusion des pistes » de l'aperçu) — plus de
     # card du lot depuis le 2026-11-17 (décision de Fabien).
     remix_stems = models.BooleanField(
@@ -221,7 +221,7 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
     # `{piste: gain}` — un gain par piste ni retirée ni laissée telle quelle (0,5 = à moitié, 1,5 =
     # plus fort, 0 compris : un niveau, pas un retrait), en texte (`mapping` du schéma). La brique
     # « Mixage » les écrit ; `tasks.remix_gains` les lit. Vide : toutes à 1, sauf les pistes
-    # désactivées. Nullable : le code en service crée des générations sans connaître la colonne.
+    # retirées. Nullable : le code en service crée des générations sans connaître la colonne.
     remix_levels = models.JSONField(null=True, blank=True)
     # Le cover reprend la REFUSION au lieu de l'audio d'entrée (2026-11-18, décision de Fabien :
     # « le cover peut se faire à partir de l'audio d'entrée ou de la refusion ») — l'interrupteur de

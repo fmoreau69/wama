@@ -10,8 +10,8 @@
  *     transport la joue sur l'axe partagé, comme la lecture MIDI d'une partition ;
  *   • `levels` : le réglage de l'élément où s'écrivent les niveaux (`{piste: gain}`, ceux qui ne
  *     sont pas à 100 %, 0 compris) — par la route commune des réglages, celle de la ⚙. Une piste
- *     se RETIRE en désactivant sa card (2026-12-01 ; l'option `without`, la liste des pistes
- *     retirées qu'elle écrivait aussi, est retirée) ;
+ *     se RETIRE en désactivant sa card, qui l'écrit dans « Pistes à retirer » (2026-12-02 : un
+ *     seul fait ; chaque piste arrive avec son état, `active`) — la brique ne l'écrit jamais ;
  *   • `process` : l'étape qui écrit le fichier du mixage (« Rendre le mixage », `ctx.run`).
  * Le son se fait dans la page (`wama-stem-mix.js`) avec la règle de la refusion : ce qu'on entend
  * est ce que l'étape rendra.

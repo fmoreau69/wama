@@ -439,11 +439,10 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     ses ENTRÉES (`ElementInput`, 2026-11-25 — mesuré le jour même : sept lignes de témoins du
     nocturne survivaient à leurs cards) : même adressage, même raison — une ligne sans card ne se
     relit jamais. Seule la LIGNE s'oublie : son fichier n'est jamais effacé ici, il devient un
-    fichier que plus rien ne désigne, comme celui d'une colonne quand une card part sans son retrait.
-    Et l'état « désactivée » d'une card (`InactiveCard`, 2026-12-01), même adressage."""
-    from wama.common.models import ElementInput, InactiveCard, PipelineExtension, ProcessRun
+    fichier que plus rien ne désigne, comme celui d'une colonne quand une card part sans son retrait."""
+    from wama.common.models import ElementInput, PipelineExtension, ProcessRun
     total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
-    for model in (ProcessRun, PipelineExtension, ElementInput, InactiveCard):
+    for model in (ProcessRun, PipelineExtension, ElementInput):
         found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk)
         total['orphans'] += found['orphans']
         total['deleted'] += found['deleted']
