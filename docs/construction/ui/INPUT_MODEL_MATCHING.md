@@ -1400,6 +1400,41 @@ déclarations qui nomment un port ; sept contre-épreuves rouges (repli retiré,
 port ignoré, nature ignorée, déclaration `table` retirée, ancienne colonne fantôme, `set_avatar` qui
 range tout sur la photo).
 
+### 6.14 Le vocabulaire des entrées : consultable, fermé, et ses rôles à UN domicile (2026-12-02)
+
+> Question de Fabien : *« en ce qui concerne l'ajout de ports, faut-il un registre des ports
+> permettant d'en rajouter manuellement ? Sachant qu'on a déjà le registre des types de médias,
+> et registre des entrées et sorties du monde data »* — et le rappel : *« la nature d'un fichier
+> et le port ne sont pas la même chose »*.
+
+- **Un jeton d'entrée est un RÔLE × une NATURE, plus un usage** (`ROUTE §S2bis.6bis`, deux axes
+  orthogonaux) : la nature dit ce que le fichier EST (`MEDIA_CATEGORIES`), le rôle ce qu'il FAIT
+  (`travail`, `reference`, `prompt`). Une nature ne se traduit donc pas en jeton : un audio est
+  `work_audio` ou `reference_voice`, et `reference_document` / `reference_layout` partagent rôle
+  et nature. Seul le modèle sait ce qu'il consomme — c'est pourquoi un manifeste qui écrit une
+  nature (`audio`) à la place d'un jeton est refusé, pas corrigé.
+- **Pas de registre à ajout manuel.** Le critère de `WAMA_DATA_WORLD §9quinquies.2` le tranche :
+  un jeton n'apporte que des MOTS (libellé, rôle, nature), ses lecteurs sont génériques
+  (`studio_node_ports`, `input_match`) ; un tiers ne doit pas pouvoir l'ajouter (le refus d'un
+  jeton inconnu est voulu, `manifests/builtin/model.py`) ; la liste est bornée par deux axes
+  fermés. C'est un VOCABULAIRE à domicile unique (`app_modes.INPUT_TYPES`), ce que
+  `MEDIA_STORAGE_TIERING §9` disait déjà. Un jeton neuf se déclare dans le code, sur décision
+  (`work_video` le 25/11, `work_text` le 26/11) ; la card, le Studio et l'outil de l'assistant
+  suivent seuls. Mesuré le 2026-12-01 : 0 jeton hors vocabulaire au catalogue (932 lignes) et
+  au corpus.
+- **Consultable** (décision de Fabien, 2026-12-02) : registre DÉRIVÉ `input_ports`, page
+  « Entrées des cards » (`common:input_ports_catalog`), jumelle de `media_formats`. Chaque jeton
+  y dit son rôle, sa nature, les apps dont la CARD l'offre (`studio_node_ports`), celles dont
+  un TRAITEMENT le reçoit (`work_video`, `work_document`, `work_archive` ne sont le port
+  d'aucune card) et le nombre de modèles du catalogue qui le déclarent. Rien ne s'y ajoute.
+- **Les rôles ont un domicile** : `catalog/function_catalog.INPUT_GROUPS` (les trois rôles d'une
+  card) à côté de `PORT_GROUPS` (les deux qu'un process prend) — dans la glu des ports typés,
+  que les deux mondes lisent. Ils étaient écrits à sept endroits (`builtin/app.py`, trois
+  générateurs, deux tests).
+- ⏳ Ce qui manque pour qu'un port vraiment neuf serve : faire arriver sa valeur au MOTEUR. Le
+  contrat d'un backend nomme ses paramètres un par un (`MUST_READ`) ; rien ne transmet « chaque
+  port déclaré ». Chantier non ouvert.
+
 ## 7. Les RÉGLAGES bornés par la capacité du modèle choisi — `cap_from` (2026-09-23)
 
 **Demande de Fabien** : *« il faut que les paramètres modale/inspecteur tirent leurs infos des

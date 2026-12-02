@@ -926,7 +926,10 @@ MECHANISMS = (
               'wama/common/middleware.py', 'docs/construction/ia/WAMA_MEMORY.md §7bis',
               symbol='RunOutcomeCaptureMiddleware'),
     Mechanism('memory', 'Mémoire & RAG',
-              "Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opérations",
+              "Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opérations. "
+              "Un souvenir qui attend sa validation PRÉVIENT ceux qui peuvent le valider "
+              "(`announce_review`, notification groupée) ; la portée qu'un administrateur lui donne "
+              "en le validant passe par le partage commun (`sharing.moderate_scope`, 2026-12-02)",
               'wama/common/memory/store.py', 'docs/construction/ia/WAMA_MEMORY.md',
               # ANNEXES et non mécanismes séparés : `embed` (vecteurs), `index` (découpe RAG) et
               # `dev_ai` (reprise de memory.json) n'ont de sens QUE par le magasin — les déclarer
@@ -1325,7 +1328,13 @@ MECHANISMS = (
               "l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la "
               "source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne "
               "prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par "
-              "`select_model(cloud_keys=…)`",
+              "`select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste "
+              "du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son "
+              "manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le "
+              "retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond "
+              "« modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, "
+              "une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre "
+              "la sonde nocturne",
               'wama/model_manager/services/cloud_models.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/model_manager/tests/tests_cloud_models.py',)),
@@ -2603,7 +2612,9 @@ MECHANISMS = (
               "puis aux collaborateurs ; la notification DÉSIGNE son élément (app + type + id), "
               "ce que relève la passerelle pour poster la fin dans le fil d'origine (2026-10-06) ; "
               "notify_in_app() — DANS WAMA (badge de l'en-tête, page /common/notifications/, "
-              "lu / non lu) ; SOUND_BY_KIND — les types qui SONNENT dans la page (fin de "
+              "lu / non lu) ; notify_in_app_grouped() — UNE notification non lue par compte et par "
+              "type, mise à jour tant qu'elle attend (une file qui grossit ou se vide : « 4 "
+              "souvenirs à valider », close quand il n'en reste aucun, 2026-12-02) ; SOUND_BY_KIND — les types qui SONNENT dans la page (fin de "
               "traitement), selon le réglage « Son dans WAMA » du profil ; notify_admins() — "
               "les deux canaux vers les administrateurs (mort d'un worker)",
               'wama/common/utils/notifications.py', 'docs/construction/exploitation/WAMA_COLLABORATION.md',

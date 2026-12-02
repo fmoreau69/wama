@@ -43,6 +43,25 @@ class GoneModelKeysTest(TestCase):
              extra_info={'exclusion': {'date': '2026-08-12', 'raison': 'measured'}})
         self.assertEqual(set(), _gone_model_keys(['anonymizer:excluded']))
 
+    def test_a_remote_row_its_provider_lists_no_more_leaves_the_corpus(self):
+        """2026-12-02 (Fabien): the provider withdrew the model — a key still posted was read and
+        the model was gone, `retire_unlisted` MARKED the row (`unlisted_at`). Its manifest would
+        teach a model nobody serves. What keeps its manifest: a row merely out of the choices
+        because its account removed its key (no mark), and a human exclusion."""
+        from wama.common.management.commands.manifest_export import _gone_model_keys
+        cloud = dict(source='albert', execution='cloud', model_type='llm')
+        _row('albert:withdrawn', is_available=False,
+             extra_info={'unlisted_at': '2026-12-02T01:40:00+00:00'}, **cloud)
+        _row('albert:served', **cloud)
+        _row('albert:key-removed', is_available=False, **cloud)
+        _row('albert:set-aside', is_available=False,
+             extra_info={'unlisted_at': '2026-12-02T01:40:00+00:00',
+                         'exclusion': {'date': '2026-12-02', 'raison': 'm'}}, **cloud)
+        _row('huggingface:Org/LocalOff', is_available=False)
+        self.assertEqual({'albert:withdrawn'},
+                         _gone_model_keys(['albert:withdrawn', 'albert:served', 'albert:key-removed',
+                                           'albert:set-aside', 'huggingface:Org/LocalOff']))
+
     def test_a_row_that_lost_its_mark_is_back_in_the_enumeration(self):
         """An app-declared row loses `uninstalled_at` at the next sync and is « not downloaded »
         again — installable, so declared knowledge again; only the mark takes a row out."""

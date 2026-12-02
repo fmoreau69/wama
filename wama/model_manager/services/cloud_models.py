@@ -389,9 +389,16 @@ def keys_for(source: str, listing: list) -> list:
             if item.get('id') and model_info_for(source, item) is not None]
 
 
-def retire_unlisted(source: str) -> int:
+def retire_unlisted(source: str, listing_read: bool = False) -> int:
     """Marque indisponibles les lignes distantes de `source` qu'AUCUNE clé n'ouvre plus, et remet
     disponibles celles qu'une clé ouvre à nouveau. Rend le nombre de lignes retirées.
+
+    `listing_read` : l'appelant vient de RELIRE la liste du fournisseur (`register_open_models`).
+    Alors, et alors seulement, une ligne qu'aucune clé n'ouvre est un modèle que le fournisseur ne
+    LISTE plus : elle reçoit la marque `unlisted_at` (`models.unlisted_q`) et son manifeste sort du
+    corpus (décision de Fabien, 2026-12-02). Le retrait d'une clé par son compte
+    (`api_keys.forget_opened_models`) ne relit rien : la ligne est retirée des choix, sans marque,
+    et le corpus ne bouge pas — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu.
 
     Un fournisseur renomme ses identifiants (mesuré le 2026-09-18 chez Albert :
     `openai/gpt-oss-120b` devenu `gpt-oss-120b`, `…-A3b-…` devenu `…-a3b-…`) : la découverte
@@ -410,11 +417,39 @@ def retire_unlisted(source: str) -> int:
     for model in _key_models():
         for keys in model.objects.filter(source=source).values_list('open_models', flat=True):
             opened.update(keys or [])
+    from django.utils import timezone
+
+    from wama.model_manager.models import UNLISTED_KEY
     rows = AIModel.objects.filter(source=source, execution=EXECUTION_CLOUD, is_proposed=False)
-    retired = rows.exclude(model_key__in=opened).filter(is_available=True).update(is_available=False)
-    rows.filter(model_key__in=opened, is_available=False).update(is_available=True)
-    drop_renamed(source)
-    return retired
+    retired = list(rows.exclude(model_key__in=opened).filter(is_available=True)
+                   .values_list('model_key', flat=True))
+    rows.filter(model_key__in=retired).update(is_available=False)
+    # Re-listée, une ligne redevient disponible et perd sa marque — jamais une ligne qu'une
+    # `exclusion` tient hors des choix (écartée par un humain, désinstallée, remplacée) : sa
+    # décision ne se lève pas parce qu'une clé l'ouvre.
+    for row in rows.filter(model_key__in=opened, is_available=False).exclude(
+            extra_info__has_key='exclusion'):
+        row.is_available = True
+        row.extra_info = {k: v for k, v in (row.extra_info or {}).items() if k != UNLISTED_KEY}
+        row.save(update_fields=['is_available', 'extra_info'])
+    unlisted = []
+    if listing_read and opened:
+        # Une clé de cette source ouvre encore des modèles : ce qu'aucune n'ouvre n'est plus listé.
+        stamp = timezone.now().isoformat(timespec='seconds')
+        for row in (rows.exclude(model_key__in=opened).filter(is_available=False)
+                    .exclude(extra_info__has_key=UNLISTED_KEY)
+                    .exclude(extra_info__has_key='exclusion')):
+            row.extra_info = {**(row.extra_info or {}), UNLISTED_KEY: stamp}
+            row.save(update_fields=['extra_info'])
+            unlisted.append(row.model_key)
+    dropped = drop_renamed(source)
+    if listing_read:
+        # Le corpus de manifestes SUIT, comme il suit une désinstallation — par la même porte, que
+        # le lanceur de tests coupe (`manifest_export._gone_model_keys`). Une ligne re-listée y
+        # revient par sa provenance (`register_open_models`).
+        from .model_installer import forget_in_corpus
+        forget_in_corpus(sorted(set(unlisted) | set(dropped)))
+    return len(retired)
 
 
 def drop_renamed(source: str) -> list:
@@ -433,9 +468,9 @@ def drop_renamed(source: str) -> list:
 
     ⚠ La doctrine de `retire_unlisted` tient pour tout le reste : un modèle que le fournisseur a
     RETIRÉ (aucun nom vivant ne le reprend) reste marqué, et une ligne qui porte un historique
-    d'exécution (`ModelRuntimeStat`) n'est jamais supprimée. Le corpus n'est pas touché : la ligne
-    retirée n'y entre pas (`manifest_export._model_keys`), et son nom de fichier peut être celui
-    de la ligne vivante.
+    d'exécution (`ModelRuntimeStat`) n'est jamais supprimée. Le corpus suit par l'appelant
+    (`retire_unlisted`, 2026-12-02) : le manifeste de l'ancien nom en sort, sauf si son nom de
+    fichier est, à la casse près, celui de la ligne vivante (`manifest_export._same_file`).
     """
     from wama.model_manager.models import AIModel, EXECUTION_CLOUD, ModelRuntimeStat
 
@@ -504,8 +539,9 @@ def refresh_key(row, background: bool = False) -> tuple:
     return len(row.open_models), ''
 
 
-def refresh_all_keys() -> dict:
+def refresh_all_keys(source: str = '') -> dict:
     """Relit chez CHAQUE fournisseur les modèles ouverts à CHAQUE clé posée — la sonde nocturne.
+    `source` : un seul fournisseur (un « modèle inconnu » vient d'en arriver, `note_unknown_model`).
 
     POURQUOI (constat de Fabien, 2026-10-04) : la liste d'un fournisseur n'était relue qu'au
     geste « Enregistrer » du profil. Mesuré ce jour : toutes les clés du parc dataient leur
@@ -522,7 +558,8 @@ def refresh_all_keys() -> dict:
 
     Rend {'keys', 'added': {source: [...]}, 'removed': {source: [...]}, 'errors': {source: msg}}.
     """
-    sources = {s.key: s for s in external_sources.SOURCES if s.kind == 'llm'}
+    sources = {s.key: s for s in external_sources.SOURCES
+               if s.kind == 'llm' and source in ('', s.key)}
     summary = {'keys': 0, 'added': {}, 'removed': {}, 'errors': {}}
     rows = [row for model in _key_models()
             for row in model.objects.filter(source__in=list(sources)).exclude(api_key='')
@@ -547,6 +584,41 @@ def refresh_all_keys() -> dict:
     return summary
 
 
+#: Durée pendant laquelle un second « modèle inconnu » de la même source ne relance rien : la
+#: relecture d'une source prend des minutes, et un modèle mal nommé à la main en rendrait un par appel.
+UNKNOWN_MODEL_REFRESH_S = 600
+#: Durée pendant laquelle le MÊME modèle ne relance rien : un 404 n'est pas toujours un modèle
+#: retiré (OpenRouter répond 404 à un modèle gratuit que la politique de données du compte ferme,
+#: `ExternalSource.free_models_need_data_reuse`) — la relecture n'y change rien, une par jour suffit.
+UNKNOWN_MODEL_SAME_S = 24 * 3600
+
+
+def note_unknown_model(source: str, model: str = '') -> bool:
+    """Un fournisseur vient de répondre « modèle inconnu » (404) à un appel : sa liste a peut-être
+    changé depuis la dernière relecture. L'ACTEUR qui le sait le dit (la doctrine de
+    `retire_unlisted`) : les clés de cette source sont relues TOUT DE SUITE, en tâche de fond — la
+    sonde nocturne, bornée à la source. Rend vrai si la relecture part.
+
+    Pourquoi (décision de Fabien, 2026-12-02) : Albert a retiré quatre modèles le 2026-12-01 APRÈS
+    la sonde de 01:10 ; le catalogue les a proposés une journée entière, et le concile du soir a
+    tiré deux fois un modèle disparu (le relais d'un sous-agent en panne prenait le suivant du même
+    lot). Une source sans clé posée (un moteur local) ne relit rien ; le même modèle ne relance
+    qu'une fois par jour, une source qu'une fois par dix minutes."""
+    if not source or not any(key_model.objects.filter(source=source).exclude(api_key='').exists()
+                             for key_model in _key_models()):
+        return False
+    from django.core.cache import cache
+    if model and not cache.add(f'cloud_models:unknown_model:{source}:{model}', 1,
+                               UNKNOWN_MODEL_SAME_S):
+        return False
+    if not cache.add(f'cloud_models:unknown_model:{source}', 1, UNKNOWN_MODEL_REFRESH_S):
+        return False
+    from wama.model_manager.tasks import refresh_cloud_keys_task
+    refresh_cloud_keys_task.delay(source)
+    logger.info("[cloud_models] %s : modèle inconnu, relecture des clés lancée", source)
+    return True
+
+
 def register_open_models(row) -> None:
     """Le CATALOGUE suit la liste gardée sur la clé `row` : la partie LONGUE de `refresh_key`
     (synchronisation complète, retraits, provenance), lancée en tâche de fond depuis le profil."""
@@ -562,7 +634,7 @@ def register_open_models(row) -> None:
     except Exception:
         logger.warning("synchronisation cloud échouée après la découverte %s (le sync "
                        "périodique rattrapera)", row.source, exc_info=True)
-    retire_unlisted(row.source)
+    retire_unlisted(row.source, listing_read=True)
     for item in listing:
         identity = cloud_identity(item)
         key = f"{row.source}:{item['id']}"

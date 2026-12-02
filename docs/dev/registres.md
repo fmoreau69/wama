@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**23 registres**, par ordre alphabétique de libellé.
+**24 registres**, par ordre alphabétique de libellé.
 
 ### Applications
 
@@ -110,6 +110,17 @@ Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, 
 - **Citable dans une doc** : `WAMA:FAIT(docs/<clé>/<champ>)`
 
 La doc de WAMA en lecture seule. Chaque doc déclare son AUDIENCE : la doc de CONSTRUCTION (doctrine, décisions, vision, chantiers) est écrite à la main ; la doc DÉVELOPPEUR en DÉRIVE, avec les faits des registres, écrite en `.md` par `doc_facts` — jamais rédigée en parallèle. `check_docs` dérive sa liste de la même déclaration : un doc ajouté ici est contrôlé sans rien toucher d'autre.
+
+### Entrées des cards
+
+- **Clé** : `input_ports` — Dérivé à chaque affichage — toujours à jour
+- **Source** : `app_modes.INPUT_TYPES` — les jetons d'entrée (un RÔLE × une NATURE de média), et leurs rôles (`catalog/function_catalog.INPUT_GROUPS`)
+- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/input-ports/`
+- **Doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
+- **Citable dans une doc** : `WAMA:FAIT(input_ports/<clé>/<champ>)`
+
+Ce qu'une card peut RECEVOIR : chaque entrée dit son rôle (ce que le fichier FAIT — travail, référence, consigne) et sa nature (ce qu'il EST). Une app offre les entrées que ses modèles déclarent, plus celles qu'une de ses capacités ouvre. La page dérive du code à chaque affichage ; le vocabulaire reste fermé, à domicile unique — une entrée neuve se déclare dans le code, sur décision.
 
 ### Fonctions de traitement
 

@@ -144,7 +144,7 @@ def remember(content, *, kind, provenance, user=None, subject='', source_app='',
     vecteur = embed_text(content) if embed else None
 
     try:
-        return MemoryItem.objects.create(
+        item = MemoryItem.objects.create(
             content=content,
             content_hash=h,
             embedding=vecteur,
@@ -168,6 +168,49 @@ def remember(content, *, kind, provenance, user=None, subject='', source_app='',
     except Exception:
         logger.exception('[memory] écriture impossible')
         return None
+    if item.approved_at is None:
+        announce_review(item)
+    return item
+
+
+#: Le type de la notification d'une file de revue qui attend — déclaré au panneau de la cloche
+#: (`notification_panel.STYLE_BY_KIND`).
+REVIEW_NOTIFICATION = 'memory_review'
+
+
+def announce_review(item, *, born: bool = True) -> int:
+    """Prévient ceux qui peuvent VALIDER ce souvenir qu'il attend (décision de Fabien, 2026-12-02 :
+    la file ne prévenait personne) : son propriétaire pour un souvenir privé, les administrateurs
+    pour ce qui est partagé ou porté au commun — la règle de `review_queue`, lue pour chacun. UNE
+    notification par compte, qui dit le compte de SA file et se met à jour tant qu'elle n'est pas
+    lue (`notify_in_app_grouped`) : les propositions d'un échange arrivent par plusieurs.
+    `born` faux : le souvenir vient de QUITTER la file (validé, rejeté) — la notification qui
+    attend suit le compte à la baisse, et passe lue quand la file est vide ; rien n'est créé.
+    Jamais bloquant ; rend le nombre de notifications créées."""
+    try:
+        from django.urls import reverse
+
+        from wama.accounts.permissions import administrators
+        from wama.common.utils.notifications import notify_in_app_grouped
+
+        from ..models import ScopedVisibility
+        private = item.user_id is not None and item.visibility == ScopedVisibility.VIS_PRIVATE
+        created = 0
+        for account in ([item.user] if private else administrators()):
+            waiting = review_queue(account).count()
+            if not waiting and born:
+                continue
+            title = ('' if not waiting else "1 souvenir à valider" if waiting == 1
+                     else f"{waiting} souvenirs à valider")
+            created += notify_in_app_grouped(
+                [account], REVIEW_NOTIFICATION, title,
+                body="WAMA ne s'en sert pas tant qu'ils ne sont pas validés. Validez-les ou "
+                     "rejetez-les dans « Mes souvenirs ».",
+                url=reverse('common:memories'), create=born)
+        return created
+    except Exception:
+        logger.debug('[memory] file de revue non annoncée', exc_info=True)
+        return 0
 
 
 # ───────────────────────────────────────────────────────────── recall ────────
@@ -571,6 +614,8 @@ def forget(item, *, reason='', hard=False, at=None):
         # souvenir, et un champ de plus ne serait lu par personne.
         item.content = f"{item.content}\n\n[invalidé : {reason}]"
     item.save(update_fields=['valid_to', 'content', 'updated_at'])
+    if item.approved_at is None:        # il attendait : il quitte la file de revue
+        announce_review(item, born=False)
     return item
 
 
@@ -692,6 +737,7 @@ def approve(item, *, par, visibility=None, scope_org_unit=None, scope_project=No
 
     Rend le `MemoryItem` mis à jour, ou `None` si le geste est refusé.
     """
+    from django.db import transaction
     from django.utils import timezone
 
     from wama.accounts.permissions import is_admin_tier
@@ -712,39 +758,33 @@ def approve(item, *, par, visibility=None, scope_org_unit=None, scope_project=No
                        "partager — refusé (#%s)", getattr(par, 'username', par), item.pk)
         return None
 
-    champs = ['approved_at', 'approved_by']
-    item.approved_at = timezone.now()
-    item.approved_by = par
-
-    if visibility is not None:
-        valides = {c for c, _ in ScopedVisibility.VIS_CHOICES}
-        if visibility not in valides:
-            logger.warning('[memory] approve() : visibilité inconnue %r — refusé', visibility)
-            return None
-        item.visibility = visibility
-        champs.append('visibility')
-        # Une visibilité d'unité sans unité serait invisible comme avant : on refuse plutôt que
-        # de rendre un succès qui ne change rien.
-        if visibility == ScopedVisibility.VIS_UNIT:
-            if scope_org_unit is None:
-                logger.warning("[memory] approve() : visibilité 'unit' sans unité — refusé")
-                return None
-            item.scope_org_unit = scope_org_unit
-            champs.append('scope_org_unit')
-        if visibility == ScopedVisibility.VIS_PROJECT:
-            if scope_project is None:
-                logger.warning("[memory] approve() : visibilité 'project' sans projet — refusé")
-                return None
-            item.scope_project = scope_project
-            champs.append('scope_project')
-
+    # La PORTÉE décidée par l'administrateur passe par le partage commun (décision de Fabien,
+    # 2026-12-02) : `sharing.moderate_scope` — la portée nettoyée de sa cible précédente, une unité
+    # ou un projet exigés (une visibilité d'unité sans unité resterait invisible), et sa mémoire
+    # datée (`ObjectGrant`, accordée par lui), comme son jumeau le document du RAG. Jusque-là
+    # `approve` écrivait les colonnes lui-même : ni date de partage, ni cible effacée au changement.
+    # Un compte qui valide son souvenir privé ne pose rien : il reste privé.
+    # Portée et validation en UN acte : l'une sans l'autre laisserait un souvenir partagé non
+    # validé, ou validé sans la portée demandée.
+    from ..services.sharing import RefusDePartage, moderate_scope
     try:
-        item.save(update_fields=champs)
+        with transaction.atomic():
+            if visibility is not None and is_admin_tier(par):
+                moderate_scope(par, item, visibility,
+                               org_unit_id=getattr(scope_org_unit, 'pk', scope_org_unit),
+                               project_id=getattr(scope_project, 'pk', scope_project))
+            item.approved_at = timezone.now()
+            item.approved_by = par
+            item.save(update_fields=['approved_at', 'approved_by'])
+    except RefusDePartage as refusal:
+        logger.warning('[memory] approve() : portée refusée (#%s) — %s', item.pk, refusal)
+        return None
     except Exception:
         logger.exception('[memory] approbation impossible')
         return None
     logger.info('[memory] souvenir #%s approuvé par %s (visibilité=%s)',
                 item.pk, getattr(par, 'username', par), item.visibility)
+    announce_review(item, born=False)
     return item
 
 

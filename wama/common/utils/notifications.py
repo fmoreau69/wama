@@ -107,6 +107,33 @@ def notify_in_app(users, kind, title, body='', url='', *, app='', item=None, obj
         return 0
 
 
+def notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool = True,
+                          **element) -> int:
+    """UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
+    texte, lien) au lieu de s'empiler — pour une FILE qui grossit ou se vide (« 4 souvenirs à
+    valider », décision de Fabien du 2026-12-02 : une notification groupée). Une fois lue, la
+    suivante en crée une neuve. `create` faux : seulement mettre à jour celle qui attend (la file
+    a DIMINUÉ — rien de neuf à annoncer) ; un titre VIDE la clôt (la file est vide : elle passe
+    lue). Rend le nombre de notifications CRÉÉES ; fail-safe comme `notify_in_app`."""
+    try:
+        from django.utils import timezone
+
+        from wama.common.models import Notification
+        fresh = []
+        for user in (users or []):
+            if not getattr(user, 'pk', None):
+                continue
+            waiting = Notification.objects.filter(recipient=user, kind=kind, read_at__isnull=True)
+            if not title:
+                waiting.update(read_at=timezone.now())
+            elif not waiting.update(title=title[:255], body=body or '', url=url or '') and create:
+                fresh.append(user)
+        return notify_in_app(fresh, kind, title, body, url, **element)
+    except Exception as e:  # pragma: no cover
+        logger.warning("notify_in_app_grouped a échoué : %s", e)
+        return 0
+
+
 def infrastructure_admins():
     """Les comptes qui administrent l'infrastructure : ceux qui GÈRENT le model manager (même
     point de décision que ses gestes, `can_manage_registries` — 2026-10-13 : le lire est ouvert

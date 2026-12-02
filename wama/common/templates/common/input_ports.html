@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% comment %}
+  Page du registre `input_ports` (2026-12-02) — jumelle de `media_formats.html` : squelette de la
+  brique COMMUNE `wama-catalog.css`, en-tête commun, et `refresh_button` qui décide seul de son
+  rendu (registre DÉRIVÉ : « toujours à jour », aucun bouton). Rien n'est recopié ici : jetons,
+  rôles, apps et comptes de modèles viennent de la vue, qui les lit à chaque affichage.
+{% endcomment %}
+
+{% block extra_css %}
+<style>
+  .ip-chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 7px; border-radius: 10px;
+             background: rgba(var(--wama-overlay-rgb), .07); font-size: .78rem; }
+  .ip-quiet { color: var(--wama-cat-quiet); font-size: .82rem; }
+  .ip-group { margin: 1.4rem 0 .5rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+
+  {% include 'common/_catalog_header.html' with registre='input_ports' %}
+
+  <div class="wama-cat-stats">
+    <span class="wama-cat-stat"><b>{{ total }}</b> entrée{{ total|pluralize }} possible{{ total|pluralize }}</span>
+    {% if unused %}
+      <span class="wama-cat-stat">{{ unused }} qu'aucune app n'offre aujourd'hui</span>
+    {% endif %}
+  </div>
+
+  <div class="wama-cat-hero">
+    <h3>Ce qu'une card peut recevoir</h3>
+    <p>Une entrée dit deux choses. Son <b>rôle</b> : ce que le fichier FAIT — le fichier que
+       l'app traite, d'où part le résultat ; ce qui guide le traitement sans être transformé ; ou
+       la consigne écrite. Sa <b>nature</b> : ce que le fichier EST (image, audio, document…). La
+       nature seule ne dit pas l'entrée : un audio est le fichier à traiter, ou une voix à
+       imiter.</p>
+    <p>Une app <b>offre les entrées que ses modèles déclarent</b>, plus celles qu'une de ses
+       capacités ouvre (un résultat de référence, un contexte) : un modèle qui arrive avec une
+       entrée de plus l'apporte à la card, au Studio et à l'assistant, sans rien retoucher.
+       Certaines entrées ne sont le port d'aucune card : ce sont celles que les
+       <b>traitements</b> d'une app reçoivent selon la nature du fichier de travail.</p>
+    <p>⚠ Cette liste <b>dérive du code</b> et ne se complète pas ici. Une entrée neuve se déclare
+       dans le vocabulaire, sur décision : un modèle qui en cite une inconnue est refusé, avec le
+       motif.</p>
+  </div>
+
+  {% for group in groups %}
+  <h3 class="ip-group">Rôle <code>{{ group.key }}</code></h3>
+  <div class="wama-cat-grid" style="--cat-card-min: 320px;">
+    {% for t in group.tokens %}
+    <div class="wama-cat-card" data-id="{{ t.id }}">
+      <h4>
+        {{ t.label }}
+        <span class="wama-cat-badge rg-total">{{ t.models }} modèle{{ t.models|pluralize }}</span>
+      </h4>
+      <div class="wama-cat-desc">{{ t.description }}</div>
+      <div class="wama-cat-meta">
+        <code>{{ t.id }}</code>
+        <span class="ip-chip">{% if t.typed %}se saisit{% else %}fichier{% endif %}</span>
+        {% if t.nature %}<span class="ip-chip">nature : {{ t.nature }}</span>{% endif %}
+        {% if t.multi %}<span class="ip-chip">plusieurs = un lot</span>{% endif %}
+      </div>
+      {% if t.apps %}
+      <div class="wama-cat-meta">Card de :
+        {% for app in t.apps %}<span class="ip-chip">{{ app }}</span>{% endfor %}
+      </div>
+      {% endif %}
+      {% if t.process_apps %}
+      <div class="wama-cat-meta">Reçue par les traitements de :
+        {% for app in t.process_apps %}<span class="ip-chip">{{ app }}</span>{% endfor %}
+      </div>
+      {% endif %}
+      {% if not t.apps and not t.process_apps %}
+      <div class="wama-cat-meta ip-quiet">Aucune app ne l'offre aujourd'hui.</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+</div>
+{% endblock %}

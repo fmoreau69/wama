@@ -1556,12 +1556,32 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   - ⚠ **Constat du 28/11 corrigé** : « les manifestes des lignes retirées sortent du corpus au
     prochain export » est FAUX pour une ligne MARQUÉE indisponible (non désinstallée) —
     `_gone_model_keys` ne retire qu'une ligne désinstallée ou supprimée, et le refresh des
-    « déjà semés » ré-exporte les trois manifestes (« inchangé », mesuré à la clé). Leur sort —
-    les traiter comme une désinstallation ou les garder comme une ligne écartée — est une
-    décision de Fabien.
-  - Ce qui raccourcirait la fenêtre la prochaine fois : un 404 « ne connaît pas ce modèle »
-    (`llm_utils.provider_error_text`) est le fait de l'ACTEUR qui sait, au sens de
-    `retire_unlisted` ; il pourrait relancer la relecture des clés de la source. Proposé, pas fait.
+    « déjà semés » ré-exporte les trois manifestes (« inchangé », mesuré à la clé).
+    ✅ **Tranché par Fabien le 2026-12-02 : ils SORTENT, comme pour une désinstallation.**
+    La règle tient à une MARQUE, `unlisted_at`, que `retire_unlisted` ne pose qu'APRÈS une
+    lecture de la liste du fournisseur (`register_open_models`), quand une clé de la source ouvre
+    encore des modèles : ce qu'aucune n'ouvre n'est plus listé. Un compte qui RETIRE sa clé ne
+    relit rien — la ligne quitte les choix sans marque, et le corpus ne bouge pas (« une clé qui
+    ne voit plus un modèle ne prouve pas qu'il a disparu » ; relevé par le relecteur au contexte
+    neuf : sans la marque, retirer la dernière clé OpenRouter aurait vidé le corpus de ses 464
+    manifestes, dans la requête web). `models.unlisted_q` lit la marque (une ligne écartée par un
+    humain garde son manifeste) ; `left_the_corpus_q` réunit désinstallé et plus listé pour les
+    trois lecteurs (retrait du fichier, garde des pertes, `requires` d'une app). Re-listée, une
+    ligne perd sa marque et retrouve son manifeste par sa provenance.
+    Appliqué le 2026-12-02 : les quatre sources avaient chacune ses clés relues cette nuit sans
+    erreur — **128** lignes marquées (123 OpenRouter, 3 Albert, 1 Anthropic, 1 ILaaS), **116**
+    manifestes retirés par l'export à la clé, pas trois (694 → 578 fichiers). Le retrait d'un
+    manifeste ne touche jamais un fichier qui, à la casse près, EST celui d'une ligne qui garde
+    le sien (`manifest_export._same_file`).
+  - ✅ **La fenêtre se referme seule (décision de Fabien, 2026-12-02)** : un 404 « ne connaît pas
+    ce modèle » est le fait de l'ACTEUR qui sait, au sens de `retire_unlisted`.
+    `llm_utils._note_provider_failure` le dit à `cloud_models.note_unknown_model`, qui relance
+    en tâche de fond la relecture des clés de CETTE source (`refresh_cloud_keys_task(source)`, la
+    sonde nocturne bornée) — une fois par dix minutes, et jamais pour une source sans clé posée.
+    ⚠ Un 404 n'est pas toujours un modèle retiré : OpenRouter répond 404 à un modèle gratuit que
+    la politique de données du compte ferme (`free_models_need_data_reuse`). Relire n'y change
+    rien : le MÊME modèle ne relance la lecture qu'une fois par jour. La transcription d'Albert
+    (`albert_asr_backend`, un appel HTTP à part) le dit par la même porte.
 - **ILaaS (fédération d'inférence de l'ESR) — déclarée le 2026-10-07**, source `ilaas`
   (`https://llm.ilaas.fr/v1`, protocole OpenAI, `hosting='sovereign'`). Elle délivre des clés
   d'**APPLICATION** (une par service, validée par un admin ILaaS) : la source se déclare donc

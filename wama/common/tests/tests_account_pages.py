@@ -120,10 +120,12 @@ class AccountMenuTest(TestCase):
         self.assertNotIn('Admin', labels)
         self.assertEqual('Mon espace', labels[0])
 
-    def test_the_platform_section_keeps_its_ten_pages(self):
+    def test_the_platform_section_keeps_its_pages(self):
+        """Onze depuis le 2026-12-02 : « Entrées des cards » (registre `input_ports`)."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
-                          'Formats médias', 'Briques UI', 'Registres', 'Sources'],
+                          'Formats médias', 'Entrées des cards', 'Briques UI', 'Registres',
+                          'Sources'],
                          [p['label'] for p in menu[2]['pages']])
 
     def test_the_bell_page_is_openable_but_not_in_the_menu(self):

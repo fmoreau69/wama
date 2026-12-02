@@ -623,7 +623,8 @@ def _models(app_id):
       • les modèles que ses selects de catalogue PROPOSENT (`param_schema.catalog_choice_keys`) :
         olmOCR-2 est une ligne `huggingface:` que le Reader propose — sans elle, ses librairies
         (torch, transformers) sortaient du `requires` de l'app.
-    Une ligne DÉSINSTALLÉE (`uninstalled_q`) n'est dans aucune — la règle même qui retire son
+    Une ligne SORTIE du corpus (`left_the_corpus_q` : désinstallée, ou que son fournisseur ne liste
+    plus) n'est dans aucune — la règle même qui retire son
     manifeste du corpus (`manifest_export._gone_model_keys`) : olmOCR v1 restait requis par le
     Reader, et une ligne désinstallée mais laissée aux choix (réinstallable à la demande) aurait
     cité un manifeste absent. Une ligne écartée garde sa place : elle existe, son manifeste aussi.
@@ -637,9 +638,9 @@ def _models(app_id):
     except Exception:
         logger.debug("[manifest:app] selects de catalogue illisibles (%s)", app_id, exc_info=True)
     try:
-        from wama.model_manager.models import AIModel, uninstalled_q
+        from wama.model_manager.models import AIModel, left_the_corpus_q
         found |= set(AIModel.objects.filter(source=app_id).values_list('model_key', flat=True))
-        found -= set(AIModel.objects.filter(uninstalled_q(), model_key__in=found)
+        found -= set(AIModel.objects.filter(left_the_corpus_q(), model_key__in=found)
                      .values_list('model_key', flat=True))
     except Exception:
         pass

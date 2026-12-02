@@ -436,6 +436,20 @@ class ProviderSaturationNoteTest(SimpleTestCase):
                 self._fail(error)
                 self.assertEqual('', self._noted('instance'))
 
+    def test_an_unknown_model_has_the_keys_of_that_provider_read_again(self):
+        """2026-12-02 (Fabien): Albert withdrew four models after the nightly probe, and the
+        catalogue offered them a whole day. The call that learns it (404) says so."""
+        gone = type('NotFoundError', (Exception,), {'status_code': 404})('gone')
+        target = 'wama.model_manager.services.cloud_models.note_unknown_model'
+        with patch(target) as reread:
+            self._fail(gone)
+        reread.assert_called_once_with('albert', 'm')
+        self.assertEqual('', self._noted('instance'))        # not a saturation
+        # Counter-check: an outage is noted, and the keys are not read again.
+        with patch(target) as reread:
+            self._fail(self.ServiceUnavailableError('down'))
+        reread.assert_not_called()
+
 
 class CutResponseTest(SimpleTestCase):
     """2026-11-04 (council put to the test): a reply stopped at the length limit passed for a

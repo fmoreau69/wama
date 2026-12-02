@@ -82,12 +82,14 @@ def follow_apps_in_corpus_task(model_key: str):
 
 
 @shared_task(name='model_manager.refresh_cloud_keys')
-def refresh_cloud_keys_task():
+def refresh_cloud_keys_task(source: str = ''):
     """Sonde NOCTURNE des fournisseurs cloud : relit les modèles ouverts à chaque clé d'API posée
     (`cloud_models.refresh_all_keys`). Sans elle, un modèle publié après l'enregistrement de la
-    clé n'existait jamais pour WAMA (2026-10-04 : listes figées au 18/09, Claude Opus 5.5 absent)."""
+    clé n'existait jamais pour WAMA (2026-10-04 : listes figées au 18/09, Claude Opus 5.5 absent).
+    `source` : un seul fournisseur, quand l'un d'eux vient de répondre « modèle inconnu »
+    (`cloud_models.note_unknown_model`, 2026-12-02)."""
     from .services.cloud_models import refresh_all_keys
-    summary = refresh_all_keys()
+    summary = refresh_all_keys(source)
     if summary['added'] or summary['removed'] or summary['errors']:
         logger.info("[cloud_models] sonde nocturne : %s", summary)
     return summary

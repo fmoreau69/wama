@@ -786,6 +786,85 @@ def media_formats_view(request):
     })
 
 
+def input_ports_view(request):
+    """
+    Page du registre `input_ports` — ce qu'une card peut RECEVOIR (2026-12-02, décision de Fabien).
+
+    Le vocabulaire des entrées (`app_modes.INPUT_TYPES`) n'était consultable nulle part : la carte
+    des registres montrait les formats médias et les entrées du monde Data, pas les ports des
+    cards. Chaque jeton est un RÔLE (ce que le fichier fait : travail, référence, consigne) × une
+    NATURE (ce qu'il est) — la nature seule ne dit pas le port : un audio est le fichier à traiter
+    ou une voix à imiter.
+
+    Tout DÉRIVE à l'affichage : les jetons du vocabulaire, les apps dont la CARD les offre
+    (`app_registry.studio_node_ports`, l'accesseur des ports d'une card : l'union des entrées de
+    ses modèles, plus celles qu'une capacité d'app ouvre), les apps dont un PROCESS les reçoit
+    (le catalogue de fonctions : `work_video`, `work_document`… ne sont les ports d'aucune card)
+    et le nombre de modèles du catalogue qui les déclarent. Rien ne s'ajoute ici : un jeton neuf
+    se déclare dans le code.
+    """
+    from wama.common.catalog import function_catalog
+    from wama.common.catalog.function_catalog import INPUT_GROUPS
+
+    from .app_registry import (APP_CATALOG, MEDIA_CATEGORY_LABELS, RESULT_CAPABILITY_TOKENS,
+                               app_identity, studio_node_ports)
+    from .sandbox import non_sandbox_apps
+    from .utils.app_modes import INPUT_TYPES
+
+    apps = non_sandbox_apps(APP_CATALOG)
+    offered, received = {}, {}
+    for app in apps:
+        for port in (studio_node_ports(app) or {}).get('inputs') or []:
+            offered.setdefault(port['id'], set()).add(app_identity(app)['label'])
+    for spec in function_catalog.load_all().values():
+        app = function_catalog.spec_app(spec)
+        if app in apps:
+            for port in spec.inputs or []:
+                received.setdefault(port.key, set()).add(app_identity(app)['label'])
+    declared = {}
+    try:
+        from wama.model_manager.models import AIModel
+        # Les modèles qu'une app peut TIRER : ni un candidat de prospection, ni une ligne retirée.
+        for caps in (AIModel.objects.catalogue_visible_to(None)
+                     .filter(is_proposed=False, is_available=True)
+                     .values_list('capabilities', flat=True)):
+            for token in set((caps or {}).get('inputs_required') or []) | set(
+                    (caps or {}).get('inputs_optional') or []):
+                declared[token] = declared.get(token, 0) + 1
+    except Exception:
+        import logging
+        logging.getLogger(__name__).debug('[input_ports] catalogue des modèles illisible',
+                                          exc_info=True)
+
+    # La nature d'un jeton : celle qu'il déclare (`accept`) ; sinon celle du RÉSULTAT de l'app pour
+    # un jeton qu'une capacité ouvre (`RESULT_CAPABILITY_TOKENS`), celles de l'app pour un fichier
+    # sans nature propre, aucune pour une saisie pure.
+    result_tokens = {token for _capability, token in RESULT_CAPABILITY_TOKENS}
+
+    def nature_of(token, spec):
+        if spec.get('accept'):
+            return MEDIA_CATEGORY_LABELS.get(spec['accept'], spec['accept'])
+        if token in result_tokens:
+            return "celle du résultat de l'app"
+        return '' if spec.get('kind') == 'text' else "celles de l'app"
+
+    tokens = [{'id': token, 'label': spec.get('label', token), 'group': spec.get('port', ''),
+               'typed': spec.get('kind') == 'text',
+               'nature': nature_of(token, spec),
+               'multi': bool(spec.get('multi')), 'description': spec.get('description', ''),
+               'apps': sorted(offered.get(token, ())),
+               'process_apps': sorted(received.get(token, set()) - offered.get(token, set())),
+               'models': declared.get(token, 0)}
+              for token, spec in INPUT_TYPES.items()]
+    groups = [{'key': group, 'tokens': [t for t in tokens if t['group'] == group]}
+              for group in INPUT_GROUPS]
+    return render(request, 'common/input_ports.html', {
+        'groups': groups,
+        'total': len(tokens),
+        'unused': sum(1 for t in tokens if not t['apps'] and not t['process_apps']),
+    })
+
+
 def ui_bricks_view(request):
     """
     Page du registre `ui_bricks` — les BRIQUES dont une page d'édition se compose (2026-10-16,

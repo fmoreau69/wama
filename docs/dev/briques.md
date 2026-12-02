@@ -1335,7 +1335,7 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 ### Modèles DISTANTS au catalogue
 
-Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`
+Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond « modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre la sonde nocturne
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
@@ -1350,10 +1350,11 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
   - `model_info_for(source: str, item: dict)` — `ModelInfo` d'un modèle distant rangeable, ou None si aucun vocabulaire ne sait le ranger.
   - `cloud_model_infos() -> dict` — `{model_key: ModelInfo}` de TOUS les modèles distants qu'une clé posée ouvre — la
   - `keys_for(source: str, listing: list) -> list` — Clés de catalogue des modèles rangeables d'une liste — ce que `UserApiKey.open_models` garde.
-  - `retire_unlisted(source: str) -> int` — Marque indisponibles les lignes distantes de `source` qu'AUCUNE clé n'ouvre plus, et remet
+  - `retire_unlisted(source: str, listing_read: bool=False) -> int` — Marque indisponibles les lignes distantes de `source` qu'AUCUNE clé n'ouvre plus, et remet
   - `drop_renamed(source: str) -> list` — SUPPRIME les lignes retirées de `source` qui ne sont qu'un ANCIEN NOM d'une ligne vivante —
   - `refresh_key(row, background: bool=False) -> tuple` — Relit chez le fournisseur les modèles ouverts à la clé `row` (`accounts.UserApiKey`), puis
-  - `refresh_all_keys() -> dict` — Relit chez CHAQUE fournisseur les modèles ouverts à CHAQUE clé posée — la sonde nocturne.
+  - `refresh_all_keys(source: str='') -> dict` — Relit chez CHAQUE fournisseur les modèles ouverts à CHAQUE clé posée — la sonde nocturne.
+  - `note_unknown_model(source: str, model: str='') -> bool` — Un fournisseur vient de répondre « modèle inconnu » (404) à un appel : sa liste a peut-être
   - `register_open_models(row) -> None` — Le CATALOGUE suit la liste gardée sur la clé `row` : la partie LONGUE de `refresh_key`
   - `hosting_ceiling(user) -> str` — PLAFOND d'hébergement du profil (`UserProfile.cloud_hosting_max`), sur l'échelle
   - `data_reuse_accepted(user) -> bool` — `user` accepte-t-il qu'un hébergeur garde ou réutilise ses requêtes ? Le dernier cran de
@@ -1366,7 +1367,7 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
 
 ### Mémoire & RAG
 
-Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opérations
+Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opérations. Un souvenir qui attend sa validation PRÉVIENT ceux qui peuvent le valider (`announce_review`, notification groupée) ; la portée qu'un administrateur lui donne en le validant passe par le partage commun (`sharing.moderate_scope`, 2026-12-02)
 
 - **Domicile** : `wama/common/memory/store.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Les cinq opérations de la mémoire. Doc : `WAMA_MEMORY.md §5-6`.
@@ -1374,6 +1375,7 @@ Souvenirs + fragments sur pgvector, scope hérité de ScopedVisibility ; 5 opér
   - `class Hit` — Un résultat de rappel. `obj` est un `MemoryItem` ou un `RagChunk`.
   - `content_hash(text: str) -> str` — SHA-256 du contenu NORMALISÉ (espaces repliés, casse pliée).
   - `remember(content, *, kind, provenance, user=None, subject='', source_app='', source_object_type='', source_object_id=None, confidence=None, visibility=None, sc…` — Écrit un souvenir. Rend le `MemoryItem` (créé ou déjà existant), ou `None` en cas d'échec.
+  - `announce_review(item, *, born: bool=True) -> int` — Prévient ceux qui peuvent VALIDER ce souvenir qu'il attend (décision de Fabien, 2026-12-02 :
   - `recall(query, *, user, kinds=None, subject=None, k=8, include_rag=True, include_memory=True, semantic=True, resident=True, rag_niveaux=None, include_docs=False)` — Retrouve les `k` meilleurs éléments visibles par `user`.
   - `reindex(*, lot=64, limite=None, modeles_obsoletes=False, dry_run=False, user=None)` — Calcule les vecteurs manquants, PAR LOT. Rend un résumé `{...}`.
   - `forget(item, *, reason='', hard=False, at=None)` — Invalide un souvenir — `valid_to = maintenant`. Il cesse d'être rappelé, sans disparaître.
@@ -1476,6 +1478,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `portees_offrables(user) -> list` — Ce que CET utilisateur peut offrir, avec les cibles réelles de chaque portée.
   - `scope_since(obj)` — Depuis quand `obj` est partagé à sa portée COURANTE, ou None (privé, ou partagé avant que
   - `partager(user, element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Applique la portée à l'élément ET à son lot. Rend un compte-rendu.
+  - `moderate_scope(admin, element, visibility, org_unit_id=None, project_id=None) -> dict` — La portée qu'un ADMINISTRATEUR pose en ARBITRE sur un élément qui n'est pas le sien — un
   - `partager_lot(user, lot, modele_element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Partage un LOT ENTIER : le lot et TOUS ses éléments.
   - `share_with_person(user, target, element_model, recipient, level: str='read', *, nature: str='element', surface: str='', consent: bool=False) -> dict` — Partage `target` (un élément, ou un lot si `nature='lot'`) avec UNE personne, dans un mode
   - `unshare_person(user, target, beneficiary) -> int` — Retire à `beneficiary` tout partage EN PERSONNE sur `target` (et ce qu'il couvre, par
@@ -2879,7 +2882,7 @@ Une règle unique pour les 8 apps à liaison PRÉCOCE, en deux familles : entré
 
 ### Notifications
 
-notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (notify_job) et notification DANS WAMA au propriétaire selon ses préférences, puis aux collaborateurs ; la notification DÉSIGNE son élément (app + type + id), ce que relève la passerelle pour poster la fin dans le fil d'origine (2026-10-06) ; notify_in_app() — DANS WAMA (badge de l'en-tête, page /common/notifications/, lu / non lu) ; SOUND_BY_KIND — les types qui SONNENT dans la page (fin de traitement), selon le réglage « Son dans WAMA » du profil ; notify_admins() — les deux canaux vers les administrateurs (mort d'un worker)
+notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (notify_job) et notification DANS WAMA au propriétaire selon ses préférences, puis aux collaborateurs ; la notification DÉSIGNE son élément (app + type + id), ce que relève la passerelle pour poster la fin dans le fil d'origine (2026-10-06) ; notify_in_app() — DANS WAMA (badge de l'en-tête, page /common/notifications/, lu / non lu) ; notify_in_app_grouped() — UNE notification non lue par compte et par type, mise à jour tant qu'elle attend (une file qui grossit ou se vide : « 4 souvenirs à valider », close quand il n'en reste aucun, 2026-12-02) ; SOUND_BY_KIND — les types qui SONNENT dans la page (fin de traitement), selon le réglage « Son dans WAMA » du profil ; notify_admins() — les deux canaux vers les administrateurs (mort d'un worker)
 
 - **Domicile** : `wama/common/utils/notifications.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Notifications utilisateur (email) — brique commune, métadonnée/préférence-driven.
@@ -2888,6 +2891,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
   - `notify_user(user, subject, body, html=None)` — Envoie un email à l'utilisateur si une adresse est disponible. Fail-safe (jamais d'exception).
   - `notification_sound(notification, user) -> str` — Le son d'une notification pour cet utilisateur : `'done'`, `'failed'`, ou `''` (muette —
   - `notify_in_app(users, kind, title, body='', url='', *, app='', item=None, object_type='', object_id='')` — Crée une notification DANS WAMA pour chaque utilisateur (`common.Notification`, badge de
+  - `notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool=True, **element) -> int` — UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
   - `infrastructure_admins()` — Les comptes qui administrent l'infrastructure : ceux qui GÈRENT le model manager (même
   - `staff_emails(audiences=('admin', 'dev'))` — Adresses d'envoi pour une ou plusieurs audiences du staff : l'adresse FONCTIONNELLE
   - `notify_admins(kind, subject, body, url='', audiences=('admin', 'dev'))` — Prévient le staff technique DANS WAMA (chaque compte qui administre l'infrastructure) et

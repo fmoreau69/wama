@@ -34,6 +34,8 @@ STYLE_BY_KIND = {
     'promotion_requested': ('fa-arrow-up-from-bracket', 'info'),
     'promotion_granted': ('fa-circle-check', 'success'),
     'promotion_refused': ('fa-arrow-rotate-left', 'warning'),
+    # Des souvenirs attendent leur validation (`memory.store.announce_review`, 2026-12-02).
+    'memory_review': ('fa-brain', 'info'),
 }
 DEFAULT_STYLE = ('fa-bell', 'neutral')
 

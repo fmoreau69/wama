@@ -399,6 +399,35 @@ def withdrawn_q():
     return models.Q(is_available=False, extra_info__exclusion__by__in=WITHDRAWN_ORIGINS)
 
 
+#: La marque (`extra_info`) d'une ligne distante que la LECTURE de la liste d'un fournisseur ne
+#: trouve plus — sa date. Posée et levée par `cloud_models.retire_unlisted`, sœur d'`uninstalled_at`.
+UNLISTED_KEY = 'unlisted_at'
+
+
+def unlisted_q():
+    """Le filtre (`Q`) des lignes DISTANTES que leur fournisseur ne LISTE plus : une clé encore
+    posée vient d'être relue, et le modèle n'y est plus (`cloud_models.retire_unlisted` marque la
+    ligne `unlisted_at` et la garde pour son historique). Re-listée, elle perd la marque.
+
+    Ce que la marque distingue : une ligne indisponible parce que le compte a RETIRÉ sa clé n'en
+    porte pas — « une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu ». Une ligne
+    ÉCARTÉE par un humain non plus (elle porte une `exclusion`, et sa raison reste une
+    connaissance). Lu par le corpus de manifestes (décision de Fabien, 2026-12-02 : le manifeste
+    d'un modèle qu'un fournisseur ne sert plus en sort, comme celui d'un modèle désinstallé — il
+    servirait d'exemple au rôle qui rédige les manifestes)."""
+    return (models.Q(execution=EXECUTION_CLOUD, is_available=False,
+                     extra_info__has_key=UNLISTED_KEY)
+            & ~models.Q(extra_info__has_key='exclusion'))
+
+
+def left_the_corpus_q():
+    """Le filtre (`Q`) des lignes dont le manifeste SORT du corpus et que plus rien ne cite :
+    désinstallées (`uninstalled_q`) ou que leur fournisseur ne liste plus (`unlisted_q`). UNE
+    définition pour les trois lecteurs — le retrait du fichier (`manifest_export._gone_model_keys`),
+    la garde des pertes (`_without_uninstalled_models`) et le `requires` d'une app (`builtin/app.py`)."""
+    return uninstalled_q() | unlisted_q()
+
+
 # NOTRE tâche → MODALITÉS et ENTRÉES par défaut (vocabulaire de `INPUT_TYPES`, `app_modes.py`).
 #
 # Pourquoi (2026-09-19, chantier « source unique des capacités ») : `modalities`,

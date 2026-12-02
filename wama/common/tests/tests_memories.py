@@ -286,6 +286,36 @@ class ApprobationTest(TestCase):
         self.assertIsNotNone(item.approved_at)
         self.assertEqual(self.staff, item.approved_by)
 
+    def test_the_scope_an_administrator_sets_goes_through_the_common_sharing(self):
+        """2026-12-02 (Fabien : « on passe par le partage commun ») : la portée garde sa DATE (une
+        ligne `ObjectGrant` accordée par l'administrateur), sa cible est nettoyée au changement, et
+        le souvenir porté au commun reste sans propriétaire."""
+        from ..memory.store import approve
+        from ..models import ObjectGrant, OrgUnit, ScopedVisibility
+        from ..services.sharing import scope_since
+        unit = OrgUnit.objects.create(code='MEM-U', name='Unité témoin')
+        item = _souvenir(user=None, provenance='dev-ai')
+        self.assertIsNotNone(approve(item, par=self.staff, visibility=ScopedVisibility.VIS_UNIT,
+                                     scope_org_unit=unit))
+        item.refresh_from_db()
+        self.assertEqual((ScopedVisibility.VIS_UNIT, unit.pk, None),
+                         (item.visibility, item.scope_org_unit_id, item.user_id))
+        line = ObjectGrant.in_force().get(object_type='common.MemoryItem', object_id=item.pk)
+        self.assertEqual((self.staff, None, unit.pk),
+                         (line.granted_by, line.beneficiary, line.scope_org_unit_id))
+        self.assertIsNotNone(scope_since(item))
+        # L'unité n'a pas à couvrir l'administrateur : il arbitre pour la plateforme. Contre-épreuve
+        # sur l'autre chemin — le propriétaire d'un élément ne partage qu'à une unité qui le couvre.
+        from ..services.sharing import RefusDePartage, moderate_scope
+        with self.assertRaises(RefusDePartage):
+            moderate_scope(self.simple, item, ScopedVisibility.VIS_PUBLIC)
+        # Changer de portée EFFACE la cible précédente (une unité restée posée reviendrait le
+        # jour où le souvenir repasserait « unité »).
+        moderate_scope(self.staff, item, ScopedVisibility.VIS_PUBLIC)
+        item.refresh_from_db()
+        self.assertEqual((ScopedVisibility.VIS_PUBLIC, None),
+                         (item.visibility, item.scope_org_unit_id))
+
     def test_un_souvenir_deja_approuve_n_est_pas_re_approuvable(self):
         item = _souvenir(user=None, provenance='dev-ai', approved_at=timezone.now())
         self.client.force_login(self.staff)
@@ -447,3 +477,71 @@ class ThreadProposalsTest(TestCase):
         beat = next(e for e in settings.CELERY_BEAT_SCHEDULE.values()
                     if e['task'] == 'common.propose_thread_memories')
         self.assertLess(beat['options']['expires'], float(beat['schedule']))
+
+
+class ReviewQueueAnnouncedTest(TestCase):
+    """2026-12-02 (Fabien) : la file de revue ne prévenait personne. Un souvenir qui attend prévient
+    ceux qui peuvent le valider (`store.review_queue`), par UNE notification qui dit le compte de
+    leur file et se met à jour tant qu'elle n'est pas lue."""
+
+    @classmethod
+    def setUpTestData(cls):
+        U = get_user_model()
+        cls.owner = U.objects.create_user('annonce_owner', password='x')
+        cls.other = U.objects.create_user('annonce_other', password='x')
+        cls.admin = U.objects.create_user('annonce_admin', password='x')
+        set_account_tier(cls.admin, 'admin')
+
+    def _note(self, content, **kw):
+        from ..memory.store import remember
+        return remember(content, kind=MemoryItem.KIND_SEMANTIC,
+                        provenance=MemoryItem.PROV_ASSISTANT, embed=False, **kw)
+
+    def _waiting(self, user):
+        from ..memory.store import REVIEW_NOTIFICATION
+        from ..models import Notification
+        return list(Notification.objects.filter(recipient=user, kind=REVIEW_NOTIFICATION)
+                    .values_list('title', 'read_at'))
+
+    def test_a_private_memory_tells_its_owner_once_with_the_count_of_the_queue(self):
+        self._note('un', user=self.owner)
+        self._note('deux', user=self.owner)
+        self._note('trois', user=self.owner)
+        self.assertEqual([('3 souvenirs à valider', None)], self._waiting(self.owner))
+        # Personne d'autre : ni un autre compte, ni un administrateur (le privé d'autrui).
+        self.assertEqual(([], []), (self._waiting(self.other), self._waiting(self.admin)))
+
+    def test_a_read_notification_is_followed_by_a_new_one(self):
+        from ..models import Notification
+        self._note('un', user=self.owner)
+        Notification.objects.filter(recipient=self.owner).update(read_at=timezone.now())
+        self._note('deux', user=self.owner)
+        self.assertEqual({'1 souvenir à valider', '2 souvenirs à valider'},
+                         {title for title, _read in self._waiting(self.owner)})
+
+    def test_a_memory_carried_to_the_common_tells_the_administrators(self):
+        self._note('commun', user=None)
+        self.assertEqual([('1 souvenir à valider', None)], self._waiting(self.admin))
+        self.assertEqual([], self._waiting(self.owner))
+
+    def test_the_notice_follows_the_queue_down_and_closes_with_it(self):
+        """Validé ou rejeté, un souvenir quitte la file : la notification qui attend dit le compte
+        restant, puis passe LUE quand il ne reste rien — jamais « 3 à valider » sur une file vide."""
+        from ..memory.store import approve, forget
+        first = self._note('un', user=self.owner)
+        second = self._note('deux', user=self.owner)
+        self.assertIsNotNone(approve(first, par=self.owner))
+        self.assertEqual([('1 souvenir à valider', None)], self._waiting(self.owner))
+        forget(second, reason='rejeté')
+        (title, read_at), = self._waiting(self.owner)
+        self.assertIsNotNone(read_at)
+        # Rien de neuf n'est créé par une file qui se vide.
+        self.assertEqual(1, len(self._waiting(self.owner)))
+
+    def test_an_approved_memory_tells_nobody(self):
+        """Contre-épreuve : une projection s'approuve seule, elle n'attend personne."""
+        from ..memory.store import remember
+        remember('fait', kind=MemoryItem.KIND_SEMANTIC, provenance=MemoryItem.PROV_PROJECTION,
+                 user=self.owner, approved=True, embed=False)
+        self.assertEqual([], self._waiting(self.owner))
+

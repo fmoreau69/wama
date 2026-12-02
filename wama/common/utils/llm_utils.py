@@ -419,6 +419,11 @@ def provider_saturation(exc, wait_s: float = RATE_LIMIT_WAIT_S):
 _LITELLM_PREFIX = re.compile(r'^(litellm\.\w+:\s*)?(\w+:\s*)?(OpenAIException|AnthropicException)?\s*-?\s*')
 
 
+def _unknown_model(exc) -> bool:
+    """Le fournisseur ne connaît pas (ou plus) le modèle appelé : HTTP 404, ou le type LiteLLM."""
+    return getattr(exc, 'status_code', None) == 404 or type(exc).__name__ == 'NotFoundError'
+
+
 def provider_error_text(label: str, model: str, exc) -> str:
     """L'échec d'un fournisseur distant DIT à l'utilisateur : qui, quoi, que faire (2026-10-30,
     fil Discord n° 43). Jusque-là la boucle rendait `str(exc)` — « litellm.APIError: APIError:
@@ -434,7 +439,7 @@ def provider_error_text(label: str, model: str, exc) -> str:
         what = "a atteint sa limite de débit pour votre clé"
     elif status in (401, 403) or type(exc).__name__ in ('AuthenticationError', 'PermissionDeniedError'):
         what = "refuse la clé : vérifiez-la dans votre profil (carte « Modèles cloud »)"
-    elif status == 404 or type(exc).__name__ == 'NotFoundError':
+    elif _unknown_model(exc):
         what = "ne connaît pas ce modèle"
     elif type(exc).__name__ == 'ContextWindowExceededError':
         what = "refuse une conversation trop longue pour ce modèle"
@@ -459,6 +464,15 @@ def _note_provider_failure(provider: str, exc, wait_s: float, scope, model: str 
     automatique l'écarte alors le temps de la note (bascule, `ROADMAP §8d` étape 2). Un refus de
     DÉBIT apprend aussi le plafond de cette clé pour ce modèle (étape 3) : la fois suivante, le
     compte l'écarte avant le refus. `scope` : la portée de la clé, ou la fonction qui la calcule."""
+    if _unknown_model(exc):
+        # La liste du fournisseur a peut-être changé depuis la dernière relecture de ses clés : la
+        # relire maintenant, pour que le tirage cesse de proposer ce modèle (2026-12-02).
+        try:
+            from wama.model_manager.services.cloud_models import note_unknown_model
+            note_unknown_model(provider, model)
+        except Exception:
+            logger.debug('[llm_utils] relecture des clés impossible (%s)', provider, exc_info=True)
+        return
     found = provider_saturation(exc, wait_s)
     if found is None:
         return

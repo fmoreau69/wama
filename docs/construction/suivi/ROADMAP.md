@@ -9134,7 +9134,7 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        le partage commun (`store.approve`, l.719-739), là où son jumeau le RAG passe par
        `sharing` (date, cible vérifiée, « Mes partages »).
      - **Trous** : la file des souvenirs ne prévient personne (0 `notify_in_app` dans
-       `common/memory/`) ; l'assistant n'a pas d'outil pour demander un accès ou une promotion,
+       `common/memory/` — soldé le 02/12, ci-dessous) ; l'assistant n'a pas d'outil pour demander un accès ou une promotion,
        ni pour y répondre (seul `answer_offer`, `tool_api.py:4984`) ; aucun geste ne trace le
        passage d'une app du bac à sable en app réelle.
      - **Soldé sans décision** (`356b526c8`) : la description du registre `memories` disait
@@ -9163,12 +9163,25 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        PROPOSITION de code. Réserves communes : une sortie n'est pas une ligne (le coût réel de
        C), l'agent ne doit jamais pouvoir passer sa propre sortie à APPLIED. **Décision de Fabien
        attendue.**
-     - **Restent à trancher** : D3 (passer par le partage ; le « partageur » d'un souvenir porté au
-       commun) ; une page DÉRIVÉE du vocabulaire des ports à la carte des registres (critère ④ de
-       `WAMA_DATA_WORLD §9quinquies.2`, précédent `media_formats`) — un registre à ajout MANUEL est
-       écarté (second domicile d'`INPUT_TYPES`, contournement du refus d'un jeton inconnu) ; la
-       cadence d'une notification de la file des souvenirs. Les outils de l'assistant pour les
-       demandes viennent APRÈS D1 (règle 5 d'`AGENTS.md`, précédent `answer_share_offer`).
+     - ✅ **Décidé par Fabien le 2026-12-02 et livré le jour même** : **D3**, la portée qu'un
+       administrateur donne à un souvenir en le validant passe par le partage commun
+       (`sharing.moderate_scope` : l'écriture de `partager` — cible nettoyée, ligne datée
+       `ObjectGrant` accordée par lui —, sans la règle du propriétaire ni celle de l'unité qui
+       couvre : il arbitre, et un souvenir porté au commun reste sans propriétaire) ; la file des
+       souvenirs PRÉVIENT (`store.announce_review`, notification GROUPÉE
+       `notifications.notify_in_app_grouped` : une par compte, mise à jour tant qu'elle n'est pas
+       lue) ; le vocabulaire des entrées est CONSULTABLE (registre DÉRIVÉ `input_ports`, page
+       « Entrées des cards » — critère ④ de `WAMA_DATA_WORLD §9quinquies.2`, précédent
+       `media_formats` ; un registre à ajout MANUEL reste écarté : second domicile
+       d'`INPUT_TYPES`, contournement du refus d'un jeton inconnu). Détail : `WAMA_MEMORY §6`,
+       `INPUT_MODEL_MATCHING §6.14`.
+     - ⏳ **Reste de D3** : un souvenir partagé n'apparaît pas dans « Mes partages » — cette page
+       liste les familles dont le registre déclare `share_modes`, ce qui ouvrirait aussi au
+       propriétaire la modale de partage, contre la règle « partager un souvenir se valide par un
+       administrateur ». À trancher avec la demande de partage par le compte lui-même.
+     - ⏳ **Restent à trancher** : les sous-décisions de D1 (1a à 1d) et D2. Les outils de
+       l'assistant pour les demandes viennent APRÈS D1 (règle 5 d'`AGENTS.md`, précédent
+       `answer_share_offer`).
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne

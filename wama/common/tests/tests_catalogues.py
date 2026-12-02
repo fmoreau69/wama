@@ -365,8 +365,11 @@ class CorpusNePorteQueDuDeclaratifTest(TestCase):
         live, dead = 'albert:temoin-casse-a3b', 'albert:temoin-casse-A3b'
         AIModel.objects.create(model_key=live, name=live, model_type='llm', source='albert',
                                is_available=True, execution='cloud')
+        # ÉCARTÉE par un humain (`exclusion`) : elle garde son manifeste, donc elle s'exporte —
+        # c'est là que la garde de casse joue.
         AIModel.objects.create(model_key=dead, name=dead, model_type='llm', source='albert',
-                               is_available=False, execution='cloud')
+                               is_available=False, execution='cloud',
+                               extra_info={'exclusion': {'date': '2026-10-22', 'raison': 'témoin'}})
         with tempfile.TemporaryDirectory() as out:
             with self.assertRaises(ValueError):
                 call_command('manifest_export', dead, kind='model', out=out, verbosity=0)
@@ -374,6 +377,28 @@ class CorpusNePorteQueDuDeclaratifTest(TestCase):
             call_command('manifest_export', live, kind='model', out=out, verbosity=0)
             self.assertEqual(['albert__temoin-casse-a3b.json'],
                              [p.name for p in Path(out).glob('*.json')])
+            # Que son fournisseur ne liste plus (2026-12-02), la jumelle SORT du corpus : son
+            # export à la clé n'écrit rien, et ne retire jamais un fichier qui, sur un système
+            # insensible à la casse, EST celui de la vivante — imité ici par un lien dur (deux
+            # noms, un fichier), que le système de fichiers du test soit sensible à la casse ou non.
+            import os
+            AIModel.objects.filter(model_key=dead).update(
+                extra_info={'unlisted_at': '2026-12-02T01:40:00+00:00'})
+            alive = Path(out) / 'albert__temoin-casse-a3b.json'
+            twin = Path(out) / 'albert__temoin-casse-A3b.json'
+            if not twin.exists():                      # sensible à la casse : le lien fait le jumeau
+                os.link(alive, twin)
+            call_command('manifest_export', dead, kind='model', out=out, verbosity=0)
+            self.assertTrue(twin.exists() and alive.exists(),
+                            'le fichier de la ligne vivante a été retiré sous le nom de sa jumelle')
+            self.assertGreater(alive.stat().st_size, 10)
+            # Contre-épreuve : un AUTRE fichier (un vrai reste de la jumelle) se retire, lui.
+            twin.unlink()
+            if not twin.exists() and alive.exists():   # système sensible à la casse seulement
+                twin.write_text('{}\n', encoding='utf-8')
+                call_command('manifest_export', dead, kind='model', out=out, verbosity=0)
+                self.assertFalse(twin.exists(), 'le reste de la jumelle sortie devait partir')
+                self.assertTrue(alive.exists())
 
     def test_les_modeles_du_catalogue_sont_ENUMERES_pas_seulement_derives(self):
         """Un modèle qu'aucune app ne déclare n'avait jamais de manifeste : mesuré, 12 lignes
@@ -1477,15 +1502,44 @@ class VocabulaireDesEntreesTest(TestCase):
     intention — sans lui, le prochain jeton hors-axe rentrera aussi silencieusement.
     """
 
-    PORTS_VALIDES = INPUT_GROUPS
+    #: ÉCRIT ICI, à côté de la déclaration : une 4ᵉ famille est une DÉCISION, et ce test doit
+    #: rougir le jour où elle entre dans `INPUT_GROUPS` sans lui.
+    PORTS_VALIDES = {'travail', 'prompt', 'reference'}
 
     def test_chaque_jeton_declare_un_port_VALIDE(self):
         from wama.common.utils.app_modes import INPUT_TYPES
+        self.assertEqual(self.PORTS_VALIDES, set(INPUT_GROUPS),
+                         "les rôles d'un port d'entrée ont changé : décision à consigner ici")
         fautifs = {k: v.get('port') for k, v in INPUT_TYPES.items()
                    if v.get('port') not in self.PORTS_VALIDES}
         self.assertEqual({}, fautifs,
                          "port hors vocabulaire — un `None` trahit un RÉGLAGE déguisé en "
                          f"entrée, un nom inconnu une 4ᵉ famille non décidée : {fautifs}")
+
+    def test_the_vocabulary_is_readable_on_its_page_and_adds_nothing_of_its_own(self):
+        """2026-12-02 (Fabien) : le vocabulaire des entrées devient CONSULTABLE — registre DÉRIVÉ
+        (aucun rafraîchisseur, aucun second domicile) dont les fiches SONT `INPUT_TYPES`, et une
+        page qui montre chaque jeton sous son rôle."""
+        from django.contrib.auth import get_user_model
+
+        import wama.common.registries_builtin  # noqa: F401  (déclare les registres)
+        from wama.common.registries import DERIVED, get
+        from wama.common.utils.app_modes import INPUT_TYPES
+        registry = get('input_ports')
+        self.assertEqual((DERIVED, None), (registry.nature, registry.refresh))
+        cards = registry.entries()
+        self.assertEqual(set(INPUT_TYPES), set(cards))
+        self.assertEqual({token: spec.get('port') for token, spec in INPUT_TYPES.items()},
+                         {token: card['group'] for token, card in cards.items()})
+        self.assertEqual(len(INPUT_TYPES), registry.count())
+        self.client.force_login(get_user_model().objects.create_user('entrees-cards', password='x'))
+        page = self.client.get(reverse('common:input_ports_catalog'))
+        self.assertEqual(200, page.status_code)
+        text = page.content.decode('utf-8', 'replace')
+        for token in INPUT_TYPES:
+            self.assertIn(f'data-id="{token}"', text, f'{token} absent de la page')
+        for group in INPUT_GROUPS:                   # le titre de chaque groupe RENDU par la boucle
+            self.assertIn(f'Rôle <code>{group}</code>', text)
 
     def test_aucune_MODALITE_ni_GESTE_ne_revient_dans_le_vocabulaire(self):
         from wama.common.utils.app_modes import INPUT_TYPES

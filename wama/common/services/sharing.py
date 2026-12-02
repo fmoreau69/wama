@@ -523,8 +523,9 @@ def portees_offrables(user) -> list:
     return offres
 
 
-def _verifier_cible(user, visibility, org_unit_id, project_id):
-    """Rend le couple (org_unit_id, project_id) NETTOYÉ, ou lève.
+def _verifier_cible(user, visibility, org_unit_id, project_id, covering: bool = True):
+    """Rend le couple (org_unit_id, project_id) NETTOYÉ, ou lève. `covering` faux : la cible est
+    exigée mais n'a pas à couvrir `user` — un administrateur qui ARBITRE (`moderate_scope`).
 
     Nettoyé, pas seulement validé : passer d'« unité » à « public » doit EFFACER le scope
     précédent. Sans ça un objet resterait rattaché à une unité qu'il ne concerne plus, et le
@@ -534,13 +535,13 @@ def _verifier_cible(user, visibility, org_unit_id, project_id):
     if visibility == ScopedVisibility.VIS_UNIT:
         if not org_unit_id:
             raise RefusDePartage("aucune unité choisie")
-        if int(org_unit_id) not in user_scope_org_ids(user):
+        if covering and int(org_unit_id) not in user_scope_org_ids(user):
             raise RefusDePartage("cette unité ne vous couvre pas")
         return int(org_unit_id), None
     if visibility == ScopedVisibility.VIS_PROJECT:
         if not project_id:
             raise RefusDePartage("aucun projet choisi")
-        if int(project_id) not in user_projects(user):
+        if covering and int(project_id) not in user_projects(user):
             raise RefusDePartage("vous n'êtes pas membre de ce projet")
         return None, int(project_id)
     return None, None
@@ -598,6 +599,23 @@ def scope_since(obj):
     return (line.answered_at or line.created_at) if line is not None else None
 
 
+def _offered_scope(element, visibility):
+    """Refuse (`RefusDePartage`) une portée que l'élément ne peut pas recevoir — inconnue, hors de
+    celles que sa famille déclare (`share_scopes` du registre), ou un élément qui ne porte pas la
+    visibilité. Rend sa famille (un registre), ou None pour une card. Lu par `partager` et par
+    `moderate_scope` : une seule règle de ce qu'un élément accepte."""
+    if visibility not in PORTEES:
+        raise RefusDePartage(f"portée inconnue : {visibility!r}")
+    family = instance_registry(element)
+    if family is not None and family.share_scopes and visibility not in family.share_scopes:
+        raise RefusDePartage(f"portée « {PORTEES[visibility]} » non offerte pour « {family.label} »")
+    if not _porte_la_visibilite(element):
+        # Une app non portée sur `ScopedVisibility` ne doit pas échouer en 500 : elle doit
+        # DIRE qu'elle n'est pas partageable (grille : critère `shareable_models`).
+        raise RefusDePartage("cet élément n'est pas partageable (app non portée)")
+    return family
+
+
 def partager(user, element, visibility, org_unit_id=None, project_id=None,
              consent: bool = False) -> dict:
     """Applique la portée à l'élément ET à son lot. Rend un compte-rendu.
@@ -609,15 +627,7 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     `consent` : celui qui partage a validé le texte de consentement. Exigé (`ConsentRequired`)
     pour un élément qui DÉCLARE porter une personne, dès que la portée dépasse le privé.
     """
-    if visibility not in PORTEES:
-        raise RefusDePartage(f"portée inconnue : {visibility!r}")
-    family = instance_registry(element)
-    if family is not None and family.share_scopes and visibility not in family.share_scopes:
-        raise RefusDePartage(f"portée « {PORTEES[visibility]} » non offerte pour « {family.label} »")
-    if not _porte_la_visibilite(element):
-        # Une app non portée sur `ScopedVisibility` ne doit pas échouer en 500 : elle doit
-        # DIRE qu'elle n'est pas partageable (grille : critère `shareable_models`).
-        raise RefusDePartage("cet élément n'est pas partageable (app non portée)")
+    family = _offered_scope(element, visibility)
     # Le propriétaire d'un élément de file s'appelle `user` ; celui d'un élément de CATALOGUE,
     # `owner`, vide pour un élément système (`ROADMAP §29` : un thème de charte, 2026-10-20).
     owner_id = (getattr(element, 'user_id', None) if hasattr(element, 'user_id')
@@ -649,6 +659,30 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
             # Le lot EXISTE mais ne porte pas la visibilité : le partage est alors incomplet et
             # il faut le dire, pas le taire (§7.4bis : 🔶 si un seul des deux modèles l'a).
             'lot_non_partageable': lot is not None and lot_touche is None}
+
+
+def moderate_scope(admin, element, visibility, org_unit_id=None, project_id=None) -> dict:
+    """La portée qu'un ADMINISTRATEUR pose en ARBITRE sur un élément qui n'est pas le sien — un
+    souvenir partagé ou porté au commun, à sa validation (`memory.store.approve` ; décision de
+    Fabien du 2026-12-02 : « on passe par le partage commun »).
+
+    La MÊME écriture que `partager` (`_poser` : la portée nettoyée de sa cible précédente, et sa
+    mémoire datée — une ligne `ObjectGrant` sans bénéficiaire, accordée par l'administrateur), et
+    ce qu'un élément accepte (`_offered_scope`). Ce qui ne s'applique PAS, et pourquoi :
+      • la règle du propriétaire et celle de l'unité qui couvre celui qui partage — l'administrateur
+        arbitre pour la plateforme, un élément porté au commun n'a pas de propriétaire et le reste ;
+      • le consentement d'une personne portée par l'élément (`_consent_gate`) et l'annonce aux
+        membres d'un projet (`_notify_project_members`) : aucune famille arbitrée n'en déclare
+        aujourd'hui (un souvenir ne porte pas de personne). Une famille qui en déclarerait devra
+        passer par `partager`, ou les recevoir ici."""
+    from wama.accounts.permissions import is_admin_tier
+    if not is_admin_tier(admin):
+        raise RefusDePartage("seul un administrateur arbitre la portée d'un élément")
+    _offered_scope(element, visibility)
+    unite, projet = _verifier_cible(admin, visibility, org_unit_id, project_id, covering=False)
+    _poser(element, visibility, unite, projet, admin)
+    return {'visibility': visibility, 'libelle': PORTEES[visibility],
+            'org_unit_id': unite, 'project_id': projet}
 
 
 def partager_lot(user, lot, modele_element, visibility,

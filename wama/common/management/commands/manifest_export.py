@@ -127,7 +127,8 @@ def _model_keys() -> list:
 
 def _gone_model_keys(keys) -> set:
     """Celles de `keys` dont le modèle a QUITTÉ le catalogue : ligne désinstallée
-    (`uninstalled_q`) ou plus de ligne du tout. Leur manifeste sort du corpus.
+    (`uninstalled_q`), ligne distante que son fournisseur ne liste plus (`unlisted_q`, décision de
+    Fabien du 2026-12-02) ou plus de ligne du tout. Leur manifeste sort du corpus.
 
     Pourquoi (2026-10-11, décision de Fabien) : le refresh des « déjà semés » réécrivait le
     manifeste d'une ligne désinstallée — cinq OCR retirés le 11/10 y sont entrés le jour même,
@@ -138,12 +139,31 @@ def _gone_model_keys(keys) -> set:
     L'archive, c'est l'historique git : le manifeste retiré s'y relit avec sa date et sa raison.
     ⚠ Une ligne ÉCARTÉE (`is_available=False` + `exclusion`) n'est PAS concernée : elle existe,
     sa raison est une connaissance, son manifeste reste."""
-    from wama.model_manager.models import AIModel, uninstalled_q
+    from wama.model_manager.models import AIModel, left_the_corpus_q
     keys = set(keys)
     present = set(AIModel.objects.filter(model_key__in=keys).values_list('model_key', flat=True))
-    uninstalled = set(AIModel.objects.filter(uninstalled_q(), model_key__in=keys)
-                      .values_list('model_key', flat=True))
-    return (keys - present) | uninstalled
+    left = set(AIModel.objects.filter(left_the_corpus_q(), model_key__in=keys)
+               .values_list('model_key', flat=True))
+    return (keys - present) | left
+
+
+def _kept_by_case(gone) -> dict:
+    """`{clé en minuscules: clé}` des lignes du catalogue qui GARDENT leur manifeste — tout ce qui
+    n'est pas dans `gone`, lignes écartées comprises."""
+    from wama.model_manager.models import AIModel
+    if not gone:
+        return {}
+    return {key.lower(): key
+            for key in AIModel.objects.exclude(model_key__in=gone).values_list('model_key', flat=True)}
+
+
+def _same_file(path, other) -> bool:
+    """Deux noms, UN fichier — vrai sur un système insensible à la casse quand ils ne diffèrent que
+    par elle. Sur un système sensible à la casse ce sont deux fichiers, et l'ancien se retire."""
+    try:
+        return other.exists() and path.samefile(other)
+    except OSError:
+        return False
 
 
 def _cited_model_keys(manifest) -> set:
@@ -166,8 +186,9 @@ def _cited_model_keys(manifest) -> set:
 
 
 def _without_uninstalled_models(manifest):
-    """`manifest` sans ses citations des modèles DÉSINSTALLÉS (`uninstalled_q`) — le fichier actuel
-    tel que la garde des pertes doit le lire (revérification du 2026-12-01).
+    """`manifest` sans ses citations des modèles SORTIS du corpus (`left_the_corpus_q` : désinstallés,
+    ou que leur fournisseur ne liste plus) — le fichier actuel tel que la garde des pertes doit le
+    lire (revérification du 2026-12-01).
 
     Une désinstallation retire le modèle des choix et son manifeste du corpus (`_gone_model_keys`),
     puis réexporte les apps qui le citaient (`corpus.follow_apps`). La garde des deux sens
@@ -177,9 +198,9 @@ def _without_uninstalled_models(manifest):
     l'app depuis. Le retrait est DÉCLARÉ (la ligne porte `uninstalled_at`) : ce n'est pas une perte.
     ⚠ Une ligne ABSENTE du catalogue n'est pas concernée : une base qui a perdu des lignes est
     exactement ce que la garde existe pour voir."""
-    from wama.model_manager.models import AIModel, uninstalled_q
+    from wama.model_manager.models import AIModel, left_the_corpus_q
     cited = _cited_model_keys(manifest)
-    gone = set(AIModel.objects.filter(uninstalled_q(), model_key__in=cited)
+    gone = set(AIModel.objects.filter(left_the_corpus_q(), model_key__in=cited)
                .values_list('model_key', flat=True)) if cited else set()
     if not gone:
         return manifest
@@ -367,9 +388,15 @@ class Command(BaseCommand):
         # jamais ré-extrait — y compris à la clé explicite, que `uninstall_model` appelle.
         gone = _gone_model_keys(k for kind, k in cibles if kind == 'model')
         cibles[:] = [(kind, k) for kind, k in cibles if not (kind == 'model' and k in gone)]
+        # Une clé sortie qui ne diffère que par la casse d'une clé qui GARDE son manifeste (vivante
+        # ou écartée) désigne, sur un système insensible à la casse, le fichier de celle-ci : on ne
+        # le retire jamais (le piège de `_nom_fichier`, par l'autre bout — 2026-12-02).
+        kept = _kept_by_case(gone)
         for key in sorted(gone):
             path = base / (o['out'] or DOSSIERS['model']) / f"{_nom_fichier(key)}.json"
-            if not path.exists():
+            twin = kept.get(key.lower())
+            if not path.exists() or (twin and _same_file(path, path.with_name(
+                    f"{_nom_fichier(twin)}.json"))):
                 continue
             if o['check']:
                 perimes.append(key)

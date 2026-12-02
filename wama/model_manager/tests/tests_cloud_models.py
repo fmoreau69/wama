@@ -1017,6 +1017,96 @@ class ShortcutRowTest(TestCase):
         # `~v/other-latest` is named by no live target: withdrawn, kept marked like any model.
         self.assertEqual({'openrouter:v/m-2': True, 'openrouter:~v/other-latest': False}, rows)
 
+    def test_after_a_read_of_the_list_the_corpus_is_told_of_what_left(self):
+        """2026-12-02 (Fabien): the manifest of a model a provider no longer lists leaves the
+        corpus — the row just withdrawn (MARKED `unlisted_at`) and the old name just deleted,
+        never the live target."""
+        with mock.patch('wama.model_manager.services.model_installer.forget_in_corpus') as forget:
+            self.assertEqual(2, cloud_models.retire_unlisted('openrouter', listing_read=True))
+        forget.assert_called_once_with(['openrouter:~v/m-latest', 'openrouter:~v/other-latest'])
+        info = AIModel.objects.get(model_key='openrouter:~v/other-latest').extra_info
+        self.assertIn('unlisted_at', info)
+        # Listed again, the row is back in the choices and loses its mark.
+        from wama.accounts.models import InstanceApiKey
+        InstanceApiKey.objects.filter(source='openrouter').update(
+            open_models=['openrouter:v/m-2', 'openrouter:~v/other-latest'])
+        with mock.patch('wama.model_manager.services.model_installer.forget_in_corpus'):
+            cloud_models.retire_unlisted('openrouter', listing_read=True)
+        back = AIModel.objects.get(model_key='openrouter:~v/other-latest')
+        self.assertEqual((True, False), (back.is_available, 'unlisted_at' in back.extra_info))
+
+    def test_a_key_its_account_removes_marks_nothing_and_leaves_the_corpus_alone(self):
+        """« A key that no longer sees a model does not prove it is gone » : without a read of the
+        provider's list (`api_keys.forget_opened_models`), the rows leave the choices, unmarked —
+        and with no key left at all, a read marks nothing either."""
+        from wama.accounts.models import InstanceApiKey
+        with mock.patch('wama.model_manager.services.model_installer.forget_in_corpus') as forget:
+            cloud_models.retire_unlisted('openrouter')
+            InstanceApiKey.objects.filter(source='openrouter').delete()
+            cloud_models.retire_unlisted('openrouter', listing_read=True)
+        self.assertEqual([mock.call([])], forget.call_args_list)
+        rows = AIModel.objects.filter(source='openrouter')
+        self.assertEqual([], [r.model_key for r in rows if 'unlisted_at' in (r.extra_info or {})])
+        self.assertFalse(rows.filter(is_available=True).exists())
+
+    def test_a_row_set_aside_is_not_brought_back_by_a_key(self):
+        """A decision (`exclusion` : set aside by a human, uninstalled, superseded) is not lifted
+        because a key opens the model."""
+        AIModel.objects.filter(model_key='openrouter:v/m-2').update(
+            is_available=False, extra_info={'exclusion': {'date': '2026-12-02', 'raison': 'm'}})
+        with mock.patch('wama.model_manager.services.model_installer.forget_in_corpus'):
+            cloud_models.retire_unlisted('openrouter', listing_read=True)
+        self.assertFalse(AIModel.objects.get(model_key='openrouter:v/m-2').is_available)
+
+
+class UnknownModelTest(TestCase):
+    """2026-12-02 (Fabien): a provider that answers « unknown model » changed its list since the
+    last probe — its keys are read again at once, in the background, and only its own."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        from wama.accounts.models import UserApiKey
+        user = get_user_model().objects.create_user('unknown_cloud', password='x')
+        UserApiKey.objects.create(user=user, source='albert', api_key='sk', open_models=[])
+        UserApiKey.objects.create(user=user, source='openrouter', api_key='sk', open_models=[])
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_the_keys_of_that_source_are_read_again_once(self):
+        with mock.patch('wama.model_manager.tasks.refresh_cloud_keys_task.delay') as delay:
+            self.assertTrue(cloud_models.note_unknown_model('albert', 'gone-a'))
+            self.assertFalse(cloud_models.note_unknown_model('albert', 'gone-b'))  # probe running
+        delay.assert_called_once_with('albert')
+
+    def test_the_same_model_asks_once_a_day(self):
+        """A 404 is not always a withdrawn model (OpenRouter: a free model the data policy of the
+        account closes) — reading the list again changes nothing, so the SAME model asks once."""
+        from django.core.cache import cache
+        with mock.patch('wama.model_manager.tasks.refresh_cloud_keys_task.delay') as delay:
+            self.assertTrue(cloud_models.note_unknown_model('openrouter', 'v/free'))
+            cache.delete('cloud_models:unknown_model:openrouter')       # ten minutes later
+            self.assertFalse(cloud_models.note_unknown_model('openrouter', 'v/free'))
+            self.assertTrue(cloud_models.note_unknown_model('openrouter', 'v/other'))
+        self.assertEqual(2, delay.call_count)
+
+    def test_a_source_with_no_key_reads_nothing(self):
+        with mock.patch('wama.model_manager.tasks.refresh_cloud_keys_task.delay') as delay:
+            self.assertFalse(cloud_models.note_unknown_model('ollama'))
+            self.assertFalse(cloud_models.note_unknown_model(''))
+        delay.assert_not_called()
+
+    def test_the_probe_of_one_source_leaves_the_others(self):
+        with mock.patch.object(cloud_models, 'refresh_key', return_value=(0, '')) as refresh:
+            summary = cloud_models.refresh_all_keys('albert')
+        self.assertEqual(['albert'], [call.args[0].source for call in refresh.call_args_list])
+        self.assertEqual(1, summary['keys'])
+        # Counter-check: the nightly probe reads every provider.
+        with mock.patch.object(cloud_models, 'refresh_key', return_value=(0, '')) as refresh:
+            cloud_models.refresh_all_keys()
+        self.assertEqual({'albert', 'openrouter'},
+                         {call.args[0].source for call in refresh.call_args_list})
+
 
 class OriginLabelTest(TestCase):
     """L'ORIGINE d'un modèle se DÉRIVE de sa ligne (exécution, source, hébergement, coût) —

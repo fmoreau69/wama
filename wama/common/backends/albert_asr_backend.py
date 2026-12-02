@@ -184,6 +184,11 @@ class AlbertTranscriptionBackend(SpeechToTextBackend):
                     detail = response.json().get('detail') or response.text
                 except ValueError:
                     detail = response.text
+                if response.status_code == 404:
+                    # Modèle inconnu : la liste d'Albert a peut-être changé — la faire relire, comme
+                    # le fait un appel de conversation (`llm_utils._note_provider_failure`).
+                    from wama.model_manager.services.cloud_models import note_unknown_model
+                    note_unknown_model(self.ENGINE, model)
                 raise _Refused(f"Albert a refusé la transcription (HTTP {response.status_code}) : "
                                f"{str(detail)[:300]}")
             return response.json()

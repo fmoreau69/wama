@@ -284,6 +284,33 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > `dev_db_query` lit encore toute la table des souvenirs pour un administrateur (Fabien, 01/12 :
 > « on laisse l'accès à l'admin pour le moment ») — `WAMA_HARNESS §9`, décisions du 01/12 au soir.
 > ⏳ un compteur hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
+>
+> ✅ **Décidé et appliqué le 2026-12-02 (revérification des voies de validation, `ROADMAP §29`
+> 6c) — la file PRÉVIENT, et la portée passe par le partage commun.**
+> - *La file prévient.* Aucune notification ne partait de `common/memory/` : un souvenir pouvait
+>   attendre sans que personne le sache. `remember()` annonce désormais tout souvenir né NON
+>   approuvé (`store.announce_review`) à ceux qui peuvent le valider — la règle de
+>   `review_queue`, lue pour chacun : son propriétaire pour un souvenir privé, les administrateurs
+>   pour ce qui est partagé ou porté au commun. Décision de Fabien : une notification GROUPÉE —
+>   une par compte (`notify_in_app_grouped`, type `memory_review`), qui dit le compte de SA file
+>   (« 3 souvenirs à valider ») et se met à jour tant qu'elle n'est pas lue ; les propositions
+>   d'un échange arrivent par plusieurs. Une projection, approuvée d'office, ne prévient personne.
+>   Validé ou rejeté, un souvenir QUITTE la file : la notification qui attend dit le compte restant,
+>   et passe lue quand il ne reste rien (`announce_review(born=False)`, appelée par `approve` et
+>   par `forget` d'un souvenir en attente) — jamais « 3 à valider » sur une file vide.
+> - *La portée passe par le partage commun.* `approve()` écrivait `visibility` et sa cible
+>   lui-même : pas de date de partage, et une unité restée posée au changement de portée. Elle
+>   appelle `sharing.moderate_scope` — l'écriture de `partager` (`_poser` : cible nettoyée, ligne
+>   datée `ObjectGrant` accordée par l'administrateur, donc `scope_since` répond), les bornes de
+>   famille du registre (`_offered_scope`, la même lecture que `partager`), mais ni la règle du
+>   propriétaire ni celle de l'unité qui couvre : un administrateur ARBITRE pour la plateforme, et
+>   un souvenir porté au commun reste sans propriétaire. Portée et validation sont UN acte (une
+>   transaction). Un compte qui valide son souvenir privé ne pose toujours rien.
+> - ⏳ Un souvenir partagé n'est pas listé dans « Mes partages » : la page lit les registres qui
+>   déclarent `share_modes`, ce qui ouvrirait la modale de partage au propriétaire. Lié à la
+>   demande de partage par le compte lui-même, restée fermée (01/12).
+> Gardes : `tests_memories.ReviewQueueAnnouncedTest` (5),
+> `ApprobationTest.test_the_scope_an_administrator_sets_goes_through_the_common_sharing`.
 
 ## 7. Producteurs, consommateurs, substrat
 

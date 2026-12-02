@@ -234,6 +234,9 @@ class CommonConfig(AppConfig):
             page('media_formats', section='wama', label='Formats médias', icon='fa-photo-film',
                  tone='primary', access='public', url_name='common:media_formats_catalog',
                  order=70)
+            page('input_ports', section='wama', label='Entrées des cards',
+                 icon='fa-right-to-bracket', tone='primary', access='public',
+                 url_name='common:input_ports_catalog', order=72)
             page('ui_bricks', section='wama', label='Briques UI', icon='fa-puzzle-piece',
                  tone='info', access='public', url_name='common:ui_bricks_catalog', order=75)
             # Les Registres : une SURFACE (outil gardé, 2026-10-13), dont la page est aussi le

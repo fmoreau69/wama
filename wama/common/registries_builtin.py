@@ -521,6 +521,42 @@ register(Registry(
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
+# ENTRÉES DES CARDS — le vocabulaire des ports rendu CONSULTABLE (décision de Fabien, 2026-12-02).
+#
+# Même geste que `media_formats`, pour la même raison : `INPUT_TYPES` est un VOCABULAIRE à domicile
+# unique (`app_modes.py` ; critère de `WAMA_DATA_WORLD §9quinquies.2` — un jeton n'apporte que des
+# mots, ses lecteurs sont génériques), que `MEDIA_STORAGE_TIERING §9` rangeait déjà dans cette
+# famille en prévoyant « une entrée DÉRIVÉE » le jour où il mériterait une page. Rien ne s'y AJOUTE
+# à la main : un jeton neuf se déclare dans le code, sur décision — un registre à ajout manuel
+# serait un second domicile, et contournerait le refus d'un jeton inconnu (`builtin/model.py`).
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _entries_input_ports() -> dict:
+    """Une fiche par JETON — adressable par une balise de doc (`fact_tags`)."""
+    from .utils.app_modes import INPUT_TYPES
+    return {token: {'label': spec.get('label', ''), 'group': spec.get('port', ''),
+                    'kind': spec.get('kind', ''), 'accept': spec.get('accept', ''),
+                    'multi': bool(spec.get('multi')), 'description': spec.get('description', '')}
+            for token, spec in INPUT_TYPES.items()}
+
+
+register(Registry(
+    key='input_ports', label='Entrées des cards', nature=DERIVED,
+    source="`app_modes.INPUT_TYPES` — les jetons d'entrée (un RÔLE × une NATURE de média), et "
+           "leurs rôles (`catalog/function_catalog.INPUT_GROUPS`)",
+    count=lambda: len(_entries_input_ports()), entries=_entries_input_ports,
+    url_name='common:input_ports_catalog', provenance=SYSTEM,
+    doc='docs/construction/ui/INPUT_MODEL_MATCHING.md',
+    description="Ce qu'une card peut RECEVOIR : chaque entrée dit son rôle (ce que le fichier FAIT "
+                "— travail, référence, consigne) et sa nature (ce qu'il EST). Une app offre les "
+                "entrées que ses modèles déclarent, plus celles qu'une de ses capacités ouvre. "
+                "La page dérive du code à chaque affichage ; "
+                "le vocabulaire reste fermé, à domicile unique — une entrée neuve se déclare dans "
+                "le code, sur décision.",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
 # BRIQUES UI (2026-10-10, ouverture du chantier SURFACES) — décision de Fabien : un CATALOGUE des
 # briques (« consulter ce qui existe »), pas une ressource de la médiathèque. Universelles :
 # Médias, Data, Lab, Studio. Le Studio lira la même liste pour sa palette de diagramme.
