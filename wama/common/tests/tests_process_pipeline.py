@@ -2767,7 +2767,7 @@ class ACardTurnedOffTest(TestCase):
     def _part(self):
         return self.model.objects.get(pk=self.part.pk)
 
-    def test_the_state_of_a_part_is_the_setting_its_source_declares(self):
+    def test_the_state_of_a_part_is_the_setting_its_source_names(self):
         from wama.common.services import card_activity
         part = self._part()
         self.assertTrue(card_activity.is_active(part))

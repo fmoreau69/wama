@@ -3755,16 +3755,17 @@ Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AV
 
 ### Card désactivée (active / inactive dans ce qui la compose)
 
-Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card porteuse COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver. Pas la peine de refusionner »). UNE ligne par card désactivée (`InactiveCard`, adressée comme `ProcessRun`, le précédent de `BatchLabel` : une table commune plutôt qu'une colonne sur dix modèles) ; partie avec la card (`release_card_files`) et balayée avec les orphelins. Un process qui compose les cards dérivées le DÉCLARE (`ProcessSpec.composes_derived`) : leurs états entrent dans sa photo (`ACTIVITY_KEY`). Geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`), route `common:api_card_active`, outil `set_card_active`. Premier adopteur : la refusion des pistes du composer. ⏳ les calques (la composition d'un lot), l'export d'un lot
+Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision de Fabien : « on a qu'à la désactiver »). UNE vérité (revue le 2026-12-02, « un alignement complet ») : le process qui compose les cards dérivées NOMME le réglage de la source qui dit les parties laissées de côté (`ProcessSpec.composes_derived`, « Pistes à retirer » pour la refusion du composer) — réglable d'avance comme tout réglage (volet, ⚙, lot, Studio, assistant), ÉCRIT par le geste « Désactiver / Réactiver » du menu « … » d'une card dérivée (`wama-card-menu.js`, route `common:api_card_active`, outil `set_card_active`), LU sur la card ; il périme le process comme tout réglage surveillé. La première forme (une table `InactiveCard`, seconde vérité, née après les cards) est retirée. ⏳ les calques (la composition d'un lot), l'export d'un lot
 
 - **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
-- **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce qui la compose — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 ».
+- **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce que sa card source COMPOSE — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 », revue le 2026-12-02.
 - **API publique** (6) :
-  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` (même modèle) qui sont DÉSACTIVÉES — UNE
-  - `is_active(item) -> bool` — La card est-elle active ? Une card sans identifiant, ou sans ligne, l'est.
-  - `set_active(item, active: bool) -> bool` — Active ou désactive la card. Rend True quand son état a changé. Lève `RuntimeError` quand
-  - `inactive_roles(source) -> list` — Les rôles (`derived_role`, triés) des cards DÉRIVÉES de `source` qui sont désactivées — ce
-  - `forget(item) -> int` — La card part : sa ligne aussi. Rend le nombre de lignes retirées.
+  - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
+  - `is_active(card) -> bool` — La card est-elle active dans ce que sa source compose ? Son nom (rôle ou libellé) absent du
+  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées.
+  - `set_active(card, active: bool) -> bool` — Active ou désactive la card : son nom retiré du réglage déclaré de sa source, ou ajouté.
+  - `forget(item) -> int` — Transition : la card part — plus aucune ligne à retirer (l'état vit dans le réglage de sa
+  - `inactive_roles(source) -> list` — Transition : les rôles (triés) des cards dérivées de `source` qui sont désactivées.
 
 ### Chemins média
 
