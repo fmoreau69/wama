@@ -55,6 +55,8 @@
             + '<div class="text-body-emphasis text-break">backend · <code>' + esc(b.module || '') + '</code></div>'
             + '<div class="text-muted text-break">' + esc(b.model_key || '') + ' — moteur ' + esc(b.engine || '?')
             + ', écrit par ' + esc(b.model || '?') + '</div>'
+            + (b.replaces ? '<div class="text-warning text-break">Remplace le backend validé (' + esc(b.replaces)
+                            + ') : relancer les workers et le service web après « Valider ».</div>' : '')
             + errors.map(function (e) { return '<div class="text-danger text-break">' + esc(e) + '</div>'; }).join('')
             + (c.warnings || []).map(function (w) { return '<div class="text-warning text-break">' + esc(w) + '</div>'; }).join('')
             + (r.resolved !== undefined
@@ -67,7 +69,8 @@
                 : '<div class="text-muted">Smoke : ' + esc(s.reason || 'non joué') + '</div>')
             + waiting
             + decisionButtons('data-file', b.file, errors.length,
-                              'Écrire le module dans wama/common/backends/ (jamais par-dessus un existant)', hidden)
+                              b.replaces ? 'Remplacer le backend que la route avait écrit'
+                                         : 'Écrire le module dans wama/common/backends/ (jamais par-dessus un module écrit à la main)', hidden)
             + '</div>';
     }
 

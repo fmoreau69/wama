@@ -5723,3 +5723,70 @@ variantes — à mesurer, quota 429) ; le filtre du catalogue de la page (`index
    librairie simulée → backend → relance → app qui le tire → essai par une vraie card), lue par
    l'assistant ET jouée à la fin d'une installation depuis la card — une fois la route stabilisée.
 9. Ré-exporter au corpus le manifeste `library` d'`inworld-voice-isolation`.
+
+### Suite (même jour, soir) — la route réparée : garde du venv, moteur audio par le modèle, backend remplaçable
+
+> Fabien : « Pour 2, la simulation existe déjà pour les librairies. Il faut juste le porter
+> clairement dans la route d'installation d'une librairie. […] il ne doit pas y avoir de moteurs
+> écrits en dur. Les modèles connaissent leurs moteurs et les apps tirent les modèles. […] on
+> répare et on complète la route, puis on teste et on éprouve la route. Aucune correction manuelle. »
+
+**NCCL 2.27.5 ou 2.30.4 — mesuré.** `libtorch_cuda.so` est le SEUL binaire du venv lié à libnccl,
+et les 34 symboles NCCL qu'il attend sont tous fournis par la 2.27.5 (la version pour laquelle
+torch 2.9.1+cu128 est construit, et qu'il épingle). La 2.30.4 venait de l'extra facultatif
+`tensorflow[and-cuda]` (`>=2.27.7`) ; TensorFlow ne lie pas libnccl, il la charge à la demande
+pour un calcul réparti sur plusieurs GPU (`GetNcclDsoHandle`) — la machine en a un, et aucun code
+de WAMA n'appelle de calcul distribué (seuls des scripts d'entraînement de moteurs vendorisés en
+parlent). Depuis la relance de 20:14, les 16 processus tiennent la 2.27.5 sans erreur au journal ;
+deux chargements réels sur GPU passent (DeepFilterNet, le moteur de transcription). ⏳ un
+traitement complet par une card reste à rejouer (le scénario a échoué sur le délai de sa page,
+machine chargée). Conséquence qui PÈSE pour garder la 2.27.5 : l'écart 2.30.4 ↔ épingle de torch
+était le piège consigné six fois (toute installation qui résolvait torch voulait rétrograder) ;
+le venv aligné, la simulation de la même installation ne déplace plus rien. Revenir à 2.30.4
+rouvrirait le piège, et réécrirait encore `libnccl.so.2` sous les services.
+
+**✅ La garde du venv, dans l'exécuteur unique** (`model_installer.pip_install_packages`) : la
+simulation (`simuler_installation`) est jouée AVANT pip, pour toute installation réelle ; ce qui
+déplacerait un paquet déjà installé — la librairie demandée exceptée — est REFUSÉ, paquets et
+remède nommés (`moved_refusal`). La page, l'assistant et `manage.py install_library` y passent.
+Le journal garde ce que pip a réellement écrit. `ensure_backend_deps`, second chemin d'installation
+sans appelant, est retiré (R275). Le rôle `librarian` CALCULE la contrainte par la même simulation
+(`settle_library_constraints` : rien ; `no_deps` quand la librairie n'apporte aucun paquet neuf ;
+sinon les versions figées ; sinon une décision humaine, dite) et marque alors le manifeste autoré.
+
+**✅ Le verdict dit la bonne raison.** « moteur sans backend installé » confondait « aucun backend
+ne déclare ce moteur » et « un backend le déclare, ses paquets ne s'importent pas »
+(`manager.engine_missing_packages`) ; le plan d'intégration en tire l'étape LIBRAIRIE, par la
+route (`_engine_library_gesture`), et ne renvoie plus à un backend qui existe.
+
+**✅ Une proposition de backend se contrôle mieux, et se REMPLACE.** `REQUIRED_PACKAGES` doit
+porter des noms d'IMPORT (`import_name`). Le rôle `backend` reçoit les faits de la librairie pip
+du moteur (`pip_engine_material` : nom d'import mesuré sur le paquet installé, usage publié, code
+de tête, fonctions qui téléchargent) — il n'avait que le snapshot des poids. Un backend que la
+route a écrit se remplace par une nouvelle proposition validée (`route_written` : le module porte
+encore le texte de la proposition appliquée ; l'ancienne passe `SUPERSEDED`) ; un module écrit ou
+retouché à la main n'est jamais écrasé. La page le dit avant la décision.
+
+**✅ La restauration audio passe par le modèle.** Contrat `audio-enhance`
+(`audio_enhancement_base.AudioEnhancementBackend`, non liant tant que le catalogue n'est pas
+mesuré), porte unique par la clé (`restore_audio` → `backend_instance_for_key` → `run_contract`),
+les deux moteurs sur le contrat, leurs réglages aux noms du schéma. L'Enhancer, le prétraitement
+du transcriber, le converter et le scénario nocturne l'empruntent ; « ce modèle a un réglage de
+qualité » se lit sur la méthode de travail de son backend (`reads_quality`). Le contrat a son essai
+(`_smoke_audio_enhancement` : un extrait de parole réelle, fichier rendu, audible, de la durée de
+l'entrée). Deux noms de transition restent dans `audio_enhancer.py` jusqu'à la relance.
+
+**Reste, dans l'ordre.**
+1. Relancer WAMA (code neuf du web et des workers), retirer les deux noms de transition.
+2. Voice Isolator PAR LA ROUTE : manifeste de sa librairie au corpus, rôle `backend` rejoué sur le
+   contrat (sa proposition remplace le backend fautif), « Valider » par un administrateur,
+   relance, essai par une vraie card de l'Enhancer.
+3. Le plan d'intégration rend TOUTES les étapes restantes (glu et app comprises), lu au clic
+   « Installer » et gardé sur la card ; chaîne `repo_model` ; l'installation d'une app neuve par
+   la même route (`install_requirements` lit le corpus, pas le brouillon, et ne dit rien des backends).
+4. Un essai refusé ou non joué pèse sur « Valider » ; essais manquants (TTS, OCR, `detect`,
+   séparation, `audio-to-midi`, `image-to-score`).
+5. Le contrat `audio-enhance` liant, après mesure ; `upscale_image_file` (image du converter),
+   même nature de reste ; jumelle `enhancer_01` et manifeste d'app à régénérer.
+6. Le critère de conformité `backend_routes` ne voit pas un moteur en dur derrière une route.
+7. Consignes de l'assistant, puis le skill.

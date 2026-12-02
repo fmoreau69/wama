@@ -255,6 +255,13 @@ def replacing_loaders(engine: str, entry: str) -> str:
             + (f" — sans {', '.join(skipped)}" if skipped else '') + host)
 
 
+def import_name(name) -> bool:
+    """`name` peut-il être un nom d'IMPORT (`paquet` ou `paquet.sous_module`) ? Un nom de
+    distribution pip à tiret (`kokoro-onnx`) ou à version (`x==1.0`) ne l'est pas."""
+    return bool(name) and isinstance(name, str) and all(
+        part.isidentifier() for part in name.split('.'))
+
+
 def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> dict:
     """Contrôles de FORME d'un module de backend proposé. `ok` = aucune erreur."""
     errors, warnings = [], []
@@ -300,6 +307,17 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
         errors.append(f"ENGINE = {attrs.get('ENGINE')!r}, attendu {engine!r} (moteur déclaré)")
     if not isinstance(attrs.get('REQUIRED_PACKAGES'), list):
         errors.append('REQUIRED_PACKAGES absent (liste littérale de noms d\'import)')
+    else:
+        # Des noms d'IMPORT, pas de distribution (2026-12-02) : le backend validé de Voice
+        # Isolator déclarait `inworld-voice-isolation` (le nom sur PyPI) pour un paquet qui
+        # s'importe `inworld` — `find_spec` ne le trouvait jamais, le moteur restait « sans
+        # backend installé » librairie installée, relance faite. Un nom qui n'est pas un chemin
+        # de module ne peut pas s'importer : vrai AVANT toute installation.
+        not_modules = [p for p in attrs['REQUIRED_PACKAGES'] if not import_name(p)]
+        if not_modules:
+            errors.append(f"REQUIRED_PACKAGES nomme {not_modules} : ce ne sont pas des noms "
+                          "d'IMPORT (le module que le code importe, `import x.y` → 'x') — un nom "
+                          "de distribution pip se déclare dans PIP_PACKAGES")
     missing = sorted(required_methods(contract) - defined)
     if missing:
         errors.append(f'méthodes du contrat non implémentées : {missing}')
@@ -585,6 +603,84 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                                        f'{SMOKE_SPEECH_MAX_WER:.0%}) : la sortie n\'a pas de rapport '
                                        f'avec la parole')
     return out
+
+
+#: Longueur de l'extrait que l'essai de RESTAURATION AUDIO traite, et l'écart de durée toléré
+#: entre l'entrée et la sortie (un moteur peut arrondir à sa trame, pas rendre une autre durée).
+SMOKE_RESTORE_SECONDS = 6.0
+SMOKE_RESTORE_DURATION_TOLERANCE = 0.10
+
+
+def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
+    """Ce qu'on peut DIRE d'un son restauré sans juger sa qualité (le smoke ne juge jamais une
+    qualité) : le fichier rendu est celui demandé, il se lit, il n'est pas silencieux, et il dure
+    ce que durait l'entrée. Rend `{ok, error?, rate, seconds_out, peak}`."""
+    import numpy as np
+    import soundfile as sf
+
+    if not output_path or str(output_path) != str(asked_path):
+        return {'ok': False, 'error': f'enhance() a rendu {output_path!r} : le contrat veut le '
+                                      'chemin `output_path` qu\'il a reçu'}
+    try:
+        samples, rate = sf.read(str(asked_path), dtype='float32', always_2d=True)
+    except Exception as exc:
+        return {'ok': False, 'error': f'sortie illisible : {type(exc).__name__}: {exc}'}
+    seconds = len(samples) / float(rate or 1)
+    peak = float(np.abs(samples).max()) if len(samples) else 0.0
+    out = {'ok': True, 'rate': int(rate), 'seconds_out': round(seconds, 2), 'peak': round(peak, 4)}
+    if peak < 1e-4:
+        out.update(ok=False, error='sortie silencieuse')
+    elif abs(seconds - duration) > max(0.25, duration * SMOKE_RESTORE_DURATION_TOLERANCE):
+        out.update(ok=False, error=f'sortie de {seconds:.1f} s pour une entrée de {duration:.1f} s')
+    return out
+
+
+def _smoke_audio_enhancement(code: str, *, module: str, model_key: str, out_dir: Path) -> dict:
+    """Chargement, puis restauration d'un extrait de parole réelle (le corpus du smoke de parole) :
+    un fichier, à l'endroit demandé, audible, de la durée de l'entrée — gardé pour l'écoute."""
+    import tempfile
+    from unittest import mock
+
+    import soundfile as sf
+
+    from wama.common.utils.audio_decode import decode_window
+    clip, _reference = smoke_speech_clip()
+    if clip is None:
+        return {'ran': False, 'reason': 'aucun corpus de parole versé en médiathèque système '
+                                        '(manage.py asr_eval_corpus)'}
+    started = time.time()
+    progress = []
+    with tempfile.TemporaryDirectory() as tmp:
+        audio, rate = decode_window(clip.file.path, 48000, SMOKE_SPEECH_START, SMOKE_RESTORE_SECONDS)
+        extract = Path(tmp) / 'smoke_restore_in.wav'
+        sf.write(str(extract), audio, rate)
+        duration = len(audio) / float(rate)
+        wanted = Path(tmp) / 'smoke_restore_out.wav'
+        try:
+            backend = _proposed_backend(code, module, tmp, 'enhance')
+            if not type(backend).is_available():
+                return {'ran': False, 'reason': 'is_available() = False (paquets absents ?)'}
+            # CPU, comme les autres essais : le rôle ne dispute jamais le GPU au worker.
+            with mock.patch('torch.cuda.is_available', return_value=False):
+                if refused := _load_refusal(backend, model_key):
+                    return refused
+                rendered = backend.enhance(work_audio=str(extract), output_path=str(wanted),
+                                           progress_callback=progress.append)
+            backend.unload()
+            verdict = restored_audio_verdict(rendered, wanted, duration)
+            if verdict['ok']:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                kept = out_dir / f'{module}_smoke.wav'
+                kept.write_bytes(wanted.read_bytes())
+                verdict['audio'] = str(kept)
+        except Exception as e:
+            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+                    'seconds': round(time.time() - started, 1)}
+    bad = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+    if verdict['ok'] and bad:
+        verdict.update(ok=False, error=f'progress_callback a reçu {bad[:3]} : un pourcentage 0-100')
+    return {'ran': True, 'seconds': round(time.time() - started, 1), 'clip': clip.name,
+            'seconds_in': round(duration, 2), **verdict}
 
 
 #: La mélodie dont le smoke de PARTITION extrait les notes (2026-10-03) : gamme de do majeur montante puis
@@ -1124,7 +1220,8 @@ SMOKES = {'ImageGenerationBackend': _smoke_image, 'SpeechToTextBackend': _smoke_
           'PageOrientationBackend': _smoke_orientation,
           'FaceLandmarkDetectionBackend': _smoke_face_landmarks,
           'FaceAnalysisBackend': _smoke_face_analysis,
-          'QualityMetricBackend': _smoke_quality_metric}
+          'QualityMetricBackend': _smoke_quality_metric,
+          'AudioEnhancementBackend': _smoke_audio_enhancement}
 
 
 # ── Le geste : lister, valider (ÉCRIRE), rejeter ─────────────────────────────────────────────
@@ -1140,8 +1237,40 @@ def pending() -> list:
         if data.get('status') == 'PENDING_HUMAN_VALIDATION' and data.get('code'):
             items.append({'file': f.name, **{k: data.get(k) for k in (
                 'model_key', 'module', 'engine', 'contract', 'checks', 'resolution', 'smoke',
-                'model')}})
+                'model')},
+                # Le backend validé que « Valider » REMPLACERAIT (la proposition qui l'a écrit),
+                # ou None : la page le dit avant la décision.
+                'replaces': route_written(data.get('module') or '')})
     return items
+
+
+def route_written(module: str):
+    """La proposition VALIDÉE qui a écrit `wama/common/backends/<module>.py` (son nom de fichier),
+    ou None — le module n'existe pas, ou personne de la route ne l'a écrit (un backend écrit à la
+    main), ou il a été RETOUCHÉ depuis sa validation (son texte n'est plus celui de la proposition).
+
+    C'est ce qui borne le remplacement (2026-12-02, décision de Fabien : « aucune correction
+    manuelle […] tu corriges, tu lances et tu supervises ») : la route corrige ce qu'ELLE a écrit —
+    le backend validé de Voice Isolator déclarait un nom de distribution, et rien ne permettait de
+    le remplacer que de l'éditer à la main, hors de tout contrôle. Un module écrit ou retouché par
+    un humain n'est jamais écrasé : la doctrine du 2026-09-29 tient pour lui."""
+    target = backends_dir() / f'{module}.py'
+    if not module or not target.is_file():
+        return None
+    try:
+        current = target.read_text(encoding='utf-8').replace('\r\n', '\n').strip()
+    except OSError:
+        return None
+    for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
+        try:
+            data = json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if data.get('status') != 'APPLIED' or data.get('module') != module:
+            continue
+        written = (data.get('code') or '').replace('\r\n', '\n').strip()
+        return f.name if written == current else None      # la plus récente fait foi
+    return None
 
 
 def refusals(name: str) -> list:
@@ -1151,8 +1280,9 @@ def refusals(name: str) -> list:
     module = data.get('module') or ''
     if not MODULE_NAME.match(module):
         return [f'nom de module refusé : {module!r}']
-    if (backends_dir() / f'{module}.py').exists():
-        return [f'{module}.py existe déjà — jamais écrasé']
+    if (backends_dir() / f'{module}.py').exists() and route_written(module) is None:
+        return [f"{module}.py existe déjà et n'est pas un backend que la route a écrit (ou il a "
+                "été retouché depuis sa validation) — jamais écrasé"]
     return check_source(data.get('code') or '', engine=data.get('engine') or '',
                         model_id=model_id_of(data.get('model_key') or ''),
                         contract=tuple(data.get('contract') or DEFAULT_CONTRACT))['errors']
@@ -1167,7 +1297,8 @@ def _load(name: str) -> tuple:
 
 def apply(name: str, user=None) -> dict:
     """ÉCRIT le backend validé dans `wama/common/backends/<module>.py` — contrôles REFAITS,
-    jamais par-dessus un module existant. L'inventaire le découvre seul (AST, `ENGINE`)."""
+    jamais par-dessus un module écrit ou retouché à la main ; un backend que la route avait
+    écrit est remplacé (`route_written`). L'inventaire le découvre seul (AST, `ENGINE`)."""
     f, data = _load(name)
     errors = refusals(name)
     if errors:
@@ -1178,6 +1309,19 @@ def apply(name: str, user=None) -> dict:
         written = str(target.relative_to(settings.BASE_DIR))
     except ValueError:
         written = str(target)
+    # Un backend que la route avait écrit est REMPLACÉ (`route_written`) : la proposition d'avant
+    # le dit (`SUPERSEDED`), pour qu'on retrouve ce qui a été servi et quand.
+    replaced = route_written(module)
+    if replaced:
+        try:
+            previous_file, previous = _load(replaced)
+            previous.update(status='SUPERSEDED', superseded_by=f.name,
+                            superseded_at=time.strftime('%Y-%m-%dT%H:%M:%S'))
+            previous_file.write_text(json.dumps(previous, ensure_ascii=False, indent=2),
+                                     encoding='utf-8')
+        except (OSError, ValueError):
+            logger.warning("[backend_proposals] proposition remplacée %s non marquée", replaced,
+                           exc_info=True)
     target.write_text(code, encoding='utf-8')
     # Le vivier de résolution est mémorisé une minute : le backend écrit doit y entrer TOUT DE
     # SUITE, comme après une installation de librairie.
@@ -1189,7 +1333,11 @@ def apply(name: str, user=None) -> dict:
     logger.warning("[backend_proposals] %s écrit par %s (proposition %s) — à relire et commiter",
                    target.name, getattr(user, 'username', '?'), f.name)
     return {'applied': True, 'written': data['written'], 'model_key': data.get('model_key') or '',
-            'note': "rechargez les workers pour qu'ils importent le nouveau backend"}
+            'replaced': replaced or '',
+            'note': ("ce backend REMPLACE celui de " + replaced + " : relancez les workers et le "
+                     "service web, un module déjà importé ne change pas sans relance"
+                     if replaced else
+                     "rechargez les workers pour qu'ils importent le nouveau backend")}
 
 
 def reject(name: str, user=None) -> bool:

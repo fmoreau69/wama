@@ -117,3 +117,111 @@ class MusicContractIsBindingTest(SimpleTestCase):
                 chosen = resolve_entry(engine, model_id, self.entries, task='text-to-music')
                 self.assertIsNotNone(chosen)
                 self.assertTrue(chosen.module.endswith(module), chosen.module)
+
+
+class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
+    """2026-12-02 (Fabien : « il ne doit pas y avoir de moteurs écrits en dur. Les modèles
+    connaissent leurs moteurs et les apps tirent les modèles ») : the audio restoration was the
+    last launch that did not go through the model — two engines written in the dispatcher
+    (« deepfilternet », else Resemble), so a third `audio-enhance` model chosen in the select would
+    have been run BY RESEMBLE under its name. The task has its contract, and ONE door by the key."""
+
+    def test_the_task_has_a_contract_whose_work_method_takes_the_port(self):
+        from wama.common.backends.audio_enhancement_base import AudioEnhancementBackend
+        from wama.common.backends.manager import _work_method, work_method_accepts
+        from wama.common.services.backend_inventory import TASK_CONTRACTS
+        module, name, _binding = TASK_CONTRACTS['audio-enhance']
+        self.assertEqual(('audio_enhancement_base', 'AudioEnhancementBackend'), (module, name))
+        self.assertEqual('enhance', _work_method(AudioEnhancementBackend))
+        self.assertTrue(work_method_accepts(AudioEnhancementBackend, 'work_audio'),
+                        'the port the models of the task declare arrives under its name')
+
+    def test_every_engine_of_the_task_is_a_backend_of_the_contract(self):
+        """Read from the inventory : whatever declares an engine in the module of the two
+        historical engines derives the contract — no class left on the bare common contract."""
+        from wama.common.backends import audio_enhancer
+        from wama.common.backends.audio_enhancement_base import AudioEnhancementBackend
+        engines = [klass for klass in vars(audio_enhancer).values()
+                   if isinstance(klass, type) and getattr(klass, 'ENGINE', None)
+                   and klass.__module__ == audio_enhancer.__name__]
+        self.assertGreaterEqual(len(engines), 2)
+        for klass in engines:
+            with self.subTest(engine=klass.ENGINE):
+                self.assertTrue(issubclass(klass, AudioEnhancementBackend))
+
+    def test_the_door_reaches_the_engine_by_the_key_and_hands_it_only_what_it_names(self):
+        from unittest import mock
+
+        from wama.common.backends import audio_enhancement_base as base
+
+        class Probe(base.AudioEnhancementBackend):
+            ENGINE = 'probe'
+            seen = None
+
+            def load(self, model=None):
+                return True
+
+            def unload(self):
+                return None
+
+            @property
+            def is_loaded(self):
+                return True
+
+            def enhance(self, work_audio, output_path, progress_callback=None, kept=None,
+                        mono=False):
+                type(self).seen = {'work_audio': work_audio, 'output_path': output_path,
+                                   'kept': kept, 'mono': mono}
+                return output_path
+
+        asked = []
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                        side_effect=lambda key, user=None: asked.append(key) or Probe()):
+            out = base.restore_audio('source:some-model', 'in.wav', 'out.wav', kept=[(0, 1)],
+                                     mono=True, mode='both', quality=128)
+        self.assertEqual((['source:some-model'], 'out.wav'), (asked, out))
+        self.assertEqual({'work_audio': 'in.wav', 'output_path': 'out.wav', 'kept': [(0, 1)],
+                          'mono': True}, Probe.seen, 'settings the engine does not name stay out')
+
+    def test_a_key_nothing_serves_is_refused_never_handed_to_another_engine(self):
+        from unittest import mock
+
+        from wama.common.backends import audio_enhancement_base as base
+        from wama.common.backends.manager import ModelNotServed
+        with mock.patch('wama.common.backends.manager.backend_for_key', return_value=None):
+            with self.assertRaises(ModelNotServed):
+                base.restore_audio('source:unknown-model', 'in.wav', 'out.wav')
+
+    def test_no_caller_names_an_engine_any_more(self):
+        """The two names kept until WAMA is relaunched (the running workers import the module on
+        demand) have NO caller in the tree — by AST, in every world, twins and tests left out."""
+        import ast
+        import os
+        import re
+        from pathlib import Path
+
+        import wama
+        root = Path(wama.__file__).resolve().parent.parent
+        gone = {'run_audio_enhancement', 'get_deepfilternet_backend'}
+        twin = re.compile(r'_\d\d(/|$)')
+        found = []
+        for world in ('wama', 'wama_lab', 'wama_data'):
+            for folder, folders, files in os.walk(root / world):
+                folders[:] = [d for d in folders if d not in ('__pycache__', 'vendor', 'migrations')]
+                for name in files:
+                    path = Path(folder) / name
+                    rel = path.relative_to(root).as_posix()
+                    if (not name.endswith('.py') or name.startswith('tests') or twin.search(rel)
+                            or rel == 'wama/common/backends/audio_enhancer.py'):
+                        continue
+                    try:
+                        tree = ast.parse(path.read_text(encoding='utf-8'))
+                    except (OSError, SyntaxError, ValueError):
+                        continue
+                    for node in ast.walk(tree):
+                        names = ([a.name for a in node.names] if isinstance(node, ast.ImportFrom)
+                                 else [node.attr] if isinstance(node, ast.Attribute)
+                                 else [node.id] if isinstance(node, ast.Name) else [])
+                        found += [(rel, node.lineno, n) for n in names if n in gone]
+        self.assertEqual([], found)
+

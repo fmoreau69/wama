@@ -2840,7 +2840,8 @@ def plan_model_integration(user, model: str) -> dict:
         model: catalogue key ('huggingface:org/name', 'synthesizer:kokoro') or a Hub repository
             ('org/name').
     """
-    from wama.common.backends.manager import backend_missing, engine_backends
+    from wama.common.backends.manager import (backend_missing, engine_backends,
+                                              engine_missing_packages)
     from wama.common.external_sources import hf_platform_ref
     from wama.model_manager.models import AIModel
 
@@ -2868,8 +2869,13 @@ def plan_model_integration(user, model: str) -> dict:
     except Exception:
         pass
     waiting = _awaiting_decision(row.model_key)
+    # Le backend du moteur EXISTE et ses paquets ne s'importent pas (2026-12-02) : l'étape est la
+    # LIBRAIRIE du moteur, pas le backend — le plan renvoyait au rôle `backend`, ou à « ajouter le
+    # modèle au SUPPORTED_MODELS » d'un backend qui le nommait déjà.
+    engine_packages = engine_missing_packages(moteur) if moteur else []
     etat = {'catalogued': True, 'key': row.model_key, 'downloaded': row.is_downloaded,
             'engine': moteur, 'engine_registered': bool(moteur and moteur in engine_backends()),
+            'engine_packages_missing': engine_packages,
             'loaded_by': loader, 'backend_missing': sans_backend, 'requires_libraries': libs,
             'awaiting_decision': waiting}
 
@@ -2904,6 +2910,9 @@ def plan_model_integration(user, model: str) -> dict:
         geste = (f"rôle `model` (dev_run_role, ou python wama-dev-ai/run_model_manifest.py "
                  f"--catalog {row.model_key}) — la proposition arrive au model manager, "
                  "section « Propositions » : relire le plan, puis un administrateur Valide")
+    elif sans_backend and engine_packages:
+        etape = f"{sans_backend}"
+        geste = _engine_library_gesture(user, moteur, engine_packages)
     elif sans_backend and (serving := _engine_already_served(moteur, row)):
         # Le moteur a DÉJÀ son backend pour cette tâche, qui ne nomme pas ce modèle (2026-11-17,
         # Fluid Speech sous `nemo`) : le rôle `backend` aurait écrit un SECOND module du même
@@ -2927,12 +2936,48 @@ def plan_model_integration(user, model: str) -> dict:
         etape = f"runtime absent : {', '.join(manquantes)}"
         # Sans backend (`loaded_by`), le geste est celui de chaque librairie
         # (`plan_library_integration`), pas l'installation des paquets d'un backend.
-        geste = ('   ;   '.join(plan_library_integration(user, d)['human_gesture'] for d in manquantes)
-                 if loader else "ensure_backend_deps(<classe du backend>)   # validation humaine")
+        # Le geste de chaque librairie (`plan_library_integration`) : la route `library`, pour
+        # un modèle à backend comme pour un modèle chargé par une brique (`loaded_by`).
+        geste = '   ;   '.join(plan_library_integration(user, d)['human_gesture'] for d in manquantes)
     else:
         etape, geste = ("rien à faire : catalogué, poids présents, "
                         + (f"chargé par {loader}" if loader else "moteur servi"), None)
     return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste}
+
+
+def _engine_library_gesture(user, engine: str, packages) -> str:
+    """Le geste qui rend IMPORTABLES les paquets que le backend du moteur exige : la route
+    `library` de la librairie que WAMA connaît sous le nom du moteur (`plan_library_integration`
+    dit où elle en est) ; sinon le rôle qui la fait entrer au registre. Un nom que pip ne peut pas porter (un tiret : ce
+    n'est pas un module) est dit tel quel — c'est le backend qui déclare un nom de distribution."""
+    from wama.common.services.backend_proposals import import_name
+    gestures = []
+    not_modules = [p for p in packages if not import_name(p)]
+    if not_modules:
+        gestures.append(f"le backend déclare {', '.join(not_modules)} dans REQUIRED_PACKAGES : ce "
+                        "ne sont pas des noms d'IMPORT (un tiret n'en est jamais un) — une "
+                        "proposition de backend corrigée (rôle `backend`), que « Valider » "
+                        "remplace")
+    # « Un moteur est une librairie » : celle que le corpus ou le registre porte sous SON nom, lu
+    # comme une distribution (`seeded_libraries(distributions=…)`, sans le relevé des modules de
+    # tout le venv — 71 s dans un processus neuf, et un paquet ABSENT n'y figurerait pas).
+    try:
+        from wama.common.models import Library
+        from wama.common.services.library_index import seeded_libraries
+        known = list(seeded_libraries(distributions=[engine]))
+        if not known and Library.objects.filter(key=engine).exists():
+            known = [engine]
+    except Exception:
+        logger.debug("[plan_model_integration] librairies du moteur %s illisibles", engine, exc_info=True)
+        known = []
+    for key in known:
+        gestures.append(plan_library_integration(user, key)['human_gesture'])
+    if not gestures:
+        gestures.append(f"aucune librairie du registre ne porte {', '.join(map(str, packages))} : rôle "
+                        "`librarian` (dev_run_role, repo ou dist du moteur) — la proposition "
+                        "arrive au model manager, section « Propositions » ; un administrateur "
+                        "Valide, puis installe la librairie (install_library, simulate d'abord)")
+    return '   ;   '.join(g for g in gestures if g)
 
 
 def _engine_already_served(engine: str, row) -> list:

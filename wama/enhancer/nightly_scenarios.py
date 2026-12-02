@@ -10,14 +10,14 @@ from wama.common.services.nightly_tests import register, SkipScenario
 
 def _run_deepfilternet_load(ctx):
     """Charge DeepFilterNet (débruitage temps réel) puis le décharge."""
-    from wama.common.backends.audio_enhancer import (
-        DeepFilterNetBackend, get_deepfilternet_backend,
-    )
+    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
+    from wama.common.backends.manager import backend_for_key, backend_instance_for_key
 
-    if not DeepFilterNetBackend.is_available():
+    served = backend_for_key(DEEPFILTERNET_KEY)
+    if served is None or not served.is_available():
         raise SkipScenario("DeepFilterNet (paquet 'df') non installé")
 
-    backend = get_deepfilternet_backend()
+    backend = backend_instance_for_key(DEEPFILTERNET_KEY)
     try:
         loaded = backend.load()  # API publique du contrat commun (BaseModelBackend)
         return loaded, "DeepFilterNet chargé" if loaded else "échec du chargement"

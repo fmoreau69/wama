@@ -79,12 +79,21 @@ def nfe_for_intent(intent) -> int:
     return NFE_BY_PRESET.get(preset_key_for_intent(intent), 64)
 
 
+def reads_quality(engine: str) -> bool:
+    """Le modèle `engine` (clé de catalogue) a-t-il un réglage de qualité (le NFE) ? Lu sur la
+    méthode de travail de SON backend (`manager.work_method_accepts`) — jamais sur un nom de
+    moteur (2026-12-02 : `== 'resemble'` jusque-là). Un modèle que rien ne sert : non."""
+    from wama.common.backends.manager import backend_for_key, work_method_accepts
+    from wama.common.utils.model_keys import catalog_key
+    served = backend_for_key(catalog_key(engine or '', APP_ID))
+    return bool(served is not None and work_method_accepts(served, 'quality'))
+
+
 def audio_nfe(ae, engine: str) -> int:
     """Le NFE effectif : la colonne quand le moteur a été DÉSIGNÉ (le select NFE est alors
-    visible et posé), la déclinaison du curseur quand il a été résolu par « auto ». `engine` :
-    clé ou identifiant, c'est l'identifiant qui dit le moteur."""
-    from wama.common.utils.model_keys import model_id
-    if is_auto(ae.engine) and model_id(engine) == 'resemble':
+    visible et posé), la déclinaison du curseur quand il a été résolu par « auto » et que le
+    modèle tiré a ce réglage (`reads_quality`). `engine` : la clé du modèle résolu."""
+    if is_auto(ae.engine) and reads_quality(engine):
         return nfe_for_intent(quality_intent_of(ae, APP_ID))
     return int(ae.quality or 64)
 

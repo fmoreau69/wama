@@ -14,7 +14,7 @@ Modern Whisper étant robuste au bruit, ce prétraitement reste OPTIONNEL.
 
 Le backend DeepFilterNet est un singleton partagé (keep_loaded) : aucun
 rechargement entre fichiers d'un batch, et il cohabite avec l'ASR (Whisper) en
-VRAM (<1 Go). Voir wama/enhancer/utils/audio_enhancer.get_deepfilternet_backend().
+VRAM (<1 Go). Voir wama/common/backends/audio_enhancement_base.restore_audio.
 """
 
 import os
@@ -55,9 +55,10 @@ class AudioPreprocessor:
         # Jusque-là il rendait l'audio non débruité en silence (un avertissement au journal).
         # Le MODÈLE porte son moteur ; le backend s'en dérive (2026-09-07) : le préprocesseur
         # demande « le backend d'enhancer:deepfilternet », plus une classe par chemin.
+        from wama.common.backends.audio_enhancement_base import restore_audio
+        from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
         from wama.common.backends.manager import backend_for_key
-        from wama.common.backends.audio_enhancer import get_deepfilternet_backend
-        DeepFilterNetBackend = backend_for_key('enhancer:deepfilternet')
+        DeepFilterNetBackend = backend_for_key(DEEPFILTERNET_KEY)
         if DeepFilterNetBackend is None or not DeepFilterNetBackend.is_available():
             raise RuntimeError("DeepFilterNet indisponible : l'audio n'est pas débruité")
         tmp_denoised = output_path + ".dfn.wav"
@@ -65,7 +66,7 @@ class AudioPreprocessor:
             # mono=True : l'étape 2 reconvertit de toute façon en 16 kHz mono, donc
             # débruiter en stéréo ne change RIEN au résultat ASR et double la RAM
             # (un 2 h 21 stéréo à 48 kHz = 3,3 Go rien qu'en entrée). Gratuit.
-            get_deepfilternet_backend().enhance(input_path, tmp_denoised, mono=True)
+            restore_audio(DEEPFILTERNET_KEY, input_path, tmp_denoised, mono=True)
             source = tmp_denoised
 
             # 2) Mise au format ASR : 16 kHz mono + normalisation crête légère

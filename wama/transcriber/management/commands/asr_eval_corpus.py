@@ -80,7 +80,7 @@ CORPORA = {'summ-re': 'manifests/datasets/summ-re.json',
 #: Séparateur des variantes dérivées d'un enregistrement :
 #: `<audio>[__<profil>][__leveled][__resemble-<mode>]`.
 VARIANT_SEPARATOR = '__'
-#: Modes de Resemble Enhance (branche audio de l'enhancer, `run_audio_enhancement`) mesurés par le
+#: Modes de Resemble Enhance (branche audio de l'enhancer, `restore_audio`) mesurés par le
 #: banc : l'AMÉLIORATION seule, et amélioration + débruitage. Le prétraitement du transcriber, lui,
 #: n'est que le débruitage DeepFilterNet (`utils/audio_preprocessor.py`) — c'est lui que mesurent
 #: `--preprocess` et les premières colonnes du banc (2026-10-01, remarque de Fabien).
@@ -683,13 +683,13 @@ class Command(BaseCommand):
                 # La brique de l'enhancer, telle quelle (réglages par défaut de l'app : force de
                 # débruitage 0,5, 64 évaluations) ; sortie à 44,1 kHz ramenée à 16 kHz. Le modèle,
                 # absent, s'installe par la route et la commande ATTEND (`install_and_wait`).
-                from wama.common.backends.audio_enhancer import run_audio_enhancement
+                from wama.common.backends.audio_enhancement_base import restore_audio
                 from wama.common.backends.audio_enhancer_files import RESEMBLE_KEY
                 from wama.common.utils.model_readiness import install_and_wait
                 install_and_wait(RESEMBLE_KEY, console=self.stdout.write)
                 enhanced = work / f'{name}_resemble.wav'
-                run_audio_enhancement(str(wav), str(enhanced), engine='resemble', mode=enhance,
-                                      denoising_strength=0.5, quality=64)
+                restore_audio(RESEMBLE_KEY, str(wav), str(enhanced), mode=enhance,
+                              denoising_strength=0.5, quality=64)
                 out, rate = sf.read(str(enhanced), dtype='float32', always_2d=True)
                 samples = resampled(out.mean(axis=1), rate)
                 sf.write(str(wav), samples, SAMPLE_RATE, subtype='PCM_16')

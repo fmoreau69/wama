@@ -141,13 +141,14 @@ class AudioQueueTest(_TwoProcesses):
                           'wama.enhancer.utils.auto_model.resolve_audio_engine',
                           'enhancer:deepfilternet', **settings)
 
-    def test_the_backend_receives_the_engine_identifier_and_the_file_name_carries_it(self):
+    def test_the_route_receives_the_model_key_and_the_file_name_carries_its_identifier(self):
         item = AudioEnhancement.objects.create(user=self.user, engine='auto', status='RUNNING')
         item.input_file.save('voice.wav', ContentFile(b'RIFF' + b'\0' * 16), save=True)
         item = self._run(item)
         self.assertEqual('SUCCESS', item.status, item.error_message)
-        # The common engine reads `deepfilternet`; a key would be an unknown engine to it.
-        self.assertEqual('deepfilternet', self.options['engine'])
+        # The route reaches the engine THROUGH the model's key (2026-12-02) ; no engine is named.
+        self.assertEqual('enhancer:deepfilternet', self.options['model'])
+        self.assertNotIn('engine', self.options)
         self.assertIn('deepfilternet', os.path.basename(item.output_file.name))
         self.assertNotIn('enhancer-deepfilternet', item.output_file.name)
 

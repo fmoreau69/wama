@@ -15,12 +15,16 @@ opencv_python
 pillow
 psutil
 bitsandbytes
-# ⚠ DIVERGENCE CONNUE, non corrigée (mesurée le 2026-09-05) : `pip install -r` sur ce fichier
-# annonce `Would install nvidia-nccl-cu12-2.27.5`, un RÉTROGRADAGE depuis la 2.30.4 installée.
-# Chaîne : bitsandbytes → torch<3,>=2.2 → torch 2.9.1+cu128 épingle `nvidia-nccl-cu12==2.27.5`.
-# C'est pip qui veut SATISFAIRE le pin de torch : nous avons une nccl PLUS RÉCENTE que celle
-# qu'il déclare. Ne pas « corriger » à l'aveugle — rétrograder une brique CUDA d'un venv qui
-# tourne se paierait au premier chargement de modèle, alors que rien n'échoue aujourd'hui.
+# DIVERGENCE SOLDÉE le 2026-12-02 (constat du 2026-09-05 corrigé à la mesure). Le venv portait
+# `nvidia-nccl-cu12` 2.30.4 quand torch 2.9.1+cu128 épingle `==2.27.5` : toute installation qui
+# résolvait les dépendances de torch voulait la ramener à 2.27.5. C'est arrivé ce jour-là
+# (installation d'`inworld-voice-isolation` par la route, sans simulation) ; le venv porte depuis
+# la 2.27.5, la version pour laquelle torch est construit. Mesuré : `libtorch_cuda.so` est le SEUL
+# binaire du venv lié à libnccl, ses 34 symboles NCCL sont tous fournis ; la 2.30.4 venait de
+# l'extra facultatif `tensorflow[and-cuda]` (>=2.27.7), que TensorFlow ne charge que pour un
+# calcul réparti sur plusieurs GPU — la machine en a un. Deux garde-fous depuis : l'installeur
+# simule avant d'installer et refuse ce qui déplacerait le venv, et le fichier d'une librairie
+# tenue en mémoire par les services ne se réécrit plus par ricochet.
 setuptools<81  # pkg_resources retiré en setuptools 81+ ; requis par mmengine/mmpose (MuseTalk) — 2026-07-16
 resampy>=0.4.3
 python_ldap

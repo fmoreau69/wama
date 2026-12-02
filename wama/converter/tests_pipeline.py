@@ -207,7 +207,7 @@ class TheDenoiserIsAskedFromTheRouteTest(SimpleTestCase):
         self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
         job = SimpleNamespace(media_type='audio', cross_app_options=options, output_format='wav',
                               options={})
-        with mock.patch('wama.common.backends.audio_enhancer.run_audio_enhancement',
+        with mock.patch('wama.common.backends.audio_enhancement_base.restore_audio',
                         side_effect=lambda *a, **k: calls.append('denoise')):
             cross_app.apply_cross_app_options(job, path, lambda *a: None, lambda p: None,
                                               ensure_model=calls.append)

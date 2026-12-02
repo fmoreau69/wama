@@ -1,34 +1,29 @@
 """Route AUDIO de l'enhancer — contrat commun « fichier » (cf. `ROUTES`).
 
-Le moteur reste au substrat (`wama/common/backends/audio_enhancer.run_audio_enhancement`,
-que le converter appelle aussi en inline) ; ici seulement la lecture des options au
-vocabulaire des colonnes d'`AudioEnhancement` (portage 2026-09-21).
+Le modèle porte son moteur : la route reçoit la CLÉ du modèle résolu et passe par la porte de la
+tâche (`wama/common/backends/audio_enhancement_base.restore_audio`), que le transcriber et le
+converter empruntent aussi. Aucun moteur n'est nommé ici (2026-12-02 ; jusque-là
+`run_audio_enhancement` choisissait entre deux moteurs écrits en dur, et tout autre modèle
+`audio-enhance` aurait été exécuté par Resemble).
 """
 import os
 
 
 def enhance_audio(input_path: str, output_path: str, output_format=None, options=None,
                   progress_callback=None, kept=None) -> str:
-    """Restauration de parole. Options : `engine` (résolu — 'resemble' | 'deepfilternet'),
-    et pour Resemble `mode`, `denoising_strength`, `quality` (NFE). `kept` : les plages gardées
-    de la card (sa coupe) — seules elles sont restaurées, bout à bout. Écrit un WAV dans
-    `output_path` ; rend ce chemin."""
-    from wama.common.backends.audio_enhancer import run_audio_enhancement
-    opts = dict(options or {})
-    engine = str(opts.get('engine') or '')
-    if not engine or engine == 'auto':
-        raise ValueError("Aucun moteur audio dans les options (`engine`) — la glu résout "
+    """Restauration d'un son. Options : `model` (la clé de catalogue du modèle résolu), puis les
+    réglages de l'élément par leur nom (`mode`, `denoising_strength`, `quality`) — le moteur du
+    modèle reçoit ceux qu'il nomme. `kept` : les plages gardées de la card (sa coupe) — seules
+    elles sont restaurées, bout à bout. Écrit un WAV dans `output_path` ; rend ce chemin."""
+    from wama.common.backends.audio_enhancement_base import restore_audio
+    from wama.common.utils.auto_model import is_auto
+    settings = {name: value for name, value in dict(options or {}).items() if value is not None}
+    model = str(settings.pop('model', '') or '')
+    if not model or is_auto(model):
+        raise ValueError("Aucun modèle audio dans les options (`model`) — la glu résout "
                          "« auto » AVANT d'appeler la route.")
-    run_audio_enhancement(
-        input_path=input_path,
-        output_path=output_path,
-        engine=engine,
-        mode=str(opts.get('mode') or 'both'),
-        denoising_strength=float(opts.get('denoising_strength', 0.5) or 0.0),
-        quality=int(opts.get('quality') or 64),
-        progress_callback=progress_callback,
-        kept=kept,
-    )
+    restore_audio(model, input_path, output_path, progress_callback=progress_callback,
+                  kept=kept, **settings)
     if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
         raise FileNotFoundError(f"Output audio file not created at {output_path}")
     return output_path

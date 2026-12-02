@@ -79,9 +79,15 @@ jour (ci-dessous).
 ### Audio (branche dédiée)
 
 L'app porte aussi une **amélioration audio** complète (modèle `AudioEnhancement`,
-`backends/audio_backend.py` — moteur : `common/backends/audio_enhancer.py` —, ~30 routes `audio/*`
-dans `urls.py` : 31 au 2026-10-31) : débruitage DeepFilterNet et
-resemble-enhance, avec sa propre file. Les batchs (import multi-fichiers, actions de lot) sont
+`backends/audio_backend.py`, ~30 routes `audio/*` dans `urls.py` : 31 au 2026-10-31) : débruitage
+DeepFilterNet et resemble-enhance, avec sa propre file. **Le modèle porte son moteur** (2026-12-02) :
+la route reçoit la CLÉ du modèle résolu et passe par la porte de la tâche `audio-enhance`
+(`common/backends/audio_enhancement_base.py::restore_audio` → `backend_instance_for_key` →
+`run_contract`), que le prétraitement du transcriber et la chaîne du converter empruntent aussi.
+Les deux moteurs (`common/backends/audio_enhancer.py`) sont des backends du contrat
+`AudioEnhancementBackend` ; un modèle `audio-enhance` qui arrive par la route (un backend validé au
+contrat) est lancé par SON moteur. Jusque-là l'aiguillage nommait deux moteurs en dur, et tout
+autre modèle aurait été exécuté par Resemble. Les batchs (import multi-fichiers, actions de lot) sont
 câblés sur les deux branches.
 
 ✅ **DeepFilterNet 3 s'installe par la route depuis le 2026-11-02** (`REMOVAL_LEDGER R203` ; constat
@@ -432,7 +438,7 @@ wama/enhancer/
 ├── tasks.py            # GLU des tâches — squelette commun `task_skeleton.run_item_task`
 ├── backends/           # ROUTES nature → callable au contrat commun « fichier » (2026-09-21)
 │   ├── media_backend.py    # enhance_image / enhance_video (moteur : common/backends/ai_upscaler ; vidéo : common/utils/video_render)
-│   └── audio_backend.py    # enhance_audio (moteur : common/backends/audio_enhancer)
+│   └── audio_backend.py    # enhance_audio (par la clé du modèle : audio_enhancement_base.restore_audio)
 ├── utils/
 │   ├── auto_model.py       # Déclarations du tirage « auto » (domaines, facteur, NFE)
 │   └── model_config.py     # ENHANCER_MODELS (descriptions, fichiers déclarés + origine)

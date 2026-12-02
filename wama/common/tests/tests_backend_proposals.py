@@ -395,11 +395,19 @@ class CheckSourceTest(SimpleTestCase):
                 'return True\n\n    def load', 'import os\n        os.environ["HF_HUB_CACHE"] = "x"'
                 '\n        return True\n\n    def load'),
             'téléchargement': GOOD.replace('component_paths("', 'snapshot_download("'),
+            # 2026-12-02 (Voice Isolator) : a DISTRIBUTION name where import names are read — the
+            # engine stayed « without backend » for ever, its library installed.
+            "noms d'IMPORT": GOOD.replace('REQUIRED_PACKAGES = ["onnxruntime"]',
+                                          'REQUIRED_PACKAGES = ["onnxruntime-gpu"]'),
         }
         for expected, code in cases.items():
             res = self._check(code)
             self.assertFalse(res['ok'], expected)
             self.assertTrue(any(expected in e for e in res['errors']), (expected, res['errors']))
+
+    def test_a_dotted_module_is_an_import_name_a_pip_spec_is_not(self):
+        self.assertTrue(all(bp.import_name(n) for n in ('df', 'inworld.voice_isolation', 'cv2')))
+        self.assertFalse(any(bp.import_name(n) for n in ('inworld-voice-isolation', 'x==1.0', '', None)))
 
     def test_the_model_id_must_be_declared(self):
         res = bp.check_source(GOOD, engine='onnxruntime', model_id='Org/Other', contract=IMAGE)
@@ -638,6 +646,37 @@ class SimulatedResolutionTest(SimpleTestCase):
         self.assertTrue(any('ai_upscaler' in r for r in res['rivals']), res['rivals'])
 
 
+class AudioRestoreSmokeContractTest(SimpleTestCase):
+    """2026-12-02 : the backend of Voice Isolator was validated without ever running — its task
+    (`audio-enhance`) had no contract, so no smoke. The verdict of what a restoration renders,
+    without judging its quality : the asked file, readable, audible, as long as the input."""
+
+    def _verdict(self, samples, rate=48000, duration=1.0, rendered=None):
+        import numpy as np
+        import soundfile as sf
+        with tempfile.TemporaryDirectory() as root:
+            asked = Path(root) / 'out.wav'
+            sf.write(str(asked), np.asarray(samples, dtype='float32'), rate)
+            return bp.restored_audio_verdict(str(asked) if rendered is None else rendered,
+                                             str(asked), duration)
+
+    def test_the_contract_has_its_smoke(self):
+        from wama.common.services.backend_inventory import TASK_CONTRACTS
+        self.assertIn(TASK_CONTRACTS['audio-enhance'][1], bp.SMOKES)
+
+    def test_an_audible_file_of_the_input_length_passes(self):
+        import numpy as np
+        tone = 0.2 * np.sin(np.linspace(0, 440 * 2 * np.pi, 48000))
+        self.assertTrue(self._verdict(tone)['ok'])
+
+    def test_silence_another_length_or_another_path_fail(self):
+        import numpy as np
+        tone = 0.2 * np.sin(np.linspace(0, 440 * 2 * np.pi, 48000))
+        self.assertIn('silencieuse', self._verdict(np.zeros(48000))['error'])
+        self.assertIn('pour une entrée de', self._verdict(tone, duration=3.0)['error'])
+        self.assertIn('output_path', self._verdict(tone, rendered='elsewhere.wav')['error'])
+
+
 class ApplyGestureTest(SimpleTestCase):
 
     def setUp(self):
@@ -684,6 +723,39 @@ class ApplyGestureTest(SimpleTestCase):
         self.assertFalse(res['applied'])
         self.assertEqual('# existant\n',
                          (self.backends / 'img_onnx_backend.py').read_text(encoding='utf-8'))
+
+    def test_the_route_replaces_the_backend_it_wrote_and_never_a_module_touched_by_hand(self):
+        """2026-12-02 (Voice Isolator : a validated backend declared a distribution name, and the
+        only way to correct it was to edit it by hand, outside every check) : a NEW validated
+        proposal replaces the module the route itself wrote ; the proposal before says so. A
+        module retouched since its validation is a human's work again : never overwritten."""
+        first = bp.apply(self._proposal())
+        self.assertEqual((True, ''), (first['applied'], first['replaced']))
+        applied = self.outputs / 'backend_huggingface_Org_Img-ONNX_2026-09-29_12-00.json'
+        corrected = GOOD.replace('display_name = "Img ONNX"', 'display_name = "Img ONNX, corrected"')
+        second = self.outputs / 'backend_huggingface_Org_Img-ONNX_2026-12-02_09-00.json'
+        second.write_text(json.dumps({**json.loads(applied.read_text(encoding='utf-8')),
+                                      'status': 'PENDING_HUMAN_VALIDATION', 'code': corrected}),
+                          encoding='utf-8')
+        self.assertEqual(applied.name, bp.pending()[0]['replaces'], 'said BEFORE the decision')
+        self.assertEqual([], bp.refusals(second.name))
+        res = bp.apply(second.name)
+        self.assertEqual((True, applied.name), (res['applied'], res['replaced']))
+        self.assertIn('relancez', res['note'])
+        self.assertEqual(corrected, (self.backends / 'img_onnx_backend.py').read_text(encoding='utf-8'))
+        self.assertEqual(('SUPERSEDED', second.name),
+                         tuple(json.loads(applied.read_text(encoding='utf-8'))[k]
+                               for k in ('status', 'superseded_by')))
+        # Contre-épreuve : retouché à la main depuis, il n'est plus « ce que la route a écrit ».
+        (self.backends / 'img_onnx_backend.py').write_text(corrected + '\n# a hand edit\n',
+                                                          encoding='utf-8')
+        third = self.outputs / 'backend_huggingface_Org_Img-ONNX_2026-12-02_10-00.json'
+        third.write_text(json.dumps({**json.loads(second.read_text(encoding='utf-8')),
+                                     'status': 'PENDING_HUMAN_VALIDATION', 'code': GOOD}),
+                         encoding='utf-8')
+        self.assertIsNone(bp.route_written('img_onnx_backend'))
+        self.assertFalse(bp.apply(third.name)['applied'])
+        self.assertIn('a hand edit', (self.backends / 'img_onnx_backend.py').read_text(encoding='utf-8'))
 
     def test_a_module_name_or_a_path_outside_outputs_is_refused(self):
         self.assertFalse(bp.apply(self._proposal(module='../../evil'))['applied'])

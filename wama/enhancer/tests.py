@@ -416,11 +416,18 @@ class NfeDeclinesFromTheSliderTest(SimpleTestCase):
         self.assertEqual(am.audio_nfe(designated, 'resemble'), 128)
         auto = type('A', (), {'engine': 'auto', 'quality': 64, 'quality_intent': 95,
                               'user': None})()
-        self.assertEqual(am.audio_nfe(auto, 'resemble'), 128)
-        # The draw returns a KEY since route F4b ⑤: the identifier still says the engine.
-        self.assertEqual(am.audio_nfe(auto, 'enhancer:resemble'), 128)
-        self.assertEqual(am.audio_nfe(auto, 'deepfilternet'), 64)   # sans objet, colonne rendue
-        self.assertEqual(am.audio_nfe(auto, 'enhancer:deepfilternet'), 64)
+        # « This model has a quality setting » is read on the backend that SERVES the model drawn
+        # (2026-12-02, `reads_quality`) — no engine is named : the two engines stand in here.
+        from wama.common.backends.audio_enhancer import (DeepFilterNetBackend,
+                                                         ResembleEnhanceBackend)
+        served = {'enhancer:resemble': ResembleEnhanceBackend,
+                  'enhancer:deepfilternet': DeepFilterNetBackend}
+        with mock.patch('wama.common.backends.manager.backend_for_key', side_effect=served.get):
+            self.assertEqual(am.audio_nfe(auto, 'resemble'), 128, 'a bare identifier of before')
+            self.assertEqual(am.audio_nfe(auto, 'enhancer:resemble'), 128)
+            self.assertEqual(am.audio_nfe(auto, 'deepfilternet'), 64)   # sans objet, colonne rendue
+            self.assertEqual(am.audio_nfe(auto, 'enhancer:deepfilternet'), 64)
+            self.assertEqual(am.audio_nfe(auto, 'huggingface:org/unknown'), 64, 'nothing serves it')
 
 
 class VramNeedIsTheCommonFootprintTest(TestCase):
@@ -668,14 +675,57 @@ class GlueTest(TestCase):
                     f.write(b'wav')
                 return output_path
 
+            # The model drawn HAS a quality setting (`reads_quality`, read on its backend's work
+            # method — measured apart : `AudioQualityIsReadOnTheBackendTest`).
             with mock.patch('wama.enhancer.backends.audio_backend.enhance_audio', fake_route), \
+                    mock.patch('wama.enhancer.utils.auto_model.reads_quality', return_value=True), \
                     mock.patch('wama.enhancer.utils.auto_model.resolve_audio_engine',
                                return_value='enhancer:resemble'):   # a KEY since route F4b ⑤
                 res = tasks._enhance_audio(ae, _Ctx(ae))
-        # The common engine receives the IDENTIFIER; the NFE still declines from the slider.
-        self.assertEqual((seen['engine'], seen['quality']), ('resemble', 128))
+        # The route receives the model's KEY (2026-12-02 : its engine is reached through it, no
+        # engine is named) ; the NFE still declines from the slider.
+        self.assertEqual((seen['model'], seen['quality']), ('enhancer:resemble', 128))
+        self.assertNotIn('engine', seen)
         self.assertTrue(res['fields']['output_file'].endswith('_resemble.wav'))
         self.assertEqual(res['models'], ['enhancer:resemble'])
+
+
+class AudioQualityIsReadOnTheBackendTest(SimpleTestCase):
+    """2026-12-02 : « this model has a quality setting » was `model_id(engine) == 'resemble'`. It
+    is read on the work method of the backend that SERVES the model — a new `audio-enhance` model
+    gets it, or not, from what its backend names."""
+
+    def _reads(self, served):
+        from wama.enhancer.utils.auto_model import reads_quality
+        with mock.patch('wama.common.backends.manager.backend_for_key', return_value=served):
+            return reads_quality('enhancer:whatever')
+
+    def test_it_follows_the_backend_s_work_method(self):
+        from wama.common.backends.audio_enhancer import (DeepFilterNetBackend,
+                                                         ResembleEnhanceBackend)
+        self.assertTrue(self._reads(ResembleEnhanceBackend))
+        self.assertFalse(self._reads(DeepFilterNetBackend))
+        self.assertFalse(self._reads(None), 'a model nothing serves has no setting')
+
+    def test_the_route_rejects_auto_and_hands_the_key_to_the_door(self):
+        from wama.enhancer.backends import audio_backend
+        with self.assertRaisesRegex(ValueError, 'Aucun modèle audio'):
+            audio_backend.enhance_audio('in.wav', 'out.wav', options={'model': 'auto'})
+        seen = {}
+
+        def door(model, work_audio, output_path, **kwargs):
+            seen.update(model=model, **kwargs)
+            with open(output_path, 'wb') as f:
+                f.write(b'wav')
+        import tempfile
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch('wama.common.backends.audio_enhancement_base.restore_audio', door):
+            out = os.path.join(root, 'out.wav')
+            audio_backend.enhance_audio('in.wav', out, options={
+                'model': 'huggingface:org/some-restorer', 'mode': 'both', 'quality': None})
+        self.assertEqual('huggingface:org/some-restorer', seen['model'])
+        self.assertEqual('both', seen['mode'])
+        self.assertNotIn('quality', seen, 'an unset setting is not handed over')
 
 
 class SchemaCarriesTheSliderTest(SimpleTestCase):

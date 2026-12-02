@@ -229,6 +229,74 @@ def vendor_material(engine: str, repo_id: str) -> str:
     return '\n\n'.join(parts)
 
 
+def pip_engine_material(engine: str) -> str:
+    """La recette d'un moteur installé PAR PIP (route library, canal pip) — le pendant de
+    `vendor_material` : ce que WAMA MESURE de la librairie du moteur, pour que le rôle n'ait rien
+    à deviner (2026-12-02, Voice Isolator : le backend validé déclarait le nom de la DISTRIBUTION
+    dans `REQUIRED_PACKAGES`, annonçait un moteur « vendorisé », et supposait l'API de la
+    librairie — il n'avait reçu que le snapshot des poids).
+
+    Dit : le nom sous lequel la distribution S'IMPORTE (`library_index.distribution_modules`, lu
+    sur le paquet installé), l'usage que sa fiche publie, le code de tête de son paquet, et les
+    fonctions qui téléchargent (`download_calls`, la lecture du contrôle de la route). Vide quand
+    le moteur n'a pas de librairie pip au registre (vendorisé : `vendor_material`)."""
+    import importlib.metadata as im
+
+    from wama.common.models import Library
+    from wama.common.services.library_index import distribution_modules
+    lib = Library.objects.filter(key=engine).first()
+    spec = (getattr(lib, 'pip_spec', '') or '').strip()
+    if lib is None or getattr(lib, 'vendor', None) or not spec:
+        return ''
+    dist = spec.partition('==')[0].split('[', 1)[0].strip()
+    modules = sorted(distribution_modules(dist))
+    head = (f"===== LIBRAIRIE DU MOTEUR « {engine} » — À RESPECTER =====\n"
+            f"Installée par pip (route library) : `{spec}`. Ce n'est PAS un moteur vendorisé : ni "
+            "`VENDORED`, ni `import_vendored`, ni `BACKEND_VENDOR_DIR`.\n")
+    if not modules:
+        return (head + "Elle n'est PAS ENCORE installée dans ce venv : son nom d'import ne se "
+                "mesure pas. REQUIRED_PACKAGES = les noms que ton code IMPORTE (jamais le nom "
+                f"pip `{dist}`), PIP_PACKAGES = ['{spec}'].")
+    parts = [head + f"Elle S'IMPORTE sous : {', '.join(modules)}.\n"
+             f"REQUIRED_PACKAGES = {modules!r} (noms d'IMPORT — jamais `{dist}`, le nom pip, qui va "
+             f"épinglé dans PIP_PACKAGES = ['{spec}']).\n"
+             "Les poids sont DÉJÀ installés par la route WAMA : les charger depuis les chemins de "
+             "`component_paths(clé)`, jamais par l'identifiant du dépôt (qui téléchargerait)."]
+    try:
+        found = im.distribution(dist)
+        usage = (found.metadata.get_payload() or found.metadata.get('Description') or '').strip()
+    except Exception:
+        found, usage = None, ''
+    if usage:
+        parts.append(f'===== USAGE PUBLIÉ PAR LA LIBRAIRIE (sa fiche) =====\n{usage[:VENDOR_CHARS // 2]}')
+    budget = VENDOR_CHARS
+    for module in modules:
+        root = Path(found.locate_file(module)) if found is not None else None
+        if root is None or not root.exists():
+            continue
+        files = [root] if root.is_file() else sorted(
+            (p for p in root.rglob('*.py') if 'tests' not in p.parts),
+            key=lambda p: (p.name != '__init__.py', len(p.parts), p.name))
+        for path in files:
+            if budget <= 0:
+                break
+            text = _read(path, min(budget, VENDOR_CHARS // 3))
+            if not text.strip():
+                continue
+            shown = path.name if root.is_file() else f'{module}/{path.relative_to(root).as_posix()}'
+            parts.append(f'===== CODE DE LA LIBRAIRIE : {shown} =====\n{text}')
+            budget -= len(text)
+        if root.is_dir():
+            from wama.common.utils.download_calls import functions_reaching_download
+            reaching = functions_reaching_download(root)
+            if reaching:
+                parts.append(
+                    "===== FONCTIONS DE LA LIBRAIRIE QUI TÉLÉCHARGENT, OU QUI Y MÈNENT — N'EN "
+                    "APPELER AUCUNE SANS CHEMIN LOCAL =====\n"
+                    + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
+    return '\n\n'.join(parts)
+
+
 def entry_loaders_material(root: Path, engine: str, entry: str, entry_source: str) -> str:
     """Les CHARGEURS à appeler à la place d'une entrée qui télécharge — la phrase même du refus
     de `check_source` (`backend_proposals.replacing_loaders`), puis leur code, dans l'ordre où
@@ -390,6 +458,9 @@ def main():
     vendored = vendor_material(engine, row.hf_repo)
     if vendored:
         print(f'[backend] moteur VENDORISÉ : {len(vendored)} caractères de code/README du clone')
+    piped = pip_engine_material(engine)
+    if piped:
+        print(f'[backend] librairie pip du moteur : {len(piped)} caractères (nom d\'import, usage, code)')
     user_msg = '\n\n'.join([
         f"CLÉ CATALOGUE : {args.catalog}\nIDENTIFIANT DU MODÈLE (clé de SUPPORTED_MODELS) : "
         f"{model_id}\nMOTEUR (ENGINE) : {engine}\nCONTRAT : {contract[1]} "
@@ -401,6 +472,7 @@ def main():
         *[f"===== VOISIN : {p.name} =====\n{_read(p, NEIGHBOUR_CHARS)}" for p in near],
         f"===== SOURCES DU MODÈLE =====\n{material}",
         *([vendored] if vendored else []),
+        *([piped] if piped else []),
         "Écris le module de backend (un seul bloc ```python).",
     ])
     print(f'[backend] matière : {len(user_msg)} caractères'

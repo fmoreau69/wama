@@ -184,7 +184,7 @@ class EnhancedVariantAsksTheRouteTest(SimpleTestCase):
         from wama.transcriber.management.commands.asr_eval_corpus import Command
         calls = []
 
-        def enhanced(src, dst, **kwargs):
+        def enhanced(key, src, dst, **kwargs):
             calls.append('resemble')
             sf.write(dst, np.zeros(441, dtype='float32'), 44100)
         objects = mock.Mock()
@@ -196,7 +196,7 @@ class EnhancedVariantAsksTheRouteTest(SimpleTestCase):
                            return_value=(np.zeros(160, dtype='float32'), 16000)), \
                 mock.patch('wama.common.utils.model_readiness.install_and_wait',
                            side_effect=lambda key, **k: calls.append(key)), \
-                mock.patch('wama.common.backends.audio_enhancer.run_audio_enhancement',
+                mock.patch('wama.common.backends.audio_enhancement_base.restore_audio',
                            side_effect=enhanced), \
                 mock.patch('wama.media_library.system_files.ingest_system_file'):
             Command(stdout=mock.Mock()).variant(asset, **options)

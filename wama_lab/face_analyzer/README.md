@@ -84,7 +84,8 @@ pip install -r wama_lab/face_analyzer/requirements/linux.txt
 ⚠ **Ne pas lancer cette commande telle quelle sur le venv principal.** Mesuré le 2026-09-04 par
 simulation (`pip install --dry-run`, lecture seule) : elle rétrograderait **tensorflow 2.21.0 →
 2.20.0** (pin `tf-keras` de ce fichier) et **nvidia-nccl-cu12 2.30.4 → 2.27.5**, qui est une
-dépendance de **torch**. Les pins de ce fichier demandent une passe d'harmonisation avant d'être
+dépendance de **torch** (*depuis le 2026-12-02 le venv porte la 2.27.5, la version que torch
+épingle : ce second recul n'a plus lieu — `requirements_linux.txt`*). Les pins de ce fichier demandent une passe d'harmonisation avant d'être
 raccordés à la chaîne d'installation racine — c'est pourquoi `requirements_linux.txt` le NOMME
 sans l'inclure.
 

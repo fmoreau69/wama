@@ -17,7 +17,7 @@ import json
 import sys
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.core.management import call_command
 from io import StringIO
 from pathlib import Path
@@ -1480,6 +1480,39 @@ class ProposalCarriesOnlyWhatItOwnsTest(SimpleTestCase):
         self.assertEqual(1, len(concerns))
 
 
+class BackendRoleKnowsItsEngineLibraryTest(TestCase):
+    """2026-12-02 (Voice Isolator) : the role wrote `REQUIRED_PACKAGES = ["inworld-voice-isolation"]`
+    — the DISTRIBUTION name — and announced a vendored engine : it had received the weights'
+    snapshot only. The facts of the engine's pip library are MEASURED and handed to it : the name
+    it imports as, read on the installed package."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.role = _charger('run_backend')
+
+    def test_an_installed_library_says_the_name_it_imports_as(self):
+        import importlib.metadata as im
+        from wama.common.models import Library
+        # `python-dateutil` imports as `dateutil` : the very gap between the two names.
+        version = im.version('python-dateutil')
+        Library.objects.create(key='probe-engine', name='probe', is_allowed=True,
+                               pip_spec=f'python-dateutil=={version}')
+        material = self.role.pip_engine_material('probe-engine')
+        self.assertIn("S'IMPORTE sous : dateutil", material)
+        self.assertIn("REQUIRED_PACKAGES = ['dateutil']", material)
+        self.assertIn(f"PIP_PACKAGES = ['python-dateutil=={version}']", material)
+        self.assertIn("PAS un moteur vendorisé", material)
+        self.assertIn('CODE DE LA LIBRAIRIE : dateutil/__init__.py', material)
+
+    def test_a_library_not_installed_yet_says_so_and_no_library_says_nothing(self):
+        from wama.common.models import Library
+        Library.objects.create(key='absent-engine', name='absent', is_allowed=True,
+                               pip_spec='a-dist-nobody-installed==1.0')
+        self.assertIn('PAS ENCORE installée', self.role.pip_engine_material('absent-engine'))
+        self.assertEqual('', self.role.pip_engine_material('an-engine-without-library'))
+
+
 class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
     """Le rôle `backend` se reprend UNE fois sur le verdict de ses contrôles (2026-11-08).
 
@@ -1522,6 +1555,7 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
                 mock.patch.object(role, 'neighbours', return_value=[]), \
                 mock.patch.object(role, 'model_material', return_value='SNAPSHOT'), \
                 mock.patch.object(role, 'vendor_material', return_value=''), \
+                mock.patch.object(role, 'pip_engine_material', return_value=''), \
                 mock.patch.object(role, 'base_excerpt', return_value=''), \
                 mock.patch.object(role, '_read', return_value=''), \
                 mock.patch.object(role, 'resolve_model', return_value='m'), \

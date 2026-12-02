@@ -220,6 +220,123 @@ class InstallLibraryTest(TestCase):
         self.assertEqual(lib.installed_version, version)
 
 
+class TheVenvIsNotMovedTest(TestCase):
+    """2026-12-02 (`inworld-voice-isolation`) : the real installation went straight to pip, which
+    « satisfied » torch's pin by taking `nvidia-nccl-cu12` from 2.30.4 down to 2.27.5 under the
+    running services. The simulation existed, for a PLAN only. It now runs in the executor, before
+    pip, and what would move an installed package is refused ; the same simulation tells the
+    `librarian` role which constraint the manifest needs. No pip is executed here."""
+
+    def _pip(self, would_install):
+        """A scripted pip : `would_install(cmd) -> 'Would install …' line` ; every call recorded."""
+        from unittest.mock import MagicMock
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(list(cmd))
+            if '--dry-run' in cmd:
+                return MagicMock(returncode=0, stdout=would_install(cmd), stderr='')
+            return MagicMock(returncode=0, stdout='Successfully installed probe-lib-1.0', stderr='')
+        return calls, run
+
+    @staticmethod
+    def _installed():
+        import importlib.metadata as im
+        return im.version('django')
+
+    def _library(self, **constraints):
+        return Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                      is_allowed=True, constraints=constraints)
+
+    def test_an_installation_that_would_move_an_installed_package_is_refused_before_pip(self):
+        from unittest.mock import patch
+        self._library()
+        calls, run = self._pip(lambda cmd: 'Would install probe-lib-1.0 Django-0.0.1')
+        with patch('subprocess.run', side_effect=run), \
+                patch('wama.model_manager.services.model_installer._replay_patches') as patches:
+            res = install_library('probe-lib', apply=True)
+        self.assertFalse(res['ok'])
+        self.assertIn(f'Django {self._installed()} → 0.0.1', res['error'])
+        self.assertIn('constraints.no_deps', res['error'], 'the remedy is named')
+        self.assertEqual(['Django'], [m['paquet'] for m in res['moved']])
+        self.assertEqual(['Django'], [m['paquet'] for m in res['plan']['simulation']['retrogradations']])
+        self.assertEqual([], [c for c in calls if '--dry-run' not in c], 'pip never installed')
+        patches.assert_not_called()
+        self.assertFalse(Library.objects.get(key='probe-lib').is_installed)
+
+    def test_what_moves_nothing_is_installed_and_the_log_says_what_pip_wrote(self):
+        """Contre-épreuve : the library itself and a NEW package are no move."""
+        from unittest.mock import patch
+        from wama.model_manager.models import InstallEvent
+        self._library()
+        calls, run = self._pip(lambda cmd: 'Would install probe-lib-1.0 a-brand-new-dist-2.0')
+        with patch('subprocess.run', side_effect=run), \
+                patch('wama.model_manager.services.model_installer._replay_patches',
+                      return_value={'ok': True}), \
+                patch('importlib.metadata.version',
+                      side_effect=self._versions(lambda: any('--dry-run' not in c for c in calls))):
+            res = install_library('probe-lib', apply=True)
+        self.assertTrue(res['ok'], res)
+        self.assertEqual(1, len([c for c in calls if '--dry-run' not in c]))
+        self.assertEqual(['probe-lib-1.0'], InstallEvent.objects.get(key='probe-lib').detail['installed'])
+
+    @staticmethod
+    def _versions(installed):
+        """`importlib.metadata.version` where the probe library appears once pip really ran
+        (`installed()`) — every other distribution is read for real."""
+        import importlib.metadata as im
+        real = im.version
+
+        def version(name):
+            if name != 'probe-lib':
+                return real(name)
+            if installed():
+                return '1.0'
+            raise im.PackageNotFoundError(name)
+        return version
+
+    def test_a_simulation_that_fails_installs_nothing(self):
+        from unittest.mock import MagicMock, patch
+        self._library()
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(list(cmd))
+            return MagicMock(returncode=1, stdout='', stderr='No matching distribution')
+        with patch('subprocess.run', side_effect=run):
+            res = install_library('probe-lib', apply=True)
+        self.assertFalse(res['ok'])
+        self.assertIn('simulation impossible', res['error'])
+        self.assertEqual(1, len(calls), 'the dry run only')
+
+    def test_the_constraint_a_manifest_needs_is_computed_from_the_simulation(self):
+        from unittest.mock import patch
+        from wama.model_manager.services.model_installer import settle_library_constraints
+        moving = 'Would install probe-lib-1.0 Django-0.0.1'
+        cases = {
+            'nothing moves : nothing to declare':
+                (lambda cmd: 'Would install probe-lib-1.0', {}),
+            'its dependencies are there in other versions : no_deps':
+                (lambda cmd: 'Would install probe-lib-1.0' if '--no-deps' in cmd else moving,
+                 {'no_deps': True}),
+            'it brings a new package too : the moved ones are pinned':
+                (lambda cmd: ('Would install probe-lib-1.0 a-brand-new-dist-2.0' if '-c' in cmd
+                              else moving + ' a-brand-new-dist-2.0'),
+                 {'pip': [f'Django=={self._installed()}']}),
+            'neither resolves it : nothing mechanical, said':
+                (lambda cmd: moving + ' a-brand-new-dist-2.0', {}),
+        }
+        for case, (would_install, wanted) in cases.items():
+            with self.subTest(case=case):
+                calls, run = self._pip(would_install)
+                with patch('subprocess.run', side_effect=run):
+                    settled = settle_library_constraints('probe-lib==1.0')
+                self.assertEqual(wanted, settled['constraints'])
+                self.assertTrue(all('--dry-run' in c for c in calls), 'simulations only')
+                self.assertEqual(bool(settled['note']), 'nothing moves' not in case)
+        self.assertIn('décision humaine', settled['note'])
+
+
 class UninstallLibraryTest(TestCase):
     """2026-10-23 : the counterpart of `install_library` (Fabien : remove AirLLM « proprement, par
     les mécanismes de WAMA »). Same contract — a plan without effect, the kill switch, the dated

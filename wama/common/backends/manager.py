@@ -106,6 +106,20 @@ def _executable(cls) -> bool:
     return ok
 
 
+def engine_missing_packages(engine: str) -> list:
+    """Les paquets que le backend DÉCLARÉ du moteur `engine` exige et qui ne s'importent pas —
+    [] quand aucun backend ne le déclare (rien à installer : il faut l'écrire) ou quand tout est
+    là. La moitié « librairie » du verdict de `backend_missing`."""
+    declared = engine_backends().get(engine)
+    if declared is None:
+        return []
+    try:
+        return list(getattr(declared, 'missing_packages', lambda: [])() or [])
+    except Exception:
+        logger.debug("[engines] paquets du moteur %s illisibles", engine, exc_info=True)
+        return []
+
+
 def known_engines() -> set:
     """Moteurs réellement EXÉCUTABLES — inventaires relus à CHAQUE appel (ré-autorisation
     auto) ; le verdict d'importabilité par classe est mémoïsé une minute (cf. ci-dessus).
@@ -546,6 +560,15 @@ def backend_missing(model) -> Optional[str]:
     engine = runtime.get('engine') or ''
     if engine:
         if engine not in known_engines():
+            # Deux raisons que ce message CONFONDAIT (2026-12-02, `inworld-voice-isolation`) :
+            # aucun backend ne déclare ce moteur — le geste est d'en écrire un —, ou un backend le
+            # déclare et ses paquets ne s'importent pas — le geste est d'installer la librairie.
+            # Sous « sans backend installé », l'assistant puis le plan d'intégration renvoyaient
+            # au backend, qui existait.
+            missing = engine_missing_packages(engine)
+            if missing:
+                return (f"moteur « {engine} » : son backend existe, ses paquets ne s'importent "
+                        f"pas ({', '.join(missing)})")
             return f"moteur « {engine} » sans backend installé"
         return _unserved_by_task_contract(model, engine)
     # ⚠⚠ AUCUN MOTEUR DÉCLARÉ — la permissivité est LEVÉE pour le seul cas sans route (décision

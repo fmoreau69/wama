@@ -770,6 +770,12 @@ TASK_CONTRACTS = {
     # LIANT : `torch` n'est pas un moteur, mais `demucs` pourrait servir une autre tâche un jour —
     # c'est ce contrat qui borne le séparateur à la sienne.
     'audio-source-separation': ('source_separation_base', 'SourceSeparationBackend', True),
+    # RESTAURATION AUDIO (2026-12-02) : le contrat des deux moteurs de l'enhancer (Resemble,
+    # DeepFilterNet) et de tout modèle `audio-enhance` qui arrive par la route (Voice Isolator).
+    # NON liant pour l'instant : les deux lignes de catalogue se résolvent par leur moteur, comme
+    # avant, et leurs classes ne nomment pas encore leurs modèles — le rendre liant se décide
+    # après une mesure du catalogue (la règle de l'en-tête de cette table).
+    'audio-enhance': ('audio_enhancement_base', 'AudioEnhancementBackend', False),
     'transcription': ('speech_to_text_base', 'SpeechToTextBackend', True),
     # 2026-11-06 : la langue PARLÉE d'un audio (Whisper tiny, la sonde du transcriber), chargée
     # jusque-là hors du contrat par `spoken_language`. LIANT : `faster-whisper` est le moteur de

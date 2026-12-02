@@ -405,7 +405,7 @@ class QwenAsrAvailabilityTest(TestCase):
 
     def test_the_runtime_is_declared_and_installed_without_its_pins(self):
         """`qwen-asr` pins accelerate==1.12.0 (unused by its code) and demo deps: honouring them
-        would move SHARED venv packages. The declaration is what `ensure_backend_deps` reads."""
+        would move SHARED venv packages. The declaration is what its `library` manifest carries (`constraints.no_deps`)."""
         from wama.common.backends.qwen_asr_backend import QwenASRBackend
         self.assertIn('qwen_asr', QwenASRBackend.REQUIRED_PACKAGES)
         self.assertEqual(['qwen-asr==0.0.6'], QwenASRBackend.pip_install_spec())

@@ -183,6 +183,27 @@ def main():
                          + (' — ' + ', '.join(f"{c['requirement']} (venv {c['installed']})"
                                               for c in deps_verdict['conflicts'][:4])
                             if deps_verdict['conflicts'] else ''))
+    # Les CONTRAINTES d'installation se CALCULENT par simulation (2026-12-02), elles ne se devinent
+    # pas : `requirements_verdict` range « satisfaite » une exigence comme `torch>=2.1` sans suivre
+    # les épingles de torch — le manifeste d'`inworld-voice-isolation` est sorti `constraints: {}`,
+    # et son installation a ramené `nvidia-nccl-cu12` de 2.30.4 à 2.27.5 sous les services en
+    # marche. La même simulation que l'installeur jouera (`pip --dry-run`) dit ce qui bougerait ;
+    # `no_deps` ou les versions figées se posent ici, mécaniquement, pour le canal pip.
+    simulation = None
+    pip_spec = ((manifest.get('body') or {}).get('install') or {}).get('pip') or ''
+    if pip_spec:
+        from wama.model_manager.services.model_installer import settle_library_constraints
+        settled = settle_library_constraints(pip_spec)
+        simulation = settled.get('simulation')
+        if settled.get('note'):
+            notes.append(settled['note'])
+        if settled.get('constraints'):
+            body = manifest.setdefault('body', {})
+            body['constraints'] = {**(body.get('constraints') or {}), **settled['constraints']}
+            # Un manifeste qui PORTE des contraintes est autoré : ré-extrait du paquet installé,
+            # il les perdrait (`builtin.library.corpus_library_manifest`).
+            manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
+
     from wama.common.manifests.ingest import validate
     erreurs = list(validate(manifest) or [])
 
@@ -216,6 +237,7 @@ def main():
         'divergences_vs_mecanique': divergences,
         'install_channel_notes': notes,
         'requirements_verdict': deps_verdict,
+        'install_simulation': simulation,
         'manifest': manifest,
     }, ensure_ascii=False, indent=2), encoding='utf-8')
 

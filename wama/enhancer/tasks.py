@@ -253,13 +253,13 @@ def _enhance_audio(ae, ctx):
     from wama.common.utils.auto_model import is_auto, quality_intent_of
     from wama.common.utils.work_dir import work_dir
     from wama.common.backends.manager import route_for_nature
-    from .utils.auto_model import audio_nfe
+    from .utils.auto_model import audio_nfe, reads_quality
 
     from wama.common.utils.model_keys import model_id
     route = route_for_nature(__package__, 'audio')
     input_path = ae.input_file.path
     engine = _audio_engine(ae)                     # clé de catalogue (route F4b ⑤)
-    name = model_id(engine)                        # l'identifiant : ce que le moteur commun lit
+    name = model_id(engine)                        # l'identifiant : le nom du fichier, l'ETA
     nfe = audio_nfe(ae, engine)
     # Le NOM porte l'identifiant (comme la branche média) : `resemble`, pas `enhancer-resemble`.
     storage_name, _path = ctx.output_place('.wav', model=name, source_name=input_path,
@@ -268,13 +268,13 @@ def _enhance_audio(ae, ctx):
     if is_auto(ae.engine):
         ctx.console(f"[Enhancer] 🧠 Auto → {engine} (VRAM libre au lancement, curseur qualité "
                     f"{quality_intent_of(ae, 'enhancer')}/100"
-                    + (f", NFE {nfe}" if name == 'resemble' else '') + ')')
+                    + (f", NFE {nfe}" if reads_quality(engine) else '') + ')')
     ctx.console(f"Traitement audio: {ae.get_input_filename()} ({engine})")
     ctx.progress(5)
 
     options = {
-        # Le backend reçoit l'IDENTIFIANT du moteur (`run_audio_enhancement(engine='resemble')`).
-        'engine': name,
+        # La CLÉ du modèle : la route atteint son moteur par elle (`restore_audio`, 2026-12-02).
+        'model': engine,
         'mode': ae.mode,
         'denoising_strength': float(ae.denoising_strength),
         'quality': nfe,

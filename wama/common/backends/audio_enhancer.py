@@ -16,7 +16,7 @@ import logging
 import os
 from typing import Literal, Optional
 
-from wama.common.backends.base import BaseModelBackend
+from wama.common.backends.audio_enhancement_base import AudioEnhancementBackend
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +115,7 @@ def _require_installed(key: str, name: str) -> None:
 # Resemble Enhance backend
 # ---------------------------------------------------------------------------
 
-class ResembleEnhanceBackend(BaseModelBackend):
+class ResembleEnhanceBackend(AudioEnhancementBackend):
     """
     Resemble Enhance — dual-stage speech enhancement (MIT).
 
@@ -133,11 +133,9 @@ class ResembleEnhanceBackend(BaseModelBackend):
     dans son propre paquet (R208).
     """
 
-    #: Moteur piloté (contrat commun). ⚠ Déclaré le 2026-09-06 : cette classe vit HORS
-    #: du paquet `backends/`, donc le registre ne la voit pas et l'invariant « tout
-    #: backend concret déclare ENGINE » ne pouvait pas la rattraper — angle mort mesuré
-    #: ce jour. La déclaration est posée MAINTENANT pour que le déplacement à venir
-    #: n'ait plus qu'à déplacer.
+    #: Moteur piloté : celui que ses lignes de catalogue déclarent (`composition.runtime.engine`).
+    #: La classe est au contrat de la tâche `audio-enhance` depuis le 2026-12-02 ; tout appelant
+    #: l'atteint par la clé du modèle (`audio_enhancement_base.restore_audio`).
     ENGINE = 'resemble-enhance'
     REQUIRED_PACKAGES = ['resemble_enhance']
     recommended_vram_gb = 6.0
@@ -196,13 +194,13 @@ class ResembleEnhanceBackend(BaseModelBackend):
 
     def enhance(
         self,
-        input_path: str,
+        work_audio: str,
         output_path: str,
-        mode: Literal["both", "denoise", "enhance"] = "both",
-        denoising_strength: float = 0.5,
-        nfe: int = 64,
         progress_callback=None,
         kept=None,
+        mode: Literal["both", "denoise", "enhance"] = "both",
+        denoising_strength: float = 0.5,
+        quality: int = 64,
     ) -> str:
         """
         Enhance speech audio with Resemble Enhance.
@@ -211,11 +209,11 @@ class ResembleEnhanceBackend(BaseModelBackend):
         bout ; None ou [] : le fichier entier.
 
         Args:
-            input_path:         Path to input audio file
+            work_audio:         Path to input audio file (the port's name, the contract's)
             output_path:        Path to output WAV file
             mode:               'both' (denoise+enhance), 'denoise', 'enhance'
             denoising_strength: tau parameter 0.0–1.0 (denoising amount)
-            nfe:                Number of function evaluations (32=fast, 64=balanced, 128=best)
+            quality:            Number of function evaluations, NFE (32=fast, 64=balanced, 128=best)
             progress_callback:  Optional 0–100 progress function
 
         Returns:
@@ -224,6 +222,9 @@ class ResembleEnhanceBackend(BaseModelBackend):
         import torchaudio  # already patched at module load; import for local reference
 
         device = self._get_device()
+        nfe = int(quality or 64)
+        mode = str(mode or 'both')
+        denoising_strength = float(denoising_strength or 0.0)
         logger.info(f"[ResembleEnhance] device={device}, mode={mode}, nfe={nfe}, tau={denoising_strength}")
 
         if progress_callback:
@@ -235,10 +236,10 @@ class ResembleEnhanceBackend(BaseModelBackend):
             import torch
 
             from wama.common.utils.audio_decode import decode_kept, native_audio
-            sr = native_audio(input_path)[0]
-            audio = torch.from_numpy(decode_kept(input_path, sr, kept, channels=1))
+            sr = native_audio(work_audio)[0]
+            audio = torch.from_numpy(decode_kept(work_audio, sr, kept, channels=1))
         else:
-            audio, sr = torchaudio.load(input_path)
+            audio, sr = torchaudio.load(work_audio)
         logger.info(f"[ResembleEnhance] Input: sr={sr}, shape={audio.shape}")
 
         # Mono
@@ -289,19 +290,18 @@ class ResembleEnhanceBackend(BaseModelBackend):
 # DeepFilterNet 3 backend
 # ---------------------------------------------------------------------------
 
-class DeepFilterNetBackend(BaseModelBackend):
+class DeepFilterNetBackend(AudioEnhancementBackend):
     """
     DeepFilterNet 3 — real-time speech noise suppression (MIT).
 
     Ultra-fast, <1 GB VRAM, supports up to 48 kHz, streaming-capable.
-    Garde le modèle en mémoire (keep_loaded) ; singleton via get_deepfilternet_backend().
+    Garde le modèle en mémoire (keep_loaded) : la porte commune tient UNE instance par classe
+    (`manager.backend_instance_for_key`), partagée par l'enhancer, le transcriber et le converter.
     """
 
-    #: Moteur piloté (contrat commun). ⚠ Déclaré le 2026-09-06 : cette classe vit HORS
-    #: du paquet `backends/`, donc le registre ne la voit pas et l'invariant « tout
-    #: backend concret déclare ENGINE » ne pouvait pas la rattraper — angle mort mesuré
-    #: ce jour. La déclaration est posée MAINTENANT pour que le déplacement à venir
-    #: n'ait plus qu'à déplacer.
+    #: Moteur piloté : celui que ses lignes de catalogue déclarent (`composition.runtime.engine`).
+    #: La classe est au contrat de la tâche `audio-enhance` depuis le 2026-12-02 ; tout appelant
+    #: l'atteint par la clé du modèle (`audio_enhancement_base.restore_audio`).
     ENGINE = 'deepfilternet'
     REQUIRED_PACKAGES = ['df']
     recommended_vram_gb = 1.0
@@ -365,11 +365,11 @@ class DeepFilterNetBackend(BaseModelBackend):
 
     def enhance(
         self,
-        input_path: str,
+        work_audio: str,
         output_path: str,
         progress_callback=None,
-        mono: bool = False,
         kept=None,
+        mono: bool = False,
     ) -> str:
         """
         Enhance speech audio with DeepFilterNet 3.
@@ -378,7 +378,7 @@ class DeepFilterNetBackend(BaseModelBackend):
         bout ; le seuil du fenêtrage se lit sur leur durée. None ou [] : le fichier entier.
 
         Args:
-            input_path:        Path to input audio file
+            work_audio:        Path to input audio file
             output_path:       Path to output WAV file
             progress_callback: Optional 0–100 progress function
             mono:              True → downmix mono AVANT débruitage (moitié moins de RAM,
@@ -399,13 +399,13 @@ class DeepFilterNetBackend(BaseModelBackend):
 
         from wama.common.utils.audio_decode import probe_duration_seconds
         from wama.common.utils.intervals import total_length
-        duration = probe_duration_seconds(input_path) or 0.0
+        duration = probe_duration_seconds(work_audio) or 0.0
         heard = total_length(kept) if kept else duration
         if heard > self.LONG_AUDIO_THRESHOLD_S:
             if not mono:
                 logger.warning(f"[DeepFilterNet] Son long ({heard / 60:.0f} min) → "
                                "débruitage fenêtré, sortie MONO (garde-fou mémoire)")
-            return self._enhance_windowed(input_path, output_path, duration, progress_callback,
+            return self._enhance_windowed(work_audio, output_path, duration, progress_callback,
                                           kept=kept)
 
         from df.enhance import enhance as df_enhance, load_audio, save_audio
@@ -416,11 +416,11 @@ class DeepFilterNetBackend(BaseModelBackend):
             import torch
 
             from wama.common.utils.audio_decode import decode_kept, native_audio
-            channels = native_audio(input_path)[1]
-            audio = torch.from_numpy(decode_kept(input_path, self._df_state.sr(), kept,
+            channels = native_audio(work_audio)[1]
+            audio = torch.from_numpy(decode_kept(work_audio, self._df_state.sr(), kept,
                                                  channels=channels))
         else:
-            audio, _ = load_audio(input_path, sr=self._df_state.sr())
+            audio, _ = load_audio(work_audio, sr=self._df_state.sr())
         if mono and audio.shape[0] > 1:
             audio = audio.mean(dim=0, keepdim=True)
         logger.info(f"[DeepFilterNet] Input: sr={self._df_state.sr()}, shape={audio.shape}")
@@ -441,7 +441,7 @@ class DeepFilterNetBackend(BaseModelBackend):
 
         return output_path
 
-    def _enhance_windowed(self, input_path: str, output_path: str, duration: float,
+    def _enhance_windowed(self, work_audio: str, output_path: str, duration: float,
                           progress_callback=None, kept=None) -> str:
         """
         Débruitage d'un long média par fenêtres, disque → disque (RAM constante). Sous une coupe
@@ -482,7 +482,7 @@ class DeepFilterNetBackend(BaseModelBackend):
                     # peut être un peu courte) ; dans une plage gardée, jamais au-delà de sa fin.
                     span = (self.WINDOW_S + self.WINDOW_OVERLAP_S if has_next or not kept
                             else high - start)
-                    chunk, _ = decode_window(input_path, target_sr=sr, start_s=start,
+                    chunk, _ = decode_window(work_audio, target_sr=sr, start_s=start,
                                              duration_s=span, mono=True)
                     if chunk.size == 0:
                         break
@@ -525,76 +525,27 @@ class DeepFilterNetBackend(BaseModelBackend):
         gc.collect()
 
 
-# ---------------------------------------------------------------------------
-# Singleton DeepFilterNet (keep_loaded) — partagé enhancer + transcriber
-# ---------------------------------------------------------------------------
-# DeepFilterNet est minuscule (<1 Go VRAM) : on garde l'instance chargée et on
-# la réutilise entre tâches (et entre apps). Évite de recharger le modèle à
-# chaque fichier d'un batch. Cohabite sans problème avec l'ASR (Whisper) en VRAM.
-
-_DFN_SINGLETON = None
-
+# ── TRANSITION jusqu'à la relance de WAMA (2026-12-02) ───────────────────────────────────────────
+# Le code EN SERVICE (workers démarrés avant ce portage) appelle encore ces deux noms et importe ce
+# module à la demande, donc LE FICHIER DE L'ARBRE : sans eux, une restauration audio lancée avant la
+# relance échouerait (le précédent du matin même, `card_activity.forget`). Ils passent par la porte
+# de la tâche. À RETIRER après la relance : aucun appelant dans le code de l'arbre.
 
 def get_deepfilternet_backend():
-    """Retourne l'instance DeepFilterNet partagée (chargée à la 1ʳᵉ demande)."""
-    global _DFN_SINGLETON
-    if _DFN_SINGLETON is None:
-        _DFN_SINGLETON = DeepFilterNetBackend()
-    return _DFN_SINGLETON
+    """Transition : l'instance partagée de DeepFilterNet — celle de la porte commune (une par
+    classe, `manager.backend_instance_for_key`)."""
+    from wama.common.backends.manager import backend_instance_for_key
+    return backend_instance_for_key(DEEPFILTERNET_KEY)
 
 
-# ---------------------------------------------------------------------------
-# Routing helper
-# ---------------------------------------------------------------------------
-
-def run_audio_enhancement(
-    input_path: str,
-    output_path: str,
-    engine: str = "resemble",
-    mode: str = "both",
-    denoising_strength: float = 0.5,
-    quality: int = 64,
-    progress_callback=None,
-    kept=None,
-) -> str:
-    """
-    Route to the correct audio enhancement engine. `kept` : the card's kept ranges (its cut) —
-    only they are processed, end to end.
-
-    Args:
-        input_path:         Input audio file path
-        output_path:        Output audio file path (WAV)
-        engine:             'resemble' | 'deepfilternet'
-        mode:               'both' | 'denoise' | 'enhance'  (Resemble only)
-        denoising_strength: 0.0–1.0  (Resemble only)
-        quality:            NFE 32/64/128  (Resemble only)
-        progress_callback:  Optional 0–100 progress function
-
-    Returns:
-        output_path on success
-    """
-    if engine == "deepfilternet":
-        if not DeepFilterNetBackend.is_available():
-            raise RuntimeError(
-                "DeepFilterNet non installé — par la route library : "
-                "python manage.py install_library DeepFilterNet"
-            )
-        backend = get_deepfilternet_backend()  # singleton keep_loaded
-        return backend.enhance(input_path, output_path, progress_callback=progress_callback,
-                               kept=kept)
-
-    else:  # resemble (default)
-        if not ResembleEnhanceBackend.is_available():
-            raise RuntimeError(
-                "Resemble Enhance non installé — par la route library : "
-                "python manage.py install_library resemble-enhance"
-            )
-        backend = ResembleEnhanceBackend()
-        return backend.enhance(
-            input_path, output_path,
-            mode=mode,
-            denoising_strength=denoising_strength,
-            nfe=quality,
-            progress_callback=progress_callback,
-            kept=kept,
-        )
+def run_audio_enhancement(input_path: str, output_path: str, engine: str = "resemble",
+                          mode: str = "both", denoising_strength: float = 0.5, quality: int = 64,
+                          progress_callback=None, kept=None) -> str:
+    """Transition : l'ancien aiguillage par identifiant de moteur, rendu à la porte par CLÉ
+    (`audio_enhancement_base.restore_audio`). Un identifiant nu se lit dans l'espace de
+    l'enhancer, comme la colonne d'un élément d'avant la route F4b."""
+    from wama.common.backends.audio_enhancement_base import restore_audio
+    from wama.common.utils.model_keys import catalog_key
+    return restore_audio(catalog_key(engine, 'enhancer'), input_path, output_path,
+                         progress_callback=progress_callback, kept=kept, mode=mode,
+                         denoising_strength=denoising_strength, quality=quality)

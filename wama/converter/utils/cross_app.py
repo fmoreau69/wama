@@ -2,7 +2,7 @@
 Post-traitement cross-app du converter (wiring Phase 2 — ROADMAP §Converter, 2026-08-18).
 
 POLITIQUE ici (quelles options, sur quel media_type, dans quel ordre) ; MÉCANISMES = les
-fonctions inline de l'enhancer (`upscale_image_file`, `run_audio_enhancement`) — même
+fonctions inline de l'enhancer (`upscale_image_file`, la porte audio `restore_audio`) — même
 convention d'appel direct inter-apps que `apply_inline_conversion` dans l'autre sens
 (4 apps importent déjà le converter inline).
 
@@ -102,7 +102,8 @@ def _enhance_audio_file(job, xa, output_path, console, progress, ensure_model=No
     if not xa.get('audio_enhance'):
         return
     _ensure_denoiser(ensure_model)
-    from wama.common.backends.audio_enhancer import run_audio_enhancement
+    from wama.common.backends.audio_enhancement_base import restore_audio
+    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
 
     console("Post-traitement IA : enhancement audio (DeepFilterNet)…")
     fd, tmp_wav = tempfile.mkstemp(prefix='wama_xa_', suffix='.wav')
@@ -111,8 +112,8 @@ def _enhance_audio_file(job, xa, output_path, console, progress, ensure_model=No
                                    suffix=f".{(job.output_format or 'wav').lower()}")
     os.close(fd)
     try:
-        run_audio_enhancement(output_path, tmp_wav, engine='deepfilternet',
-                              progress_callback=lambda p: progress(90 + int(p * 0.05)))
+        restore_audio(DEEPFILTERNET_KEY, output_path, tmp_wav,
+                      progress_callback=lambda p: progress(90 + int(p * 0.05)))
         fmt = (job.output_format or '').lower()
         if fmt in ('', 'wav'):
             os.replace(tmp_wav, output_path)
@@ -146,7 +147,8 @@ def _enhance_video_audio(xa, output_path, console, progress, ensure_model=None):
         return
 
     _ensure_denoiser(ensure_model)
-    from wama.common.backends.audio_enhancer import run_audio_enhancement
+    from wama.common.backends.audio_enhancement_base import restore_audio
+    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
     console("Post-traitement IA : enhancement de la piste audio (DeepFilterNet)…")
     _ff = get_ffmpeg_exe()
     ext = os.path.splitext(output_path)[1].lower() or '.mp4'
@@ -165,8 +167,8 @@ def _enhance_video_audio(xa, output_path, console, progress, ensure_model=None):
             raise RuntimeError(f"Extraction de la piste audio échouée : {r.stderr[-400:]}")
         progress(92)
 
-        run_audio_enhancement(raw_wav, enh_wav, engine='deepfilternet',
-                              progress_callback=lambda p: progress(92 + int(p * 0.04)))
+        restore_audio(DEEPFILTERNET_KEY, raw_wav, enh_wav,
+                      progress_callback=lambda p: progress(92 + int(p * 0.04)))
 
         acodec = 'libopus' if ext == '.webm' else 'aac'
         r = subprocess.run(

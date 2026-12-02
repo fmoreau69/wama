@@ -3073,7 +3073,7 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     ⚠️ Installer des paquets arbitraires est une surface de risque → à déclencher sur VALIDATION
     HUMAINE uniquement, jamais en auto — et depuis le 2026-08-31 les verrous syntaxiques
     (`pip_spec_error` : pin exact, PyPI par nom) + kill switch s'appliquent à TOUS les
-    appelants, y compris `ensure_backend_deps`. Retourne {ok, installed, error}.
+    appelants. Retourne {ok, installed, written, simulation, error}.
     """
     import subprocess
     import sys
@@ -3087,6 +3087,21 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     refus = [e for e in (pip_spec_error(p) for p in pkgs) if e] + pip_constraint_errors(constraints)
     if refus:
         return {'ok': False, 'installed': [], 'error': ' ; '.join(refus)}
+    # LA GARDE DU VENV (2026-12-02) : simuler ce que l'installation ENTRAÎNERAIT, et refuser ce qui
+    # déplacerait un paquet déjà installé. La simulation existait (`simuler_installation`, 09/07)
+    # mais ne tournait que pour un PLAN : l'installation réelle allait droit à pip. Vécu ce jour —
+    # `inworld-voice-isolation` (qui exige `torch>=2.1`) a fait « satisfaire » l'épingle de torch
+    # en ramenant `nvidia-nccl-cu12` de 2.30.4 à 2.27.5, et `libnccl.so.2`, réécrit sous seize
+    # processus qui le tenaient en mémoire, a cassé `import torch` dans tout processus neuf.
+    # Posée dans l'EXÉCUTEUR : tout appelant y passe (`install_library`, et ses jumeaux à venir).
+    simulations = {}
+    for spec in pkgs:
+        simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps)
+        simulations[spec] = simulation
+        refusal = moved_refusal(simulation, spec)
+        if refusal:
+            return {'ok': False, 'installed': [], 'error': refusal, 'simulation': simulation,
+                    'moved': moved_packages(simulation, spec)}
     constraints_path = None
     try:
         # `--no-deps` (2026-09-03) : un pin AMONT trop serré ne doit pas rétrograder une
@@ -3114,35 +3129,18 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
                 invalidate_engine_cache()
             except Exception:
                 pass
-            return {'ok': True, 'installed': pkgs}
+            # Ce que pip a RÉELLEMENT écrit (sa ligne « Successfully installed … ») : la sortie
+            # était jetée au succès, rien ne permettait de savoir après coup ce qui avait bougé.
+            written = next((line[len('Successfully installed '):].split()
+                            for line in reversed((proc.stdout or '').splitlines())
+                            if line.startswith('Successfully installed ')), [])
+            return {'ok': True, 'installed': pkgs, 'written': written,
+                    'simulation': simulations.get(pkgs[0]) if len(pkgs) == 1 else simulations}
         return {'ok': False, 'installed': [], 'error': (proc.stderr or '')[-2000:]}
     except Exception as e:
         return {'ok': False, 'installed': [], 'error': f"{type(e).__name__}: {e}"}
     finally:
         _remove_file(constraints_path)
-
-
-def ensure_backend_deps(backend_cls, timeout: int = 1800) -> dict:
-    """
-    Installe les paquets manquants d'un backend (classe `BaseModelBackend`) si nécessaire.
-    Lit `missing_packages()` (import) et `pip_install_spec()` (noms pip). No-op si déjà dispo.
-    À appeler sur validation humaine (cf. pip_install_packages). Retourne {ok, installed, already}.
-    """
-    missing = backend_cls.missing_packages()
-    if not missing:
-        return {'ok': True, 'installed': [], 'already': True}
-    res = pip_install_packages(backend_cls.pip_install_spec(), timeout=timeout,
-                               no_deps=bool(getattr(backend_cls, 'PIP_NO_DEPS', False)))
-    res['already'] = False
-    # ⚠ REJEU DES PATCHES — post-étape OBLIGATOIRE de TOUT pip install (contrat
-    # `WAMA_MANIFEST_ARCHITECTURE §7` + règle AGENTS.md « patches de compatibilité venv »).
-    # Il manquait ICI (trouvé le 2026-09-03 en vérifiant la route « modèle → tire une
-    # librairie ») : le chemin LIBRAIRIE le rejouait, le chemin BACKEND non — or c'est le
-    # même venv et les mêmes patches (Higgs/transformers, df/torchaudio, xformers…), qu'un
-    # pip écrase EN SILENCE. Une garde se pose avec ses jumeaux.
-    if res.get('ok') and res.get('installed'):
-        res['patches'] = _replay_patches()
-    return res
 
 
 def _replay_patches() -> dict:
@@ -3233,6 +3231,96 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
             'sortie': (proc.stdout or '').strip()[-400:]}
 
 
+def _spec_dist(spec: str) -> str:
+    """La distribution que nomme un spec pip (« paquet[extra]==1.0 » → « paquet »), canonique."""
+    from packaging.utils import canonicalize_name
+    return canonicalize_name(str(spec or '').partition('==')[0].split('[', 1)[0].strip())
+
+
+def moved_packages(simulation: dict, spec: str = '') -> list:
+    """Les paquets DÉJÀ installés qu'une installation simulée DÉPLACERAIT (`retrogradations` de
+    `simuler_installation`) — la librairie demandée elle-même exceptée : la changer de version est
+    l'objet de la demande."""
+    from packaging.utils import canonicalize_name
+    own = _spec_dist(spec)
+    return [m for m in (simulation or {}).get('retrogradations') or []
+            if canonicalize_name(str(m.get('paquet') or '')) != own]
+
+
+def moved_refusal(simulation: dict, spec: str = '') -> str:
+    """Le REFUS d'une installation d'après sa simulation, ou '' : la simulation a échoué (pip ne
+    saurait pas davantage installer), ou elle déplacerait des paquets du venv. Le refus nomme
+    chaque paquet et le remède, qui se déclare au MANIFESTE de la librairie."""
+    if not (simulation or {}).get('ok'):
+        return ("simulation impossible, rien n'est installé : "
+                + str((simulation or {}).get('error') or 'pip --dry-run sans réponse'))
+    moved = moved_packages(simulation, spec)
+    if not moved:
+        return ''
+    said = ' ; '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
+    return (f"cette installation déplacerait des paquets déjà installés ({said}) — rien n'est "
+            "installé. Le venv de référence ne se déplace pas par ricochet : déclarer au manifeste "
+            "de la librairie `constraints.no_deps` (ses dépendances sont déjà là) ou "
+            "`constraints.pip` (les versions à ne pas bouger) — le rôle `librarian` les pose "
+            "d'après cette même simulation —, ou installer d'abord le paquet déplacé comme SA "
+            "propre librairie.")
+
+
+def settle_library_constraints(spec: str) -> dict:
+    """Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
+    calculées par simulation, jamais devinées : `{'constraints': {...}, 'note': str,
+    'simulation': {...}}`. `constraints` vide : rien à déclarer (ou rien de mécanique à proposer,
+    et la note le dit).
+
+    Le geste que douze manifestes ont reçu À LA MAIN après une simulation lue par un humain
+    (`rotary-embedding-torch`, `accelerate`…), rendu mécanique le 2026-12-02 pour le rôle
+    `librarian`, qui classait « satisfaites » des exigences dont il ne suivait pas les épingles :
+      1. simuler telle quelle : rien ne bouge → rien à déclarer ;
+      2. des paquets bougeraient et la librairie n'apporte AUCUN paquet neuf → `no_deps` (ses
+         dépendances sont là, dans d'autres versions que celles qu'un pin d'amont voudrait) ;
+      3. sinon figer les paquets qui bougeraient à leur version installée (`constraints.pip`) ;
+      4. si pip ne résout alors plus : rien de mécanique — une décision humaine, dite."""
+    import importlib.metadata as im
+
+    from packaging.utils import canonicalize_name
+
+    first = simuler_installation(spec)
+    if not first.get('ok'):
+        return {'constraints': {}, 'simulation': first,
+                'note': f"simulation impossible : {first.get('error')}"}
+    moved = moved_packages(first, spec)
+    if not moved:
+        return {'constraints': {}, 'simulation': first, 'note': ''}
+    said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
+    own = _spec_dist(spec)
+
+    def absent(item: str) -> bool:
+        name = canonicalize_name(item.rpartition('-')[0])
+        if not name or name == own:
+            return False
+        try:
+            im.version(name)
+        except im.PackageNotFoundError:
+            return True
+        return False
+    brings = [item for item in first.get('would_install') or [] if absent(item)]
+    if not brings:
+        alone = simuler_installation(spec, no_deps=True)
+        if alone.get('ok') and not moved_packages(alone, spec):
+            return {'constraints': {'no_deps': True}, 'simulation': alone,
+                    'note': f"`constraints.no_deps` posé : ses dépendances sont déjà installées, et "
+                            f"les résoudre déplacerait {said}"}
+    pins = [f"{m['paquet']}=={m['installee']}" for m in moved]
+    pinned = simuler_installation(spec, constraints=pins)
+    if pinned.get('ok') and not moved_packages(pinned, spec):
+        return {'constraints': {'pip': pins}, 'simulation': pinned,
+                'note': f"`constraints.pip` posé ({', '.join(pins)}) : sans lui l'installation "
+                        f"déplacerait {said}"}
+    return {'constraints': {}, 'simulation': first,
+            'note': f"l'installation déplacerait {said}, et ni `no_deps` ni des versions figées ne "
+                    "la résolvent : décision humaine (l'installeur la refusera telle quelle)"}
+
+
 def install_library(key: str, apply: bool = False, via: str = '') -> dict:
     """
     Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
@@ -3243,6 +3331,8 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
       • `apply=False` (défaut) = PLAN sans aucun effet ;
       • `is_allowed` (décision humaine, jamais posée par une projection) obligatoire ;
       • verrous syntaxiques (`pip_spec_error` : nom PyPI + pin exact) + kill switch ;
+      • l'installation réelle est SIMULÉE d'abord et refusée si elle déplaçait un paquet déjà
+        installé (`pip_install_packages`, `moved_refusal`, 2026-12-02) ;
       • post-étape : `patches/apply_patches.py` rejoué après toute installation réelle ;
       • version CONSTATÉE après coup (importlib.metadata) — un « pip ok » ne suffit pas ;
       • installe dans le venv COURANT = `venv_linux`, le venv de RÉFÉRENCE (runtime).
@@ -3310,9 +3400,13 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
         from .install_history import opened
         with opened('library', key, name=lib.name or key, via=via) as outcome:
             res = pip_install_packages([spec], constraints=constraints, no_deps=no_deps)
+            # La simulation que l'exécuteur a jouée AVANT pip : le plan d'une installation réelle
+            # la porte comme celui d'un plan seul (la même clé).
+            plan['simulation'] = res.get('simulation')
             if not res.get('ok'):
                 outcome.update({'ok': False, 'error': res.get('error')})
-                return {'ok': False, 'library': key, 'error': res.get('error'), 'plan': plan}
+                return {'ok': False, 'library': key, 'error': res.get('error'), 'plan': plan,
+                        **({'moved': res['moved']} if res.get('moved') else {})}
             patches = _replay_patches()
             try:
                 constat = im.version(nom_dist)
@@ -3324,7 +3418,8 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'patches': patches,
                         'error': error}
-            outcome.update({'ok': True, 'version': version_cible})
+            outcome.update({'ok': True, 'version': version_cible,
+                            'installed': res.get('written') or [spec]})
 
     lib.is_installed = True
     lib.installed_version = version_cible

@@ -92,7 +92,7 @@ class Qwen3TTSBackend(TTSBackend):
     supports_timestamps = False
 
     #: Noms d'IMPORT ≠ noms pip ; PINS EXACTS (forme exigée par `pip_install_packages`).
-    #: L'installation reste un geste humain (`ensure_backend_deps` sur GO).
+    #: L'installation reste un geste humain, par la route `library` (`install_library`).
     REQUIRED_PACKAGES = ['qwen_tts', 'sox']
     PIP_PACKAGES = ['qwen-tts==0.1.1', 'sox==1.5.0']
     #: ⚠ SANS ses dépendances — et c'est MESURÉ, pas supposé (2026-09-03, recadrage Fabien
