@@ -5098,8 +5098,8 @@ sont souvent les mêmes »*) ; puis B.
       jeu d'entraînement il rend une forme presque parfaite et des mètres faux d'un facteur constant
       (×6,87, quartiles 6,7–7,0). `Intel/zoedepth-kitti` publie `bin_configurations: [{name: nyu,
       max_depth: 10}]` — la borne du modèle d'INTÉRIEUR ; les auteurs entraînent et évaluent KITTI à
-      `max_depth: 80` (`isl-org/ZoeDepth`, `zoedepth/utils/config.py`). La profondeur est
-      proportionnelle à cette borne (`modeling_zoedepth.py:538,660`). Les constats « plafonne à
+      `max_depth: 80` (dépôt GitHub `isl-org/ZoeDepth`, configuration du jeu `kitti`). La profondeur est
+      proportionnelle à cette borne (module ZoeDepth de `transformers`, centres des intervalles). Les constats « plafonne à
       ~5 m », « aucun pixel juste au-delà de 5 m » et « pas une échelle » des mesures du 01/12
       décrivent donc la configuration, pas le modèle. Avec 80 m (modèle monté en mémoire, rien
       d'écrit) : meilleur que Depth Pro en conduite, 0,33 contre 0,21 sur DIODE extérieur, et
