@@ -835,6 +835,7 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
   - `safetensors_facts(path)` — `{'params': nombre de paramètres, 'dtypes': [...]}` lus dans l'EN-TÊTE seul d'un
   - `precision_of_files(revision, files_by_role) -> dict` — `{rôle: {'params', 'dtypes'}}` — la PRÉCISION de chaque composant, lue dans les en-têtes
   - `remote_precision(repo_id: str, files_by_role) -> dict` — JUMEAU DISTANT de `precision_of_files`, même forme `{rôle: {params, dtypes,
+  - `bare_name(text) -> str` — Un nom de dépôt ou une saisie réduits à leurs lettres et chiffres, sans casse — « Voice
   - `names_the_same_model(base_repo: str, variant_repo: str) -> bool` — Le dépôt `variant_repo` porte-t-il le NOM COMPLET du modèle `base_repo` (alphanumérique, sans
   - `quantized_variants(repo_id: str, limit: int=5) -> list[dict]` — Dépôts HF dérivés QUANTISÉS d'un modèle (GGUF/FP8/4-8bit/AWQ…), triés par téléchargements.
   - `family_members(repo_id: str, api=None, memo: dict | None=None)` — Les membres de la FAMILLE OFFICIELLE d'un modèle — les autres modèles que son AUTEUR relie à
@@ -2705,6 +2706,7 @@ Inventaire des moteurs de WAMA, dérivé À CHAQUE AFFICHAGE des déclarations `
   - `class AppBackends`
   - `inventory() -> List[AppBackends]` — Le vivier, DÉRIVÉ à l'appel. Une app = une entrée ; jamais de nom d'app en dur ici.
   - `summary() -> dict` — Chiffres de tête de page + le vivier. Aucun compteur recopié ailleurs (un chiffre vit
+  - `forget_declared_engines() -> None` — Les moteurs déclarés ont CHANGÉ sans redémarrage — « Valider » vient d'écrire un backend
   - `declared_engines() -> dict` — {moteur: classe de backend} DÉRIVÉ des déclarations `ENGINE` des backends.
   - `count() -> int` — Total de backends du vivier (apps réelles) — pour le registre des registres.
   - `orphelins(entrees, servis) -> tuple` — (muets, expliqués) — backends qu'AUCUN modèle ne désigne, séparés par la RAISON.
