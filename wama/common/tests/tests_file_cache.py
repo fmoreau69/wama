@@ -92,3 +92,32 @@ class ResolutionEnSerieTest(TestCase):
             invalidate_engine_cache()
             backend_for_engine(moteurs[0])
             self.assertEqual(2, reads.call_count, 'an install must make the pool re-read')
+
+    def test_an_engine_written_while_wama_runs_is_read_without_a_restart(self):
+        """2026-12-02 (`inworld-voice-isolation`) : « Valider » writes a backend while WAMA runs ; the
+        engines declared were memoised for the life of the process, and the door meant to forget
+        them (`invalidate_engine_cache`) did not. Here it does — and ANOTHER process, which shares
+        only the stamp, reads them again once its minute is over, not before."""
+        from ..backends.manager import invalidate_engine_cache
+        from ..services import backend_inventory as bi
+
+        bi.declared_engines()
+        real = bi.inventory
+        with patch.object(bi, 'inventory', side_effect=real) as reads:
+            bi.declared_engines()
+            self.assertEqual(0, reads.call_count, 'memoised between two changes')
+            invalidate_engine_cache()
+            bi.declared_engines()
+            self.assertEqual(1, reads.call_count, 'the door makes this process read again')
+            # Another process moved the stamp (it wrote a backend) : nothing before the minute…
+            from django.core.cache import cache
+            cache.set(bi.ENGINES_STAMP_KEY, 'moved-elsewhere', None)
+            bi.declared_engines()
+            self.assertEqual(1, reads.call_count, 'one read of the stamp a minute at most')
+            # … and a re-read once the minute is over.
+            bi._ENGINES_CHECKED -= bi.ENGINES_RECHECK_S + 1
+            bi.declared_engines()
+            self.assertEqual(2, reads.call_count, 'the shared stamp makes the others read again')
+            bi._ENGINES_CHECKED -= bi.ENGINES_RECHECK_S + 1
+            bi.declared_engines()
+            self.assertEqual(2, reads.call_count, 'an unmoved stamp reads nothing')

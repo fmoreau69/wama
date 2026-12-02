@@ -696,18 +696,23 @@ _QUANT_MARKERS = ('gguf', 'fp8', 'bnb', 'int4', 'int8', 'fp4', 'nvfp4',
                  '4bit', '8bit', 'awq', 'gptq', 'quant', 'comfy')
 
 
+def bare_name(text) -> str:
+    """Un nom de dépôt ou une saisie réduits à leurs lettres et chiffres, sans casse — « Voice
+    Isolator », « voice_isolator » et « voice-isolator » sont le même nom. LA forme sous laquelle
+    deux écritures d'un nom de modèle se comparent : le filtre des variantes
+    (`names_the_same_model`) et la désignation d'une recherche ciblée (`seed_hf_search`)."""
+    import re
+    return re.sub(r'[^a-z0-9]', '', str(text or '').lower())
+
+
 def names_the_same_model(base_repo: str, variant_repo: str) -> bool:
     """Le dépôt `variant_repo` porte-t-il le NOM COMPLET du modèle `base_repo` (alphanumérique, sans
     casse) ? — le filtre STRICT d'une variante quantisée : « chandra-ocr-2 » dans
     « chandra-ocr-2-GGUF », oui ; « Qwen3-4B-Base » dans « Qwen3-Embedding-4B-GGUF », non (un
     affinage du même socle, pas sa quantification). Lu par `quantized_variants` et par la provenance
     (`provenance.quantized_base_identity`), qui confronte à lui l'étiquette du Hub."""
-    import re
-
-    def normal(s):
-        return re.sub(r'[^a-z0-9]', '', str(s or '').lower())
-    target = normal(str(base_repo or '').split('/')[-1])
-    return bool(target) and target in normal(variant_repo)
+    target = bare_name(str(base_repo or '').split('/')[-1])
+    return bool(target) and target in bare_name(variant_repo)
 
 
 def quantized_variants(repo_id: str, limit: int = 5) -> list[dict]:
@@ -2563,6 +2568,10 @@ def repack_original(repo_id: str, card: dict):
     return base if names_the_same_model(base, repo_id) else None
 
 
+#: Combien de dépôts écartés une recherche ciblée nomme (la page et l'assistant les lisent).
+LEFT_OUT_SHOWN = 6
+
+
 def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
     """
     Prospection CIBLÉE : cherche `query` dans les noms de dépôts HF (toutes tâches de
@@ -2609,9 +2618,17 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
 
     def _designated(repo_id: str) -> bool:
         """Le dépôt a-t-il été NOMMÉ par la requête ? Son id entier (URL, `org/nom`), ou son nom
-        seul quand la requête est ce nom (« Supra2-IMG » désigne `SupraLabs/Supra2-IMG`)."""
+        seul quand la requête est ce nom (« Supra2-IMG » désigne `SupraLabs/Supra2-IMG`) — comparés
+        NUS (`bare_name`, 2026-12-02) : « voice isolator », « Voice_Isolator » ou « inworld voice
+        isolator » désignent `inworld/voice-isolator`. Mesuré ce jour-là : avec l'espace, le Hub
+        rendait 20 dépôts dont 8 reconditionnements de ce modèle, et l'égalité au caractère près
+        les écartait tous (0 candidat) ; il fallait taper le tiret. Un nom PLUS LONG que la saisie
+        (« lightonocr » pour `lightonocr-3-1b`) n'est toujours pas désigné : c'est une recherche."""
         rid = repo_id.lower()
-        return rid == (named or '').lower() or rid.rsplit('/', 1)[-1] == query.lower()
+        if rid == (named or '').lower():
+            return True
+        wanted = bare_name(query)
+        return bool(wanted) and wanted in (bare_name(rid.rsplit('/', 1)[-1]), bare_name(rid))
 
     # « Déjà chez nous » — mêmes deux identités que prospect_hf, mais lignes INSTALLÉES
     # seulement : un candidat déjà proposé doit pouvoir être RAFRAÎCHI par une nouvelle
@@ -2622,6 +2639,11 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
     retenus: list = []
     climbed: dict = {}
     refs_type: dict = {}
+    # Ce que le Hub a rendu et que la recherche ÉCARTE, avec sa raison (2026-12-02) : la page
+    # disait « 0 candidat » que le Hub n'ait rien rendu ou qu'on ait écarté vingt dépôts — le
+    # bon nom était pourtant sous nos yeux. Dit à la page et à l'assistant (`left_out`).
+    left_out: dict = {}
+    originals: dict = {}             # un original se lit UNE fois, pas à chaque reconditionnement
     for m in models:
         if len(retenus) >= max_retenus:
             break
@@ -2634,11 +2656,15 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
             if original.lower() in {r.lower() for r in retenus}:
                 grouped += 1
                 continue
-            try:
-                info = _hub_call(lambda: api.model_info(original, expand=SEARCH_EXPAND), original)
-            except Exception as e:
-                logger.info("[seed_hf_search] original %s de %s non lu : %s", original, m.id, e)
-            else:
+            if original.lower() not in originals:
+                try:
+                    originals[original.lower()] = _hub_call(
+                        lambda: api.model_info(original, expand=SEARCH_EXPAND), original)
+                except Exception as e:
+                    originals[original.lower()] = None
+                    logger.info("[seed_hf_search] original %s de %s non lu : %s", original, m.id, e)
+            info = originals[original.lower()]
+            if info is not None:
                 climbed[m.id] = info.id
                 m = info
         if m.id.lower() in {r.lower() for r in retenus} or (
@@ -2656,6 +2682,7 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
             regle = _rule_for_task(card_facts(tache, getattr(m, 'tags', None) or ())['task'])
         if regle is None:
             ignores += 1
+            left_out.setdefault(m.id, f"tâche hors de ce que WAMA installe ({tache or 'non déclarée'})")
             continue
         if m.id.lower() in have:
             deja += 1
@@ -2667,6 +2694,8 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
         # deux reconditionnements tiers — dont l'un a été installé à sa place.
         if poids is not None and poids < regle['poids_min_go'] and not _designated(m.id):
             ignores += 1                 # sous le plancher : LoRA/config, pas un modèle
+            left_out.setdefault(m.id, f"{poids:g} Go, sous le plancher de sa tâche "
+                                      f"({regle['poids_min_go']:g} Go) : une LoRA ou une configuration")
             continue
         dl = getattr(m, 'downloads', 0) or 0
         likes = getattr(m, 'likes', 0) or 0
@@ -2689,7 +2718,12 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
 
     resume = {'ok': True, 'query': query, 'created': crees, 'updated': maj,
               'already': deja, 'skipped': ignores, 'grouped': grouped, 'climbed': climbed,
-              'total': len(retenus), 'refs': retenus}
+              'total': len(retenus), 'refs': retenus,
+              # Les dépôts écartés, le plus proche de la saisie d'abord : nommer l'un d'eux
+              # (`org/nom`) le désigne, et un dépôt désigné est jugé sur SA carte.
+              'left_out': [{'repo': repo, 'why': why} for repo, why in sorted(
+                  left_out.items(), key=lambda kv: (bare_name(query) not in bare_name(kv[0]),
+                                                    kv[0].lower()))][:LEFT_OUT_SHOWN]}
     logger.info("[seed_hf_search] %s", resume)
     return resume
 

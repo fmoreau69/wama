@@ -2182,7 +2182,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (status) status.textContent =
                         `${sr.total || 0} candidat(s) pour « ${search} »`
                         + (sr.already ? ` (${sr.already} déjà chez nous)` : '')
-                        + ' — voir « ✨ Proposés par IA ».';
+                        + (sr.total ? ' — voir « ✨ Proposés par IA ».' : '')
+                        // Ce que le Hub a rendu et que la recherche écarte, avec sa raison : le
+                        // bon nom y est souvent — le retaper (org/nom) le désigne.
+                        + ((sr.left_out || []).length
+                            ? ` — ${sr.skipped || sr.left_out.length} dépôt(s) écarté(s) : `
+                              + sr.left_out.map(o => `${o.repo} (${o.why})`).join(' ; ')
+                              + '. Pour proposer l’un d’eux, cherchez son nom complet (org/nom).'
+                            : (!sr.total && !sr.already ? ' — le Hub ne rend aucun dépôt de ce nom.' : ''));
                 } else if (status) {
                     status.textContent = `${s.total || 0} candidat(s) — voir le filtre « ✨ Proposés par IA ».`
                         + (s.assess_enqueued ? ' Bancs tiers puis jury de confiance en file…' : '');

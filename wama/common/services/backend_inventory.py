@@ -606,6 +606,42 @@ class _DeclaredEngine:
 
 
 _ENGINES_CACHE: Optional[dict] = None
+#: Le TÉMOIN partagé des moteurs déclarés (cache Django, donc Redis en service) : un processus qui
+#: écrit un backend à chaud le déplace (`forget_declared_engines`), les autres le relisent au plus
+#: une fois par `ENGINES_RECHECK_S` — la durée des trois caches voisins (`manager.ENGINE_CACHE_TTL_S`).
+ENGINES_STAMP_KEY = 'wama:engines:stamp'
+ENGINES_RECHECK_S = 60.0
+_ENGINES_STAMP = None
+_ENGINES_CHECKED = 0.0
+
+
+def _shared_engines_stamp():
+    try:
+        from django.core.cache import cache
+        return cache.get(ENGINES_STAMP_KEY)
+    except Exception:               # hors Django, ou cache injoignable : pas de témoin
+        return None
+
+
+def forget_declared_engines() -> None:
+    """Les moteurs déclarés ont CHANGÉ sans redémarrage — « Valider » vient d'écrire un backend
+    (`backend_proposals.apply`), une librairie ou un moteur vendorisé vient d'arriver : ce processus
+    relit au prochain appel, et le témoin partagé le fait relire aux autres dans la minute.
+
+    2026-12-02 : `_ENGINES_CACHE` vivait autant que le processus, sur l'hypothèse « le code ne
+    change pas sans redémarrage » — que la validation d'un backend contredit. Un moteur NEUF
+    restait « sans backend installé » jusqu'à la relance, et la route d'intégration disait une
+    étape fausse juste après « Valider » (vécu : `inworld-voice-isolation`). La porte prévue
+    (`manager.invalidate_engine_cache`) vidait trois caches, pas celui-ci."""
+    global _ENGINES_CACHE
+    _ENGINES_CACHE = None
+    try:
+        import time
+
+        from django.core.cache import cache
+        cache.set(ENGINES_STAMP_KEY, time.time(), None)
+    except Exception:
+        logger.debug("[engines] témoin partagé non écrit", exc_info=True)
 
 
 def declared_engines() -> dict:
@@ -620,13 +656,25 @@ def declared_engines() -> dict:
     Rendu au format MAPPING attendu par `register_engine_inventory` (il seul permet de
     remonter au contrat du backend : PIP_PACKAGES, missing_packages).
 
+    Le cache se vide par `forget_declared_engines` (la porte : `manager.invalidate_engine_cache`),
+    ici tout de suite et dans les autres processus en une minute.
+
     ⚠ Appelé PARESSEUSEMENT (jamais au démarrage) et mis en cache : le balayage importe les
     sous-modules de backends. Mesuré le 03/09 : 0,13 s et — depuis le correctif HF cache de
     l'instance parallèle — AUCUNE mutation de `HF_HUB_CACHE` (c'était le risque : deux
     backends imager mutaient l'environnement au niveau module).
     """
-    global _ENGINES_CACHE
+    import time
+    global _ENGINES_CACHE, _ENGINES_STAMP, _ENGINES_CHECKED
+    now = time.monotonic()
+    if _ENGINES_CACHE is not None and now - _ENGINES_CHECKED >= ENGINES_RECHECK_S:
+        # Un AUTRE processus a-t-il écrit un backend ? Une lecture du témoin par minute au plus.
+        _ENGINES_CHECKED = now
+        stamp = _shared_engines_stamp()
+        if stamp != _ENGINES_STAMP:
+            _ENGINES_STAMP, _ENGINES_CACHE = stamp, None
     if _ENGINES_CACHE is None:
+        _ENGINES_STAMP, _ENGINES_CHECKED = _shared_engines_stamp(), now
         carte = {}
         for a in inventory():
             if a.generated_from:
@@ -760,7 +808,9 @@ TASK_CONTRACTS = {
 
 
 #: Lignées déjà lues, par (module, classe) — 2026-09-30. Une lignée ne change qu'avec le CODE, et
-#: le code ne change pas sans redémarrage du processus : même règle que `_ENGINES_CACHE`. Mesuré :
+#: un module existant ne change pas sans redémarrage du processus (un backend écrit à chaud par
+#: « Valider » est un module NEUF, donc une clé neuve : rien à oublier ici — les moteurs
+#: déclarés, eux, s'oublient par `forget_declared_engines`). Mesuré :
 #: relire le paquet coûtait ~0,08 s par candidat sur `/mnt/d`, soit 10 à 15 s pour une seule liste
 #: d'options quand le verdict par contrat résout chaque modèle.
 _LINEAGE_CACHE: dict = {}

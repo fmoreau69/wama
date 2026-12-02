@@ -5597,3 +5597,129 @@ code a établi, et ce qui a été comblé DANS la route :
 ⚠ **Code servi à moitié.** Un processus de worker a chargé le nouveau `model_sync` (import paresseux) avec l'ancien `model_capabilities` : « `apply_engine_flags() takes 2 positional arguments but 3 were given` », la synchro périodique saute les lignes (aucune donnée perdue) jusqu'à la relance de gunicorn et des workers — qui est de toute façon ce qui sert le modèle et le réglage.
 
 ⏳ **Reste** : le manifeste proposé par le rôle `model` attend le « Valider » d'un administrateur (anatomie : l'archive `.nemo` seule — le portage `model.safetensors`, 2,5 Go, est un doublon que le venv n'exécute pas) ; la mesure WAMA en français (`asr_eval_corpus`, workers relancés) ; les évaluations publiées du modèle (`.eval_results` : Open ASR anglais, moyenne 5,43, auto-déclarée) n'entrent dans aucune source de `benchmark_sync` — ni lui ni Parakeet v3 ne sont au classement agrégé du Hub.
+
+## Session du 2026-12-02 : Voice Isolator par la card puis par l'assistant — la chaîne relue de bout en bout
+
+> Demande de Fabien : « J'ai voulu installer un nouveau modèle depuis la page model manager en
+> cliquant sur installer sur la card du modèle après prospection. L'installation ne suit pas la
+> route. […] J'aimerais que tu analyses tous les problèmes, à la fois dans la chaîne d'installation
+> et dans les capacités de l'assistant à régler les problèmes. […] dans la prospection, je dois
+> indiquer précisément le nom du modèle avec les tirets aux bons endroits, sinon il ne trouve
+> rien. » Modèle : `huggingface:inworld/voice-isolator` (moteur `inworld-voice-isolation`).
+> Quatre relectures en lecture seule, chaque constat confronté au code ; l'état final mesuré dans
+> un processus neuf.
+
+### Ce qui s'est passé, mesuré
+
+| moment | fait | trace |
+|---|---|---|
+| clic « Installer » | les poids se téléchargent, le candidat `proposed:hf:…` devient `huggingface:…` ; rien n'est dit AVANT le clic de ce qui restera (manifeste, backend, librairie, glu) | `views.py:1830-1888`, `model_installer.py:2008`, `:2251-2259` |
+| fin d'installation | l'étape suivante est dite (`integration_steps`), UNE étape, en toast si la page suivait l'installation, au vocabulaire de l'assistant, sans bouton | `model_installer.py:2952-2977`, `install_history.py:64-70`, `index.html:1413-1421` |
+| rôle `backend` lancé avec `proposed:hf:…` | « absent du catalogue » : la clé candidate n'existe plus après l'installation, et l'entrée d'un rôle ne résout aucune clé | `run_backend.py:370-372`, `dev_tools.py:552` |
+| rôle `backend` avant `model` | refusé APRÈS lancement ; l'outil qui dit l'étape existe (`plan_model_integration`) mais aucune consigne de l'assistant ne le nomme | `run_backend.py:376-380`, `tool_api.py:2832`, `prompt_skills/assistant-dev.md:45-52` |
+| rôle `backend`, relais | un fournisseur distant coupe → la SOURCE entière est notée en panne 180 s → repli en dur sur `ollama`, sans modèle local de niveau → refus dont le texte conseille d'« ouvrir Albert » à un compte qui l'a | `role_utils.py:1421-1446`, `:1376`, `source_quota.py:48`, `development_models.py:238-246` |
+| « Valider » le backend | module écrit ; le moteur reste « sans backend installé » | deux causes, ci-dessous |
+| `install_library` par l'assistant | `pip install inworld-voice-isolation==1.0.0` SANS `--no-deps` ni contrainte ; pip satisfait l'épingle de torch et RÉTROGRADE `nvidia-nccl-cu12` 2.30.4 → 2.27.5 (le piège consigné à `requirements_linux.txt:18-23`) ; `libnccl.so.2` réécrit sur place sous 16 processus qui le tenaient mappé → `ImportError: 5: cannot open shared object file` dans tout processus neuf | `model_installer.py:3099-3104`, `:3300-3312`, `logs/wama.log:8388`, `:8487` |
+| redémarrage du service web | le verdict ne change pas | seconde cause ci-dessous |
+
+**Pourquoi le moteur restait « sans backend installé » — deux causes empilées.**
+1. Les moteurs déclarés étaient mémorisés pour la vie du processus (`backend_inventory._ENGINES_CACHE`),
+   et la porte prévue pour les oublier (`manager.invalidate_engine_cache`) ne le faisait pas.
+   ✅ Corrigé ce jour : `forget_declared_engines`, appelée par la porte, et un témoin partagé que
+   les autres processus relisent au plus une fois par minute (garde `tests_file_cache`).
+2. Le backend validé déclare `REQUIRED_PACKAGES = ["inworld-voice-isolation"]` — le nom de la
+   DISTRIBUTION — alors que le paquet s'importe `inworld` : `find_spec` ne le trouve pas, le moteur
+   est tenu pour non exécutable dans un processus neuf aussi (mesuré : `missing_packages()` =
+   `['inworld-voice-isolation']`, `find_spec('inworld')` vrai). Le contrôle d'une proposition ne
+   vérifie que la FORME de cette liste (`backend_proposals.py:301-302`). Et la route dit alors une
+   étape FAUSSE : « ajouter le modèle au SUPPORTED_MODELS de InworldVoiceIsolatorBackend, qui ne
+   nomme pas ce modèle » — il le nomme. ⏳ non corrigé (voir « Reste »).
+
+**Réparation du venv** (décision de Fabien, option 1) : `libnccl.so.2` a reçu un inode neuf, sur
+place — copie dans le même dossier, empreinte vérifiée contre le `RECORD`, puis remplacement ; un
+seul fichier, rien hors du venv ; `import torch` répond (2.9.1+cu128, GPU vu). ⚠ Le venv porte
+désormais nccl **2.27.5**, la version que torch épingle, et non plus la 2.30.4 d'avant : ⏳ décision
+de Fabien (la garder, ou revenir à 2.30.4).
+
+### Les trous de la chaîne, du plus grave au moins grave
+
+1. **Une installation de librairie peut déplacer le socle sans le dire.** La simulation existe
+   (`simuler_installation`, `pip --dry-run`, qui rend `retrogradations`) mais ne tourne que dans la
+   branche PLAN ; l'installation réelle va droit à pip ; l'outil de l'assistant ne l'impose pas ;
+   le rôle `librarian` classe « satisfaites » des dépendances dont il ne suit pas les épingles
+   (`role_utils.py:768-776`) et ne pose donc pas `no_deps`. Douze manifestes portent `no_deps`,
+   chacun posé à la main après une simulation.
+2. **pip réécrit sur place des fichiers que les services tiennent en mémoire.** La doctrine « aucune
+   écriture sur place » tient pour les patches (`apply_patches.write_replacing`), pas pour pip. Rien
+   ne dit non plus qu'il faut relancer les workers après une installation.
+3. **Aucune chaîne pour un modèle.** Chaque rôle attend un « continue » humain ; `repo_app` enchaîne
+   pour une APP, rien d'équivalent pour un modèle (`dev_tools.ROLES`).
+4. **La route s'arrête avant l'usage.** `plan_model_integration` rend UNE étape, ne connaît ni la
+   glu ni l'app, et dit « rien à faire » dès que le moteur est servi. Son étape « librairie » d'un
+   modèle à backend est un texte à trou (`ensure_backend_deps(<classe du backend>)`), hors de la
+   route `install_library`.
+5. **Un backend se valide sans avoir été exécuté** quand sa tâche n'a pas d'essai : `audio-enhance`
+   n'est pas dans `TASK_CONTRACTS`, donc pas de smoke (`backend_proposals.py:394-396`).
+6. **L'Enhancer ne route pas l'audio par la clé du modèle.** `run_audio_enhancement` choisit entre
+   deux moteurs écrits en dur (`audio_enhancer.py:576-590`) : un troisième modèle `audio-enhance`
+   choisi au select serait exécuté par Resemble. La branche média, elle, passe par `backend_for_key`.
+7. **Rien au clic « Installer »**, et un message de fin fugace (ci-dessus).
+8. **Le manifeste de la librairie n'est pas entré au corpus** : l'export a échoué sur un import
+   tardif d'un nom qu'un fichier modifié à chaud venait de recevoir (`left_the_corpus_q`,
+   `logs/wama.log:8281`) — un processus démarré avant une modification non commitée.
+
+### Ce que l'assistant a bien fait, et ses faux pas
+
+Bien : il a séparé le mesuré du déduit, demandé l'accord avant chaque écriture, trouvé seul le cache
+des moteurs (constat juste). Faux pas, avec ce qui existait déjà :
+- la clé `proposed:` réutilisée après l'installation — `plan_model_integration` accepte un dépôt nu
+  et rend la clé ; `similar_model_keys` existe mais n'est pas branché sur les rôles ;
+- `backend` avant `model` — l'outil de plan est exposé, aucune consigne ne le nomme ;
+- la voie « vendor » affirmée sans lecture — la consigne lui dit qu'il n'a pas accès aux fichiers
+  (`assistant-dev.md:25-27`) alors qu'un administrateur a `dev_read_code`, `dev_search_code`, `dev_git` ;
+- `install_library` sans `simulate` d'abord — le docstring le conseille, rien ne l'impose ;
+- « pas de ROUTES » attribué au backend — c'est une mention de l'app, pas du modèle ;
+- le redémarrage présenté comme la solution — le verdict n'a pas été relu dans un processus neuf ;
+- la limite de 8 appels par tour (`MAX_TOOL_ITERATIONS`) : les actions prévues et non lancées ne
+  sont gardées nulle part.
+
+### La recherche approximative — ✅ corrigée ce jour
+
+Mesuré au journal : « voice isolator » rendait 20 dépôts du Hub, dont 8 reconditionnements de
+`inworld/voice-isolator`, TOUS écartés ; « voice-isolator » créait 5 candidats. La désignation
+d'un dépôt était une égalité au caractère près (`seed_hf_search._designated`). Elle compare
+désormais les noms NUS (`prospector.bare_name`, la règle que `names_the_same_model` appliquait
+déjà) : espaces, tirets, soulignés, casse, organisation tapée avec un espace. Un nom plus long que
+la saisie reste une recherche, pas une désignation (les contre-épreuves existantes tiennent). Ce
+que la recherche écarte est DIT avec sa raison (`left_out`), à la page et à l'assistant ; l'original
+d'un lot de reconditionnements est lu une fois. Un point d'entrée unique : la page, l'assistant
+(`search_models`) et `pull_model` y passent tous. ⏳ Non couvert : une faute de frappe ou un nom de
+projet absent de l'identifiant quand le Hub ne rend rien (il faudrait rejouer la requête en
+variantes — à mesurer, quota 429) ; le filtre du catalogue de la page (`index.html:2452`) et
+`list_ai_models`, qui ne trouvent pas une écriture collée.
+
+### Reste — dans l'ordre proposé, décisions de Fabien
+
+1. **Garde à l'installation d'une librairie** : simuler dans la branche réelle et REFUSER quand un
+   paquet déjà installé changerait de version (la librairie elle-même exceptée), en nommant le
+   remède (`constraints.no_deps` ou `constraints.pip` au manifeste) ; la même simulation dans le
+   rôle `librarian` ; le plan dans le résumé de l'accord demandé par l'assistant ; la sortie de pip
+   au journal. ⏳ décision : refuser net, ou demander un accord explicite par paquet déplacé.
+2. **Plus d'écriture sur place** d'un fichier que les services tiennent, et la relance dite après
+   une installation. ⏳ à concevoir (pip n'offre pas de remplacement atomique : installer dans un
+   environnement à part, ou arrêter les services le temps de l'installation).
+3. **Le backend de Voice Isolator** : `REQUIRED_PACKAGES` au nom importable, sa docstring fausse,
+   et un contrôle « nom importable » dans `backend_proposals.check_source` — À FAIRE AVEC le point
+   6, sinon le modèle deviendrait proposable et serait exécuté par Resemble.
+4. **Une chaîne `repo_model`** (le patron de `repo_app`) et une route qui rend TOUTES les étapes
+   restantes, glu et app comprises ; l'étape lue AVANT le clic « Installer » et gardée sur la card.
+5. **Un essai par tâche** avant de valider un backend (`audio-enhance` dans `TASK_CONTRACTS`, son
+   smoke).
+6. **La route audio de l'Enhancer par `backend_for_key`**, comme sa branche média.
+7. **L'assistant** : nommer `plan_model_integration` dans ses consignes (avant tout rôle, après
+   chaque Valider), résoudre la clé à l'entrée de `dev_run_role`, corriger la ligne « pas d'accès
+   aux fichiers », `simulate` d'abord, dire au relais la vraie raison, garder ce qui restait à lancer.
+8. **Le skill demandé par Fabien** : la check-list de la route (clé → plan → poids → manifeste →
+   librairie simulée → backend → relance → app qui le tire → essai par une vraie card), lue par
+   l'assistant ET jouée à la fin d'une installation depuis la card — une fois la route stabilisée.
+9. Ré-exporter au corpus le manifeste `library` d'`inworld-voice-isolation`.

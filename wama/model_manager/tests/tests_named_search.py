@@ -216,3 +216,78 @@ class ARepackClimbsToItsOriginalTest(TestCase):
                         side_effect=lambda key, **kw: written.append(key) or True):
             prospector.seed_hf_search('Comfy-Org/ACE-Step-1.5')
         self.assertEqual(['proposed:hf:Comfy-Org/ACE-Step-1.5'], written)
+
+
+class ANameTypedLooselyTest(TestCase):
+    """2026-12-02 (Fabien : « je dois indiquer précisément le nom du modèle avec les tirets aux bons
+    endroits, sinon il ne trouve rien ») : mesuré au journal du jour — « voice isolator » rendait 20
+    dépôts du Hub, dont 8 reconditionnements de `inworld/voice-isolator`, tous écartés (0 candidat) ;
+    « voice-isolator » en créait 5. Un dépôt est DÉSIGNÉ quand son nom, ou son id entier, égale la
+    saisie une fois les deux réduits à leurs lettres et chiffres (`bare_name`) ; et ce que la
+    recherche écarte est DIT, avec sa raison."""
+
+    _search = DesignatedRepoFloorTest._search
+
+    def test_spaces_case_or_the_organisation_spelled_out_designate_the_repo(self):
+        for query in ('supra2 img', 'SUPRA2_IMG', 'Supra2IMG', 'supralabs supra2 img'):
+            with self.subTest(query=query):
+                res, written, _ = self._search(query, [_repo('SupraLabs/Supra2-IMG', 689),
+                                                       _repo('someone/Supra2-IMG-LoRA', 5)])
+                self.assertEqual(['proposed:hf:SupraLabs/Supra2-IMG'], written,
+                                 'designated : it passes the weight floor, its neighbour does not')
+
+    def test_a_repack_found_under_a_loose_name_gives_the_original_it_designates(self):
+        """The measured case : the Hub returns repacks ; the original they climb to bears the name
+        typed with a space — it is the designated repo (under the floor here, kept all the same)."""
+        api = mock.Mock()
+        api.list_models.return_value = [
+            _carded(f'{who}/voice-isolator-GGUF',
+                    {'base_model': 'inworld/voice-isolator', 'base_model_relation': 'quantized'})
+            for who in ('Etherll', 'cstr')]
+        api.model_info.side_effect = lambda repo, **kw: _carded(repo, None, 900)
+        written = []
+        with mock.patch('huggingface_hub.HfApi', return_value=api), \
+             mock.patch.object(prospector, '_repo_weight_gb', return_value=0.4), \
+             mock.patch.object(prospector, 'analyze_license', return_value=None), \
+             mock.patch('wama.model_manager.services.prospect_ollama.write_candidate',
+                        side_effect=lambda key, **kw: written.append(key) or True):
+            res = prospector.seed_hf_search('Voice Isolator')
+        self.assertEqual(['proposed:hf:inworld/voice-isolator'], written)
+        self.assertEqual([], res['left_out'])
+
+    def test_what_the_search_leaves_out_is_said_with_its_reason_and_read_once(self):
+        """Contre-épreuve et second défaut : une saisie qui ne DÉSIGNE rien (« isolator ») garde le
+        plancher — mais le dépôt écarté est nommé avec sa raison (la page disait « 0 candidat »
+        comme si le Hub n'avait rien rendu), et l'original de trois reconditionnements est lu UNE
+        fois (il l'était à chacun : huit lectures mesurées, une source de 429)."""
+        api = mock.Mock()
+        api.list_models.return_value = [
+            _carded(f'{who}/voice-isolator-GGUF',
+                    {'base_model': 'inworld/voice-isolator', 'base_model_relation': 'quantized'})
+            for who in ('a', 'b', 'c')]
+        api.model_info.side_effect = lambda repo, **kw: _carded(repo, None, 900)
+        written = []
+        with mock.patch('huggingface_hub.HfApi', return_value=api), \
+             mock.patch.object(prospector, '_repo_weight_gb', return_value=0.4), \
+             mock.patch.object(prospector, 'analyze_license', return_value=None), \
+             mock.patch('wama.model_manager.services.prospect_ollama.write_candidate',
+                        side_effect=lambda key, **kw: written.append(key) or True):
+            res = prospector.seed_hf_search('isolator')
+        self.assertEqual([], written)
+        self.assertEqual(1, api.model_info.call_count, 'the original is read once')
+        self.assertEqual(['inworld/voice-isolator'], [o['repo'] for o in res['left_out']])
+        self.assertIn('plancher', res['left_out'][0]['why'])
+
+    def test_a_longer_name_is_still_a_search_not_a_designation(self):
+        """Contre-épreuve : « supra2 » ne désigne pas `Supra2-IMG` — la tolérance porte sur
+        l'ÉCRITURE d'un nom, pas sur sa longueur ; le dépôt écarté est dit."""
+        res, written, _ = self._search('supra2', [_repo('SupraLabs/Supra2-IMG', 689)])
+        self.assertEqual([], written)
+        self.assertEqual(['SupraLabs/Supra2-IMG'], [o['repo'] for o in res['left_out']])
+
+    def test_the_bare_name_is_the_one_rule_of_two_spellings(self):
+        self.assertEqual('voiceisolator', prospector.bare_name(' Voice_Isolator '))
+        self.assertEqual(prospector.bare_name('inworld voice isolator'),
+                         prospector.bare_name('inworld/voice-isolator'))
+        self.assertTrue(prospector.names_the_same_model('org/chandra-ocr-2', 'x/chandra-ocr-2-GGUF'))
+        self.assertFalse(prospector.names_the_same_model('org/Qwen3-4B-Base', 'x/Qwen3-Embedding-4B-GGUF'))

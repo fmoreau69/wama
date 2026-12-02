@@ -84,12 +84,15 @@ ENGINE_CACHE_TTL_S = 60.0
 
 
 def invalidate_engine_cache() -> None:
-    """À appeler après une installation de librairie : le prochain `known_engines()`
-    re-mesure l'importabilité de chaque backend."""
+    """À appeler après une installation de librairie ou l'écriture d'un backend : le prochain
+    `known_engines()` re-mesure l'importabilité de chaque backend ET relit les moteurs déclarés
+    (`backend_inventory.forget_declared_engines`, 2026-12-02 : un moteur NEUF validé à chaud
+    restait inconnu jusqu'au redémarrage)."""
     _EXECUTABLE_CACHE.clear()
     _CONTRACT_VERDICT_CACHE.clear()
-    from wama.common.services.backend_inventory import _RESOLVABLE_CACHE
+    from wama.common.services.backend_inventory import _RESOLVABLE_CACHE, forget_declared_engines
     _RESOLVABLE_CACHE.clear()
+    forget_declared_engines()
 
 
 def _executable(cls) -> bool:
