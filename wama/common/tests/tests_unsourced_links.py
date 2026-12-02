@@ -344,8 +344,11 @@ class RefusalsNoticeTest(TestCase):
 
         from wama.common.services import assistant_engine
         user = User.objects.create(username='refusals_notice')
-        answers = iter([('{"tool": "install_model", "args": {"model_key": "x"}}', {}),
-                        ('Le modèle a bien été installé.', {})])
+        # Une écriture que la boucle EXÉCUTE : `install_model` y est gardé jusqu'à l'accord de
+        # l'utilisateur depuis le 2026-12-01 (chantier 2), il n'atteint plus la porte.
+        answers = iter([('{"tool": "add_item_to_media_library", "args": {"app": "imager", '
+                         '"pk": 1}}', {}),
+                        ('Le résultat a bien été rangé.', {})])
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=lambda *a, **k: next(answers)), \
                 mock.patch('wama.tool_api.execute_tool', return_value={'error': 'refusé : clé inconnue'}):
             result = assistant_engine.run_assistant_turn(user, 'installe x', provider='ollama',

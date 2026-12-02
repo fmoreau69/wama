@@ -614,6 +614,48 @@ function sse(events) {
 """
 
 
+class ApprovalButtonsTest(SimpleTestCase):
+    """Le chantier 2 (2026-12-01) : une action GARDÉE (`awaiting_user_approval`) se confirme ou
+    s'annule par deux boutons sous la réponse, qui envoient « oui » ou « non » par le chemin d'un
+    message tapé — dans les deux transports ; sans action gardée, aucun bouton. V8, fichier SERVI."""
+
+    def _chat(self):
+        ctx = ModelLabelTest._chat(self, 'compact')
+        ctx.eval("var sentMessages = [];"
+                 "chat.send = function (relay) { sentMessages.push(relay.message); };"
+                 "var approvalBoxes = function () { return chat.feed.children.filter(function (c) {"
+                 "  return (c.className || '').indexOf('wama-assistant-approval') !== -1; }); };")
+        return ctx
+
+    def test_a_held_action_offers_two_buttons_that_send_yes_or_no(self):
+        held = ("{tool: 'delete_item', result: {awaiting_user_approval: true,"
+                " action: 'Supprimer reader#7'}}")
+        for transport in ('blocking', 'streaming'):
+            ctx = self._chat()
+            if transport == 'blocking':
+                ctx.eval("fetch = function () { return Promise.resolve({ json: function () {"
+                         "  return Promise.resolve({success: true, response: 'Je supprime ?',"
+                         f"   tool_steps: [{held}]}}); }} }}); }};"
+                         "chat.applyActions = function () {}; chat.sendBlocking('x', null);")
+            else:
+                ctx.eval("fetch = function () { return Promise.resolve(sse(["
+                         f"  {{type: 'step', step: {held}}},"
+                         "  {type: 'done', result: {success: true, response: 'Je supprime ?'}}])); };"
+                         "chat.applyActions = function () {}; chat.sendStreaming('x', null);")
+            self.assertEqual(1, ctx.eval('approvalBoxes().length'), transport)
+            labels = ctx.eval("approvalBoxes()[0].children.map(function (c) {"
+                              "  return c.textContent; }).join('|')")
+            self.assertEqual('Supprimer reader#7|Confirmer|Annuler', labels, transport)
+
+    def test_no_held_action_no_button(self):
+        ctx = self._chat()
+        ctx.eval("fetch = function () { return Promise.resolve({ json: function () {"
+                 "  return Promise.resolve({success: true, response: 'Fait',"
+                 "   tool_steps: [{tool: 'list_my_items', result: {items: []}}]}); } }); };"
+                 "chat.applyActions = function () {}; chat.sendBlocking('x', null);")
+        self.assertEqual(0, ctx.eval('approvalBoxes().length'))
+
+
 class ModelLabelTest(SimpleTestCase):
     """Le MODÈLE qui a répondu s'écrit au pied de CHAQUE réponse (2026-10-30, Fabien : « il faut
     toujours indiquer le modèle utilisé ») — dans les deux densités, que la réponse arrive d'un bloc

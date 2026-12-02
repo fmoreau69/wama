@@ -1177,7 +1177,28 @@ aucune migration, aucun changement de contrat de surface.
 
 ### Chantier 2 — La marque d'ÉCRITURE, et l'approbation qu'elle déclenche *(écart 1b)*
 
+> ✅ **L'APPROBATION est livrée le 2026-12-01** (décisions de Fabien : *« destructions + écritures
+> durables »* ; sur un canal sans bouton, *« répondre oui / non »*) — `common/services/pending_actions.py` :
+> - la MARQUE dit l'accord : `tool_effect(..., approval=True)`, toute DESTRUCTION par défaut, une
+>   écriture durable le déclare (installer un modèle ou une librairie, ouvrir ou retirer un accès,
+>   enregistrer un pipeline, activer ou préinscrire des comptes, valider une proposition, lancer une
+>   sauvegarde) ; une lecture jamais. Elle part aussi en `destructiveHint` aux clients MCP ;
+> - la BOUCLE retire `confirm` des arguments du modèle — il ne s'approuve plus lui-même ; elle
+>   GARDE l'action d'un outil marqué qui ne sait pas dire « à confirmer », et celle d'un outil qui
+>   le dit lui-même (`_unconfirmed`, marque `awaiting_confirmation` — sa règle, parfois selon ses
+>   arguments : `free_memory(action='gc')` n'en demande pas), relais de développement compris ;
+> - l'action attend dans le CACHE (aucune migration), une par compte et par fil, 15 min, jeton à
+>   usage unique ; le modèle reçoit `awaiting_user_approval` et demande « oui » ou « non » ;
+> - `conversation_turn` lit la réponse AVANT le modèle, dans une liste FERMÉE : « oui » exécute
+>   par la même porte (avec `confirm=True` pour l'outil qui le prend), « non » annule, toute autre
+>   demande annule et suit son cours ; le web montre deux boutons qui envoient ces mots ;
+> - hors de la boucle, rien ne change : l'API REST et un client MCP passent `confirm=true` sur
+>   l'accord de LEUR utilisateur. ⚠ L'abonnement Claude Code tourne sa propre boucle par MCP :
+>   il s'appuie sur `destructiveHint` (et ses propres réglages d'approbation), pas sur ce magasin.
+> Gardes : `tests_tool_effects.ApprovalMarkTest`, `ApprovalInTheLoopTest`.
+>
 > 🔄 **LA MARQUE est livrée le 2026-10-28** (étape 0 bis du §7.4) ; **l'approbation ne l'est pas.**
+> *(État du 2026-10-28 — l'approbation est livrée depuis, ci-dessus.)*
 > - Chaque outil déclare son **effet** sur sa fonction : `@tool_effect(READ | WRITE | DESTROY)`
 >   (`tool_api.py`, bloc « EFFET d'un outil »). Trois effets et non un booléen « écrit » : c'est la
 >   distinction que Codex calcule hors de l'outil et que MCP publie (`readOnlyHint`,
@@ -1341,8 +1362,9 @@ aucune migration, aucun changement de contrat de surface.
 >   `launch_graph`, qui l'appelle —, le diagnostic des liens, le graphe mis à la forme du canvas par
 >   l'aller-retour du manifeste), `get_studio_pipeline` (enregistré ou déclaré),
 >   `save_studio_pipeline` et `delete_studio_pipeline` (la vue du Studio, sur l'accord EXPLICITE de
->   l'utilisateur : `confirm`, la forme de WAMA d'un geste à confirmer — l'approbation tenue par la
->   boucle reste le chantier 2 ⏳) ; `list_studio_pipelines` rend aussi les pipelines déclarés.
+>   l'utilisateur : `confirm`, la forme de WAMA d'un geste à confirmer — dans l'assistant, son
+>   « oui » depuis le chantier 2, livré le soir même) ; `list_studio_pipelines` rend aussi les
+>   pipelines déclarés.
 >   « Si A échoue, ne lance pas B » reste natif au run.
 > - **T2** — les 7 gestes du menu de la card ont leur outil (`CARD_MENU_WITHOUT_TOOL_BUDGET` 7 → 0) :
 >   `reorder_batch_items`, `reorder_my_queue`, `move_item_to_batch`, `remove_item_from_batch`,
@@ -1432,6 +1454,7 @@ aucune migration, aucun changement de contrat de surface.
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-01** (soir) | **Chantier 2 livré — l'accord de l'utilisateur** : les destructions et les écritures durables attendent son « oui » (boucle, magasin en cache, boutons du web, réponse sur un canal). Et `dev_git`, la lecture de git (commit `127f5abb3`) ; l'accès d'un administrateur aux souvenirs par `dev_db_query` gardé et consigné. |
 | **2026-12-01** (après-midi) | **Les trous comblés** (§9, « Comblés le 2026-12-01 ») : T1/D2 composer un pipeline, T2 les 7 gestes du menu de la card, T3 les lectures de développement d'un sous-agent, T4 les erreurs du navigateur, T5 le genre d'un souvenir et la section d'une doc par son numéro. Et la file d'un administrateur ne montre plus le souvenir privé d'autrui (`WAMA_MEMORY §6`). |
 | **2026-12-01** | **Skills alignés et relecteur neuf** (décisions de Fabien du 29/11 au 01/12, `§7.5`) : le registre `skills` porte les cinq familles ; l'assistant d'un développeur liste et lit tout skill par son nom (`dev_read_skill`) ; Claude Code délégué atteint les skills en lecture seule (mesuré) ; `/reverif §0 bis`, un relecteur au contexte neuf. Plan du 18/11 : D2 et E2 décidés, C2 attend, B2 garde ses deux mesures (Fabien : peut-être un skill des outils, mesuré au rejeu). |
 | **2026-11-28** | **Plan du 18/11, quatre lignes avancées** : **E1** livré (`af808f8ee` — le propriétaire valide son souvenir privé, règle `memory/store.review_queue`), **S** livré (`bb51b6fba` — le tour reçoit la page de l'utilisateur, résolue par `navigation.page_at`, en queue de prompt, sans rien restreindre), **C1** livré (`fb6f49511` — l'avis d'échec jugé par appel ; remesuré : les 3 tours visés, rien d'autre ne bouge), **B2** mesuré une première fois (recherche lexicale sur le message : 61 % des tours avec une base de 20 outils, loin des 95 % — rien de construit). Et **Superpowers** (obra) lu et confronté à nos skills (`§7.5`, `f3e678e51`) : quatre manques nommés, la suite est une décision de Fabien. |

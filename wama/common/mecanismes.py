@@ -1642,7 +1642,11 @@ MECHANISMS = (
               # (`wama-page-errors.js`, monté en tête par `base.html`) arrive à l'assistant — un
               # magasin de travail en cache (`page_errors`), l'outil `get_my_page_errors`, et la
               # ligne du prompt qui dit que la page courante en porte.
+              # + le 2026-12-01 au soir (`WAMA_HARNESS §9` chantier 2) : l'ACCORD — une action
+              # MARQUÉE (`tool_effect(approval=…)`) ou dite « à confirmer » par son outil est
+              # GARDÉE par la boucle (`pending_actions`) jusqu'au « oui » de l'utilisateur.
               annexes=('wama/common/services/assistant_commands.py',
+                       'wama/common/services/pending_actions.py',
                        'wama/common/services/page_errors.py',
                        'wama/common/static/common/js/wama-page-errors.js',
                        'wama/common/tts/speech_input.py',

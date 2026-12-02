@@ -2232,6 +2232,24 @@ TOOL_RESULT_CHARS = 24_000
 _TOOL_RESULT_TAIL = 4_000
 
 
+def _trace_notices(tool_steps: list) -> str:
+    """Ce que la TRACE du tour impose d'ajouter à la réponse, quoi qu'ait écrit le modèle : les
+    refus (`_refusals_notice`) et l'action qui attend l'accord de l'utilisateur (`_held_notice`)."""
+    return '\n\n'.join(filter(None, (_refusals_notice(tool_steps), _held_notice(tool_steps))))
+
+
+def _held_notice(tool_steps: list) -> str:
+    """L'action GARDÉE par la boucle (chantier 2, `pending_actions`) : dite d'office — le modèle
+    pourrait écrire « c'est fait » d'une action qui n'a pas eu lieu, comme il l'écrivait d'un
+    `install_model` refusé (la raison de `_refusals_notice`). '' sans action gardée."""
+    held = [step['result'] for step in tool_steps or ()
+            if isinstance(step.get('result'), dict) and step['result'].get('awaiting_user_approval')]
+    if not held:
+        return ''
+    return (f"⏳ **En attente de votre accord** : {held[-1].get('action')} — rien n'est fait tant "
+            "que vous n'avez pas répondu « oui » (« non » l'annule).")
+
+
 def _refusals_notice(tool_steps: list) -> str:
     """L'échec d'un outil, par la TRACE du tour, jugé par APPEL : tout outil dont le DERNIER appel
     a rendu une erreur — '' sinon. Un outil qui a échoué puis réussi n'y figure pas. Deux phrases,
@@ -2501,13 +2519,21 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
                 watch['first_text'] = time.monotonic() - started
             on_event(event)
 
+    # L'ACCORD de l'utilisateur sur une action GARDÉE au tour précédent (chantier 2, décision de
+    # Fabien du 2026-12-01) : « oui » l'exécute, « non » l'annule — lus AVANT le modèle, qui ne
+    # peut ni approuver ni deviner l'accord ; toute autre demande annule l'action et suit son cours.
+    from wama.common.services import pending_actions
+    answered = pending_actions.answer(user, pending_actions.thread_of(surface, thread_key), typed)
+    if answered is not None and on_event is not None:
+        # Une surface en flux attend sa réponse par le flux : elle la reçoit en un morceau.
+        on_event({'type': 'delta', 'text': answered['response']})
     # Les SOUS-AGENTS (`WAMA_HARNESS §7.4` étapes 3 et 5) : le réglage de l'utilisateur, « auto »
     # suivant son curseur (`delegation_wanted`) — non proposés, l'outil `delegate` n'est pas annoncé.
     # Un `/concile` les ouvre pour CE message, quel que soit le réglage : le geste manuel.
-    resultat = run_assistant_turn(user, message, provider=provider, model=model,
-                                  history=historique, domain=domain, surface=surface,
-                                  on_event=listener, page=page,
-                                  can_delegate=delegate or delegation_wanted(assistant_settings(user)))
+    resultat = answered if answered is not None else run_assistant_turn(
+        user, message, provider=provider, model=model, history=historique, domain=domain,
+        surface=surface, on_event=listener, page=page, thread_key=thread_key,
+        can_delegate=delegate or delegation_wanted(assistant_settings(user)))
     if delegate and 'error' not in resultat and not any(
             step.get('tool') == DELEGATE_TOOL for step in resultat.get('tool_steps') or ()):
         # Le DIRE plutôt que de laisser croire à un concile : l'abonnement n'y passe pas
@@ -2555,6 +2581,29 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     return resultat
 
 
+def _without_confirm(args) -> dict:
+    """Les arguments du modèle SANS `confirm` : l'accord est celui de l'utilisateur, donné hors du
+    modèle (`pending_actions`, chantier 2), jamais un argument qu'il remplit."""
+    return {k: v for k, v in (args or {}).items() if k != 'confirm'}
+
+
+def _held_before_the_call(tool_name: str) -> bool:
+    """L'outil est-il MARQUÉ « accord requis » sans savoir le dire lui-même (aucun `confirm`) ? La
+    boucle le garde alors avant tout appel. Un outil qui prend `confirm` dit lui-même, par
+    `_unconfirmed`, quand il en faut un — parfois selon ses arguments."""
+    from wama.tool_api import TOOL_REGISTRY, needs_approval, takes_confirm
+    return needs_approval(tool_name) and not takes_confirm(TOOL_REGISTRY.get(tool_name))
+
+
+def _held_if_unconfirmed(user, thread: str, tool: str, args, result, *, relay: str = 'registry'):
+    """Un outil qui a répondu « geste à confirmer » (`_unconfirmed`, marque
+    `awaiting_confirmation`) : son action est GARDÉE jusqu'au « oui » ; sinon son résultat."""
+    if isinstance(result, dict) and result.get('awaiting_confirmation'):
+        from wama.common.services.pending_actions import hold
+        return hold(user, thread, tool, _without_confirm(args), relay=relay, refusal=result)
+    return result
+
+
 def _sub_agent_dev_tools(user) -> list:
     """Les outils de la surface de développement qu'un tour BORNÉ (un sous-agent, un concile) peut
     recevoir : ceux que la surface dit ouverts aux sous-agents — ses LECTURES, d'après la marque
@@ -2574,7 +2623,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
                        domain: str = None, surface: str = 'web', on_event=None,
                        escalated_from: str = None, *, allowed_tools=None,
                        max_iterations: int = MAX_TOOL_ITERATIONS, deadline: float = None,
-                       depth: int = 0, can_delegate: bool = False, page: str = None) -> dict:
+                       depth: int = 0, can_delegate: bool = False, page: str = None,
+                       thread_key: str = '') -> dict:
     """
     UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
     surfaces (vue web `ai_chat`, API v1 `assistant/chat/`, adaptateurs de canaux).
@@ -2649,7 +2699,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
         allowed_tools = frozenset(allowed_tools)
     # (`page` y voyage aussi : la reprise d'un tour inventé est le MÊME tour, sur la même page.)
     bounds = {'allowed_tools': allowed_tools, 'max_iterations': max_iterations,
-              'deadline': deadline, 'depth': depth, 'can_delegate': can_delegate, 'page': page}
+              'deadline': deadline, 'depth': depth, 'can_delegate': can_delegate, 'page': page,
+              'thread_key': thread_key}
+    # Le FIL du tour, où une action à confirmer attend le « oui » de l'utilisateur (chantier 2).
+    from wama.common.services.pending_actions import thread_of
+    thread = thread_of(surface, thread_key)
 
     # Le fournisseur se DÉRIVE du modèle (réglage durable de l'utilisateur, sinon tirage « auto »)
     # quand la surface n'impose rien : c'est ce qui donne le MÊME choix au web, à l'API et aux
@@ -2983,7 +3037,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             cut = bool(result.get('cut')) and not unanswered
             if cut:
                 clean_text = f"{clean_text}\n\n{_CUT_NOTICE}"
-            refusals = _refusals_notice(tool_steps)
+            refusals = _trace_notices(tool_steps)
             if refusals:
                 clean_text = f"{clean_text}\n\n{refusals}"
             # `unanswered` : la réponse est l'AVERTISSEMENT, pas un texte du modèle — une DONNÉE
@@ -3039,11 +3093,22 @@ def run_assistant_turn(user, message: str, provider: str = None,
             tool_result = {'job_id': tool_args.get('job_id'), 'status': 'running',
                            'next_step': _POLL_AGAIN_NOTICE}
         elif tool_name in dev_names:
-            tool_result = mcp_client.call_dev_tool(user, tool_name, tool_args)
+            # L'ACCORD (chantier 2) : le modèle ne remplit plus `confirm` lui-même ; un geste que
+            # l'outil dit « à confirmer » est GARDÉ jusqu'au « oui » de l'utilisateur.
+            tool_result = _held_if_unconfirmed(
+                user, thread, tool_name, tool_args,
+                mcp_client.call_dev_tool(user, tool_name, _without_confirm(tool_args)), relay='dev')
         elif dev_down and mcp_client.is_dev_tool(tool_name):
             tool_result = {'error': mcp_client.UNREACHABLE_REFUSAL}
+        elif _held_before_the_call(tool_name):
+            # Un outil MARQUÉ (`tool_effect(approval=…)` : toute destruction, une écriture durable)
+            # qui ne sait pas dire lui-même « à confirmer » : la boucle ne l'exécute pas.
+            from wama.common.services.pending_actions import hold
+            tool_result = hold(user, thread, tool_name, _without_confirm(tool_args))
         else:
-            tool_result = execute_tool(tool_name, tool_args, user, model_call=True)
+            tool_result = _held_if_unconfirmed(
+                user, thread, tool_name, tool_args,
+                execute_tool(tool_name, _without_confirm(tool_args), user, model_call=True))
             # Le curseur de l'assistant vaut pour les tâches qu'il lance (Fabien, 22/09) — et
             # le résultat le DIT (`quality_level`), pour que le modèle le dise à l'utilisateur.
             try:
@@ -3140,7 +3205,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     cut = text is not None and bool(result.get('cut')) and not unanswered
     if cut:
         final = f"{final}\n\n{_CUT_NOTICE}"
-    refusals = _refusals_notice(tool_steps)
+    refusals = _trace_notices(tool_steps)
     return {
         'success': True,
         'response': _strip_unsourced_urls(final, tool_steps, message)

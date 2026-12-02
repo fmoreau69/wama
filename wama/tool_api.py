@@ -98,19 +98,42 @@ READ, WRITE, DESTROY = 'read', 'write', 'destroy'
 TOOL_EFFECTS = (READ, WRITE, DESTROY)
 
 
-def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = ''):
+def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approval: bool = None):
     """Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
     sous-agent peut appeler, et `reason` le justifie (obligatoire) ; une écriture n'y entre de
-    toute façon jamais (sous-agents en lecture seule, décision de Fabien du 28/10)."""
+    toute façon jamais (sous-agents en lecture seule, décision de Fabien du 28/10).
+
+    `approval` : la boucle de l'assistant n'exécute pas l'outil sans l'ACCORD de l'utilisateur
+    (`common/services/pending_actions`, chantier 2 — décision de Fabien du 2026-12-01 : « les
+    destructions et les écritures durables »). Toute DESTRUCTION par défaut ; une écriture durable
+    le déclare (`approval=True`) ; une lecture jamais."""
     if effect not in TOOL_EFFECTS:
         raise ValueError(f"effet d'outil inconnu : {effect!r} (connus : {', '.join(TOOL_EFFECTS)})")
     if not sub_agent and not reason:
         raise ValueError("un outil retiré aux sous-agents dit pourquoi (`reason`)")
+    if approval is None:
+        approval = effect == DESTROY
+    if approval and effect == READ:
+        raise ValueError("une lecture ne demande pas d'accord (`approval`)")
 
     def mark(fn):
-        fn.wama_effect = {'effect': effect, 'sub_agent': sub_agent, 'reason': reason}
+        fn.wama_effect = {'effect': effect, 'sub_agent': sub_agent, 'reason': reason,
+                          'approval': bool(approval)}
         return fn
     return mark
+
+
+def needs_approval(tool_name: str) -> bool:
+    """La boucle doit-elle garder cet outil jusqu'à l'accord de l'utilisateur ? Sa marque le dit
+    (`tool_effect(approval=…)`)."""
+    return bool((effect_of(tool_name) or {}).get('approval'))
+
+
+def takes_confirm(fn) -> bool:
+    """L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
+    l'accord donné ?"""
+    sig = _tool_signature(fn) if fn is not None else None
+    return bool(sig) and 'confirm' in sig.parameters
 
 
 def effect_of(tool_name: str) -> dict | None:
@@ -216,7 +239,10 @@ def marker_annotations(marker) -> dict:
     effect = (marker or {}).get('effect')
     if effect is None:
         return {}
-    return {'readOnlyHint': effect == READ, 'destructiveHint': effect == DESTROY}
+    # Une écriture qui attend l'ACCORD de l'utilisateur dans notre boucle se dit aussi
+    # « destructive » à un client MCP (Codex, Claude Code) : c'est sur ce signal qu'il le demande.
+    return {'readOnlyHint': effect == READ,
+            'destructiveHint': effect == DESTROY or bool((marker or {}).get('approval'))}
 
 
 def tool_annotations(tool_name: str) -> dict:
@@ -1115,8 +1141,8 @@ def get_studio_run_status(user, run_id: int = None) -> dict:
 # ── STUDIO — COMPOSER un pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) ─────────────────────
 # D2 (concile unanime, Fabien) : l'assistant PROPOSE un pipeline — une ÉBAUCHE vérifiée montrée
 # dans le fil (`check_studio_pipeline`, une lecture) — et l'ENREGISTRER est une écriture durable,
-# faite seulement sur l'accord explicite de l'utilisateur (`confirm`, la forme de WAMA pour un
-# geste à confirmer ; l'approbation tenue par la boucle elle-même reste le chantier 2 ⏳). Tout
+# faite seulement sur l'accord explicite de l'utilisateur (`confirm` ; dans l'assistant, la boucle
+# GARDE l'action jusqu'à son « oui » — `pending_actions`, chantier 2, livré le soir même). Tout
 # passe par ce que le Studio fait déjà : la palette du compte (`palette.palette_nodes`), la
 # validation du lancement (`launch.check_graph`), le diagnostic des liens
 # (`launch.diagnostiquer_chainage`), la forme du manifeste (`validate_pipeline_body`) et la vue
@@ -1251,7 +1277,7 @@ def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> d
     return payload
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = False) -> dict:
     """
     SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
@@ -1826,7 +1852,7 @@ def _models_disk() -> dict:
                      'drive': info.get('drive', ''), 'margin_gb': DISK_MARGIN_GB}}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def install_model(user, model_key: str, force: bool = False,
                   variant_ref: str = '', variant_file: str = '') -> dict:
     """
@@ -1965,7 +1991,7 @@ def _library_action_answer(res: dict) -> dict:
                           "datés au journal (list_installations(kind='library'))")}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def install_library(user, key: str, simulate: bool = False) -> dict:
     """
     INSTALL a Python library of the WAMA library registry into the reference environment — the
@@ -2178,9 +2204,13 @@ def _model_manager_answer(user, route: str, what: str, *, method: str = 'post', 
 
 
 def _unconfirmed(gesture: str, **context) -> dict:
-    """Le refus d'un geste que la page fait confirmer, appelé sans `confirm=true`."""
+    """Le refus d'un geste que la page fait confirmer, appelé sans `confirm=true`. `awaiting_confirmation`
+    est la marque que lit la boucle de l'assistant : elle GARDE alors l'action jusqu'à l'accord de
+    l'utilisateur (`pending_actions`, chantier 2) ; un client de l'API ou du MCP, lui, rappelle
+    avec `confirm=true` une fois l'accord de son utilisateur obtenu."""
     return {'error': f"{gesture} : geste à confirmer. Dites à l'utilisateur ce qu'il va faire, "
-                     "obtenez son accord explicite, puis rappelez avec confirm=true.", **context}
+                     "obtenez son accord explicite, puis rappelez avec confirm=true.",
+            'awaiting_confirmation': True, **context}
 
 
 #: `view` de get_memory_state → (route, paramètres d'adresse lus par la vue).
@@ -2589,7 +2619,7 @@ _BACKUP_TARGETS = {'database': 'api_backup_db', 'models': 'api_backup_models_sta
                    'media': 'api_backup_media_start', 'model': 'api_backup_model'}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def start_backup(user, target: str, model_key: str = '', overwrite: bool = False,
                  confirm: bool = False) -> dict:
     """
@@ -2761,7 +2791,7 @@ def set_model_task_limit(user, model_key: str, minutes: int) -> dict:
                                  data={'model_id': key, 'minutes': minutes})
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def decide_model_proposal(user, decision: str, proposal_id: int = 0, file: str = '',
                           confirm: bool = False) -> dict:
     """
@@ -4479,9 +4509,8 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
     """
     if not _truthy(confirm):
         return (_signed_in_refusal(user, "Écriture")
-                or {'error': "Geste destructif non confirmé : dites combien d'éléments partent, "
-                             "obtenez l'accord de l'utilisateur, puis rappelez avec confirm=true.",
-                    'app': app, 'batch_id': batch_id})
+                or _unconfirmed(f"Supprimer le lot {app}#{batch_id} et tous ses éléments",
+                                app=app, batch_id=batch_id))
     if refusal := _batch_write_refusal(user, app):
         return refusal
     failure, _payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression')
@@ -4912,7 +4941,7 @@ def request_app_access(user, app: str, reason: str = '') -> dict:
         'request_id': app_access.request_access(user, app, reason).pk})
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def grant_app_access(user, app: str, username: str) -> dict:
     """
     Open a sandbox app to a developer so they can use and test it — for its creator or an
@@ -4937,7 +4966,7 @@ def grant_app_access(user, app: str, username: str) -> dict:
     return _app_access_call(user, run)
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def answer_app_access(user, request_id: int, accept: bool) -> dict:
     """
     Accept or refuse a developer's request to use a sandbox app — for its creator or an
@@ -4992,7 +5021,7 @@ def answer_share_offer(user, request_id: int, accept: bool) -> dict:
         return {'error': str(exc)}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def revoke_app_access(user, grant_id: int) -> dict:
     """
     Withdraw a developer's access to a sandbox app — for its creator or an administrator.
@@ -5078,7 +5107,7 @@ def list_directory_accounts(user, unit: str) -> dict:
             **_accounts_page()}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def preregister_accounts(user, unit: str = '', usernames: list = None,
                          confirm: bool = False) -> dict:
     """
@@ -5117,7 +5146,7 @@ def preregister_accounts(user, unit: str = '', usernames: list = None,
             'missing': report['missing'], **_accounts_page()}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval=True)
 def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
     """
     Activate inactive WAMA accounts (preregistered, pending or disabled) so that their holders can
@@ -5325,10 +5354,10 @@ def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
     refus = _refus_app(user, base)
     if refus:
         return refus
-    if not confirm:
-        return {'error': "Geste destructif non confirmé : rappelez le NOMBRE d'éléments à "
-                         "l'utilisateur, obtenez son accord, puis rappelez avec confirm=true.",
-                'app': app}
+    if not _truthy(confirm):
+        count = list_my_items(user, app=app, limite=1).get('total')
+        return _unconfirmed(f"Vider toute la file {app} ({count} élément(s))", app=app,
+                            items=count)
     route = served_route(base, 'clear_all', [], prefix=prefix)
     if not route:
         return {'error': f"L'app '{app}' ne déclare aucune route « Effacer la file »."}

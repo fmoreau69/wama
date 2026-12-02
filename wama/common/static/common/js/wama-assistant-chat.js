@@ -991,6 +991,41 @@
     });
   };
 
+  /** L'ACCORD demandé (2026-12-01, chantier 2 de `WAMA_HARNESS §9`) : une action GARDÉE par la
+   *  boucle (`awaiting_user_approval`, `pending_actions`) se confirme ou s'annule par deux boutons
+   *  qui envoient « oui » ou « non » — le MÊME chemin qu'un message tapé, et que la réponse sur un
+   *  canal sans bouton : le serveur seul décide, au tour suivant. */
+  Chat.prototype.offerApproval = function (steps) {
+    var self = this;
+    var held = null;
+    (steps || []).forEach(function (step) {
+      var r = step && step.result;
+      if (r && r.awaiting_user_approval) held = r;
+    });
+    if (!held) return;
+    var box = document.createElement('div');
+    box.className = 'wama-assistant-approval d-flex flex-wrap gap-2 align-items-center my-1';
+    var what = document.createElement('span');
+    what.className = 'small text-body-secondary';
+    what.textContent = held.action || '';
+    box.appendChild(what);
+    [['oui', 'Confirmer', 'btn-success'], ['non', 'Annuler', 'btn-outline-secondary']]
+      .forEach(function (choice) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm ' + choice[2];
+        btn.textContent = choice[1];
+        btn.setAttribute('data-approval', choice[0]);
+        btn.addEventListener('click', function () {
+          box.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+          self.send({ message: choice[0], files: [] });
+        });
+        box.appendChild(btn);
+      });
+    this.feed.appendChild(box);
+    this.scrollToEnd();
+  };
+
   /** Les MAINS (`use_hand_mode`, 2026-10-30) : l'icône ✋ de la barre, cliquée comme par
    *  l'utilisateur. Sans scène 3D sur la page l'icône est cachée : le souhait est RETENU dans
    *  l'onglet, et la scène ouverte ensuite (`open_page`) l'exauce une fois
@@ -1056,6 +1091,7 @@
         self.applyActions(data.tool_steps);
       }
       self.feed.appendChild(self.bubble(data.response, 'assistant', data.model));
+      self.offerApproval(data.tool_steps);
       self.appendJobs(data.jobs);
       if (data.model) self.setStatus(data.model);
       var said = [data.response].concat(self.tellTurnFollowUps(data.follow_ups));
@@ -1076,7 +1112,7 @@
       return this.sendBlocking(message, model);
     }
     var voix = global.WamaAssistantVoice ? global.WamaAssistantVoice.speakStream() : null;
-    var bulle = null, texte = '', recu = false;
+    var bulle = null, texte = '', recu = false, etapes = [];
 
     function ecrire(fragment) {
       if (!bulle) {
@@ -1114,6 +1150,7 @@
         if (evt.type === 'delta') { recu = true; ecrire(evt.text || ''); }
         else if (evt.type === 'eta') { self.showCountdown(evt.seconds); }
         else if (evt.type === 'step') {
+          etapes.push(evt.step);
           self.stopWaiting();
           self.feed.insertBefore(self.toolSteps([evt.step]), bulle ? bulle.parentNode : null);
           self.applyActions([evt.step]);
@@ -1135,6 +1172,7 @@
             bulle.innerHTML = toHtml(texte);
             self.markModel(bulle, r.model);
           }
+          self.offerApproval(etapes.length ? etapes : r.tool_steps);
           self.appendJobs(r.jobs);
           if (r.model) self.setStatus(r.model);
           self.tellTurnFollowUps(r.follow_ups).forEach(function (text) {

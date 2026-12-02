@@ -172,6 +172,102 @@ class DevelopmentSurfaceEffectsTest(TestCase):
         self.assertFalse(listed['dev_run_role'].meta[tool_api.SUB_AGENT_META])
 
 
+class ApprovalMarkTest(SimpleTestCase):
+    """Le chantier 2 (décision de Fabien du 2026-12-01) : les DESTRUCTIONS et les écritures
+    DURABLES attendent l'accord de l'utilisateur — dit par la même marque."""
+
+    def test_every_destruction_and_the_declared_durable_writes_need_approval(self):
+        destructions = [n for n in TOOL_REGISTRY if _effect(n) == DESTROY]
+        self.assertTrue(destructions)
+        for name in destructions + ['install_model', 'install_library', 'grant_app_access',
+                                    'save_studio_pipeline', 'activate_accounts']:
+            with self.subTest(tool=name):
+                self.assertTrue(tool_api.needs_approval(name))
+                self.assertTrue(tool_api.tool_annotations(name)['destructiveHint'],
+                                'un client MCP le demande sur ce signal')
+        for name in ('add_to_transcriber', 'start_transcriber', 'list_my_items'):
+            self.assertFalse(tool_api.needs_approval(name), name)
+        with self.assertRaises(ValueError):
+            tool_effect(READ, approval=True)
+
+    def test_only_a_closed_list_of_answers_decides(self):
+        from wama.common.services.pending_actions import decision
+        self.assertEqual(['yes', 'yes', 'no', None, None],
+                         [decision(m) for m in ('Oui !', ' OK. ', 'non', 'oui mais renomme-le',
+                                                'supprime aussi l’autre')])
+
+
+class ApprovalInTheLoopTest(TestCase):
+    """La boucle GARDE l'action ; le « oui » de l'utilisateur, lu avant le modèle, l'exécute."""
+
+    def setUp(self):
+        from unittest import mock
+        self.user = User.objects.create_user('approval_owner', password='x')
+        self.executed = []
+
+        def run(name, args, user, **_options):
+            self.executed.append((name, dict(args)))
+            if name == 'clear_my_queue' and not args.get('confirm'):
+                return tool_api._unconfirmed('Vider toute la file reader (3 élément(s))')
+            return {'done': name}
+        for target, kwargs in (('wama.tool_api.execute_tool', {'side_effect': run}),
+                               ('wama.accounts.permissions.accessible', {'return_value': True})):
+            patcher = mock.patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _turn(self, message, calls=()):
+        """Un tour par `conversation_turn` ; le modèle appelle `calls` puis répond."""
+        from unittest import mock
+
+        from wama.common.services import assistant_engine
+        answers = [f'{{"tool": "{name}", "args": {json}}}' for name, json in calls]
+
+        def llm_call(*_args, **_kwargs):
+            return (answers.pop(0) if answers else 'Réponse.'), {}
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm_call) as llm:
+            result = assistant_engine.conversation_turn(self.user, message, provider='ollama',
+                                                        model='m')
+        return result, llm
+
+    def test_a_marked_tool_waits_then_runs_on_yes_once(self):
+        result, _ = self._turn('supprime le 7', [('delete_item',
+                                                  '{"app": "reader", "pk": 7, "confirm": true}')])
+        (step,) = [s for s in result['tool_steps'] if s['tool'] == 'delete_item']
+        self.assertTrue(step['result']['awaiting_user_approval'])
+        self.assertEqual([], self.executed, "le modèle ne s'approuve pas en remplissant confirm")
+        self.assertIn('En attente de votre accord', result['response'],
+                      "dit d'office, quoi qu'ait écrit le modèle")
+        done, llm = self._turn('oui')
+        llm.assert_not_called()
+        self.assertEqual([('delete_item', {'app': 'reader', 'pk': 7})], self.executed)
+        self.assertTrue(done['response'].startswith('Fait'), done['response'])
+        self._turn('oui')
+        self.assertEqual(1, len(self.executed), 'le jeton est consommé : un second oui ne refait rien')
+
+    def test_a_tool_that_says_unconfirmed_waits_and_runs_with_confirm(self):
+        self._turn('vide ma file', [('clear_my_queue', '{"app": "reader", "confirm": true}')])
+        self.assertEqual([('clear_my_queue', {'app': 'reader'})], self.executed,
+                         'appelé SANS le confirm du modèle')
+        self._turn('Oui.')
+        self.assertEqual(('clear_my_queue', {'app': 'reader', 'confirm': True}), self.executed[-1])
+
+    def test_no_or_another_request_cancels_and_another_account_cannot_confirm(self):
+        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 1}')])
+        cancelled, llm = self._turn('non')
+        llm.assert_not_called()
+        self.assertIn('Annulé', cancelled['response'])
+        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 2}')])
+        _, llm = self._turn('en fait, liste mes éléments')
+        llm.assert_called()
+        self._turn('oui')
+        other = User.objects.create_user('approval_other', password='x')
+        from wama.common.services import pending_actions
+        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 3}')])
+        self.assertIsNone(pending_actions.answer(other, pending_actions.thread_of('web'), 'oui'))
+        self.assertEqual([], self.executed, 'rien exécuté : non, autre demande, autre compte')
+
+
 class McpAnnotationsTest(TestCase):
 
     def test_the_mcp_listing_carries_the_effect(self):
