@@ -583,6 +583,20 @@ def _hand_over_to(task, app_id: str, queue: str, ctx) -> None:
            max_retries=WAIT_RETRIES_UNLIMITED)
 
 
+def _step_models(res: dict, ctx, spec, pipeline) -> list:
+    """Les modèles qu'une étape a EMPLOYÉS — UNE lecture pour sa ligne, pour ce que la card a
+    produit et pour le signal (revérification du 2026-12-01) : ceux que la glu RENVOIE
+    (`res['models']`), sinon, pour une étape qui n'emploie pas le modèle de la card
+    (`AppPipeline.employs_card_model`), ceux qu'elle a chargés (`ctx.ensure_model`). Une étape qui
+    l'emploie garde le modèle de la card posé à l'ouverture de sa ligne : un modèle secondaire
+    qu'elle charge (l'identification de la langue avant une transcription) ne le remplace pas."""
+    if res.get('models'):
+        return list(res['models'])
+    if spec is not None and pipeline is not None and not pipeline.employs_card_model(spec):
+        return list(ctx.step_models)
+    return []
+
+
 def _vram_need(item, vram_needed, model_key, ctx=None):
     """Besoin VRAM du process GPU qui va partir : celui que l'app DÉCLARE (`vram_needed`), sinon
     celui de son modèle — dans la PRÉCISION que le gouverneur retient quand son moteur en déclare
@@ -1152,9 +1166,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     process_runs.start, item, node, process_key=process_key,
                     kind='app' if spec is None else _line_kind(spec),
                     settings_snapshot=ctx.snapshot if spec is not None else None,
-                    # Le modèle de la CARD n'est celui de la ligne que pour un process qui le
-                    # DÉCLARE (`ProcessSpec.card_model`) — les autres nomment le leur (`ensure_model`).
-                    model_key=(resolved_key if spec is None or spec.card_model else '') or '',
+                    # Le modèle de la CARD n'est celui de la ligne que pour une étape qui l'EMPLOIE
+                    # (`AppPipeline.employs_card_model`) — les autres nomment le leur (`ensure_model`).
+                    model_key=(resolved_key if spec is None or pipeline.employs_card_model(spec)
+                               else '') or '',
                     task_id=task_ref)
                 t_step = time.time()
                 try:
@@ -1187,7 +1202,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     if token:
                         gov.task_finished(token)
                         token = None
-                used += [k for k in (res.get('models') or []) if k and k not in used]
+                used += [k for k in _step_models(res, ctx, spec, pipeline) if k and k not in used]
                 written.update(res.get('fields') or {})
                 if res.get('output_fingerprint'):
                     fingerprints[process_key or ''] = str(res['output_fingerprint'])
@@ -1208,7 +1223,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 process_runs.safely(
                     process_runs.succeed, item, node, process_key=process_key,
                     output_ref=res.get('output_ref') or '',
-                    model_key=(res.get('models') or ctx.step_models or [None])[0],
+                    model_key=(_step_models(res, ctx, spec, pipeline) or [None])[0],
                     output_summary=_line_summary(res, spec, item, pipeline),
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
@@ -1216,7 +1231,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
-        last_model = next((k for k in (res.get('models') or ctx.step_models) if k), None)
+        last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_summary = _line_summary(res, spec, item, pipeline)
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom

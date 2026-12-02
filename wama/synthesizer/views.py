@@ -14,7 +14,6 @@ from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.utils.decorators import method_decorator
 from django.core.cache import cache
-from wama.common.utils.param_schema import sampling_options
 from django.views.decorators.http import require_POST
 from django.utils.encoding import smart_str, iri_to_uri
 from django.core.validators import FileExtensionValidator
@@ -801,10 +800,8 @@ def instant(request):
         if isinstance(result, HttpResponseBase):
             return result
         return JsonResponse({'text': result})
-    except (RuntimeError, ValueError) as exc:
-        # La brique commune uniformise connexion/HTTP/délai en RuntimeError ; un moteur sans
-        # backend enregistré lève ValueError. Une écoute ne réessaie pas : elle le dit, vite.
-        return JsonResponse({'error': str(exc)}, status=502)
+    except Exception as exc:  # comme la vue générée : l'échec se DIT dans la zone, jamais un 500
+        return JsonResponse({'error': f'Résultat indisponible : {exc}'}, status=502)
 
 
 # ── Manipulation directe de la file (fabrique COMMUNE, variante liaison) ──────

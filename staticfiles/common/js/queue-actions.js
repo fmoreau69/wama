@@ -890,7 +890,8 @@
         cards.forEach(function (c) {
             const st = (c.dataset.status || '').toUpperCase();
             if (st === 'SUCCESS') success++;
-            else if (st === 'RUNNING') running++;
+            // EN VOL = l'ensemble du serveur (`WamaApp.isOpenStatus`, attente de VRAM comprise).
+            else if (isOpen(st)) running++;
             else if (st === 'FAILURE') failure++;
         });
         if (String(success) === header.dataset.batchSuccess
@@ -916,6 +917,13 @@
             if (pending.size && !scheduled) { scheduled = true; setTimeout(flush, 50); }
         }).observe(document.documentElement, { subtree: true, childList: true,
                                                attributes: true, attributeFilter: ['data-status'] });
+    }
+
+    /** Une card EN VOL (2026-12-01) : l'ensemble du serveur (`WamaApp.isOpenStatus` ←
+     *  `process_runs.OPEN_STATES`) — une card en attente de VRAM est en cours, pas finie. */
+    function isOpen(st) {
+        return window.WamaApp && WamaApp.isOpenStatus ? WamaApp.isOpenStatus(st)
+            : st === 'RUNNING' || st === 'AWAITING_RESOURCES';
     }
 
     // ── RELANCER UNE CARD EN COURS : confirmer, puis laisser passer le geste (2026-10-22) ────
@@ -958,7 +966,7 @@
         if (!btn) return;
         if (btn.dataset.replaceGranted) { delete btn.dataset.replaceGranted; return; }
         const card = relaunchedCard(btn);
-        if (!card || String(card.dataset.status || '').toUpperCase() !== 'RUNNING') return;
+        if (!card || !isOpen(String(card.dataset.status || '').toUpperCase())) return;
         const coords = window.WamaShare && WamaShare.coordonnees(card);
         if (!coords) return;
         e.preventDefault();

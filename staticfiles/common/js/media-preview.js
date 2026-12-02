@@ -1542,7 +1542,8 @@
 
     /** La face d'une card voisine : la MÊME que celle qu'on regardait (le serveur replie sur
      *  l'entrée ou la sortie si elle n'existe pas là) ; Comparer → la sortie, comparée ensuite ;
-     *  Pendant → l'aperçu de la card, et sa face Pendant si elle en publie une. */
+     *  Pendant → la face que la card voisine MONTRE (son adresse d'aperçu nomme sa face depuis le
+     *  2026-12-01 ; sans face nommée, sa face Pendant si elle en publie une — `_fetchItem`). */
     function _loadCard(card, face) {
         const live = _liveCard(card);
         return _loadAddress(live && _cardPreviewUrl(live), face);

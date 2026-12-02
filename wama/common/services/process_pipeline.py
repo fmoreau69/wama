@@ -233,7 +233,9 @@ class ProcessSpec:
                   de Fabien du 2026-10-14 : « si la tâche est prévue en distant, il ne faut pas
                   réserver de créneau »). Les AUTRES process GPU de la card (un résumé par Ollama
                   après une transcription distante) restent GPU, mais n'héritent plus du besoin
-                  VRAM d'un modèle qu'ils n'emploient pas ;
+                  VRAM d'un modèle qu'ils n'emploient pas. Avec le réglage du sélecteur de modèle
+                  surveillé, il dit aussi quel modèle la LIGNE d'une étape retient
+                  (`AppPipeline.employs_card_model`, 2026-12-01) ;
       share       part de la barre de progression de la card (poids relatif) ;
       applies     `(item, model_key) -> bool` : le process a-t-il lieu pour CET élément ? Absent =
                   toujours. C'est ce qui laisse un pipeline à deux process n'en jouer qu'un pour
@@ -614,6 +616,18 @@ class AppPipeline:
             from wama.common.manifests.builtin.pipeline import PIPELINE_NODE_PREFIX
             return f'{PIPELINE_NODE_PREFIX}{spec.pipeline}'
         return spec.function or f'{self.app}.{spec.key}'
+
+    def employs_card_model(self, spec: ProcessSpec) -> bool:
+        """L'étape emploie-t-elle LE modèle de la card ? Oui si elle le déclare (`card_model`), ou
+        si elle SURVEILLE le réglage du sélecteur de modèle — le champ `engine` de la spec de
+        détail de l'app, la lecture même d'`employed_models` ; sans sélecteur déclaré, oui (la
+        règle d'avant). Ce que la ligne d'exécution d'une étape retient comme modèle
+        (`task_skeleton`, 2026-12-01 : chaque ligne portait celui de la card, nivellement compris)."""
+        if spec.card_model:
+            return True
+        from wama.common.utils.detail_registry import DetailRegistry
+        field = ((DetailRegistry.get(self.app) or {}).get('spec') or {}).get('engine')
+        return not isinstance(field, str) or field in self.watched_of(spec)
 
     def watched_of(self, spec: ProcessSpec) -> tuple:
         """Ce que le process SURVEILLE : les réglages du schéma de l'app qui le nomment dans leur

@@ -1002,6 +1002,32 @@ class WhatTheCardShowsTest(TestCase):
         self.assertEqual(['lab:listener', 'lab:player'], employed_models(item, 'shared', pipeline=pipeline),
                          'graph order')
 
+    def test_a_step_employs_the_cards_model_when_it_watches_its_selector(self):
+        """2026-12-01 (card #176 : the CARD's model on every line, levelling included). A step
+        employs the card's model when it declares so (`card_model`) or watches the model selector
+        — the `engine` field of the app's detail spec, the very read of `employed_models` ; an app
+        without a declared selector keeps the rule before (every step). Measured on every real
+        pipeline : a pipeline with a selector has at least one step that reads it."""
+        from wama.common.services.process_pipeline import APP_PIPELINES, _load_declarations
+        from wama.common.utils.detail_registry import DetailRegistry
+        _load_declarations()
+        for app, pipeline in APP_PIPELINES.items():
+            field = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('engine')
+            for spec in pipeline.specs:
+                expected = (spec.card_model or not isinstance(field, str)
+                            or field in pipeline.watched_of(spec))
+                self.assertEqual(expected, pipeline.employs_card_model(spec), f'{app}.{spec.key}')
+            if isinstance(field, str):
+                self.assertTrue(any(pipeline.employs_card_model(s) for s in pipeline.specs),
+                                f'{app} : no step employs the model its card selects')
+        selector = {'spec': {'engine': 'model'}}
+        pipeline = AppPipeline('demo', (ProcessSpec('level'), ProcessSpec('read', watched=('model',)),
+                                        ProcessSpec('speak', card_model=True)), label='Demo')
+        with mock.patch('wama.common.utils.detail_registry.DetailRegistry.get', return_value=selector):
+            self.assertEqual([False, True, True], [pipeline.employs_card_model(s) for s in pipeline.specs])
+        with mock.patch('wama.common.utils.detail_registry.DetailRegistry.get', return_value=None):
+            self.assertTrue(pipeline.employs_card_model(pipeline.specs[0]), 'no selector : the rule before')
+
     def test_a_switch_toward_steps_the_card_excludes_leaves_it_too(self):
         """2026-11-18, Fabien : « la refusion n'est à proposer que sur la card qui permet la
         refusion. Pas les cards de stems ». The switch that makes a step READ the output of its

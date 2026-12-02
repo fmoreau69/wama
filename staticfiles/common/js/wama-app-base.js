@@ -557,7 +557,9 @@
   // même ensemble pour une page qui ne recevrait pas la charge.
   function isOpenStatus(value) {
     var s = normalizeStatus(value), srv = _states();
-    return ((srv && srv.open) || ['AWAITING_RESOURCES', 'RUNNING']).indexOf(s) >= 0;
+    // Sans la charge, ses alias (PROCESSING, STARTED) n'ont pas été traduits : ils comptent aussi.
+    return ((srv && srv.open) || ['AWAITING_RESOURCES', 'RUNNING', 'PROCESSING', 'STARTED'])
+      .indexOf(s) >= 0;
   }
 
   // ── Le bloc « statut + progression » d'un élément rendu en JS (2026-11-06) ──────────────────

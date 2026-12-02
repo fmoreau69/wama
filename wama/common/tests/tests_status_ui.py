@@ -336,7 +336,15 @@ class CardsStatutStaleTest(SimpleTestCase):
                            window.WamaCycleButton.stateFor('RUNNING').action,
                            window.WamaCycleButton.stateFor('PENDING').action]""")
         self.assertEqual(['stop', 'stop', 'start'], list(out))
-        for name in ('media-preview.js', 'wama-cycle-button.js'):
+        # The SERVER set rules once the page carries it : the button asks `WamaApp.isOpenStatus`
+        # (here a set that only knows a made-up state), its local list is only the fallback.
+        out = v8.eval("""(function () {
+            window.WamaApp = {isOpenStatus: function (s) { return s === 'MADE_UP_OPEN'; }};
+            return [window.WamaCycleButton.stateFor('MADE_UP_OPEN').action,
+                    window.WamaCycleButton.stateFor('AWAITING_RESOURCES').action];
+        })()""")
+        self.assertEqual(['stop', 'start'], list(out), 'the server set is read, not the local list')
+        for name in ('media-preview.js', 'wama-cycle-button.js', 'queue-actions.js'):
             self.assertIn('isOpenStatus', _lire(root + name), f'{name} reads the server set')
 
     def test_l_etat_perime_est_filtrable_dans_la_file(self):

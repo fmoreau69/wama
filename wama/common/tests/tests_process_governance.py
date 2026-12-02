@@ -323,7 +323,12 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         task, _sent = _task('default')
         from wama.common.utils.task_skeleton import run_item_task
         item = self._element('models_by_line')
+        # The app declares its model selector (`engine`) ; no step here watches it, so only the
+        # step that DECLARES the card's model (`card_model`) carries it.
+        selector = {'spec': {'engine': 'model_selector_test'}}
         with mock.patch.object(gov, 'effective_free_gb', return_value=24.0), \
+                mock.patch('wama.common.utils.detail_registry.DetailRegistry.get',
+                           return_value=selector), \
                 mock.patch('wama.common.utils.model_readiness.ensure_installed'):
             run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
                           pipeline=self.pipeline, model_key=self.LOCAL,
