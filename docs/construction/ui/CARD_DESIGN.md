@@ -1341,7 +1341,12 @@ Trois pièges, tous rencontrés :
    n'a pas de zone de résultat. ⏳ **Convergence** : la vue `synthesizer.views.instant` est écrite à
    la main (une app RÉELLE) ; le générateur, lui, appelle la glu `tasks.instant_result(item)` et
    laisse passer la réponse en flux qu'elle rendrait (`views_gen`, 2026-12-01) — la jumelle
-   `synthesizer_01` a son trou de glu (marche B), à combler en y portant cette vue. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
+   `synthesizer_01` a son trou de glu (marche B), à combler en y portant cette vue. ✅ **Aligné le
+   2026-12-01/02** (Fabien : « il faut aligner ») : la vue réelle a la forme générée — réglages de la
+   cascade sur un élément non enregistré, puis la glu `speech_render.listen_response(item)`, que la
+   jumelle appelle depuis son `instant_result` (mesuré : même flux des deux côtés). ⏳ Reste un écart :
+   le refus d'un nombre illisible (`schema_refusals`) n'existe que dans l'app réelle — le générateur
+   ne l'émet dans AUCUNE de ses vues ; c'est là qu'il s'ajoutera, pour toutes à la fois. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
    « Écouter » → 200 `audio/L16`, « Arrêter » pendant, retour à « Écouter » à la fin ; à froid, un
    moteur LOURD tiré par « auto » (Coqui XTTS, ~40 s de chargement) dépasse le délai de 60 s et le
    refus se dit dans la zone. ⏳ (3) le Translator n'existe qu'en
