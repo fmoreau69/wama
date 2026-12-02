@@ -525,37 +525,70 @@ def store_typed_content(element, text, *, title: str = '') -> bool:
         text, title=title, fallback=type(element)._meta.app_label)]))
 
 
-def follow_typed_content(element, touched=None) -> bool:
-    """Le CACHE texte d'un contenu vient d'être ÉCRIT par un réglage (la ⚙ d'une card, celle de son
-    lot, une étape du Studio) : le fichier de son port le SUIT — un `.txt` neuf remplace l'ancien,
-    libéré. L'édition passe ainsi toujours par le fichier, qui fait foi. `touched` : les champs que
-    l'écriture a changés (None : tous). Ne fait rien quand le cache n'en est pas, quand il est vide
-    (un texte vide ne retire pas l'entrée) ou quand le fichier dit déjà ce texte. Rend True quand
-    le fichier a été réécrit.
+def _same_text(one, other) -> bool:
+    """Deux textes disent la même chose, aux fins de ligne et aux blancs de bord près (un champ de
+    formulaire rend `\r\n`, un fichier `\n`)."""
+    def plain(text):
+        return str(text or '').replace('\r\n', '\n').replace('\r', '\n').strip()
+    return plain(one) == plain(other)
 
-    Pour un contenu que l'app ne prend qu'en SAISIE (`app_registry.typed_only` — le texte à dire de
-    l'avatarizer) : son fichier est toujours un `.txt` qu'elle a écrit. Pour un contenu qui se VERSE
-    aussi (les paroles du composer, 2026-12-01) : seulement quand son port n'a pas encore de
-    fichier. Un fichier présent se garde (décision du 2026-11-26) — un réglage ne le remplace
-    jamais ; l'éditer est l'affaire d'une révision du document, pas d'un réglage."""
+
+def content_file_text(element):
+    """Le texte que DIT le fichier du port de contenu, quel que soit son format : un `.txt` lu tel
+    quel (`typed_content_text`), un document versé lu par l'extracteur commun
+    (`document_text.read_text`). None sans fichier, ou si le document ne se lit pas."""
+    said = typed_content_text(element)
+    if said is not None:
+        return said
+    port = typed_content_port(element)
+    value = port_value(element, port) if port else None
+    if not value:
+        return None
+    try:
+        from wama.common.utils.document_text import read_text
+        return read_text(value.path).strip()
+    except Exception:
+        return None
+
+
+def follow_typed_content(element, touched=None, *, typed: bool = False) -> bool:
+    """Le CACHE texte d'un contenu vient d'être ÉCRIT : le fichier de son port le SUIT — un `.txt`
+    neuf remplace l'ancien, libéré. Le fichier fait foi (`INPUT_MODEL_MATCHING §6.13` : un contenu
+    est un fichier, sa copie en base un cache). `touched` : les champs que l'écriture a changés
+    (None : tous). Ne fait rien quand le cache n'en est pas, quand il est vide (un texte vide ne
+    retire pas l'entrée) ou quand le fichier dit déjà ce texte. Rend True quand le fichier a été
+    réécrit. Deux écrivains, deux règles :
+
+    `typed` — une SAISIE de l'utilisateur (la ⚙ d'une card, celle de son lot, une étape du Studio :
+    `batch_views.settings_saved`). Taper, coller, corriger ou verser prennent le MÊME chemin
+    (Fabien, 2026-12-02) : le texte saisi devient le fichier du port, comme à la naissance de la
+    card ; le fichier qu'il remplace — un document versé compris — est libéré, jamais effacé en
+    silence. Un enregistrement qui ne change pas le texte ne touche à rien (le document versé est
+    lu par l'extracteur commun, `content_file_text`).
+
+    Sinon — un PROCESS a écrit le cache (`task_skeleton._follow_written_content`) : le fichier ne
+    suit que pour un contenu pris en saisie seule (`app_registry.typed_only`, le texte à dire de
+    l'avatarizer) ou quand le port n'a PAS ENCORE de fichier (des paroles écrites par un process
+    deviennent le fichier). Un fichier présent se garde : le cache peut n'en être qu'une forme
+    DÉRIVÉE (le texte nettoyé du synthesizer, remis en cache après chaque traitement), et la
+    réécrire remplacerait l'original de l'utilisateur."""
     cache = typed_content_cache(element)
     if not cache or (touched is not None and cache not in touched):
         return False
+    text = str(getattr(element, cache, '') or '').strip()
+    if not text:
+        return False
+    if typed:
+        return False if _same_text(content_file_text(element), text) else store_typed_content(
+            element, text)
     from wama.common.app_registry import content_types, typed_only
     from wama.common.utils.app_modes import INPUT_TYPES
     port = typed_content_port(element)
     accept = (INPUT_TYPES.get(port) or {}).get('accept')
-    # Un contenu qui se VERSE ne suit son cache que lorsque son port n'a PAS ENCORE de fichier
-    # (2026-12-01 : des paroles écrites par un process deviennent le fichier). Un fichier présent
-    # est l'original de l'utilisateur, `.txt` compris : le cache peut en être une forme DÉRIVÉE (le
-    # texte nettoyé du synthesizer), et le comparer au fichier réécrirait l'original — relevé par le
-    # relecteur au contexte neuf de la revérification, qui annule la règle « un `.txt` suit » écrite
-    # le même jour. Décision du 2026-11-26 : un document versé se garde tel quel.
     if (port and port_value(element, port)) and not typed_only(
             {'id': port, 'group': 'travail', 'types': content_types(accept, element._meta.app_label)}):
         return False
-    text = str(getattr(element, cache, '') or '').strip()
-    if not text or typed_content_text(element) == text:
+    if _same_text(typed_content_text(element), text):
         return False
     return store_typed_content(element, text)
 

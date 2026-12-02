@@ -9182,6 +9182,35 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      - ⏳ **Restent à trancher** : les sous-décisions de D1 (1a à 1d) et D2. Les outils de
        l'assistant pour les demandes viennent APRÈS D1 (règle 5 d'`AGENTS.md`, précédent
        `answer_share_offer`).
+     - **D1 et D2 RÉUNIES par Fabien (2026-12-02)** : *« Ce qui est pénible, c'est que chaque
+       élément à valider vit uniquement sur la page de son domaine […] il faut que j'aille sur
+       chaque page indépendemment pour valider chaque élément. […] Dans Exploitation, il y a déjà
+       la section "Opérations". On pourrait ajouter une section "Supervision" par exemple ? […]
+       j'aime bien pouvoir valider directement depuis l'assistant […] Que penses-tu de généraliser
+       cela ? […] pourrait-on harmoniser, universaliser, uniformiser le fonctionnement avec une
+       brique commune ? »*
+     - **Avis du concile du 2026-12-02** (six chapeaux, Albert + ILaaS, dossier neutre : sa
+       position mot pour mot, dix faits, aucune option proposée ; 4 chapeaux sur 5 — le vert,
+       `llama-3.1-8b`, a répondu hors sujet ; l'arbitre, `gpt-oss-120b`, a conclu).
+       *Unanimes* : (1) une SECTION « Supervision » de la page Exploitation, pas une page neuve —
+       une VUE de ce qui attend, la cloche restant le signal ; (2) valider depuis l'assistant, à
+       DEUX vitesses : d'un mot pour ce qui est réversible (partage, accès, promotion), après
+       lecture du plan et avec le lien d'inspection pour un modèle, un backend ou une librairie,
+       JAMAIS pour appliquer une glu d'app ou une tâche de développement (une écriture dans
+       `wama/`, que la doctrine réserve au superviseur) ; (3) une déclaration COMMUNE de ce qui
+       attend, lue par la page, la cloche et l'assistant.
+       *Partagés sur la forme de la brique* : étendre `ObjectGrant` à une cible par clé (blanc) ;
+       une table neuve `SupervisionRequest` avec un rappel par domaine (rouge, retenue par
+       l'arbitre) ; un REGISTRE déclaratif sans modèle neuf, comme `common/operations.py` déclare
+       les opérations (noir). Objection du noir, vérifiée : l'accord de l'assistant
+       (`pending_actions`) est un cache de 15 minutes par fil — fait pour « je m'apprête à faire
+       X », pas pour une proposition qui attend trois jours ; l'assistant doit donc LIRE la file
+       commune, non la porter.
+       *Confronté au code* : la file des propositions est DÉJÀ une brique commune
+       (`common/_proposals_queue.html` + `wama-proposals.js`, 2026-11-08), montée par famille sur
+       la page de chaque registre (décision de Fabien du 2026-11-07, `WAMA_VOLETS §2`) ; sans son
+       paramètre `kind` elle liste toutes les familles, backends compris. **Décision de Fabien
+       attendue.**
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne

@@ -1296,10 +1296,22 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   (`task_skeleton._follow_written_content`). ⚠ *Corrigé à la revérification du même jour* : la
   première version faisait aussi suivre un `.txt` présent — elle aurait réécrit le `.txt` VERSÉ d'une
   synthèse avec le texte nettoyé que sa tâche remet en cache après chaque traitement (relevé par le
-  relecteur au contexte neuf). ⏳ *Décision de Fabien* : les paroles se tapent dans ⚙ ET se versent
-  (le composer liste les formats de document de ses lots) ; une correction dans ⚙ change les paroles
-  CHANTÉES (le cache) mais pas le fichier présent — paroles en saisie seule, ou correction comme
-  révision du fichier (`tests_port_fields.SETTING_EDITS_A_VERSABLE_CONTENT`).
+  relecteur au contexte neuf).
+  ✅ **Recadré par Fabien le 2026-12-02 — UN chemin** : *« Je ne vois pas de raison de retirer le
+  fichier de paroles. Si on verse un fichier, le chemin emprunté doit être le même que l'on écrive
+  les paroles ou copier/coller ou qu'on verse un fichier. Et on avait déjà dit que seules les
+  consignes restent en champ dans la base. Les contenus, eux, deviennent un fichier »*. L'écart
+  que la revérification avait inscrit comme une décision à prendre (une correction dans ⚙ changeait
+  les paroles chantées, pas le fichier présent — `SETTING_EDITS_A_VERSABLE_CONTENT`) contredisait
+  la règle du 26/11 (« la copie en base n'est qu'un cache […] l'édition passe par le fichier ») :
+  il est SOLDÉ, la liste retirée. `follow_typed_content` distingue ses DEUX écrivains :
+  une SAISIE de l'utilisateur (`typed=True`, passée par `batch_views.settings_saved` : la ⚙ d'une
+  card, celle de son lot, une étape du Studio) devient TOUJOURS le fichier du port, comme à la
+  naissance de la card — le fichier remplacé, un document versé compris, est libéré ; enregistrer
+  sans changer le texte ne touche à rien (le document versé est lu par l'extracteur commun,
+  `content_file_text`, fins de ligne d'un formulaire comprises). Un PROCESS, lui, ne remplace
+  jamais un fichier présent (le texte nettoyé du synthesizer). Aucun onglet n'est retiré : des
+  paroles se tapent, se collent, se corrigent ou se versent.
   (3) *La séparation* : une règle, `vocals.separate_lyrics`, lue par la card et l'outil d'ajout
   (`views.generate` — la description par son rôle de consigne, les paroles par leur rôle de
   contenu, `posted_text(role=…)`), la ligne d'un lot, la ⚙ et la migration ; `prepare_prompt` lit

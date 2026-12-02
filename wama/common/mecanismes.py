@@ -1796,14 +1796,16 @@ MECHANISMS = (
               "Le CONTENU texte SAISI (2026-11-29, décision de Fabien du 26/11 : la consigne reste "
               "une valeur, le contenu saisi devient un fichier) : `store_typed_content` en fait le "
               "`.txt` du port de contenu que l'app déclare (`media_paths.typed_content`), à l'ajout "
-              "— la vue générée comprise ; `follow_typed_content` réécrit ce fichier quand un "
-              "réglage OU un process écrit le champ texte qui en est le cache (`source_text` de la "
-              "spec, ou le cache DÉCLARÉ, `caches=`, d'une app qui a une consigne à côté — les "
-              "paroles du composer, 2026-12-01), pour un contenu pris en saisie seule "
-              "(`app_registry.typed_only`), ou dont le port n'a pas encore de fichier (un fichier "
-              "présent se garde, `.txt` compris : le cache peut en être dérivé), appelée par les "
-              "écrivains de réglages une fois l'élément enregistré (`batch_views.settings_saved`) "
-              "et par le squelette des tâches (`task_skeleton._follow_written_content`)",
+              "— la vue générée comprise ; `follow_typed_content` réécrit ce fichier quand le champ "
+              "texte qui en est le cache est écrit (`source_text` de la spec, ou le cache DÉCLARÉ, "
+              "`caches=`, d'une app qui a une consigne à côté — les paroles du composer). Deux "
+              "écrivains : une SAISIE de l'utilisateur dans un réglage (`typed=True`, "
+              "`batch_views.settings_saved`) prend le chemin d'un texte tapé à la card ou d'un "
+              "fichier versé — elle devient TOUJOURS le fichier, celui qu'elle remplace est libéré "
+              "(2026-12-02) ; un PROCESS (`task_skeleton._follow_written_content`) ne fait suivre "
+              "le fichier que pour un contenu en saisie seule (`app_registry.typed_only`) ou un "
+              "port encore sans fichier — un fichier présent se garde, le cache pouvant en être "
+              "dérivé",
               'wama/common/utils/port_fields.py', 'docs/construction/ui/INPUT_MODEL_MATCHING.md',
               depends_on=('source_ingest',)),
     # Garde de SORTIE, distincte de l'ingest : l'ingest sait CHERCHER, celle-ci dit OÙ il a le

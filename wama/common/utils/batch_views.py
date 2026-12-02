@@ -253,14 +253,16 @@ def settings_saved(item, touched) -> None:
     """Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
     celle de son lot, une étape du Studio) : ce qu'un réglage entraîne HORS de l'élément, que la
     fonction de réglage ne peut pas faire (elle sert aussi à vérifier, sans rien écrire). Le
-    fichier d'un contenu texte suit son cache (`port_fields.follow_typed_content`, 2026-11-29).
+    fichier d'un contenu texte suit son cache (`port_fields.follow_typed_content`, 2026-11-29) —
+    en SAISIE (`typed=True`, 2026-12-02) : un texte corrigé dans un réglage prend le chemin d'un
+    texte tapé à la card ou d'un fichier versé, il devient le fichier du port.
     Ne lève jamais : les réglages sont enregistrés, un écart se journalise."""
     from wama.common.utils import port_fields
     follow = getattr(port_fields, 'follow_typed_content', None)   # un service lancé avant elle
     if follow is None:
         return
     try:
-        follow(item, None if touched is None else list(touched))
+        follow(item, None if touched is None else list(touched), typed=True)
     except Exception:
         import logging
         logging.getLogger(__name__).warning('[réglages] contenu texte de %s non suivi', item,
