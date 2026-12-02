@@ -438,11 +438,11 @@ def surface_revisions(request, app: str, key: str, pk: int):
     """Les révisions de l'élément, la plus récente d'abord, et pour chacune si le fichier ÉDITÉ
     a été gardé (`revisions.kept_file`) — ce que la brique « Versions » liste. Vide pour une
     surface qui n'édite pas un fichier texte, ou une app qui ne garde pas ses sorties."""
-    from wama.common.services.revisions import (KEEP_DEFAULT, kept_count, kept_file, keeps_value,
+    from wama.common.services.revisions import (kept_count, kept_file, keeps_outputs, keeps_value,
                                                 revisions_of)
     found = _surface_or_404(app, key)
     item = _readable_or_404(found, request.user, pk)
-    if found.read_only or (found.text_value and not kept_count(app)):
+    if found.read_only or (found.text_value and not keeps_outputs(app)):
         return JsonResponse({'revisions': [], 'keeps': False})
     from wama.common.models import ItemRevision
     labels = dict(ItemRevision.ORIGIN_CHOICES)
@@ -465,8 +465,9 @@ def surface_revisions(request, app: str, key: str, pk: int):
             'kept': (bool(kept_file(app, item, revision.number, edited)) if found.text_value
                      else keeps_value(revision, edited)),
         })
+    # `keep` : le plafond DÉCLARÉ, None = toutes les versions se gardent (2026-12-02).
     return JsonResponse({'revisions': out, 'keeps': True,
-                         'keep': kept_count(app) if found.text_value else KEEP_DEFAULT})
+                         'keep': kept_count(app) if found.text_value else None})
 
 
 @login_required

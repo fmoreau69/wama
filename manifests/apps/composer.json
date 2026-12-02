@@ -3058,8 +3058,7 @@
           "rendered_parts_score",
           "rendered_score",
           "reference_score"
-        ],
-        "keep": 20
+        ]
       },
       "statuses": [
         "PENDING",

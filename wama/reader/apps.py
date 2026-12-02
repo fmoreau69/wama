@@ -51,7 +51,7 @@ class ReaderConfig(AppConfig):
         # révision copie son ABC — produite, ou corrigée à la main sur la page « Éditer la
         # partition » —, que la brique « Versions » reprend.
         from wama.common.services.revisions import keep_outputs
-        keep_outputs('reader', keep=20, fields=('score_file',))
+        keep_outputs('reader', fields=('score_file',))
 
         # Détail inspecteur (schéma canonique INSPECTOR_DETAIL_FIELDS.md) — SPEC déclarative
         # (A3a) : reader = OCR documents (source_type constant), sortie = texte (clé

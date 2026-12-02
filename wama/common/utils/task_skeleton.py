@@ -382,15 +382,17 @@ def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
     L'élément est RELU : les champs de résultat viennent d'être écrits par `update()` — ou par la
     glu elle-même —, que l'instance chargée au départ ne voit pas."""
     try:
-        from wama.common.services.revisions import record_revision, result_fields
+        from wama.common.services.revisions import record_revision, result_fields, result_values
         fresh = model.objects.filter(pk=item_id).first()
         if fresh is not None:
             # Les sorties = le RÉSULTAT (reste 1, 2026-12-01) : ce que l'app déclare comme tel et
             # ce que la glu a écrit qui porte un contenu — jamais une date (`finished_at`) ni une
-            # entrée ; plus l'empreinte que chaque process a déclarée de sa sortie.
+            # entrée ; plus l'empreinte que chaque process a déclarée de sa sortie. Un résultat
+            # qui n'est pas un fichier y garde sa VALEUR (2026-12-02) : la passe d'avant se relit.
+            outputs = result_fields(app_id, fresh, res.get('fields'))
             record_revision(app_id, fresh, outcome=outcome, model_keys=res.get('models'),
                             instruction=res.get('instruction') or '',
-                            output_fields=result_fields(app_id, fresh, res.get('fields')),
+                            output_fields=outputs, values=result_values(fresh, outputs),
                             fingerprints=res.get('fingerprints'))
     except Exception:
         pass

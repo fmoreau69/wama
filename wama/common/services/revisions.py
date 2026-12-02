@@ -177,6 +177,17 @@ def result_fields(app_id: str, item, written=None) -> list:
     return [n for n in names if filled(n)]
 
 
+def result_values(item, fields) -> dict:
+    """`{champ: valeur}` des résultats de `fields` qui ne sont PAS des fichiers — ce que la révision
+    GARDE elle-même (`keep_values`), comme une correction à la main (2026-12-02, seconde moitié du
+    reste 1 : une relance du Transcriber écrasait la passe d'avant). Un fichier garde sa copie
+    par `keep_files`, selon la déclaration de l'app."""
+    from django.db.models import FileField
+    by_name = {f.name: f for f in type(item)._meta.get_fields() if getattr(f, 'concrete', False)}
+    return {n: getattr(item, n, None) for n in fields or ()
+            if n in by_name and not isinstance(by_name[n], FileField)}
+
+
 #: La clé d'une référence de révision qui porte l'EMPREINTE qu'un process a déclarée
 #: (`output_fingerprint` du contrat de glu, `task_skeleton`) — un résultat qui n'est pas un seul
 #: champ (le texte ET les tours de parole d'une transcription). Une telle référence n'a ni `field`
@@ -232,8 +243,6 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
             except IntegrityError:
                 continue
             keep_files(app_id, item, revision)
-            if values:
-                prune_values(app_id, item)
             return revision
         logger.warning("[revisions] numéro introuvable pour %s", target)
         return None
@@ -289,7 +298,7 @@ def kept_value(app_id: str, item, number: int, field: str) -> tuple:
 def last_kept_value(app_id: str, item, field: str) -> tuple:
     """`(gardée, valeur)` de la DERNIÈRE révision qui garde la valeur de `field` — ce à quoi un
     enregistrement se compare pour ne pas faire deux versions du même état."""
-    for revision in revisions_of(app_id, item)[:KEEP_DEFAULT]:
+    for revision in revisions_of(app_id, item):
         for ref in revision.outputs or []:
             if ref.get('field') == field and VALUE_KEY in ref:
                 return True, ref[VALUE_KEY]
@@ -301,11 +310,13 @@ def keeps_value(revision, field: str) -> bool:
     return any(ref.get('field') == field and VALUE_KEY in ref for ref in revision.outputs or [])
 
 
-def prune_values(app_id: str, item, keep: int = 0) -> int:
-    """La rétention des VALEURS gardées : seules celles des `keep` dernières révisions (défaut
-    `KEEP_DEFAULT`) et des révisions publiées restent ; au-delà la valeur part, la révision reste
-    et le dit (`purged`), comme un fichier purgé. Rend le nombre de références allégées."""
-    keep = keep or KEEP_DEFAULT
+def prune_values(app_id: str, item, keep=None) -> int:
+    """La rétention des VALEURS gardées sous un PLAFOND : seules celles des `keep` dernières
+    révisions et des révisions publiées restent ; au-delà la valeur part, la révision reste et le
+    dit (`purged`), comme un fichier purgé. Rend le nombre de références allégées. Sans plafond
+    (défaut, décision de Fabien du 2026-12-02 : « on conserve tout ») : rien ne part."""
+    if not keep:
+        return 0
     revisions = revisions_of(app_id, item)
     stay = set(revisions.values_list('number', flat=True)[:keep])
     stay |= set(revisions.filter(published_at__isnull=False).values_list('number', flat=True))
@@ -324,48 +335,60 @@ def prune_values(app_id: str, item, keep: int = 0) -> int:
 
 #: Le champ de la card qui porte les fichiers gardés (`common.models.KeptOutputsMixin`).
 KEPT_FIELD = 'kept_outputs'
-#: V3 tranché par Fabien le 2026-10-13 : les 20 dernières révisions + les publiées.
-KEEP_DEFAULT = 20
 #: Sous-dossier, à côté du fichier vivant, où vivent ses copies de révision.
 KEPT_FOLDER = 'revisions'
 
-#: `{app: (nombre de révisions dont les fichiers se gardent, champs gardés ou None = tous)}` —
-#: rempli par `keep_outputs`, appelé depuis le `ready()` de l'app qui le déclare
+#: `{app: (plafond de révisions dont les fichiers se gardent ou None = toutes, champs gardés ou
+#: None = tous)}` — rempli par `keep_outputs`, appelé depuis le `ready()` de l'app qui le déclare
 #: (`processing.revisions` du manifeste) : ce module ne nomme aucune app. UNE déclaration, un
 #: dictionnaire (2026-10-15) : deux tables se seraient désaccordées à la première restauration.
+#: RÈGLE (décision de Fabien du 2026-12-02 : « il faut conserver tout avec les mêmes règles
+#: qu'avant les versions ; l'utilisateur peut ensuite supprimer des versions depuis la card ») :
+#: aucune version ne part d'elle-même — elle vit autant que sa card. Elle remplace le plafond
+#: « 20 dernières + publiées » du 2026-10-13 ; un plafond ne vaut que DÉCLARÉ (`keep`).
 _KEEPING = {}
 
 
-def keep_outputs(app_id: str, keep: int = KEEP_DEFAULT, fields=None) -> None:
-    """Déclare que `app_id` GARDE les fichiers de ses `keep` dernières révisions (+ les publiées).
-    Son modèle d'élément hérite `KeptOutputsMixin` et déclare `kept_outputs` à la rétention.
+def keep_outputs(app_id: str, keep=None, fields=None) -> None:
+    """Déclare que `app_id` GARDE les fichiers de ses révisions — toutes, ou les `keep` dernières
+    (+ les publiées) quand un plafond est déclaré. Son modèle d'élément hérite `KeptOutputsMixin`
+    et déclare `kept_outputs` à la rétention.
 
     `fields` (2026-10-15, le composer) : les seules sorties dont la copie se garde. Une révision du
-    rendu copierait sinon l'audio entier (≈ 100 Mo) vingt fois par card, quand seule la partition
+    rendu copierait sinon l'audio entier (≈ 100 Mo) à chaque passe, quand seule la partition
     s'édite. Sans `fields`, toutes — la règle du Writer, dont les sorties sont des textes."""
-    _KEEPING[app_id] = (max(1, int(keep)), tuple(fields) if fields else None)
+    _KEEPING[app_id] = (max(1, int(keep)) if keep else None, tuple(fields) if fields else None)
 
 
-def kept_count(app_id: str) -> int:
-    """Combien de révisions gardent leurs fichiers pour `app_id` — 0 : l'app n'en garde pas."""
-    return _KEEPING.get(app_id, (0, None))[0]
+def keeps_outputs(app_id: str) -> bool:
+    """`app_id` garde-t-il les fichiers de ses révisions ?"""
+    return app_id in _KEEPING
+
+
+def kept_count(app_id: str):
+    """Le PLAFOND de révisions dont `app_id` garde les fichiers — None : toutes, ou l'app n'en
+    garde pas (`keeps_outputs` le dit)."""
+    return _KEEPING.get(app_id, (None, None))[0]
 
 
 def kept_declaration(app_id: str):
     """La déclaration de `app_id` telle que le manifeste la porte (`processing.revisions`) :
-    `{'keep': n}`, plus `'fields'` quand seules certaines sorties se gardent ; None si l'app ne
-    garde rien. Lue par l'extraction (2026-11-01) : sans elle, la jumelle d'une app qui garde ses
-    versions (le composer) naissait avec le champ mais sans la déclaration à la rétention."""
-    keep, fields = _KEEPING.get(app_id, (0, None))
-    if not keep:
+    `{}` quand il garde tout, `'keep'` quand un plafond est déclaré, `'fields'` quand seules
+    certaines sorties se gardent ; None si l'app ne garde rien. Lue par l'extraction
+    (2026-11-01) : sans elle, la jumelle d'une app qui garde ses versions (le composer) naissait
+    avec le champ mais sans la déclaration à la rétention."""
+    if not keeps_outputs(app_id):
         return None
-    return {'keep': keep, **({'fields': list(fields)} if fields else {})}
+    keep, fields = _KEEPING[app_id]
+    return {**({'keep': keep} if keep else {}), **({'fields': list(fields)} if fields else {})}
 
 
 def keeps_field(app_id: str, field: str) -> bool:
     """La copie de la sortie `field` se garde-t-elle pour `app_id` ?"""
-    keep, fields = _KEEPING.get(app_id, (0, None))
-    return bool(keep) and (fields is None or field in fields)
+    if not keeps_outputs(app_id):
+        return False
+    fields = _KEEPING[app_id][1]
+    return fields is None or field in fields
 
 
 def kept_path(path: str, number: int) -> str:
@@ -389,7 +412,7 @@ def keep_files(app_id: str, item, revision) -> list:
     rétention (`prune_kept`). Rend les entrées ajoutées. Rien pour une app qui ne garde pas, une
     sortie texte (sa valeur est en base, pas dans un fichier) ou un fichier absent. Best-effort :
     ne lève jamais — une copie manquée laisse la révision désigner le fichier vivant, comme avant."""
-    if not kept_count(app_id) or not hasattr(item, KEPT_FIELD):
+    if not keeps_outputs(app_id) or not hasattr(item, KEPT_FIELD):
         return []
     try:
         import os

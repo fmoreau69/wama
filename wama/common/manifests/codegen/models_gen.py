@@ -489,7 +489,7 @@ def render_models(manifest: dict) -> tuple:
     nom_item = item['name']
     # Fichiers de RÉVISION gardés (`processing.revisions`, 2026-10-13) : le champ commun
     # `kept_outputs` vient de son mixin, jamais d'une colonne écrite ici.
-    keeps = bool(proc.get('revisions'))
+    keeps = proc.get('revisions') is not None      # `{}` : toutes les versions (2026-12-02)
     bases = ('KeptOutputsMixin, ' if keeps else '') + 'ProcessingTimeMixin, ScopedVisibility'
 
     l = [

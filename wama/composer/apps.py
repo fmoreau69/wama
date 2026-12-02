@@ -72,8 +72,8 @@ class ComposerConfig(AppConfig):
 
         # Versions GARDÉES (2026-10-15, 2ᵉ app après le Writer — `WAMA_COLLABORATION §7.2`) :
         # chaque révision copie sa partition (planifiée, extraite, ou corrigée à la main sur la
-        # surface « Éditer la partition ») ; la brique « Versions » les reprend. Même règle V3 que
-        # le Writer : les 20 dernières + les publiées. La liste est déclarée à la rétention
+        # surface « Éditer la partition ») ; la brique « Versions » les reprend. Toutes se gardent,
+        # aussi longtemps que la card (2026-12-02, décision de Fabien). La liste est déclarée à la rétention
         # (`retention.RETENTION_MODELS`, ligne du composer). La PARTITION seule : une copie du
         # rendu (≈ 100 Mo) par révision ne se garde pas — il se refait depuis sa partition.
         from wama.common.services.revisions import keep_outputs
@@ -87,6 +87,6 @@ class ComposerConfig(AppConfig):
                                                   'work_score': 'reference_score'},
                              table=('work_text',), caches={'work_text': 'lyrics'})
         # La partition COMPLÈTE aussi depuis le 2026-10-22 : elle se corrige sur la même surface.
-        keep_outputs('composer', keep=20,
+        keep_outputs('composer',
                      fields=tuple(ComposerGeneration.SCORE_FIELDS)
                      + ('parts_score', 'rendered_parts_score', 'rendered_score', 'reference_score'))

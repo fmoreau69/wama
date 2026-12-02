@@ -160,6 +160,30 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                                                     object_id=item.pk)
                 self.assertNotIn(dates[0], [r.get('field') for r in revision.outputs])
 
+    def test_a_text_result_keeps_its_value_so_the_previous_pass_can_be_read_again(self):
+        """2026-12-02 (« on conserve tout ») : a rerun of the Transcriber overwrote the previous
+        pass. A result that is not a file keeps its VALUE in the revision, like a hand correction."""
+        from wama.common.models import ItemRevision
+        from wama.common.services.revisions import VALUE_KEY
+        from wama.common.utils.detail_registry import DetailRegistry
+        checked = 0
+        for app, model in _adopters():
+            field = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_text')
+            if not isinstance(field, str) or field not in {f.name for f in model._meta.concrete_fields}:
+                continue
+            checked += 1
+
+            def glue(item, ctx, model=model, field=field):
+                model.objects.filter(pk=item.pk).update(**{field: 'première passe'})
+                return {}
+            with self.subTest(app=app):
+                item = self._run(app, model, glue)
+                revision = ItemRevision.objects.get(app=app, object_type=model.__name__,
+                                                    object_id=item.pk)
+                kept = [r.get(VALUE_KEY) for r in revision.outputs if r.get('field') == field]
+                self.assertEqual(['première passe'], kept)
+        self.assertGreater(checked, 0, 'no adopter names a text result')
+
     def test_the_fingerprint_a_process_gives_of_its_output_is_kept_in_the_revision(self):
         """A result that is not one field (a transcript's text AND its speaker turns) is known by
         the fingerprint its glue already gives to make the downstream stale."""

@@ -4,7 +4,8 @@ POURQUOI (2026-10-13). Une révision désignait le fichier VIVANT par son chemin
 la relance suivante, ou la correction du fond à la main, réécrivait au même chemin, et la révision
 ne pouvait plus que dire « le fichier a changé depuis » (`outputs_changed_since`). Revenir à la
 version précédente était impossible (constat de Fabien sur le Writer). Décision du jour : une app
-qui le DÉCLARE garde la copie des fichiers de ses 20 dernières révisions + des publiées.
+qui le DÉCLARE garde la copie des fichiers de ses 20 dernières révisions + des publiées. Depuis le
+2026-12-02 (Fabien : « on conserve tout ») : de TOUTES ses révisions, un plafond ne vaut que déclaré.
 
 Le contrat, pour CHAQUE modèle installé qui porte la liste (`KeptOutputsMixin`), sans en nommer un :
   - une révision copie ses fichiers de sortie, et la copie ne bouge plus quand le vivant change ;
@@ -109,6 +110,18 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertEqual('version 1', self._read(kept_file(app, item, first.number, field)))
             self.assertEqual('version 2', self._read(kept_file(app, item, second.number, field)))
             self.assertEqual(rel, first.outputs[0]['path'], 'the revision still names the live file')
+
+    def test_without_a_cap_every_version_keeps_its_copy(self):
+        """Decision of 2026-12-02: « keep everything with the same rules as before versions; the
+        user can then delete versions from the card » — no version goes by itself."""
+        from wama.common.services.revisions import keep_outputs, kept_file, record_revision
+        for model in self.models:
+            app = model._meta.app_label
+            keep_outputs(app)
+            item, field, rel = self._card(model)
+            numbers = [record_revision(app, item, output_fields=[field]).number for _ in range(25)]
+            item.refresh_from_db()
+            self.assertTrue(all(kept_file(app, item, n, field) for n in numbers))
 
     def test_beyond_the_kept_count_the_copy_goes_and_the_revision_says_so(self):
         from wama.common.models import ItemRevision
