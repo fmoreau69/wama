@@ -460,6 +460,13 @@ class BrickSlot:
                 **({'face': self.face} if self.face else {})}
 
 
+#: Les contenus témoins qui sont une VARIANTE d'un type de données (2026-12-02) : `detections:qualified`
+#: = les mêmes détections après la qualification (couleur, taille, distance). Deux champs d'un élément
+#: peuvent porter le même type à deux étapes du pipeline (`detections_file`, puis `qualified_file`) :
+#: un témoin qui leur donnait le même document cachait qu'une page lise le mauvais.
+WITNESS_VARIANTS = ('detections:qualified',)
+
+
 @dataclass(frozen=True)
 class Surface:
     app: str
@@ -596,7 +603,7 @@ class Surface:
             if not isinstance(model_field, FileField):
                 continue
             if not isinstance(value, str) or not (
-                    value in known_types()
+                    value in known_types() or value in WITNESS_VARIANTS
                     or (value.startswith('.') and value[1:].lower() in extensions)):
                 problems.append(f"surface {self.id} : témoin — « {name} » attend une extension "
                                 f"connue ou un type de données, pas {value!r}")

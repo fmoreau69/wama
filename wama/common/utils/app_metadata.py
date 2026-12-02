@@ -24,6 +24,10 @@ Chaque target : {field, kind, [model_field, source, default_model_type, when, do
                       (`[Verse]`, `[Chorus]`… — `tagged_lyrics`). Traduction et enrichissement
                       ne touchent que la DESCRIPTION ; les paroles sont rendues telles quelles
                       (2026-10-04 : un LLM qui « améliore » ou traduit des paroles les détruit).
+- examples          : des phrases réelles et ce qu'on doit en COMPRENDRE (`kind='concept'`) —
+                      `({'text', 'understood'}, …)`, rejouées la nuit avec le vrai modèle de langage
+                      (`common.prompt_understanding`, 2026-12-02) : un changement de modèle ou de
+                      consigne système qui ferait perdre un sens se voit.
 - domain / domain_field : domaine média pour la sélection du SKILL d'enrichissement
   ([[prompt_skills]] : `<app>-<domain>.md`) — statique (`domain='music'`) ou lu sur l'instance
   (`domain_field='output_type'`, ex. imager image|video). Repli = model_type du modèle cible.
@@ -82,7 +86,19 @@ PROMPT_TARGETS = {
                  {'text': 'badges', 'concept': 'badge'},
                  {'text': 'documents', 'concept': 'document'},
                  {'text': 'personnes', 'concept': 'person'},
-             )}},
+             )},
+         # Un sens par exemple : le rang et l'appartenance, la couleur, la couleur du possesseur, le
+         # plan, la taille relative, la taille absolue — chacun compris 4 fois sur 4 le 2026-12-02.
+         # ⏳ Ce qui ne l'est PAS encore (l'exception « sauf… », la couleur d'un objet posé sur un autre)
+         # est mesuré au `ROADMAP §17quater` ; une phrase y entre quand elle est comprise.
+         'examples': (
+             {'text': 'le visage de la personne la plus proche', 'understood': 'nearest face of person'},
+             {'text': 'la voiture rouge', 'understood': 'red car'},
+             {'text': 'le visage de la personne habillée en rouge', 'understood': 'face of red person'},
+             {'text': "les visages à l'arrière-plan", 'understood': 'face in the background'},
+             {'text': 'la plus grande voiture', 'understood': 'largest car'},
+             {'text': 'les petits visages', 'understood': 'small face'},
+         )},
     ],
     'cam_analyzer': [
         # Prompts de marquages SAM3 : LISTE de {label, prompt}. Enrichis en « concept »

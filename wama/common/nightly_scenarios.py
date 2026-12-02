@@ -324,6 +324,40 @@ def _run_tool_api_lectures(ctx):
     return True, f"{ok} lectures OK{note}"
 
 
+def _run_prompt_understanding(ctx):
+    """Les phrases d'exemple que les champs de consigne DÉCLARENT (`PROMPT_TARGETS[…]['examples']`)
+    sont-elles comprises comme annoncé, par le VRAI modèle de langage ? (2026-12-02, Fabien : « l'idée
+    du prompt général […] est bien fonctionnel ? » — jusque-là, des tests à modèle simulé et un essai à
+    la main). Le chemin du lancement (`process_prompt_for`), sans son cache : une réponse gardée sept
+    jours ne dirait rien du modèle d'aujourd'hui. Aucun élément créé, rien d'enregistré. Aucune app
+    nommée : déclarer des exemples suffit."""
+    from unittest import mock
+
+    from wama.common.backends.detection_base import prompt_concepts
+    from wama.common.utils import prompt_enrichment
+    from wama.common.utils.app_metadata import PROMPT_TARGETS, process_prompt_for
+    from wama.common.utils.detections import common_label
+
+    def concepts(text):
+        return {common_label(c) for c in prompt_concepts(text or '')}
+
+    played, faults = 0, []
+    with mock.patch.object(prompt_enrichment, '_cache_get', return_value=None):
+        for app, targets in PROMPT_TARGETS.items():
+            for target in targets:
+                for example in target.get('examples') or ():
+                    got = process_prompt_for(app, target['field'], example['text'], user=ctx['user'], full=True)
+                    played += 1
+                    if concepts(got.get('prompt')) != concepts(example['understood']):
+                        faults.append(f"{app}.{target['field']} « {example['text']} » : compris "
+                                      f"« {got.get('prompt')} », attendu « {example['understood']} »")
+    if not played:
+        raise SkipScenario("aucun champ de consigne ne déclare d'exemples")
+    if faults:
+        return False, f"{len(faults)}/{played} phrase(s) mal comprise(s) — " + ' ; '.join(faults)[:1200]
+    return True, f"{played} phrase(s) comprises comme déclaré"
+
+
 def _run_tool_api_garde_fous(ctx):
     """Chemins négatifs de la porte : outil inconnu, gating anonyme, borne de choix
     (paramètre DÉRIVÉ du schéma), garde MEDIA_ROOT — sondes mutantes sous rollback."""
@@ -507,6 +541,10 @@ def register_scenarios():
     register(id='common.tool_api.lectures', app='common', stage='wired',
              description='Toutes les lectures tool_api répondent via execute_tool (user de test dédié)',
              run=_run_tool_api_lectures, timeout_s=120)
+    register(id='common.prompt_understanding', app='common', stage='output',
+             description="Consignes en langage naturel : les phrases d'exemple déclarées par les champs "
+                         "de consigne sont comprises comme annoncé, par le vrai modèle de langage",
+             run=_run_prompt_understanding, timeout_s=600, vram_gb=10.0)
     register(id='common.tool_api.garde_fous', app='common', stage='wired',
              description='Chemins négatifs de la porte : gating, bornes de choix, garde MEDIA_ROOT (rollback)',
              run=_run_tool_api_garde_fous, timeout_s=120)

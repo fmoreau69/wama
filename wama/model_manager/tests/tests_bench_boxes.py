@@ -286,9 +286,11 @@ class DepthMetricTest(TestCase):
         kitti = os.path.join(self.root, 'kitti')
         os.makedirs(os.path.join(kitti, 'image'))
         os.makedirs(os.path.join(kitti, 'groundtruth_depth'))
-        Image.new('RGB', (2, 1)).save(os.path.join(kitti, 'image', 'x_image_02.png'))
+        # The REAL form of the names : `image` is there twice in an image's, the depth swaps the first only.
+        name = '2011_09_26_drive_0002_sync_{}_0000000026_image_02.png'
+        Image.new('RGB', (2, 1)).save(os.path.join(kitti, 'image', name.format('image')))
         Image.fromarray(np.array([[512, 0]], dtype=np.uint16)).save(
-            os.path.join(kitti, 'groundtruth_depth', 'x_groundtruth_depth_02.png'))
+            os.path.join(kitti, 'groundtruth_depth', name.format('groundtruth_depth')))
         (row,) = read_kitti_depth(kitti)
         depth, valid = read_depth_map(row, kitti)
         self.assertEqual(([2.0, 0.0], [True, False]), (depth[0].tolist(), valid[0].tolist()))
@@ -364,6 +366,37 @@ class DepthMetricTest(TestCase):
         self.assertEqual(('huggingface:depthpro', 2, 'image'),
                          (speed.call_args.args[0], speed.call_args.kwargs['size'],
                           speed.call_args.kwargs['unit']))
+
+    def test_recording_another_set_never_erases_the_measure_the_draw_reads(self):
+        """2026-12-02 : one row per model and metric — recording KITTI (driving) would have replaced
+        the DIODE measure. Every bench that records a NAMED set asks first, before any loading."""
+        import ast
+        import inspect
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        entry = mock.Mock(model_key='huggingface:depthpro', pk=4)
+        row = {'app': bench.RECALL_APP, 'object_type': bench.DEPTH_METRIC_OBJECT, 'object_id': 4,
+               'metric': bench.DEPTH_METRIC_METRIC}
+        ResultEvaluation.objects.create(**row, model_key=entry.model_key, value=0.5, direction='lower',
+                                        protocol=bench.DEPTH_METRIC_PROTOCOL, reference_name='first_set')
+        with mock.patch.object(bench, 'read_depth_reference',
+                               return_value={'name': 'second_set', 'entries': []}),                 mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False),                 mock.patch('wama.common.backends.manager.backend_instance_for_key') as backend:
+            with self.assertRaisesRegex(ValueError, 'first_set'):
+                bench._bench_depth_metric(entry, 'ref.json', record=True)
+            backend.assert_not_called()
+        self.assertEqual('first_set', ResultEvaluation.objects.get(**row).reference_name)
+        bench.keep_other_set(entry, row['object_type'], row['metric'], 'first_set')
+        # The twins : whatever records under the name of its reference calls the guard.
+        tree = ast.parse(inspect.getsource(bench))
+        recorders = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name.startswith('_bench_')
+                     and "'reference_name': ref.get('name')" in ast.get_source_segment(
+                         inspect.getsource(bench), f)]
+        self.assertGreaterEqual(len(recorders), 4)
+        for f in recorders:
+            with self.subTest(bench=f.name):
+                self.assertIn('keep_other_set', {getattr(c.func, 'id', '') for c in ast.walk(f)
+                                                 if isinstance(c, ast.Call)})
 
 
 class ContainmentCountsTest(SimpleTestCase):

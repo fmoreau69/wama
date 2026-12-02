@@ -185,7 +185,8 @@ PARAMS = derive_from_model(
             show_if={"field": "qualify_objects", "equals": True},
             help="Situe chaque objet en profondeur dans la scène, par un modèle de profondeur "
                  "(une image par seconde sur une vidéo) : « Profondeur floutée » choisit alors une "
-                 "plage de distances, et « le plus proche » se comprend dans la consigne.",
+                 "plage de distances. Une consigne qui parle de distance (« la plus proche », « à "
+                 "l'arrière-plan ») l'active d'elle-même.",
             stales=("qualify",),
         ),
         # Le MODÈLE de profondeur (2026-11-28, étape 4, décision de Fabien : « choisi comme tout

@@ -5010,9 +5010,8 @@ sont souvent les mêmes »*) ; puis B.
       près : un modèle qui ne range pas les objets dans le même ordre peut en faire entrer un de
       plus. Aucune correspondance a priori : la mesure ci-dessus en montre l'impossibilité.
       ⏳ La jumelle `anonymizer_01` déclare encore l'ancienne plage en positions (0 card, mesuré) :
-      à sa régénération. ⏳ Le manifeste du modèle Depth Pro (`manifests/models/huggingface__depthpro.json`)
-      dit encore 8 Go et ignore `metric_depth` : il se ré-exporte APRÈS la synchro du catalogue au
-      démarrage (le manifeste est extrait de la base).
+      à sa régénération. ✅ Les manifestes de Depth Pro et de ZoeDepth ré-exportés après la synchro du
+      catalogue (2026-12-02, `70a3b65b5` : 4 Go, `metric_depth`).
     **Cam Analyzer, la cause des cartes aberrantes de Depth Pro (remesurée le 2026-12-01, lecture
     seule)** : la FOCALE n'y est pour rien — les « ≈ 134 px réels » étaient la fiche (110° H), le
     champ MESURÉ (`camera_intrinsics`, 30/09 : 73,7° avant, 70,9° arrière) donne fx ≈ 256 / 270 px,
@@ -5078,8 +5077,45 @@ sont souvent les mêmes »*) ; puis B.
     (`detail['requirement']` = `depth_engine.METRIC_CAPABILITY`) ; un tirage libre de la profondeur
     lit l'ordre (la règle « même qualité → le moins coûteux » continue de jouer), un tirage qui
     exige des mètres lit les mètres. Mesure rangée (`--record`) après la vérification des tirages
-    réels. ⏳ KITTI : déposer l'archive dans
-    `archives/kitti_depth_selection/v1/`, le lecteur est prêt (`read_kitti_depth`).
+    réels.
+    ✅ **KITTI déposé par Fabien et mesuré (2026-12-02)** — `archives/kitti_depth_selection/v1/`
+    (SHA-256 au README), la seule partie à vérité extraite (`val_selection_cropped`, 1 000 images de
+    conduite, lidar accumulé), référence `benchmarks/depth_kitti_val_v1` ; appariement image ↔
+    profondeur vérifié sur les 1 000 noms (séquence, image, caméra) et contre le lidar brut :
+    | KITTI val, 1 000 images | Depth Pro | ZoeDepth-KITTI tel que publié | ZoeDepth-KITTI borne 80 m (150 images) |
+    |---|---|---|---|
+    | δ1 en mètres | **0,80** (AbsRel 0,16) | **0,00** (AbsRel 0,86) | **0,89** (AbsRel 0,16) |
+    | δ1 de la forme | 0,95 | 0,96 | (la même : la borne ne change que l'échelle) |
+    | δ1 en mètres, 2-5 / 5-10 / 10-15 / 15-30 / 30-60 / 60+ m | 0,78 / 0,81 / 0,80 / 0,79 / 0,77 / 0,62 | 0 partout | 0,84 / 0,88 / 0,91 / 0,92 / 0,88 / 0,71 |
+    | ms par image (1216×352) | 206 | 1 681 | — |
+    - **Depth Pro en conduite tient ses mètres jusqu'à 60 m** — bien mieux que sur DIODE extérieur
+      (0,21) : il compresse les distances d'un paysage, pas d'une rue ;
+    - **la VRAIE focale** (question de Fabien ; KITTI publie la matrice de chaque caméra) : Depth Pro
+      l'estime ×1,11 trop longue (quartiles 1,09–1,16) ; sa carte remise à la vraie focale passe de
+      0,80 à **0,85**. Elle compte, elle n'est pas l'essentiel — et elle RETIRE au-delà de 30 m
+      (0,77 → 0,71), où elle compensait l'écrasement du lointain ;
+    - 🔴 **ZoeDepth-KITTI ne « plafonne » pas : sa configuration publiée est fausse.** Sur son propre
+      jeu d'entraînement il rend une forme presque parfaite et des mètres faux d'un facteur constant
+      (×6,87, quartiles 6,7–7,0). `Intel/zoedepth-kitti` publie `bin_configurations: [{name: nyu,
+      max_depth: 10}]` — la borne du modèle d'INTÉRIEUR ; les auteurs entraînent et évaluent KITTI à
+      `max_depth: 80` (`isl-org/ZoeDepth`, `zoedepth/utils/config.py`). La profondeur est
+      proportionnelle à cette borne (`modeling_zoedepth.py:538,660`). Les constats « plafonne à
+      ~5 m », « aucun pixel juste au-delà de 5 m » et « pas une échelle » des mesures du 01/12
+      décrivent donc la configuration, pas le modèle. Avec 80 m (modèle monté en mémoire, rien
+      d'écrit) : meilleur que Depth Pro en conduite, 0,33 contre 0,21 sur DIODE extérieur, et
+      **inutilisable en intérieur** (0,04 contre 0,68) — un modèle de conduite ;
+    - ⚠ KITTI est son jeu d'ENTRAÎNEMENT : 206 des 1 000 images viennent de séquences des listes
+      Eigen d'entraînement ou de validation (forme 0,99), 774 de séquences de test (0,95).
+    ⏳ **Décision de Fabien — corriger la borne au moteur** (`depth_engine.DEPTH_MODELS`, un `max_depth`
+    déclaré, passé à la configuration au chargement). Non fait d'office : c'est le modèle par défaut du
+    **Cam Analyzer**, qui ancre son échelle sur la hauteur de caméra (facteur ×3,19 relevé le 28/09, qui
+    deviendrait ≈ ×0,40) et garde des cartes BRUTES — celles déjà stockées sont à l'ancienne échelle.
+    Deux gestes liés : le déclarer ou non métrique (`metric_scale`) — vrai en conduite, faux en
+    intérieur : l'anonymizer, qui exige des mètres partout, garderait Depth Pro.
+    ⚠ **KITTI n'est PAS rangé** (`--record`) : une mesure rangée est une ligne par modèle et par
+    métrique, KITTI aurait effacé DIODE — celle que le tirage lit — et fait décider un jeu de conduite
+    pour des photos de personnes. Le banc le REFUSE désormais (`bench.keep_other_set`, les quatre bancs
+    à jeu nommé) ; la catégorie d'entrée comme population reste `WAMA_QUALITE §4.4`.
     ⏳ Le modèle employé par chaque sous-process est ÉCRIT (ligne de process `model_key`, révision
     `model_keys`) et PRÉVU sous chaque select (« Prévu : … », visible quand le select l'est) ;
     aucune vue trouvée qui l'affiche sur la card après le traitement — à vérifier à l'écran.
@@ -5099,15 +5135,40 @@ sont souvent les mêmes »*) ; puis B.
       qualifiées, 2 voitures floutées sur 51 objets.
     ⚠ Trouvé en passant : `qualify_depth` posé SANS `qualify_objects` (possible par l'assistant, pas
     à l'écran où il est caché) était ignoré sans un mot — la ligne de chaque argument conditionnel
-    le dit désormais, pour tous les outils (`tool_api._arg_text`, garde `tests_mcp_server`) ; le
+    le dit désormais, pour tous les outils et pour TOUTE la grammaire de `show_if`
+    (`param_schema.condition_text`, à côté de `condition_met` et `condition_fields` ; la première
+    version ne disait que `equals` et laissait 76 arguments muets — gardes `tests_mcp_server`,
+    `tests_cap_from_js`) ; le
     libellé de la profondeur ne parle plus de « premier plan / arrière-plan ».
     **Scénario de gestes ajouté** `common.surface_output_settings` (générique : toute surface à
-    témoin dont un réglage se lit sur la sortie) : le témoin des détections est QUALIFIÉ par la vraie
-    qualification (`ui_smoke._qualified_witness`, carte synthétique de 1 à 20 m) ; couleurs,
-    tailles, seuils par classe, libellés et plage de profondeur montrent leurs choix sur les pages de
-    correction image et vidéo ; la plage déplacée s'enregistre par la route commune dans SON unité ;
-    la sortie repassée en profondeur non métrique, la plage passe à sa variante. Contre-épreuve
-    (témoin non qualifié) : rouge.
+    témoin dont un réglage se lit sur la sortie) : couleurs, tailles, seuils par classe, libellés et
+    plage de profondeur montrent leurs choix sur les pages de correction image et vidéo et reçoivent
+    chacun un geste, relu en base ; la sortie repassée en profondeur non métrique, la plage passe à
+    sa variante. Le témoin porte les deux documents d'une vraie card, brut et QUALIFIÉ
+    (`ui_smoke._qualified_witness`). Détail et contre-épreuves : `WAMA_VERIFICATION §3`, geste 2b.
+    **La CONSIGNE mesurée avec le vrai modèle de langage (2026-12-02, 4 passages par phrase, sans
+    cache)** — « l'idée du prompt général […] est bien fonctionnel ? » : oui pour un rang
+    (« la plus proche », « la plus grande »), une couleur, la couleur du possesseur, un plan, une
+    taille (24/24), et 16/20 sur cinq phrases jamais vues. Rejoué chaque semaine par
+    `common.prompt_understanding` (phrases DÉCLARÉES au champ, `PROMPT_TARGETS[…]['examples']`).
+    Ce qui n'est pas compris, et ce qui a été essayé :
+    - ⏳ **l'EXCEPTION** — « tous les visages sauf celui du premier plan » donne « human face, human
+      face not in the foreground » : TOUT est flouté. Aucun pas du plan ne sait soustraire
+      (`route_concepts` / `within_request`) ; l'utilisateur y arrive par les réglages (« Inverser »,
+      plage de profondeur). Décision de Fabien : un pas « sauf » dans le plan ?
+    - ⏳ **la couleur d'un objet posé sur un autre** — « le logo bleu sur le camion » : « logo on blue
+      truck » ou « blue logo on white truck » (0/4), alors que « la plaque blanche de la voiture
+      noire » est juste 4/4 ; et « les plaques du fond » devient « backplate » ou « name badge » (0/4) :
+      la phrase est TRADUITE avant d'arriver au modèle qui en tire les concepts ;
+    - **deux remèdes mesurés, aucun retenu** : une règle et un exemple de plus dans
+      `anonymizer-detection.md` répare le logo 2 fois sur 4 et CASSE « les petits visages » (4/4 → 0/4) ;
+      donner la phrase telle que tapée au même modèle : 39/48 contre 40/48 (le logo 4/4, mais « le
+      visage de la personne la plus proche » 2/4). La variation vient aussi de la température (0,3,
+      `STEADY_TEMPERATURE`). ⏳ À reprendre avec un jeu de phrases plus large (`WAMA_QUALITE`, levier
+      « skills ») — pas à l'œil.
+    ✅ Trouvé en le mesurant, corrigé : la clé de cache de l'enrichissement portait le NOM du skill,
+    pas son texte — un skill corrigé, ou celui qu'un compte édite, servait l'ancienne réponse sept
+    jours (`prompt_enrichment.enrich_generative`, garde `tests_skill_provenance`).
   Tenu par `tests_wama_params_fields` (V8), `tests_item_settings_contract`, `tests_detections`,
   `anonymizer.tests_task`. ⏳ « tout l'arrière-plan » par la seule profondeur (sans objet) attend
   toujours la carte de profondeur gardée ; ⏳ la jumelle `anonymizer_01` suit à sa régénération ;

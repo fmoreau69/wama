@@ -764,9 +764,18 @@ class SettingsFollowWhatTheModelServesTest(SimpleTestCase):
     def test_all_and_not_are_read_by_the_conditions_of_the_settings_too(self):
         """The same grammar drives `show_if` : the fields a condition reads are those of each branch
         (what `scopedSchema` / `scoped_names` follow), on both sides."""
-        from wama.common.utils.param_schema import condition_fields
+        from wama.common.utils.param_schema import condition_fields, condition_text
         cond = {'all': [{'field': 'a', 'equals': 'x'}, {'not': {'field': 'b', 'in': ['y']}}]}
         self.assertEqual(['a', 'b'], condition_fields(cond))
+        # … and the grammar is SAID as it is read, whatever the form (`condition_text`, 2026-12-02).
+        for form, said in ((cond, 'a = "x" et pas (b = "y")'),
+                           ({'any': [cond, {'field': 'c', 'not_equals': 'z'}]},
+                            '(a = "x" et pas (b = "y")) ou c ≠ "z"'),
+                           ({'field': 'd', 'equals': True}, 'd = true'),
+                           ({'field': 'e', 'in': ['u', 'v', 'u']}, 'e = "u" | "v"'),
+                           ('f', 'f est posé'), (None, '')):
+            with self.subTest(form=form):
+                self.assertEqual(said, condition_text(form))
         self.assertEqual(['a', 'b'], json.loads(self.v8.eval(
             f"JSON.stringify(window.WamaParams.conditionFields({json.dumps(cond)}))")))
         for values, expected in (({'a': 'x', 'b': 'z'}, True), ({'a': 'x', 'b': 'y'}, False),

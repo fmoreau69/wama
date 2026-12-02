@@ -11,6 +11,7 @@ source d'options dynamiques (ex. endpoint backends), visibilité conditionnelle,
 Le rendu (JS/Django) consommera `Param.to_dict()` ; ce module reste pur (aucun rendu ici).
 """
 
+import json
 from dataclasses import dataclass, field, asdict
 from typing import Any, List, Optional, Tuple
 
@@ -714,6 +715,34 @@ def condition_fields(cond) -> List[str]:
     if 'not' in cond:
         return condition_fields(cond['not'])
     return [cond['field']] if cond.get('field') else []
+
+
+def condition_text(cond) -> str:
+    """Une condition `show_if` DITE en une ligne — `qualify_objects = true`, `engine ≠ "auto"`,
+    `media_type = "image" | "video"`. Même grammaire et même ordre de lecture que `_show_if_met` :
+    à l'écran un réglage conditionné est caché, à qui ne voit pas l'écran (un modèle, par les
+    arguments d'un outil) il se dit (2026-12-02)."""
+    if not cond:
+        return ''
+    if isinstance(cond, str):
+        cond = {'field': cond}
+    for combined, word in (('any', ' ou '), ('all', ' et ')):
+        if cond.get(combined):
+            parts = [condition_text(one) for one in cond[combined]]
+            return word.join(f'({p})' if ' ou ' in p or ' et ' in p else p for p in parts if p)
+    if 'not' in cond:
+        return f"pas ({condition_text(cond['not'])})"
+
+    def said(value):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    name = cond.get('field') or ''
+    if cond.get('in'):
+        return f"{name} = {' | '.join(dict.fromkeys(said(v) for v in cond['in']))}"
+    if 'equals' in cond:
+        return f"{name} = {said(cond['equals'])}"
+    if 'not_equals' in cond:
+        return f"{name} ≠ {said(cond['not_equals'])}"
+    return f"{name} est posé"
 
 
 def scoped_names(schema, names) -> List[str]:

@@ -313,6 +313,22 @@ def beside_reference(sample: str, path: str) -> str:
     return path
 
 
+def keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None:
+    """Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
+    à côté de DIODE). Une mesure rangée est UNE ligne par modèle et par métrique
+    (`ResultEvaluation`, `result_evaluation_one_per_item_metric`), et c'est elle que le tirage lit :
+    changer le jeu qui la fonde est une décision, jamais l'effet de bord d'un `--record`. Appelé AVANT
+    la mesure (rien ne se charge pour rien) ; remesurer le MÊME jeu remplace, comme toujours."""
+    from wama.common.models import ResultEvaluation
+    known = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type=object_type,
+                                             object_id=entry.pk, metric=metric)
+             .values_list('reference_name', flat=True).first())
+    if known and set_name and known != set_name:
+        raise ValueError(f"{entry.model_key} : la mesure « {metric} » rangée vient de « {known} » ; "
+                         f"ranger « {set_name} » l'effacerait, et le tirage la lit. Mesurer sans "
+                         "--record, ou retirer d'abord l'ancienne mesure (une décision).")
+
+
 def read_recall_reference(sample: str) -> dict:
     """La reference d'un banc de rappel (JSON) : `media` (chemin, relatif au fichier ou
     absolu), `class`, `min_height`, `containers` (une liste de boites [x1,y1,x2,y2] par image,
@@ -628,6 +644,8 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
     from wama.common.utils.detections import floor_of
 
     ref = read_boxes_reference(sample)
+    if record and not sweep:
+        keep_other_set(entry, BOXES_OBJECT, miss_metric(ref['class']), ref.get('name'))
     entries = _sampled(ref['entries'], limit)
     detectors = DetectorSet([_bench_descriptor(entry, ref['class'])])
     grid = sweep_grid(conf, sweep)
@@ -822,6 +840,8 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
     if backend_class is None:
         raise RuntimeError(f"{entry.model_key} : aucun backend résolu depuis le catalogue")
     ref = read_image_reference(sample)
+    if record:
+        keep_other_set(entry, UPSCALE_OBJECT, UPSCALE_METRIC, ref.get('name'))
     entries = _sampled(ref['entries'], limit)
     metric = _quality_metric()
     upscaler = backend_class(model_name=backend_model_id(entry.model_key))
@@ -931,6 +951,8 @@ def _bench_depth_order(entry: AIModel, sample: str, *, record: bool = False, lim
     if gpu_safe_mode():
         raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de profondeur refusé")
     ref = read_boxes_reference(sample)
+    if record:
+        keep_other_set(entry, DEPTH_ORDER_OBJECT, DEPTH_ORDER_METRIC, ref.get('name'))
     judgeable = [item for item in ref['entries'] if depth_order_pairs(item['boxes'])]
     entries = _sampled(judgeable, limit or DEPTH_ORDER_SAMPLE)
     backend = backend_instance_for_key(entry.model_key)
@@ -1089,6 +1111,8 @@ def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, li
     if gpu_safe_mode():
         raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle de profondeur refusé")
     ref = read_depth_reference(sample)
+    if record:
+        keep_other_set(entry, DEPTH_METRIC_OBJECT, DEPTH_METRIC_METRIC, ref.get('name'))
     entries = _sampled(ref['entries'], limit)
     backend = backend_instance_for_key(entry.model_key)
     backend.load()

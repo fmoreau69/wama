@@ -167,6 +167,22 @@ class WitnessSampleTest(TestCase):
         self.assertEqual([list(box) for _label, box in WITNESS_OBJECTS],
                          [d['box'] for d in doc['frames'][0]['d']])
 
+    def test_the_qualified_variant_is_another_document_than_the_raw_detections(self):
+        """2026-12-02 : both file fields of an element carried the SAME qualified document — a page
+        reading the raw one for the colours would have stayed green. Image and video."""
+        from wama.common.surfaces import WITNESS_VARIANTS
+        from wama.common.utils import detections
+        for kind in WITNESS_VARIANTS:
+            for beside in (['.png'], ['.mp4']):
+                with self.subTest(kind=kind, beside=beside):
+                    raw = json.loads(witness_sample(kind.split(':')[0], beside=beside)[0])
+                    varied = json.loads(witness_sample(kind, beside=beside)[0])
+                    self.assertFalse(raw.get('qualified') or detections.depth_unit(raw))
+                    self.assertEqual({'color', 'size', 'depth'}, set(varied['qualified']))
+                    self.assertEqual([detections.DEPTH_UNIT_METRES], detections.depth_unit(varied))
+                    self.assertEqual([d['box'] for f in raw['frames'] for d in f['d']],
+                                     [d['box'] for f in varied['frames'] for d in f['d']])
+
     def test_the_document_splits_and_its_rendering_is_anchored(self):
         from wama.common.utils.document_sections import SECTION_ATTR, split_sections
         text = witness_sample('.md')[0].decode('utf-8')

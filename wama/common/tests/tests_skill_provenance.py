@@ -316,6 +316,20 @@ class PageAndCallersTest(_Accounts):
             enrich_prompt_value('imager', 'prompt', 'a cat', domain='image', user=self.author)
         self.assertEqual('BUTTON CONSIGNE', enrich.call_args.kwargs['skill_text'])
 
+    def test_an_edited_skill_is_not_answered_by_the_previous_texts_cache(self):
+        """2026-12-02 : the cache key held the skill's NAME only — a corrected skill, or an account's
+        own text under the same name, was served the other text's answer for seven days."""
+        from wama.common.utils import prompt_enrichment
+        kept = {}
+        with mock.patch.object(prompt_enrichment, '_cache_get', side_effect=kept.get), \
+                mock.patch.object(prompt_enrichment, '_cache_set', side_effect=kept.__setitem__), \
+                mock.patch('wama.common.utils.llm_utils.llm_chat',
+                           side_effect=lambda messages, **_: (messages[0]['content'], None)) as chat:
+            answers = [prompt_enrichment.enrich_generative('a cat', skill_name=FILE_SKILL, skill_text=text)
+                       for text in ('FIRST CONSIGNE', 'SECOND CONSIGNE', 'FIRST CONSIGNE')]
+        self.assertEqual(['FIRST CONSIGNE', 'SECOND CONSIGNE', 'FIRST CONSIGNE'], answers)
+        self.assertEqual(2, chat.call_count, 'the same text is still served by the cache')
+
     def test_the_composer_lyrics_are_written_with_the_accounts_skill(self):
         from wama.common.utils.app_metadata import write_lyrics_for
         us.create(self.author, 'composer-lyrics', 'LYRICS CONSIGNE')

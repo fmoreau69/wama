@@ -561,9 +561,11 @@ l'archive UNE fois sous `archives/<jeu>/<version>/`, le jeu tel que publié sous
 son adresse), la référence de banc sous `benchmarks/<nom>/reference.json` en chemins relatifs. Jeu
 entré : **DIODE v1 val** (profondeur laser, MIT ; `benchmarks/depth_diode_val_v1`, banc
 `bench --task depth-metric`, `ROADMAP §17quater`). Le zip des listes de DIODE porte un dossier
-`__MACOSX` : gardé tel que publié (aucune suppression sans accord). ⏳ KITTI (sélection de
-validation de la profondeur, CC BY-NC-SA 3.0, derrière un compte) : à déposer par Fabien sous
-`archives/kitti_depth_selection/v1/`. ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
+`__MACOSX` : gardé tel que publié (aucune suppression sans accord). ✅ **KITTI** (sélection de
+validation de la profondeur, CC BY-NC-SA 3.0, usage académique seulement, derrière un compte) : déposé
+par Fabien le 2026-12-02 sous `archives/kitti_depth_selection/v1/`, sa seule partie à vérité extraite
+sous `sources/kitti_depth_selection/v1/`, banc `benchmarks/depth_kitti_val_v1` (résultats :
+`ROADMAP §17quater`). ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
 chantier (le type de source « dossier du partage » manque toujours à `DATASET_SOURCES`).
 
 **Décisions de Fabien** :

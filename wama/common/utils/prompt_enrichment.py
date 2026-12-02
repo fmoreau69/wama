@@ -138,17 +138,18 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
             model = None
 
     gloss = list(glossary or [])
-    # Le contrat entre dans la clé : deux modèles cibles aux contrats différents ne doivent
-    # jamais se servir mutuellement leur enrichi en cache (la clé est hachée, la longueur importe peu).
-    ckey = _cache_key(text, language, gloss,
-                      f"{model or 'default'}|{skill_name or 'builtin'}|{contract or ''}")
+    system = build_system(skill_text, language=language, contract=contract)
+    # Le system prompt ENTIER entre dans la clé (hachée, la longueur importe peu) : le contrat — deux
+    # modèles cibles aux contrats différents ne se servent jamais leur enrichi —, et le TEXTE du skill
+    # (2026-12-02 : seul son NOM y était — un skill corrigé, ou édité par l'utilisateur, servait
+    # l'ancienne réponse pendant sept jours).
+    ckey = _cache_key(text, language, gloss, f"{model or 'default'}|{skill_name or 'builtin'}|{system}")
     cached = _cache_get(ckey)
     if cached is not None:
         if console:
             console(f"✨ Prompt enrichi ({len(text)}→{len(cached)} caractères, depuis le cache).")
         return cached
 
-    system = build_system(skill_text, language=language, contract=contract)
     user = text
     if gloss:
         user += ("\n\n(Keep these terms verbatim, do not alter: " + ", ".join(gloss) + ".)")

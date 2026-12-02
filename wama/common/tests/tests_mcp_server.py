@@ -109,20 +109,25 @@ class SchemaArgumentsTest(SimpleTestCase):
     def test_a_setting_that_acts_only_under_another_says_so(self):
         """2026-12-02 (`qualify_depth` set alone through the assistant was ignored without a word) :
         whatever the tool, an argument shown only when another setting has a value (`show_if`)
-        says on its line which one — on screen it is hidden, to a model it is told."""
+        says on its line which one — on screen it is hidden, to a model it is told. Every form of
+        the condition grammar the apps use (2026-12-02 : only `equals` was said at first)."""
+        from wama.common.utils.param_schema import condition_fields
         from wama.tool_api import tool_param_schema
-        seen = 0
+        forms = set()
         for name in TOOL_REGISTRY:
             properties = tool_input_schema(name)['properties']
             for p in tool_param_schema(name):
                 cond = p.get('show_if')
-                if not (isinstance(cond, dict) and cond.get('field') and 'equals' in cond
-                        and p['name'] in properties):
+                if set(condition_fields(cond)) <= {p['name']} or p['name'] not in properties:
                     continue
-                seen += 1
+                forms.add('name' if isinstance(cond, str) else
+                          next((k for k in ('any', 'all', 'not', 'in', 'equals', 'not_equals') if k in cond), 'name'))
                 with self.subTest(tool=name, argument=p['name']):
-                    self.assertIn(f"n'agit que si {cond['field']} = ", properties[p['name']]['description'])
-        self.assertGreater(seen, 0, 'no conditional setting measured : the guard would run empty')
+                    _, _, said = properties[p['name']]['description'].partition("n'agit que si ")
+                    self.assertTrue(said, 'the condition is not said')
+                    for field in condition_fields(cond):
+                        self.assertIn(field, said)
+        self.assertGreater(len(forms), 1, f'too few forms measured : {forms}')
 
     def test_the_union_of_schemas_opens_a_setting_open_in_any_domain_whatever_the_order(self):
         """The rule itself, on declared schemas : the counter-proof of the catalogue test stayed

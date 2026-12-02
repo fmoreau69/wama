@@ -1904,7 +1904,7 @@
             "effect_source": null,
             "empty_label": "",
             "group": "qualify",
-            "help": "Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo).",
+            "help": "Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo) : « Profondeur floutée » choisit alors une plage de distances. Une consigne qui parle de distance (« la plus proche », « à l'arrière-plan ») l'active d'elle-même.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
@@ -1913,7 +1913,7 @@
             "invertible": false,
             "key_defaults": null,
             "keywords": null,
-            "label": "Avec la profondeur (premier plan / arrière-plan)",
+            "label": "Avec la profondeur (distance des objets)",
             "max": null,
             "max_label": "",
             "min": null,
@@ -2419,6 +2419,7 @@
             "unit": "m",
             "variants": {
               "%": {
+                "empty_label": "Un seul plan mesuré : rien à départager en profondeur.",
                 "help": "Place des objets entre le plus proche et le plus lointain (le modèle choisi ne mesure pas en mètres). Les objets situés dans cette plage sont floutés, les autres restent nets.",
                 "max": 100,
                 "max_label": "Le plus lointain",
@@ -3651,6 +3652,32 @@
         {
           "domain": "detection",
           "enrich": true,
+          "examples": [
+            {
+              "text": "le visage de la personne la plus proche",
+              "understood": "nearest face of person"
+            },
+            {
+              "text": "la voiture rouge",
+              "understood": "red car"
+            },
+            {
+              "text": "le visage de la personne habillée en rouge",
+              "understood": "face of red person"
+            },
+            {
+              "text": "les visages à l'arrière-plan",
+              "understood": "face in the background"
+            },
+            {
+              "text": "la plus grande voiture",
+              "understood": "largest car"
+            },
+            {
+              "text": "les petits visages",
+              "understood": "small face"
+            }
+          ],
           "field": "sam3_prompt",
           "kind": "concept",
           "vocabulary": {
@@ -3822,7 +3849,10 @@
           "detections_file": "detections",
           "file": ".png",
           "file_ext": ".png",
-          "media_type": "image"
+          "media_type": "image",
+          "qualified_file": "detections:qualified",
+          "qualify_depth": true,
+          "qualify_objects": true
         }
       },
       {
@@ -3958,7 +3988,10 @@
           "detections_file": "detections",
           "file": ".mp4",
           "file_ext": ".mp4",
-          "media_type": "video"
+          "media_type": "video",
+          "qualified_file": "detections:qualified",
+          "qualify_depth": true,
+          "qualify_objects": true
         }
       }
     ],
@@ -3975,26 +4008,26 @@
             "blur_skip_colors": "multiselect — Décocher une couleur laisse net les objets de cette couleur. (défaut : [])",
             "blur_skip_labels": "multiselect — Ce que la détection a trouvé sur ce média. Décocher ce qu'on veut laisser net : seul le floutage est refait, sans redétecter. (défaut : [])",
             "blur_skip_sizes": "multiselect — small : moins de 1 % de l'image ; large : au moins 10 %. (défaut : [])",
-            "depth_model": "select — Modèle de profondeur (défaut : 'auto')",
+            "depth_model": "select — Modèle de profondeur (n'agit que si qualify_depth = true) (défaut : 'auto')",
             "detection_decimation": "number — Une image analysée sur N d'une vidéo (1 : toutes). 0 : automatique — chaque modèle sa cadence (LocateAnything : une image par seconde ; YOLO, SAM3 : toutes). Les images sautées sont déduites des images analysées voisines. [0–250] (défaut : 0)",
             "detection_floor": "range — La confiance la plus basse demandée au détecteur : en dessous, rien n'est trouvé. Ce n'est PAS le seuil de floutage, qui choisit ensuite parmi ce qui est trouvé. Plus bas : plus d'objets trouvés, une détection et un suivi plus longs. Le changer refait la détection. [0.01–0.5] (défaut : 0.05)",
             "detection_threshold": "range — Confiance à partir de laquelle un objet détecté est flouté (toutes classes, sauf seuil propre ci-dessous). Le changer ne refait que le floutage. [0.05–1] (défaut : 0.25)",
             "domain": "select — Le domaine qui reçoit le fichier ; vide : celui de sa nature. (choix : image_video | document)",
             "interpolate_detections": "toggle — Interpoler les détections manquantes (défaut : True)",
             "max_extrapolation_frames": "number — Un objet reste flouté ce nombre d'images avant sa première détection et après sa dernière (il entre ou sort du champ), à sa vitesse. 0 : jamais. [0–30] (défaut : 5)",
-            "max_interpolation_frames": "number — Un trou de détection d'au plus ce nombre d'images est comblé, entre deux détections du même objet (même piste, ou même place). [1–60] (défaut : 15)",
+            "max_interpolation_frames": "number — Un trou de détection d'au plus ce nombre d'images est comblé, entre deux détections du même objet (même piste, ou même place). [1–60] (n'agit que si interpolate_detections = true) (défaut : 15)",
             "model_to_use": "select — Automatique : choisi au lancement selon le curseur et les classes. (défaut : 'auto')",
             "ocr_scanned_pages": "toggle — Lit par OCR les pages d'un PDF qui n'ont pas de texte (un scan) et le texte dessiné dans ses images, pour y trouver les données personnelles et les occulter à leur place. Coché d'office quand le document a des pages scannées — décochable ; à cocher pour lire le texte de ses images. (défaut : False)",
             "output_format": "select — « Original » : le format du fichier déposé. (défaut : 'original')",
-            "output_quality": "select — Appliquée à la conversion vers le format choisi. (choix : web | balanced | max) (défaut : 'balanced')",
+            "output_quality": "select — Appliquée à la conversion vers le format choisi. (choix : web | balanced | max) (n'agit que si output_format = \"mp4\" | \"webm\" | \"avi\" | \"mov\" | \"mkv\" | \"gif\" | \"jpg\" | \"png\" | \"webp\" | \"tiff\" | \"bmp\" | \"avif\" | \"pdf\") (défaut : 'balanced')",
             "precision_level": "intent — 5 paliers effectifs (n/s/m/l/x) ; à partir de 50, segmentation fine. [0–100] (défaut : 50)",
             "progressive_blur": "range — Flou progressif [0–100] (défaut : 25)",
             "prompt": "str",
-            "qualify_depth": "toggle — Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo). (défaut : False)",
+            "qualify_depth": "toggle — Situe chaque objet en profondeur dans la scène, par un modèle de profondeur (une image par seconde sur une vidéo) : « Profondeur floutée » choisit alors une plage de distances. Une consigne qui parle de distance (« la plus proche », « à l'arrière-plan ») l'active d'elle-même. (n'agit que si qualify_objects = true) (défaut : False)",
             "qualify_objects": "toggle — Dit la couleur majoritaire et la taille de chaque objet détecté : « Ce qu'on floute » peut alors laisser net une couleur, une taille. Aucun modèle n'est chargé ; changer ce qu'on floute ne refait que le floutage. (défaut : False)",
             "roi_enlargement": "range — Aire floutée autour de l'objet : moins de 1 la réduit, plus de 1 l'agrandit. [0.75–1.25] (défaut : 1.05)",
             "rounded_edges": "number — Bords arrondis [0–50] (défaut : 5)",
-            "sam3_prompt": "textarea — Les cibles proposées sont cochées d'office : décochez-en, ajoutez les vôtres, ou décrivez avec vos mots. Le système comprend la description, puis choisit le modèle qui cherche chaque chose. (défaut : 'visages, plaques d'immatriculation, textes, logos, écrans')",
+            "sam3_prompt": "textarea — Les cibles proposées sont cochées d'office : décochez-en, ajoutez les vôtres, ou décrivez avec vos mots. Le système comprend la description, puis choisit le modèle qui cherche chaque chose. (n'agit que si target_mode = \"description\") (défaut : 'visages, plaques d'immatriculation, textes, logos, écrans')",
             "target_mode": "radio — Classes : une liste d'objets à flouter. Description : ce qu'il faut flouter, décrit en texte. (choix : description | classes) (défaut : 'description')",
             "use_segmentation": "toggle — Masque au contour de l'objet plutôt qu'au rectangle détecté. (défaut : True)",
             "work_file": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"

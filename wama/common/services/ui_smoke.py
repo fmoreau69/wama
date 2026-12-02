@@ -783,7 +783,9 @@ def witness_video_objects(index: int) -> list:
 
 def _qualified_witness(doc: dict, frames: int = 0, size=None) -> dict:
     """Le document témoin qualifié comme le fait la qualification d'une card : couleur, taille,
-    profondeur en MÈTRES (`depth_metric`, posé comme le pose la glu de l'anonymizer). Une IMAGE est
+    profondeur en MÈTRES (`depth_metric`, posé comme le pose la glu d'une app), par la vraie
+    `detection_attributes.qualify` sur une carte synthétique (1 m en haut, 20 m en bas) — les
+    réglages qu'une page lit sur cette sortie ont alors de quoi se montrer. Une IMAGE est
     qualifiée sur l'image témoin ; une VIDÉO (`frames` images de `size`) sur des images unies, la
     couleur n'y disant que le fond — la distance, elle, suit la carte synthétique."""
     import io as _io
@@ -807,10 +809,11 @@ def _qualified_witness(doc: dict, frames: int = 0, size=None) -> dict:
     return qualify(doc, images, depth=depth)
 
 
-def _witness_detections(video: bool = False) -> bytes:
+def _witness_detections(video: bool = False, qualified: bool = False) -> bytes:
     """Les détections du média témoin, au format du type commun — écrites par SON écrivain
     (`detections.write`), jamais resérialisées ici. `video` : celles de la VIDÉO témoin
-    (2026-11-15, la page de correction d'une vidéo), image par image."""
+    (2026-11-15, la page de correction d'une vidéo), image par image. `qualified` (2026-12-02) : les
+    mêmes APRÈS la qualification (`_qualified_witness`) — un document à part, comme en réel."""
     import os
     import tempfile
 
@@ -824,18 +827,16 @@ def _witness_detections(video: bool = False) -> bytes:
         for index in range(count):
             detections.add(doc, index, [detections.detection(box=box, label=label, conf=0.9)
                                         for label, box in witness_video_objects(index)])
-        doc = _qualified_witness(doc, frames=count, size=(width, height))
+        if qualified:
+            doc = _qualified_witness(doc, frames=count, size=(width, height))
     else:
         width, height = WITNESS_IMAGE_SIZE
         doc = detections.new_document(media='image', width=width, height=height, engine='temoin',
                                       classes=sorted({label for label, _box in WITNESS_OBJECTS}))
         detections.add(doc, 0, [detections.detection(box=box, label=label, conf=0.9)
                                 for label, box in WITNESS_OBJECTS])
-        # QUALIFIÉES (2026-12-02) : couleur, taille et DISTANCE en mètres, par la vraie
-        # qualification (`detection_attributes.qualify`) sur l'image témoin et une carte de
-        # profondeur synthétique (de 1 m en haut à 20 m en bas) — les réglages qu'une page lit sur
-        # la sortie (couleurs, tailles, plage de profondeur) ont alors de quoi se montrer.
-        doc = _qualified_witness(doc)
+        if qualified:
+            doc = _qualified_witness(doc)
     fd, path = tempfile.mkstemp(prefix='wama_temoin_', suffix='.json')
     os.close(fd)
     try:
@@ -917,13 +918,15 @@ def witness_sample(kind: str, beside=()) -> tuple:
     accompagne : à côté d'une vidéo, ce sont celles de la vidéo témoin, image par image.
 
     `kind` est ce que la surface déclare : une extension (`.png`/`.jpg`/`.webp`, `.wav`, `.md`,
-    `.html`, `.abc`, `.mp4`) ou un type de données (`detections`). Lisible par la brique qui le montre :
+    `.html`, `.abc`, `.mp4`), un type de données (`detections`) ou l'une de ses variantes
+    (`surfaces.WITNESS_VARIANTS` : `detections:qualified`). Lisible par la brique qui le montre :
     une vignette de carré blanc ne dirait rien de la brique. Un contenu inconnu est REFUSÉ, en le
     disant : `Surface.witness_problems` l'aura déjà signalé."""
-    if kind == 'detections':
+    if kind in ('detections', 'detections:qualified'):
         from wama.common.app_registry import media_extensions
         videos = {'.' + ext.lstrip('.') for ext in media_extensions().get('video', ())}
-        return _witness_detections(video=any(other in videos for other in beside)), '.json'
+        return _witness_detections(video=any(other in videos for other in beside),
+                                   qualified=kind.endswith(':qualified')), '.json'
     writer = WITNESS_WRITERS.get(kind)
     if writer is None:
         raise ValueError(f"contenu témoin inconnu : {kind!r}")

@@ -129,9 +129,9 @@ register_surface(Surface(
     # détections ; `media_type` et `file_ext` sont ce que l'import de l'app poserait.
     witness={'file': '.png', 'detections_file': 'detections', 'media_type': 'image',
              'file_ext': '.png',
-             # La sortie de la QUALIFICATION (2026-12-02) : le témoin des détections d'une image est
-             # qualifié (couleur, taille, distance) — les réglages lus sur elle se montrent.
-             'qualified_file': 'detections', 'qualify_objects': True, 'qualify_depth': True}))
+             # La sortie de la QUALIFICATION (2026-12-02), un document à part : les réglages que la page
+             # lit sur elle (couleurs, tailles, plage de profondeur) se montrent.
+             'qualified_file': 'detections:qualified', 'qualify_objects': True, 'qualify_depth': True}))
 
 register_surface(Surface(
     app='anonymizer', key='review_video', label='Corriger les détections',
@@ -165,4 +165,4 @@ register_surface(Surface(
     witness={'file': '.mp4', 'detections_file': 'detections', 'media_type': 'video',
              'file_ext': '.mp4',
              # La sortie de la qualification (2026-12-02), comme pour l'image.
-             'qualified_file': 'detections', 'qualify_objects': True, 'qualify_depth': True}))
+             'qualified_file': 'detections:qualified', 'qualify_objects': True, 'qualify_depth': True}))

@@ -2706,16 +2706,20 @@ def check_panel_fit(page_hook=None):
 
 
 def _output_fed(surface) -> list:
-    """Les réglages de la surface qui se lisent sur la SORTIE de l'élément (`options_from`,
-    `variants_from`) — ceux que le scénario des réglages de sortie joue. Aucune app nommée."""
-    from wama.common.utils.param_schema import schema_for_app
-    names = set(surface.settings or ())
-    return [p for p in (schema_for_app(surface.app) or [])
-            if p.get('name') in names and (p.get('options_from') or p.get('variants_from'))]
+    """Les réglages de la page (`Surface.page_settings`) qui se lisent sur la SORTIE de l'élément
+    (`options_from`, `variants_from`), dans TOUS les schémas déclarés de l'app — ceux que le scénario
+    joue. Aucune app nommée."""
+    from wama.common.utils.param_schema import _pget, declared_param_schemas
+    names, found = set(surface.page_settings()), {}
+    for schema in ((declared_param_schemas(surface.app) or {}).get('schemas') or {}).values():
+        for p in schema:
+            if _pget(p, 'name') in names and (_pget(p, 'options_from') or _pget(p, 'variants_from')):
+                found.setdefault(_pget(p, 'name'), p)
+    return list(found.values())
 
 
-#: Ce que montre la brique des réglages, par réglage lu sur la sortie : sa forme, ses choix (cases
-#: ou repères), l'unité de sa valeur et l'échelle de sa piste (une plage).
+#: Ce que montre la brique des réglages, par réglage lu sur la sortie : sa forme, ses choix (cases,
+#: lignes ou repères), l'unité de sa valeur et l'échelle de sa piste (une plage).
 _FED_FIELDS_JS = """(names) => { const out = {};
     const host = document.querySelector('.wama-brick-settings');
     if (!host) return null;
@@ -2725,98 +2729,127 @@ _FED_FIELDS_JS = """(names) => { const out = {};
         const interval = id && host.querySelector(`[data-interval-for="${id}"]`);
         const multi = id && host.querySelector(`[data-multiselect-for="${id}"]`);
         const mapping = id && host.querySelector(`[data-mapping-for="${id}"]`);
-        out[name] = interval ? {kind: 'interval', marks: interval.querySelectorAll('.wama-interval-marks i').length,
-                                unit: interval.getAttribute('data-value-unit'),
-                                scale: interval.getAttribute('data-scale'), id: id}
-                  : multi ? {kind: 'multiselect', choices: multi.querySelectorAll('input[data-multiselect-value]').length}
-                  : mapping ? {kind: 'mapping', choices: mapping.querySelectorAll('[data-mapping-row]').length}
-                  : {kind: hidden ? 'other' : 'absent'};
+        out[name] = interval ? {kind: 'interval', choices: interval.querySelectorAll('.wama-interval-marks i').length,
+                                unit: interval.getAttribute('data-value-unit') || '',
+                                scale: interval.getAttribute('data-scale') || '', id: id}
+                  : multi ? {kind: 'multiselect', id: id,
+                             choices: multi.querySelectorAll('input[data-multiselect-value]').length}
+                  : mapping ? {kind: 'mapping', id: id,
+                               choices: mapping.querySelectorAll('[data-mapping-row]').length}
+                  : {kind: hidden ? 'other' : 'absent', choices: 0};
     });
     return out; }"""
 
-#: Le GESTE sur une plage : la poignée basse posée à une position de la piste, dit comme un geste.
-_MOVE_LOW_JS = """([id, position]) => {
-    const box = document.querySelector(`[data-interval-for="${id}"]`);
-    const low = box.querySelector('.wama-interval-low');
-    low.value = String(position);
-    low.dispatchEvent(new Event('input', {bubbles: true}));
-    low.dispatchEvent(new Event('change', {bubbles: true}));
-    return document.getElementById(id).value; }"""
+#: Le GESTE de chaque forme, dit comme un geste : la poignée basse d'une plage posée plus loin sur la
+#: piste, la première case changée, le premier curseur d'une correspondance bougé. Rend la valeur du
+#: champ avant et après — celle que la brique enregistre.
+_FED_GESTURE_JS = """([id, kind]) => {
+    const hidden = document.getElementById(id), before = hidden.value;
+    const say = (el, name) => el.dispatchEvent(new Event(name, {bubbles: true}));
+    if (kind === 'interval') {
+        const low = document.querySelector(`[data-interval-for="${id}"] .wama-interval-low`);
+        low.value = String(0.6 * Number(low.max)); say(low, 'input'); say(low, 'change');
+    } else if (kind === 'multiselect') {
+        document.querySelector(`[data-multiselect-for="${id}"] input[data-multiselect-value]`).click();
+    } else {
+        const input = document.querySelector(`[data-mapping-for="${id}"] [data-mapping-row] input`);
+        input.value = String(Number(input.value) === Number(input.max) ? input.min : input.max);
+        say(input, 'input'); say(input, 'change');
+    }
+    return [before, hidden.value]; }"""
 
 
 def _stored(model, pk, name):
     return getattr(model.objects.get(pk=pk), name)
 
 
-def _unscaled_outputs(model, pk):
-    """Les documents de détections de l'élément témoin, repassés en profondeur NON métrique — ce que
-    rendrait un modèle qui ne mesure pas en mètres (la variante « positions » de la plage)."""
-    from django.db.models import FileField
-
+def _unmetric_depth(model, pk, port):
+    """La sortie `port` de l'élément témoin, repassée en profondeur NON métrique — ce que rendrait un
+    modèle qui ne mesure pas en mètres (la variante « positions » d'une plage)."""
+    from wama.common.services.process_pipeline import pipeline_of
     from wama.common.utils import detections
     item = model.objects.get(pk=pk)
-    for field in model._meta.get_fields():
-        if isinstance(field, FileField) and str(getattr(item, field.name, '') or '').endswith('.json'):
-            path = getattr(item, field.name).path
-            doc = detections.read(path)
-            doc['depth_metric'] = False
-            detections.write(path, doc)
+    pipeline = pipeline_of(item)
+    for spec in pipeline.ordered():
+        if spec.outputs and any(o.key == port for o in pipeline._ports(spec)[1]):
+            stored = getattr(item, spec.outputs[0], None)
+            if stored:
+                doc = detections.read(stored.path)
+                doc['depth_metric'] = False
+                detections.write(stored.path, doc)
 
 
-def _output_settings_on(context, token, surface, pk, fed, faults, checked, reverse):
-    """Une surface ouverte sur son témoin : chaque réglage lu sur la sortie montre ses choix ; une
-    plage à piste logarithmique reçoit un geste, enregistré par la route commune dans SON unité ;
-    la sortie repassée en profondeur non métrique, la plage se montre dans l'unité de sa variante."""
+#: Comment obtenir l'AUTRE variante d'un réglage, par la propriété de sortie dont elle dépend
+#: (`Param.variants_from`). Une propriété sans entrée ici rougit : jamais une variante sautée en silence.
+_VARIANT_GESTURES = {'depth_unit': _unmetric_depth}
+
+
+def _open_fed_page(page, url, names):
+    """La page ouverte, sa brique des réglages rendue — ce que montre chaque réglage de `names`."""
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_selector('.wama-brick-settings [data-settings]', timeout=20000)
+    page.wait_for_timeout(1500)
+    return page.evaluate(_FED_FIELDS_JS, names) or {}
+
+
+def _output_settings_on(context, token, surface, pk, fed, faults, played, reverse):
+    """Une surface ouverte sur son témoin. Chaque réglage lu sur la sortie montre ses choix et reçoit
+    un GESTE, enregistré par la route commune des réglages tel que la page le lit ; puis, la sortie
+    changée, un réglage à variantes se montre dans l'unité de l'autre."""
+    from wama.common.surface_views import _settings_url
     context.add_cookies(_cookie(token))
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
     url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
+    save_path = _settings_url(surface.app, pk)
     names = [p['name'] for p in fed]
-    page.goto(url, wait_until='load', timeout=45000)
-    page.wait_for_selector('.wama-brick-settings', timeout=20000)
-    page.wait_for_timeout(1500)
-    shown = page.evaluate(_FED_FIELDS_JS, names) or {}
-    # Un réglage lu sur la sortie SANS contrôle (`other`) montre son message vide : aucun choix.
-    empty = [n for n, f in shown.items()
-             if (f['kind'] == 'interval' and not f['marks'])
-             or (f['kind'] in ('multiselect', 'mapping') and not f['choices'])
-             or f['kind'] in ('absent', 'other')]
-    if empty:
-        faults.append(f"{surface.id} : réglage(s) lu(s) sur la sortie sans choix ni repère : {empty} ({shown})")
+    shown = _open_fed_page(page, url, names)
     model = surface.model_class()
     for p in fed:
-        field = shown.get(p['name']) or {}
-        if field.get('kind') != 'interval' or field.get('scale') != 'log':
+        field, who = shown.get(p['name']) or {}, f"{surface.id} : « {p['name']} »"
+        # Un réglage SANS contrôle (`other`) montre son message vide : aucun choix.
+        if not field.get('choices'):
+            faults.append(f"{who} ne montre aucun choix de la sortie ({field})")
             continue
-        posted = json.loads(page.evaluate(_MOVE_LOW_JS, [field['id'], 600]) or '{}')
-        page.wait_for_timeout(2500)                       # la pause d'enregistrement de la brique
+        if field['kind'] != p['type']:
+            faults.append(f"{who} déclaré {p['type']}, rendu {field['kind']}")
+            continue
+        if field['kind'] == 'interval' and (field['scale'], field['unit']) != (
+                p.get('scale') or '', (p.get('unit') or '') if p.get('variants') else ''):
+            faults.append(f"{who} : piste {field}, déclarée {p.get('scale')!r} en {p.get('unit')!r}")
+        with page.expect_response(lambda r: r.request.method == 'POST' and save_path in r.url,
+                                  timeout=15000) as saved:
+            before, after = page.evaluate(_FED_GESTURE_JS, [field['id'], field['kind']])
         stored = _in_plain_thread(_stored, model, pk, p['name'])
-        if not (isinstance(stored, dict) and stored.get('unit') == field['unit']
-                and float(stored.get('low', 0)) > float(p.get('min') or 0)):
-            faults.append(f"{surface.id} : la plage « {p['name']} » déplacée n'est pas enregistrée "
-                          f"dans son unité (posté {posted}, en base {stored}, unité {field['unit']})")
-        if p.get('variants'):
-            _in_plain_thread(_unscaled_outputs, model, pk)
-            page.reload(wait_until='load', timeout=45000)
-            page.wait_for_selector('.wama-brick-settings', timeout=20000)
-            page.wait_for_timeout(1500)
-            again = (page.evaluate(_FED_FIELDS_JS, [p['name']]) or {}).get(p['name']) or {}
-            expected = {v.get('unit') for v in p['variants'].values()} - {field['unit']}
-            if again.get('unit') not in expected or not again.get('marks'):
-                faults.append(f"{surface.id} : sortie non métrique, la plage « {p['name']} » ne passe "
-                              f"pas à sa variante ({again}, attendu une unité parmi {sorted(expected)})")
-        checked.append(f"{surface.id}:{p['name']}")
+        if before == after or not saved.value.ok or stored != json.loads(after):
+            faults.append(f"{who} : geste non enregistré tel quel (HTTP {saved.value.status}, avant "
+                          f"{before}, posté {after}, en base {stored})")
+        played.append(f"{surface.id}:{p['name']}")
+    for p in (p for p in fed if p.get('variants')):
+        source, who = p['variants_from'], f"{surface.id} : « {p['name']} »"
+        change = _VARIANT_GESTURES.get(source['property'])
+        if change is None:
+            faults.append(f"{who} : aucun geste ne produit la variante de « {source['property']} »")
+            continue
+        _in_plain_thread(change, model, pk, source['port'])
+        again = _open_fed_page(page, url, [p['name']]).get(p['name']) or {}
+        expected = {v.get('unit') or '' for v in p['variants'].values()} - {p.get('unit') or ''}
+        if again.get('unit') not in expected or not again.get('choices'):
+            faults.append(f"{who} ne passe pas à sa variante ({again}, attendu une unité parmi "
+                          f"{sorted(expected)})")
+        played.append(f"{surface.id}:{p['name']} (variante)")
     errors = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     if errors:
         faults.append(f"{surface.id} : erreurs JS {errors[:3]}")
-    checked.extend(f"{surface.id}:{n}" for n in names if f"{surface.id}:{n}" not in checked)
 
 
 def check_surface_output_settings():
-    """Sur chaque surface à témoin, les réglages lus sur la SORTIE de l'élément (2026-12-02 : couleurs,
-    tailles, plage de profondeur de l'anonymizer) — (ok, détail). Le témoin porte des détections
-    QUALIFIÉES (`ui_smoke._qualified_witness`) ; rien n'est lancé, témoins retirés en sortie."""
+    """Sur chaque surface à témoin, les réglages lus sur la SORTIE de l'élément (2026-12-02 : libellés,
+    seuils, couleurs, tailles, plage de profondeur de l'anonymizer) — (ok, détail). Le témoin porte le
+    document QUALIFIÉ à côté du document brut (`detections:qualified`) ; rien n'est lancé, témoins
+    retirés en sortie."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
@@ -2826,7 +2859,7 @@ def check_surface_output_settings():
     targets = [(s, fed) for s in surfaces for fed in [_output_fed(s)] if fed]
     if not targets:
         raise SkipScenario("aucune surface à témoin ne déclare de réglage lu sur la sortie")
-    faults, checked = list(refused), []
+    faults, played = list(refused), []
     sessions_before = _session_keys()
     with ExitStack() as guards:
         cleaned = [guards.enter_context(guard)
@@ -2847,7 +2880,7 @@ def check_surface_output_settings():
                 for surface, fed, token, pk in plan:
                     context = browser.new_context(viewport={'width': 1500, 'height': 1000})
                     try:
-                        _output_settings_on(context, token, surface, pk, fed, faults, checked, reverse)
+                        _output_settings_on(context, token, surface, pk, fed, faults, played, reverse)
                     except Exception as error:
                         faults.append(f"{surface.id} : {type(error).__name__} — {str(error)[:200]}")
                     finally:
@@ -2856,10 +2889,9 @@ def check_surface_output_settings():
                 browser.close()
     _drop_new_sessions(sessions_before)
     if faults:
-        return False, ' ; '.join(faults)[:1200]
-    return True, (f"{len(checked)} réglage(s) lu(s) sur la sortie, montrés avec leurs choix : "
-                  f"{', '.join(checked)} ; {sum(_total_nettoye(c) for c in cleaned)} objet(s) "
-                  f"témoin(s) retiré(s)")
+        return False, ' ; '.join(faults)[:1500]
+    return True, (f"{len(played)} geste(s) joués et relus en base : {', '.join(played)} ; "
+                  f"{sum(_total_nettoye(c) for c in cleaned)} objet(s) témoin(s) retiré(s)")
 
 
 def register_surface_scenarios():
@@ -2868,11 +2900,10 @@ def register_surface_scenarios():
 
     register(
         id='common.surface_output_settings', app='common', stage='ui',
-        description=("Surfaces : les réglages lus sur la SORTIE de l'élément (couleurs, tailles, "
-                     "plage de profondeur) montrent leurs choix sur le témoin qualifié ; la plage "
-                     "logarithmique déplacée s'enregistre dans SON unité par la route commune ; la "
-                     "sortie repassée en profondeur non métrique, la plage passe à sa variante "
-                     "(positions) — aucune tâche lancée, témoins retirés"),
+        description=("Surfaces : chaque réglage lu sur la SORTIE de l'élément (libellés, seuils par "
+                     "classe, couleurs, tailles, plage de profondeur) montre ses choix et reçoit un "
+                     "geste, relu en base tel que la page l'a posté ; la sortie changée, une plage à "
+                     "variantes passe à l'autre unité — aucune tâche lancée, témoins retirés"),
         run=lambda ctx: check_surface_output_settings(),
         timeout_s=240, vram_gb=0.0,
     )

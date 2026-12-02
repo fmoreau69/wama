@@ -7679,7 +7679,7 @@ def _arg_text(entry, sig_param):
         label = (entry.get('help') or entry.get('label') or '').strip()
         if label:
             bits.append('— ' + label)
-        from wama.common.utils.param_schema import choice_values
+        from wama.common.utils.param_schema import choice_values, condition_fields, condition_text
         vals = choice_values(entry)
         if vals:
             bits.append('(choix : ' + ' | '.join(vals[:8]) + (' …' if len(vals) > 8 else '') + ')')
@@ -7698,10 +7698,9 @@ def _arg_text(entry, sig_param):
                             + ' (celle de la qualification de l\'élément)')
         # Un réglage qui n'AGIT que si un autre est posé (`show_if`, 2026-12-02 : `qualify_depth`
         # sans `qualify_objects` était ignoré sans un mot) — à l'écran il est caché, ici il se DIT.
-        condition = entry.get('show_if')
-        if isinstance(condition, dict) and condition.get('field') and 'equals' in condition:
-            bits.append(f"(n'agit que si {condition['field']} = "
-                        f"{json.dumps(condition['equals'], ensure_ascii=False)})")
+        # (Un réglage AUTO-PORTÉ, montré dès qu'il a une valeur, ne dépend d'aucun autre.)
+        if set(condition_fields(entry.get('show_if'))) - {entry.get('name')}:
+            bits.append(f"(n'agit que si {condition_text(entry['show_if'])})")
         default = entry.get('default')
     else:
         ann = getattr(sig_param, 'annotation', inspect.Parameter.empty) if sig_param else None
