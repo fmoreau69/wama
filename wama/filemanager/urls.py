@@ -37,5 +37,7 @@ urlpatterns = [
     path('api/mounts/oauth/callback/', views.api_mount_oauth_callback,
          name='api_mount_oauth_callback'),
     path('api/mounts/<int:pk>/delete/', views.api_mount_delete, name='api_mount_delete'),
+    path('api/mounts/<int:pk>/place-outputs/', views.api_mount_place_outputs,
+         name='api_mount_place_outputs'),
     re_path(r'^api/mounts/(?P<pk>\d+)/serve/(?P<path>.*)$', views.api_mount_serve, name='api_mount_serve'),
 ]

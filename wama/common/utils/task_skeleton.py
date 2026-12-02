@@ -398,6 +398,19 @@ def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
         pass
 
 
+def _place_outputs(model, item_id: int) -> None:
+    """Demande le dépôt des sorties auprès du fichier d'entrée, quand la card vient d'un dossier
+    connecté qui le demande (`output_placement`, 2026-12-02) — toutes les apps du squelette.
+    Best-effort : la card est déjà réussie."""
+    try:
+        from wama.common.services.output_placement import request_placement
+        fresh = model.objects.filter(pk=item_id).first()
+        if fresh is not None:
+            request_placement(fresh)
+    except Exception:
+        pass
+
+
 def _notify(item, label: str, nom: str, ok: bool, detail: str = None, *, app_id: str = '') -> None:
     # La fin de tâche COMMUNE (propriétaire : e-mail + dans WAMA ; collaborateurs, E3) — `app_id`
     # fait désigner l'élément par la notification, que relève la passerelle de canaux.
@@ -1287,6 +1300,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # RÉVISION (marche 8a) : l'état que ce résultat donne à l'élément, rattaché au fait
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
         _revision(model, item_id, app_id, outcome, res)
+        _place_outputs(model, item_id)
         _notify(item, label_app, nom, True, app_id=app_id)
     except LaunchSuperseded:
         # L'utilisateur a ARRÊTÉ ou RELANCÉ l'élément (`process_control.begin_processing`, après

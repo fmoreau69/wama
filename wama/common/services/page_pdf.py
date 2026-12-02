@@ -20,11 +20,30 @@ CACHE_DIR = Path(tempfile.gettempdir()) / 'wama_page_pdf'
 def _static_file(rel):
     from django.conf import settings
     from django.contrib.staticfiles import finders
-    served = Path(settings.STATIC_ROOT) / rel
+    from django.core.exceptions import SuspiciousFileOperation
+    root = Path(settings.STATIC_ROOT).resolve()
+    served = (root / rel).resolve()
+    # Jamais hors des statiques : la page rendue peut porter le texte d'un utilisateur (`..`).
+    if not served.is_relative_to(root):
+        return None
     if served.is_file():
         return served
-    found = finders.find(rel)
+    try:
+        found = finders.find(rel)
+    except SuspiciousFileOperation:
+        return None
     return Path(found) if found else None
+
+
+def static_fetch(target):
+    """Le `fetch` d'une page qui ne demande que des STATIQUES (une partition gravée) : aucune vue
+    jouée, aucun utilisateur ; tout le reste est un 404."""
+    from django.conf import settings
+    path = urlsplit(target).path
+    f = _static_file(path[len(settings.STATIC_URL):]) if path.startswith(settings.STATIC_URL) else None
+    if f is None:
+        return 404, 'text/plain', b''
+    return 200, mimetypes.guess_type(str(f))[0] or 'application/octet-stream', f.read_bytes()
 
 
 def make_fetcher(request):
@@ -36,10 +55,7 @@ def make_fetcher(request):
     def fetch(target):
         parts = urlsplit(target)
         if parts.path.startswith(settings.STATIC_URL):
-            f = _static_file(parts.path[len(settings.STATIC_URL):])
-            if f is None:
-                return 404, 'text/plain', b''
-            return 200, mimetypes.guess_type(str(f))[0] or 'application/octet-stream', f.read_bytes()
+            return static_fetch(target)
         try:
             match = resolve(parts.path)
         except Resolver404:
@@ -110,13 +126,21 @@ def page_pdf(request, template, *, page_path, slides=False, context=None, option
     une autre page que celle qu'on lit (la frise de la présentation, par exemple).
     `options` : les réglages de l'export (`read_export_options`) — la qualité de sortie.
     """
+    from django.template.loader import render_to_string
+
+    html = render_to_string(template, context, request=request)
+    return html_pdf(html, fetch=make_fetcher(request), page_path=page_path, slides=slides, options=options)
+
+
+def html_pdf(html, *, fetch, page_path, slides=False, options=None):
+    """Chemin du PDF de la page `html`, déjà rendue — ce qu'elle demande est servi par `fetch` —, ou
+    None si aucun moteur n'a pu le faire. Le cache des exports, commun à une présentation et à une
+    partition (`score_export`)."""
     import json
 
-    from django.template.loader import render_to_string
     from wama.common.utils.html_render import PAGE_RENDER_VERSION, render_page_to_pdf
 
     options = dict(options or {})
-    html = render_to_string(template, context, request=request)
     # La version du rendu et les réglages entrent dans la clé : un rendu qui change, ou une autre
     # qualité, ne resert pas l'ancien PDF.
     key = hashlib.sha256(f'{PAGE_RENDER_VERSION}\n{json.dumps(options, sort_keys=True)}\n{slides}'
@@ -126,7 +150,7 @@ def page_pdf(request, template, *, page_path, slides=False, context=None, option
     if out.is_file() and out.stat().st_size > 0:
         return out
     tmp = out.with_suffix('.part.pdf')
-    if not render_page_to_pdf(html, str(tmp), fetch=make_fetcher(request), path=page_path, slides=slides,
+    if not render_page_to_pdf(html, str(tmp), fetch=fetch, path=page_path, slides=slides,
                               quality=options.get('output_quality') or ''):
         return None
     tmp.replace(out)

@@ -492,7 +492,7 @@ class ResultArchive:
         Rend le format des résultats rendus (`all`), sinon ''."""
         from django.conf import settings
         from wama.common.services.batch_identity import element_entries, entry_file
-        from wama.common.utils.export_formats import step_outputs
+        from wama.common.utils.export_formats import step_output_file, step_outputs
         from wama.common.utils.output_naming import user_file_name
 
         # L'entrée porte son VRAI nom, celui que la card et le titre du lot disent (la provenance,
@@ -582,8 +582,15 @@ class ResultArchive:
             field = content.split(':', 1)[1]
             for item in items:
                 for found in step_outputs(item):
-                    if found['field'] == field:
-                        self.add_file(found['path'], found['name'])
+                    if found['field'] != field:
+                        continue
+                    # `?format=` : une partition rendue ; celle qu'on ne sait pas rendre reste ce
+                    # qu'elle est — l'archive d'un lot ne perd jamais un élément.
+                    name, data = (step_output_file(found, request.GET.get('format') or '',
+                                                   title=(folder_of(item) if folder_of else '')
+                                                   or element_label(item))
+                                  or step_output_file(found))
+                    self.add_bytes(name, data) if isinstance(data, bytes) else self.add_file(data, name)
             return ''
         if content != 'all':
             raise ValueError(content)

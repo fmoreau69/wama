@@ -51,9 +51,10 @@ def midi_writer_scripts() -> list[str]:
             if 'abcjs' in path or path.endswith('wama-midi-player.js')]
 
 
-def abc_to_midi(abc: str) -> bytes:
+def abc_to_midi(abc: str, written: bool = False) -> bytes:
     """Les octets MIDI d'une partition ABC : ceux qu'écrit la page, instruments sur leurs canaux
-    compris. Lève `ValueError` (partition vide, illisible ou sans notes)."""
+    compris. `written` : les notes écrites seules, sans l'accompagnement qu'abcjs joue d'après les
+    symboles d'accords. Lève `ValueError` (partition vide, illisible ou sans notes)."""
     from django.contrib.staticfiles import finders
     from py_mini_racer import JSEvalException, MiniRacer
     if not str(abc or '').strip():
@@ -64,8 +65,8 @@ def abc_to_midi(abc: str) -> bytes:
             v8.eval('var window = globalThis;')
             for source in sources:
                 v8.eval(source)
-            written = v8.eval(f'Array.from(window.WamaMidiPlayer.midiBytes({json.dumps(abc)})).join(",")',
-                              timeout_sec=ABC_TIMEOUT_S)
+            written = v8.eval(f'Array.from(window.WamaMidiPlayer.midiBytes({json.dumps(abc)}, '
+                              f'{json.dumps(bool(written))})).join(",")', timeout_sec=ABC_TIMEOUT_S)
         except JSEvalException as error:
             raise ValueError(f'partition illisible : {str(error)[:200]}') from error
     return bytes(int(byte) for byte in written.split(','))

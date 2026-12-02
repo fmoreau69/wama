@@ -19,7 +19,10 @@ logger = logging.getLogger(__name__)
 SIGNALS = ('produit', 'echec', 'telecharge', 'corrige', 'relance', 'supprime',
            # Réglages enregistrés par un COLLABORATEUR (2026-10-03, E4) : une trace d'attribution,
            # pas un signal de qualité — `memory.project` ne lui donne aucun poids.
-           'regle')
+           'regle',
+           # Sorties copiées auprès du fichier d'entrée (2026-12-02, `output_placement`) : un fait de
+           # rangement, sans poids non plus.
+           'depose')
 
 
 def record(app: str, item, signal: str, *, model_keys=None, detail=None, user=None):

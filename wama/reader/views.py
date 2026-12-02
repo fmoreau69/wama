@@ -678,16 +678,16 @@ def build_reading_bytes(item, fmt):
     Shared format builder for the batch ZIP dropdown (WAMA_APP_CONVENTIONS §9.10).
     """
     fmt = (fmt or 'txt').lower()
-    # La PARTITION lue (2026-11-08) : ses deux fichiers, tels qu'ils sont (l'ABC corrigée compris).
-    if fmt in ('abc', 'musicxml'):
-        field = item.score_file if fmt == 'abc' else item.score_musicxml
+    # La PARTITION lue (2026-11-08) : ses deux fichiers, tels qu'ils sont (l'ABC corrigée compris) ;
+    # son PDF (la gravure) et son MIDI se rendent de l'ABC (2026-12-02, `score_export`).
+    from wama.common.utils.export_formats import SCORE, entry
+    from wama.common.utils.score_export import SCORE_FORMATS, rendered_or_none
+    from wama.reader.function_specs import has_read_score
+    if entry(fmt)['group'] == SCORE or (fmt in SCORE_FORMATS and has_read_score(item)):
+        field = item.score_musicxml if fmt == 'musicxml' else item.score_file
         if not getattr(field, 'name', ''):
             return None
-        try:
-            with field.open('rb') as handle:
-                return (fmt, handle.read())
-        except OSError:
-            return None
+        return rendered_or_none(field.path, fmt, title=_shown_title(item))
     if fmt == 'json':
         if not item.raw_result:
             return None
@@ -719,15 +719,15 @@ def build_reading_bytes(item, fmt):
 
 
 def reading_lot_formats(items):
-    """Les formats en lesquels un lot du reader se combine en UN fichier : ceux du groupe PARTITION
-    quand toutes ses cards sont des partitions (`holds_score`) — les pages d'une œuvre ; aucun pour
-    un lot de textes, que le commun réunit (`export_formats._joined_texts`). Lus par leur groupe au
-    vocabulaire commun, jamais recopiés."""
-    from wama.common.utils.export_formats import SCORE, entries_for_app
+    """Les formats en lesquels un lot du reader se combine en UN fichier : ceux d'une PARTITION
+    (`score_export.SCORE_FORMATS`) quand toutes ses cards en sont (`holds_score`) — les pages d'une
+    œuvre ; aucun pour un lot de textes, que le commun réunit (`export_formats._joined_texts`)."""
+    from wama.common.utils.export_formats import entries_for_app
+    from wama.common.utils.score_export import SCORE_FORMATS
     from wama.reader.function_specs import holds_score
     if not all(holds_score(item) for item in items):
         return []
-    return [e['value'] for e in entries_for_app('reader') if e['group'] == SCORE]
+    return [e['value'] for e in entries_for_app('reader') if e['value'] in SCORE_FORMATS]
 
 
 def build_reading_lot_bytes(items, fmt):
@@ -738,7 +738,8 @@ def build_reading_lot_bytes(items, fmt):
     pages (`batch_identity.content_title`). ⚠ Une correction faite à la main sur l'ABC d'une page
     (« Éditer la partition ») n'y entre pas : l'aller-retour ABC → MusicXML garde les notes mais
     perd la légende (mesuré le 2026-11-10 : `abc2xml` nomme « Part 1 » chaque son de batterie)."""
-    if fmt not in ('abc', 'musicxml'):
+    from wama.common.utils.score_export import SCORE_FORMATS, render_abc
+    if fmt not in SCORE_FORMATS:
         return None
     from wama.common.services.batch_identity import content_title
     from wama.common.utils.musicxml_score import merge_drum_pages, musicxml_to_abc
@@ -755,7 +756,8 @@ def build_reading_lot_bytes(items, fmt):
     score = merge_drum_pages(pages)
     if fmt == 'musicxml':
         return ('musicxml', score.encode('utf-8'))
-    return ('abc', musicxml_to_abc(score, title=content_title(items)).encode('utf-8'))
+    title = content_title(items)
+    return render_abc(musicxml_to_abc(score, title=title), fmt, title)
 
 
 def console_content(request):

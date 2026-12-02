@@ -491,6 +491,7 @@ class TheLotOfPagesJoinsInOneScoreTest(TestCase):
         abc = self._get(format='abc').content.decode()
         self.assertIn('T:Nothing Else Matters', abc)
         self.assertIn('I:percmap ^f f 42 x', abc)
+        self.assertTrue(self._get(format='mid').content.startswith(b'MThd'), 'the notes, to play')
 
     def test_a_lot_not_fully_done_is_not_joined_and_says_why(self):
         import json
@@ -511,7 +512,7 @@ class TheLotOfPagesJoinsInOneScoreTest(TestCase):
     def test_the_assistant_gives_the_joined_file_with_the_zip(self):
         from wama import tool_api
         result = tool_api.get_batch_result(self.user, 'reader', self.lot.pk)
-        self.assertEqual(['abc', 'musicxml'], result['combined']['formats'])
+        self.assertEqual(['pdf', 'musicxml', 'mid', 'abc'], result['combined']['formats'])
         self.assertIn('combine=1', result['combined']['download_url'])
         from wama.reader.models import ReadingItem
         ReadingItem.objects.filter(pk=self.pages[0].pk).update(status='FAILURE')
@@ -542,14 +543,18 @@ class TheCardFollowsTheScoreTest(TestCase):
         self.assertIn('score_model', SETTINGS_FIELDS)
         self.assertNotIn('quality_intent', SETTINGS_FIELDS, 'a user setting, not a column')
 
-    def test_a_score_downloads_as_abc_and_musicxml_only(self):
+    def test_a_score_downloads_in_the_formats_of_a_score_only(self):
         from wama.common.utils.export_formats import available_formats
         from wama.reader.views import build_reading_bytes
         from wama.reader.models import ReadingItem
         item = self._score_item()
         self.assertEqual(('abc', b'X:1\nK:C\nCDEF|\n'), build_reading_bytes(item, 'abc'))
         self.assertEqual('musicxml', build_reading_bytes(item, 'musicxml')[0])
-        self.assertEqual(['abc', 'musicxml'], available_formats('reader', item))
+        self.assertTrue(build_reading_bytes(item, 'mid')[1].startswith(b'MThd'))
+        self.assertEqual(['pdf', 'musicxml', 'mid', 'abc'], available_formats('reader', item))
+        with mock.patch('wama.common.utils.score_export.abc_to_pdf', return_value=b'%PDF') as engraved:
+            self.assertEqual(('pdf', b'%PDF'), build_reading_bytes(item, 'pdf'))
+        self.assertIn('CDEF', engraved.call_args.args[0], 'the PDF of a score is its engraving')
         text = ReadingItem(user=self.user, result_text='bonjour')
         self.assertEqual(['txt', 'md', 'pdf', 'docx'], available_formats('reader', text))
 

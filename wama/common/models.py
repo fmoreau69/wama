@@ -1369,6 +1369,8 @@ class RunOutcome(models.Model):
         # Les réglages enregistrés par un COLLABORATEUR (2026-10-03, E4 de WAMA_COLLABORATION :
         # « le dernier enregistrement gagne, tracé au journal »).
         ('regle',      'Réglages modifiés'),
+        # Les sorties copiées auprès du fichier d'entrée (2026-12-02, `output_placement`).
+        ('depose',     'Sorties déposées dans un dossier connecté'),
     ]
 
     app = models.CharField(max_length=32, db_index=True)

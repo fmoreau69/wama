@@ -75,6 +75,12 @@ class MountedFolder(models.Model):
     # Le mot de passe d'application, CHIFFRÉ au repos — c'est lui qui permet le remontage au
     # redémarrage, que le SMB n'a pas (mot de passe jamais gardé).
     remote_secret = EncryptedTextField(blank=True, default='', db_default='')
+    # Déposer les sorties d'une card AUPRÈS de son fichier d'entrée (2026-12-02, demande de Fabien ;
+    # `common/services/output_placement.py`). Opt-in. Défaut en BASE : le code en service, qui ne
+    # connaît pas la colonne, continue d'écrire.
+    place_outputs = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Déposer une copie des résultats à côté des fichiers d'entrée de ce dossier")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

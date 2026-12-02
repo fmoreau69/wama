@@ -73,6 +73,25 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 if hasattr(item, 'processing_seconds'):
                     self.assertIsNotNone(item.processing_seconds, 'processing time not recorded')
 
+    def test_a_success_asks_for_its_outputs_to_be_placed_beside_their_source(self):
+        """2026-12-02 : in every app, a card born from a connected folder that asks for it sends its
+        copy task — and a failure of that request never turns a success into a failure."""
+        import tempfile
+        from wama.common.utils.provenance import record_provenance
+        from wama.filemanager.models import MountedFolder
+        for app, model in _adopters():
+            def glue(item, ctx):
+                mount = MountedFolder.objects.create(user=item.user, name=app, place_outputs=True,
+                                                     local_path=tempfile.gettempdir())
+                record_provenance(item, 'input_file', kind='mount', ref=f'mounts/{mount.pk}/a.bin')
+                return {}
+            with self.subTest(app=app), \
+                    mock.patch('wama.common.tasks.place_outputs_task.delay',
+                               side_effect=RuntimeError('broker away')) as sent:
+                item = self._run(app, model, glue)
+                sent.assert_called_once_with(model._meta.app_label, model.__name__, item.pk)
+                self.assertEqual('SUCCESS', item.status)
+
     def test_a_success_after_a_wait_keeps_no_trace_of_the_wait(self):
         """Vécu le 2026-11-11 : la card réussie disait encore « Installation … en cours » — le
         message d'une attente (`ServiceNotReady`) restait dans le champ d'erreur."""

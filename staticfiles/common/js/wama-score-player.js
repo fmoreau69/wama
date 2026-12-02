@@ -18,7 +18,11 @@
  *   lighter(scroller, mayFollow) -> {paint(tl, ms, following), lit(), reset()}
  *       les notes qui sonnent à `ms` (temps écrit) colorées, les autres éteintes ; pendant la
  *       lecture (`following`), le défilement suit la note jouée (`WamaFollow.into`) quand
- *       `mayFollow()` le permet (la brique : pas pendant qu'une note est choisie pour l'éditer).
+ *       `mayFollow()` le permet (la brique : pas pendant qu'une note est choisie pour l'éditer) ;
+ *   printable(abc) -> HTML
+ *       la gravure à IMPRIMER, sans couleurs ni choix : un SVG par système, la page se coupe entre
+ *       deux systèmes, jamais au milieu. Lue par l'export PDF de la page et par celui du serveur
+ *       (`score_export.abc_to_pdf`, 2026-12-02) : le même PDF des deux côtés.
  */
 (function (global) {
     'use strict';
@@ -115,6 +119,19 @@
         };
     }
 
-    global.WamaScorePlayer = { engrave: engrave, lighter: lighter, PLAYING: PLAYING,
-                               staffWidth: staffWidth, WRAP: WRAP };
+    function printable(abc) {
+        var sheet = document.createElement('div');
+        sheet.style.cssText = 'position:absolute;left:-10000px;top:0;width:760px';
+        document.body.appendChild(sheet);
+        // Les lignes justifiées comme à l'écran (`WRAP`, 2026-11-18).
+        try {
+            global.ABCJS.renderAbc(sheet, abc, { staffwidth: 720, oneSvgPerLine: true, wrap: WRAP });
+        } catch (e) { /* vide */ }
+        var svg = sheet.innerHTML;
+        sheet.remove();
+        return svg;
+    }
+
+    global.WamaScorePlayer = { engrave: engrave, lighter: lighter, printable: printable,
+                               PLAYING: PLAYING, staffWidth: staffWidth, WRAP: WRAP };
 })(window);

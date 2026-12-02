@@ -54,10 +54,13 @@ VOCABULARY: dict[str, dict] = {
              'mime': _DOCX_MIME},
     'json': {'label': _('JSON brut'), 'icon': 'fas fa-code text-warning',    'group': RAW,
              'mime': 'application/json; charset=utf-8'},
-    'abc':  {'label': 'ABC',        'icon': 'fas fa-music',              'group': SCORE,
-             'mime': 'text/vnd.abc; charset=utf-8'},
+    # L'ordre d'une partition : ce qu'on échange, ce qu'on joue, le texte de WAMA (2026-12-02).
     'musicxml': {'label': 'MusicXML', 'icon': 'fas fa-music text-primary', 'group': SCORE,
                  'mime': 'application/vnd.recordare.musicxml+xml'},
+    'mid':  {'label': 'MIDI',       'icon': 'fas fa-music text-success', 'group': SCORE,
+             'mime': 'audio/midi'},
+    'abc':  {'label': 'ABC',        'icon': 'fas fa-music',              'group': SCORE,
+             'mime': 'text/vnd.abc; charset=utf-8'},
 }
 
 # Ordre d'affichage stable, quel que soit l'ordre de déclaration de l'app : le premier format
@@ -419,7 +422,7 @@ def lot_content_entries(lot_url: str, items) -> list:
     fields = {}
     for item in items:
         for found in step_outputs(item, on_disk=False):
-            fields.setdefault(found['field'], found['label'])
+            fields.setdefault(found['field'], found)
     inputs = any(offers_inputs(item) for item in items)
     if not inputs and not fields:
         return []
@@ -429,8 +432,7 @@ def lot_content_entries(lot_url: str, items) -> list:
     if inputs:
         out.append({'value': 'content:inputs', 'label': str(_('Les entrées')),
                     'icon': 'fas fa-file-import', 'url': f'{lot_url}{join}content=inputs'})
-    out += [{'value': f'output:{field}', 'label': label, 'icon': 'fas fa-file-arrow-down',
-             'url': f'{lot_url}{join}output={field}'} for field, label in fields.items()]
+    out += [_step_entry(found, lot_url, found['label']) for found in fields.values()]
     out[0] = {**out[0], 'separator': True, 'heading': str(_('Choisir le contenu'))}
     return out
 
@@ -451,13 +453,58 @@ def card_content_entries(item, url: str) -> list:
              'icon': 'fas fa-file-import', 'url': f'{url}{join}content=inputs'}]
 
 
+def _step_entry(found: dict, url: str, label: str) -> dict:
+    """L'entrée de menu d'UNE sortie d'étape, d'une card ou d'un lot. Une PARTITION s'offre dans les
+    formats qu'on peut emporter (`score_export.SCORE_FORMATS`, 2026-12-02) : le clic donne le premier
+    (le PDF, lisible), `variants` les autres, sur la même ligne — une card en porte jusqu'à cinq."""
+    from wama.common.utils.score_export import SCORE_FORMATS, is_score
+    address = f"{url}{'&' if '?' in url else '?'}output={found['field']}"
+    out = {'value': f"output:{found['field']}", 'label': label, 'icon': 'fas fa-file-arrow-down',
+           'url': address}
+    if is_score(found['name']):
+        variants = [{'value': fmt, 'label': entry(fmt)['label'], 'url': f'{address}&format={fmt}'}
+                    for fmt in SCORE_FORMATS]
+        out.update(url=variants[0]['url'], icon='fas fa-music', variants=variants)
+    return out
+
+
+def step_output_file(found: dict, fmt: str = '', title: str = ''):
+    """`(nom, donnée)` d'une sortie d'étape (`step_outputs`) : le fichier tel quel (son chemin), ou
+    RENDU quand un format est demandé (`?format=`) — une partition seulement, `title` au-dessus de
+    celle qui n'en écrit pas. None : ce format ne se rend pas pour ce fichier."""
+    if not fmt:
+        return found['name'], found['path']
+    import os
+    from wama.common.utils.score_export import is_score, rendered_or_none
+    built = rendered_or_none(found['path'], fmt, title) if is_score(found['name']) else None
+    return None if built is None else (f"{os.path.splitext(found['name'])[0]}.{built[0]}", built[1])
+
+
+def download_links(app_name: str, item) -> list:
+    """Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
+    résultat, puis ses sorties d'étapes, une partition avec ses formats (`variants`). Ce que
+    l'assistant rend à qui demande « le PDF de ma partition » (`tool_api.get_item_result`)."""
+    from django.urls import NoReverseMatch, reverse
+    try:
+        url = reverse(f'{app_name}:download', args=[item.pk])
+    except NoReverseMatch:
+        return []
+    can = available_formats(app_name, item)
+    results = [] if getattr(item, 'status', '') != 'SUCCESS' else [
+        {'label': str(e['label']), 'url': f"{url}?format={e['value']}"}
+        for e in entries_for_app(app_name) if can is None or e['value'] in can]
+    return results + [
+        {'label': str(e['label']), 'url': e['url'],
+         **({'formats': {v['value']: v['url'] for v in e['variants']}} if e.get('variants') else {})}
+        for e in step_output_entries(item, url)]
+
+
 def step_output_entries(item, url: str) -> list:
     """Les entrées du menu ⬇ d'une card pour ses sorties d'étapes (`step_outputs`) : l'adresse de
     téléchargement de l'élément avec `?output=<champ>`, que la vue commune sert
     (`item_views.make_item_views` → `download`)."""
-    join = '&' if '?' in (url or '') else '?'
-    entries_ = [{'value': f"output:{o['field']}", 'label': f"{o['label']} — {o['name']}",
-                 'icon': 'fas fa-file-arrow-down', 'url': f"{url}{join}output={o['field']}"}
+    from wama.common.utils.score_export import is_score
+    entries_ = [_step_entry(o, url, o['label'] if is_score(o['name']) else f"{o['label']} — {o['name']}")
                 for o in step_outputs(item)] if url else []
     if entries_:
         entries_[0] = {**entries_[0], 'separator': True, 'heading': str(_('Sorties des étapes'))}

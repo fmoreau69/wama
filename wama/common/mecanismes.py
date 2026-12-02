@@ -1156,6 +1156,17 @@ MECHANISMS = (
               'wama/common/utils/provenance.py', 'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=(),
               depends_on=('file_references',)),
+    Mechanism('output_placement', "Les résultats déposés à côté de leur source (dossier connecté)",
+              "Une card née d'un fichier d'un dossier CONNECTÉ laisse une copie de ses résultats à côté "
+              "de lui, et les fichiers de ses étapes dans `<source>_<app><id>/` (2026-12-02, demande de "
+              "Fabien ; décision du 2026-08-25 : une copie, jamais un déplacement). Option du dossier "
+              "(`MountedFolder.place_outputs`), demandée par le squelette commun pour toutes les apps, "
+              "exécutée à part (`common.place_outputs`). La source se lit dans la provenance, les "
+              "fichiers par l'écrivain du ⬇ ; le journal `RunOutcome` (`depose`) dit ce que la card a "
+              "déposé : une relance remplace cela, jamais un fichier de l'utilisateur ; un échec le "
+              "prévient, la card reste réussie",
+              'wama/common/services/output_placement.py', 'docs/construction/ui/BATCH_FORMAT.md',
+              depends_on=('input_provenance',)),
     Mechanism('file_references', "Qui désigne ce fichier ? (déplacer, supprimer sans casser)",
               "L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent à "
               "jour — `repoint` quand le fichier bouge, `detach` quand il disparaît. Décision de "
@@ -4496,6 +4507,17 @@ MECHANISMS = (
                        'wama/common/utils/score_source.py',
                        'wama/common/backends/score_reading_base.py',
                        'wama/common/backends/copisteria_backend.py')),
+    Mechanism('score_export', "Une partition au téléchargement : PDF, MusicXML, MIDI, ABC",
+              "L'ABC est le format de TRAVAIL de WAMA ; ce qu'on emporte est un PDF à lire, un "
+              "MusicXML pour un éditeur de partitions, un MIDI pour un séquenceur (2026-12-02, "
+              "Fabien : « il faut aussi pouvoir télécharger le pdf lisible »). `is_score` le dit de "
+              "l'extension, aucun nom d'app : sortie d'étape, contenu choisi d'un lot, résultat "
+              "déclaré et outil de l'assistant passent par `render_score` / `render_abc`. Rien n'est "
+              "stocké, la version corrigée est celle qu'on reçoit ; le PDF est la gravure de la page "
+              "(`WamaScorePlayer.printable`) imprimée par `page_pdf.html_pdf`",
+              'wama/common/utils/score_export.py',
+              'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
+              depends_on=('musicxml_score', 'midi_reading')),
     Mechanism('score_page', 'La page de partition : portées, aplomb, texte à rôles',
               "Compte les PORTÉES d'une page — cinq lignes horizontales longues et régulièrement "
               "espacées, mesurées par la part d'encre de chaque rangée de pixels — sur une image ou "

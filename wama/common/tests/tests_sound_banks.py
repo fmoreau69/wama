@@ -279,6 +279,7 @@ class MidiPlayerTest(SimpleTestCase):
         the local copy is fetched, and the reading says where its sound comes from."""
         self.v8.eval("""
             var asked = [], result = null;
+            window.WamaApp = {isRemote: function (url) { return url.indexOf('https://') === 0; }};
             window.fetch = function (url) {
                 asked.push(url);
                 if (url.indexOf('https://') === 0) return Promise.reject(new Error('offline'));

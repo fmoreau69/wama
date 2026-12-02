@@ -80,6 +80,35 @@ l'oublie) :
 4. Les copies vivant hors `media/`, **`check_media_integrity` ne les voit pas** — c'est cohérent,
    et c'est écrit ici pour que personne ne « corrige » plus tard cette absence.
 
+### ✅ LIVRÉ le 2026-12-02 — « à côté de la source », pour toute card venue d'un dossier connecté
+
+> Fabien, 2026-12-02 : *« placer les fichiers intermédiaires et de sorties à côté des fichiers d'entrée
+> pointés […] ça permettrait à l'utilisateur de retrouver directement ses fichiers dans son dossier
+> local ou distant sans avoir à tout télécharger puis réorganiser. »*
+
+Le premier des deux cas, sans `-o` et sans une ligne par app : une OPTION du dossier connecté (clic
+droit dans l'arbre, « Déposer les résultats à côté des fichiers » — `MountedFolder.place_outputs` ;
+l'assistant : `place_outputs_in_folder`). Quand une card née d'un fichier de ce dossier réussit, le
+squelette commun demande une tâche à part (`common.place_outputs`, jamais la file GPU) qui COPIE ses
+résultats à côté de la source, et les fichiers de ses étapes dans un sous-dossier
+`<source>_<app><id>/`. La source se lit dans la provenance (`InputProvenance`, nature `mount`), les
+fichiers par l'écrivain du bouton ⬇. Brique : `common/services/output_placement.py`.
+
+Les quatre règles ci-dessus y sont tenues, la 3ᵉ précisée : une relance remplace ce que LA MÊME card
+avait déposé (journal `RunOutcome`, signal `depose`) ; un fichier qui n'est pas d'elle n'est JAMAIS
+écrasé (` (2)`). L'échec d'un dépôt prévient le propriétaire, la card reste réussie. Opt-in : sans
+l'option, WAMA n'écrit rien chez l'utilisateur. Garde : `tests_provenance.
+TheOutputsGoBesideTheirSourceTest`, et le squelette sur les dix apps (`tests_task_skeleton_contract`).
+
+⏳ **Ce qui reste** : la DESTINATION d'une ligne de lot (`-o` qui serait un dossier — toujours un nom
+aujourd'hui) et le dossier COMMUN d'un lot. Fabien, le même jour, sur ce second cas : *« à
+questionner. Car durée de rétention + téléchargement de l'ensemble des fichiers est peut-être déjà
+une voie »* — le ⬇ d'un lot donne « Tout » en une archive rangée par card depuis le 27/11 ; rien n'est
+construit tant qu'un besoin ne montre pas ce que cette voie ne donne pas.
+⏳ **Décision de Fabien** — « WAMA ne fait que pointer » : la copie d'ENTRÉE et le résultat restent
+aujourd'hui dans WAMA (décision du 25/08 ; `MEDIA_STORAGE_TIERING §8.7`), leur durée de vie est celle
+du profil. Voir `§8.8` de ce même document pour l'allègement proposé.
+
 **Sans `-o`** : rien ne change — le résultat reste dans `media/` et l'utilisateur télécharge la card,
 le lot ou la file entière. La destination sert à **redispatcher**, pas à stocker.
 

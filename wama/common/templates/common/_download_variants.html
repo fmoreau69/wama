@@ -1,0 +1,7 @@
+{% comment %}
+Les FORMATS d'une même sortie, sur une ligne sous son entrée du menu ⬇ (2026-12-02) : une partition
+(`export_formats._step_entry`). Une ligne et non quatre : une card porte jusqu'à cinq partitions.
+{% endcomment %}
+<div class="d-flex flex-wrap gap-1 ps-5 pe-3 pb-1" role="group" aria-label="{{ label }}">
+  {% for v in variants %}<a class="btn btn-sm btn-outline-secondary py-0 px-2" href="{{ v.url }}" title="{{ label }} — {{ v.label }}">{{ v.label }}</a>{% endfor %}
+</div>

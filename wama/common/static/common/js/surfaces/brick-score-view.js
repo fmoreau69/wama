@@ -461,7 +461,7 @@
             if (kind === 'abc') { download(abc, 'text/vnd.abc;charset=utf-8', baseName() + '.abc'); return; }
             if (kind === 'mid' || kind.indexOf('wav:') === 0) {
                 var midi = null;
-                try { midi = global.WamaMidiPlayer.midiBytes(tune || abc); }
+                try { midi = global.WamaMidiPlayer.midiBytes(tune || abc, kind === 'mid'); }
                 catch (e) { midi = null; }
                 if (!midi) { ctx.status('Export MIDI impossible pour cette partition.', 'error'); return; }
                 if (kind === 'mid') { download(midi, 'audio/midi', baseName() + '.mid'); return; }
@@ -495,17 +495,7 @@
         /** La gravure, sans couleurs de lecture ni de choix, dans une fenêtre d'impression : le
          *  navigateur propose « Enregistrer en PDF ». */
         function printScore(abc) {
-            var sheet = document.createElement('div');
-            sheet.style.cssText = 'position:absolute;left:-10000px;top:0;width:760px';
-            document.body.appendChild(sheet);
-            // Un SVG par système : la page se coupe entre deux systèmes, jamais au milieu. Les lignes
-            // justifiées comme à l'écran (le reflux de `WamaScorePlayer`, 2026-11-18).
-            try {
-                ABCJS.renderAbc(sheet, abc, { staffwidth: 720, oneSvgPerLine: true,
-                                              wrap: global.WamaScorePlayer.WRAP });
-            } catch (e) { /* vide */ }
-            var svg = sheet.innerHTML;
-            sheet.remove();
+            var svg = global.WamaScorePlayer.printable(abc);
             var w = global.open('', '_blank');
             if (!w) { ctx.status('Fenêtre d’impression bloquée par le navigateur.', 'error'); return; }
             w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' +

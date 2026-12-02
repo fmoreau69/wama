@@ -156,3 +156,105 @@ class RegleDeReferenceTest(ProvenanceMixin, TestCase):
         src = self._fichier('gros.bin', b'x' * 5000)
         self.assertEqual('', sha256_of(src, limite=100))
         self.assertEqual(64, len(sha256_of(src, limite=10000)))
+
+
+class TheOutputsGoBesideTheirSourceTest(TestCase):
+    """2026-12-02, Fabien : « placer les fichiers intermédiaires et de sorties à côté des fichiers
+    d'entrée pointés ». A card born from a file of a CONNECTED folder leaves a copy of its results
+    next to it, when the folder asks for it (`services/output_placement.py`) — read from the origin
+    of the card and from the writer of its ⬇, nothing declared by an app."""
+
+    def setUp(self):
+        import shutil
+        from wama.composer.models import ComposerGeneration
+        from wama.filemanager.models import MountedFolder
+        self.media, self.home = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        for folder in (self.media, self.home):
+            self.addCleanup(shutil.rmtree, folder, True)
+        override = override_settings(MEDIA_ROOT=str(self.media))
+        override.enable()
+        self.addCleanup(override.disable)
+        self.user = User.objects.create_user('beside_test', password='x')
+        self.mount = MountedFolder.objects.create(user=self.user, name='Mes sons',
+                                                  local_path=str(self.home), place_outputs=True)
+        (self.home / 'album').mkdir()
+        (self.home / 'album' / 'song.mp3').write_bytes(b'source')
+        for name, data in (('song_remix.wav', b'remix'), ('song_audio.wav', b'result')):
+            (self.media / name).write_bytes(data)
+        self.card = ComposerGeneration.objects.create(
+            user=self.user, prompt='p', status='SUCCESS', audio_output='song_audio.wav',
+            remix_audio='song_remix.wav')
+        self._born_from(f'mounts/{self.mount.pk}/album/song.mp3')
+
+    def _born_from(self, ref, kind='mount'):
+        from wama.common.utils.provenance import record_provenance
+        record_provenance(self.card, 'source_audio', kind=kind, ref=ref, original_name='song.mp3')
+
+    def _tree(self):
+        return {p.relative_to(self.home).as_posix(): p.read_bytes()
+                for p in self.home.rglob('*') if p.is_file()}
+
+    def test_the_result_lands_beside_the_source_and_the_steps_in_its_folder(self):
+        from wama.common.services.output_placement import place, placed_by
+        done = place(self.card)
+        self.assertEqual('', done['error'])
+        self.assertEqual({'album/song.mp3': b'source', 'album/song_audio.wav': b'result',
+                          f'album/song_composer{self.card.pk}/song_remix.wav': b'remix'}, self._tree())
+        self.assertEqual(done, placed_by(self.card))
+        self.assertTrue((self.media / 'song_audio.wav').is_file(), 'a copy, never a move')
+
+    def test_a_relaunch_replaces_its_own_copy_and_never_a_file_of_the_user(self):
+        from wama.common.services.output_placement import place
+        (self.home / 'album' / 'song_audio.wav').write_bytes(b'of the user')
+        place(self.card)
+        (self.media / 'song_audio.wav').write_bytes(b'second run')
+        place(self.card)
+        tree = self._tree()
+        self.assertEqual(b'of the user', tree['album/song_audio.wav'])
+        self.assertEqual(b'second run', tree['album/song_audio (2).wav'])
+        self.assertNotIn('album/song_audio (3).wav', tree)
+        self.assertEqual(4, len(tree), tree)
+
+    def test_nothing_is_written_without_the_option_nor_in_the_folder_of_another(self):
+        from wama.common.services.output_placement import place, request_placement, set_placement
+        before = self._tree()
+        set_placement(self.user, 'mes sons', False)
+        self.assertIsNone(place(self.card))
+        self.assertFalse(request_placement(self.card))
+        set_placement(self.user, f'mounts/{self.mount.pk}', True)
+        stranger = User.objects.create_user('beside_stranger', password='x')
+        self.assertIsNone(set_placement(stranger, f'mounts/{self.mount.pk}', False))
+        self.card.user = stranger
+        self.assertIsNone(place(self.card), 'the folder belongs to another account')
+        self.card.user = self.user
+        for ref, kind in (('users/1/temp/song.mp3', 'temp'), (f'mounts/{self.mount.pk}/../x/a.mp3', 'mount')):
+            with self.subTest(ref=ref):
+                self._born_from(ref, kind)
+                self.assertIsNone(place(self.card))
+        self.assertEqual(before, self._tree())
+
+    def test_a_copy_that_fails_is_told_and_the_card_stays_done(self):
+        from unittest import mock
+        from wama.common.models import Notification
+        from wama.common.services import output_placement
+        from wama.common.tasks import place_outputs_task
+        with mock.patch.object(output_placement.os, 'replace', side_effect=OSError(28, 'No space left')):
+            done = place_outputs_task('composer', 'ComposerGeneration', self.card.pk)
+        self.assertIn('No space left', done['error'])
+        self.assertEqual({'album/song.mp3': b'source'}, self._tree(), 'no truncated file is left')
+        self.card.refresh_from_db()
+        self.assertEqual('SUCCESS', self.card.status)
+        self.assertTrue(Notification.objects.filter(recipient=self.user, kind='outputs_not_placed').exists())
+
+    def test_the_page_and_the_assistant_set_the_option_by_one_writer(self):
+        from django.urls import reverse
+        from wama import tool_api
+        self.client.force_login(self.user, backend='django.contrib.auth.backends.ModelBackend')
+        url = reverse('filemanager:api_mount_place_outputs', args=[self.mount.pk])
+        answer = self.client.post(url, '{"enabled": false}', content_type='application/json')
+        self.assertEqual({'success': True, 'place_outputs': False}, answer.json())
+        out = tool_api.place_outputs_in_folder(self.user, 'Mes sons')
+        self.assertTrue(out['place_outputs'], out)
+        self.mount.refresh_from_db()
+        self.assertTrue(self.mount.place_outputs)
+        self.assertIn('connected_folders', tool_api.place_outputs_in_folder(self.user, 'elsewhere'))

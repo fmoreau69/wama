@@ -159,7 +159,8 @@ def build_file_tree(user):
             'icon': 'fa fa-plug text-info',
             'type': 'mount',
             'children': True,
-            'data': {'path': f'mounts/{mount.id}', 'mount_id': mount.id},
+            'data': {'path': f'mounts/{mount.id}', 'mount_id': mount.id,
+                     'place_outputs': mount.place_outputs},
         })
 
     # ── Section 2 : Applications ─────────────────────────────────────────
@@ -2930,6 +2931,21 @@ def api_mount_delete(request, pk):
         return JsonResponse({'success': True})
     except MountedFolder.DoesNotExist:
         return JsonResponse({'error': 'Non trouvé'}, status=404)
+
+
+@require_POST
+def api_mount_place_outputs(request, pk):
+    """Déposer ou non les sorties des cards AUPRÈS des fichiers de ce dossier connecté (2026-12-02,
+    `common/services/output_placement.py`). `{"enabled": true|false}`."""
+    from wama.common.services.output_placement import set_placement
+    try:
+        enabled = bool(json.loads(request.body or '{}').get('enabled'))
+    except (ValueError, AttributeError):
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    mount = set_placement(get_user(request), f'mounts/{pk}', enabled)
+    if mount is None:
+        return JsonResponse({'error': 'Non trouvé'}, status=404)
+    return JsonResponse({'success': True, 'place_outputs': mount.place_outputs})
 
 
 @require_GET

@@ -771,6 +771,20 @@ utiliser un **split button dropdown Bootstrap** — un bouton principal (format 
 > pipeline en profite. Une barre de file (`queue`, `split=False`) n'en reçoit pas. Garde :
 > `tests_downloads.TheCardOffersTheOutputsOfItsStepsTest` (deux contre-épreuves rouges).
 
+> ✅ **Une partition se télécharge sous une forme qu'on peut LIRE ou IMPORTER (2026-12-02)** — Fabien :
+> *« ok avec ta proposition, mais il faut aussi pouvoir télécharger le pdf lisible »*. L'**ABC** est une
+> notation musicale en texte : c'est le format de TRAVAIL de WAMA (la page d'édition, ses versions, la
+> gravure à l'écran, YuE2, les repères de synchro), pas ce qu'on attend d'un téléchargement. Toute
+> sortie qui est une partition (`score_export.is_score`, l'extension — aucun nom d'app) est donc offerte
+> en **PDF** (à lire, à imprimer), **MusicXML** (éditeurs de partitions), **MIDI** (séquenceurs) et ABC :
+> sortie d'étape (`?output=<champ>&format=<f>`, 422 si CETTE partition ne se rend pas ainsi), contenu
+> choisi d'un lot (une archive par format), résultat d'une app qui déclare ces formats (le Reader), outil
+> de l'assistant (`get_item_result` → `downloads`). Rien n'est stocké : la conversion se fait à la demande
+> depuis l'ABC — donc depuis la version CORRIGÉE — et se garde en cache. Le PDF est la gravure de la page
+> (`WamaScorePlayer.printable`, les mêmes options) imprimée par le navigateur serveur
+> (`page_pdf.html_pdf`) : 2 à 3 s par partition, ce qui borne le PDF d'un très gros lot. Brique :
+> `common/utils/score_export.py` ; gardes `tests_downloads.AScoreIsTakenAwayInReadableFormatsTest`.
+
 > ✅ **DEPUIS LE 2026-08-23 : NE PLUS RECOPIER LE MARKUP CI-DESSOUS.** Il est rendu par la brique
 > commune `common/_download_button.html`, et la card n'écrit qu'une ligne :
 >
@@ -1942,8 +1956,8 @@ et leurs partitions, réduites et complètes. ⚠ Cause du manque : le composer 
 sortie » sur son seul audio rendu (`has_output`, retiré), et ses partitions ne sont pas des
 résultats DÉCLARÉS — le ZIP des résultats d'un lot de pistes était vide. Reste ouvert : le même
 `has_output` chez l'avatarizer (sortie vidéo), seconde règle « a une sortie » à côté de celle du
-suivi (`status_counts`) ; les partitions servies en ABC (MusicXML / MIDI au téléchargement : à
-décider).
+suivi (`status_counts`). Les partitions se téléchargent en PDF, MusicXML et MIDI depuis le 2026-12-02
+(ci-dessous, « Une partition »).
 ⚠ **Régression rattrapée le 2026-11-29** : avec ses trois lignes de plus, le menu d'un lot (archive,
 contenus, fichier unique : ~455 px) n'avait plus la place ni au-dessus ni en dessous d'une card en
 milieu d'écran ; Popper le laissait vers le bas et ses dernières lignes sortaient de la zone qui

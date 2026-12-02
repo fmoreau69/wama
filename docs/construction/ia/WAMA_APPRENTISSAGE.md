@@ -571,10 +571,20 @@ chantier (le type de source « dossier du partage » manque toujours à `DATASET
 **Décisions de Fabien** :
 1. ✅ l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) — 2026-12-01 (« a priori ok ») ;
 2. ✅ archive ET extraction gardées toutes deux, l'archive sous `archives/` — 2026-12-01 ;
-3. ⏳ les copies exactes et les restes : WIDER-YOLO `_adapt` (2,57 Go), `FACES_MERGED_OK - Copie`
-   (incomplète), `categories/` (relu le 2026-12-01 : PAS vide — `categories.txt`, une `.ppt`, quatre
-   sous-dossiers), le `.txt` SA-1B ;
-4. ⏳ les copies `_CarLP_` à classes renumérotées : dérivés décrits, ou supprimés (l'original est là) ;
+3. 🔄 les copies exactes — 2026-12-02 : *« les doublons intacts (copies conformes) sont à supprimer.
+   J'avais fait des copies pour tester de fusionner des datasets, mais ce n'est pas la bonne
+   approche »*. Comparées fichier par fichier (SHA-256) au jeu gardé :
+   ✅ WIDER-YOLO `_adapt`, 25 760 fichiers sur 25 760 identiques → SUPPRIMÉ (2,76 Go, ligne `MOVES.csv`
+   avec l'empreinte de la liste) ; ⏳ `FACES_MERGED_OK - Copie` : 6 436 fichiers sur 6 437 identiques à
+   `derived/faces_merged`, le dernier est un cache d'Ultralytics (`train/labels.cache`) qui se recalcule
+   — pas strictement conforme, donc laissé à son accord (0,41 Go). Les restes : `categories/` (relu le
+   2026-12-01 : PAS vide — `categories.txt`, une `.ppt`, quatre sous-dossiers), le `.txt` SA-1B ;
+4. ⏳ les copies `_CarLP_` (0,05 Go) — mesuré le 2026-12-02 : images identiques à l'original, seules les
+   étiquettes diffèrent, TOUTES les classes ramenées à « 1 ». La recette `recipes/yolo_class_map` les
+   refait octet pour octet (1 565 étiquettes sur 1 566 ; la dernière est malformée dans l'original,
+   deux objets sur une ligne, `carplate_xuk6s`, `Cars261`). ⚠ Celle de `license_plates_f8vsn` étiquette
+   donc les VÉHICULES comme des plaques, et aucun `data.yaml` n'a suivi. Proposition : supprimer les
+   quatre ; on refait au besoin le bon dérivé (`--map 0:0,1:-` écarte les véhicules) ;
 5. ⏳ les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
    jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable —
    en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur fichier de provenance (README.wama.md
@@ -596,6 +606,21 @@ Le détail des vérifications (empreintes avant / après de chaque déplacement)
 `MOVES.csv` : `MOVES_2026-12-01_verification.jsonl`. Revérification du 2026-12-02 : les deux
 archives sans README (`vggface2_hq`, `fddb`) en ont un, et une licence DÉDUITE (`wider_face_yolo`)
 ou lue ailleurs que dans un README (`ufdd`, `coco128`) le dit.
+✅ **La règle, dite par Fabien le 2026-12-02** — *« garder les datasets originels sans les modifier et
+ajouter des fichiers de conversion/modification/manipulation/fusion pour les rendre compatibles entre
+eux, permettre de les exploiter par composition de datasets ou ajouter des mises en formes »*. C'est ce
+que portent `sources/` (jamais touché), `recipes/` et `derived/` (reconstructible, donc supprimable).
+Première recette de ce patron : `recipes/yolo_class_map` (classes renommées, fusionnées ou écartées ;
+source et table de classes en arguments, sortie sur un dossier NEUF de `derived/`, une classe oubliée
+l'arrête). Les deux recettes d'origine (`widerface_to_yolo`, `classes_uniformisation`) sont gardées
+pour mémoire : la seconde réécrit un jeu SUR PLACE, c'est elle qui a produit les `_CarLP_`.
+**L'augmentation** (rotations, redimensionnements, recadrages aléatoires) ne s'écrit pas sur disque :
+l'entraînement la tire à la volée, différente à chaque passage, réglée dans SA configuration — un jeu
+augmenté figé prend la place sans rien apporter de plus, et fausse une mesure s'il touche le test.
+⏳ La COMPOSITION de plusieurs jeux (une liste de sources, chacune avec sa table de classes, des splits
+communs, les images en double écartées : des exports Roboflow partagent des images) s'écrira avec le
+premier entraînement qui en a besoin.
+
 **Restent en place** : les points 3 et 4 ; hors de la table (à décider) : `FACES/~Autres/MALF`,
 `cao18.pdf`, `Wider.DEPLACE.txt` (la note du 10/10), `FACE_DETECTION/~Archives` ; tout
 `EMOTION_RECOGNITION/` — archives et extractions mêlées dans `ZIPS/` (`CK/`, `KDEF/`… extraits À

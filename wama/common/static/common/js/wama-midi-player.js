@@ -37,9 +37,12 @@
     }
 
     /** Les octets MIDI d'une partition — texte ABC ou gravure abcjs —, par abcjs. UNE écriture,
-     *  lue par la lecture ci-dessous et par l'export de la brique partition (MIDI, audio WAV). */
-    function midiBytes(abcOrTune) {
-        var midi = global.ABCJS.synth.getMidiFile(abcOrTune, { midiOutputType: 'binary' });
+     *  lue par la lecture ci-dessous et par l'export de la brique partition (MIDI, audio WAV).
+     *  `written` : les notes ÉCRITES seules. Par défaut abcjs joue aussi un accompagnement d'après les
+     *  symboles d'accords — voulu à l'écoute, faux dans un MIDI qu'on emporte (mesuré le 2026-12-02 :
+     *  1275 notes pour 614 écrites). */
+    function midiBytes(abcOrTune, written) {
+        var midi = global.ABCJS.synth.getMidiFile(abcOrTune, { midiOutputType: 'binary', chordsOff: !!written });
         if (Array.isArray(midi)) midi = midi[0];
         if (!midi || !midi.length) throw new Error('partition sans notes à jouer');
         var bytes = midi instanceof Uint8Array ? midi : new Uint8Array(midi);

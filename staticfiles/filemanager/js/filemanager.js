@@ -617,9 +617,16 @@
     function contextMenuItems(node) {
         console.log('[FileManager] Context menu requested for node:', node.id, 'type:', node.type);
 
-        // Mount root node — only show "Démonter"
+        // Mount root node — its option (the results beside the files) and "Démonter"
         if (node.type === 'mount') {
+            const placing = !!(node.data && node.data.place_outputs);
             return {
+                placeOutputs: {
+                    label: placing ? 'Ne plus déposer les résultats à côté des fichiers'
+                                   : 'Déposer les résultats à côté des fichiers',
+                    icon: placing ? 'fa fa-toggle-on text-success' : 'fa fa-toggle-off',
+                    action: function() { placeOutputs(node, !placing); }
+                },
                 unmount: {
                     label: 'Démonter',
                     icon: 'fa fa-unlink',
@@ -1148,6 +1155,26 @@
                 console.error('Rename error:', err);
                 showToast('Erreur lors du renommage', 'danger');
             });
+    }
+
+    /** Copier (ou non) les résultats des cards auprès des fichiers de ce dossier connecté. */
+    function placeOutputs(node, enabled) {
+        const mountId = node.data && node.data.mount_id;
+        if (!mountId) return;
+        fetch(`${config.apiMountDeleteUrl}${mountId}/place-outputs/`, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrfToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: enabled })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (!data.success) { showToast(data.error || 'Erreur', 'danger'); return; }
+                node.data.place_outputs = data.place_outputs;
+                showToast(data.place_outputs
+                    ? `Les résultats des fichiers de « ${node.text} » seront aussi déposés à côté d'eux`
+                    : `Les résultats ne sont plus déposés dans « ${node.text} »`, 'success');
+            })
+            .catch(err => showToast(`Erreur : ${err.message}`, 'danger'));
     }
 
     function unmountFolder(node) {

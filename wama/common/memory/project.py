@@ -39,6 +39,7 @@ _LIBELLES = {
     'relance': 'le traitement a été relancé',
     'supprime': 'le résultat a été supprimé',
     'regle': 'les réglages ont été modifiés par un collaborateur',
+    'depose': 'ses sorties ont été déposées à côté du fichier source',
 }
 
 #: Contribution de chaque signal à la SAILLANCE (bornée à 1.0). C'est ici que se joue le bénéfice
@@ -55,6 +56,7 @@ _POIDS_SAILLANCE = {
     'produit': 0.0,
     'supprime': 0.0,
     'regle': 0.0,          # une trace d'attribution (E4, 2026-10-03), pas un jugement
+    'depose': 0.0,         # un rangement demandé par un réglage (2026-12-02), pas un geste
 }
 
 

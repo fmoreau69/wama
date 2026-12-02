@@ -30,15 +30,16 @@ class ReaderConfig(AppConfig):
         register_export_builder('reader', 'wama.reader.views:build_reading_bytes')
         # `json` suppose le résultat BRUT du moteur : un élément qui n'en a pas ne l'offre pas —
         # ni au bouton ⬇ de sa card, ni dans la visionneuse (2026-10-13, la règle vivait dans le
-        # seul gabarit de la card). Une PARTITION lue (2026-11-08) n'offre que ses deux formats,
-        # un texte lu jamais ceux d'une partition — lus par leur GROUPE au vocabulaire commun, jamais
-        # recopiés de la déclaration d'`APP_CATALOG`.
+        # seul gabarit de la card). Une PARTITION lue (2026-11-08) n'offre que les formats d'une
+        # partition (`score_export.SCORE_FORMATS`, son PDF gravé compris), un texte lu jamais ceux du
+        # GROUPE partition — lus au commun, jamais recopiés de la déclaration d'`APP_CATALOG`.
         def _missing(item):
             from wama.common.utils.export_formats import SCORE, entries_for_app
+            from wama.common.utils.score_export import SCORE_FORMATS
             from wama.reader.function_specs import has_read_score
             score = has_read_score(item)
             other_nature = tuple(e['value'] for e in entries_for_app('reader')
-                                 if (e['group'] == SCORE) != score)
+                                 if (e['value'] not in SCORE_FORMATS if score else e['group'] == SCORE))
             return other_nature + (() if score or getattr(item, 'raw_result', None) else ('json',))
         register_export_missing('reader', _missing)
         # UN fichier pour tout le lot (2026-11-10, décision de Fabien) : les pages d'une partition

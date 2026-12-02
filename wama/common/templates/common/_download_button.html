@@ -67,6 +67,7 @@ pas en profiter pour le changer.
           <a class="dropdown-item" href="{% if f.url %}{{ f.url }}{% else %}{{ url }}{{ join }}format={{ f.value }}{% endif %}">
             <i class="{{ f.icon }} me-2"></i>{{ f.label }}
           </a>
+          {% if f.variants %}{% include 'common/_download_variants.html' with variants=f.variants label=f.label only %}{% endif %}
         </li>
       {% endfor %}
     </ul>
@@ -105,6 +106,7 @@ pas en profiter pour le changer.
           <a class="dropdown-item" href="{% if f.url %}{{ f.url }}{% else %}{{ url }}{{ join }}format={{ f.value }}{% endif %}">
             <i class="{{ f.icon }} me-2"></i>{{ f.label }}
           </a>
+          {% if f.variants %}{% include 'common/_download_variants.html' with variants=f.variants label=f.label only %}{% endif %}
         </li>
       {% endfor %}
     </ul>

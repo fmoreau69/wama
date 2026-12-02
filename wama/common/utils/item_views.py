@@ -565,11 +565,20 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         # (`export_formats.step_outputs`) — jamais un champ que l'adresse nommerait.
         wanted = request.GET.get('output') or ''
         if wanted:
-            from wama.common.utils.export_formats import step_outputs
+            from wama.common.utils.export_formats import attachment, step_output_file, step_outputs
             found = next((o for o in step_outputs(item) if o['field'] == wanted), None)
             if found is None:
                 return JsonResponse({'error': "Cette sortie n'existe pas pour cet élément"}, status=404)
-            return FileResponse(open(found['path'], 'rb'), as_attachment=True, filename=found['name'])
+            # `?format=` (2026-12-02) : une partition dans un format qu'on peut emporter.
+            fmt = request.GET.get('format') or ''
+            from wama.common.utils.batch_common import card_label_of
+            served = step_output_file(found, fmt, title=card_label_of(item) if fmt else '')
+            if served is None:
+                return JsonResponse({'error': f"Ce fichier ne se rend pas en « {fmt} »"}, status=422)
+            name, data = served
+            if isinstance(data, bytes):
+                return attachment(data, Path(name).suffix.lstrip('.'), Path(name).stem)
+            return FileResponse(open(data, 'rb'), as_attachment=True, filename=name)
         # Sa ligne de lot, comme un élément lu par `batch_elements` : le nom déclaré d'une entrée
         # peut s'y lire (synthesizer, composer : `output_filename` de la ligne).
         item.batch_link = link_row_of(item)

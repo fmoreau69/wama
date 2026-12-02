@@ -298,6 +298,128 @@ class TheCardOffersTheOutputsOfItsStepsTest(TestCase):
         self.assertGreater(internal, 0, 'a step writes a JSON no page shows as text (an index)')
 
 
+class AScoreIsTakenAwayInReadableFormatsTest(TheCardOffersTheOutputsOfItsStepsTest):
+    """2026-12-02, Fabien : « ok avec ta proposition » (MIDI, MusicXML) « mais il faut aussi pouvoir
+    télécharger le pdf lisible ». A step output that IS a score — its extension says it
+    (`SCORE_EXTENSIONS`), no app named — is offered in the formats a person can take away, by the ⬇
+    of its card and by the one of its lot."""
+
+    #: With chord symbols: abcjs plays an accompaniment from them, which is not in the score.
+    ABC = 'X:1\nL:1/8\nM:4/4\nK:C\n"C"CDEF GABc|"G7"[CEG]8|\n% wama-sync: 0.0 2.0\n'
+
+    def _card(self):
+        gen = super()._card()
+        name = 'users/x/composer/output/partition_1.abc'
+        (Path(self.media) / name).write_text(self.ABC, encoding='utf-8')
+        gen.extracted_score = name
+        gen.save(update_fields=['extracted_score'])
+        self.url = '/composer/x/'
+        return gen
+
+    def test_the_menu_gives_the_pdf_first_and_the_other_formats_on_its_line(self):
+        from django.urls import reverse
+        from wama.common.utils.score_export import SCORE_FORMATS
+        gen = self._card()
+        url = reverse('composer:download', args=[gen.pk])
+        html = Template("{% load wama_actions %}{% download_button 'composer' u False %}").render(
+            Context({'u': url, 'elem': gen})).replace('&amp;', '&')
+        links = re.findall(r'href="([^"]*output=extracted_score[^"]*)"', html)
+        self.assertEqual(f'{url}?output=extracted_score&format=pdf', links[0], 'the click reads')
+        self.assertEqual([f'{url}?output=extracted_score&format={fmt}' for fmt in SCORE_FORMATS], links[1:])
+        self.assertNotIn('output=remix_audio&format=', html, 'an audio keeps its one form')
+
+    def test_every_format_is_served_by_the_card_and_holds_the_same_notes(self):
+        import io
+        import mido
+        import xml.etree.ElementTree as ET
+        from unittest import mock
+        from django.urls import reverse
+        gen = self._card()
+        url = reverse('composer:download', args=[gen.pk])
+        self.client.force_login(self.user)
+
+        def get(fmt):
+            answer = self.client.get(url, {'output': 'extracted_score', 'format': fmt})
+            self.assertEqual(200, answer.status_code, fmt)
+            self.assertIn(f'partition_1.{fmt}', answer['Content-Disposition'])
+            return b''.join(answer.streaming_content) if answer.streaming else answer.content
+        notes = [n for n in ET.fromstring(get('musicxml')).iter('note') if n.find('pitch') is not None]
+        self.assertEqual(11, len(notes))
+        played = [m for track in mido.MidiFile(file=io.BytesIO(get('mid'))).tracks for m in track
+                  if m.type == 'note_on' and m.velocity]
+        self.assertEqual(11, len(played))
+        self.assertEqual(self.ABC, get('abc').decode())
+        with mock.patch('wama.common.utils.score_export.abc_to_pdf', return_value=b'%PDF') as engraved:
+            self.assertEqual(b'%PDF', get('pdf'))
+        self.assertIn('CDEF', engraved.call_args.args[0])
+        self.assertEqual(422, self.client.get(url, {'output': 'remix_audio', 'format': 'pdf'}).status_code)
+        self.assertEqual(422, self.client.get(url, {'output': 'extracted_score', 'format': 'exe'}).status_code)
+
+    def test_the_archive_of_a_lot_takes_the_format_and_never_loses_an_element(self):
+        from types import SimpleNamespace
+        from wama.common.utils.batch_views import ResultArchive
+        from wama.common.utils.export_formats import lot_content_entries
+        from wama.composer.models import ComposerGeneration
+        gen = self._card()
+        row = next(e for e in lot_content_entries('/lot/7/dl/', [gen]) if e['value'] == 'output:extracted_score')
+        self.assertEqual('/lot/7/dl/?output=extracted_score&format=pdf', row['url'])
+        request = SimpleNamespace(user=self.user, GET={'format': 'musicxml'})
+        for text, expected in ((self.ABC, 'partition_1.musicxml'), ('', 'partition_1.abc')):
+            (Path(self.media) / gen.extracted_score.name).write_text(text, encoding='utf-8')
+            archive = ResultArchive()
+            archive.add_contents(ComposerGeneration, [gen], request, 'output:extracted_score')
+            with self.subTest(expected=expected):
+                self.assertEqual([expected], [name for name, _d in archive.entries])
+
+    def test_the_assistant_gives_the_same_links(self):
+        from wama import tool_api
+        gen = self._card()
+        out = tool_api.get_item_result(self.user, 'composer', gen.pk)
+        score = next(d for d in out['downloads'] if 'output=extracted_score' in d['url'])
+        self.assertEqual(['pdf', 'musicxml', 'mid', 'abc'], list(score['formats']))
+
+
+class AScoreConvertsWithoutTheServerLeakingTest(SimpleTestCase):
+    """The conversions themselves (`score_export`), on a text a user may have written."""
+
+    def test_an_include_line_never_reads_a_file_of_the_server(self):
+        import tempfile
+        from wama.common.utils.score_export import abc_to_musicxml
+        with tempfile.NamedTemporaryFile('w', suffix='.abc', delete=False) as secret:
+            secret.write('T:secret of the server\n')
+        self.addCleanup(Path(secret.name).unlink)
+        for line in (f'%%abc-include {secret.name}', f'I:abc-include {secret.name}',
+                     f'%%ABC-include {secret.name}'):
+            with self.subTest(line=line):
+                out = abc_to_musicxml(f'X:1\n{line}\nK:C\nCDEF|\n')
+                self.assertIn('<step>C</step>', out)
+                self.assertNotIn('secret of the server', out)
+
+    def test_the_page_engraved_by_the_server_cannot_be_broken_by_the_text(self):
+        from wama.common.utils.score_export import _print_page
+        page = _print_page('X:1\nK:C\nw:</script><img src=x>\nC|', 'A <b> title')
+        self.assertNotIn('</script><img', page)
+        self.assertIn('<h1>A &lt;b&gt; title</h1>', page, 'a score with no title of its own gets one')
+        self.assertNotIn('<h1>', _print_page('X:1\nT:Own\nK:C\nC|', 'Card'))
+
+    def test_the_engraving_of_the_server_is_the_one_of_the_page(self):
+        """One engraving (`WamaScorePlayer.printable`), and only statics served to the browser."""
+        from wama.common.services.page_pdf import static_fetch
+        from wama.common.utils.score_export import _print_page
+        page = _print_page('X:1\nK:C\nC|', '')
+        sources = re.findall(r'<script src="([^"]+)"', page)
+        self.assertEqual(3, len(sources))
+        for src in sources:
+            with self.subTest(src=src):
+                self.assertEqual(200, static_fetch(src)[0])
+        for target in ('/composer/', '/media/users/1/x.abc', '/static/../wama/settings.py'):
+            with self.subTest(target=target):
+                self.assertEqual(404, static_fetch(target)[0])
+        brick = (Path(settings.BASE_DIR) / 'staticfiles/common/js/surfaces/brick-score-view.js').read_text(encoding='utf-8')
+        self.assertIn('WamaScorePlayer.printable(', brick)
+        self.assertNotIn('oneSvgPerLine', brick, 'the engraving to print lives in one place')
+
+
 class PasDeDropdownReconstruitEnJSTests(SimpleTestCase):
     """⚠ Garde-fou jumeau du précédent, côté JS (2026-08-30).
 

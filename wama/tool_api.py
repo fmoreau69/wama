@@ -3743,6 +3743,35 @@ def _look_at_face(face: dict, question: str = '') -> dict:
 RESULT_TEXT_LIMIT = 20000
 
 
+@tool_effect(WRITE)
+def place_outputs_in_folder(user, folder: str, enabled: bool = True) -> dict:
+    """
+    Turn on (or off) the COPY of results beside the input files of a connected folder: every card
+    born from a file of that folder then leaves its results next to it, and the files of its steps
+    in a sub-folder. WAMA keeps its own copy; nothing of the user's is ever overwritten.
+
+    Use it when the user wants to find their results back in their own folder (local, network or
+    cloud) instead of downloading them. It applies to the cards that finish from now on.
+
+    Args:
+        folder:  the connected folder: its displayed name, or `mounts/<id>` (`list_user_files`).
+        enabled: true to turn it on, false to turn it off.
+
+    Returns:
+        {"folder","name","place_outputs"} or {"error","connected_folders"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.services.output_placement import set_placement
+    mount = set_placement(user, folder, enabled)
+    if mount is None:
+        from wama.filemanager.models import MountedFolder
+        return {'error': f"Aucun dossier connecté « {folder} » (ou plusieurs de ce nom).",
+                'connected_folders': [{'folder': f'mounts/{m.pk}', 'name': m.name}
+                                      for m in MountedFolder.objects.filter(user=user)]}
+    return {'folder': f'mounts/{mount.pk}', 'name': mount.name, 'place_outputs': mount.place_outputs}
+
+
 @tool_effect(READ)
 def get_item_result(user, app: str, pk: int, output_format: str = '') -> dict:
     """
@@ -3765,11 +3794,17 @@ def get_item_result(user, app: str, pk: int, output_format: str = '') -> dict:
         late binding : {"app","id","status","format","text","total_chars","truncated"}
         early binding: {"app","id","status","output_url","name"}
         or {"error", …} — including when the job finished WITHOUT producing anything.
+        `downloads` (when the card offers some, whatever its status): every file its ⬇ menu gives,
+        [{"label","url","formats"?}] — a musical SCORE comes in `formats`: pdf (to read or print),
+        musicxml (MuseScore, Finale…), mid (sequencers), abc (WAMA's own text).
+        `placed` (when the source folder asks for it): {"folder","files","error"} — the copies left
+        beside the input file, in the user's connected folder.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
     from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.export_formats import (RAW, TEXT, entries_for_app, entry,
+                                                  available_formats, download_links,
                                                   export_builder_for, is_late_binding)
 
     registry_entry = DetailRegistry.get(app)
@@ -3784,6 +3819,11 @@ def get_item_result(user, app: str, pk: int, output_format: str = '') -> dict:
 
     status = getattr(instance, 'status', '')
     base = {'app': app, 'id': pk, 'status': status}
+    if links := download_links(app, instance):
+        base['downloads'] = links
+    from wama.common.services.output_placement import placed_by
+    if placed := placed_by(instance):
+        base['placed'] = placed
     if status and status != 'SUCCESS':
         return {**base, 'error': f"Pas encore de résultat : l'élément est au statut {status}."}
 
@@ -3799,8 +3839,13 @@ def get_item_result(user, app: str, pk: int, output_format: str = '') -> dict:
             return {**base, 'error': "Aucun fichier de sortie pour cet élément."}
         return {**base, 'output_url': preview['url'], 'name': preview.get('name', '')}
 
-    text_formats = [e['value'] for e in entries_for_app(app) if e['group'] in (TEXT, RAW)]
-    fmt = (output_format or '').lower().lstrip('.') or (text_formats[0] if text_formats else 'txt')
+    # Une partition se lit aussi comme un texte (son ABC, son MusicXML) ; le format par défaut est le
+    # premier que CET élément sait rendre.
+    text_formats = [e['value'] for e in entries_for_app(app)
+                    if e['group'] in (TEXT, RAW) or e['value'] in ('abc', 'musicxml')]
+    can = available_formats(app, instance) or text_formats
+    fmt = (output_format or '').lower().lstrip('.') or next(
+        (f for f in sorted(text_formats, key=lambda f: f == 'musicxml') if f in can), 'txt')
     if fmt not in text_formats:
         return {**base, 'error': f"Format « {fmt} » non lisible ici (fichier binaire ou non "
                                  f"déclaré). Formats texte de '{app}' : {', '.join(text_formats)}."}
@@ -6540,6 +6585,7 @@ TOOL_REGISTRY = {
     # user-déclenchée, keep_alive='0' sous WAMA_GPU_SAFE_MODE. Images seulement.
     'look_at_image':        look_at_image,
     'list_user_files':       list_user_files,
+    'place_outputs_in_folder': place_outputs_in_folder,
     # Chercher PAR NOM dans tout ce que l'arbre du gestionnaire montre, dossiers connectés
     # compris (2026-10-11, brique `common/services/user_files.py`).
     'find_user_files':       find_user_files,
@@ -6588,6 +6634,7 @@ TOOL_APP_OVERRIDE = {
     'list_media_assets':   'media_library',
     'get_media_asset_url': 'media_library',
     'list_user_files':     None,
+    'place_outputs_in_folder': None,
     'find_user_files':     None,
     'translate_text':      None,
     'fold_side_panels':    None,
@@ -8531,6 +8578,7 @@ ROUTE_TOOLS = {
     'media_library:api_system_list': 'list_media_assets',          # `origin='system'`
     'filemanager:api_tree': 'list_user_files',                     # `folder=''` : the folders
     'filemanager:api_children': 'list_user_files',                 # one folder of the tree
+    'filemanager:api_mount_place_outputs': 'place_outputs_in_folder',
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`

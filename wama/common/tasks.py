@@ -109,6 +109,28 @@ def make_playback_copy_task(rel):
     return make_playback_copy(rel)
 
 
+@shared_task(name='common.place_outputs')
+def place_outputs_task(app_label, model_name, pk):
+    """Dépose les sorties d'une card auprès de son fichier d'entrée (`output_placement`, 2026-12-02).
+    Demandée par le squelette commun à la réussite ; copie de fichiers, jamais la file GPU. Un dépôt
+    en échec est DIT au propriétaire — la card, elle, reste réussie."""
+    from django.apps import apps
+    from wama.common.services.output_placement import place
+    item = apps.get_model(app_label, model_name).objects.filter(pk=pk).first()
+    if item is None or getattr(item, 'status', 'SUCCESS') != 'SUCCESS':
+        return None                      # supprimée ou relancée entre-temps : la relance redemandera
+    done = place(item)
+    if done and done['error']:
+        from wama.common.utils.batch_views import element_label
+        from wama.common.utils.notifications import notify_in_app
+        notify_in_app([item.user], 'outputs_not_placed',
+                      f"Sorties non déposées : {element_label(item) or f'{app_label} #{pk}'}",
+                      body=f"La copie vers votre dossier connecté a échoué ({done['error']}). Les "
+                           f"résultats restent dans WAMA, au téléchargement de la card.",
+                      app=app_label, item=item)
+    return done
+
+
 @shared_task(name='common.make_dense_peaks')
 def make_dense_peaks_task(rel):
     """PICS FINS de l'onde d'un média (`waveform.make_dense_peaks`, 2026-10-21) — ceux que lit
