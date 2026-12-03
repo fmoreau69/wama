@@ -1348,15 +1348,26 @@ def pending() -> list:
     module, la plus récente. Une proposition redéposée REMPLACE celle qui attendait, comme un
     manifeste redéposé (`proposals.propose`) : le rôle relancé trois fois pour Voice Isolator
     laissait trois propositions du même module à la file, dont deux à l'essai échoué ou au défaut
-    connu (2026-12-03)."""
-    items, seen = [], set()
-    for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
+    connu (2026-12-03).
+
+    Et jamais une proposition plus ANCIENNE que celle qui est validée (Fabien, le même jour : « si
+    le dernier backend a été validé, il ne faudrait pas reproposer une proposition plus ancienne »)
+    — la bonne validée, celle d'avant, à l'essai échoué, remontait à sa place dans la file."""
+    read = []
+    for f in outputs_dir().glob('backend_*.json'):
         try:
-            data = json.loads(f.read_text(encoding='utf-8'))
+            read.append((written_at(f.name), f, json.loads(f.read_text(encoding='utf-8'))))
         except (OSError, ValueError):
             continue
+    read.sort(key=lambda entry: (entry[0], entry[1].name), reverse=True)
+    validated = {}
+    for stamp, _f, data in read:
+        if data.get('status') == 'APPLIED':
+            validated.setdefault(data.get('module'), stamp)
+    items, seen = [], set()
+    for stamp, f, data in read:
         if data.get('status') == 'PENDING_HUMAN_VALIDATION' and data.get('code'):
-            if data.get('module') in seen:
+            if data.get('module') in seen or stamp < validated.get(data.get('module'), ''):
                 continue
             seen.add(data.get('module'))
             items.append({'file': f.name, **{k: data.get(k) for k in (
@@ -1366,6 +1377,16 @@ def pending() -> list:
                 # ou None : la page le dit avant la décision.
                 'replaces': route_written(data.get('module') or '')})
     return items
+
+
+_WRITTEN_AT = re.compile(r'_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?)\.json$')
+
+
+def written_at(name: str) -> str:
+    """L'horodatage qu'une sortie de rôle porte dans son nom (`…_2026-12-03_12-17.json`), '' sans
+    lui — ce qui ordonne les propositions d'un même module, quel que soit leur préfixe."""
+    found = _WRITTEN_AT.search(name or '')
+    return found.group(1) if found else ''
 
 
 def applied(model_key: str):
@@ -1420,6 +1441,11 @@ def refusals(name: str) -> list:
     newer = next((item['file'] for item in pending() if item.get('module') == module), None)
     if newer and newer != f.name and data.get('status') == 'PENDING_HUMAN_VALIDATION':
         return [f"remplacée par une proposition plus récente du même module : {newer}"]
+    in_place = route_written(module)
+    if (in_place and data.get('status') == 'PENDING_HUMAN_VALIDATION'
+            and written_at(f.name) < written_at(in_place)):
+        return [f"plus ancienne que la proposition validée en place ({in_place}) : pour la "
+                "remplacer, relancer le rôle `backend`"]
     if refused := trial_refusal(data):
         return [refused]
     if (backends_dir() / f'{module}.py').exists() and route_written(module) is None:

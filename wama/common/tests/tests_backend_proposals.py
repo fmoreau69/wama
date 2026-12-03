@@ -901,6 +901,34 @@ class ApplyGestureTest(SimpleTestCase):
         self.assertIn('backend_probe_2026-12-03_02-43.json', older[0])
         self.assertFalse([e for e in newest if 'plus récente' in e], newest)
 
+    def test_a_proposal_older_than_the_validated_one_is_no_longer_proposed(self):
+        """Fabien, 2026-12-03 : the right proposal validated, the one before it — failed trial —
+        came up in its place in the queue. Older than the validated proposal of its module, a
+        pending one is neither shown nor validated ; a NEWER one (a correction) still is."""
+        body = {'status': 'PENDING_HUMAN_VALIDATION', 'model_key': 'huggingface:Org/Img-ONNX',
+                'module': 'img_onnx_backend', 'engine': 'onnxruntime', 'code': GOOD}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            (out / 'backends').mkdir()
+            (out / 'backends' / 'img_onnx_backend.py').write_text(GOOD, encoding='utf-8')
+
+            def write(stamp, **changes):
+                (out / f'backend_probe_{stamp}.json').write_text(
+                    json.dumps(dict(body, **changes)), encoding='utf-8')
+            write('2026-12-03_12-08')
+            write('2026-12-03_12-17', status='APPLIED')
+            with mock.patch.object(bp, 'outputs_dir', return_value=out), \
+                    mock.patch.object(bp, 'backends_dir', return_value=out / 'backends'):
+                self.assertEqual([], bp.pending())
+                refused = bp.refusals('backend_probe_2026-12-03_12-08.json')
+                write('2026-12-03_12-30')
+                shown = [item['file'] for item in bp.pending()]
+        self.assertEqual(1, len(refused), refused)
+        self.assertIn('plus ancienne que la proposition validée en place '
+                      '(backend_probe_2026-12-03_12-17.json)', refused[0])
+        self.assertEqual(['backend_probe_2026-12-03_12-30.json'], shown,
+                         'counter-proof: a correction proposed AFTER the validation is shown')
+
     def test_the_route_replaces_the_backend_it_wrote_and_never_a_module_touched_by_hand(self):
         """2026-12-02 (Voice Isolator : a validated backend declared a distribution name, and the
         only way to correct it was to edit it by hand, outside every check) : a NEW validated
