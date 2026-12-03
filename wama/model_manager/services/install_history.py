@@ -66,8 +66,9 @@ def integration_text(detail) -> str:
     `model_installer.integration_steps`), en clair — '' quand il sert déjà (2026-11-17 : une
     installation « terminée » d'un modèle qu'aucun moteur n'exécute ne le disait nulle part)."""
     steps = (detail or {}).get('integration') or []
-    return ' '.join(f"{step.get('model')} n'est pas encore utilisable : {step.get('next_step')}. "
-                    f"Étape suivante : {step.get('human_gesture')}."
+    return ' '.join((f"{step.get('model')} est utilisable ; il reste : " if step.get('usable')
+                     else f"{step.get('model')} n'est pas encore utilisable : ")
+                    + f"{step.get('next_step')}. Étape suivante : {step.get('human_gesture')}."
                     + (f" Il reste en tout : {', '.join(step['remaining'])}."
                        if len(step.get('remaining') or []) > 1 else '')
                     for step in steps if isinstance(step, dict) and step.get('human_gesture'))

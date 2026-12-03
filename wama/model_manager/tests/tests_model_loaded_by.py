@@ -276,11 +276,18 @@ class LoadedByTest(TestCase):
                      'installed_version': version}
             with mock.patch('wama.common.backends.manager.engine_missing_packages',
                             return_value=['nemo-toolkit']), \
+                    mock.patch('wama.common.backends.manager.known_engines', return_value=set()), \
                     mock.patch('wama.tool_api._etat_librairie', return_value=state), \
                     mock.patch('wama.common.services.backend_proposals.applied', return_value=None):
                 plan = tool_api.plan_model_integration(
                     None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
             self.assertEqual([left], plan['remaining'], (version, plan['route']))
+            # Every step shown « left » has its gesture : a misnamed package with the library
+            # installed sent to the library route, which had nothing to say (an empty gesture).
+            self.assertTrue(plan['human_gesture'], (version, plan))
+            self.assertFalse(plan['usable'])
+            if version:
+                self.assertIn('rôle `backend`', plan['human_gesture'])
 
     def test_a_backend_validated_without_running_stays_on_the_route(self):
         """The faulty backend of Voice Isolator had been validated WITHOUT its trial ever running
@@ -291,14 +298,24 @@ class LoadedByTest(TestCase):
         self._row('huggingface:FluidVoice-Labs/fluid-speech-pro', {'engine': 'nemo'},
                   source='huggingface')
         label = dict(tool_api.MODEL_ROUTE)['trial']
-        for smoke, left in (({'ran': False, 'reason': 'pas de smoke pour le contrat'}, True),
-                            ({'ran': True, 'ok': False, 'error': 'TypeError'}, True),
+        for smoke, left in (({'ran': True, 'ok': False, 'error': 'TypeError'}, True),
                             ({'ran': True, 'ok': True}, False)):
             with mock.patch('wama.common.services.backend_proposals.applied',
                             return_value={'smoke': smoke}):
                 plan = tool_api.plan_model_integration(
                     None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
             self.assertEqual(left, label in plan['remaining'], (smoke, plan['remaining']))
+        # A trial that could NOT run is neither done nor due : not measured, and SAID — counted
+        # « due » without a gesture, the card showed a step ✗ beside « nothing is left ».
+        for smoke in ({'ran': False, 'reason': 'pas de smoke pour le contrat'}, None):
+            with mock.patch('wama.common.services.backend_proposals.applied',
+                            return_value={'smoke': smoke}):
+                plan = tool_api.plan_model_integration(
+                    None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
+            trial = next(step for step in plan['route'] if step['key'] == 'trial')
+            self.assertIsNone(trial['done'], smoke)
+            self.assertIn('validé SANS exécution', trial['detail'])
+            self.assertNotIn(label, plan['remaining'])
         with mock.patch('wama.common.services.backend_proposals.applied', return_value=None):
             plan = tool_api.plan_model_integration(
                 None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
@@ -325,8 +342,19 @@ class LoadedByTest(TestCase):
                 plan = tool_api.plan_model_integration(None, key)
             with self.subTest(trial=trial):
                 self.assertEqual(sent_back, 'rôle `backend`' in (plan['human_gesture'] or ''), plan)
+                # Its engine serves it : a trial to replay is due, the model is USABLE all the
+                # same — its readers no longer say « not usable yet » of a model that runs.
+                self.assertTrue(plan['usable'], plan)
                 if sent_back:
                     self.assertIn('reste dû', plan['next_step'])
+        from wama.model_manager.services import install_history, model_installer
+        with mock.patch('wama.common.services.backend_proposals.applied',
+                        return_value={'smoke': {'ran': True, 'ok': False, 'error': 'boom'}}):
+            steps = model_installer.integration_steps([key])
+        self.assertEqual([True], [step['usable'] for step in steps])
+        said = install_history.integration_text({'integration': steps})
+        self.assertIn('est utilisable ; il reste', said)
+        self.assertNotIn("n'est pas encore utilisable", said)
 
     def test_the_route_reads_the_queue_itself(self):
         """La lecture de la file, sans doublure : une proposition refusée du magasin y est vue."""

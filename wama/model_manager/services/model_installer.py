@@ -2962,7 +2962,8 @@ def integration_steps(keys) -> list:
     Vécu : `fluid-speech-pro` s'est installé « terminé », sans moteur qui l'exécute ; rien ne le
     disait, ni la notification ni la page — on l'apprenait en le cherchant dans le transcriber.
     L'étape suivante n'était dite qu'après un « Valider » (`views._integration_next_step`). Un
-    modèle qui sert déjà ne rend rien. Best-effort : une lecture manquée ne fait jamais échouer
+    modèle pour lequel aucun geste n'est dû ne rend rien ; `usable` dit s'il sert déjà (un essai à
+    rejouer est dû, le modèle sert). Best-effort : une lecture manquée ne fait jamais échouer
     une installation réussie."""
     out = []
     try:
@@ -2972,6 +2973,9 @@ def integration_steps(keys) -> list:
             if plan.get('human_gesture'):
                 out.append({'model': plan.get('model') or key, 'next_step': plan.get('next_step'),
                             'human_gesture': plan['human_gesture'],
+                            # Sert-il déjà ? Un essai à rejouer est dû sans que le modèle soit
+                            # inutilisable (`plan['usable']`).
+                            'usable': bool(plan.get('usable')),
                             # Toute la suite, pas la seule prochaine étape (2026-12-02).
                             'remaining': plan.get('remaining') or []})
     except Exception:
@@ -3648,7 +3652,7 @@ def requirements_left(requires) -> list:
         logger.warning("état des librairies requises illisible", exc_info=True)
     for step in integration_steps(model_keys):
         out.append({'kind': 'model', 'key': step['model'], 'next_step': step['next_step'],
-                    'human_gesture': step['human_gesture'],
+                    'human_gesture': step['human_gesture'], 'usable': bool(step.get('usable')),
                     'remaining': step.get('remaining') or []})
     return out
 
@@ -3671,8 +3675,8 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
 
     « Téléchargé » n'est pas « utilisable » (2026-12-03) : chaque modèle requis porte ce qui RESTE
     de sa route (`integration_steps`, la lecture de la fin d'une installation et d'un « Valider » —
-    manifeste, librairie du moteur, backend, essai), et `not_usable` nomme ceux qu'aucun moteur
-    ne sert encore. Une app née d'un manifeste dont un modèle n'a pas son backend s'installait
+    manifeste, librairie du moteur, backend, essai), et `not_usable` nomme ceux qui ne servent
+    pas encore (`usable` faux). Une app née d'un manifeste dont un modèle n'a pas son backend s'installait
     « ok » et ne tournait pas.
 
     ⚠ Jusqu'au 2026-10-10, l'exécution enfilait la tâche ELLE-MÊME (`install_catalog_task`,
@@ -3733,7 +3737,7 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
     for entry in models:
         step = left.get(entry['key'])
         if step:
-            entry.update(usable=False, next_step=step['next_step'],
+            entry.update(usable=bool(step.get('usable')), next_step=step['next_step'],
                          human_gesture=step['human_gesture'],
                          route_remaining=step.get('remaining') or [])
     not_usable = [m['key'] for m in models if m.get('usable') is False]

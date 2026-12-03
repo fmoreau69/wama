@@ -312,7 +312,7 @@ urlpatterns = [
     path('operations/', views.operations_page, name='operations'),
     path('api/supervision/decide/', views.api_supervision_decide, name='api_supervision_decide'),
     # Ce qu'une sortie de rôle ferait, et son code : le lien « Inspecter » de sa ligne (2026-12-03).
-    path('supervision/sortie/<str:name>/', views.role_output_view, name='role_output'),
+    path('supervision/role-output/<str:name>/', views.role_output_view, name='role_output'),
     path('api/operations/run/', views.api_operations_run, name='api_operations_run'),
     path('api/operations/jobs/', views.api_operations_jobs, name='api_operations_jobs'),
     path('modes-demo/', views.modes_demo, name='modes_demo'),

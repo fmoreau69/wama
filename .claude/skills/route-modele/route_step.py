@@ -21,6 +21,7 @@ import django  # noqa: E402
 django.setup()
 
 from wama import tool_api  # noqa: E402
+from wama.common.services.dev_tools import CATALOG_ROLES  # noqa: E402
 
 
 def show_plan(key: str) -> None:
@@ -62,7 +63,7 @@ def run_role(role: str, key: str, login: str, wanted: str = '') -> int:
 if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == 'plan':
         show_plan(sys.argv[2])
-    elif len(sys.argv) >= 5 and sys.argv[1] == 'role' and sys.argv[2] in ('model', 'backend'):
+    elif len(sys.argv) >= 5 and sys.argv[1] == 'role' and sys.argv[2] in CATALOG_ROLES:
         sys.exit(run_role(sys.argv[2], sys.argv[3], sys.argv[4],
                           sys.argv[5] if len(sys.argv) > 5 else ''))
     else:

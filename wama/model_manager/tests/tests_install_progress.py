@@ -291,7 +291,7 @@ class TheProgressRowTest(TestCase):
         left = ['manifeste validé (anatomie et moteur)', 'backend du moteur validé']
         with mock.patch('wama.tool_api.plan_model_integration',
                         return_value={**plan, 'remaining': left}):
-            self.assertEqual([{**plan, 'remaining': left}],
+            self.assertEqual([{**plan, 'usable': False, 'remaining': left}],
                              mi.integration_steps(['test:row', 'test:row', '']))
             from wama.model_manager.views import _integration_next_step
             self.assertEqual({'next_step': 'aucun moteur déclaré', 'human_gesture': 'rôle `model`',

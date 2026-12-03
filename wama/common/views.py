@@ -231,18 +231,24 @@ def role_output_view(request, name):
     from django.http import Http404
 
     from wama.accounts.permissions import is_admin_tier, is_developer
+    from pathlib import Path
+
     from wama.common.services.backend_proposals import outputs_dir
-    from wama.common.services.dev_tools import ROLES
+    from wama.common.services.dev_tools import OUTPUTS_PATH, ROLES
 
     from .supervision import _resolve
     if not (is_admin_tier(request.user) or is_developer(request.user)):
         raise Http404
-    path = outputs_dir() / str(name).rsplit('/', 1)[-1]          # jamais un chemin hors d'outputs/
+    # Jamais un chemin hors d'outputs/ : le seul NOM du fichier (`Path(...).name`, la règle de
+    # `backend_proposals._load` et de `app_sandbox.decide_glue`).
+    path = outputs_dir() / Path(str(name)).name
     if path.suffix != '.json' or not path.is_file():
         raise Http404
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except ValueError:
+        raise Http404
+    if not isinstance(data, dict):
         raise Http404
     spec = ROLES.get(data.get('role')) or {}
     plan = {}
@@ -253,9 +259,10 @@ def role_output_view(request, name):
         except Exception:
             plan = {}
     checks = data.get('checks') or data.get('mechanical_checks') or {}
-    command = (spec.get('applies') or '').replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')
+    command = (spec.get('applies') or '').replace('<sortie>', f'{OUTPUTS_PATH}{path.name}')
     return render(request, 'common/role_output.html', {
-        'name': path.name, 'role': data.get('role') or '', 'status': data.get('status') or '',
+        'name': path.name, 'shown_path': f'{OUTPUTS_PATH}{path.name}',
+        'role': data.get('role') or '', 'status': data.get('status') or '',
         'model': ' / '.join(filter(None, (data.get('provider'), data.get('model')))),
         'plan': plan, 'command': command.replace('<app>', plan.get('app') or '<app>'),
         'errors': (checks.get('errors') if isinstance(checks, dict) else None) or [],

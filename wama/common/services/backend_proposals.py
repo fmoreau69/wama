@@ -450,6 +450,12 @@ def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: P
     return runner(code, module=module, model_key=model_key, out_dir=out_dir)
 
 
+def off_scale_progress(progress) -> list:
+    """Les valeurs qu'un rappel de progression a reçues et qui ne sont PAS un pourcentage (0-100) —
+    ce que trois essais relevaient chacun par la même expression."""
+    return [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+
+
 def failure_text(error, module: str = '', code: str = '') -> str:
     """Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
     et son texte, puis la fonction appelée qui a levé. « TypeError: 'NoneType' object is not
@@ -689,11 +695,20 @@ def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
     seconds = len(samples) / float(rate or 1)
     peak = float(np.abs(samples).max()) if len(samples) else 0.0
     out = {'ok': True, 'rate': int(rate), 'seconds_out': round(seconds, 2), 'peak': round(peak, 4)}
-    if peak < 1e-4:
+    out['silent'] = peak < 1e-4
+    if out['silent']:
         out.update(ok=False, error='sortie silencieuse')
-    elif abs(seconds - duration) > max(0.25, duration * SMOKE_RESTORE_DURATION_TOLERANCE):
-        out.update(ok=False, error=f'sortie de {seconds:.1f} s pour une entrée de {duration:.1f} s')
+    elif off := duration_mismatch(seconds, duration):
+        out.update(ok=False, error=off)
     return out
+
+
+def duration_mismatch(seconds: float, duration: float) -> str:
+    """Ce qu'il y a à dire d'une sortie qui ne dure pas ce que durait l'entrée — '' dans la
+    tolérance de l'essai (un moteur peut arrondir à sa trame, pas rendre une autre durée)."""
+    if abs(seconds - duration) > max(0.25, duration * SMOKE_RESTORE_DURATION_TOLERANCE):
+        return f'sortie de {seconds:.1f} s pour une entrée de {duration:.1f} s'
+    return ''
 
 
 #: Ce qu'un essai RÉUSSI du contrat consigne aujourd'hui, au-delà de `ok` — la marque de chaque
@@ -793,7 +808,7 @@ def _smoke_audio_enhancement(code: str, *, module: str, model_key: str, out_dir:
         except Exception as e:
             return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
-    bad = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+    bad = off_scale_progress(progress)
     if verdict['ok'] and bad:
         verdict.update(ok=False, error=f'progress_callback a reçu {bad[:3]} : un pourcentage 0-100')
     return {'ran': True, 'seconds': round(time.time() - started, 1), 'clip': clip.name,
@@ -907,8 +922,12 @@ def separated_verdict(stems, out_dir, duration: float) -> dict:
                                                  f"demandé : {path}"}
         heard = restored_audio_verdict(path, path, duration)
         out['peak'] = max(out['peak'], heard.get('peak') or 0.0)
-        if not heard['ok'] and heard.get('error') != 'sortie silencieuse':
-            return {**out, 'ok': False, 'error': f"piste « {name} » : {heard['error']}"}
+        # Une piste SILENCIEUSE n'est pas un échec (la voix d'un instrumental) ; sa durée se juge
+        # quand même, comme celle des autres.
+        said = (duration_mismatch(heard.get('seconds_out') or 0.0, duration)
+                if heard.get('silent') else '' if heard['ok'] else heard['error'])
+        if said:
+            return {**out, 'ok': False, 'error': f"piste « {name} » : {said}"}
     if out['peak'] < 1e-4:
         out.update(ok=False, error='toutes les pistes sont silencieuses')
     return out
@@ -947,7 +966,7 @@ def _smoke_separation(code: str, *, module: str, model_key: str, out_dir: Path) 
         except Exception as e:
             return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
-    bad = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+    bad = off_scale_progress(progress)
     if verdict['ok'] and bad:
         verdict.update(ok=False, error=f'progress_callback a reçu {bad[:3]} : un pourcentage 0-100')
     return {'ran': True, 'seconds': round(time.time() - started, 1), **verdict}
@@ -1053,7 +1072,7 @@ def _smoke_music(code: str, *, module: str, model_key: str, out_dir: Path) -> di
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'duration': round(length, 2),
            'rate': rate, 'rms': round(rms, 4),
            'audio': str(kept.relative_to(base) if kept.is_relative_to(base) else kept)}
-    off_scale = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+    off_scale = off_scale_progress(progress)
     # Jugée AVANT le 100 final : un module qui passait au composer `int(0.51)` envoyait 0 tout du
     # long, puis 100 — le dernier appel masquait la fraction (ACE-Step, 2026-11-10).
     during = progress[:-1] if progress and progress[-1] == 100 else progress
@@ -1405,7 +1424,25 @@ SMOKES = {'ImageGenerationBackend': _smoke_image, 'SpeechToTextBackend': _smoke_
 
 # ── Le geste : lister, valider (ÉCRIRE), rejeter ─────────────────────────────────────────────
 
-def pending() -> list:
+def proposals_by_recency() -> list:
+    """Chaque sortie `backend_*.json` LISIBLE, de la plus récente à la plus ancienne :
+    `[(horodatage, fichier, contenu)]`. UN ordre pour toutes les lectures — la file (`pending`),
+    la validée d'un modèle (`applied`), celle qui a écrit un module (`route_written`) : celui de
+    l'horodatage du nom. Trié par nom de fichier, « la plus récente » dépendait du préfixe, et
+    deux formes de nom coexistent (revérification du 2026-12-03)."""
+    read = []
+    for f in outputs_dir().glob('backend_*.json'):
+        try:
+            data = json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            read.append((written_at(f.name), f, data))
+    read.sort(key=lambda entry: (entry[0], entry[1].name), reverse=True)
+    return read
+
+
+def pending(read=None) -> list:
     """Propositions de backend en attente : `outputs/backend_*.json` au statut PENDING — UNE par
     module, la plus récente. Une proposition redéposée REMPLACE celle qui attendait, comme un
     manifeste redéposé (`proposals.propose`) : le rôle relancé trois fois pour Voice Isolator
@@ -1414,14 +1451,9 @@ def pending() -> list:
 
     Et jamais une proposition plus ANCIENNE que celle qui est validée (Fabien, le même jour : « si
     le dernier backend a été validé, il ne faudrait pas reproposer une proposition plus ancienne »)
-    — la bonne validée, celle d'avant, à l'essai échoué, remontait à sa place dans la file."""
-    read = []
-    for f in outputs_dir().glob('backend_*.json'):
-        try:
-            read.append((written_at(f.name), f, json.loads(f.read_text(encoding='utf-8'))))
-        except (OSError, ValueError):
-            continue
-    read.sort(key=lambda entry: (entry[0], entry[1].name), reverse=True)
+    — la bonne validée, celle d'avant, à l'essai échoué, remontait à sa place dans la file.
+    `read` : le dossier déjà lu (`proposals_by_recency`), pour qui enchaîne plusieurs lectures."""
+    read = proposals_by_recency() if read is None else read
     validated = {}
     for stamp, _f, data in read:
         if data.get('status') == 'APPLIED':
@@ -1437,16 +1469,18 @@ def pending() -> list:
                 'model')},
                 # Le backend validé que « Valider » REMPLACERAIT (la proposition qui l'a écrit),
                 # ou None : la page le dit avant la décision.
-                'replaces': route_written(data.get('module') or '')})
+                'replaces': route_written(data.get('module') or '', read)})
     return items
 
 
-_WRITTEN_AT = re.compile(r'_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?)\.json$')
+_WRITTEN_AT = re.compile(r'_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?)(?:_[A-Za-z0-9-]+)?\.json$')
 
 
 def written_at(name: str) -> str:
-    """L'horodatage qu'une sortie de rôle porte dans son nom (`…_2026-12-03_12-17.json`), '' sans
-    lui — ce qui ordonne les propositions d'un même module, quel que soit leur préfixe."""
+    """L'horodatage qu'une sortie de rôle porte dans son nom (`…_2026-12-03_12-17.json`, ou suivi
+    d'un suffixe : `…_2026-10-01_05-40_revue.json`), '' sans lui — ce qui ordonne les propositions
+    d'un même module, quel que soit leur préfixe (deux formes de nom coexistent pour une même
+    famille de clés)."""
     found = _WRITTEN_AT.search(name or '')
     return found.group(1) if found else ''
 
@@ -1454,17 +1488,13 @@ def written_at(name: str) -> str:
 def applied(model_key: str):
     """La proposition de backend VALIDÉE la plus récente pour `model_key` (son contenu), ou None :
     ce que la route sait du backend qu'elle a écrit — son essai (`smoke`), ses contrôles."""
-    for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
-        try:
-            data = json.loads(f.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
+    for _stamp, _f, data in proposals_by_recency():
         if data.get('status') == 'APPLIED' and data.get('model_key') == model_key:
             return data
     return None
 
 
-def route_written(module: str):
+def route_written(module: str, read=None):
     """La proposition VALIDÉE qui a écrit `wama/common/backends/<module>.py` (son nom de fichier),
     ou None — le module n'existe pas, ou personne de la route ne l'a écrit (un backend écrit à la
     main), ou il a été RETOUCHÉ depuis sa validation (son texte n'est plus celui de la proposition).
@@ -1481,11 +1511,7 @@ def route_written(module: str):
         current = target.read_text(encoding='utf-8').replace('\r\n', '\n').strip()
     except OSError:
         return None
-    for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
-        try:
-            data = json.loads(f.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
+    for _stamp, f, data in (proposals_by_recency() if read is None else read):
         if data.get('status') != 'APPLIED' or data.get('module') != module:
             continue
         written = (data.get('code') or '').replace('\r\n', '\n').strip()
@@ -1500,17 +1526,23 @@ def refusals(name: str) -> list:
     module = data.get('module') or ''
     if not MODULE_NAME.match(module):
         return [f'nom de module refusé : {module!r}']
-    newer = next((item['file'] for item in pending() if item.get('module') == module), None)
-    if newer and newer != f.name and data.get('status') == 'PENDING_HUMAN_VALIDATION':
+    # Seule une proposition EN ATTENTE se valide (revérification du 2026-12-03) : `apply` ne
+    # regardait pas le statut, et une proposition remplacée ou rejetée, nommée par son fichier,
+    # repassait par-dessus la validée — les deux gardes ci-dessous ne valaient que pour la file.
+    if data.get('status') != 'PENDING_HUMAN_VALIDATION':
+        return [f"proposition {data.get('status') or 'sans statut'} : seule une proposition en "
+                "attente se valide — relancer le rôle `backend` pour en proposer une autre"]
+    read = proposals_by_recency()
+    newer = next((item['file'] for item in pending(read) if item.get('module') == module), None)
+    if newer and newer != f.name:
         return [f"remplacée par une proposition plus récente du même module : {newer}"]
-    in_place = route_written(module)
-    if (in_place and data.get('status') == 'PENDING_HUMAN_VALIDATION'
-            and written_at(f.name) < written_at(in_place)):
+    in_place = route_written(module, read)
+    if in_place and written_at(f.name) < written_at(in_place):
         return [f"plus ancienne que la proposition validée en place ({in_place}) : pour la "
                 "remplacer, relancer le rôle `backend`"]
     if refused := trial_refusal(data):
         return [refused]
-    if (backends_dir() / f'{module}.py').exists() and route_written(module) is None:
+    if (backends_dir() / f'{module}.py').exists() and in_place is None:
         return [f"{module}.py existe déjà et n'est pas un backend que la route a écrit (ou il a "
                 "été retouché depuis sa validation) — jamais écrasé"]
     return check_source(data.get('code') or '', engine=data.get('engine') or '',
@@ -1553,6 +1585,21 @@ def apply(name: str, user=None) -> dict:
             logger.warning("[backend_proposals] proposition remplacée %s non marquée", replaced,
                            exc_info=True)
     target.write_text(code, encoding='utf-8')
+    # Ce qui attendait encore pour ce module et que la file ne montre plus (plus ancien que la
+    # validée) est MARQUÉ remplacé : en attente sur le disque, invisible et non rejetable depuis la
+    # page, il serait resté là pour toujours (revérification du 2026-12-03).
+    for stamp, other_file, other in proposals_by_recency():
+        if (other_file != f and other.get('module') == module
+                and other.get('status') == 'PENDING_HUMAN_VALIDATION'
+                and stamp < written_at(f.name)):
+            other.update(status='SUPERSEDED', superseded_by=f.name,
+                         superseded_at=time.strftime('%Y-%m-%dT%H:%M:%S'))
+            try:
+                other_file.write_text(json.dumps(other, ensure_ascii=False, indent=2),
+                                      encoding='utf-8')
+            except OSError:
+                logger.warning("[backend_proposals] proposition dépassée %s non marquée",
+                               other_file.name, exc_info=True)
     # Le vivier de résolution est mémorisé une minute : le backend écrit doit y entrer TOUT DE
     # SUITE, comme après une installation de librairie.
     from wama.common.backends.manager import invalidate_engine_cache

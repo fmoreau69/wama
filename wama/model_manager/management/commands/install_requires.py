@@ -37,7 +37,9 @@ class Command(BaseCommand):
             self.stdout.write(self.style.NOTICE("Plan seul — rien n'a été installé."))
         # Téléchargé n'est pas utilisable : la suite de la route de chaque modèle (2026-12-03).
         for entry in res.get('models') or []:
-            if entry.get('usable') is False:
+            if entry.get('human_gesture'):
+                said = ('est utilisable ; il reste' if entry.get('usable')
+                        else "n'est pas encore utilisable")
                 self.stdout.write(self.style.WARNING(
-                    f"{entry['key']} n'est pas encore utilisable : {entry.get('next_step')} — "
+                    f"{entry['key']} {said} : {entry.get('next_step')} — "
                     f"étape suivante : {entry.get('human_gesture')}"))

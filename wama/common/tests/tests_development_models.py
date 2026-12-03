@@ -381,6 +381,10 @@ class RoleModelDrawnForTheAccountTest(TestCase):
         self.assertNotIn('catalog_note', exact)
         self.assertEqual(2, start.call_count, 'an unknown key launches nothing')
         self.assertEqual('unknown_model', refused['error'])
+        # The arguments are validated BEFORE a key is read in them : `args` written as a text
+        # keeps its readable refusal for these two roles too (a raw AttributeError otherwise).
+        with self.assertRaises(dev_tools.DevToolError):
+            dev_tools.dev_run_role(self.user, 'backend', 'catalog=Probe/voice-probe')
 
     def test_the_role_receives_the_model_drawn_for_the_account_and_the_account_follows(self):
         from wama.common.services.development_models import ROLE_USER_ENV

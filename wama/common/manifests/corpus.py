@@ -85,19 +85,30 @@ def corpus_manifests(kind: str):
             continue
 
 
+def apps_offering(model_key: str) -> list:
+    """Les apps RÉELLES qui TIRENT `model_key` aujourd'hui — la facette `models` de leur manifeste
+    à l'extraction (`builtin.app._models`). Lu par `apps_concerned` (le corpus à tenir d'accord) et
+    par la route d'un modèle (`tool_api.model_route`, l'étape « proposé par une app »)."""
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.manifests.builtin.app import _models
+    from wama.common.sandbox import non_sandbox_apps
+    return [app_id for app_id in non_sandbox_apps(APP_CATALOG)
+            if model_key in ((_models(app_id) or {}).get('catalog_keys') or [])]
+
+
 def apps_concerned(model_key: str) -> list:
     """Les apps RÉELLES dont le manifeste cite `model_key` au corpus (il faut l'en retirer) ou le
-    citerait à l'extraction (il faut l'y ajouter) — la facette `models`, `builtin.app._models`.
+    citerait à l'extraction (il faut l'y ajouter — `apps_offering`).
     Une jumelle du bac à sable n'entre jamais au corpus (`manifest_export`)."""
     import json
     from pathlib import Path
 
     from wama.common.app_registry import APP_CATALOG
     from wama.common.management.commands.manifest_export import DOSSIERS, _nom_fichier
-    from wama.common.manifests.builtin.app import _models
     from wama.common.sandbox import non_sandbox_apps
 
     folder = Path(settings.BASE_DIR) / DOSSIERS['app']
+    offering = set(apps_offering(model_key))
     out = []
     for app_id in non_sandbox_apps(APP_CATALOG):
         path = folder / f"{_nom_fichier(app_id)}.json"
@@ -106,6 +117,6 @@ def apps_concerned(model_key: str) -> list:
                      .get('requires') or [] if isinstance(r, dict) and r.get('kind') == 'model'}
         except (OSError, ValueError):
             cited = set()
-        if model_key in cited or model_key in ((_models(app_id) or {}).get('catalog_keys') or []):
+        if model_key in cited or app_id in offering:
             out.append(app_id)
     return out

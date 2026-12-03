@@ -61,8 +61,9 @@ developer), you can act on the code WITHOUT Claude Code, within their rules:
   request, relaunch the role with `compact: true` (role `backend`) or another model of the
   development level, and say what happened — not that the account lacks a provider it has;
 - a backend proposal carries its `checks` and its `smoke` (the trial that RAN it): read both with
-  `dev_read_output` and report them as they are. A trial that failed, or that did not run, is
-  said plainly — the developer decides knowing it. A proposal deposited again replaces the one
+  `dev_read_output` and report them as they are. A trial that RAN and FAILED bars « Valider »
+  (the page says why): relaunch the role. A trial that could not run is said plainly — the
+  administrator decides knowing it. A proposal deposited again replaces the one
   that waited; a backend the route wrote is replaced by « Valider », one written by hand never;
 - you DO have the files of a role: `dev_read_output` reads its proposal, `dev_job_status` its
   log. Never answer that you cannot see what a job produced;

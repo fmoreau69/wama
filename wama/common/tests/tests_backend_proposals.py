@@ -771,6 +771,14 @@ class AudioRestoreSmokeContractTest(SimpleTestCase):
             nothing = bp.separated_verdict({}, out, 1.0)
         self.assertTrue(good['ok'], good)
         self.assertEqual(['vocals', 'other'], good['stems'], 'one silent stem is not a failure')
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            sf.write(str(out / 'vocals.wav'), silence[:3000], 22050)
+            sf.write(str(out / 'other.wav'), tone, 22050)
+            cut_short = bp.separated_verdict({'vocals': str(out / 'vocals.wav'),
+                                              'other': str(out / 'other.wav')}, out, 1.0)
+        self.assertIn('piste « vocals » : sortie de', cut_short['error'],
+                      'a SILENT stem is still held to the duration of the input')
         self.assertIn('silencieuses', silent['error'])
         self.assertIn('piste « other » : sortie de', short['error'])
         self.assertIn('hors du dossier demandé', elsewhere['error'])
@@ -958,6 +966,67 @@ class ApplyGestureTest(SimpleTestCase):
                       '(backend_probe_2026-12-03_12-17.json)', refused[0])
         self.assertEqual(['backend_probe_2026-12-03_12-30.json'], shown,
                          'counter-proof: a correction proposed AFTER the validation is shown')
+
+    def test_the_most_recent_is_read_by_the_stamp_whatever_the_name_carries(self):
+        """Second reading of 2026-12-03 : two validated proposals of the disk carry a suffix after
+        their stamp (`…_2026-10-01_05-40_revue.json`) — read as « no stamp », the guard above was
+        blind for their modules ; and « the most recent » was sorted by FILE NAME in two readings
+        out of three, while two forms of name coexist for one family of keys."""
+        self.assertEqual('2026-10-01_05-40', bp.written_at('backend_x_2026-10-01_05-40_revue.json'))
+        self.assertEqual('2026-12-03_12-17', bp.written_at('backend_x_2026-12-03_12-17.json'))
+        self.assertEqual('2026-12-03_12-17-09', bp.written_at('backend_x_2026-12-03_12-17-09.json'))
+        self.assertEqual('', bp.written_at('backend_x.json'))
+        body = {'model_key': 'huggingface:Org/Img-ONNX', 'module': 'img_onnx_backend',
+                'engine': 'onnxruntime', 'code': GOOD}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            (out / 'backends').mkdir()
+            # The OLDER name sorts AFTER the newer one alphabetically (`zz…` > `aa…`).
+            (out / 'backend_zz_2026-10-01_05-40_revue.json').write_text(
+                json.dumps(dict(body, status='APPLIED', code=GOOD + '# old\n')), encoding='utf-8')
+            (out / 'backend_aa_2026-12-03_12-17.json').write_text(
+                json.dumps(dict(body, status='APPLIED')), encoding='utf-8')
+            (out / 'backends' / 'img_onnx_backend.py').write_text(GOOD, encoding='utf-8')
+            (out / 'backend_zz_2026-11-01_00-00.json').write_text(
+                json.dumps(dict(body, status='PENDING_HUMAN_VALIDATION')), encoding='utf-8')
+            with mock.patch.object(bp, 'outputs_dir', return_value=out), \
+                    mock.patch.object(bp, 'backends_dir', return_value=out / 'backends'):
+                self.assertEqual(GOOD, bp.applied('huggingface:Org/Img-ONNX')['code'])
+                self.assertEqual('backend_aa_2026-12-03_12-17.json',
+                                 bp.route_written('img_onnx_backend'))
+                self.assertEqual([], bp.pending(), 'older than the validated one, by its STAMP')
+
+    def test_only_a_waiting_proposal_is_validated_and_older_ones_do_not_stay_waiting(self):
+        """`apply` did not look at the status : a replaced or rejected proposal, named by its
+        file, went back over the validated one. And what waited for the same module, older than
+        the validated proposal, stayed « waiting » on the disk — invisible, never rejectable."""
+        body = {'status': 'PENDING_HUMAN_VALIDATION', 'model_key': 'huggingface:Org/Img-ONNX',
+                'module': 'img_onnx_backend', 'engine': 'onnxruntime', 'contract': list(IMAGE),
+                'code': GOOD}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            (out / 'backends').mkdir()
+            contract = Path(bp.__file__).resolve().parents[1] / 'backends' / 'image_generation_base.py'
+            (out / 'backends' / contract.name).write_bytes(contract.read_bytes())
+            for stamp, status in (('2026-12-03_12-00', 'PENDING_HUMAN_VALIDATION'),
+                                  ('2026-12-03_12-08', 'SUPERSEDED'),
+                                  ('2026-12-03_12-17', 'PENDING_HUMAN_VALIDATION')):
+                (out / f'backend_probe_{stamp}.json').write_text(
+                    json.dumps(dict(body, status=status)), encoding='utf-8')
+            with mock.patch.object(bp, 'outputs_dir', return_value=out), \
+                    mock.patch.object(bp, 'backends_dir', return_value=out / 'backends'), \
+                    mock.patch('wama.common.backends.manager.invalidate_engine_cache'):
+                replaced = bp.apply('backend_probe_2026-12-03_12-08.json')
+                done = bp.apply('backend_probe_2026-12-03_12-17.json')
+                left = json.loads((out / 'backend_probe_2026-12-03_12-00.json')
+                                  .read_text(encoding='utf-8'))
+                again = bp.apply('backend_probe_2026-12-03_12-17.json')
+        self.assertFalse(replaced['applied'])
+        self.assertIn('proposition SUPERSEDED', replaced['errors'][0])
+        self.assertTrue(done['applied'], done)
+        self.assertEqual(('SUPERSEDED', 'backend_probe_2026-12-03_12-17.json'),
+                         (left['status'], left['superseded_by']))
+        self.assertFalse(again['applied'], 'a validated proposal is not validated twice')
 
     def test_the_route_replaces_the_backend_it_wrote_and_never_a_module_touched_by_hand(self):
         """2026-12-02 (Voice Isolator : a validated backend declared a distribution name, and the

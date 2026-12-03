@@ -2893,6 +2893,9 @@ def plan_model_integration(user, model: str) -> dict:
     # LIBRAIRIE du moteur, pas le backend — le plan renvoyait au rôle `backend`, ou à « ajouter le
     # modèle au SUPPORTED_MODELS » d'un backend qui le nommait déjà.
     engine_packages = engine_missing_packages(moteur) if moteur else []
+    # … et la librairie du moteur, quand ils manquent : installée, c'est le backend qui la nomme mal.
+    engine_library = (_etat_librairie(moteur)['installed_version']
+                      if moteur and engine_packages else None)
     etat = {'catalogued': True, 'key': row.model_key, 'downloaded': row.is_downloaded,
             'engine': moteur, 'engine_registered': bool(moteur and moteur in engine_backends()),
             'engine_packages_missing': engine_packages,
@@ -2930,6 +2933,14 @@ def plan_model_integration(user, model: str) -> dict:
         geste = (f"rôle `model` (dev_run_role, ou python wama-dev-ai/run_model_manifest.py "
                  f"--catalog {row.model_key}) — la proposition arrive au model manager, "
                  "section « Propositions » : relire le plan, puis un administrateur Valide")
+    elif sans_backend and engine_packages and engine_library:
+        # La librairie du moteur EST installée : c'est le backend en place qui nomme mal ses
+        # paquets (un nom de distribution). Le geste est le rôle, dont la proposition le remplace —
+        # la route montrait « backend ✗ » sans rendre de geste (revérification du 2026-12-03).
+        etape = (f"{sans_backend} — alors que la librairie « {moteur} » est installée "
+                 f"({engine_library}) : le backend en place nomme mal ses paquets")
+        geste = (f"rôle `backend` (dev_run_role, args={{catalog: \"{row.model_key}\"}}) — sa "
+                 "proposition REMPLACE le backend en place une fois validée par un administrateur")
     elif sans_backend and engine_packages:
         etape = f"{sans_backend}"
         geste = _engine_library_gesture(user, moteur, engine_packages)
@@ -2966,7 +2977,11 @@ def plan_model_integration(user, model: str) -> dict:
     # « Installer » rendait « terminé » un modèle dont il restait le manifeste, la librairie, le
     # backend et l'app, et chaque étape franchie n'annonçait que la suivante.
     route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
-                        engine_packages=engine_packages, libraries=libs, waiting=waiting)
+                        engine_packages=engine_packages, engine_library=engine_library,
+                        libraries=libs, waiting=waiting)
+    # UTILISABLE : aucun geste n'est dû pour qu'il serve. Un essai à rejouer est dû, mais le
+    # modèle sert — ses lecteurs ne le disent plus « pas encore utilisable ».
+    usable = geste is None
     trial = next(step for step in route if step['key'] == 'trial')
     if geste is None and trial.get('redo'):
         # Servi, mais par un backend dont l'essai est en échec ou d'avant : le geste est de faire
@@ -2975,7 +2990,7 @@ def plan_model_integration(user, model: str) -> dict:
         geste = (f"rôle `backend` (dev_run_role, args={{catalog: \"{row.model_key}\"}}) — sa "
                  "proposition REMPLACE le backend en place une fois validée par un administrateur")
     return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste,
-            'route': route,
+            'usable': usable, 'route': route,
             'remaining': [step['label'] for step in route if step['done'] is False]}
 
 
@@ -2992,7 +3007,8 @@ MODEL_ROUTE = (
 )
 
 
-def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting) -> list:
+def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting,
+                engine_library=None) -> list:
     """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
     None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
     nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
@@ -3019,8 +3035,7 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
         # ou elle est installée, et c'est le backend qui la nomme mal (2026-12-03, Voice Isolator :
         # un nom de distribution dans `REQUIRED_PACKAGES`). L'étape due est alors le BACKEND ;
         # la route disait « librairie : reste » d'une librairie installée.
-        installed = (_etat_librairie(engine)['installed_version']
-                     if declared and engine_packages else None)
+        installed = engine_library if declared and engine_packages else None
         if declared and installed:
             steps['library'].update(done=True, detail=f'{engine} {installed}')
         elif declared:
@@ -3050,8 +3065,11 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
             # d'avant ce que l'essai joue aujourd'hui, l'essai reste dû.
             from wama.common.services.backend_proposals import trial_refusal
             trial, refused = applied.get('smoke') or {}, trial_refusal(applied)
+            # Un essai qui n'a pas PU tourner (contrat sans essai, corpus absent) n'est ni fait ni
+            # dû : il ne se mesure pas (None), et la ligne le dit. Le compter « dû » sans geste
+            # affichait une étape ✗ à côté de « rien ne reste à faire ».
             steps['trial'].update(
-                done=bool(trial.get('ran') and trial.get('ok')) and not refused,
+                done=(None if not trial.get('ran') else bool(trial.get('ok')) and not refused),
                 detail=(refused if refused else '' if trial.get('ran')
                         else f"validé SANS exécution — {trial.get('reason') or 'essai non joué'}"),
                 redo=bool(refused))
@@ -3088,14 +3106,11 @@ def _applied_proposal(model_key: str):
 
 
 def _apps_offering(model_key: str):
-    """Les apps RÉELLES qui tirent ce modèle (la facette `models` de leur manifeste,
-    `builtin.app._models` — la lecture de `corpus.apps_concerned`), ou None si elle ne se lit pas."""
+    """Les apps RÉELLES qui tirent ce modèle (`corpus.apps_offering`, la lecture du corpus), ou
+    None si elle ne se lit pas."""
     try:
-        from wama.common.app_registry import APP_CATALOG
-        from wama.common.manifests.builtin.app import _models
-        from wama.common.sandbox import non_sandbox_apps
-        return [app for app in non_sandbox_apps(APP_CATALOG)
-                if model_key in ((_models(app) or {}).get('catalog_keys') or [])]
+        from wama.common.manifests.corpus import apps_offering
+        return apps_offering(model_key)
     except Exception:
         logger.debug("[plan_model_integration] apps de %s illisibles", model_key, exc_info=True)
         return None

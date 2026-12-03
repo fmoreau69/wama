@@ -65,7 +65,7 @@ def _ensure_denoiser(ensure_model) -> None:
 def _enhance_image(xa, output_path, console, progress, job=None):
     """Upscale et/ou débruitage IA (ONNX) : l'agrandissement par la brique COMMUNE de sortie
     (upscaler tiré du catalogue), le débruitage seul par l'IRCNN."""
-    from wama.common.backends.ai_upscaler import DENOISER_KEY, upscale_image_file
+    from wama.common.backends.ai_upscaler import IMAGE_DENOISER_KEY, upscale_image_file
     from wama.common.utils.output_formats import upscale_factor, upscale_output_image
 
     factor = xa.get('upscale') or ''
@@ -79,7 +79,7 @@ def _enhance_image(xa, output_path, console, progress, job=None):
         return
     if not xa.get('denoise'):
         return
-    model = DENOISER_KEY           # débruitage pur ×1 (débruitage coché SANS agrandissement)
+    model = IMAGE_DENOISER_KEY           # débruitage pur ×1 (débruitage coché SANS agrandissement)
     denoise = False                # le modèle choisi EST le débruiteur
     console(f"Post-traitement IA : débruitage ({model})…")
 

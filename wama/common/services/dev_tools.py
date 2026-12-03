@@ -561,6 +561,9 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     d'un modèle LOCAL en jetons (16 384 ou 32 768 selon le rôle ; coûte de la VRAM). Rend job_id et le
     modèle retenu — la fin de la tâche est annoncée ; dev_read_output lit la proposition.
     """
+    # Les arguments d'abord : on ne tire pas pour une commande refusée — et on n'y LIT rien avant
+    # (un `args` écrit en texte y reçoit son refus lisible ; lu avant, il levait une erreur brute).
+    role_command(role, args)
     resolved = None
     if role in CATALOG_ROLES and (args or {}).get('catalog'):
         # La clé du catalogue, exacte : un rôle lancé sur une clé écrite à peu près partait en
@@ -569,7 +572,6 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
         if resolved.get('error'):
             return resolved
         args = {**args, 'catalog': resolved['key']}
-    role_command(role, args)          # les arguments d'abord : on ne tire pas pour une commande refusée
     target = (args or {}).get('app') if role == 'codegen' else ''
     if target and (refused := _sandbox_development_refusal(user, target)):
         return refused

@@ -174,16 +174,50 @@ class CatalogueKeysTest(TestCase):
         with mock.patch('wama.common.backends.manager.backend_for_key',
                         side_effect=lambda key: FakeUpscaler if key in (
                             'enhancer:IRCNN_Mx1', SWIN2SR_KEY) else None) as resolve:
-            from wama.common.backends.ai_upscaler import DENOISER_KEY, upscaler_for_key
+            from wama.common.backends.ai_upscaler import IMAGE_DENOISER_KEY, upscaler_for_key
             upscaler_for_key(SWIN2SR_KEY)
             upscaler_for_key('IRCNN_Mx1')                    # a bare id of before the keys
             with self.assertRaises(RuntimeError):
                 upscaler_for_key('enhancer:unknown')
-            self.assertEqual('enhancer:IRCNN_Mx1', DENOISER_KEY, 'the denoise pass, declared once')
+            self.assertEqual('enhancer:IRCNN_Mx1', IMAGE_DENOISER_KEY, 'the denoise pass, declared once')
         self.assertEqual([SWIN2SR_KEY, 'enhancer:IRCNN_Mx1', 'enhancer:unknown'],
                          [c.args[0] for c in resolve.call_args_list])
         self.assertEqual(['onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX',
                           'IRCNN_Mx1'], made)
+
+    def test_an_image_upscaled_without_a_factory_takes_its_class_from_the_catalogue(self):
+        """The converter's denoise-only pass calls the brick WITHOUT a factory : it built
+        `AIUpscaler` directly. Its default is the catalogue door, and the denoise pass goes
+        through the same door whatever factory the caller gave."""
+        import tempfile
+
+        import cv2
+        import numpy as np
+
+        from wama.common.backends import ai_upscaler
+        built = []
+
+        class Same:
+            def __init__(self, name):
+                built.append(name)
+
+            def upscale_image(self, image, blend_factor=0.0):
+                return image
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as root:
+            source, target = os.path.join(root, 'in.png'), os.path.join(root, 'out.png')
+            cv2.imwrite(source, np.zeros((4, 4, 3), dtype='uint8'))
+            with mock.patch.object(ai_upscaler, 'upscaler_for_key',
+                                   side_effect=lambda model, tile_size=0: Same(model)):
+                ai_upscaler.upscale_image_file(source, target, model_name='enhancer:BSRGANx2',
+                                               denoise=True)
+                ai_upscaler.upscale_image_file(source, target, model_name='given', denoise=True,
+                                               factory=lambda name: Same('factory:' + name))
+        self.assertEqual([ai_upscaler.IMAGE_DENOISER_KEY, 'enhancer:BSRGANx2',
+                          ai_upscaler.IMAGE_DENOISER_KEY, 'factory:given'], built)
 
     def test_the_eta_keeps_learning_under_the_identifier(self):
         from wama.enhancer.tasks import enhancer_eta_key_size

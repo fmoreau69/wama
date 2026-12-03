@@ -115,13 +115,15 @@ def module_api(path, detail: bool = False) -> dict:
 def package_exports(init_path) -> list:
     """Ce qu'un paquet RÉEXPORTE depuis son `__init__` — l'API qu'il annonce : `[(nom public,
     module d'origine, nom d'origine)]`, dans l'ordre de `__all__` s'il en a un, sinon celui des
-    imports. Lu par AST, comme `module_api`. [] quand le fichier ne se lit pas ou n'importe rien."""
+    imports. Lu par AST, comme `module_api`. [] quand le fichier ne se lit pas ou n'importe rien.
+    Le module d'origine est rendu par son DERNIER segment (`pkg.audio` → `audio`) : un réexport
+    depuis un sous-paquet se cherche dans le dossier de ce sous-paquet, pas à côté de l'`__init__`."""
     try:
-        arbre = ast.parse(Path(init_path).read_text(encoding='utf-8', errors='replace'))
+        tree = ast.parse(Path(init_path).read_text(encoding='utf-8', errors='replace'))
     except (OSError, SyntaxError, ValueError):
         return []
     found, order = {}, []
-    for node in arbre.body:
+    for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module:
             for alias in node.names:
                 if not alias.name.startswith('_'):

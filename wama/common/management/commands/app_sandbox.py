@@ -897,6 +897,11 @@ def apply_glue(label: str, data: dict, out_file: Path, applied_by: str = '') -> 
     data.update(status='APPLIED', applied_by=applied_by or None, applied_at=now,
                 written=f"wama/{label}/tasks.py::{plan['function']}")
     out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    # Qui applique la glu prend part à l'app : il rejoint ses développeurs (2026-11-02) — ici,
+    # pour la commande ET pour le bouton (la commande seule le faisait).
+    if applied_by:
+        from wama.common.sandbox import record_contributor
+        record_contributor(label, applied_by)
     return {'function': plan['function'], 'written': data['written'], 'model': data.get('model')}
 
 
@@ -1095,9 +1100,6 @@ class Command(BaseCommand):
 
         if action == 'glue':
             self._apply_glue(app, opts.get('target'), applied_by=opts.get('owner') or '')
-            # Qui applique la glu prend part à l'app : il rejoint ses développeurs (2026-11-02).
-            from wama.common.sandbox import record_contributor
-            record_contributor(app, opts.get('owner') or '')
         elif action == 'create':
             self._create(app, owner=opts.get('owner') or '')
         elif action == 'substitute' and ',' in (opts.get('target') or ''):
@@ -1796,10 +1798,11 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f'{part} : ' + ' ; '.join(details)))
 
     def _follow_source(self, label: str, only: str, what: str):
-        """La part COPIÉE `only` d'une jumelle (`static`, `tests`, `utils`) recopiée depuis sa
+        """La part COPIÉE `only` d'une jumelle (`static`, `tests`, une part de `COPIED_GLUE` —
+        un dossier ou un fichier de premier niveau) recopiée depuis sa
         source avec le renommage de sa création (`_copy_package(only=…)`, depuis le texte de la
         SOURCE, donc jamais renommée deux fois), et les copies dont la source a disparu retirées.
-        Rend `(entrée du registre, source, écrits, orphelins)` — le corps commun des trois cibles."""
+        Rend `(entrée du registre, source, écrits, orphelins)` — le corps commun de ces cibles."""
         from wama.common.sandbox import is_test_module
         entry = next((e for e in load_registry() if e['label'] == label), None)
         if not entry:

@@ -445,7 +445,8 @@ class AIUpscaler(BaseModelBackend):
 #: par sa tâche (`denoise`) comme l'agrandisseur de sortie l'est par son facteur — mesuré, le
 #: sélecteur tirerait un autre modèle que celui-ci à tout curseur, sans qu'aucun des trois
 #: candidats ne porte de mesure de qualité : ce changement de résultat ne se fait pas en silence.
-DENOISER_KEY = 'enhancer:IRCNN_Mx1'
+#: (`IMAGE_…` : le transcriber nomme déjà `DENOISER_KEY` son débruiteur AUDIO, DeepFilterNet.)
+IMAGE_DENOISER_KEY = 'enhancer:IRCNN_Mx1'
 
 
 def upscaler_for_key(model: str, tile_size: int = 0):
@@ -511,7 +512,7 @@ def upscale_image_file(
     # Apply denoising if requested
     if denoise:
         logger.info("Applying denoising")
-        denoiser = upscaler_for_key(DENOISER_KEY)
+        denoiser = upscaler_for_key(IMAGE_DENOISER_KEY)
         image = denoiser.upscale_image(image)
         denoiser.close()
 

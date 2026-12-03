@@ -1,8 +1,9 @@
 """Ce qui attend une décision dans le SUBSTRAT — poussé au registre de la supervision
 (`common/supervision.py`) depuis `CommonConfig.ready()`, comme `registries_builtin` pour les
 registres : les demandes portées par `ObjectGrant` (accès à une card, partage proposé, promotion
-d'un élément d'auteur), la file de revue des souvenirs, et les sorties de rôle qui s'appliquent au
-terminal.
+d'un élément d'auteur), la file de revue des souvenirs, et les sorties de rôle — celles que le
+rôle déclare tranchables ici (une glu du bac à sable, après inspection), et celles qui ne
+s'appliquent qu'au terminal.
 
 Chaque lecteur est CELUI qui existe (`sharing.pending_requests`, la lecture de « Mes partages » ;
 `store.review_queue`) et chaque geste le service que la page appelle déjà
@@ -118,7 +119,7 @@ def _role_output_rows(user, decided_here: bool) -> list:
 
     from wama.accounts.app_access import can_develop
     from wama.common.services.backend_proposals import outputs_dir, written_at
-    from wama.common.services.dev_tools import ROLES
+    from wama.common.services.dev_tools import OUTPUTS_PATH, ROLES
 
     from .supervision import _resolve
     rows, subjects = [], set()
@@ -140,7 +141,7 @@ def _role_output_rows(user, decided_here: bool) -> list:
                 continue
             if data.get('status') != 'PENDING_HUMAN_VALIDATION' or data.get('mode') == 'read':
                 continue                         # une réponse en lecture seule ne s'applique pas
-            line = command.replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')
+            line = command.replace('<sortie>', f'{OUTPUTS_PATH}{path.name}')
             plan = {}
             if spec.get('explains'):
                 try:
@@ -187,7 +188,8 @@ def decide_role_proposal(user, item_id, accept: bool) -> dict:
     from wama.common.services.dev_tools import ROLES
 
     from .supervision import _resolve
-    path = outputs_dir() / str(item_id).rsplit('/', 1)[-1]
+    from pathlib import Path
+    path = outputs_dir() / Path(str(item_id)).name       # jamais un chemin hors d'outputs/
     try:
         role = json.loads(path.read_text(encoding='utf-8')).get('role')
     except (OSError, ValueError):

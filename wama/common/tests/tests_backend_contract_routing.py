@@ -296,14 +296,31 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
     between two engines by an `if engine == "deepfilternet"` in the substrate, behind a route the
     conformity grid saw as declared and read (`backend_routes`) — a per-app criterion cannot see
     what a route calls. This guard reads the CODE of the three worlds (AST, twins, tests and
-    vendored engines left out) : a value named like an engine is never compared to a name written
-    in the code. Every site is listed with its nature ; a new one makes the guard red."""
+    vendored engines left out) : a value that READS an engine or a backend — a name, an
+    attribute, `x.get('engine')`, `x['backend']` — is never compared to a name written in the
+    code. Every site is listed with its nature ; a new one makes the guard red.
 
-    #: Not a MODEL engine : the comparison names a tool, with nothing to draw from the catalogue.
+    Widened on the same day by a fresh reader : the first form saw names only, five sites ; it
+    missed `doc.get('engine') != 'yolo'`, `config.get('engine') == 'nemo'` and every value named
+    « backend ». The list « measured » was the list of the pattern, not of the code."""
+
+    #: Not a MODEL engine : the comparison names a tool or a kind, with nothing to draw from the
+    #: catalogue — `(file, literal)`.
     NOT_A_MODEL_ENGINE = {
-        ('wama/converter/backends/document_backend.py', latex):
-            "the PDF engine pandoc is given (a LaTeX binary found on the machine)"
-        for latex in ('xelatex', 'pdflatex', 'lualatex')}
+        **{('wama/converter/backends/document_backend.py', latex):
+           "the PDF engine pandoc is given (a LaTeX binary found on the machine)"
+           for latex in ('xelatex', 'pdflatex', 'lualatex')},
+        ('wama/model_manager/management/commands/backup_db.py', 'postgresql'): "the database engine",
+        ('wama/model_manager/management/commands/restore_db.py', 'postgresql'): "the database engine",
+        ('wama/accounts/views.py', 'LDAPBackend'): "the authentication backend of the session",
+        ('wama/common/manifests/projection.py', 'db'): "where a manifest facet is stored",
+        ('wama/common/manifests/projection.py', 'code'): "where a manifest facet is stored",
+        ('wama/common/manifests/builtin/app.py', 'code'): "where a manifest facet is stored",
+        ('wama/common/utils/waveform.py', 'ffmpeg'): "the decoder of a waveform, a tool",
+        ('wama/common/utils/waveform.py', 'soundfile'): "the decoder of a waveform, a tool",
+        ('wama/reader/tasks.py', 'fitz_direct'):
+            "not a model : the native text of a PDF, read without any engine",
+    }
     #: Gaps measured on 2026-12-03, in files other sessions work on — a list that can only shrink.
     DECLARED_GAPS = {
         ('wama/avatarizer/workers.py', 'talkinghead'):
@@ -313,6 +330,17 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
             "the facts of a model are read in a backend module chosen by an if/elif on the engine",
         ('wama/imager/utils/model_config.py', 'flux2_klein'):
             "the same if/elif, second branch",
+        **{('wama/imager/tasks.py', name):
+           "the video generation branches on the NAME of the backend (frame rate, call form)"
+           for name in ('hunyuan', 'cogvideox', 'ltx', 'mochi')},
+        ('wama/anonymizer/tasks.py', 'yolo'):
+            "the segmentation model is drawn only when the detector's engine is named « yolo »",
+        ('wama/model_manager/services/model_registry.py', 'nemo'):
+            "the discovery of the transcriber's models branches on the engine name",
+        ('wama/common/backends/emotions.py', 'deepface'):
+            "the emotion analyzer of the substrate chooses its backend by NAME",
+        ('wama/common/backends/emotions.py', 'fer'):
+            "the same choice, second name",
         ('wama/transcriber/views.py', 'local'):
             "the record of a live dictation labels its local engine « whisper » by name",
     }
@@ -345,14 +373,28 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
         return sites
 
     @staticmethod
-    def _named_engines(node) -> list:
-        """The literals an engine-named value is compared to in `node` — `auto` and the empty
-        string are not names of engines."""
+    def _read_name(side) -> str:
+        """What a side of a comparison READS : a name, an attribute, the key of `x.get('…')` or of
+        `x['…']` — '' for anything else."""
+        import ast
+        if isinstance(side, (ast.Name, ast.Attribute)):
+            return getattr(side, 'id', getattr(side, 'attr', ''))
+        if (isinstance(side, ast.Call) and getattr(side.func, 'attr', '') == 'get' and side.args
+                and isinstance(side.args[0], ast.Constant) and isinstance(side.args[0].value, str)):
+            return side.args[0].value
+        if (isinstance(side, ast.Subscript) and isinstance(side.slice, ast.Constant)
+                and isinstance(side.slice.value, str)):
+            return side.slice.value
+        return ''
+
+    @classmethod
+    def _named_engines(cls, node) -> list:
+        """The literals a value reading an engine or a backend is compared to in `node` — `auto`
+        and the empty string are not names of engines."""
         import ast
         sides = [node.left, *node.comparators]
-        if not any(isinstance(side, (ast.Name, ast.Attribute))
-                   and 'engine' in getattr(side, 'id', getattr(side, 'attr', '')).lower()
-                   for side in sides):
+        if not any(word in cls._read_name(side).lower()
+                   for side in sides for word in ('engine', 'backend')):
             return []
         values = []
         for side in sides:
@@ -360,6 +402,17 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
             values += [e.value for e in elements
                        if isinstance(e, ast.Constant) and isinstance(e.value, str)]
         return [v for v in values if v and v.lower() != 'auto']
+
+    def test_the_reading_sees_every_form_of_the_comparison(self):
+        import ast
+        seen = {source: self._named_engines(ast.parse(source).body[0].value) for source in (
+            "engine == 'a'", "self.engine != 'b'", "doc.get('engine') != 'c'",
+            "config['engine'] == 'd'", "backend in ('e', 'f')", "used_backend == 'g'",
+            "engine == 'auto'", "model == 'h'", "engine == other")}
+        self.assertEqual({"engine == 'a'": ['a'], "self.engine != 'b'": ['b'],
+                          "doc.get('engine') != 'c'": ['c'], "config['engine'] == 'd'": ['d'],
+                          "backend in ('e', 'f')": ['e', 'f'], "used_backend == 'g'": ['g'],
+                          "engine == 'auto'": [], "model == 'h'": [], "engine == other": []}, seen)
 
     def test_an_engine_is_never_compared_to_a_name_written_in_the_code(self):
         new = sorted(self._sites() - set(self.NOT_A_MODEL_ENGINE) - set(self.DECLARED_GAPS))
@@ -373,4 +426,3 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
         stale = sorted(site for site in {**self.DECLARED_GAPS, **self.NOT_A_MODEL_ENGINE}
                        if site not in sites)
         self.assertEqual([], stale)
-

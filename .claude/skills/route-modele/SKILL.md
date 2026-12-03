@@ -65,7 +65,7 @@ les backends suivants — puis le rôle est relancé.
 | ce qu'on lit | où regarder |
 |---|---|
 | « aucun relais », fournisseur coupé | `wama-dev-ai/role_utils.py::_relay` ; relancer en `compact`, ou avec un autre modèle du niveau développement (`route_step.py … <fournisseur>:<modèle>`) |
-| l'essai échoue | son `error` nomme la ligne du module proposé (`backend_proposals.failure_text`) ; le rôle se reprend UNE fois de lui-même |
+| l'essai échoue | son `error` nomme la ligne du module proposé (`backend_proposals.failure_text`) ; le rôle se reprend de lui-même, chaque reprise depuis le dernier module et son erreur (`run_backend.TRIAL_REPRISES`) |
 | le rôle appelle mal la librairie du moteur | ce qu'il en reçoit : `run_backend.pip_engine_material` (nom d'import mesuré, usage publié, API publique lue par AST, fonctions qui téléchargent) |
 | le rôle se trompe sur le contrat | la docstring de la méthode de travail du contrat de la tâche (ex. `wama/common/backends/audio_enhancement_base.py`) est sa seule consigne : c'est elle qu'on précise |
 | « sans backend installé » | `manager.backend_missing` distingue « aucun backend ne déclare ce moteur » de « un backend le déclare, ses paquets ne s'importent pas » |

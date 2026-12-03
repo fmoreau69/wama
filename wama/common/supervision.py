@@ -28,9 +28,10 @@ LA VITESSE d'une décision (avis unanime du concile) — ce que le registre APPL
              card) : sa ligne porte son PLAN (`detail`) et son lien d'inspection, que la page
              montre à côté des boutons et que l'assistant doit montrer avant de demander l'accord ;
   PAGE     — se tranche sur sa page seulement (un souvenir : un geste personnel, avec sa portée) ;
-  TERMINAL — ne se tranche PAS ici : appliquer une glu d'app ou une tâche de développement est une
-             écriture dans `wama/`, que la doctrine réserve au superviseur. On la VOIT, avec la
-             commande à lancer.
+  TERMINAL — ne se tranche PAS ici : appliquer une tâche de développement est une écriture dans
+             `wama/`, que la doctrine réserve au superviseur. On la VOIT, avec la commande à
+             lancer. (Une glu du BAC À SABLE s'applique ici depuis le 2026-12-03, après inspection —
+             décision de Fabien : elle n'écrit que dans une jumelle ; c'est une nature INSPECT.)
 `decide` REFUSE mécaniquement PAGE et TERMINAL ; WORD et INSPECT s'y tranchent toutes deux — ce
 qui les distingue est ce que la ligne DOIT porter (une nature INSPECT sans lien d'inspection est
 refusée à la lecture, `waiting`), pas un contrôle de plus : rien ne peut vérifier qu'un humain a lu.
