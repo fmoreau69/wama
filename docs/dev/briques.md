@@ -3494,7 +3494,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (53) :
+- **API publique** (54) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -3502,7 +3502,8 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `groups_to_dicts(groups: List[ParamGroup]) -> List[dict]` — Sérialise les groupes pour le front (JSON) / un template.
   - `schema_to_dicts(params: List[Param]) -> List[dict]` — Sérialise un schéma pour le front (JSON) / un template.
   - `cap_bindings(p) -> List[dict]` — Les liaisons `cap_from` d'un réglage, toujours en LISTE (un dict seul, la forme d'avant
-  - `model_presets(schema, values) -> dict` — Ce que le modèle CHOISI (dans `values`) recommande pour les réglages du schéma liés à lui —
+  - `model_presets(schema, values) -> dict` — Ce que le modèle CHOISI (dans `values`) pose dans les réglages du schéma liés à lui —
+  - `model_owned_values(schema, source, model_key) -> dict` — `{réglage: valeur}` des réglages `model_range` de `schema` pour UN lancement sous le modèle
   - `temperature_param(model_field: str, **overrides) -> dict` — Surcouche STANDARD du réglage de température, liée au choix de modèle `model_field` du
   - `seed_param(model_field: str, **overrides) -> dict` — Surcouche STANDARD de la graine, liée au choix de modèle `model_field` : colonne
   - `top_p_param(model_field: str, **overrides) -> dict` — Surcouche STANDARD du top_p, liée au choix de modèle `model_field` : colonne
@@ -3631,7 +3632,7 @@ Les thèmes DÉCLARÉS (`THEMES` : clé, libellé, mode natif de Bootstrap), pas
 
 ### Vocabulaire des capacités
 
-Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; `category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en optgroups (`options_group="category"`, 2026-09-29) ; bornes de TAILLE (`native_resolution`/`min_resolution`/`max_resolution`, `resolution_bounds`) pour l'image comme la vidéo — les tailles proposées en dérivent (2026-09-30), règle COMMUNE depuis le 2026-11-29 (`IMAGE_SIZE_PRESETS`, `size_config`, `recommended_sizes`, route `common:api_model_sizes`) que lit le choix de taille d'un couple largeur × hauteur du schéma (`cap_from` de mode `sizes`) ; les pas et le guidage RECOMMANDÉS (`recommended_steps`/`_guidance`), écrits au choix du modèle (`cap_from` de mode `recommended`) et, avec la taille que l'écran montre (`size_choice`), préréglage de la naissance d'un élément (`param_schema.model_presets`, 2026-12-01) ; les AUTRES réglages qu'un moteur dit lire (`reads_settings` → `params`, `_engine_settings`, 2026-12-01 — le dialogue de Higgs), que lit le mode `reads` ; la TEMPÉRATURE d'un modèle qui tire, quel que soit son type (2026-10-21) : `params` ∋ `temperature`, `recommended_temperature` (Ollama : son fichier de modèle), `max_temperature` ; la graine et le top_p (2026-10-22) : `params` ∋ `seed` / `top_p`, `recommended_top_p`, déclarés par le moteur (`reads_seed`, `default_top_p`)
+Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; `category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en optgroups (`options_group="category"`, 2026-09-29) ; bornes de TAILLE (`native_resolution`/`min_resolution`/`max_resolution`, `resolution_bounds`) pour l'image comme la vidéo — les tailles proposées en dérivent (2026-09-30), règle COMMUNE depuis le 2026-11-29 (`IMAGE_SIZE_PRESETS`, `size_config`, `recommended_sizes`, route `common:api_model_sizes`) que lit le choix de taille d'un couple largeur × hauteur du schéma (`cap_from` de mode `sizes`) ; les pas et le guidage RECOMMANDÉS (`recommended_steps`/`_guidance`), que VIDE désigne dans une plage laissée au modèle (type `model_range`, `cap_from` de mode `recommended`) et que le lancement lit sur le modèle réellement tiré (`param_schema.model_owned_values`, 2026-12-03) ; la taille que l'écran montre (`size_choice`), préréglage de la naissance (`param_schema.model_presets`) ; les AUTRES réglages qu'un moteur dit lire (`reads_settings` → `params`, `_engine_settings`, 2026-12-01 — le dialogue de Higgs), que lit le mode `reads` ; la TEMPÉRATURE d'un modèle qui tire, quel que soit son type (2026-10-21) : `params` ∋ `temperature`, `recommended_temperature` (Ollama : son fichier de modèle), `max_temperature` ; la graine et le top_p (2026-10-22) : `params` ∋ `seed` / `top_p`, `recommended_top_p`, déclarés par le moteur (`reads_seed`, `default_top_p`)
 
 - **Domicile** : `wama/common/utils/model_capabilities.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Vocabulaire CANONIQUE des capacités modèle (`AIModel.capabilities`) — SOURCE UNIQUE.
