@@ -1355,11 +1355,54 @@ class TwinStaticFollowsItsSourceTest(SimpleTestCase):
                     patch.object(cmd_sandbox, '_manage',
                                  return_value=SimpleNamespace(returncode=1, stdout='', stderr='boom')):
                 with self.assertRaisesRegex(CommandError, 'rendu'):
-                    cmd_sandbox.Command()._resync_utils('app_01')
+                    cmd_sandbox.Command()._resync_copied('app_01', 'utils')
             self.assertEqual('old = 1\n', (root / 'app_01' / 'utils' / 'model_config.py')
                              .read_text(encoding='utf-8'))
             self.assertFalse((root / 'app_01' / 'utils' / 'added.py').exists())
             self.assertEqual('revert', saved[-1]['substituted']['utils']['verdict'])
+
+
+class CopiedGlueFollowsItsSourceTest(SimpleTestCase):
+    """2026-12-03 : `enhancer_01/backends/audio_backend.py` and its nightly scenario kept the copy
+    of before the audio restoration went through the model, and held two transition names alive.
+    The copied glue of a twin is ONE table (`COPIED_GLUE`), one body — a folder or a single file."""
+
+    def test_every_copied_part_follows_its_source_a_folder_or_a_file(self):
+        from types import SimpleNamespace
+        for part, (name, _what) in cmd_sandbox.COPIED_GLUE.items():
+            with self.subTest(part=part), TemporaryDirectory() as d:
+                root = Path(d)
+                source = root / 'app' / name
+                twin = root / 'app_01' / name
+                if name.endswith('.py'):
+                    (root / 'app').mkdir(parents=True)
+                    (root / 'app_01').mkdir(parents=True)
+                    source.write_text("from wama.app.models import X\n", encoding='utf-8')
+                    twin.write_text('old = 1\n', encoding='utf-8')
+                    fresh = twin
+                else:
+                    source.mkdir(parents=True)
+                    twin.mkdir(parents=True)
+                    (source / 'route.py').write_text("from wama.app.models import X\n",
+                                                     encoding='utf-8')
+                    (twin / 'retired.py').write_text('old = 1\n', encoding='utf-8')
+                    fresh = twin / 'route.py'
+                (root / 'app_01' / 'views.py').write_text('kept = 1\n', encoding='utf-8')
+                saved = []
+                with patch.object(cmd_sandbox, 'WAMA_DIR', root), \
+                        patch.object(cmd_sandbox, 'load_registry',
+                                     return_value=[{'label': 'app_01', 'generated_from': 'app'}]), \
+                        patch.object(cmd_sandbox, '_save_entry', side_effect=saved.append), \
+                        patch.object(cmd_sandbox, '_manage',
+                                     return_value=SimpleNamespace(returncode=0, stdout='', stderr='')):
+                    command = cmd_sandbox.Command()
+                    command.stdout = SimpleNamespace(write=lambda *a, **k: None)
+                    command._resync_copied('app_01', part)
+                self.assertIn('wama.app_01.models', fresh.read_text(encoding='utf-8'))
+                self.assertFalse((twin / 'retired.py').exists() if twin.is_dir() else False)
+                self.assertEqual('kept = 1\n',
+                                 (root / 'app_01' / 'views.py').read_text(encoding='utf-8'))
+                self.assertEqual('ok', saved[-1]['substituted'][part]['verdict'])
 
 
 class DeadCopiedCardsTest(SimpleTestCase):

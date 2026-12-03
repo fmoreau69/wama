@@ -278,7 +278,11 @@ class NoParallelDownloaderTest(SimpleTestCase):
 
     def test_nothing_calls_them_any_more(self):
         """Word-bounded: Cam Analyzer's `road_model_downloader` is another module. The `_01`
-        sandboxes are regenerated copies, never the source."""
+        sandboxes are regenerated copies, never the source. A VENDORED engine is third-party
+        code with its own modules (ACE-Step ships a `model_downloader` of its own, 26 hits that
+        kept this guard red since its clone arrived) : what a vendored engine downloads is read
+        when its backend is proposed (`download_calls.functions_reaching_download`, in
+        `backend_proposals.check_source`), not by a name here."""
         base = Path(settings.BASE_DIR)
         gone = re.compile(r'\b(model_downloader|download_enhancer_models|'
                           r'check_and_download_essential_models)\b')
@@ -286,7 +290,8 @@ class NoParallelDownloaderTest(SimpleTestCase):
         for root in ('wama', 'wama_lab', 'wama_data'):
             for path in (base / root).rglob('*.py'):
                 rel = path.relative_to(base).as_posix()
-                if path.name.startswith('tests') or re.search(r'/[a-z_]+_01/', rel):
+                if (path.name.startswith('tests') or re.search(r'/[a-z_]+_01/', rel)
+                        or '/backends/vendor/' in rel):
                     continue
                 text = path.read_text(encoding='utf-8', errors='replace')
                 found += [f'{rel}: {m}' for m in gone.findall(text)]

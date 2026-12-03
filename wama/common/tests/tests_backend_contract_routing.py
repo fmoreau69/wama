@@ -255,17 +255,18 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 base.restore_audio('source:unknown-model', 'in.wav', 'out.wav')
 
     def test_no_caller_names_an_engine_any_more(self):
-        """The two names kept until WAMA is relaunched (the running workers import the module on
-        demand) have NO caller in the tree — by AST, in every world, twins and tests left out."""
+        """The two names of the old dispatcher are GONE (2026-12-03), and nothing names them — by
+        AST, in every world, the TWINS included : left out of this guard on 2026-12-02, three of
+        them (`enhancer_01`, `converter_01`, `transcriber_01`) still called both through their
+        copied glue, which kept the names alive past the relaunch. A twin follows its source
+        (`app_sandbox substitute <twin> utils | backends | nightly | management`)."""
         import ast
         import os
-        import re
         from pathlib import Path
 
         import wama
         root = Path(wama.__file__).resolve().parent.parent
         gone = {'run_audio_enhancement', 'get_deepfilternet_backend'}
-        twin = re.compile(r'_\d\d(/|$)')
         found = []
         for world in ('wama', 'wama_lab', 'wama_data'):
             for folder, folders, files in os.walk(root / world):
@@ -273,8 +274,7 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 for name in files:
                     path = Path(folder) / name
                     rel = path.relative_to(root).as_posix()
-                    if (not name.endswith('.py') or name.startswith('tests') or twin.search(rel)
-                            or rel == 'wama/common/backends/audio_enhancer.py'):
+                    if not name.endswith('.py') or name.startswith('tests'):
                         continue
                     try:
                         tree = ast.parse(path.read_text(encoding='utf-8'))
@@ -286,4 +286,6 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                                  else [node.id] if isinstance(node, ast.Name) else [])
                         found += [(rel, node.lineno, n) for n in names if n in gone]
         self.assertEqual([], found)
+        from wama.common.backends import audio_enhancer
+        self.assertFalse(gone & set(vars(audio_enhancer)), 'the transition names are removed')
 

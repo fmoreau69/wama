@@ -77,6 +77,20 @@ _SUBSTITUTABLE = {
 }
 
 
+#: La GLU COPIÉE d'une jumelle, qu'aucun gabarit n'écrit et qu'aucun geste ne remplit : elle SUIT
+#: sa source (`substitute <jumelle> <cible>` → `_resync_copied`). `cible → (nom de premier niveau
+#: dans le paquet, ce que c'est)`. `utils` le 2026-12-01 ; `backends` et les scénarios nocturnes le
+#: 2026-12-03 : la route audio de `enhancer_01` et son scénario gardaient la copie d'avant le
+#: passage de la restauration audio par le modèle, et tenaient en vie deux noms de transition.
+COPIED_GLUE = {
+    'utils': ('utils', 'son utils/'),
+    'backends': ('backends', 'son backends/'),
+    'nightly': ('nightly_scenarios.py', 'ses scénarios nocturnes'),
+    # Les commandes de gestion COPIÉES (`transcriber_01/management/commands/asr_eval_corpus.py`).
+    'management': ('management', 'ses commandes de gestion'),
+}
+
+
 def _next_label(base: str) -> str:
     taken = {e['label'] for e in load_registry()}
     for n in range(1, 100):
@@ -1041,7 +1055,10 @@ class Command(BaseCommand):
                             help=f"substitute/revert : {sorted(_SUBSTITUTABLE)} — fichier à passer "
                                  "en GÉNÉRÉ ; substitute static : recopier le static/ de la "
                                  "source ; substitute tests : recopier ses tests (l'oracle de "
-                                 "convergence) ; substitute utils : recopier son utils/ ; glue : sortie du rôle codegen à appliquer")
+                                 f"convergence) ; substitute {' | '.join(COPIED_GLUE)} : recopier "
+                                 "sa glu copiée (utils/, backends/, scénarios nocturnes, "
+                                 "commandes de gestion) ; "
+                                 "glue : sortie du rôle codegen à appliquer")
         parser.add_argument('--from-manifest', default='',
                             help="create : crée l'app DE ZÉRO depuis un manifeste `app` FICHIER "
                                  "(ex. manifests/app_drafts/writer.json) — sans app source "
@@ -1089,8 +1106,8 @@ class Command(BaseCommand):
             self._resync_tests(app)
         elif action == 'substitute' and opts.get('target') == 'static':
             self._resync_static(app)
-        elif action == 'substitute' and opts.get('target') == 'utils':
-            self._resync_utils(app)
+        elif action == 'substitute' and opts.get('target') in COPIED_GLUE:
+            self._resync_copied(app, opts['target'])
         elif action == 'substitute':
             self._substitute(app, opts.get('target'))
         elif action == 'revert':
@@ -1317,7 +1334,8 @@ class Command(BaseCommand):
                 try:
                     # Les parts COPIÉES suivent leur source (`_follow_source`), dans une chaîne aussi.
                     copied = {'static': self._resync_static, 'tests': self._resync_tests,
-                              'utils': self._resync_utils}
+                              **{part: (lambda twin, part=part: self._resync_copied(twin, part))
+                                 for part in COPIED_GLUE}}
                     if joined in copied:
                         copied[joined](label)
                         return 'ok'
@@ -1738,19 +1756,23 @@ class Command(BaseCommand):
         _save_entry(entry)
         self.stdout.write(self.style.SUCCESS('tests : ' + ' ; '.join(details)))
 
-    def _resync_utils(self, label: str):
-        """Le `utils/` COPIÉ d'une jumelle SUIT sa source, comme son `static/` et ses tests : aucun
-        gabarit ne l'écrit (`model_config`, `auto_model`…), aucun geste n'y écrit (la glu va aux
-        tâches). Pourquoi (2026-12-01, revérification de l'alignement de l'imager) : `imager_01`
-        gardait la copie du 06/11 — `get_model_defaults` et la table des tailles, retirés de la
-        source (`REMOVAL_LEDGER R260`, `R261`). Une jumelle née d'un manifeste n'a pas de source."""
+    def _resync_copied(self, label: str, part: str = 'utils'):
+        """La GLU COPIÉE d'une jumelle (`COPIED_GLUE` : son `utils/`, son `backends/`, ses
+        scénarios nocturnes) SUIT sa source, comme son `static/` et ses tests : aucun gabarit ne
+        l'écrit (`model_config`, `auto_model`, une route de backend…), aucun geste n'y écrit (la
+        glu d'une tâche va aux tâches). Pourquoi (2026-12-01, revérification de l'alignement de
+        l'imager) : `imager_01` gardait la copie du 06/11 — `get_model_defaults` et la table des
+        tailles, retirés de la source (`REMOVAL_LEDGER R260`, `R261`). Une jumelle née d'un
+        manifeste n'a pas de source."""
+        name, what = COPIED_GLUE[part]
         # Du PYTHON recopié : jugé comme une substitution — `manage.py check` après la copie, et la
         # copie d'avant rendue s'il casse (revérification du 2026-12-01 ; le static et les tests ne
-        # sont pas importés au démarrage, ce dossier l'est).
-        twin_utils = WAMA_DIR / label / 'utils'
-        before = ({p: p.read_bytes() for p in twin_utils.rglob('*')
-                   if p.is_file() and '__pycache__' not in p.parts} if twin_utils.is_dir() else {})
-        entry, src, written, orphans = self._follow_source(label, 'utils', 'son utils/')
+        # sont pas importés au démarrage, cette glu l'est).
+        twin_part = WAMA_DIR / label / name
+        before = ({p: p.read_bytes() for p in ([twin_part] if twin_part.is_file()
+                                               else twin_part.rglob('*'))
+                   if p.is_file() and '__pycache__' not in p.parts} if twin_part.exists() else {})
+        entry, src, written, orphans = self._follow_source(label, name, what)
         r = _manage(['check'])
         if r.returncode != 0:
             for path in set(written) - set(before):
@@ -1759,19 +1781,19 @@ class Command(BaseCommand):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
             cause = _last_cause(r.stdout, r.stderr)
-            entry.setdefault('substituted', {})['utils'] = {
+            entry.setdefault('substituted', {})[part] = {
                 'verdict': 'revert', 'details': [f"manage.py check KO ({cause}) — copie d'avant rendue"],
                 'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
             _save_entry(entry)
-            raise CommandError(f"utils : la copie de {src} casse la jumelle ({cause}) — "
-                               "le utils/ d'avant est rendu.")
+            raise CommandError(f"{part} : la copie de {src} casse la jumelle ({cause}) — "
+                               "la copie d'avant est rendue.")
         details = [f'{len(written)} fichier(s) recopié(s) de {src}',
                    f'{len(orphans)} copie(s) orpheline(s) retirée(s)', 'manage.py check OK']
-        entry.setdefault('substituted', {})['utils'] = {
+        entry.setdefault('substituted', {})[part] = {
             'verdict': 'ok', 'details': details,
             'at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
         _save_entry(entry)
-        self.stdout.write(self.style.SUCCESS('utils : ' + ' ; '.join(details)))
+        self.stdout.write(self.style.SUCCESS(f'{part} : ' + ' ; '.join(details)))
 
     def _follow_source(self, label: str, only: str, what: str):
         """La part COPIÉE `only` d'une jumelle (`static`, `tests`, `utils`) recopiée depuis sa

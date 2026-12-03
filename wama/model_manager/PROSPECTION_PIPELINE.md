@@ -5899,3 +5899,26 @@ moteur est installée avant de dire laquelle des deux étapes reste.
     les deux noms de transition d'`audio_enhancer.py` ; chaîne `repo_model` ; essais manquants
     (TTS, OCR, `detect`, séparation, `audio-to-midi`, `image-to-score`) ; la suite de la route
     gardée sur la card du modèle ; `upscale_image_file` ; critère `backend_routes`.
+
+### Suite du 2026-12-03, après-midi — le bouton « Appliquer », les jumelles, les restes
+
+> Fabien : « Oui, je veux bien le bouton appliquer et on termine les restes. »
+
+**✅ Une glu du bac à sable s'applique d'un bouton** (supervision, après inspection). Le rôle
+DÉCLARE son geste (`dev_tools.ROLES['codegen']['decides']` → `app_sandbox.decide_glue`) ; la
+supervision en fait une nature qui se tranche ici (`role_proposal`, bouton « Appliquer »), avec sa
+page d'inspection (`common:role_output` : ce qui serait écrit, les avertissements des contrôles, la
+commande équivalente). Un corps pour la commande et le bouton (`app_sandbox.apply_glue`) : app du
+bac à sable seulement, jamais par-dessus une glu déjà écrite ; qui : un administrateur, ou un
+développeur de l'app visée. Un rôle sans geste déclaré (`task`) reste au terminal.
+
+**✅ Les jumelles suivent leur source pour leur glu COPIÉE** (`app_sandbox.COPIED_GLUE` :
+`utils/`, `backends/`, scénarios nocturnes, commandes de gestion — un corps, `_resync_copied`).
+`enhancer_01`, `converter_01` et `transcriber_01` appelaient encore l'ancien aiguillage audio ;
+recopiées par la commande (`manage.py check` vert à chaque fois), leurs tests aussi. Les deux noms
+de transition sont RETIRÉS (`REMOVAL_LEDGER R278`) ; la garde les cherche désormais dans les
+jumelles aussi.
+
+**✅ Un garde rouge depuis l'arrivée d'ACE-Step est réparé** : `NoParallelDownloaderTest` relevait
+les 26 mentions du module `model_downloader` PROPRE au code vendorisé d'ACE-Step, homonyme du
+téléchargeur retiré de l'Enhancer ; le code vendorisé d'un moteur tiers sort de ce relevé par nom.

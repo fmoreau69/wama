@@ -523,32 +523,3 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         self._model = None
         self._df_state = None
         gc.collect()
-
-
-# ── TRANSITION jusqu'à la régénération des jumelles (2026-12-03) ─────────────────────────────
-# WAMA est relancé : plus rien du code réel n'appelle ces deux noms. Les jumelles `enhancer_01`
-# et `converter_01` (glu COPIÉE à leur naissance) les appellent encore — ils délèguent à la porte
-# par le modèle (`restore_audio`), donc aucun moteur n'y est choisi en dur.
-# ⚠ Le commentaire du 2026-12-02 disait « à retirer après la relance : aucun appelant dans le code
-# de l'arbre » — faux pour les jumelles (mesuré : `enhancer_01/backends/audio_backend.py`,
-# `enhancer_01/nightly_scenarios.py`, `converter_01/utils/cross_app.py`). À RETIRER quand elles
-# sont régénérées depuis la glu portée.
-
-def get_deepfilternet_backend():
-    """Transition : l'instance partagée de DeepFilterNet — celle de la porte commune (une par
-    classe, `manager.backend_instance_for_key`)."""
-    from wama.common.backends.manager import backend_instance_for_key
-    return backend_instance_for_key(DEEPFILTERNET_KEY)
-
-
-def run_audio_enhancement(input_path: str, output_path: str, engine: str = "resemble",
-                          mode: str = "both", denoising_strength: float = 0.5, quality: int = 64,
-                          progress_callback=None, kept=None) -> str:
-    """Transition : l'ancien aiguillage par identifiant de moteur, rendu à la porte par CLÉ
-    (`audio_enhancement_base.restore_audio`). Un identifiant nu se lit dans l'espace de
-    l'enhancer, comme la colonne d'un élément d'avant la route F4b."""
-    from wama.common.backends.audio_enhancement_base import restore_audio
-    from wama.common.utils.model_keys import catalog_key
-    return restore_audio(catalog_key(engine, 'enhancer'), input_path, output_path,
-                         progress_callback=progress_callback, kept=kept, mode=mode,
-                         denoising_strength=denoising_strength, quality=quality)
