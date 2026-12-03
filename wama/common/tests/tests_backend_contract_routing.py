@@ -289,3 +289,88 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
         from wama.common.backends import audio_enhancer
         self.assertFalse(gone & set(vars(audio_enhancer)), 'the transition names are removed')
 
+
+class NoEngineNamedInADispatchTest(SimpleTestCase):
+    """Fabien, 2026-12-02 : « il ne doit pas y avoir de moteurs écrits en dur. Les modèles
+    connaissent leurs moteurs et les apps tirent les modèles ». The audio restoration chose
+    between two engines by an `if engine == "deepfilternet"` in the substrate, behind a route the
+    conformity grid saw as declared and read (`backend_routes`) — a per-app criterion cannot see
+    what a route calls. This guard reads the CODE of the three worlds (AST, twins, tests and
+    vendored engines left out) : a value named like an engine is never compared to a name written
+    in the code. Every site is listed with its nature ; a new one makes the guard red."""
+
+    #: Not a MODEL engine : the comparison names a tool, with nothing to draw from the catalogue.
+    NOT_A_MODEL_ENGINE = {
+        ('wama/converter/backends/document_backend.py', latex):
+            "the PDF engine pandoc is given (a LaTeX binary found on the machine)"
+        for latex in ('xelatex', 'pdflatex', 'lualatex')}
+    #: Gaps measured on 2026-12-03, in files other sessions work on — a list that can only shrink.
+    DECLARED_GAPS = {
+        ('wama/avatarizer/workers.py', 'talkinghead'):
+            "the 3D render path is chosen by the engine NAME ; the model's inputs say it "
+            "(`work_object3d`)",
+        ('wama/imager/utils/model_config.py', 'qwen_image'):
+            "the facts of a model are read in a backend module chosen by an if/elif on the engine",
+        ('wama/imager/utils/model_config.py', 'flux2_klein'):
+            "the same if/elif, second branch",
+        ('wama/transcriber/views.py', 'local'):
+            "the record of a live dictation labels its local engine « whisper » by name",
+    }
+
+    def _sites(self):
+        import ast
+        import os
+        import re
+        from pathlib import Path
+
+        import wama
+        root = Path(wama.__file__).resolve().parent.parent
+        twin = re.compile(r'_\d\d(/|$)')
+        sites = set()
+        for world in ('wama', 'wama_lab', 'wama_data'):
+            for folder, folders, files in os.walk(root / world):
+                folders[:] = [d for d in folders if d not in ('__pycache__', 'vendor', 'migrations')]
+                for name in files:
+                    path = Path(folder) / name
+                    rel = path.relative_to(root).as_posix()
+                    if not name.endswith('.py') or name.startswith('tests') or twin.search(rel):
+                        continue
+                    try:
+                        tree = ast.parse(path.read_text(encoding='utf-8'))
+                    except (OSError, SyntaxError, ValueError):
+                        continue
+                    for node in ast.walk(tree):
+                        if isinstance(node, ast.Compare):
+                            sites |= {(rel, value) for value in self._named_engines(node)}
+        return sites
+
+    @staticmethod
+    def _named_engines(node) -> list:
+        """The literals an engine-named value is compared to in `node` — `auto` and the empty
+        string are not names of engines."""
+        import ast
+        sides = [node.left, *node.comparators]
+        if not any(isinstance(side, (ast.Name, ast.Attribute))
+                   and 'engine' in getattr(side, 'id', getattr(side, 'attr', '')).lower()
+                   for side in sides):
+            return []
+        values = []
+        for side in sides:
+            elements = side.elts if isinstance(side, (ast.Tuple, ast.List, ast.Set)) else [side]
+            values += [e.value for e in elements
+                       if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        return [v for v in values if v and v.lower() != 'auto']
+
+    def test_an_engine_is_never_compared_to_a_name_written_in_the_code(self):
+        new = sorted(self._sites() - set(self.NOT_A_MODEL_ENGINE) - set(self.DECLARED_GAPS))
+        self.assertEqual([], new, "an engine named in the code : draw the model, its engine comes "
+                                  "with it (`backend_for_key`, the model's capabilities)")
+
+    def test_the_declared_lists_hold_only_what_the_code_still_does(self):
+        """A gap that is closed leaves the list in the same commit — a list with slack is a
+        licence to add."""
+        sites = self._sites()
+        stale = sorted(site for site in {**self.DECLARED_GAPS, **self.NOT_A_MODEL_ENGINE}
+                       if site not in sites)
+        self.assertEqual([], stale)
+
