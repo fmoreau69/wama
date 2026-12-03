@@ -330,6 +330,37 @@ class PageAndCallersTest(_Accounts):
         self.assertEqual(['FIRST CONSIGNE', 'SECOND CONSIGNE', 'FIRST CONSIGNE'], answers)
         self.assertEqual(2, chat.call_count, 'the same text is still served by the cache')
 
+    def test_a_rule_given_to_the_sentences_that_use_it_costs_the_others_nothing(self):
+        """2026-12-03 — one more rule in the detection instructions (« sauf… ») made the real model
+        understand « les petits visages » less often. A `[[when except]]` section goes only to a sentence
+        that says an exception, in the user's own words (the translation may have dropped them)."""
+        from wama.common.utils import prompt_enrichment
+        from wama.common.utils.natural_logic import WORDS, says
+        from wama.common.utils.prompt_skills import _SECTION, applicable, file_skill_names
+        for sentence, expected in {
+            'tous les visages sauf le mien': True, 'les visages, à part celui du fond': True,
+            "les voitures à l'exception des rouges": True, "à l’exception d'un seul": True,
+            'every face but the largest': True, 'faces except mine': True,
+            'les petits visages': False, 'a part of the car': False, 'le saufconduit': False, '': False,
+        }.items():
+            with self.subTest(sentence=sentence):
+                self.assertEqual(expected, says(sentence, 'except'))
+        text = 'A\r\n[[when except]]\r\nRULE\r\n[[/when]]\r\nB\n[[when unknown]]\nX\n[[/when]]'
+        self.assertEqual('A\r\nB', applicable(text, 'les visages'), 'the ends of line of a form')
+        self.assertEqual('A\r\nRULE\r\nB', applicable(text, 'tout sauf ça'))
+        for name in file_skill_names():
+            skill = load_skill(name)
+            with self.subTest(skill=name):
+                self.assertNotIn('[[', applicable(skill, 'x sauf y'), 'a section left open, or misspelt')
+                self.assertLessEqual({m[1] for m in _SECTION.finditer(skill)}, set(WORDS))
+        with mock.patch.object(prompt_enrichment, '_cache_get', return_value=None), \
+                mock.patch.object(prompt_enrichment, '_cache_set'), \
+                mock.patch('wama.common.utils.llm_utils.llm_chat',
+                           side_effect=lambda messages, **_: (messages[0]['content'], None)):
+            ask = lambda said: prompt_enrichment.enrich_generative(   # noqa: E731
+                'faces', skill_name='s', skill_text=text, said=said, allow_shorter=True)
+            self.assertEqual(['A\r\nB', 'A\r\nRULE\r\nB'], [ask('les visages'), ask('visages sauf un')])
+
     def test_the_composer_lyrics_are_written_with_the_accounts_skill(self):
         from wama.common.utils.app_metadata import write_lyrics_for
         us.create(self.author, 'composer-lyrics', 'LYRICS CONSIGNE')

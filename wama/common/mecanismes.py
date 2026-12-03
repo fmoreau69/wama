@@ -1575,11 +1575,14 @@ MECHANISMS = (
               "CONTEXTE d'une card (port `context_document`, 2026-12-02 : fichiers joints ou "
               "choisis « Depuis mon RAG ») se lit par la même compréhension (`card_context`) et "
               "se donne aux process qui analysent (`llm_utils.with_context` — résumé et cohérence "
-              "du Describer)",
+              "du Describer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase "
+              "qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03)",
               'wama/common/utils/prompt_enrichment.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/utils/app_metadata.py',
                        'wama/common/utils/prompt_pipeline.py',
                        'wama/common/utils/prompt_skills.py',
+                       # Les mots des opérateurs logiques (« sauf… »), 2026-12-03.
+                       'wama/common/utils/natural_logic.py',
                        # Les skills d'un COMPTE (`common.PromptSkill`, ROADMAP §29, 20/10).
                        'wama/common/services/user_skills.py',
                        # Les mots-clés d'un auteur (`PromptKeyword`, ROADMAP §29 4ter, 27/10).
@@ -2271,7 +2274,9 @@ MECHANISMS = (
               "(`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265) puis "
               "reviennent comme seconde UNITÉ, celle d'un modèle non métrique (`depth_unit`, "
               "`depth_positions`), la plage traduite par les objets au changement de modèle "
-              "(`convert_depth_span`)",
+              "(`convert_depth_span`). 2026-12-03 : l'EXCEPTION d'une description (« sauf… ») — un pas "
+              "`except` du plan, épargné sur PREUVE seulement (`_spared`, `color_sure`), combiné par les "
+              "connecteurs du monde Data (`wama_data.core.conditions.but_not`)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',

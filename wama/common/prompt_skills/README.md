@@ -64,6 +64,21 @@ porte aussi la gestion des skills d'un compte (section « Mes skills »).
   (`prompt_enrichment`) — règles du mécanisme, pas des skills.
 - Un exemple few-shot court améliore nettement les petits modèles locaux (garder 1 exemple).
 
+### Une règle donnée aux seules phrases qui s'en servent (2026-12-03)
+
+```
+[[when except]]
+- KEEP the exception the user says …
+[[/when]]
+```
+
+Une section `[[when <connecteur>]]` n'est envoyée que si la phrase de l'utilisateur DIT ce connecteur
+(`prompt_skills.applicable`, mots dans `common/utils/natural_logic.py::WORDS`) ; les autres phrases
+reçoivent leur consigne au caractère près. Pourquoi : **une règle de plus se paie sur toutes les phrases**
+— mesuré le 2026-12-03, la règle de l'exception donnée à tout le monde faisait passer « les petits
+visages » de 3 à 1 compréhension juste sur 4. Avant d'ajouter une règle à un skill, la mesurer avec le
+vrai modèle sur les phrases qui marchent déjà, pas seulement sur celles qu'elle vise.
+
 ## Nommage
 
 `<app>-<domain>.md` (ex. `imager-image.md`, `imager-video.md`, `composer-music.md`),

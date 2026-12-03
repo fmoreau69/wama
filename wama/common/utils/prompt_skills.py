@@ -110,6 +110,22 @@ def _row_texts(names, user=None) -> dict:
         return {}
 
 
+#: `\r?` : un skill recopié puis édité dans la page revient avec les fins de ligne du formulaire.
+_SECTION = re.compile(r'^\[\[when (\w+)\]\][ \t]*\r?\n(.*?)^\[\[/when\]\][ \t]*(?:\r?\n|\Z)',
+                      re.MULTILINE | re.DOTALL)
+
+
+def applicable(text: str, sentence: str) -> str:
+    """Le skill RÉDUIT à ce que la phrase demande (2026-12-03) : une section `[[when <connecteur>]] …
+    [[/when]]` n'est donnée au modèle que si la phrase dit ce connecteur (`natural_logic.says`).
+
+    Pourquoi : une règle de plus se paie sur TOUTES les phrases. Mesuré le 2026-12-03 (4 passages) — la règle
+    de l'exception dans la consigne de détection, « les petits visages » passait de 3/4 à 1/4 ; donnée aux
+    seules phrases qui en portent une, les autres gardent leur consigne au caractère près."""
+    from .natural_logic import WORDS, says
+    return _SECTION.sub(lambda m: m[2] if m[1] in WORDS and says(sentence, m[1]) else '', text or '').strip()
+
+
 def resolve_skill(app: str = None, domain: str = None, kind: str = 'generative', user=None):
     """Skill le plus spécifique pour (app, domain, kind) → (name, text) ou (None, None).
     `user` : le compte pour qui l'on résout — son skill passe devant le système."""

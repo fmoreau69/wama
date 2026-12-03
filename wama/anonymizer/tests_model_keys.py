@@ -371,6 +371,61 @@ class PromptModelTest(TestCase):
                 self.assertEqual(switched, tasks.switch_requested_qualification(media))
 
 
+class ExceptionInADescriptionTest(TestCase):
+    """2026-12-03 — « tous les visages sauf celui du premier plan » blurred every face, without a word."""
+
+    COVER = {'parallel': False, 'unsupported_classes': [], 'models': [
+        {'id': 'yolo:face.pt', 'path': '/w/face.pt', 'name': 'face', 'classes': ['face'], 'model_key': YOLO_KEY}]}
+
+    def setUp(self):
+        _catalogue_rows()
+        self.user = User.objects.create_user('anon_exception', password='x')
+        from wama.model_manager.models import AIModel
+        AIModel.objects.update_or_create(model_key=PromptModelTest.LOCATE, defaults=dict(
+            name='LocateAnything-3B', model_type='vision', source='huggingface', is_downloaded=True,
+            capabilities={'task': 'zero-shot-object-detection', 'inputs_required': ['work_file', 'prompt']}))
+
+    def _kwargs(self, understood, model='auto'):
+        from wama.anonymizer import tasks
+        media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png', model_to_use=model,
+                                     target_mode='description', sam3_prompt='x', sam3_prompt_processed=understood)
+        with mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.COVER), \
+                mock.patch.object(tasks, 'check_sam3_installed', return_value=True), \
+                mock.patch.object(tasks, '_serves_mode', return_value=True), \
+                mock.patch('wama.common.backends.manager.backend_for_key', return_value=object), \
+                mock.patch.object(tasks, '_console'):
+            kwargs, _models = tasks._detection_kwargs(media, self.user)
+            return media, kwargs, tasks.switch_requested_qualification(media, kwargs.get('plan') or [])
+
+    def test_the_exception_goes_to_the_plan_and_switches_on_what_proves_it(self):
+        media, kwargs, switched = self._kwargs('face except face in the foreground')
+        self.assertEqual([YOLO_KEY], [m['model_key'] for m in kwargs['models']])
+        self.assertEqual([None, True], [s.get('except') for s in kwargs['plan']])
+        self.assertEqual(['qualify_objects', 'qualify_depth'], switched, 'without it nothing would be proven')
+
+    def test_a_designated_model_receives_the_objects_never_the_sentence(self):
+        for key in (PromptModelTest.LOCATE, 'anonymizer:sam3'):
+            with self.subTest(key=key):
+                _media, kwargs, _switched = self._kwargs('logo except red logo', model=key)
+                self.assertEqual([(key, 'logo')], [(m['model_key'], m['prompt']) for m in kwargs['models']])
+                self.assertEqual({'color': 'red'}, kwargs['plan'][1]['attrs'])
+        _media, kwargs, _switched = self._kwargs('logo, badge', model=PromptModelTest.LOCATE)
+        self.assertNotIn('plan', kwargs, 'without exception : the path of before')
+
+    def test_only_what_is_spared_is_refused_with_the_way_to_do_it(self):
+        with self.assertRaisesRegex(ValueError, 'ÉPARGNER.*face.*Inverser'):
+            self._kwargs('everything except face')
+
+    def test_the_settings_window_is_told_what_is_spared(self):
+        from wama.anonymizer import tasks
+        media, _kwargs, _switched = self._kwargs('face except nearest face')
+        with mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.COVER), \
+                mock.patch.object(tasks, 'check_sam3_installed', return_value=True):
+            shown = tasks.description_plan(media)
+        self.assertEqual([('face', None), ('face', True)], [(s['concept'], s.get('except')) for s in shown])
+        self.assertEqual('sauf nearest face', tasks._said_step(shown[1]))
+
+
 class OfferedClassesTest(SimpleTestCase):
     """2026-11-24 (A.1) — the classes the edit page offers for an added zone : the ASKED ones in the
     classes mode only (in the description mode « face » came from the list's default), then the

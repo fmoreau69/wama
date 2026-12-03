@@ -89,7 +89,7 @@ PROMPT_TARGETS = {
              )},
          # Un sens par exemple : le rang et l'appartenance, la couleur, la couleur du possesseur, le
          # plan, la taille relative, la taille absolue — chacun compris 4 fois sur 4 le 2026-12-02.
-         # ⏳ Ce qui ne l'est PAS encore (l'exception « sauf… », la couleur d'un objet posé sur un autre)
+         # ⏳ Ce qui ne l'est PAS encore (la couleur d'un objet posé sur un autre, « les plaques du fond »)
          # est mesuré au `ROADMAP §17quater` ; une phrase y entre quand elle est comprise.
          'examples': (
              {'text': 'le visage de la personne la plus proche', 'understood': 'nearest face of person'},
@@ -98,6 +98,11 @@ PROMPT_TARGETS = {
              {'text': "les visages à l'arrière-plan", 'understood': 'face in the background'},
              {'text': 'la plus grande voiture', 'understood': 'largest car'},
              {'text': 'les petits visages', 'understood': 'small face'},
+             # L'EXCEPTION (2026-12-03) : 35 fois sur 36, neuf phrases, quatre passages.
+             {'text': 'tous les visages sauf celui du premier plan',
+              'understood': 'face except face in the foreground'},
+             {'text': 'les voitures sauf la rouge', 'understood': 'car except red car'},
+             {'text': 'toutes les personnes à part la plus proche', 'understood': 'person except nearest person'},
          )},
     ],
     'cam_analyzer': [

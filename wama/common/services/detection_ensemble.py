@@ -125,16 +125,34 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     Et une RELATION ou un RANG (même jour, `detection_attributes.read_request` : « nearest face of
     red person ») : l'objet auquel il appartient est cherché AUSSI, routé comme tout concept, et
     le pas le dit (`of` : `{'concept', 'attrs'?}`, `rank`) ; quand il n'est demandé que pour
-    relier, il a son propre pas marqué `owner` — cherché, jamais flouté pour lui-même."""
+    relier, il a son propre pas marqué `owner` — cherché, jamais flouté pour lui-même.
+
+    Et une EXCEPTION (2026-12-03, `read_exceptions` : « face except face in the foreground ») : ce qui
+    est épargné a son pas marqué `except`, de la même forme, cherché comme tout concept et jamais
+    flouté pour lui-même ; `from` dit le concept dont il sort (absent : il a été donné seul). La
+    sélection n'en épargne que ce qui est PROUVÉ (`detections.within_request`)."""
     from wama.common.services.model_coverage import formes_equivalentes
-    from wama.common.utils.detection_attributes import read_concept, read_request
-    requests, read, wanted, seen = [], {}, [], set()
+    from wama.common.utils.detection_attributes import (EVERYTHING, read_concept, read_exceptions,
+                                                        read_request)
+    requests, read, wanted, seen, exceptions = [], {}, [], set(), []
     for phrase in concepts or ():
         if not phrase or phrase in seen:
             continue
         seen.add(phrase)
-        request = read_request(phrase)
-        requests.append(request)
+        asked, spared = read_exceptions(phrase)
+        if asked.casefold() in EVERYTHING and spared:
+            asked = ''
+        if asked:
+            requests.append(read_request(asked))
+        exceptions += [dict(read_request(one), source=requests[-1]['phrase'] if asked else '') for one in spared]
+    asked_phrases = {request['phrase'] for request in requests}
+    for spared in exceptions:
+        # « blue logo » épargné parmi des « logo » cherchés tels quels : l'attribut se MESURE sur eux (la
+        # même qualification que pour une demande), au lieu d'une seconde phrase au modèle à description.
+        concept, attrs = read_concept(spared['phrase'])
+        if attrs and concept in asked_phrases:
+            spared['phrase'], spared['attrs'] = concept, attrs
+    for request in requests + exceptions:
         for unit in (request['phrase'], request.get('of')):
             if unit and unit not in read:
                 read[unit] = read_concept(unit)
@@ -166,17 +184,26 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
               if any(formes_equivalentes(c) & forms for c in m.get('classes') or [])]
         return {'concept': concept, 'by': by, **({'attrs': attrs} if attrs else {})}
 
-    plan, targets = [], {request['phrase'] for request in requests}
-    for request in requests:
+    def request_step(request):
         step = step_of(request['phrase'])
+        if request.get('attrs'):
+            step['attrs'] = {**(step.get('attrs') or {}), **request['attrs']}
         if request.get('rank'):
             step['rank'] = request['rank']
         if request.get('of'):
             owner = step_of(request['of'])
             step['of'] = {key: owner[key] for key in ('concept', 'attrs') if key in owner}
+        return step
+
+    plan, targets = [], {request['phrase'] for request in requests}
+    plan += [request_step(request) for request in requests]
+    for spared in exceptions:
+        step = {**request_step(spared), 'except': True}
+        if spared['source']:
+            step['from'] = step_of(spared['source'])['concept']
         plan.append(step)
     owners = []
-    for request in requests:
+    for request in requests + exceptions:
         unit = request.get('of')
         if unit and unit not in targets and unit not in owners:
             owners.append(unit)

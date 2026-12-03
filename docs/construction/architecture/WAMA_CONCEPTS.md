@@ -26,6 +26,7 @@
 | mot | ce qu'il veut dire | on le reconnaît à | domicile |
 |---|---|---|---|
 | **déclaré / dérivé / mesuré** ✅ | déclaré : écrit une fois, à la source ; dérivé : calculé d'une déclaration ; mesuré : lu sur le code ou la base | une valeur dérivée n'est jamais recopiée ; une mesure nomme sa ligne ou sa commande | `wama/common/registries.py` (nature d'un registre) ; `AGENTS.md` § durcissement |
+| **demander / épargner** ✅ | deux prudences OPPOSÉES d'une même sélection : ce qu'on demande est gardé dans le doute, ce qu'on épargne (« sauf… ») ne l'est que sur une preuve | un objet mal mesuré reste flouté dans les deux cas | `common/utils/detections.py` (`within_request`, `_spared`) ; la logique : `WAMA_DATA_WORLD §9ter.6` |
 | **constat / intention** ✅ | un constat dit l'état présent et se corrige s'il contredit le code ; une intention projette et se garde, marquée | une marque ✅ 🔄 ⏳ et une date | `AGENTS.md` § durcissement |
 | **garde / contre-épreuve** ✅ | une garde est un test qui tient un contrat ; sa contre-épreuve prouve qu'elle rougit quand on casse ce qu'elle surveille | le test est générique (il boucle sur les déclarations) et a été vu rouge | `WAMA_VERIFICATION.md §8` ; skill `contre-epreuve` |
 

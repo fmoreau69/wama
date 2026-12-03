@@ -201,6 +201,19 @@ class ArbreTest(unittest.TestCase):
                     {'C1': [True, True], 'C2': [True]})
         self.assertIn('longueurs', str(ctx.exception))
 
+    def test_an_exception_is_a_tree_of_the_same_connectors(self):
+        """« A SAUF B, C » = ET(A, NON(OU(B, C))) (2026-12-03) ; un seul élément ne fabrique pas un
+        connecteur n-aire à un argument, que la validation refuse."""
+        from wama_data.core.conditions import but_not, combine, evaluate, render
+        self.assertEqual('ET(A, NON(OU(B, C)))', render(but_not('A', ['B', 'C'])))
+        self.assertEqual('ET(A, NON(B))', render(but_not('A', ['B'])))
+        self.assertEqual('A', but_not('A', []))
+        self.assertEqual('OU(A, B, C)', render(combine('OU', ['A', 'B', 'C'])))
+        with self.assertRaises(ValueError):
+            combine('OU', [])
+        self.assertEqual([True, False, False, False], evaluate(but_not('A', ['B', 'C']), {
+            'A': [True, True, True, False], 'B': [False, True, False, False], 'C': [False, False, True, False]}))
+
     def test_rendu_canonique(self):
         arbre = {'op': 'ET', 'args': ['C1', {'op': 'NON', 'args': ['C2']}]}
         self.assertEqual(render(arbre), 'ET(C1, NON(C2))')

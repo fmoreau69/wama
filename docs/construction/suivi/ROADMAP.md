@@ -5173,14 +5173,33 @@ sont souvent les mêmes »*) ; puis B.
     taille (24/24), et 16/20 sur cinq phrases jamais vues. Rejoué chaque semaine par
     `common.prompt_understanding` (phrases DÉCLARÉES au champ, `PROMPT_TARGETS[…]['examples']`).
     Ce qui n'est pas compris, et ce qui a été essayé :
-    - ⏳ **l'EXCEPTION** — « tous les visages sauf celui du premier plan » donne « human face, human
-      face not in the foreground » : TOUT est flouté. Aucun pas du plan ne sait soustraire
-      (`route_concepts` / `within_request`) ; l'utilisateur y arrive par les réglages (« Inverser »,
-      plage de profondeur). ⏳ Proposé à Fabien le 2026-12-03, à confirmer : un pas ÉPARGNÉ dans le plan
-      (« les voitures sauf la rouge » = `car`, sauf `red car`) — n'épargner que sur une PREUVE (attribut,
-      plan ou rang réellement mesuré), dans le doute on floute ; dit sur la card avant le lancement ; une
-      consigne sans « sauf » suit le chemin d'aujourd'hui, et la consigne système n'est adoptée que si
-      aucune phrase rejouée ne recule ;
+    - ✅ **l'EXCEPTION (2026-12-03, GO de Fabien)** — « tous les visages sauf celui du premier plan » donnait
+      « human face, human face not in the foreground » : TOUT était flouté. La consigne est comprise « face
+      except face in the foreground », le plan porte un pas ÉPARGNÉ (`except`, `from`), et la sélection vaut
+      `ET(demandé, NON(OU(épargnés)))` — les connecteurs de BIND (`wama_data/core/conditions.but_not`),
+      évalués sur un masque par OBJET au lieu d'un masque par ligne de temps. Ce qui la rend sûre :
+      · **la prudence est inversée** : une demande garde un objet dans le doute, une exception n'épargne que
+        ce qui est PROUVÉ (`detections._spared`) — attribut lu et majoritaire sur l'objet, rang jugé sur tout
+        le média, objet d'une autre classe trouvé à 0,5 au même endroit ; jamais une zone posée à la main ;
+      · **une couleur ne prouve que si elle est celle de l'objet** (`color_sure`) — trouvé en regardant les
+        vraies photos : une personne en vert devant un hall rouge était lue « rouge » et restait NETTE, et un
+        joueur en blanc est « vert » à 66 % de sa boîte (la pelouse). Sur 144 personnes et véhicules de
+        COCO128, 8 couleurs de boîte sont sûres ; avec un contour (SAM3), 40 % suffisent. « sauf la voiture
+        rouge » épargnera donc peu avec un détecteur à boîtes : c'est le sens voulu du doute ;
+      · **dit** : le badge « sauf » dans « Compris : » de la ⚙, et à la console ce que chaque exception a
+        laissé net — ou « rien d'assez sûr à épargner, tout est flouté » ;
+      · **sans prix pour les autres phrases** : la règle de l'exception dans la consigne système faisait
+        reculer « les petits visages » (3/4 → 1/4). Elle n'est plus envoyée qu'aux phrases qui disent une
+        exception (`[[when except]]`, `prompt_skills.applicable`) ; les autres reçoivent leur consigne au
+        caractère près. Vrai modèle, 4 passages : 35/36 sur neuf phrases à exception, dont trois rejouées
+        chaque semaine (`common.prompt_understanding`).
+      Une consigne qui dit SEULEMENT quoi épargner (« tout sauf les visages ») est refusée, en renvoyant à
+      « Inverser ». ⚠ Éprouvé : vraies photos annotées, vraie qualification, vrai floutage, vrai modèle de
+      langue ; ⏳ pas encore sur une vraie vidéo ni par la file en service (workers à relancer).
+    - ⏳ **LES OPÉRATEURS LOGIQUES EN LANGAGE NATUREL** (rapprochement demandé par Fabien le 2026-12-03) —
+      la LOGIQUE est commune (`core/conditions`, monde Data), les MOTS aussi (`common/utils/natural_logic.py`,
+      l'exception seule). Il reste à dire « et », « ou », « mais pas » dans une chaîne de conditions du
+      Segmenter : intention et bornes à `WAMA_DATA_WORLD §9ter.6` ;
     - ⏳ **la couleur d'un objet posé sur un autre** — « le logo bleu sur le camion » : « logo on blue
       truck » ou « blue logo on white truck » (0/4), alors que « la plaque blanche de la voiture
       noire » est juste 4/4 ; et « les plaques du fond » devient « backplate » ou « name badge » (0/4) :

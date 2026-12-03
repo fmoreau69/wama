@@ -114,7 +114,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
                       timeout: int = 60, skill_name: str = None, skill_text: str = None,
                       max_input_chars: int = _MAX_INPUT_CHARS,
                       keep_alive: str = _KEEP_ALIVE, contract: str = None,
-                      allow_shorter: bool = False) -> str:
+                      allow_shorter: bool = False, said: str = '') -> str:
     """
     Étoffe un prompt génératif. Retourne l'enrichi, ou `prompt` inchangé si rien à faire / erreur.
 
@@ -125,6 +125,8 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     `contract` : contrat de SORTIE du modèle CIBLE (`AIModel.prompt_contract`, déclaré par son
     manifeste) — ajouté au system prompt, il PRIME sur les règles de longueur/format du skill
     (doctrine 2026-08-26 : skill d'app = la méthode, modèle = son contrat).
+    `said` : la phrase telle que l'utilisateur l'a ÉCRITE, avant traduction — les sections
+    conditionnelles d'un skill se décident sur elle et sur `prompt` (`prompt_skills.applicable`).
     """
     text = (prompt or '').strip()
     if not text or len(text) > max_input_chars:
@@ -138,6 +140,9 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
             model = None
 
     gloss = list(glossary or [])
+    if skill_text:
+        from wama.common.utils.prompt_skills import applicable
+        skill_text = applicable(skill_text, f'{said}\n{text}')
     system = build_system(skill_text, language=language, contract=contract)
     # Le system prompt ENTIER entre dans la clé (hachée, la longueur importe peu) : le contrat — deux
     # modèles cibles aux contrats différents ne se servent jamais leur enrichi —, et le TEXTE du skill

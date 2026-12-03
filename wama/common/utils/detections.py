@@ -668,8 +668,8 @@ def requested_targets(plan) -> tuple:
         label = common_label(step.get('concept') or '')
         if not label:
             continue
-        if step.get('owner'):
-            owners.add(label)
+        if step.get('owner') or step.get('except'):
+            owners.add(label)            # cherché pour relier, ou pour être épargné (`_spared`)
         elif any(step.get(key) for key in _REQUEST_KEYS):
             wanted.setdefault(label, []).append({key: step[key] for key in _REQUEST_KEYS
                                                  if step.get(key)})
@@ -736,6 +736,107 @@ def _ranked_first(candidates, rank: str, objects: dict = None) -> list:
     return [d for d, v in zip(candidates, values) if v == best]
 
 
+#: Recouvrement au-delà duquel deux boîtes d'une même image désignent le même objet : ce qui est épargné
+#: l'est sous TOUTES ses détections (deux détecteurs réunis en posent chacun une sur le même visage).
+SPARE_IOU = 0.5
+#: Confiance qu'il faut à un objet d'une AUTRE classe pour en épargner un (« les personnes sauf les
+#: enfants ») : la détection descend au plancher, où un faux « enfant » laisserait un adulte net.
+SPARE_CONFIDENCE = 0.5
+
+
+def _majority(values):
+    """La valeur que portent PLUS de la moitié des mesures, ou None."""
+    if not values:
+        return None
+    best = max(set(values), key=values.count)
+    return best if values.count(best) * 2 > len(values) else None
+
+
+def _spared(doc: dict, steps) -> list:
+    """Pour chaque pas ÉPARGNÉ d'un plan (`except`), les détections à laisser nettes — `[{id(détection)}]`
+    (2026-12-03, « les visages sauf celui du premier plan », « les voitures sauf la rouge »).
+
+    La prudence s'INVERSE par rapport à une demande : dans le doute on floute, donc on n'épargne que ce qui
+    est prouvé. Une couleur doit être celle de l'objet et non du décor (`color_sure`). Un attribut se juge par OBJET, à la majorité de ses mesures (une image où la couleur se lit
+    mal ne laisse personne net) ; une relation, par tous ceux qui le contiennent ; un rang, sur TOUT le
+    média (la plus proche de la vidéo, pas celle de chaque image : quand elle sort du champ, la suivante
+    ne devient pas épargnée), et seulement si ceux qu'il départage sont mesurés ; un objet d'une autre
+    classe, s'il est trouvé avec assurance (`SPARE_CONFIDENCE`) à la même place (`SPARE_IOU`). L'objet
+    est épargné quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
+    from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, proven
+    from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
+    frames = [list(frame.get('d') or []) for frame in doc.get('frames') or []]
+    object_of = object_keys(doc)
+    measures = _object_measures(doc)
+    label_of, seen, read = {}, {}, {}
+    for dets in frames:
+        for det in dets:
+            obj = object_of.get(id(det))
+            label_of[id(det)] = common_label(det.get('label') or '')
+            seen[obj] = seen.get(obj, 0) + 1
+            for name in set(VALUE_ATTRIBUTE.values()):
+                value = (det.get('attrs') or {}).get(name)
+                if value is not None:
+                    # Une couleur lue dans une boîte peut être celle du décor (`color_sure`) : elle compte
+                    # comme une mesure qui ne dit rien.
+                    sure = name != 'color' or (det.get('attrs') or {}).get('color_sure')
+                    read.setdefault((obj, name), []).append(value if sure else None)
+
+    def attrs_of(det):
+        obj = object_of.get(id(det))
+        return {name: _majority(read.get((obj, name))) for name in set(VALUE_ATTRIBUTE.values())}
+
+    def answers(det, dets, step):
+        if not proven(attrs_of(det), step.get('attrs')):
+            return False
+        if not step.get('of'):
+            return True
+        owner = common_label(step['of'].get('concept') or '')
+        holders = [o for o in dets if label_of[id(o)] == owner and o is not det
+                   and box_centre_inside(det.get('box'), o.get('box'))]
+        return bool(holders) and all(proven(attrs_of(o), step['of'].get('attrs')) for o in holders)
+
+    # Une seconde de présence : ce que la profondeur, mesurée une image par seconde, doit avoir vu.
+    second = max(1.0, float(doc.get('fps') or 0)) / decimation_of(doc) if doc.get('media') == 'video' else 0
+    asked = {common_label(step.get('concept') or '') for step in doc.get('plan') or ()
+             if not step.get('except') and not step.get('owner')}
+    out = []
+    for step in steps:
+        label = common_label(step.get('concept') or '')
+        source = common_label(step.get('from') or '')
+        targets = {source} if source else ({label} if label in asked else None)
+        if targets == {label} and not any(step.get(key) for key in _REQUEST_KEYS):
+            out.append(set())                # « les visages du fond sauf les visages » : rien à départager,
+            continue                         # l'épargner laisserait tout net
+        found = [[d for d in dets if label_of[id(d)] == label and answers(d, dets, step)
+                  and (targets == {label} or float(d.get('object_conf', d.get('conf', 1.0))) >= SPARE_CONFIDENCE)]
+                 for dets in frames]
+        if step.get('rank'):
+            key, highest = RANKS[step['rank']]
+            values = {id(d): (measures.get(id(d)) or {}).get(key) for dets in found for d in dets}
+            blind = any(values[id(d)] is None and seen.get(object_of.get(id(d)), 1) > second
+                        for dets in found for d in dets)
+            measured = [v for v in values.values() if v is not None]
+            best = None if blind or not measured else (max(measured) if highest else min(measured))
+            found = [[d for d in dets if best is not None and values[id(d)] == best] for dets in found]
+            # Deux objets DISTINCTS à égalité : rien ne dit lequel est demandé.
+            if any(box_iou(a.get('box'), b.get('box')) < SPARE_IOU for dets in found for a in dets for b in dets):
+                found = [[] for _dets in frames]
+        hits = {}
+        for dets, answer in zip(frames, found):
+            for det in dets:
+                name = label_of[id(det)]
+                if (targets is not None and name not in targets) or (targets is None and name == label):
+                    continue
+                if any(det is a or box_iou(det.get('box'), a.get('box')) >= SPARE_IOU for a in answer):
+                    obj = object_of.get(id(det))
+                    hits[obj] = hits.get(obj, 0) + 1
+        out.append({id(det) for dets in frames for det in dets if not det.get('manual')
+                    and hits.get(object_of.get(id(det)), 0) * 2 > seen[object_of.get(id(det))]
+                    and (targets is None or label_of[id(det)] in targets)})
+    return out
+
+
 def within_request(doc: dict, plan=None) -> dict:
     """Le document SANS les objets que la DEMANDE écarte (2026-11-25, `ROADMAP §17quater` B) — le
     `plan` du routeur, gardé dans le document. Image par image, un objet d'un libellé demandé AVEC
@@ -744,9 +845,29 @@ def within_request(doc: dict, plan=None) -> dict:
     of red person » : `_belongs`), et parmi ceux qui y répondent, le premier selon le rang
     (`rank`, « nearest » : `_ranked_first`, chacun classé sur toute la vidéo par son objet). Un objet cherché pour relier seulement (`owner`)
     n'est pas flouté. Rien n'est écarté sans preuve : non qualifié, sans contenant vu, sans
-    mesure pour classer, il reste. Une copie, l'original intact, comme `without_labels`."""
+    mesure pour classer, il reste. Une copie, l'original intact, comme `without_labels`.
+
+    Ce que la demande ÉPARGNE (pas `except`, 2026-12-03) en sort ensuite : `demandé SAUF épargné`, dit et
+    évalué par les connecteurs du monde Data (`wama_data.core.conditions`, l'arbre ET/OU/XOR/NON de
+    BIND — un masque par objet au lieu d'un masque par ligne), la preuve étant jugée par `_spared`."""
     from wama.common.utils.detection_attributes import compatible
-    wanted, owners = requested_targets(doc.get('plan') if plan is None else plan)
+    plan = doc.get('plan') if plan is None else plan
+    steps = [step for step in plan or () if step.get('except')]
+    if steps:
+        from wama_data.core.conditions import but_not, evaluate
+        asked = within_request(doc, [step for step in plan if not step.get('except')]
+                               + [{'concept': step['concept'], 'owner': True} for step in steps])
+        kept = {id(det) for frame in asked.get('frames') or [] for det in frame.get('d') or []}
+        order = [id(det) for frame in doc.get('frames') or [] for det in frame.get('d') or []]
+        masks = {'asked': [one in kept for one in order]}
+        spared = _spared(dict(doc, plan=plan), steps)
+        masks.update({f'spared {k}': [one in ids for one in order] for k, ids in enumerate(spared, 1)})
+        left = {one for one, keep in zip(order, evaluate(but_not('asked', list(masks)[1:]), masks)) if keep}
+        # Ce que chaque exception a laissé net, en détections : le floutage le DIT (`spared`, en mémoire).
+        return dict(doc, spared=[(step, len(ids & kept)) for step, ids in zip(steps, spared)],
+                    frames=[{**frame, 'd': dets} for frame in doc.get('frames') or []
+                            if (dets := [d for d in frame.get('d') or [] if id(d) in left])])
+    wanted, owners = requested_targets(plan)
     if not wanted and not owners:
         return doc
     out = dict(doc)

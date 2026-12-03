@@ -360,6 +360,28 @@ class RouteConceptsTest(SimpleTestCase):
         self.assertFalse(any(step.get('owner') for step in both),
                          'asked for itself too : not an owner only')
 
+    def test_what_is_spared_is_searched_and_has_its_own_step(self):
+        """2026-12-03 (« les visages sauf celui du premier plan ») : the models look for the object and
+        for what is spared, the plan says which is which ; an attribute spared among objects searched
+        as they are is MEASURED on them, not asked again of the model that reads a phrase."""
+        from wama.common.services.detection_ensemble import route_concepts
+        FACES, SAM3 = ['anonymizer:yolo:faces.pt'], ['anonymizer:sam3']
+        route = route_concepts(['logo except blue logo', 'face except face of red car except nearest face', 'car except child'],
+                               cover=self._cover, open_model_key='anonymizer:sam3')
+        self.assertEqual('logo, child', route['models'][-1]['prompt'])
+        self.assertEqual([
+            {'concept': 'logo', 'by': SAM3}, {'concept': 'face', 'by': FACES},
+            {'concept': 'car', 'by': ['anonymizer:yolo:coco.pt']},
+            {'concept': 'logo', 'by': SAM3, 'attrs': {'color': 'blue'}, 'except': True, 'from': 'logo'},
+            {'concept': 'face', 'by': FACES, 'of': {'concept': 'car', 'attrs': {'color': 'red'}},
+             'except': True, 'from': 'face'},
+            {'concept': 'face', 'by': FACES, 'rank': 'nearest', 'except': True, 'from': 'face'},
+            {'concept': 'child', 'by': SAM3, 'except': True, 'from': 'car'}], route['plan'][:7])
+        alone = route_concepts(['face', 'except face in the background'], cover=self._cover)['plan']
+        self.assertEqual({'concept': 'face', 'by': FACES, 'attrs': {'plane': 'background'}, 'except': True}, alone[1])
+        nothing = route_concepts(['everything except face'], cover=self._cover)['plan']
+        self.assertEqual([('face', True)], [(s['concept'], s.get('except')) for s in nothing])
+
     def test_the_open_model_of_a_detector_set_receives_its_own_part(self):
         from wama.common.services import detection_ensemble
         sam3 = mock.Mock()

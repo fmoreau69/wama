@@ -13,6 +13,8 @@ import tempfile
 
 import cv2
 import numpy as np
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from wama.common.tests.helpers import frame_times, media_streams, video_with_sound
@@ -1073,7 +1075,8 @@ class QualificationTest(SimpleTestCase):
         doc = dets.new_document(media='image', width=300, height=200)
         red = dets.detection(box=[0, 0, 100, 200], label='person')
         blue = dets.detection(box=[150, 0, 300, 200], label='person')
-        red['attrs'], blue['attrs'] = {'color': 'red', 'depth': 2.0}, {'color': 'blue', 'depth': 9.0}
+        red['attrs'] = {'color': 'red', 'color_sure': True, 'depth': 2.0}
+        blue['attrs'] = {'color': 'blue', 'color_sure': True, 'depth': 9.0}
         faces = [dets.detection(box=[30, 10, 60, 40], label='face'),
                  dets.detection(box=[200, 10, 230, 40], label='face'),
                  dets.detection(box=[110, 10, 140, 40], label='face')]
@@ -1107,6 +1110,124 @@ class QualificationTest(SimpleTestCase):
         unmeasured = dets.within_request(doc, [{'concept': 'face', 'by': ['k'], 'rank': 'nearest'}])
         self.assertEqual(3, len([d for d in unmeasured['frames'][0]['d'] if d['label'] == 'face']),
                          'one face without depth : nothing is ranked')
+
+    # ── « sauf… » : what a request SPARES (2026-12-03) — in doubt, it is blurred ──────────────
+
+    def test_an_exception_is_read_whatever_the_way_it_is_said(self):
+        from wama.common.utils.detection_attributes import read_exceptions
+        for said, expected in {
+            'face except face in the foreground': ('face', ['face in the foreground']),
+            'face except for the nearest face': ('face', ['nearest face']),
+            'car except the red one': ('car', ['red car']),
+            'car except red': ('car', ['red car']),
+            'person except nearest': ('person', ['nearest person']),
+            'human face not in the foreground': ('human face', ['human face in the foreground']),
+            'face except face of red person except small face':
+                ('face', ['face of red person', 'small face']),
+            'person except child': ('person', ['child']),
+            'except face in the background': ('', ['face in the background']),
+            'nearest license plate': ('nearest license plate', []),
+            'notebook': ('notebook', []),
+        }.items():
+            with self.subTest(said=said):
+                self.assertEqual(expected, read_exceptions(said))
+
+    def _spared_boxes(self, doc, plan):
+        """The x of the boxes left sharp among the faces."""
+        blurred = {id(d) for f in dets.within_request(doc, plan)['frames'] for d in f['d']}
+        return [d['box'][0] for f in doc['frames'] for d in f['d']
+                if d['label'] == 'face' and id(d) not in blurred]
+
+    def test_an_exception_spares_only_what_is_proven(self):
+        FACES, PEOPLE = {'concept': 'face', 'by': ['k']}, {'concept': 'person', 'by': ['k'], 'owner': True}
+        spare = lambda **asked: {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', **asked}  # noqa: E731
+        of_blue = {'concept': 'person', 'attrs': {'color': 'blue'}}
+        doc = self._people()
+        self.assertEqual([200], self._spared_boxes(doc, [FACES, spare(of=of_blue), PEOPLE]),
+                         'the face of the blue person ; the one nobody holds stays blurred')
+        self.assertEqual([30], self._spared_boxes(doc, [FACES, spare(rank='nearest')]))
+        self.assertEqual([], self._spared_boxes(doc, [FACES, spare(attrs={'color': 'red'})]),
+                         'no colour was read on the faces : nothing is proven')
+        self.assertEqual([], self._spared_boxes(doc, [FACES, spare(rank='largest')]),
+                         'all equal : nothing says which one')
+        self.assertEqual(3, len(dets.within_request(doc, [FACES, spare(rank='nearest')] + [PEOPLE])
+                                ['frames'][0]['d']) + 1, 'the people searched to relate are not blurred')
+        self.assertEqual([], self._spared_boxes(doc, [{**FACES, 'attrs': {'plane': 'background'}}, spare()]),
+                         '« the faces behind except the faces » : it would leave everybody sharp')
+        self.assertEqual([30, 200], self._spared_boxes(
+            doc, [FACES, spare(rank='nearest'), spare(of=of_blue), PEOPLE]), 'several exceptions add up')
+        del doc['frames'][0]['d'][2]['attrs']['depth']
+        self.assertEqual([], self._spared_boxes(doc, [FACES, spare(rank='farthest')]),
+                         'one face without depth : it could be the one')
+        blue = doc['frames'][0]['d'][1]
+        del blue['attrs']['color_sure']
+        self.assertEqual([], self._spared_boxes(doc, [FACES, spare(of=of_blue), PEOPLE]),
+                         'blue, but it may be the wall behind')
+        del blue['attrs']['color']
+        self.assertEqual([], self._spared_boxes(doc, [FACES, spare(of=of_blue), PEOPLE]),
+                         'the colour of the person was not read')
+
+    def test_a_colour_proves_something_only_when_it_is_the_objects(self):
+        """Measured on real photos (2026-12-03) : players in white read « green » on 66 % of their box, the
+        lawn ; a person in green read « red », the hall behind."""
+        from wama.common.utils.detection_attributes import dominant_color
+        RED, GREEN, WHITE = (0, 0, 220), (0, 200, 0), (255, 255, 255)
+        lawn = np.full((200, 200, 3), GREEN, np.uint8)
+        lawn[80:120, 85:115] = WHITE                                           # a player in white on the grass
+        seen = dominant_color(lawn, {'box': [70, 70, 130, 130]})
+        self.assertEqual(('green', None), (seen['color'], seen.get('color_sure')))
+        coat = np.full((200, 200, 3), GREEN, np.uint8)
+        coat[70:130, 70:125] = RED
+        self.assertTrue(dominant_color(coat, {'box': [70, 70, 130, 130]})['color_sure'], 'red, and not around')
+        self.assertIsNone(dominant_color(coat[70:130, 70:125], {'box': [0, 0, 55, 60]}).get('color_sure'),
+                          'it fills the picture : nothing to compare with')
+        shape = {'box': [70, 70, 130, 130], 'polygons': [[[86, 81], [114, 81], [114, 119], [86, 119]]]}
+        on_shape = dominant_color(lawn, shape)
+        self.assertEqual(('white', True), (on_shape['color'], on_shape.get('color_sure')), 'its contour says it')
+
+    def test_an_exception_leaves_sharp_every_detection_of_the_object_but_a_drawn_zone(self):
+        doc = self._people()
+        twin = dets.detection(box=[31, 11, 61, 41], label='face')         # another detector, not measured the same
+        twin['attrs'] = {'depth': 2.1, 'area': 0.015}
+        drawn = {**dets.detection(box=[29, 9, 59, 39], label='face'), 'manual': True}
+        drawn['attrs'] = {'depth': 2.0, 'area': 0.015}
+        doc['frames'][0]['d'] += [twin, drawn]
+        plan = [{'concept': 'face', 'by': ['k']},
+                {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'rank': 'nearest'}]
+        self.assertEqual([30, 31], self._spared_boxes(doc, plan), 'both detections ; the zone drawn by hand stays')
+
+    def test_another_class_spares_only_when_it_is_found_for_sure_at_the_same_place(self):
+        plan = [{'concept': 'person', 'by': ['k']}, {'concept': 'child', 'by': ['s'], 'except': True, 'from': 'person'}]
+        for conf, sharp in ((0.9, 1), (0.2, 0)):
+            doc = self._people()
+            doc['frames'][0]['d'].append(dets.detection(box=[2, 0, 98, 198], label='child', conf=conf))
+            kept = [d for d in dets.within_request(doc, plan)['frames'][0]['d']]
+            with self.subTest(conf=conf):
+                self.assertEqual(2 - sharp, len([d for d in kept if d['label'] == 'person']))
+                self.assertNotIn('child', {d['label'] for d in kept}, 'searched to spare, never blurred for itself')
+
+    def test_in_a_video_the_exception_is_judged_on_the_whole_object(self):
+        """The nearest of the VIDEO : when it leaves the picture, the next one is not spared in turn ;
+        and an image where a colour is misread leaves nobody sharp."""
+        FACES = {'concept': 'face', 'by': ['k']}
+        doc = dets.new_document(media='video', width=300, height=200, fps=2)
+        for index in range(6):
+            near = dets.detection(box=[0, 0, 50, 50], label='face', track=1)
+            far = dets.detection(box=[100, 0, 150, 50], label='face', track=2)
+            near['attrs'] = {'depth': 2.0, 'color': 'red', 'color_sure': True}
+            far['attrs'] = {'depth': 5.0, 'color': 'red' if index == 4 else 'blue', 'color_sure': True}
+            dets.add(doc, index, [near, far] if index < 4 else [far])
+        spare = lambda **asked: {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', **asked}  # noqa: E731
+        self.assertEqual([0] * 4, self._spared_boxes(doc, [FACES, spare(rank='nearest')]))
+        self.assertEqual([0] * 4, self._spared_boxes(doc, [FACES, spare(attrs={'color': 'red'})]))
+        self.assertEqual([100] * 6, self._spared_boxes(doc, [FACES, spare(attrs={'color': 'blue'})]),
+                         'blue on most of its images : spared on all, without flicker')
+
+    def test_a_request_without_exception_never_reaches_the_new_path(self):
+        doc = self._people()
+        plan = [{'concept': 'face', 'by': ['k'], 'rank': 'nearest'}]
+        with mock.patch.object(dets, '_spared', side_effect=AssertionError('reached')):
+            dets.within_request(doc, plan)
 
     def test_a_rank_follows_the_object_not_a_noisy_image(self):
         """With a track, or without (the chain of its links, `object_keys` — SEQ08-01 has none)."""

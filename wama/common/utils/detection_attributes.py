@@ -9,6 +9,7 @@ celle de la majorité des pixels de l'objet (teinte, saturation, valeur), la tai
 l'image, la profondeur la médiane de la carte de profondeur sous lui.
 
     det['attrs'] = {'color': 'red', 'color_share': 0.42,     # couleur majoritaire, sa part
+                    'color_sure': True,                       # …et c'est celle de l'objet, pas du décor
                     'size': 'small', 'area': 0.0041,          # part de l'image couverte
                     'depth': 3.2, 'plane': 'foreground'}      # médiane sous l'objet ; plan
 
@@ -34,7 +35,11 @@ document le garde, la sélection le suit (`detections.within_request`).
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
+
+from wama.common.utils.natural_logic import WORDS
 
 #: Les couleurs nommées, dans l'ordre où une sélection les propose.
 COLORS = ('red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'brown',
@@ -49,6 +54,13 @@ SMALL_AREA = 0.01
 LARGE_AREA = 0.10
 #: Pixels sous lesquels un objet est trop petit pour qu'on dise sa couleur.
 MIN_COLOR_PIXELS = 30
+
+#: Ce qu'il faut à une couleur pour PROUVER quelque chose (`color_sure`, 2026-12-03 — ce qu'une consigne
+#: épargne, « sauf la voiture rouge ») : sa part sur le CONTOUR de l'objet ; sur une simple boîte, la moitié,
+#: et au plus la moitié de cette part tout autour (`SURROUNDING` de la boîte de chaque côté). Mesuré sur
+#: les 144 personnes et véhicules de COCO128 : la couleur majoritaire d'une boîte est souvent celle du
+#: décor (des joueurs en blanc lus « vert » ou « jaune » à 66 % de leur boîte, la pelouse).
+SURE_ON_SHAPE, SURE_IN_BOX, SURROUNDING = 0.4, 0.5, 0.5
 
 #: Le nom de l'attribut que dit chaque valeur des vocabulaires (`red` → `color`).
 VALUE_ATTRIBUTE = {**{c: 'color' for c in COLORS}, **{s: 'size' for s in SIZES},
@@ -104,16 +116,39 @@ def _pixel_names(hsv: 'np.ndarray') -> 'np.ndarray':
 
 def dominant_color(image_bgr, det: dict) -> dict:
     """La couleur de la MAJORITÉ des pixels de l'objet, et sa part — `{}` quand l'objet est trop
-    petit pour la dire (`MIN_COLOR_PIXELS`)."""
-    import cv2
+    petit pour la dire (`MIN_COLOR_PIXELS`). `color_sure` quand elle est celle de l'OBJET et non du décor
+    que sa boîte contient (`SURE_ON_SHAPE`, `SURE_IN_BOX`) : une couleur peu sûre suffit à flouter,
+    jamais à laisser net."""
     mask = _mask_of(det, image_bgr.shape)
-    pixels = image_bgr[mask]
-    if len(pixels) < MIN_COLOR_PIXELS:
+    shares = _color_shares(image_bgr[mask])
+    if shares is None:
         return {}
+    best = int(shares.argmax())
+    share = float(shares[best])
+    out = {'color': COLORS[best], 'color_share': round(share, 3)}
+    if det.get('polygons'):
+        sure = share >= SURE_ON_SHAPE
+    else:
+        sure = share >= SURE_IN_BOX
+        if sure:
+            x1, y1, x2, y2 = [int(v) for v in det.get('box') or (0, 0, 0, 0)]
+            dx, dy = int((x2 - x1) * SURROUNDING), int((y2 - y1) * SURROUNDING)
+            h, w = image_bgr.shape[:2]
+            around = np.zeros((h, w), dtype=bool)
+            around[max(0, y1 - dy):min(h, y2 + dy), max(0, x1 - dx):min(w, x2 + dx)] = True
+            beside = _color_shares(image_bgr[around & ~mask])
+            # Rien autour à comparer (l'objet remplit l'image) : rien ne dit que ce n'est pas le décor.
+            sure = beside is not None and float(beside[best]) <= share / 2
+    return {**out, 'color_sure': True} if sure else out
+
+
+def _color_shares(pixels):
+    """La part de chaque couleur nommée parmi ces pixels BGR, ou None s'il y en a trop peu."""
+    import cv2
+    if len(pixels) < MIN_COLOR_PIXELS:
+        return None
     hsv = cv2.cvtColor(pixels.reshape(-1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    counts = np.bincount(_pixel_names(hsv), minlength=len(COLORS))
-    best = int(counts.argmax())
-    return {'color': COLORS[best], 'color_share': round(float(counts[best]) / len(hsv), 3)}
+    return np.bincount(_pixel_names(hsv), minlength=len(COLORS)) / len(hsv)
 
 
 def size_of(det: dict, width: int, height: int) -> dict:
@@ -246,6 +281,43 @@ def read_request(phrase: str) -> dict:
     return out
 
 
+#: Ce qui introduit ce qu'une demande ÉPARGNE : les mots de l'exception (`natural_logic.WORDS`), et le
+#: « not » nu qu'un modèle de langue glisse de lui-même (« face not in the foreground »).
+_EXCEPT = re.compile(r'(?:^|\s+)(?:' + '|'.join(WORDS['except']) + r'|not)\s+', re.IGNORECASE)
+#: « tout » : une demande qui ne nomme aucun objet (« tout sauf les visages »).
+EVERYTHING = ('everything', 'anything', 'all', 'everything else', 'image', 'whole image')
+_PRONOUNS = ('one', 'ones', 'that', 'those')
+
+
+def read_exceptions(phrase: str) -> tuple:
+    """`(ce qui est demandé, [ce qui est épargné])` d'une phrase comprise (2026-12-03, « les visages sauf
+    celui du premier plan ») — « face except face in the foreground » → `('face', ['face in the
+    foreground'])`. Un épargné qui ne nomme pas son objet (« except the red one », « except nearest »,
+    « not in the foreground ») prend celui de la demande. Vide à gauche : l'épargné est donné seul, il vaut
+    pour les demandes voisines. Sans exception : `(phrase, [])`."""
+    text = ' '.join(str(phrase or '').split())
+    asked, *spared = _EXCEPT.split(text)
+    asked = asked.strip()
+    head = read_concept(read_request(asked)['phrase'])[0] if asked else ''
+    out = []
+    for part in spared:
+        words = [w for w in part.split(' ') if w]
+        while len(words) > 1 and words[0].casefold() in _ARTICLES:
+            words = words[1:]
+        if head and words:
+            named = [head if w.casefold() in _PRONOUNS else w for w in words]
+            if words == named:
+                if words[0].casefold() in ('in',) + RELATION_WORDS:
+                    named = [head] + words                       # « not in the foreground », « not on car »
+                elif all(w.casefold() in _RANK_WORDS or _SYNONYMS.get(w.casefold(), w.casefold()) in VALUE_ATTRIBUTE
+                         for w in words):
+                    named = words + [head]                       # « except nearest », « except red »
+            words = named
+        if words and ' '.join(words) not in out:
+            out.append(' '.join(words))
+    return asked, out
+
+
 def measures_of(step) -> set:
     """Ce qu'il faut MESURER sur les objets détectés pour répondre à un pas du plan du routeur
     (`detection_ensemble.route_concepts`) : `attributes` (couleur, taille — `qualify`) pour ses
@@ -265,6 +337,13 @@ def compatible(attrs: dict, wanted: dict) -> bool:
     pas ne l'écarte jamais — ce qu'on n'a pas vu n'est pas laissé net."""
     attrs = attrs or {}
     return all(attrs.get(name) in (None, value) for name, value in (wanted or {}).items())
+
+
+def proven(attrs: dict, wanted: dict) -> bool:
+    """L'inverse de la prudence de `compatible` : l'objet PORTE-T-IL, mesuré, tout ce qui est demandé ?
+    Un attribut absent ne prouve rien — c'est la règle de ce qu'on ÉPARGNE (2026-12-03)."""
+    attrs = attrs or {}
+    return all(attrs.get(name) == value for name, value in (wanted or {}).items())
 
 
 def iter_frames(source: str, frame_numbers, *, media: str = 'image'):

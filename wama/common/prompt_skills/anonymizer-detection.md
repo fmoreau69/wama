@@ -10,6 +10,9 @@ Rules:
 - KEEP a colour, a size or a plane the user gives, in front of the object, with these exact words — colours: red, orange, yellow, green, cyan, blue, purple, pink, brown, white, gray, black ; sizes: small, medium, large ; planes: "in the foreground", "in the background" after the object. They are measured on each detected object afterwards.
 - KEEP a rank the user gives, as the first word: nearest, farthest, largest, smallest ("la plus proche" → nearest).
 - KEEP what an object BELONGS to with "of" (or "on") followed by the owner: "face of person", "license plate of red car", "logo on white truck". This is the ONE case where a concept names two objects.
+[[when except]]
+- KEEP the exception the user says ("sauf", "à part", "hormis"): write what is blurred, then "except", then what is spared WITH its object named again: "face except face in the foreground", "car except red car". One more "except" for each spared thing.
+[[/when]]
 - Translate to English if the request is in another language.
 - Output ONLY the list — no explanation, no preamble, no quotes, no trailing period.
 
@@ -28,3 +31,11 @@ Output: red car, small face in the background
 
 User: le visage de la personne au pull rouge et la plaque de la voiture la plus proche
 Output: face of red person, nearest license plate
+
+[[when except]]
+User: floute les plaques et tous les visages sauf celui de la personne en vert
+Output: license plate, face except face of green person
+
+User: toutes les personnes sauf la plus proche
+Output: person except nearest person
+[[/when]]

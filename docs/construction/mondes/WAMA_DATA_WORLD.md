@@ -1334,6 +1334,25 @@ existé. C'est le module que WAMA écrira **sans modèle**, et le seul de la cha
 | **Filtrage manuel** occurrence par occurrence | ❌ absent | ⏳ **c'est la CARD** (point 6) — mécanisme existant, aucune interface à écrire |
 | Nom **auto-dérivé** des paramètres (`deb_fin_0_0`) | 🔶 `nom` libre | ✅ `join_name()` / `chain_name()`, `nom` libre restant possible |
 
+> **Cet arbre sert désormais hors du monde Data (2026-12-03, rapprochement demandé par Fabien).** « floute
+> les visages SAUF celui du premier plan » est `ET(demandé, NON(épargné))` : l'anonymizer l'écrit par
+> `core/conditions.but_not` et l'évalue par `evaluate`, avec un masque par OBJET détecté au lieu d'un masque
+> par ligne (`common/utils/detections.within_request`). Trois graphies d'une même logique existent dans WAMA :
+>
+> | où | et | ou | non |
+> |---|---|---|---|
+> | chaîne de conditions (Data), sélection d'objets (Médias) | `ET` | `OU` (et `XOR`) | `NON` |
+> | visibilité d'un réglage (`param_schema.condition_met` et son jumeau JS) | `all` | `any` | `not` |
+> | langage naturel (`common/utils/natural_logic.WORDS`) | ⏳ | ⏳ | ✅ `except` (« A sauf B ») |
+>
+> Les deux premières ne sont PAS à fondre : l'une compare des colonnes, l'autre des réglages, dans deux
+> langages d'exécution. ⏳ **Intention** : dire une chaîne du Segmenter en langage naturel (« les moments où
+> la vitesse dépasse 50 sauf dans les virages »). Le modèle de langue PROPOSE le texte de l'arbre
+> (`ET(C1, NON(C2))`) et ses conditions ; `parse` et `validate` refusent ce qui est mal formé, le
+> chercheur lit et corrige — jamais appliqué sans être vu (même règle que le protocole, §9undecies). Leçon
+> de l'exception à reprendre : un mot logique se reconnaît par une liste fermée, sans modèle de langue, et
+> une règle de plus dans une consigne se paie sur TOUTES les phrases.
+
 > **Le défaut de `repeat` est INVERSÉ par rapport à BIND, délibérément.** Chez lui, ne pas cocher
 > la case produit UN segment ; ici, `repeat=True` est le défaut et produit toute la série. Deux
 > raisons : c'est le comportement historique de `join()` (l'inverser serait une régression

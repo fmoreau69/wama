@@ -185,7 +185,7 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 enriched = enrich_generative(result['prompt'], language=enr_lang or 'en',
                                              glossary=glossary, console=console, timeout=timeout,
                                              skill_name=sk_name, skill_text=sk_text,
-                                             contract=prompt_contract)
+                                             contract=prompt_contract, said=str(prompt))
                 if enriched and enriched != result['prompt']:
                     result['prompt'] = enriched
                     result['enriched'] = True
@@ -216,7 +216,7 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 adapted = enrich_generative(result['prompt'], language='en', glossary=glossary,
                                             timeout=timeout,
                                             skill_name=sk_name, skill_text=sk_text,
-                                            allow_shorter=True)
+                                            allow_shorter=True, said=str(prompt))
                 if adapted and adapted != result['prompt']:
                     if console:
                         console(f"🎯 Concepts de détection : « {adapted} » "

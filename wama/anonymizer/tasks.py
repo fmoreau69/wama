@@ -277,21 +277,46 @@ def _serves_mode(model_key: str, media) -> bool:
     return matches_inputs(model, rule.get('available_inputs'), consumes=rule.get('consumes'))
 
 
-def _routed_description(prompt, precision_level, user):
+def _route_of(concepts, precision_level, designated='') -> dict:
+    """Le routeur commun (`detection_ensemble.route_concepts`) aux réglages de l'anonymizer : les
+    détecteurs dédiés que la couverture retient, SAM3 pour le reste ; sous un modèle à description
+    DÉSIGNÉ, lui seul cherche tout."""
+    from wama.common.services.detection_ensemble import route_concepts
+    if designated:
+        return route_concepts(concepts, open_model_key=designated, cover=lambda wanted: {})
+    return route_concepts(concepts, open_model_key=SAM3_KEY if check_sam3_installed() else '',
+                          cover=lambda wanted: needs_parallel_detection(wanted, precision_level))
+
+
+def _spares(prompt) -> bool:
+    """La description comprise porte-t-elle une EXCEPTION (« sauf… », `read_exceptions`) ?"""
+    from wama.common.backends.detection_base import prompt_concepts
+    from wama.common.utils.detection_attributes import read_exceptions
+    return any(read_exceptions(concept)[1] for concept in prompt_concepts(prompt or ''))
+
+
+def _routed_description(prompt, precision_level, user, designated=''):
     """« auto » en mode DESCRIPTION (2026-11-24, `ROADMAP §17quater` A.2) : le ROUTEUR commun
     (`detection_ensemble.route_concepts`). Un concept qu'un détecteur DÉDIÉ installé couvre
     (« face », « license plate ») va à la couverture de l'app — rappel mesuré, curseur, ensemble
     par classe, comme en mode Classes ; le reste à SAM3, qui ne reçoit que cette part. Rend
     `{'models', 'plan'}`, ou None quand la description ne porte aucun concept (le chemin d'avant
-    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence."""
+    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence.
+
+    `designated` : le modèle à description de la card, quand la consigne porte une exception (« sauf… »,
+    2026-12-03) — seul le plan la comprend, un modèle recevant la phrase entière chercherait « face
+    except face »."""
     from wama.common.backends.detection_base import prompt_concepts
-    from wama.common.services.detection_ensemble import route_concepts
     concepts = prompt_concepts(prompt)
     if not concepts:
         return None
-    open_key = SAM3_KEY if check_sam3_installed() else ''
-    route = route_concepts(concepts, open_model_key=open_key,
-                           cover=lambda wanted: needs_parallel_detection(wanted, precision_level))
+    open_key = designated or (SAM3_KEY if check_sam3_installed() else '')
+    route = _route_of(concepts, precision_level, designated)
+    if route['plan'] and all(step.get('except') or step.get('owner') for step in route['plan']):
+        raise ValueError("La consigne dit seulement ce qu'il faut ÉPARGNER ("
+                         + ', '.join(_said_step({**s, 'except': False}) for s in route['plan'] if s.get('except'))
+                         + ") : dites aussi ce qu'il faut flouter — ou décrivez ce qui doit rester net et "
+                           "activez « Inverser : tout sauf la sélection ».")
     sam3_part = next((m for m in route['models'] if m.get('model_key') == SAM3_KEY), None)
     if sam3_part is not None:
         valid, error = validate_sam3_prompt(sam3_part['prompt'])
@@ -314,11 +339,12 @@ def _routed_description(prompt, precision_level, user):
 
 def _said_step(step) -> str:
     """Un pas du plan dit en clair : son rang, le concept, les attributs qu'on mesurera après lui,
-    l'objet auquel il appartient (« nearest face (small) of person (red) »)."""
+    l'objet auquel il appartient (« nearest face (small) of person (red) ») ; « sauf » devant ce qui
+    est épargné."""
     def said(part):
         attrs = part.get('attrs') or {}
         return part['concept'] + (f" ({', '.join(attrs.values())})" if attrs else '')
-    return ((f"{step['rank']} " if step.get('rank') else '') + said(step)
+    return (('sauf ' if step.get('except') else '') + (f"{step['rank']} " if step.get('rank') else '') + said(step)
             + (f" of {said(step['of'])}" if step.get('of') else ''))
 
 
@@ -341,7 +367,6 @@ def understood_plan(media, understood: str = None) -> list:
     le lancement (`switch_requested_qualification`). `understood` : la description que le
     lancement vient de comprendre (`understand_description`), sinon celle que la card garde."""
     from wama.common.backends.detection_base import prompt_concepts
-    from wama.common.services.detection_ensemble import route_concepts
     from .utils.yolo_utils import catalogue_key_for
     if media.target_mode != 'description':
         return []
@@ -355,11 +380,9 @@ def understood_plan(media, understood: str = None) -> list:
     if not concepts:
         return []
     designated = catalogue_key_for(media.model_to_use)
-    if designated:
+    if designated and not _spares(', '.join(concepts)):
         return [{'concept': c, 'by': [designated]} for c in concepts]
-    return route_concepts(
-        concepts, open_model_key=SAM3_KEY if check_sam3_installed() else '',
-        cover=lambda wanted: needs_parallel_detection(wanted, media.precision_level))['plan']
+    return _route_of(concepts, media.precision_level, designated)['plan']
 
 
 def _requested_qualification():
@@ -532,12 +555,16 @@ def _detection_kwargs(media, user, ensure_model=None):
         if ensure_model is not None:
             ensure_model(designated)
         kwargs['use_sam3'] = False
+        if _spares(sam3_prompt):
+            routed = _routed_description(sam3_prompt, precision_level, user, designated)
+            kwargs['models'], kwargs['plan'] = routed['models'], routed['plan']
+            return kwargs, [designated]
         kwargs['models'] = [{'model_key': designated, 'path': None, 'name': designated,
                              'classes': None}]
         _console(user.id, f"Description : {designated} — « {sam3_prompt or ''} »")
         return kwargs, [designated]
-    if use_sam3 and not designated:
-        routed = _routed_description(sam3_prompt, precision_level, user)
+    if use_sam3 and (not designated or _spares(sam3_prompt)):
+        routed = _routed_description(sam3_prompt, precision_level, user, designated)
         if routed is not None:
             kwargs['use_sam3'] = False
             kwargs['models'] = routed['models']
@@ -1002,6 +1029,11 @@ def blur_selection(media, doc, say=None) -> tuple:
                  " — baisser le plancher de détection pour voir en dessous.", 'warning')
     doc = detections.confident(doc, common, own)
     doc = detections.within_request(doc)
+    # Ce que la consigne épargne (« sauf… », 2026-12-03) : dit, surtout quand rien n'a été assez sûr.
+    for step, count in doc.pop('spared', None) or ():
+        tell(f"Floutage : « {_said_step(step)} » — "
+             + (f"{count} détection(s) laissée(s) nette(s)" if count else
+                "rien d'assez sûr à épargner, tout est flouté"), 'info' if count else 'warning')
     # « Ce qu'on floute » (2026-11-19) : les libellés décochés restent nets — choisis parmi ce que
     # la détection a trouvé, sans la refaire. Une zone ajoutée à la main suit sa classe.
     skipped = list(getattr(media, 'blur_skip_labels', None) or [])

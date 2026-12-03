@@ -283,6 +283,25 @@ CONNECTORS: Dict[str, Connector] = {
 }
 
 
+def combine(op: str, trees: Sequence[Tree]) -> Tree:
+    """`trees` réunis par `op` (`ET`, `OU`) — l'arbre lui-même quand il est seul : un connecteur n-aire en
+    exige deux, et chaque appelant qui construit un arbre depuis une LISTE réécrivait ce cas."""
+    trees = list(trees)
+    if not trees:
+        raise ValueError(f"rien à réunir par « {op} »")
+    return trees[0] if len(trees) == 1 else {'op': op, 'args': trees}
+
+
+def but_not(kept: Tree, spared: Sequence[Tree]) -> Tree:
+    """« `kept` SAUF `spared` » — l'exception du langage courant, dite par les connecteurs :
+    `ET(kept, NON(OU(spared…)))` ; `kept` lui-même sans rien à épargner. Née le 2026-12-03 pour une
+    consigne de l'anonymizer (« les voitures sauf la rouge », demande de Fabien : rapprocher les
+    opérateurs de BIND du langage naturel) ; un segment « où l'on roule, sauf à l'arrêt » est le même."""
+    if not spared:
+        return kept
+    return combine('ET', [kept, {'op': 'NON', 'args': [combine('OU', spared)]}])
+
+
 def validate(tree: Tree, keys: Sequence[str], _path: str = 'racine') -> None:
     """Refuse un arbre mal formé À LA DÉCLARATION, en NOMMANT le fautif et son emplacement.
 
