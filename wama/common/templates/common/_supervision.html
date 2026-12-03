@@ -32,7 +32,7 @@ de la facette de la barre commune, facultatif).
       {% endif %}
       {% if row.decidable %}
       <button type="button" class="btn btn-outline-success btn-sm" data-supervision-accept="1">
-        <i class="fas fa-check me-1" aria-hidden="true"></i>Valider</button>
+        <i class="fas fa-check me-1" aria-hidden="true"></i>{{ row.accept_label|default:"Valider" }}</button>
       <button type="button" class="btn btn-outline-danger btn-sm" data-supervision-accept="0">
         <i class="fas fa-times me-1" aria-hidden="true"></i>Refuser</button>
       {% endif %}

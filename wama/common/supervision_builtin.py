@@ -96,12 +96,13 @@ def pending_memories(user) -> list:
              'label': '1 souvenir à valider' if count == 1 else f'{count} souvenirs à valider'}]
 
 
-def pending_role_outputs(user) -> list:
-    """Les sorties de rôle qui attendent d'être appliquées AU TERMINAL — vues ici, jamais
-    appliquées. Les rôles concernés et leur commande se lisent à la déclaration des rôles
-    (`dev_tools.ROLES[…]['applies']`) : aucun n'est nommé ici. La DERNIÈRE sortie de chaque sujet
-    seule (le nom sans son horodatage) : un rôle relancé remplace son brouillon précédent — mesuré
-    le 2026-12-02, 38 fichiers en attente pour une poignée de sujets.
+def _role_output_rows(user, decided_here: bool) -> list:
+    """Les sorties de rôle en attente, d'une sorte : celles qu'un geste DÉCLARÉ tranche ici
+    (`ROLES[…]['decides']`), ou celles qui ne s'appliquent qu'au terminal. Les rôles concernés, leur
+    commande, ce qu'elle ferait et leur geste se lisent à la déclaration des rôles
+    (`dev_tools.ROLES`) : aucun n'est nommé ici. La DERNIÈRE sortie de chaque sujet seule (le nom
+    sans son horodatage) : un rôle relancé remplace son brouillon précédent — mesuré le
+    2026-12-02, 38 fichiers en attente pour une poignée de sujets.
 
     Chaque ligne dit CE QUE la commande ferait (`ROLES[…]['explains']`, la lecture des gardes de
     la commande elle-même) : quoi, dans quel fichier, de quelle app — et la commande complète.
@@ -114,6 +115,9 @@ def pending_role_outputs(user) -> list:
     import json
     import re
 
+    from django.urls import reverse
+
+    from wama.accounts.app_access import can_develop
     from wama.common.services.backend_proposals import outputs_dir
     from wama.common.services.dev_tools import ROLES
 
@@ -121,7 +125,7 @@ def pending_role_outputs(user) -> list:
     rows, subjects = [], set()
     for role, spec in ROLES.items():
         command = spec.get('applies')
-        if not command:
+        if not command or bool(spec.get('decides')) != decided_here:
             continue
         for path in sorted(outputs_dir().glob(f'{role}_*.json'), reverse=True):
             if path.name.endswith('.manifest.json'):
@@ -150,11 +154,48 @@ def pending_role_outputs(user) -> list:
                 continue                         # sa commande la refuserait : plus rien à décider
             if plan.get('app'):
                 line = line.replace('<app>', plan['app'])
-            rows.append({'id': path.name, 'can_decide': False,
+            rows.append({'id': path.name,
+                         # Qui tranche ICI : un administrateur, ou un développeur de l'app visée
+                         # (la règle de `dev_sandbox`) ; le geste déclaré le revérifie.
+                         'can_decide': decided_here and (
+                             is_admin_tier(user) or bool(plan.get('app')
+                                                         and can_develop(user, plan['app']))),
+                         'inspect_url': reverse('common:role_output', args=[path.name]),
                          'label': plan.get('title') or f'{role} — {path.name}',
                          'detail': (f"{plan['summary']} — commande : {line}"
                                     if plan.get('summary') else line)})
     return rows
+
+
+def pending_role_outputs(user) -> list:
+    """Les sorties de rôle qui attendent d'être appliquées AU TERMINAL — vues ici, jamais
+    appliquées (`_role_output_rows`)."""
+    return _role_output_rows(user, decided_here=False)
+
+
+def pending_role_proposals(user) -> list:
+    """Les sorties de rôle qu'un geste DÉCLARÉ applique d'ici, après inspection (une glu du bac à
+    sable — décision de Fabien, 2026-12-03)."""
+    return _role_output_rows(user, decided_here=True)
+
+
+def decide_role_proposal(user, item_id, accept: bool) -> dict:
+    """Applique ou refuse une sortie de rôle par le geste que SON rôle déclare (`decides`)."""
+    import json
+
+    from wama.common.services.backend_proposals import outputs_dir
+    from wama.common.services.dev_tools import ROLES
+
+    from .supervision import _resolve
+    path = outputs_dir() / str(item_id).rsplit('/', 1)[-1]
+    try:
+        role = json.loads(path.read_text(encoding='utf-8')).get('role')
+    except (OSError, ValueError):
+        return {'done': False, 'reason': f'sortie illisible : {item_id}'}
+    gesture = (ROLES.get(role) or {}).get('decides')
+    if not gesture:
+        return {'done': False, 'reason': f"le rôle « {role} » ne se tranche pas ici"}
+    return _resolve(gesture)(user, path.name, bool(accept))
 
 
 register(PendingKind('promotion', 'Promotion au système', 'fa-arrow-up-from-bracket', WORD,
@@ -172,3 +213,7 @@ register(PendingKind('memory', 'Souvenirs à valider', 'fa-brain', PAGE,
 register(PendingKind('role_output', 'Sortie de rôle à appliquer', 'fa-terminal', TERMINAL,
                      'wama.common.supervision_builtin:pending_role_outputs',
                      how="appliquer reste un geste du superviseur, au terminal (la commande est dite)"))
+register(PendingKind('role_proposal', "Proposition d'un rôle", 'fa-puzzle-piece', INSPECT,
+                     'wama.common.supervision_builtin:pending_role_proposals',
+                     'wama.common.supervision_builtin:decide_role_proposal',
+                     accept_label='Appliquer'))

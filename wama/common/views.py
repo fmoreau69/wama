@@ -219,6 +219,52 @@ def api_supervision_decide(request):
     return JsonResponse(report, status=200 if report.get('done') else 400)
 
 
+@login_required
+@require_GET
+def role_output_view(request, name):
+    """Ce qu'une SORTIE DE RÔLE ferait si on l'appliquait, et ce qu'elle contient — le lien
+    « Inspecter » de sa ligne de supervision (2026-12-03). Lecture seule : ce que sa commande
+    écrirait (`ROLES[…]['explains']`), les avertissements de ses contrôles, son code ou son diff.
+    Administrateurs et développeurs, comme la file elle-même."""
+    import json
+
+    from django.http import Http404
+
+    from wama.accounts.permissions import is_admin_tier, is_developer
+    from wama.common.services.backend_proposals import outputs_dir
+    from wama.common.services.dev_tools import ROLES
+
+    from .supervision import _resolve
+    if not (is_admin_tier(request.user) or is_developer(request.user)):
+        raise Http404
+    path = outputs_dir() / str(name).rsplit('/', 1)[-1]          # jamais un chemin hors d'outputs/
+    if path.suffix != '.json' or not path.is_file():
+        raise Http404
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except ValueError:
+        raise Http404
+    spec = ROLES.get(data.get('role')) or {}
+    plan = {}
+    if spec.get('explains'):
+        try:
+            plan = {k: v for k, v in (_resolve(spec['explains'])(data) or {}).items()
+                    if k in ('applicable', 'reason', 'app', 'title', 'summary')}
+        except Exception:
+            plan = {}
+    checks = data.get('checks') or data.get('mechanical_checks') or {}
+    command = (spec.get('applies') or '').replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')
+    return render(request, 'common/role_output.html', {
+        'name': path.name, 'role': data.get('role') or '', 'status': data.get('status') or '',
+        'model': ' / '.join(filter(None, (data.get('provider'), data.get('model')))),
+        'plan': plan, 'command': command.replace('<app>', plan.get('app') or '<app>'),
+        'errors': (checks.get('errors') if isinstance(checks, dict) else None) or [],
+        'warnings': (checks.get('warnings') if isinstance(checks, dict) else None) or [],
+        'body': data.get('code') or data.get('diff') or '',
+        'asked': data.get('task') or '',
+    })
+
+
 @_operations_admin
 @require_POST
 def api_operations_run(request):

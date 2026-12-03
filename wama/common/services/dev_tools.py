@@ -74,10 +74,14 @@ ROLES = {
     # superviseur, que la surface n'expose pas ; la supervision la DIT (`supervision_builtin`).
     # `explains` : la lecture de CE QUE la commande ferait de cette sortie, sans rien écrire
     # (`{applicable, reason, app, title, summary}`) — ses propres gardes ; la supervision le montre.
+    # `decides` : le geste `(user, sortie, accept) -> {done, reason?}` qui l'applique ou la refuse
+    # DEPUIS la supervision (2026-12-03, décision de Fabien pour la glu du bac à sable) ; un rôle
+    # qui n'en déclare pas reste au terminal.
     'codegen':    {'script': 'run_codegen.py',
                    'args': {'app': str, 'task': str, 'truth': str},
                    'applies': 'manage.py app_sandbox glue <app> <sortie>',
-                   'explains': 'wama.common.management.commands.app_sandbox:glue_plan'},
+                   'explains': 'wama.common.management.commands.app_sandbox:glue_plan',
+                   'decides': 'wama.common.management.commands.app_sandbox:decide_glue'},
     # Marche B2 (2026-09-29) : écrit le BACKEND d'un modèle installé ; sa proposition se valide
     # au model manager, qui seul l'écrit dans wama/common/backends/.
     'backend':    {'script': 'run_backend.py',

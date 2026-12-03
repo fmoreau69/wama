@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Sortie de rôle — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% comment %}
+  INSPECTER une sortie de rôle avant de la trancher (2026-12-03) : ce que sa commande ferait
+  (`dev_tools.ROLES[…]['explains']`, les gardes de la commande elle-même), les avertissements de
+  ses contrôles, et son contenu — le code d'une glu, le diff d'une tâche de développement.
+  Lecture seule : on tranche depuis la supervision. Tout texte est échappé par le gabarit.
+{% endcomment %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+  <div class="mb-2">
+    <a href="{% url 'common:operations' %}" class="small text-info">
+      <i class="fas fa-arrow-left me-1"></i> Exploitation — supervision</a>
+  </div>
+
+  {% include 'common/_catalog_header.html' with titre=plan.title|default:name icone='fa-puzzle-piece' %}
+
+  <div class="wama-cat-stats">
+    <span class="wama-cat-stat">rôle <b>{{ role }}</b></span>
+    {% if model %}<span class="wama-cat-stat">écrit par {{ model }}</span>{% endif %}
+    <span class="wama-cat-stat">{{ status }}</span>
+  </div>
+
+  {% if plan.summary %}
+  <p class="mb-2"><strong>Ce que l'appliquer fait :</strong> {{ plan.summary }}.</p>
+  {% elif plan.reason %}
+  <p class="mb-2 text-danger"><strong>Elle ne s'applique pas :</strong> {{ plan.reason }}</p>
+  {% endif %}
+  {% if asked %}<p class="mb-2"><strong>La tâche demandée :</strong> {{ asked }}</p>{% endif %}
+  {% if command %}<p class="small mb-2">Commande équivalente au terminal : <code>{{ command }}</code></p>{% endif %}
+
+  {% if errors %}
+  <div class="mb-2">
+    <strong class="text-danger">Refus des contrôles</strong>
+    <ul class="mb-0">{% for e in errors %}<li class="text-danger text-break">{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if warnings %}
+  <div class="mb-2">
+    <strong>Avertissements des contrôles</strong> — à lire avant d'appliquer
+    <ul class="mb-0">{% for w in warnings %}<li class="text-break">{{ w }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if body %}
+  <p class="mb-1"><strong>Ce qui serait écrit</strong></p>
+  <pre class="border rounded p-2" style="max-height: 70vh; overflow: auto;"><code>{{ body }}</code></pre>
+  {% else %}
+  <p class="text-body-secondary">Cette sortie ne porte ni code ni diff.</p>
+  {% endif %}
+
+  <p class="small text-body-secondary mb-0"><code>wama-dev-ai/outputs/{{ name }}</code> · lecture seule</p>
+</div>
+{% endblock %}

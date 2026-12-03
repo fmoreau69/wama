@@ -63,7 +63,8 @@ class PendingKind:
     can_decide?} ]`, ce que CE compte voit attendre (la fonction porte la règle de lecture du
     domaine) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
     geste EXISTANT du domaine ; vide pour une vitesse qui ne se tranche pas ici ; `how` : ce qu'il
-    faut faire alors (la commande, la page)."""
+    faut faire alors (la commande, la page) ; `accept_label` : le mot du bouton qui accepte
+    (« Valider » ; « Appliquer » pour une glu)."""
     key: str
     label: str
     icon: str
@@ -71,6 +72,7 @@ class PendingKind:
     pending: str
     decide: str = ''
     how: str = ''
+    accept_label: str = 'Valider'
 
 
 KINDS: dict = {}
@@ -117,7 +119,7 @@ def waiting(user, kind: str = '') -> list:
                 'id': str(row.get('id', '')), 'kind': found_kind.key,
                 'kind_label': found_kind.label, 'icon': found_kind.icon,
                 'speed': found_kind.speed, 'speed_label': SPEEDS[found_kind.speed],
-                'how': found_kind.how,
+                'how': found_kind.how, 'accept_label': found_kind.accept_label,
                 'decidable': (found_kind.speed in DECIDABLE and readable
                               and bool(row.get('can_decide', True)))})
     return rows

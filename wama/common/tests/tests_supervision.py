@@ -216,16 +216,36 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                 return {'applicable': True, 'app': 'app_01', 'title': 'Glu de la tâche `step`',
                         'summary': 'remplace le trou de glu de `_step` dans wama/app_01/tasks.py'}
 
+            decided = []
             with mock.patch('wama.common.services.backend_proposals.outputs_dir',
                             return_value=Path(folder)), \
-                    mock.patch('wama.common.management.commands.app_sandbox.glue_plan', plan):
-                rows = [r for r in supervision.waiting(self.admin) if r['kind'] == 'role_output']
+                    mock.patch('wama.common.management.commands.app_sandbox.glue_plan', plan), \
+                    mock.patch('wama.common.management.commands.app_sandbox.decide_glue',
+                               side_effect=lambda user, name, accept: decided.append(
+                                   (name, accept)) or {'done': True}):
+                rows = [r for r in supervision.waiting(self.admin)
+                        if r['kind'] in ('role_output', 'role_proposal')]
                 self.assertEqual([], [r for r in supervision.waiting(self.author)
-                                      if r['kind'] == 'role_output'], 'developers and administrators')
+                                      if r['kind'] in ('role_output', 'role_proposal')],
+                                 'developers and administrators')
+                report = supervision.decide(self.admin, 'role_proposal',
+                                            'codegen_app_01_step_2026-10-02_10-00.json', True)
+                terminal = supervision.decide(self.admin, 'role_output',
+                                              'task_fix_2026-10-03_10-00.json', True)
         self.assertEqual({'codegen_app_01_step_2026-10-02_10-00.json', 'task_fix_2026-10-03_10-00.json'},
                          {r['id'] for r in rows})
-        self.assertTrue(all(not r['decidable'] and r['speed'] == TERMINAL for r in rows))
         details = {r['id']: r for r in rows}
+        # 2026-12-03 (decision of Fabien) : a role that DECLARES its gesture is decided here, after
+        # inspection, with its own word on the button ; the others stay at the terminal.
+        task = details['task_fix_2026-10-03_10-00.json']
+        proposal = details['codegen_app_01_step_2026-10-02_10-00.json']
+        self.assertEqual((TERMINAL, False), (task['speed'], task['decidable']))
+        self.assertEqual((INSPECT, True, 'Appliquer'),
+                         (proposal['speed'], proposal['decidable'], proposal['accept_label']))
+        self.assertEqual(reverse('common:role_output', args=[proposal['id']]), proposal['inspect_url'])
+        self.assertTrue(report['done'], report)
+        self.assertEqual([('codegen_app_01_step_2026-10-02_10-00.json', True)], decided)
+        self.assertFalse(terminal['done'], 'what applies at the terminal is never decided here')
         self.assertIn('wama-dev-ai/run_task.py --apply wama-dev-ai/outputs/task_fix_2026-10-03_10-00.json',
                       details['task_fix_2026-10-03_10-00.json']['detail'])
         # What it DOES is said, and the command is complete: the app, never `<app>`.
@@ -246,6 +266,73 @@ class WhatWaitsInTheSubstrateTest(TestCase):
         for role, spec in applying.items():
             with self.subTest(role=role):
                 self.assertTrue(callable(_resolve(spec['explains'])))
+
+    def test_a_glue_is_applied_or_turned_down_by_who_develops_its_sandbox_app(self):
+        """The gesture behind the button : it writes the glue in the SANDBOX app and marks the
+        output — or marks it rejected ; a developer who does not develop that app is refused, and
+        a hole already filled is never overwritten."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from wama.common.management.commands import app_sandbox
+        hole = "def _step(item, ctx):\n    raise NotImplementedError('TROU DE GLU')\n"
+        output = {'role': 'codegen', 'status': 'PENDING_HUMAN_VALIDATION', 'app': 'probe_01',
+                  'task': 'step_task', 'function': '_step', 'model': 'm',
+                  'code': 'def _step(item, ctx):\n    return 1\n'}
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'probe_01').mkdir()
+            tasks = Path(root) / 'probe_01' / 'tasks.py'
+            tasks.write_text(hole, encoding='utf-8')
+            for name in ('codegen_a.json', 'codegen_b.json'):
+                (Path(root) / name).write_text(json.dumps(output), encoding='utf-8')
+            with mock.patch.object(app_sandbox, 'load_registry',
+                                   return_value=[{'label': 'probe_01'}]), \
+                    mock.patch.object(app_sandbox, 'WAMA_DIR', Path(root)), \
+                    mock.patch('wama.common.services.backend_proposals.outputs_dir',
+                               return_value=Path(root)):
+                stranger = app_sandbox.decide_glue(self.author, 'codegen_a.json', True)
+                self.assertEqual(hole, tasks.read_text(encoding='utf-8'))
+                turned_down = app_sandbox.decide_glue(self.admin, 'codegen_b.json', False)
+                applied = app_sandbox.decide_glue(self.admin, 'codegen_a.json', True)
+                again = app_sandbox.decide_glue(self.admin, 'codegen_a.json', True)
+                written = tasks.read_text(encoding='utf-8')
+                marks = {name: json.loads((Path(root) / name).read_text(encoding='utf-8'))
+                         for name in ('codegen_a.json', 'codegen_b.json')}
+        self.assertFalse(stranger['done'])
+        self.assertIn('seuls ses développeurs et les administrateurs', stranger['reason'])
+        self.assertTrue(turned_down['done'])
+        self.assertEqual(('REJECTED', self.admin.username),
+                         (marks['codegen_b.json']['status'], marks['codegen_b.json']['rejected_by']))
+        self.assertTrue(applied['done'], applied)
+        self.assertEqual('wama/probe_01/tasks.py::_step', applied['written'])
+        self.assertIn('return 1', written)
+        self.assertEqual(('APPLIED', self.admin.username),
+                         (marks['codegen_a.json']['status'], marks['codegen_a.json']['applied_by']))
+        self.assertFalse(again['done'])
+        self.assertIn("n'est plus un trou de glu", again['reason'])
+
+    def test_the_inspection_page_shows_what_would_be_written_to_who_may_read_the_queue(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        output = {'role': 'codegen', 'status': 'PENDING_HUMAN_VALIDATION', 'app': 'probe_01',
+                  'model': 'm', 'code': 'def _step(item, ctx):\n    return "<b>1</b>"\n',
+                  'checks': {'warnings': ['brique non appelée']}}
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'codegen_a.json').write_text(json.dumps(output), encoding='utf-8')
+            with mock.patch('wama.common.services.backend_proposals.outputs_dir',
+                            return_value=Path(root)):
+                self.client.force_login(self.admin)
+                page = self.client.get(reverse('common:role_output', args=['codegen_a.json']))
+                missing = self.client.get(reverse('common:role_output', args=['codegen_zz.json']))
+                self.client.force_login(self.author)
+                refused = self.client.get(reverse('common:role_output', args=['codegen_a.json']))
+        self.assertEqual((200, 404, 404),
+                         (page.status_code, missing.status_code, refused.status_code))
+        body = page.content.decode('utf-8')
+        self.assertIn('brique non appelée', body)
+        self.assertIn('&lt;b&gt;1&lt;/b&gt;', body, 'the proposed code is shown ESCAPED')
+        self.assertIn('probe_01', body)
 
     def test_the_glue_reading_is_the_guards_of_the_command(self):
         """`glue_plan` refuses what `app_sandbox glue` refuses, with its words, and writes nothing :

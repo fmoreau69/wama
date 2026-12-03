@@ -868,6 +868,59 @@ def glue_plan(data: dict, label: str = '') -> dict:
     return plan
 
 
+def apply_glue(label: str, data: dict, out_file: Path, applied_by: str = '') -> dict:
+    """ÉCRIT la glu de la sortie `data` dans `wama/<label>/tasks.py` et marque la sortie `APPLIED`
+    (qui, quand, où) — les gardes de `glue_plan`, relues à l'instant. LÈVE `ValueError` avec la
+    raison quand elle ne s'applique pas. UN corps pour la commande (`app_sandbox glue`) et pour le
+    bouton « Appliquer » de la supervision (`decide_glue`)."""
+    import json
+    plan = glue_plan(data, label)
+    if not plan['applicable']:
+        raise ValueError(plan['reason'])
+    plan['path'].write_text(plan['source'], encoding='utf-8')
+    now = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    data.setdefault('applications', []).append({'by': applied_by or None, 'at': now})
+    data.update(status='APPLIED', applied_by=applied_by or None, applied_at=now,
+                written=f"wama/{label}/tasks.py::{plan['function']}")
+    out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    return {'function': plan['function'], 'written': data['written'], 'model': data.get('model')}
+
+
+def decide_glue(user, name: str, accept: bool) -> dict:
+    """Le geste de la supervision sur une glu proposée (`dev_tools.ROLES['codegen']['decides']`) :
+    APPLIQUER (`apply_glue`) ou REFUSER (la sortie passe `REJECTED`) — `{done, reason?, written?,
+    note?}`. Décision de Fabien, 2026-12-03 : une glu du bac à sable s'applique d'un bouton, après
+    inspection ; elle n'écrit que dans une app du BAC À SABLE, jamais dans une app réelle, et
+    jamais par-dessus une glu déjà écrite. Qui : un administrateur, ou un développeur de cette app
+    (`accounts.app_access.can_develop`, la règle de `dev_sandbox`)."""
+    import json
+
+    from wama.accounts.app_access import can_develop
+    from wama.accounts.permissions import is_admin_tier
+    from wama.common.services.backend_proposals import outputs_dir
+    out_file = outputs_dir() / Path(str(name)).name          # jamais un chemin hors d'outputs/
+    if not out_file.is_file():
+        return {'done': False, 'reason': f'sortie introuvable : {name}'}
+    data = json.loads(out_file.read_text(encoding='utf-8'))
+    label = str(data.get('app') or '')
+    if not (is_admin_tier(user) or can_develop(user, label)):
+        return {'done': False, 'reason': f"« {label} » : seuls ses développeurs et les "
+                                         "administrateurs appliquent une glu"}
+    who = getattr(user, 'username', '') or ''
+    if not accept:
+        if data.get('status') != 'PENDING_HUMAN_VALIDATION':
+            return {'done': False, 'reason': f"sortie {data.get('status')} : rien à refuser"}
+        data.update(status='REJECTED', rejected_by=who or None)
+        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        return {'done': True}
+    try:
+        done = apply_glue(label, data, out_file, applied_by=who)
+    except (OSError, ValueError) as exc:
+        return {'done': False, 'reason': str(exc)}
+    return {'done': True, 'written': done['written'],
+            'note': "relancer les workers pour qu'ils chargent la glu appliquée"}
+
+
 #: Le JUGE d'un paquet, en UN sous-processus frais (le boot relit le registre) : `check`, la page,
 #: puis la file habitée. Chaque étape s'annonce (`JUDGE-STAGE`) avant de jouer, pour que l'appelant
 #: sache laquelle a échoué. Codes : 0 tout tient ; 3 `check` KO ; 1 la page ou un rendu de card
@@ -1229,17 +1282,11 @@ class Command(BaseCommand):
             raise CommandError('app_sandbox glue <label> <sortie codegen .json>')
         out_file = Path(output_path) if Path(output_path).is_absolute() else BASE_DIR / output_path
         data = json.loads(out_file.read_text(encoding='utf-8'))
-        # Les gardes, et ce qui serait écrit : UNE lecture, celle que la supervision montre.
-        plan = glue_plan(data, label)
-        if not plan['applicable']:
-            raise CommandError(plan['reason'])
-        function, tasks_path = plan['function'], plan['path']
-        tasks_path.write_text(plan['source'], encoding='utf-8')
-        now = datetime.now(timezone.utc).isoformat(timespec='seconds')
-        data.setdefault('applications', []).append({'by': applied_by or None, 'at': now})
-        data.update(status='APPLIED', applied_by=applied_by or None, applied_at=now,
-                    written=f'wama/{label}/tasks.py::{function}')
-        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        # Les gardes et l'écriture : UN corps, celui du bouton de la supervision (`apply_glue`).
+        try:
+            function = apply_glue(label, data, out_file, applied_by=applied_by)['function']
+        except ValueError as exc:
+            raise CommandError(str(exc))
         self.stdout.write(self.style.SUCCESS(
             f'{function} ← glu {data.get("model")} appliquée dans wama/{label}/tasks.py. '
             '⚠ Redémarrer les workers pour qu\'ils la chargent.'))
