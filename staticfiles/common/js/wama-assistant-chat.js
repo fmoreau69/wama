@@ -537,7 +537,7 @@
     var order = batch.order, children = batch.children;
     var ended = order.filter(function (id) { return children[id].terminal; });
     if (ended.length) return ended[ended.length - 1];
-    var moving = order.filter(function (id) { return children[id].status === 'RUNNING'; });
+    var moving = order.filter(function (id) { return WamaApp.isOpenStatus(children[id].status); });
     return moving.length ? moving[0] : (order.length ? order[0] : null);
   }
 

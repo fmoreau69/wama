@@ -638,6 +638,11 @@ def save_realtime(request):
     name = audio.name or ''
     if '.' in name:
         ext = '.' + name.rsplit('.', 1)[-1]
+    # Le navigateur choisit le conteneur, la page ne sait pas toujours lequel : un enregistrement Ogg
+    # se gardait sous `.webm` (card #2352, 2026-12-03). Le fichier le dit lui-même.
+    if audio.read(4) == b'OggS':
+        ext = '.ogg'
+    audio.seek(0)
     t.audio.save(f"realtime_{int(_time.time())}{ext}", audio, save=False)
     t.save()
     # Ses segments (la page de correction) et sa ligne « Transcription » réussie (la bande).
@@ -1081,40 +1086,6 @@ def batch_create(request):
         'total': len(items),
         'warnings': warnings,
     })
-
-
-def batch_list(request):
-    """List the current user's batches with status counts."""
-    user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    batches = BatchTranscript.objects.filter(user=user).prefetch_related('items__transcript')
-
-    from wama.common.utils.batch_common import batch_elements
-    data = []
-    for batch in batches:
-        counts = {'success': 0, 'running': 0, 'pending': 0, 'failure': 0}
-        for t in batch_elements(batch, Transcript):     # lit le cache du prefetch, 0 requête
-            k = t.status.lower()
-            counts[k] = counts.get(k, 0) + 1
-
-        total = batch.total
-        if total > 0 and counts['success'] == total:
-            status = 'SUCCESS'
-        elif counts['running'] > 0:
-            status = 'RUNNING'
-        elif counts['pending'] == 0 and counts['running'] == 0 and counts['failure'] > 0:
-            status = 'FAILURE'
-        else:
-            status = 'PENDING'
-
-        data.append({
-            'id': batch.id,
-            'created_at': batch.created_at.strftime('%d/%m/%Y %H:%M'),
-            'total': total,
-            'status': status,
-            'counts': counts,
-        })
-
-    return JsonResponse({'batches': data})
 
 
 @require_POST

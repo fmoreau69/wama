@@ -508,7 +508,10 @@ class PagesAdoptTheBrickTest(SimpleTestCase):
     def test_the_editor_wave_and_minimap_go_through_the_brick(self):
         js = _read(EDITOR)
         # … and, since 2026-11-28, the lanes of tracks and the whole line of the time zone.
-        self.assertEqual(js.count('WamaGestures.track('), 4, 'wave, minimap, track lanes, whole line')
+        # The minimap and the whole line share ONE gesture (`holdWindow`, 2026-12-03) : the window
+        # of the zoom is dragged by its body and resized by its edges on both.
+        self.assertEqual(js.count('WamaGestures.track('), 3, 'wave, track lanes, window of the zoom')
+        self.assertEqual(js.count(') holdWindow('), 2, 'minimap and whole line')
         self.assertIn('pinch: function', js)
         for gone in ("addEventListener('mousedown'", "addEventListener('mouseup'",
                      "window.addEventListener('mousemove'"):

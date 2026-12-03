@@ -60,7 +60,7 @@
       return;
     }
     // L'état de l'ÉLÉMENT : `data-status` porte l'état MONTRÉ (« périmé » sous un élément terminé).
-    const prev = card.dataset.elementStatus || card.dataset.status;
+    const prev = WamaApp.elementStatus(card);
     if (window.WamaEta) {
       WamaEta.render(card.querySelector('.wama-eta'), WamaEta.update(id, {
         progress: d.progress,
@@ -69,10 +69,10 @@
         modelLoaded: true,
       }));
     }
+    if (d.status && !WamaApp.isOpenStatus(d.status)) stopPolling(id);
     if (d.status && d.status !== prev) {
       // Transition d'état → re-render serveur (source unique du markup)
       await refreshCard(id);
-      if (d.status !== 'RUNNING' && d.status !== 'PENDING') stopPolling(id);
       return;
     }
     const fill = card.querySelector('.wama-progress-fill');
@@ -82,13 +82,8 @@
   }
 
   function pollRunningCards() {
-    queue.querySelectorAll('.anon-card[data-status="RUNNING"]').forEach(c =>
-      startPolling(parseInt(c.dataset.id, 10)));
-  }
-
-  function pollAllCards() {
     queue.querySelectorAll('.anon-card[data-id]').forEach(c => {
-      if ((c.dataset.elementStatus || c.dataset.status) !== 'SUCCESS') startPolling(parseInt(c.dataset.id, 10));
+      if (WamaApp.isCardOpen(c)) startPolling(parseInt(c.dataset.id, 10));
     });
   }
 
@@ -288,5 +283,5 @@
   }
 
   pollRunningCards();
-  window.AnonQueue = { refreshCard, startMedia, startPolling, stopPolling, pollAllCards };
+  window.AnonQueue = { refreshCard, startMedia, startPolling, stopPolling };
 })();

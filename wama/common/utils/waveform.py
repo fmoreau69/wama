@@ -27,9 +27,11 @@ DECODE_SR = 8000                 # l'enveloppe n'a pas besoin de la pleine bande
 # tâche commune CPU une fois par version du fichier, balayé quand l'original part. L'état « en
 # cours » et « échec » se lit d'une marque de cache par version (chemin, taille, date).
 DENSE_SUFFIX = '.peaks.json'
-#: Une version mise en file ne l'est plus pendant 30 jours ; un échec se dit pendant une heure,
-#: puis la page suivante retente (la règle de l'éditeur : un échec se retente à l'ouverture).
-DENSE_QUEUED_TTL = 30 * 86400
+#: Une version mise en file ne l'est plus pendant une heure : le temps d'un calcul, file comprise.
+#: Une tâche PERDUE (worker relancé) se redemande ensuite — la marque durait trente jours, et l'aperçu
+#: aurait dit « calcul en cours » tout ce temps (2026-12-03) ; la tâche est idempotente. Un échec se
+#: dit pendant une heure, puis la page suivante retente (un échec se retente à l'ouverture).
+DENSE_QUEUED_TTL = 3600
 DENSE_FAILED_TTL = 3600
 
 
@@ -57,6 +59,28 @@ def dense_peaks(rel, *, schedule=True, retry_failed=False):
         return state
     data = state['data']
     return {'status': 'ready', 'peaks': data['peaks'], 'duration': data.get('duration') or 0}
+
+
+#: Les colonnes de l'onde d'un APERÇU (card, volet, visionneuse).
+PREVIEW_BUCKETS = 800
+
+
+def coarser_peaks(peaks, buckets=PREVIEW_BUCKETS):
+    """Des pics ramenés à `buckets` colonnes au plus, chacune le plus fort des pics qu'elle couvre
+    — pure."""
+    count = len(peaks or [])
+    if count <= buckets:
+        return list(peaks or [])
+    return [max(peaks[i * count // buckets:(i + 1) * count // buckets]) for i in range(buckets)]
+
+
+def preview_peaks(rel, *, retry_failed=False):
+    """L'onde d'un APERÇU : les pics fins du média (`dense_peaks`, même état, même mise en file)
+    ramenés à sa résolution — un seul calcul et un seul fichier pour toutes les vues d'un son."""
+    state = dense_peaks(rel, retry_failed=retry_failed)
+    if state['status'] != 'ready':
+        return state
+    return {**state, 'peaks': coarser_peaks(state['peaks'])}
 
 
 def schedule_dense_peaks(rel):

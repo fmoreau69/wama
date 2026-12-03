@@ -308,7 +308,8 @@ def copy_verdict(rel: str, source: str) -> tuple:
     une fois pour l'import, le rattrapage et la page qui s'ouvre (2026-11-18) : une vidéo que le
     navigateur ne LIT pas (`playability`), un audio qu'il ne POSITIONNE pas juste
     (`seekability`)."""
-    if _is_audio(rel):
+    from wama.common.utils.media_probe import content_nature
+    if _is_audio(rel) or content_nature(source) == 'audio':       # un `.webm` sans image est un son
         from wama.common.utils.media_probe import probe_audio_format
         info = probe_audio_format(source)
         seekable, reason = seekability(info)
@@ -541,10 +542,29 @@ def _on_saved(sender, instance, created, update_fields=None, **kwargs):
         name = getattr(getattr(instance, field.name, None), 'name', '') or ''
         if name:
             schedule_playback_copy(name)
+            # Son ONDE, quand le navigateur ne la dessinera pas lui-même (2026-12-03) : prête à la
+            # première ouverture de l'aperçu, au lieu d'être demandée par elle.
+            schedule_wave_on_arrival(name)
             # Et ses PISTES AUTOMATIQUES (2026-11-26, Fabien : « on analyse à l'ajout de la card »,
             # un média généré « dès qu'il est généré ») : le même récepteur, la même voie
             # d'arrivée — une entrée déposée comme un résultat rendu.
             schedule_on_arrival(name, sender._meta.app_label)
+
+
+def schedule_wave_on_arrival(rel: str) -> bool:
+    """Met en file les pics fins d'un AUDIO trop lourd pour le navigateur, dès qu'une card le porte
+    (`preview_utils.needs_server_peaks`, `waveform.schedule_dense_peaks`) — les autres n'en ont pas
+    besoin pour leur aperçu. Rend True si une tâche part. Ne lève jamais."""
+    try:
+        from wama.common.utils.media_probe import content_nature
+        from wama.common.utils.preview_utils import needs_server_peaks
+        if f'/{PLAYBACK_DIR}/' in f'/{rel}' or not needs_server_peaks(rel):
+            return False
+        from wama.common.utils.waveform import schedule_dense_peaks
+        return content_nature(_absolute(rel)) == 'audio' and schedule_dense_peaks(rel)
+    except Exception as exc:
+        logger.debug(f"[lecture] onde non mise en file pour {rel} : {exc}")
+        return False
 
 
 _FILE_FIELDS: dict = {}

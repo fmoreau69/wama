@@ -12,6 +12,7 @@ Aucun micro, aucun GPU, aucun service réel : tout ce qui sort de WAMA est simul
 """
 import io
 import json
+import os
 import wave
 from pathlib import Path
 from unittest import mock
@@ -1013,7 +1014,7 @@ class TranscriberSpeakListensThroughTheCommonBrickTest(TestCase):
         self.assertIn('record: true', source)
         self.assertNotIn('webkitSpeechRecognition', source, "l'audio partait chez Google")
 
-    def _save(self, engine, **extra):
+    def _save(self, engine, recorded=b'\x1aE\xdf\xa3', **extra):
         import shutil
         import tempfile
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1023,7 +1024,7 @@ class TranscriberSpeakListensThroughTheCommonBrickTest(TestCase):
         self.addCleanup(shutil.rmtree, media, ignore_errors=True)
         with override_settings(MEDIA_ROOT=media):
             response = self.client.post(reverse('transcriber:save_realtime'), {
-                'audio': SimpleUploadedFile('realtime.webm', b'\x1aE\xdf\xa3', 'audio/webm'),
+                'audio': SimpleUploadedFile('realtime.webm', recorded, 'audio/webm'),
                 'text': 'Bonjour', 'language': 'fr', 'engine': engine, **extra})
         self.assertEqual(200, response.status_code, response.content)
         return Transcript.objects.get(pk=response.json()['id'])
@@ -1041,6 +1042,11 @@ class TranscriberSpeakListensThroughTheCommonBrickTest(TestCase):
         self.assertEqual([(0.4, 1.5, 'Bonjour'), (3.2, 4.9, 'À demain')],
                          [(s['start_time'], s['end_time'], s['text']) for s in _editor_segments(t)])
         self.assertEqual(2, t.segments.count(), "les lignes de segments (SRT, aperçus) aussi")
+
+    def test_a_recording_is_kept_under_the_container_the_browser_wrote(self):
+        """Card #2352 (2026-12-03) : the browser recorded Ogg, the page named it `.webm`."""
+        self.assertEqual(['.ogg', '.webm'], [os.path.splitext(self._save('local', recorded=head).audio.name)[1]
+                                             for head in (b'OggS\x00\x02', b'\x1aE\xdf\xa3')])
 
     def test_without_timed_phrases_each_line_becomes_an_untimed_turn(self):
         """Contre-épreuve : une page servie avant la capture horodatée n'envoie que le texte —
@@ -1084,7 +1090,7 @@ class TranscriberSpeakListensThroughTheCommonBrickTest(TestCase):
         self.assertIn('segments: self.segments', listen)
         self.assertIn('self.fed += frame.length', listen)
         speak = (static / 'transcriber' / 'js' / 'index.js').read_text(encoding='utf-8')
-        self.assertIn("fd.append('segments'", speak)
+        self.assertIn("['segments', JSON.stringify(result.segments", speak)
 
     def test_a_realtime_card_names_the_engine_that_listened(self):
         self.assertEqual('albert', self._save('albert:whisper-large-v3').used_backend)

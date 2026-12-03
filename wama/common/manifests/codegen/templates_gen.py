@@ -421,25 +421,23 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
             onData: function (id, data) {{
                 var card = qp.querySelector('.wama-card[data-id="' + id + '"]');
                 if (!card) {{ _poller.stop(id); return; }}
-                if (data.status === 'RUNNING') {{
+                // EN VOL = l'ensemble du serveur, attente de VRAM comprise (2026-12-03 : le suivi
+                // s'arrêtait là, et la card restait « en attente de ressources » jusqu'au F5).
+                var open = WamaApp.isOpenStatus(data.status);
+                if (open && data.status === WamaApp.elementStatus(card)) {{
                     var fill = card.querySelector('.wama-progress-fill');
                     if (fill) fill.style.width = (data.progress || 0) + '%';
                     return;
                 }}
-                _poller.stop(id);
-                fetch(_cardUrl.replace('/0/', '/' + id + '/'))
-                    .then(function (r) {{ return r.ok ? r.text() : null; }})
-                    .then(function (html) {{
-                        if (!html) return;
-                        var tpl = document.createElement('template');
-                        tpl.innerHTML = html.trim();
-                        if (tpl.content.firstElementChild) card.replaceWith(tpl.content.firstElementChild);
-                    }});
+                if (!open) _poller.stop(id);
+                WamaApp.fetchCard(_cardUrl, id).then(function (fresh) {{
+                    if (fresh) card.replaceWith(fresh);
+                }});
             }},
         }});
         var _pollRunning = function () {{
-            qp.querySelectorAll('.wama-card[data-status="RUNNING"]').forEach(function (c) {{
-                if (c.dataset.id) _poller.start(c.dataset.id);
+            qp.querySelectorAll('.wama-card[data-id]').forEach(function (c) {{
+                if (WamaApp.isCardOpen(c)) _poller.start(c.dataset.id);
             }});
         }};
         _pollRunning();
@@ -891,7 +889,7 @@ manifeste) et les noms de champs varient — et chaque champ ABSENT du modèle g
 silence (Django rend '' sur un attribut manquant : la card reste juste, jamais cassée).
 On ne corrige JAMAIS ce fichier dans la jumelle : on corrige le générateur et on RÉGÉNÈRE.{{% endcomment %}}
 <div class="job-card card bg-body border-secondary wama-card {{% if in_batch %}}mb-1 wcv3--batch-child{{% else %}}mb-2{{% endif %}}"
-     data-id="{{{{ elem.id }}}}" data-status="{{{{ elem.status }}}}"
+     data-id="{{{{ elem.id }}}}" data-status="{{{{ elem.shown_state|default:elem.status }}}}" data-element-status="{{{{ elem.status }}}}"
      data-preview-url="{{% url 'common:unified_preview' '{surface}' elem.id %}}">
   <div class="card-body py-2">
     <div class="wcv3-head">#{{{{ elem.id }}}}<span class="sep">·</span>{{{{ elem.created_at|date:"d/m H:i" }}}}</div>

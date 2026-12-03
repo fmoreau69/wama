@@ -70,6 +70,20 @@
         var dropMedia = null;
         function drop() { if (dropMedia) { dropMedia(); dropMedia = null; } }
 
+        /** Les pics d'un long fichier, redemandés jusqu'à ce que leur calcul soit fini (`ctx.peaks`, la
+         *  demande de la ligne de temps) — tant que CE lecteur est montré. */
+        function awaitPeaks(box) {
+            setTimeout(function () {
+                if (!box || box.isConnected === false || box.parentNode !== playerHost) return;
+                ctx.peaks(role, true).then(function (d) {
+                    if (box.parentNode !== playerHost) return;
+                    if (d && d.status === 'pending') awaitPeaks(box);
+                    else if (d && d.peaks) Player.setPeaks(playerId, d.peaks);
+                    else Player.waveSaid(playerId, 'failed');
+                }).catch(function () { Player.waveSaid(playerId, 'failed'); });
+            }, 2500);
+        }
+
         /** `start` : l'instant de l'axe où ce média COMMENCE (une version rendue dans la page qui suit
          *  les repères d'une partition, `WamaMidiPlayer.render`, 2026-11-15) — son suiveur est
          *  décalé d'autant ; 0 pour un média qui commence avec l'axe.
@@ -88,7 +102,10 @@
             drop();
             playerHost.textContent = '';
             var full = bust ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'v=' + Date.now() : url;
-            Player.inject(full, playerId, playerHost, { height: Number(options.height) || 64 });
+            // Un long fichier dont les pics se calculent encore : il se lit déjà, l'onde suivra.
+            var waiting = (serverPeaks && serverPeaks.peaks_status) || '';
+            Player.inject(full, playerId, playerHost, { height: Number(options.height) || 64, wave: waiting });
+            if (waiting === 'pending') awaitPeaks(playerHost.firstChild);
             // Les pics d'abord : le lecteur dessine l'onde SANS télécharger un long fichier.
             if (serverPeaks && serverPeaks.peaks) Player.setPeaks(playerId, serverPeaks.peaks);
             var media = Player.getAudio(playerId);

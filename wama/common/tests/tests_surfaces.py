@@ -3942,8 +3942,140 @@ class TrackLanesTest(SimpleTestCase):
                          out[5:7], 'a main track never analysed gives way to the first that has rows')
         self.assertEqual(['audio.bars', 180.5, 200, 180.5], out[7:11])
         self.assertEqual([['audio.parts', 12, 'lecture…']], out[11], 'folded lanes are not read')
-        self.assertEqual([['audio.parts', 4, '', 4], ['audio.bars', None, 'analyse en échec', 0],
-                          ['audio.chords', 9000, 'zoomer pour tout voir', 4]], out[12])
+        self.assertEqual([['audio.parts', 4, '', 4], ['audio.bars', None, 'analyse en échec', 0]], out[12],
+                         'a track whose analysis was never asked has nothing to show')
+
+    #: A transcript : its sentences are the main track, under the turns of speech, above the words.
+    SPEECH = """var turns = {key: 'turns', label: 'Tours de parole'},
+                    lines = {key: 'lines', label: 'Phrases', parent: 'turns'},
+                    words = {key: 'words', label: 'Mots', parent: 'lines'},
+                    talk = {main: 'lines', held: true, tracks: [turns, lines, words]};
+                function shownIn(marks, chosen, rows) {
+                  return marks.tracks.filter(function (t) { return Z.isShown(marks, chosen, t, rows); })
+                                     .map(function (t) { return t.key; });
+                }"""
+
+    def test_by_default_the_highest_level_that_cuts_the_media_is_shown(self):
+        """2026-12-03 (Fabien : « afficher par défaut le plus haut niveau de segments […] les tours de
+        paroles s'ils ont été calculés, sinon les phrases »). From the root of the parents of the main
+        track down to it, the first one that CUTS : speakers never computed are one single run."""
+        out = self._eval(self.SPEECH + """
+            var parts = {key: 'a.parts', label: 'Parties', count: 1}, bars = {key: 'a.bars', label: 'Mesures', count: 90};
+            var song = {main: 'a.parts', held: true, tracks: [bars, parts]};
+            var loop = {main: 'x', held: true, tracks: [{key: 'x', label: 'X', parent: 'y'}, {key: 'y', label: 'Y', parent: 'x'}]};
+            return [shownIn(talk, {}, {}), shownIn(talk, {}, {turns: {total: 12}}), shownIn(talk, {}, {turns: {total: 1}}),
+                    shownIn(talk, {}, {turns: {error: true}}), shownIn(talk, {}, {turns: {status: 'failed'}}),
+                    shownIn(talk, {}, {turns: {total: 1}, lines: {total: 1}}),
+                    shownIn(song, {}, {}), shownIn(loop, {}, {}),
+                    Z.headline(talk), Z.headline(talk, {turns: {total: 12}}), Z.headline(talk, {turns: {total: 1}, lines: {total: 80}})];
+        """)
+        self.assertEqual([['turns'], ['turns'], ['lines'], ['lines'], ['lines'], ['lines'], ['a.parts']], out[:7],
+                         'a main track without a parent is its own level : composer, converter, cam_analyzer')
+        self.assertEqual(1, len(out[7]), 'a loop of parents ends')
+        self.assertEqual(['Ligne de temps — Phrases · + 2 pistes', 'Ligne de temps — Tours de parole · 12 · + 2 pistes',
+                          'Ligne de temps — Phrases · 80 · + 2 pistes'], out[8:],
+                         'folded, nothing is read : the title names what is stated, then what is shown')
+
+    def test_every_track_can_be_shown_or_withdrawn_the_default_one_included(self):
+        out = self._eval(self.SPEECH + """
+            var rows = {turns: {total: 12}};
+            return [shownIn(talk, {turns: false}, rows), shownIn(talk, {turns: false, words: true}, rows),
+                    shownIn(talk, {lines: true}, rows),
+                    shownIn({main: 'p', held: true, tracks: [{key: 'p', label: 'P', status: 'none'}]}, {p: true}, {})];
+        """)
+        self.assertEqual([[], ['words'], ['turns', 'lines'], []], out,
+                         'a choice stands ; a track without rows is never shown')
+
+    def test_what_is_withdrawn_on_one_card_never_empties_the_next_ones(self):
+        out = self._eval(self.SPEECH + """
+            return [Z.opening(talk, {}), Z.opening(talk, {turns: false}), Z.opening(talk, {turns: false, lines: true}),
+                    Z.opening(talk, {turns: false, 'work.parts': true})];
+        """)
+        self.assertEqual([{}, {}, {'turns': False, 'lines': True}, {'work.parts': True}], out)
+
+    def test_a_view_of_the_whole_follows_a_duration_that_grows(self):
+        """The marks arrive page after page, then the medium : a view set on the first page would keep
+        showing it alone. A view the user zoomed stays where it is."""
+        source = (Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-timeline.js').read_text(encoding='utf-8')
+        body = source[source.index('        function clampView() {'):source.index('        function updateZoomLabel')]
+        out = self._eval("var D = 0, o = {window: 'all'}, minView = 0.5, viewStart = 0, viewDur = 0, boundTo = 0;"
+                         "function fullDur() { return D; }" + body + """
+            function at(d) { D = d; clampView(); return [viewStart, viewDur]; }
+            var out = [at(0), at(40), at(100)];
+            viewStart = 10; viewDur = 20; out.push(at(300));
+            o = {}; viewStart = 0; viewDur = 300; out.push(at(400));
+            return out;""")
+        self.assertEqual([[0, 0], [0, 40], [0, 100], [10, 20], [0, 300]], out)
+
+    def test_a_long_track_is_read_to_its_end_page_after_page(self):
+        """2026-12-03 (cards #135 and #142 : « toute une partie est noire sur toute la fin ») : only the
+        first page of a track was read — 2 000 of 2 428 sentences, 2 000 of 20 910 words. The rest is
+        asked page after page ; what is not read yet is SAID (`until`), never shown as empty."""
+        out = self._eval(self.SPEECH + """
+            var some = [{rank: 0, mark: {start: 0, end: 4}}, {rank: 1, mark: {start: 4, end: 9}}];
+            function lane(row) {
+              row.entries = some;
+              var l = Z.lanes(talk, {turns: false, words: true}, {words: row})[0];
+              return [l.until, l.note];
+            }
+            return [Z.query('words'), Z.query('words', null, true, 2000), Z.query('words', [1, 5], true),
+                    lane({total: 2}), lane({total: 8, partial: true, progress: 0.25}),
+                    lane({total: 8, partial: true}), lane({total: 90000, partial: true, windowed: true}),
+                    Z.readUntil([], true), Z.readUntil([{mark: {time: 3}}], true),
+                    Z.extentOf(talk, null), Z.extentOf(talk, null, {words: {entries: some}}),
+                    Z.lanes(talk, {turns: false, words: true}, {words: {entries: [], total: 0}})[0].note];
+        """)
+        self.assertEqual(['?track=words', '?track=words&poll=1&offset=2000&limit=5000',
+                          '?track=words&start=1&end=5&poll=1'], out[:3])
+        self.assertEqual([[None, ''], [9, 'lecture… 25 %'], [9, 'lecture interrompue'],
+                          [9, 'zoomer pour tout voir'], 0, 3,
+                          0, 9, 'rien à montrer'], out[3:],
+                         'a sound not loaded yet has no duration : what is read gives the line its length')
+
+    def test_the_mounted_zone_reads_every_page_then_falls_to_the_level_that_cuts(self):
+        """The whole brick, on a fake route : one run of speech → the sentences are read too, in three
+        pages, and the lane ends with all of them."""
+        self.engine.eval("""
+            function node() { return {style: {}, attrs: {}, children: [], classList: {toggle: function () {}, add: function () {}, remove: function () {}},
+              setAttribute: function (k, v) { this.attrs[k] = v; }, addEventListener: function (n, f) { this['on' + n] = f; },
+              appendChild: function (c) { this.children.push(c); return c; }, isConnected: true}; }
+            var document = {createElement: node}, kept = {}, asked = [], mounted = null;
+            window.localStorage = {getItem: function (k) { return kept[k] || null; }, setItem: function (k, v) { kept[k] = v; }};
+            T.mount = function (host, cfg) { mounted = cfg; return {redraw: function () {}, tools: null}; };
+            function page(from, n) { var out = []; for (var i = from; i < from + n; i++) out.push({rank: i, mark: {start: i, end: i + 1}}); return out; }
+            function fetch(path) {
+              asked.push(path);
+              var d = path.indexOf('track=turns') >= 0 ? {marks: page(0, 1), total: 1, next_offset: null}
+                : path.indexOf('offset=4') >= 0 ? {marks: page(4, 1), total: 5, next_offset: null}
+                : path.indexOf('offset=3') >= 0 ? {marks: page(3, 1), total: 5, next_offset: 4}
+                : {marks: page(0, 3), total: 5, next_offset: 3};
+              return Promise.resolve({json: function () { return d; }});
+            }""")
+        self.engine.eval(self.SPEECH + """
+            var zone = Z.mount(node(), {marks: talk, url: '/marks', axis: function () { return {}; }}); zone.open();""")
+        self.engine.eval('0')            # the promises settle between two evaluations
+        out = self._eval("return [asked, mounted.tracks().map(function (l) { return [l.key, l.entries.length, l.until]; }), kept['wama.timeZone.open']];")
+        self.assertEqual(['/marks?track=turns', '/marks?track=lines', '/marks?track=lines&poll=1&offset=3&limit=5000',
+                          '/marks?track=lines&poll=1&offset=4&limit=5000'], out[0])
+        self.assertEqual([['lines', 5, None]], out[1], 'read to its end')
+        self.assertEqual('1', out[2])
+
+    def test_the_window_of_the_zoom_is_resized_by_its_edges(self):
+        """2026-12-03 (Fabien : « pouvoir aussi la redimensionner au clic souris aux limites ») : an edge
+        pulled leaves the other in place ; the body moves the window ; out of it, it comes there."""
+        out = self._eval("""
+            var grips = [9, 10.5, 15, 19.5, 21, 30].map(function (t) { return T.windowGrip(t, 10, 10, 1); });
+            var narrow = [10, 10.5, 11].map(function (t) { return T.windowGrip(t, 10, 1, 5); });
+            function pull(grip, from, to) { return T.draggedWindow({grip: grip, t: from, start: 10, dur: 10}, to, 0.5, 60); }
+            return [grips, narrow, pull('start', 10, 4), pull('start', 10, 99), pull('start', 10, -9),
+                    pull('end', 20, 40), pull('end', 20, 0), pull('end', 20, 99),
+                    pull('body', 15, 25), pull('body', 15, 99), pull('', 0, 40)];
+        """)
+        self.assertEqual(['start', 'start', 'body', 'end', 'end', ''], out[0])
+        self.assertEqual(['start', 'body', 'end'], out[1], 'a narrow window keeps a body to hold')
+        self.assertEqual([{'start': 4, 'dur': 16}, {'start': 19.5, 'dur': 0.5}, {'start': 0, 'dur': 20},
+                          {'start': 10, 'dur': 30}, {'start': 10, 'dur': 0.5}, {'start': 10, 'dur': 50},
+                          {'start': 20, 'dur': 10}, {'start': 50, 'dur': 10}, {'start': 35, 'dur': 10}], out[2:])
 
 
 class DataPluginBricksTest(SimpleTestCase):

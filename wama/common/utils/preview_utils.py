@@ -57,7 +57,7 @@ def file_face(url, path=None, name=None):
     data = {'name': name, 'url': url,
             'mime_type': guess_mime_type(name) or 'application/octet-stream'}
     if os.path.splitext(name)[1].lower() not in OFFICE_TEXT_EXTENSIONS:
-        return data
+        return _by_content(data)
     path = path or _local_media_path(url)
     if not path:
         return data
@@ -166,54 +166,81 @@ def _media_rel(url):
 
 def _local_media_path(url):
     """Chemin disque d'une URL de MEDIA (absolue ou non, `?v=` toléré), ou None."""
-    from django.conf import settings
     rel = _media_rel(url)
     if rel is None:
         return None
-    local = os.path.join(str(settings.MEDIA_ROOT), rel)
+    local = _media_abs(rel)
     return local if os.path.isfile(local) else None
 
 
-def _add_server_peaks(data):
-    """PICS d'onde calculés SERVEUR pour un audio trop lourd pour le navigateur (2026-10-04).
+def _media_abs(rel):
+    """Le chemin disque d'un chemin relatif à MEDIA_ROOT — l'écriture d'`_media_rel`."""
+    from django.conf import settings
+    return os.path.join(str(settings.MEDIA_ROOT), str(rel))
+
+
+def _by_content(data):
+    """Le type d'une face qui montre un FICHIER, jugé par ce que le fichier CONTIENT quand son
+    extension dit « vidéo » (2026-12-03, card #2352 : un enregistrement du micro, `.webm` sans
+    image, montré par le lecteur vidéo au lieu du lecteur commun) — `mime_utils.content_mime_type`.
+    Appliqué à toute face de fichier : l'adapter d'une app n'a rien à savoir."""
+    if data and str(data.get('mime_type') or '').startswith('video/'):
+        path = _local_media_path(data.get('url'))
+        if path:
+            from .mime_utils import content_mime_type
+            data['mime_type'] = content_mime_type(path, data['mime_type'])
+    return data
+
+
+def _add_server_peaks(data, *, poll=False):
+    """PICS d'onde du SERVEUR pour un audio trop lourd pour le navigateur (2026-10-04).
 
     Constat de Fabien : la card YuE2 n'affichait pas son onde, les plus anciennes si. Une chanson
     de 3:52 en flottant 32 bits à 48 kHz pèse 89 Mo — au-delà de la borne de décodage du lecteur,
     qui se rabattait sur une simple ligne de temps ; les sorties de 30 s (5 Mo) passaient.
     Le front DESSINAIT déjà des pics fournis (`wama-inspector.js`, `setPeaks`) : seule la face
-    « pendant » en publiait. Brique de calcul commune (`waveform.compute_peaks`, ffmpeg, uint8),
-    mise en cache par (fichier, date). Additif : un petit fichier reste décodé par le navigateur."""
+    « pendant » en publiait. Additif : un petit fichier reste décodé par le navigateur.
+
+    JAMAIS calculés dans la requête (2026-12-03, Fabien : « quand je clique sur l'onglet entrée, le
+    temps de chargement est très long, d'autant plus pour un audio long ») : ffmpeg y décodait tout
+    le fichier, 24 s pour 93 Mo et 34 s pour 129 Mo, et son résultat expirait au bout d'un jour. Ce
+    sont les PICS FINS communs (`waveform.dense_peaks`), rangés à côté du média par une tâche, une
+    fois par version — ramenés à la résolution de l'aperçu. Pas encore prêts : `peaks_status` le
+    dit (`pending`, `failed`), la face part tout de suite et la page redemande (`poll`)."""
     if not data or data.get('peaks') or not str(data.get('mime_type') or '').startswith('audio/'):
         return
-    path = _local_media_path(data.get('url'))
-    try:
-        if not path or os.path.getsize(path) <= CLIENT_DECODE_LIMIT_BYTES:
-            return
-        key = f'wama_preview_peaks:{path}:{int(os.path.getmtime(path))}'
-    except OSError:
+    rel = _media_rel(data.get('url'))
+    if not rel or not needs_server_peaks(rel):
         return
-    from django.core.cache import cache
-    entry = cache.get(key)
-    if entry is None:
-        from .waveform import compute_peaks
-        peaks, duration = compute_peaks(path, buckets=800, dtype='uint8', with_duration=True)
-        entry = {'peaks': list(peaks or []), 'duration': duration}
-        if entry['peaks']:
-            cache.set(key, entry, 86400)
-    if entry.get('peaks'):
-        data['peaks'] = entry['peaks']
-        data.setdefault('duration', entry.get('duration'))
+    from .video_compat import original_of_copy
+    from .waveform import preview_peaks
+    state = preview_peaks(original_of_copy(rel) or rel, retry_failed=not poll)
+    if state.get('peaks'):
+        data['peaks'] = state['peaks']
+        data.setdefault('duration', state.get('duration'))
+    elif state['status'] in ('pending', 'failed'):
+        data['peaks_status'] = state['status']
+
+
+def needs_server_peaks(rel) -> bool:
+    """Un audio de MEDIA (chemin relatif) trop lourd pour que le navigateur en dessine l'onde."""
+    try:
+        return os.path.getsize(_media_abs(rel)) > CLIENT_DECODE_LIMIT_BYTES
+    except OSError:
+        return False
 
 
 def server_peaks(url: str):
     """`{peaks, duration}` de l'audio servi à `url` quand il est trop lourd pour le navigateur —
-    la même règle et le même cache que l'aperçu (`_add_server_peaks`) ; None sinon (petit fichier
-    décodé par le lecteur, pas un audio). Lu par les SURFACES (brique `media_transport`,
-    2026-10-15) : une page d'édition n'a pas à refaire l'aperçu pour avoir l'onde."""
+    la même règle et les mêmes pics que l'aperçu (`_add_server_peaks`), ou `{peaks_status}` tant
+    qu'ils se calculent ; None sinon (petit fichier décodé par le lecteur, pas un audio). Lu par les
+    SURFACES (brique `media_transport`, 2026-10-15) : une page d'édition n'a pas à refaire l'aperçu
+    pour avoir l'onde."""
     from .mime_utils import guess_mime_type
-    data = {'url': url, 'mime_type': guess_mime_type(url or '')}
+    data = _by_content({'url': url, 'mime_type': guess_mime_type(url or '')})
     _add_server_peaks(data)
-    return {'peaks': data['peaks'], 'duration': data.get('duration')} if data.get('peaks') else None
+    return {name: data[name] for name in ('peaks', 'duration', 'peaks_status')
+            if data.get(name)} or None
 
 
 def _input_port_group(app_name):
@@ -1209,7 +1236,7 @@ def unified_preview(request, app_name: str, pk: int):
         # Mesuré le 2026-10-12 : l'anonymizer dont l'entrée a été LIBÉRÉE levait ici, et le 500
         # privait l'élément de sa SORTIE, qui existait.
         try:
-            preview_data = _input_preview(app_name, instance, request)
+            preview_data = _by_content(_input_preview(app_name, instance, request))
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : face Entrée indisponible : {exc}")
             preview_data = None
@@ -1295,7 +1322,8 @@ def unified_preview(request, app_name: str, pk: int):
         if shown:
             from wama.common.utils.media_marks import card_face_marks
             entered = _media_rel(preview_data.get('url')) if has_input else None
-            marks = card_face_marks(instance, shown, axis=shown == entered)
+            marks = card_face_marks(instance, shown, axis=shown == entered,
+                                    retry_failed=not request.GET.get('poll'))
             if marks:
                 # Où la page lit leurs lignes — et, pour qui peut MODIFIER l'élément, où elle pose
                 # un geste : l'adresse se DIT, la page ne la reconstruit pas.
@@ -1305,7 +1333,7 @@ def unified_preview(request, app_name: str, pk: int):
                 if can_edit(_viewer(request), instance):
                     marks['edit_url'] = reverse('common:api_marks_edit', args=[app_name, pk])
                 data['marks'] = marks
-        _add_server_peaks(data)
+        _add_server_peaks(data, poll=bool(request.GET.get('poll')))
         with_playback_copy(data, request)
         data['sides'] = sides
         return JsonResponse(data)

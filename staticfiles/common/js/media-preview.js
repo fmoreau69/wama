@@ -400,29 +400,22 @@
      *  plus ce que le magnéto commun a de plus (pas, arrière, arrêt). */
     const VIDEO_STRIP = { strip: true, step: true, reverse: true, stop: true, position: true,
                           volume: true };
+    /** Les mêmes, à la largeur d'une card ou du volet (2026-12-03) : lecture, position, temps, vitesse,
+     *  volume — ce qu'y montraient les contrôles natifs. */
+    const VIDEO_STRIP_INLINE = { strip: true, position: true, volume: true };
 
-    /** Une vidéo de la visionneuse, SANS ses contrôles natifs : sur un axe tenu par sa boîte, la
-     *  bande fine du transport commun dessous (`WamaTransport`, ses touches restant celles de la
-     *  visionneuse). Le reste des contrôles natifs, à parité : un clic sur l'image lit ou arrête,
-     *  un double-clic et ⛶ passent à tout l'écran (la bande y reste), l'image dans l'image quand
-     *  le navigateur l'offre. Sans le transport (banc sans le module) : les contrôles natifs. */
-    function _videoWithStrip(video) {
-        const box = document.createElement('div');
-        box.className = 'wama-viewer-video';
-        box.appendChild(video);
-        // Le clic sur l'image (lecture/pause) est porté par l'attache ; il se tait quand la vidéo
-        // retombe sur ses contrôles natifs.
-        const axis = playOnAxis(box, [{ el: video, opts: { toggle: true } }]);
-        if (!axis || !window.WamaTransport) {
-            video.controls = true;
-            return box;
-        }
+    /** La BANDE FINE posée sur `axis` : le transport commun, ses touches laissées à l'hôte, et les
+     *  outils qu'on lui ajoute (`tool`). Elle garde ses gestes : un double-clic sur un bouton n'ouvre
+     *  pas la visionneuse. null sans le transport. */
+    function _stripOn(axis, options) {
+        if (!axis || !window.WamaTransport) return null;
         const strip = document.createElement('div');
         strip.className = 'wama-viewer-strip';
         const host = document.createElement('div');
         strip.appendChild(host);
-        window.WamaTransport.mount(host, { axis: axis, keys: false, options: VIDEO_STRIP });
-        const tool = function (icon, title, act) {
+        window.WamaTransport.mount(host, { axis: axis, keys: false, options: options });
+        strip.addEventListener('dblclick', function (e) { e.stopPropagation(); });
+        strip.tool = function (icon, title, act) {
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'btn btn-sm btn-outline-emphasis';
@@ -432,25 +425,53 @@
             strip.appendChild(b);
             return b;
         };
+        return strip;
+    }
+
+    /** Une vidéo de l'aperçu (la visionneuse ; `inline` : une card, le volet, l'échange), SANS ses contrôles natifs : sur un axe tenu par sa boîte, la
+     *  bande fine du transport commun dessous (`WamaTransport`, ses touches restant celles de la
+     *  visionneuse). Le reste des contrôles natifs, à parité : un clic sur l'image lit ou arrête,
+     *  un double-clic et ⛶ passent à tout l'écran (la bande y reste), l'image dans l'image quand
+     *  le navigateur l'offre. En ligne, le double-clic reste celui de l'aperçu : il ouvre la
+     *  visionneuse. Sans le transport (banc sans le module) : les contrôles natifs. */
+    function _videoWithStrip(video, inline) {
+        const box = document.createElement('div');
+        box.className = 'wama-viewer-video' + (inline ? ' is-inline' : '');
+        box.appendChild(video);
+        // Le clic sur l'image (lecture/pause) est porté par l'attache ; il se tait quand la vidéo
+        // retombe sur ses contrôles natifs.
+        const axis = playOnAxis(box, [{ el: video, opts: { toggle: true } }]);
+        const strip = _stripOn(axis, inline ? VIDEO_STRIP_INLINE : VIDEO_STRIP);
+        if (!strip) {
+            video.controls = true;
+            return box;
+        }
         const full = function () {
             if (document.fullscreenElement === box) document.exitFullscreen();
             else if (box.requestFullscreen) box.requestFullscreen().catch(function () {});
         };
-        if (document.pictureInPictureEnabled) {
-            tool('fa-clone', "Image dans l'image", function () {
+        if (document.pictureInPictureEnabled && !inline) {
+            strip.tool('fa-clone', "Image dans l'image", function () {
                 if (document.pictureInPictureElement === video) document.exitPictureInPicture();
                 else video.requestPictureInPicture().catch(function () {});
             });
         }
-        const fullBtn = tool('fa-expand', 'Tout l’écran (double-clic sur l’image)', full);
+        const fullBtn = strip.tool('fa-expand', inline ? 'Tout l’écran' : 'Tout l’écran (double-clic sur l’image)', full);
         // L'icône dit l'état, comme celle des contrôles natifs (sortie par Échap aussi).
         box.addEventListener('fullscreenchange', function () {
             fullBtn.querySelector('i').className = 'fas '
                 + (document.fullscreenElement === box ? 'fa-compress' : 'fa-expand');
         });
-        video.addEventListener('dblclick', full);
+        if (!inline) video.addEventListener('dblclick', full);
         box.appendChild(strip);
         return box;
+    }
+
+    /** Le lecteur commun que montre `host` se prépare sans jouer : son onde se dessine. */
+    function _wakeSound(host) {
+        const P = window.WamaAudioPlayer;
+        const box = host.querySelector ? host.querySelector('.wama-audio-player[id^="audioPlayer_"]') : null;
+        if (box && P && P.ensureInit) P.ensureInit(box.id.replace('audioPlayer_', ''));
     }
 
     /** L'axe de ce que montre `host` (lui-même ou ce qu'il contient), ou null. */
@@ -581,6 +602,7 @@
      *  HORS du DOM et jouait encore après avoir disparu (2026-10-15). */
     function _releaseHost(host) {
         if (!host || !host.querySelectorAll) return;
+        _faceArrived(host);
         _dropAxes(host);
         host.querySelectorAll('video, audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
         const player = host.querySelector('.wama-audio-player[id^="audioPlayer_"]');
@@ -588,6 +610,99 @@
                 && window.WamaAudioPlayer.current && window.WamaAudioPlayer.current(player.id.replace('audioPlayer_', ''))) {
             window.WamaAudioPlayer.release(player.id.replace('audioPlayer_', ''));
         }
+    }
+
+    // ── L'onglet cliqué RÉPOND tout de suite (2026-12-03, Fabien : « soit on débloque, soit on
+    // affiche l'onglet avec l'information du chargement ») : il devient l'onglet actif et tourne, la
+    // face d'avant s'efface derrière « Chargement… » ; un échec se dit et rend l'onglet d'avant. Le
+    // même pour la card, le volet, l'échange et la visionneuse.
+    /** Marque l'onglet `side` de `bar` (la rangée `sidesBar`) actif — `busy` : en chargement. */
+    function _markTab(bar, side, busy) {
+        if (!bar || !bar.querySelectorAll) return '';
+        let label = '';
+        bar.querySelectorAll('.wama-face-tab').forEach(function (b) {
+            const on = b.getAttribute('data-side') === side;
+            if (on) label = b.getAttribute('data-label') || '';
+            b.classList.toggle('is-active', on);
+            b.classList.toggle('is-busy', on && !!busy);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        return label;
+    }
+    function _faceNote(stage, text, failed) {
+        let note = stage.querySelector('.wama-face-note');
+        if (!note) {
+            note = document.createElement('div');
+            note.className = 'wama-face-note';
+            note.setAttribute('role', 'status');
+            const bar = stage.querySelector('.wama-face-tabs');
+            stage.insertBefore(note, bar ? bar.nextSibling : stage.firstChild);
+        }
+        note.classList.toggle('is-failed', !!failed);
+        note.innerHTML = '<i class="fas ' + (failed ? 'fa-triangle-exclamation' : 'fa-spinner fa-spin') + '"></i> ';
+        const words = document.createElement('span');
+        words.textContent = text;
+        note.appendChild(words);
+    }
+    function _faceLoading(bar, stage, side) {
+        const label = _markTab(bar, side, true);
+        if (!stage) return;
+        stage.classList.add('is-face-loading');
+        _faceNote(stage, 'Chargement' + (label ? ' de « ' + label + ' »' : '') + '…', false);
+    }
+    /** La face demandée n'est pas venue : c'est dit, et l'onglet de la face encore montrée revient. */
+    function _faceFailed(bar, stage, back) {
+        const asked = bar && bar.querySelector ? bar.querySelector('.wama-face-tab.is-busy') : null;
+        const label = asked ? asked.getAttribute('data-label') : '';
+        _markTab(bar, back, false);
+        if (!stage) return;
+        stage.classList.remove('is-face-loading');
+        _faceNote(stage, (label ? '« ' + label + ' » : ' : '') + 'aperçu indisponible pour le moment.', true);
+    }
+    /** Une face arrive dans `stage` : plus rien n'y charge. */
+    function _faceArrived(stage) {
+        if (stage.classList) stage.classList.remove('is-face-loading');
+        const note = stage.querySelector && stage.querySelector('.wama-face-note');
+        if (note && note.remove) note.remove();
+    }
+
+    // ── L'ONDE d'un son que le SERVEUR dessine (`data.peaks`, un long fichier) ───────────────────
+    /** Le lecteur commun de la face son `data` : il sait d'avance si ses pics se calculent encore. */
+    function _soundPlayer(data, playerId, options) {
+        return window.WamaAudioPlayer.create(data.url, playerId,
+            Object.assign({ wave: data.peaks_status || '' }, options));
+    }
+    /** Dessine l'onde de la face son `data`, son lecteur une fois dans la page — tout de suite si les
+     *  pics sont là ; sinon la page les REDEMANDE tant que le lecteur y est (`?poll=1` : sans relancer
+     *  un calcul en échec). Le son se lit en attendant. */
+    const PEAKS_EVERY_MS = 3000, PEAKS_TRIES = 200;
+    function _drawSound(data, playerId) {
+        const P = window.WamaAudioPlayer, App = window.WamaApp;
+        if (!P || !P.setPeaks) return;
+        if (Array.isArray(data.peaks) && data.peaks.length) { P.setPeaks(playerId, data.peaks); return; }
+        if (data.peaks_status !== 'pending' || !data._baseUrl || !App || !App.Poller) return;
+        const box = document.getElementById('audioPlayer_' + playerId);
+        let tries = 0;
+        // Le volet et la visionneuse reprennent le même identifiant pour chaque son : on ne dessine
+        // que sur CE lecteur.
+        const here = function () { return document.getElementById('audioPlayer_' + playerId) === box; };
+        const gone = function () { if (here() && P.waveSaid) P.waveSaid(playerId, 'failed'); };
+        const poller = new App.Poller({
+            urlTemplate: function () {
+                if (box && here() && tries++ < PEAKS_TRIES) return faceUrl(data._baseUrl, data.side || 'input') + '&poll=1';
+                poller.stop('peaks');
+                gone();
+                return null;
+            },
+            interval: PEAKS_EVERY_MS,
+            onData: function (id, d) {
+                if (d && d.peaks_status === 'pending') return;
+                poller.stop('peaks');
+                if (!here()) return;
+                if (d && d.peaks) P.setPeaks(playerId, d.peaks); else gone();
+            },
+        });
+        poller.start('peaks');
     }
 
     // Rendu INLINE compact d'un aperçu média (≠ visionneuse). Données = JSON de
@@ -618,7 +733,7 @@
         if (mime.indexOf('image/') === 0) {
             media = '<img src="' + u + '" alt="" class="wama-inspector-preview-media" style="max-width:100%;max-height:220px;border-radius:6px;">';
         } else if (mime.indexOf('video/') === 0) {
-            media = '<video src="' + u + '" controls ' + (autoplay ? 'autoplay muted ' : '') +
+            media = '<video src="' + u + '" playsinline ' + (autoplay ? 'autoplay muted ' : '') +
                 'class="wama-inspector-preview-media" style="max-width:100%;max-height:220px;border-radius:6px;"></video>';
         } else if (mime.indexOf('audio/') === 0) {
             const player = window.WamaAudioPlayer;
@@ -628,13 +743,11 @@
                 const pid = (host.dataset && host.dataset.playerId) || 'insp';
                 host.innerHTML = '';
                 try {
-                    host.appendChild(player.create(url, pid, { autoplay: !!autoplay }));
+                    host.appendChild(_soundPlayer(data, pid, { autoplay: !!autoplay }));
                     // Pics serveur (common/utils/waveform.compute_peaks) : onde dessinée SANS décoder
                     // (fichiers longs) ou qui se CONSTRUIT (streaming « pendant »). setPeaks normalise
                     // l'échelle uint8→0-1. Additif : sans data.peaks, comportement inchangé.
-                    if (Array.isArray(data.peaks) && data.peaks.length && player.setPeaks) {
-                        player.setPeaks(pid, data.peaks);
-                    }
+                    _drawSound(data, pid);
                 }
                 catch (e) { host.innerHTML = '<audio src="' + u + '" controls ' + (autoplay ? 'autoplay ' : '') + 'style="width:100%;"></audio>'; }
                 _previewCaption(host, name);
@@ -721,13 +834,20 @@
                 '<i class="fas fa-external-link-alt"></i> Ouvrir</a>';
         }
         host.innerHTML = '<div class="wama-inspector-preview text-center">' + media + '</div>';
+        // Une VIDÉO en ligne a la bande fine de la visionneuse (2026-12-03, Fabien : « est-ce que
+        // tout est bien aligné au niveau des outils de preview ? ») — elle gardait les contrôles du
+        // navigateur, seule de tout l'aperçu avec Comparer.
+        const video = host.querySelector('video.wama-inspector-preview-media');
+        if (video) {
+            const mark = document.createComment('');
+            video.parentNode.replaceChild(mark, video);
+            mark.parentNode.replaceChild(_videoWithStrip(video, true), mark);
+        }
         // Une face qui porte une SURCOUCHE (la « Détection » de l'anonymizer, 2026-10-05) : les
         // détections dessinées par-dessus le média, sur l'image qu'il montre.
         if (data.overlay && window.WamaPreviewOverlay) {
             window.WamaPreviewOverlay.attach(host.querySelector('.wama-inspector-preview-media'), data.overlay);
         }
-        const video = host.querySelector('video.wama-inspector-preview-media');
-        if (video) playOnAxis(video, [{ el: video }]);
         _previewCaption(host, name, data);
     }
 
@@ -989,8 +1109,8 @@
     // ── Comparer : la SORTIE superposée à la RÉFÉRENCE, un curseur (2026-10-06) ──────────────
     // Commun au volet et à la modale (la modale juxtaposait deux vidéos ; Fabien : « une
     // superposition avec le slider comme dans le volet »). Images ou vidéos : le calque Sortie est
-    // rogné depuis la gauche, les deux médias ont la même géométrie ; deux vidéos jouent ensemble
-    // (la référence porte les contrôles) ; la référence porte sa surcouche (détections dessinées).
+    // rogné depuis la gauche, les deux médias ont la même géométrie ; deux vidéos jouent ensemble,
+    // commandées par la bande fine commune posée dessous (2026-12-03) ; la référence porte sa surcouche (détections dessinées).
     // Les deux vidéos SUIVENT un même axe (2026-11-05) : jusque-là la sortie suivait la référence,
     // recalée au-delà de 120 ms seulement — mesuré sur le banc de l'aperçu, une image d'écart
     // pouvait durer toute la lecture, et rester à l'arrêt.
@@ -1005,12 +1125,8 @@
         const label = escapeHtml(baseLabel || 'Entrée');
         if (isVideo) {
             wrap.innerHTML =
-                '<video class="wama-compare-base" src="' + escapeHtml(inD.url) + '" controls muted playsinline></video>' +
-                // Le calque porte AUSSI les contrôles (2026-10-06) : il couvrait ceux de la référence sur
-                // toute la partie rognée. Il ne capte aucun clic (`pointer-events: none`) et a la boîte
-                // de la référence : on voit ses contrôles, on clique ceux de la référence, juste dessous ;
-                // les deux vidéos étant synchronisées, l'état montré est le même.
-                '<div class="wama-compare-top"><video src="' + escapeHtml(outD.url) + '" controls muted playsinline></video></div>' +
+                '<video class="wama-compare-base" src="' + escapeHtml(inD.url) + '" muted playsinline></video>' +
+                '<div class="wama-compare-top"><video src="' + escapeHtml(outD.url) + '" muted playsinline></video></div>' +
                 '<span class="wama-compare-badge in">' + label + '</span>' +
                 '<span class="wama-compare-badge out">Sortie</span>';
         } else {
@@ -1040,7 +1156,15 @@
         if (window.ResizeObserver) new window.ResizeObserver(sync).observe(base);
         if (base.complete || (isVideo && base.readyState >= 1)) sync();
         const overlay = window.WamaPreviewOverlay;
-        if (isVideo) playOnAxis(view, [{ el: base }, { el: topMedia }]);
+        if (isVideo) {
+            // Le calque ne capte aucun clic : celui qui tombe sur l'image va à la référence.
+            const strip = _stripOn(playOnAxis(view, [{ el: base, opts: { toggle: true } }, { el: topMedia }]),
+                                   VIDEO_STRIP_INLINE);
+            if (strip) view.insertBefore(strip, range);
+            // Sans le transport : les contrôles natifs, sur les DEUX — le calque couvre ceux de la
+            // référence sur toute la partie rognée, on voit les siens et on clique dessous.
+            else [base, topMedia].forEach(function (m) { m.controls = true; });
+        }
         if (inD.overlay && overlay) {
             overlay.attach(base, inD.overlay);
             const holder = base.parentNode;
@@ -1076,7 +1200,7 @@
     // Il interroge `?side=during` (vue choisie gardée), ne rend que ce qui a CHANGÉ (sans quoi un
     // média partiel recréait son lecteur et redémarrait toutes les 1,3 s — 2026-08-13), et dit la
     // fin : élément plus en cours (`isRunning`), ou partiels retirés après en avoir montré. Une app
-    // qui ne publie rien : arrêt, sans fin annoncée. La modale en avait sa copie (2026-10-05,
+    // qui ne publie rien, ou une réponse en erreur : arrêt, sans fin annoncée (`onNone`). La modale en avait sa copie (2026-10-05,
     // retirée le lendemain à la question de Fabien « rien réinventé ? »).
     //   opts = { variant, isRunning(), onFrame(données), onEnd(données|null), every, host() }
     //   rend { stop(), choose(variante) }
@@ -1096,10 +1220,10 @@
             immediate: true,
             maxFails: Infinity,
             // Une réponse HTTP en erreur dit « rien à suivre » (arrêt) ; une coupure réseau, un tour perdu.
-            onError: function (id, err) { if (/^HTTP /.test((err && err.message) || '')) stop(); },
+            onError: function (id, err) { if (/^HTTP /.test((err && err.message) || '')) none(); },
             onData: function (id, d) {
                 if (state.stopped) return;
-                if (!d || !d.sides || !d.sides.during_capable) { stop(); return; }   // ne publie rien
+                if (!d || !d.sides || !d.sides.during_capable) { none(); return; }   // ne publie rien
                 // Rien de publié À CET INSTANT : pas encore, ou entre deux process (l'anonymizer retire
                 // ses partiels entre la détection et le floutage). La fin se lit à l'état de l'élément
                 // (`isRunning`) ; sans lui, la disparition des partiels après en avoir montré la dit.
@@ -1117,6 +1241,7 @@
         });
         function stop() { state.stopped = true; poller.stop('during'); }
         function end(d) { stop(); if (opts.onEnd) opts.onEnd(d || null); }
+        function none() { stop(); if (opts.onNone) opts.onNone(); }
         poller.start('during');
         return {
             stop: stop,
@@ -1143,7 +1268,9 @@
     //   finit) ; `following` dit s'il suit la face Pendant.
     function faceViewer(host, baseUrl, opts) {
         opts = opts || {};
-        let during = null, clock = null, last = null;
+        // `turn` : la demande en cours. Une réponse qui arrive après une autre (un onglet quitté
+        // pendant qu'il chargeait, une Entrée derrière le premier partiel) n'écrase plus la face.
+        let during = null, clock = null, last = null, turn = 0;
         function status() { return (opts.status && opts.status()) || ''; }
         // Un hôte qui a quitté la page (fil de l'échange effacé) ne suit plus rien.
         function running() {
@@ -1186,36 +1313,51 @@
                 go: function (side) {
                     stopDuring();
                     clock = takeClock(host, baseUrl, clock);
-                    show(side);
+                    _faceLoading(bar, host, side);
+                    if (side === 'during') { turn++; follow(missing); }
+                    else fetchSide(side, missing);
                 },
                 compare: function () {
                     stopDuring();
                     clock = takeClock(host, baseUrl, clock);
-                    compare(d.sides);
+                    _faceLoading(bar, host, 'compare');
+                    compare(d.sides, missing);
                 },
             });
+            // La face demandée n'est pas venue : c'est dit, et celle d'avant reprend où elle en était.
+            const missing = function () {
+                _faceFailed(bar, host, d.side);
+                giveClock(host, clock, baseUrl);
+            };
             if (bar) host.insertBefore(bar, host.firstChild);
         }
-        function fetchSide(side) {
+        // `failed` : un onglet qu'on vient de cliquer et qui ne vient pas le DIT, l'hôte garde sa face
+        // (sans lui — la face par défaut —, `onEmpty` vide la zone).
+        function fetchSide(side, failed) {
+            const mine = ++turn;
+            const nothing = function () {
+                if (mine !== turn) return;
+                if (failed) failed(); else if (opts.onEmpty) opts.onEmpty();
+            };
             _json(faceUrl(baseUrl, side)).then(function (d) {
+                if (mine !== turn) return;
                 // une face à URL (média), à CONTENU inline (texte) OU à PICS (son en cours)
-                if (!d || (!d.url && !d.content && !(d.peaks && d.peaks.length))) {
-                    if (opts.onEmpty) opts.onEmpty();
-                    return;
-                }
+                if (!d || (!d.url && !d.content && !(d.peaks && d.peaks.length))) { nothing(); return; }
                 d._baseUrl = baseUrl;      // une vignette de la grille ouvre l'élément sur son fichier
                 if (!d.side) d.side = side;
                 renderInline(host, d, !!opts.autoplay);
+                // Un son qu'on a DEMANDÉ dessine son onde sans attendre la lecture.
+                if (failed) _wakeSound(host);
                 giveClock(host, clock, baseUrl);
                 sides(d);
                 attach(d);
                 // Hors de la chaîne : une zone qui ne se monte pas ne vide pas l'aperçu.
                 try { mountTimeZone(host, host, d); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
-            }).catch(function () { if (opts.onEmpty) opts.onEmpty(); });
+            }).catch(nothing);
         }
         // La face PENDANT : le suiveur commun ; à la fin du calcul, la SORTIE. Les VUES d'un même
         // instant (détections / floutage de l'anonymizer) sous l'aperçu, la vue choisie gardée.
-        function follow() {
+        function follow(failed) {
             stopDuring();
             // DÉCLARÉ avant l'appel : la boucle commune lit son premier tour À LA CONSTRUCTION
             // (`immediate`), et un élément déjà fini y appelle `onEnd` avant que `followDuring` ne
@@ -1231,10 +1373,12 @@
                     if (during === follower) during = null;
                     if (host.isConnected !== false && !running()) fetchSide('output');
                 },
+                onNone: failed,                        // un onglet cliqué qui ne vient pas le dit
                 host: function () { return host; },   // la lecture reprend d'un partiel au suivant
                 onFrame: function (d) {
                     d._baseUrl = baseUrl;
                     if (!d.side) d.side = 'during';
+                    turn++;                    // une Entrée encore en route n'écrase pas ce partiel
                     renderInline(host, d, false);
                     sides(d);
                     if (d.variants && d.variants.length > 1) {
@@ -1248,16 +1392,18 @@
             during = follower;
         }
         // Comparer : la SORTIE rognée par le curseur, superposée à la référence.
-        function compare(s) {
+        function compare(s, failed) {
+            const mine = ++turn;
             s = s || { has_input: true, has_output: true, comparable: true };
             compareFaces(baseUrl, s).then(function (pair) {
-                if (!pair) return;
+                if (mine !== turn) return;
+                if (!pair) { failed(); return; }
                 _releaseHost(host);
                 host.innerHTML = '';
                 host.appendChild(compareView(pair.din, pair.dout, pair.baseLabel));
                 giveClock(host, clock, baseUrl);
                 sides({ side: 'compare', sides: s });
-            });
+            }).catch(function () { if (mine === turn) failed(); });
         }
         function show(side) {
             if (side === 'during') follow(); else fetchSide(side);
@@ -1763,6 +1909,7 @@
     /** Ce que montrait la visionneuse s'arrête et se libère avant d'être remplacé. */
     function _releaseContent(container) {
         if (!container) return;
+        _faceArrived(container);
         _dropAxes(container);
         container.querySelectorAll('video, audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
         if (window.WamaAudioPlayer) window.WamaAudioPlayer.destroy('modal-audio');
@@ -1778,6 +1925,7 @@
         // Une autre face que celle qui se CONSTRUIT : le suivi en direct s'arrête.
         if (!data._duringTick) _stopModalDuring();
 
+        _modalTurn++;                  // une face demandée avant celle-ci ne la remplacera pas
         currentPreviewData = data;
         const shown = _shownFile(data);
 
@@ -1808,12 +1956,9 @@
         container.querySelectorAll(':scope > :not(.wama-preview-nav-btn)').forEach(function(el) { el.remove(); });
         _setKind(modal, viewerKind(shown));
         container.appendChild(buildPreviewContent(shown));
-        // Un son : son onde tout de suite, par les pics que le serveur joint (comme le volet) — elle
-        // n'apparaissait qu'au premier clic sur lecture.
-        if (Array.isArray(shown.peaks) && shown.peaks.length && window.WamaAudioPlayer
-                && window.WamaAudioPlayer.setPeaks && container.querySelector('#audioPlayer_modal-audio')) {
-            window.WamaAudioPlayer.setPeaks('modal-audio', shown.peaks);
-        }
+        // Un son : son onde par les pics que le serveur joint (comme le volet) — tout de suite, ou dès
+        // qu'ils sont calculés.
+        if (container.querySelector('#audioPlayer_modal-audio')) _drawSound(shown, 'modal-audio');
         // La ZONE TEMPORELLE de la face, sous le média, comme sous l'aperçu de la card (2026-12-01,
         // Fabien : elle manquait à la visionneuse et au plein écran) — sauf sur une face qui se
         // construit (`_duringTick` : son média change à chaque tour), et pas sur un AUTRE fichier
@@ -1990,6 +2135,8 @@
     // L'horloge de lecture de l'élément montré par la visionneuse (`takeClock`) : elle passe d'une
     // face à l'autre, jamais d'un élément à l'autre.
     let _modalClock = null;
+    // La face demandée en dernier par la visionneuse (le `turn` de `faceViewer`).
+    let _modalTurn = 0;
     // La zone temporelle de la face montrée par la visionneuse (`mountTimeZone`) : détruite à chaque
     // face, pour qu'une zone ne survive pas au média qu'elle suivait.
     let _modalZone = null;
@@ -1999,6 +2146,21 @@
         return modal && modal.querySelector('.preview-container');
     }
 
+    /** L'onglet `side` de la visionneuse CHARGE (`_faceLoading`, comme dans une card) ; rend
+     *  `{current(), failed()}` : est-ce encore la face attendue, et le dire si elle ne vient pas. */
+    function _modalLoading(side) {
+        const modal = document.getElementById('wamaMediaPreviewModal');
+        const bar = modal && modal.querySelector('.wama-modal-sides'), stage = _modalContainer();
+        const back = (currentPreviewData && currentPreviewData.side) || 'input', mine = ++_modalTurn;
+        _faceLoading(bar, stage, side);
+        const current = function () { return mine === _modalTurn; };
+        return { current: current, failed: function () {
+            if (!current()) return;
+            _faceFailed(bar, stage, back);
+            if (_modalClock) giveClock(stage, _modalClock, _modalClock.base);
+        } };
+    }
+
     function _goSide(base, sides, side) {
         const container = _modalContainer();
         _modalClock = takeClock(container, base, _modalClock);
@@ -2006,8 +2168,10 @@
         // partition — la face suivante, une partition, continue sur le même audio.
         const scoreFace = container && container.querySelector('.wama-score-face');
         const from = scoreFace ? scoreFace.dataset.listened : (currentPreviewData && currentPreviewData.side);
+        const load = _modalLoading(side);
         _json(faceUrl(base, side)).then(function (nd) {
-            if (!nd) return;
+            if (!load.current()) return;
+            if (!nd || !showable(nd)) { load.failed(); return; }
             nd._baseUrl = base;
             nd._fromSide = from || '';
             nd.sides = nd.sides || sides;
@@ -2015,7 +2179,7 @@
             if (side !== 'output') _sub = 0;
             _display(nd);
             giveClock(_modalContainer(), _modalClock, base);
-        });
+        }).catch(load.failed);
     }
 
     /** Les VUES publiées pendant le traitement (l'anonymizer : Détection | Floutage) — la barre
@@ -2050,14 +2214,16 @@
      *  ←/→ passent aux autres fichiers EN RESTANT dans Comparer, puis à la card voisine. */
     function _modalCompare(modal, base, s, sub) {
         _modalClock = takeClock(_modalContainer(), base, _modalClock);
+        const load = _modalLoading('compare');
         compareFaces(base, s).then(function (pair) {
-            if (!pair) return;
+            if (!load.current()) return;
+            if (!pair) { load.failed(); return; }
             const files = _filesOf(pair.dout);
             _sub = files ? Math.min(Math.max(0, sub == null ? _sub : sub), files.length - 1) : 0;
             _showCompare(modal, { side: 'compare', sides: s, _baseUrl: base,
                                   files: files || undefined, _pair: pair });
             giveClock(_modalContainer(), _modalClock, base);
-        });
+        }).catch(load.failed);
     }
 
     /** Rend Comparer pour la face `face` (ses deux faces chargées, `_pair`) sur le fichier `_sub`. */
@@ -2413,7 +2579,7 @@
             if (window.WamaAudioPlayer) {
                 const wrapper = document.createElement('div');
                 wrapper.className = 'p-3 w-100';
-                wrapper.appendChild(window.WamaAudioPlayer.create(data.url, 'modal-audio', { height: 80 }));
+                wrapper.appendChild(_soundPlayer(data, 'modal-audio', { height: 80 }));
                 // Le SON suit l'axe, comme la vidéo (2026-11-16, marche ③ de `ROUTE §F3b`) : les
                 // touches du magnéto de la visionneuse valent pour lui.
                 setTimeout(function () { _soundOnAxis(wrapper, 'modal-audio'); }, 0);
@@ -2633,6 +2799,7 @@
         // Fermeture : UN écouteur, posé avec la modale (il était reposé à chaque ouverture et
         // s'accumulait). La card sur laquelle on referme est désignée au volet.
         modal.addEventListener('hidden.bs.modal', function() {
+            _modalTurn++;                  // une face encore en route ne rouvrira pas la visionneuse
             _stopModalDuring();
             _setModalFull(modal, false);
             _releaseContent(modal.querySelector('.preview-container'));

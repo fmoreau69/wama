@@ -17,6 +17,7 @@
  *   .play(id)                      → démarre EN EXCLUSIVITÉ (players + DOM + voix)
  *   .follow(id, axis, offset)      → pose l'audio sur un axe de temps (wama-axis.js)
  *   .followLive(id, media, axis, offset, sync) → idem pour un média SANS fichier (mixage)
+ *   .waveSaid(id, état)            → où en est l'onde que le serveur calcule (`WAVE_SAID`)
  *   .pauseAll()                    → met en pause tous les players
  *   .isPlaying()                   → un player joue-t-il ? (son de notification, 2026-10-06)
  */
@@ -32,6 +33,25 @@
      *  copie locale d'ici écrivait « 62:00 ». */
     function formatTime(s) {
         return global.WamaDurations.clock(Number(s) || 0);
+    }
+
+    /** Ce que dit la place de l'ONDE tant qu'elle n'est pas dessinée. Au repos, une ligne plate : le
+     *  lecteur n'attend rien (il ne prépare le son qu'à la première lecture) — un tourniquet y
+     *  tournait sans fin et disait le contraire (2026-12-03). `pending` / `failed` : l'onde d'un long
+     *  fichier, que le SERVEUR calcule (`data.peaks_status` de l'aperçu) ; le son se lit sans elle. */
+    var WAVE_SAID = {
+        '': '<span class="wama-waveform-flat"></span>',
+        loading: '<i class="fas fa-spinner fa-spin"></i>',
+        pending: '<i class="fas fa-spinner fa-spin"></i> Calcul de la forme d’onde… (le son se lit déjà)',
+        failed: 'Forme d’onde indisponible — le son se lit',
+    };
+
+    function sayWave(container, wave) {
+        var box = container && container.querySelector('.wama-waveform-loading');
+        if (!box) return;
+        container.dataset.wave = wave;
+        box.innerHTML = WAVE_SAID[wave] || '';
+        box.style.display = '';
     }
 
     function getContainer(playerId) {
@@ -200,7 +220,14 @@
             sizeCanvas();
             drawWaveform(canvas, state.channelData, 0);
             if (loadingEl) loadingEl.style.display = 'none';
-        } else fetch(audioUrl)
+        } else if (container.dataset.wave === 'pending' || container.dataset.wave === 'failed') {
+            // L'onde vient du serveur (`setPeaks`, quand elle sera prête) : le fichier, trop lourd
+            // pour être décodé ici, ne se télécharge pas pour elle.
+            fallbackTimeline();
+            if (container.dataset.wave === 'pending') sayWave(container, 'pending');
+        } else {
+            sayWave(container, 'loading');
+            fetch(audioUrl)
             .then(function(r) {
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 var len = parseInt(r.headers.get('content-length') || '0', 10);
@@ -230,6 +257,7 @@
                 console.warn('WamaAudioPlayer waveform [' + playerId + '] → timeline:', err);
                 fallbackTimeline();
             });
+        }
 
         /* Évènements audio ---------------------------------------------- */
         audio.addEventListener('loadedmetadata', function() {
@@ -305,17 +333,19 @@
 
     function createElement(audioUrl, playerId, options) {
         var height = (options && options.height) ? options.height : 48;
+        var wave   = (options && WAVE_SAID[options.wave]) ? options.wave : '';
         var esc    = String(audioUrl).replace(/"/g, '&quot;');
         var div    = document.createElement('div');
         div.innerHTML =
             '<div class="wama-audio-player"' +
                 ' data-audio-url="' + esc + '"' +
                 ' data-waveform-height="' + height + '"' +
+                ' data-wave="' + wave + '"' +
                 ' id="audioPlayer_' + playerId + '">' +
                 '<div class="wama-waveform-wrap">' +
                     '<div class="wama-waveform" id="waveform_' + playerId + '"></div>' +
                     '<div class="wama-waveform-loading" id="waveformLoading_' + playerId + '">' +
-                        '<i class="fas fa-spinner fa-spin text-muted" style="font-size:0.8rem;"></i>' +
+                        WAVE_SAID[wave] +
                     '</div>' +
                 '</div>' +
                 '<div class="d-flex align-items-center gap-2 px-1 pt-1">' +
@@ -398,12 +428,17 @@
             if (!s || !s.canvas) return;
             var data = normalizePeaks(peaks);
             s.fallback = false;                 // on a une onde → plus de repli timeline
+            var waiting = c && c.querySelector('.wama-waveform-loading');
+            if (waiting) waiting.style.display = 'none';
             s.channelData = data;
             if (!s.canvas.width)  s.canvas.width  = s.canvas.offsetWidth || 400;
             if (!s.canvas.height) s.canvas.height = s.height || 64;
             var dur = s.audio && s.audio.duration;
             drawWaveform(s.canvas, data, (dur ? s.audio.currentTime / dur : 0) || 0);
         },
+
+        /** Dit où en est l'onde que le SERVEUR calcule (`WAVE_SAID` : `pending`, `failed`). */
+        waveSaid: function(playerId, wave) { sayWave(getContainer(String(playerId)), wave); },
 
         /** Met en pause tous les players actifs. */
         pauseAll: function() {

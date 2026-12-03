@@ -53,7 +53,6 @@ urlpatterns = [
     path('import-individual-from-path/', views.import_individual_from_path, name='import_individual_from_path'),
 
     # Batch synthesis
-    path('batch/', views.batch_list, name='batch_list'),
     path('batch/template/', views.batch_template, name='batch_template'),
     path('batch/preview/', views.batch_preview, name='batch_preview'),
     path('batch/create/', views.batch_create, name='batch_create'),

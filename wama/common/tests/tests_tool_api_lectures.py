@@ -13,6 +13,7 @@ c'est l'ISOLATION entre utilisateurs, le refus nommé, et les deux réserves exp
 appel à vide rendrait une erreur légitime comptée comme un échec. Sa garde est ICI.
 """
 import json
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -503,6 +504,14 @@ class CardFileTracksTest(TestCase):
                          (on_axis['main'], [t['key'] for t in on_axis['tracks']]))
         self.assertNotIn('count', on_axis['tracks'][0], 'a stated track is not read for a preview')
         self.assertIn('count', on_axis['tracks'][1])
+        # The parent of a file's track is named under the item's keys too : the page walks up from the
+        # main track to its highest level (`wama-time-zone.js`, `levelOf`).
+        nested = {'file': video, 'main': 'fine', 'tracks': [{'key': 'wide', 'parent': ''}, {'key': 'fine', 'parent': 'wide'}]}
+        with mock.patch.object(self.mm, 'face_marks', return_value=nested) as read:
+            said = self.mm.card_face_marks(self.item, video, retry_failed=False)
+        self.assertEqual([('output_video.wide', ''), ('output_video.fine', 'output_video.wide')],
+                         [(t['key'], t['parent']) for t in said['tracks']])
+        self.assertFalse(read.call_args.kwargs['retry_failed'], 'a poll is passed on')
         # Un fichier que la card ne porte pas : ses pistes se disent, sous leurs clés de fichier —
         # la card ne lit pas leurs lignes.
         import os

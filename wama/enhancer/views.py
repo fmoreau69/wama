@@ -565,40 +565,6 @@ def batch_create(request):
     })
 
 
-def batch_list(request):
-    """List current user's batches with status counts."""
-    user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    batches = BatchEnhancement.objects.filter(user=user).prefetch_related('items__enhancement')
-
-    from wama.common.utils.batch_common import batch_elements
-    data = []
-    for batch in batches:
-        counts = {'success': 0, 'running': 0, 'pending': 0, 'failure': 0}
-        for e in batch_elements(batch, Enhancement):     # lit le cache du prefetch, 0 requête
-            k = e.status.lower()
-            counts[k] = counts.get(k, 0) + 1
-
-        total = batch.total
-        if total > 0 and counts['success'] == total:
-            status = 'SUCCESS'
-        elif counts['running'] > 0:
-            status = 'RUNNING'
-        elif counts['pending'] == 0 and counts['running'] == 0 and counts['failure'] > 0:
-            status = 'FAILURE'
-        else:
-            status = 'PENDING'
-
-        data.append({
-            'id': batch.id,
-            'created_at': batch.created_at.strftime('%d/%m/%Y %H:%M'),
-            'total': total,
-            'status': status,
-            'counts': counts,
-        })
-
-    return JsonResponse({'batches': data})
-
-
 # ── Vues de lot MÉDIA : fabrique COMMUNE (`batch_views.make_batch_views`, portage 2026-09-23,
 # 6ᵉ app réelle — ROUTE §11 #36 ; l'enhancer a DEUX files, donc deux fabriques). Spécificités
 # DÉCLARÉES en kwargs : remise à zéro + cache de progression `enhancer_progress_<id>` à 0 sous le

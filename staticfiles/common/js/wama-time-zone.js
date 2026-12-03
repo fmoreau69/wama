@@ -24,20 +24,32 @@
  *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
  *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
- *             déplie ; une piste trop longue pour une page se lit par la fenêtre montrée
+ *             déplie ; une piste trop longue pour une page se lit de page en page jusqu'au bout
+ *             (2026-12-03 : seule la première l'était, et la fin de la ligne restait noire — 15 %
+ *             d'une réunion de 2 400 phrases, 85 % de ses mots), par la fenêtre montrée au-delà de
+ *             `WHOLE_LIMIT` marques. Ce qui n'est pas encore lu se voit HACHURÉ, jamais vide
  *   axis()    l'axe du média montré, demandé à l'ouverture (un son n'est posé sur un axe qu'alors)
  *   duration  la durée connue du média, en secondes (l'axe d'un son non chargé n'en a pas encore)
  *
- * Le repli se retient par navigateur (`localStorage`, une préférence pour toutes les zones).
+ * Chaque piste a sa pastille, celle montrée par défaut comprise (2026-12-03, Fabien : « on ne peut pas
+ * masquer cette piste »). PAR DÉFAUT, la zone montre le plus haut niveau de la piste principale
+ * (Fabien, le même jour : « les tours de parole s'ils ont été calculés, sinon les phrases ») — de la
+ * racine de ses pistes parentes vers elle, la première qui DÉCOUPE (`levelOf`). Une principale sans
+ * piste parente est son propre niveau : la règle vaut pour toute app, sans rien déclarer de plus.
+ * Le repli et les pistes choisies se retiennent par navigateur (`localStorage`, une préférence pour
+ * toutes les zones).
  * Rend `{open(), close(), destroy()}`. Le calcul sans page (`worth`, `headline`, `lanes`, `note`,
  * `extentOf`, `query`) est gardé sous V8 (`tests_surfaces`).
  */
 (function (global) {
     'use strict';
 
-    var PREFERENCE = 'wama.timeZone.open';
+    var PREFERENCE = 'wama.timeZone.open', TRACKS_PREFERENCE = 'wama.timeZone.tracks';
     var PENDING_POLL_MS = 3000, PENDING_TRIES = 40;
     var WINDOW_WAIT_MS = 250;
+    /** Les pages SUIVANTES d'une piste (la borne de la route, `preview_utils.MARKS_PAGE_MAX`), et le
+     *  nombre de marques au-delà duquel une piste ne se garde plus entière dans la page. */
+    var NEXT_PAGE = 5000, WHOLE_LIMIT = 40000;
 
     function el(tag, cls, attrs) {
         var e = document.createElement(tag);
@@ -70,6 +82,31 @@
         return named || tracks.filter(readable)[0] || null;
     }
 
+    /** Le nombre de marques d'une piste, s'il est connu : ses lignes lues, sinon l'index. */
+    function countOf(track, rows) {
+        var read = (rows && rows[track.key]) || {};
+        return read.total != null ? read.total : (track.count != null ? track.count : null);
+    }
+
+    /** La piste montrée PAR DÉFAUT : le plus haut niveau de la principale. On descend de la racine de
+     *  ses pistes parentes vers elle, jusqu'à la première qui DÉCOUPE — deux marques au moins : des
+     *  tours de parole jamais calculés (une seule suite) n'en disent pas plus que l'axe. Un niveau
+     *  pas encore compté est tenu pour bon, le temps de le lire ; `sure` : seulement ce qu'on sait
+     *  (le titre de la zone repliée, qui ne lit rien). */
+    function levelOf(marks, rows, sure) {
+        var main = mainOf(marks), path = [], seen = {}, track = main;
+        while (track && !seen[track.key]) {
+            seen[track.key] = true;
+            path.unshift(track);
+            track = marks.tracks.filter(function (t) { return t.key === track.parent; })[0];
+        }
+        return path.filter(function (t) {
+            var read = (rows && rows[t.key]) || {}, count = countOf(t, rows);
+            if (!readable(t) || read.error || read.status === 'failed') return false;
+            return count != null ? count > 1 : !sure;
+        })[0] || main;
+    }
+
     /** Ce que dit d'elle une piste dont on n'a pas (ou pas encore) les lignes. */
     function note(track) {
         if (track.status === 'pending') return 'analyse en cours…';
@@ -78,37 +115,71 @@
         return '';
     }
 
-    /** Le titre de la zone repliée : la piste principale, son nombre de marques quand il est
-     *  connu, et combien d'autres pistes se déplient. */
-    function headline(marks) {
-        var main = mainOf(marks);
+    /** Le titre de la zone : la piste montrée par défaut (la principale tant que rien n'est lu), son
+     *  nombre de marques quand il est connu, et combien d'autres pistes se déplient. */
+    function headline(marks, rows) {
+        var main = levelOf(marks, rows, true);
         if (!main) return 'Ligne de temps';
         var others = (marks.tracks || []).filter(function (t) { return t.key !== main.key; }).length;
-        return 'Ligne de temps — ' + main.label + (main.count != null ? ' · ' + main.count : '')
+        var count = countOf(main, rows);
+        return 'Ligne de temps — ' + main.label + (count != null ? ' · ' + count : '')
             + (others ? ' · + ' + others + (others > 1 ? ' pistes' : ' piste') : '');
     }
 
-    /** La durée que disent les pistes elles-mêmes (la fin de la dernière marque connue), à défaut
-     *  de celle du média. */
-    function extentOf(marks, duration) {
+    /** La durée que disent les pistes elles-mêmes (la fin de la dernière marque connue : l'index, les
+     *  lignes lues), à défaut de celle du média — un son pas encore chargé n'en a pas, et ses lignes
+     *  resteraient vides. */
+    function extentOf(marks, duration, rows) {
         var known = Number(duration);
         if (isFinite(known) && known > 0) return known;
         return ((marks && marks.tracks) || []).reduce(function (far, t) {
-            return t.end != null && Number(t.end) > far ? Number(t.end) : far;
+            var read = (rows && rows[t.key]) || {};
+            return Math.max(far, Number(t.end) || 0, readUntil(read.entries, true));
         }, 0);
     }
 
-    /** Les LIGNES montrées, dans l'ordre de l'index : la principale, puis les pistes dépliées
-     *  (`shown` : `{clé: vrai}`) — chacune avec ses lignes lues (`rows[clé]` : `{entries, total,
-     *  status, partial, edited}`) et ce qu'elle dit en attendant. `gestures` : ceux que la page
+    /** La piste est-elle montrée ? Ce que l'utilisateur a choisi (`shown` : `{clé: vrai|faux}`) ;
+     *  sans choix, celle du plus haut niveau seule (`levelOf`). Une piste sans ligne à lire ne se
+     *  montre pas. */
+    function isShown(marks, shown, track, rows) {
+        if (!readable(track)) return false;
+        var chosen = shown ? shown[track.key] : null;
+        if (chosen != null) return !!chosen;
+        var level = levelOf(marks, rows);
+        return !!level && level.key === track.key;
+    }
+
+    /** Les choix avec lesquels une zone s'OUVRE : ceux que l'utilisateur a retenus (`kept`), sauf s'ils
+     *  n'y laissent aucune ligne — une piste retirée d'une card ne vide pas les suivantes : les
+     *  retraits tombent, les pistes demandées restent. */
+    function opening(marks, kept) {
+        var any = ((marks && marks.tracks) || []).some(function (t) { return isShown(marks, kept, t); });
+        if (any) return Object.assign({}, kept);
+        return Object.keys(kept || {}).reduce(function (out, key) {
+            if (kept[key]) out[key] = true;
+            return out;
+        }, {});
+    }
+
+    /** Jusqu'où une lecture PARTIELLE (`entries`, triées) a lu la piste, en secondes — null quand
+     *  elle est entière. Ce qui suit n'est pas vide : il n'est pas lu. */
+    function readUntil(entries, partial) {
+        if (!partial) return null;
+        var last = entries && entries.length ? entries[entries.length - 1].mark : null;
+        if (!last) return 0;
+        return Number(last.time != null ? last.time : (last.end != null ? last.end : last.start)) || 0;
+    }
+
+    /** Les LIGNES montrées (`isShown`), dans l'ordre de l'index — chacune avec ses lignes lues
+     *  (`rows[clé]` : `{entries, total, status, partial, progress, edited}`), ce qu'elle dit en
+     *  attendant et jusqu'où elle est lue (`until`, `readUntil`). `gestures` : ceux que la page
      *  peut y POSER — ceux que la piste déclare, quand la card peut en ranger sur elle
      *  (`editable`) et que l'aperçu a dit où (`edit_url`, à qui peut modifier) ; `edited` : ce
      *  qu'elle porte déjà de gestes (la ligne relue, sinon l'index). */
     function lanes(marks, shown, rows) {
         var writable = !!(marks && marks.edit_url);
-        var main = mainOf(marks);
         return ((marks && marks.tracks) || []).filter(function (t) {
-            return (main && t.key === main.key) || (shown && shown[t.key]);
+            return isShown(marks, shown, t, rows);
         }).map(function (t) {
             var read = (rows && rows[t.key]) || {};
             var state = read.status ? { status: read.status, on_demand: t.on_demand } : (read.entries ? {} : t);
@@ -117,11 +188,20 @@
                 steps: t.steps, entries: read.entries || [],
                 gestures: writable && t.editable ? (t.gestures || []) : [],
                 edited: (read.edited != null ? read.edited : t.edited) || 0,
-                total: read.total != null ? read.total : (t.count != null ? t.count : null),
-                note: read.error ? 'illisible' : (read.partial ? 'zoomer pour tout voir'
-                                                  : (read.entries ? '' : (note(state) || 'lecture…'))),
+                total: countOf(t, rows),
+                until: readUntil(read.entries, read.partial),
+                note: read.error ? 'illisible' : (read.partial ? partSaid(read)
+                                                  : (read.entries ? (read.entries.length || read.windowed ? '' : 'rien à montrer')
+                                                                  : (note(state) || 'lecture…'))),
             };
         });
+    }
+
+    /** Ce que dit une piste lue EN PARTIE : où en est sa lecture, qu'elle s'est interrompue, ou
+     *  qu'elle est trop longue pour tenir entière. */
+    function partSaid(read) {
+        if (read.progress != null) return 'lecture… ' + Math.round(read.progress * 100) + ' %';
+        return read.windowed ? 'zoomer pour tout voir' : 'lecture interrompue';
     }
 
     /** Ce que la zone DIT de la COUPE de la face (`marks.cut` : `{hidden: [[début, fin], …],
@@ -140,10 +220,12 @@
     /** La demande des lignes d'une piste à la route de marques : la piste, la fenêtre montrée
      *  (`span` : `[début, fin]`), et `poll` quand la zone REDEMANDE — une piste en file qu'elle
      *  attend, une fenêtre qu'elle relit. Seule l'ouverture d'une piste relance une analyse en
-     *  échec (la règle des pics fins de l'onde : un sondage ne relance rien). */
-    function query(key, span, again) {
+     *  échec (la règle des pics fins de l'onde : un sondage ne relance rien). `offset` : la page
+     *  SUIVANTE d'une piste, à partir de cette marque. */
+    function query(key, span, again, offset) {
         return '?track=' + encodeURIComponent(key)
-            + (span ? '&start=' + span[0] + '&end=' + span[1] : '') + (again ? '&poll=1' : '');
+            + (span ? '&start=' + span[0] + '&end=' + span[1] : '') + (again ? '&poll=1' : '')
+            + (offset ? '&offset=' + offset + '&limit=' + NEXT_PAGE : '');
     }
 
     // ══ La brique ═══════════════════════════════════════════════════════════════════════════════
@@ -155,16 +237,28 @@
         try { global.localStorage.setItem(PREFERENCE, open ? '1' : '0'); } catch (e) { /* navigation privée */ }
     }
 
+    /** Les pistes que l'utilisateur a choisi de montrer ou de retirer, par clé. */
+    function chosenTracks() {
+        try { return JSON.parse(global.localStorage.getItem(TRACKS_PREFERENCE)) || {}; } catch (e) { return {}; }
+    }
+    function rememberTrack(key, on) {
+        try {
+            var kept = chosenTracks();
+            kept[key] = !!on;
+            global.localStorage.setItem(TRACKS_PREFERENCE, JSON.stringify(kept));
+        } catch (e) { /* navigation privée */ }
+    }
+
     function mount(host, cfg) {
         cfg = cfg || {};
         var marks = cfg.marks || {};
         if (!host || !worth(marks) || !cfg.url || !global.WamaTimeline) return null;
-        var rows = {}, shown = {}, timeline = null, alive = true, windowTimer = null, span = null;
-        var axis = null;
+        var rows = {}, reads = {}, shown = opening(marks, chosenTracks()), timeline = null, alive = true, windowTimer = null, span = null;
+        var axis = null, chipSyncs = [];
 
         var root = el('div', 'wama-time-zone', { 'data-time-zone': '' });
         var head = el('button', 'wama-time-zone-head', { type: 'button', 'aria-expanded': 'false',
-            title: 'Déplier la ligne de temps : sa piste principale, ses autres pistes' });
+            title: 'Déplier la ligne de temps et choisir ses pistes' });
         var body = el('div', 'wama-time-zone-body');
         body.hidden = true;
         var bar = el('div', 'wama-time-zone-bar');
@@ -185,10 +279,18 @@
             head.innerHTML = '';
             var caret = el('i', 'fas ' + (body.hidden ? 'fa-chevron-right' : 'fa-chevron-down'));
             var text = el('span');
-            text.textContent = headline(marks);
+            text.textContent = headline(marks, rows);
             head.appendChild(caret); head.appendChild(text);
         }
         function redraw() { if (timeline) timeline.redraw(); }
+        /** Les pistes montrées et pas encore demandées se lisent ; les pastilles le disent. Rappelé
+         *  quand une lecture a changé le niveau montré par défaut (`levelOf`). */
+        function readShown() {
+            marks.tracks.forEach(function (t) {
+                if (!reads[t.key] && isShown(marks, shown, t, rows)) read(t.key);
+            });
+            chipSyncs.forEach(function (sync) { sync(); });
+        }
         /** La COUPE de la face, telle que le serveur vient de la dire : l'axe du média la saute,
          *  et la zone dit ce qu'elle masque et qui en tient compte. */
         function applyCut() {
@@ -197,30 +299,56 @@
             cutLine.hidden = !cutLine.textContent;
         }
 
-        /** Lit les lignes d'une piste : entière si elle tient dans une page, sinon la fenêtre
-         *  montrée ; une analyse en file se redemande. Rend la promesse de la lecture faite. */
+        function ask(path) {
+            return fetch(cfg.url + path, { credentials: 'same-origin' }).then(function (r) { return r.json(); });
+        }
+        /** La lecture n'est plus attendue : la face est partie, ou la piste a été relue depuis. */
+        function stale(key, turn) { return !alive || root.isConnected === false || reads[key] !== turn; }
+
+        /** Les pages SUIVANTES d'une piste, jusqu'à la dernière (`entries` : ce qui est lu). La ligne
+         *  se complète au fil des pages — sauf une ligne RELUE (après un geste), gardée telle
+         *  quelle jusqu'à ce que sa remplaçante soit entière (`quiet`). */
+        function readOn(key, turn, entries, offset, row, quiet) {
+            function put(more) { rows[key] = Object.assign({}, row, { entries: entries }, more); redraw(); }
+            if (!quiet) put({ partial: true, progress: row.total ? entries.length / row.total : 0 });
+            return ask(query(key, null, true, offset)).then(function (d) {
+                if (stale(key, turn)) return null;
+                if (!d.marks || !d.marks.length) throw new Error(d.error || 'page vide');
+                entries = entries.concat(d.marks);
+                if (d.next_offset != null) return readOn(key, turn, entries, d.next_offset, row, quiet);
+                put({ partial: false });
+                return null;
+            }).catch(function () { if (!stale(key, turn)) put({ partial: true }); });
+        }
+
+        /** Lit les lignes d'une piste : entière, de page en page ; par la fenêtre montrée (`span`)
+         *  quand elle est trop longue. Une analyse en file se redemande. Rend la promesse de la
+         *  lecture faite. */
         function read(key, span, tries) {
             // Une face remplacée emporte sa zone : plus rien ne se relit pour elle.
             if (!alive || root.isConnected === false) return Promise.resolve();
-            return fetch(cfg.url + query(key, span, !!span || (tries || 0) > 0), { credentials: 'same-origin' })
-                .then(function (r) { return r.json(); })
+            var turn = reads[key] = (reads[key] || 0) + 1;
+            return ask(query(key, span, !!span || (tries || 0) > 0))
                 .then(function (d) {
-                    if (!alive) return;
+                    if (stale(key, turn)) return null;
                     var kept = rows[key] || {};
-                    if (d.error) { rows[key] = { error: d.error }; redraw(); return; }
+                    if (d.error) { rows[key] = { error: d.error }; readShown(); redraw(); return null; }
                     if (d.status && !d.marks) {
                         rows[key] = { status: d.status };
+                        readShown();
                         redraw();
                         if (d.status === 'pending' && (tries || 0) < PENDING_TRIES) {
                             setTimeout(function () { read(key, span, (tries || 0) + 1); }, PENDING_POLL_MS);
                         }
-                        return;
+                        return null;
                     }
-                    // Plus de marques qu'une page n'en rend : la piste se lit par FENÊTRE, et dit
+                    // Trop de marques pour la page entière : la piste se lit par FENÊTRE, et dit
                     // qu'elle n'est pas entière tant que la fenêtre en tient davantage.
-                    var windowed = kept.windowed || (!span && d.next_offset != null);
-                    rows[key] = { entries: d.marks || [], windowed: windowed, edited: d.edited || 0,
-                                  total: span ? kept.total : d.total, partial: d.next_offset != null };
+                    var more = d.next_offset != null;
+                    var windowed = kept.windowed || (!span && more && d.total > WHOLE_LIMIT);
+                    var row = { windowed: windowed, edited: d.edited || 0, total: span ? kept.total : d.total };
+                    var rest = more && !windowed;
+                    if (!rest) rows[key] = Object.assign({ entries: d.marks || [], partial: more }, row);
                     marks.tracks.forEach(function (t) {
                         if (t.key === key && !span) { t.count = d.total; delete t.status; }
                     });
@@ -228,9 +356,13 @@
                     // celle qu'il vient de faire).
                     if (d.cut) { marks.cut = d.cut; applyCut(); }
                     title();
+                    readShown();
                     redraw();
+                    return rest ? readOn(key, turn, d.marks, d.next_offset, row, !!kept.entries) : null;
                 })
-                .catch(function () { if (alive) { rows[key] = { error: true }; redraw(); } });
+                .catch(function () {
+                    if (!stale(key, turn)) { rows[key] = { error: true }; readShown(); redraw(); }
+                });
         }
 
         /** POSE un geste de la card sur la piste `key` (`body` : ce que dit la vue, `offered`) :
@@ -254,12 +386,18 @@
             b.textContent = track.label + (track.count != null ? ' ' + track.count : '');
             b.title = said ? track.label + ' — ' + said : 'Montrer ou retirer la ligne « ' + track.label + ' »';
             b.disabled = !readable(track);
-            b.setAttribute('aria-pressed', 'false');
+            function sync() {
+                var on = isShown(marks, shown, track, rows);
+                b.classList.toggle('active', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                return on;
+            }
+            sync();
+            chipSyncs.push(sync);
             b.addEventListener('click', function () {
-                shown[track.key] = !shown[track.key];
-                b.classList.toggle('active', !!shown[track.key]);
-                b.setAttribute('aria-pressed', shown[track.key] ? 'true' : 'false');
-                if (shown[track.key] && !rows[track.key]) read(track.key);
+                shown[track.key] = !isShown(marks, shown, track, rows);
+                rememberTrack(track.key, shown[track.key]);
+                readShown();
                 redraw();
             });
             return b;
@@ -269,13 +407,12 @@
             axis = cfg.axis ? cfg.axis() : null;
             if (!axis) return false;
             applyCut();
-            var main = mainOf(marks);
             timeline = global.WamaTimeline.mount(view, {
                 axis: axis,
                 options: { wave: false, overview: true, zoom: true, loop: true, checks: true,
                            window: 'all', minView: 0.5, wheel: 'ctrl' },
                 tracks: function () { return lanes(marks, shown, rows); },
-                duration: function () { return extentOf(marks, cfg.duration); },
+                duration: function () { return extentOf(marks, cfg.duration, rows); },
                 // Les gestes ne s'offrent qu'à qui l'aperçu a dit où les poser.
                 act: marks.edit_url ? act : null,
                 windowed: function (start, end) {
@@ -289,10 +426,9 @@
                 },
             });
             if (timeline.tools) bar.appendChild(timeline.tools);
-            marks.tracks.filter(function (t) { return !main || t.key !== main.key; })
-                .forEach(function (t) { chips.appendChild(chip(t)); });
-            if (chips.childNodes.length) bar.appendChild(chips);
-            if (main) read(main.key);
+            marks.tracks.forEach(function (t) { chips.appendChild(chip(t)); });
+            bar.appendChild(chips);
+            readShown();
             return true;
         }
 
@@ -328,7 +464,8 @@
 
     global.WamaTimeZone = {
         mount: mount,
-        worth: worth, mainOf: mainOf, headline: headline, lanes: lanes, note: note,
+        worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
         extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
+        isShown: isShown, opening: opening, readUntil: readUntil,
     };
 })(window);

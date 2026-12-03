@@ -538,6 +538,12 @@ class ArrivalAndFaceTest(TestCase):
         mm.make_media_marks(video, self.RULE)
         said = mm.face_marks(video)
         self.assertEqual([('ready', 2)], [(t['status'], t['count']) for t in said['tracks']])
+        # A page that ASKS AGAIN for its face (the wave of a long sound, every 3 s) retries nothing.
+        broken = self._file('users/7/imager/output/broken.mp4')
+        mm.mark_failed(broken, self.RULE)
+        with mock.patch(TASK), self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(['failed', 'pending'],
+                             [mm.face_marks(broken, retry_failed=retry)['tracks'][0]['status'] for retry in (False, True)])
         song = self._file('users/7/imager/input/song.wav')
         said = mm.face_marks(song)
         self.assertEqual('', said['main'], 'no main track stated for this nature')

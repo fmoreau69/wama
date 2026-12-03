@@ -207,8 +207,9 @@ class TranscriberConfig(AppConfig):
         # Les contraintes d'inclusion sont MESURÉES tenues avant d'être déclarées (2026-11-24, 58
         # transcriptions réelles : 36 676 mots, aucun hors de sa phrase ; les phrases sont dans
         # leur tour par construction).
-        # Ce que l'écran et les gestes ont à savoir (`ROUTE §10.7.14`, 2026-11-24) : la ligne
-        # segmentée de la card est celle des PHRASES (c'est là qu'une phrase douteuse se voit) ; un
+        # Ce que l'écran et les gestes ont à savoir (`ROUTE §10.7.14`, 2026-11-24) : la piste
+        # principale est celle des PHRASES ; l'écran montre par défaut le plus haut niveau qui
+        # découpe au-dessus d'elle — les tours de parole s'ils ont été calculés (2026-12-03) ; un
         # tour se colore par son locuteur ; une phrase se retaille, se scinde et se fusionne, dans
         # la transcription elle-même — les gestes de la page d'édition (`wama-segments.js` :
         # `retime`, `splitAt`, `mergeAt`). ⏳ La SÉVÉRITÉ d'une phrase (la cohérence jugée par

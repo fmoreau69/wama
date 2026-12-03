@@ -13,6 +13,12 @@
 .wama-timeline-axis-window { position: absolute; top: 0; bottom: 0; min-width: 4px; box-sizing: border-box;
   border: 1px solid rgba(var(--wama-accent-rgb), 0.9); background: rgba(var(--wama-accent-rgb), 0.12);
   border-radius: 2px; pointer-events: none; }
+/* Ses deux BORDS, les poignées qui la redimensionnent (`holdWindow`) ; entière, elle ne teinte rien. */
+.wama-timeline-axis-window::before, .wama-timeline-axis-window::after { content: ''; position: absolute;
+  top: 0; bottom: 0; width: 3px; background: rgb(var(--wama-accent-rgb)); }
+.wama-timeline-axis-window::before { left: 0; }
+.wama-timeline-axis-window::after { right: 0; }
+.wama-timeline-axis-window.whole { background: transparent; border-color: transparent; }
 .wama-timeline-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
   background: rgb(var(--wama-accent-rgb)); pointer-events: none; }
 
@@ -22,7 +28,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .wama-timeline-lane-bar { position: relative; height: 18px; border-radius: 3px; overflow: hidden;
   background: var(--wama-edit-field); color: var(--bs-body-color); }
-.wama-timeline-lane:first-child .wama-timeline-lane-bar { height: 22px; }   /* la piste principale */
+.wama-timeline-lane:first-child .wama-timeline-lane-bar { height: 22px; }   /* la première ligne montrée */
 .wama-timeline-lane-marks { display: block; width: 100%; height: 100%; }
 
 /* ── La zone temporelle : une ligne de titre repliée, la vue dessous quand on la déplie ── */

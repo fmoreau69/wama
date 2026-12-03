@@ -13,6 +13,7 @@ ligne. C'est pourquoi les deux familles de gardes ci-dessous sont SYMÉTRIQUES :
 comme la liste de contrôle de la prochaine.
 """
 
+import json
 from pathlib import Path
 
 from django.conf import settings
@@ -346,6 +347,65 @@ class CardsStatutStaleTest(SimpleTestCase):
         self.assertEqual(['stop', 'start'], list(out), 'the server set is read, not the local list')
         for name in ('media-preview.js', 'wama-cycle-button.js', 'queue-actions.js'):
             self.assertIn('isOpenStatus', _lire(root + name), f'{name} reads the server set')
+
+    def test_no_app_script_decides_alone_what_is_in_flight(self):
+        """2026-12-03 — the fifteen copies of « is it running ? » (stop before a relaunch, follow a card
+        at page load, stop following it) each had their own list : on six pages a card that waited for
+        VRAM was no longer followed. ONE decision, `WamaApp.isOpenStatus` / `isCardOpen`, for every app
+        of the catalogue and for what the generator writes ; a script may still name `RUNNING` to
+        ANIMATE the bar (a waiting card does not move) or to say the state the server just accepted. Nor
+        by its OPPOSITE (a list of finished states), nor on `data-status`, the state SHOWN."""
+        import re
+        from wama.common.app_registry import APP_CATALOG
+        decides = re.compile(r"""[!=]==?\s*'(RUNNING|STARTED|PROCESSING|AWAITING_RESOURCES)'"""
+                             r"""|data-status="(RUNNING|AWAITING_RESOURCES)"|'RUNNING'[^)\n]*\]\.(includes|indexOf)"""
+                             r"""|'(SUCCESS|FAILURE)'[^\n]*'(FAILURE|SUCCESS)'"""
+                             r"""|dataset\.status\b[^\n]*[!=]==|[!=]==[^\n]*dataset\.status\b""")
+        shows = re.compile(r"""classList\.toggle\('active', \w+ === 'RUNNING'\)|status_message""")
+        root = Path(settings.BASE_DIR)
+        sources = [path for app in APP_CATALOG if not re.search(r'_\d+$', app)
+                   for path in (root / 'wama' / app / 'static').rglob('*.js')]
+        self.assertGreater(len(sources), 10, 'the instrument reads the scripts of the apps')
+        sources += [root / 'wama/common/static/common/js/wama-assistant-chat.js']
+        found = [f'{path.relative_to(root)}:{n}: {line.strip()}'
+                 for path in sources
+                 for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+                 if decides.search(line) and not shows.search(line)]
+        self.assertEqual([], found)
+        written = (root / 'wama/common/manifests/codegen/templates_gen.py').read_text(encoding='utf-8')
+        loop = written[written.index("poll_js = f" + "'" * 3):written.index('setInterval(_pollRunning')]
+        self.assertIsNone(decides.search(loop), 'the loop the generator writes')
+        self.assertIn('WamaApp.isCardOpen(c)', loop)
+
+    def test_the_state_of_a_card_is_read_and_written_by_the_base(self):
+        """`data-element-status` (the element) rules over `data-status` (what is shown, deduced from its
+        processes) ; a state said by the server is written on BOTH."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer')
+        base = _lire('wama/common/static/common/js/wama-app-base.js')
+        names = ('_states', 'normalizeStatus', 'isOpenStatus', 'elementStatus', 'isCardOpen', 'setCardStatus')
+        bodies = []
+        for name in names:
+            start = base.index(f'  function {name}(')
+            end = base.index('\n', start) if base[start:base.index('\n', start)].endswith('}') \
+                else base.index('\n  }', start) + 4
+            bodies.append(base[start:end])
+        v8 = MiniRacer()
+        v8.eval("var global = {WAMA_STATES: {open: ['RUNNING', 'AWAITING_RESOURCES'], aliases: {STARTED: 'RUNNING'}}};"
+                + '\n'.join(bodies))
+        out = v8.eval("""JSON.stringify((function () {
+            function card(shown, own) { return {dataset: {status: shown, elementStatus: own}}; }
+            var told = card('PENDING', 'PENDING'); setCardStatus(told, 'AWAITING_RESOURCES'); setCardStatus(told, '');
+            setCardStatus(null, 'RUNNING');
+            return [isCardOpen(card('PENDING', 'SUCCESS')), isCardOpen(card('RUNNING')), isCardOpen(card('x', 'started')),
+                    isCardOpen(card('AWAITING_RESOURCES')), isCardOpen(card('RUNNING', 'PENDING')), isCardOpen(null),
+                    told.dataset];
+        })())""")
+        self.assertEqual([False, True, True, True, False, False,
+                          {'status': 'AWAITING_RESOURCES', 'elementStatus': 'AWAITING_RESOURCES'}],
+                         json.loads(out))
 
     def test_l_etat_perime_est_filtrable_dans_la_file(self):
         """Même raison qu'au 02/09 pour l'attente de ressources : un état qui appelle un GESTE

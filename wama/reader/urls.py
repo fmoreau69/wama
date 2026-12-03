@@ -30,7 +30,6 @@ urlpatterns = [
     path('batch/template/',                     views.batch_template,   name='batch_template'),
     path('batch/preview/',                      views.batch_preview,    name='batch_preview'),
     path('batch/create/',                       views.batch_create,     name='batch_create'),
-    path('batch/list/',                         views.batch_list,       name='batch_list'),
     path('batch/<int:pk>/start/',               views.batch_start,      name='batch_start'),
     path('batch/<int:pk>/status/',              views.batch_status,     name='batch_status'),
     path('batch/<int:pk>/download/',            views.batch_download,   name='batch_download'),

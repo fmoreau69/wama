@@ -143,36 +143,43 @@
     display: block;
 }
 /* Une vidéo et sa BANDE FINE (2026-11-16, `_videoWithStrip`) : la bande prend sa ligne sous l'image,
-   l'image garde le reste de la scène ; à tout l'écran (la boîte entière), la bande reste dessous. */
-#wamaMediaPreviewModal .wama-viewer-video {
+   l'image garde le reste de la scène ; à tout l'écran (la boîte entière), la bande reste dessous.
+   La même dans une card, le volet et l'échange depuis le 2026-12-03 (`is-inline`) : la largeur de
+   l'hôte, les couleurs de la page (`--wv-*` n'existe que dans la visionneuse). */
+.wama-viewer-video {
     --wv-strip: 34px;
     display: flex;
     flex-direction: column;
     align-items: center;
     max-width: 100%;
-    background: var(--wv-stage-bg);
+    background: var(--wv-stage-bg, transparent);
 }
+.wama-viewer-video.is-inline { --wv-strip: 28px; container-type: inline-size; }
+.wama-viewer-video.is-inline video { cursor: pointer; }
+/* Trop étroite pour tout : le curseur de volume cède, le bouton du son reste. */
+@container (max-width: 300px) { .wama-viewer-video.is-inline .wama-transport-volume { display: none; } }
 #wamaMediaPreviewModal .preview-container .wama-viewer-video video.wama-viewer-media {
     max-height: calc(var(--wv-stage) - var(--wv-strip));
     cursor: pointer;
 }
-#wamaMediaPreviewModal .wama-viewer-video:fullscreen { justify-content: center; width: 100%; height: 100%; }
-#wamaMediaPreviewModal .preview-container .wama-viewer-video:fullscreen video.wama-viewer-media {
-    max-height: calc(100vh - var(--wv-strip));
+.wama-viewer-video:fullscreen { justify-content: center; width: 100%; height: 100%; }
+#wamaMediaPreviewModal .preview-container .wama-viewer-video:fullscreen video.wama-viewer-media,
+.wama-viewer-video.is-inline:fullscreen video {
+    max-height: calc(100vh - var(--wv-strip)) !important;
     flex: 1 1 auto;
 }
-#wamaMediaPreviewModal .wama-viewer-strip {
+.wama-viewer-strip {
     display: flex;
     align-items: center;
     gap: .15rem;
     align-self: stretch;
-    min-height: var(--wv-strip);
+    min-height: var(--wv-strip, 28px);
     padding: .1rem .35rem;
-    background: var(--wv-surface);
-    color: var(--wv-text);
+    background: var(--wv-surface, transparent);
+    color: var(--wv-text, inherit);
 }
-#wamaMediaPreviewModal .wama-viewer-strip .wama-transport { flex: 1 1 auto; min-width: 0; }
-#wamaMediaPreviewModal .wama-viewer-strip > .btn { border-color: transparent; padding: .05rem .35rem; }
+.wama-viewer-strip .wama-transport { flex: 1 1 auto; min-width: 0; }
+.wama-viewer-strip > .btn { border-color: transparent; padding: .05rem .35rem; }
 
 /* PDF, page HTML, objet 3D : un cadre de la hauteur de la scène. */
 #wamaMediaPreviewModal .wama-viewer-frame {
@@ -311,8 +318,11 @@
     align-items: center;
     padding: .5rem 0;
 }
+/* Sous les images : le curseur ; sous des vidéos, la bande fine aussi. */
+#wamaMediaPreviewModal .wama-modal-compare { --wv-below: 3rem; }
+#wamaMediaPreviewModal .wama-modal-compare:has(> .wama-viewer-strip) { --wv-below: calc(3rem + 34px); }
 #wamaMediaPreviewModal .wama-modal-compare .wama-compare-base {
-    max-height: calc(var(--wv-stage) - 3rem);
+    max-height: calc(var(--wv-stage) - var(--wv-below));
 }
 #wamaMediaPreviewModal .wama-modal-compare .wama-compare-range {
     width: 100%;
@@ -326,7 +336,7 @@
 /* La référence est dans l'enveloppe du composant (`.wama-compare`) : c'est elle qui reçoit la
    hauteur, la référence la remplit. */
 #wamaMediaPreviewModal .modal-dialog.modal-fullscreen .wama-modal-compare .wama-compare {
-    height: calc(100% - 3rem);
+    height: calc(100% - var(--wv-below));
 }
 #wamaMediaPreviewModal .modal-dialog.modal-fullscreen .wama-modal-compare .wama-compare-base {
     height: 100%;
@@ -675,6 +685,16 @@
 .wama-face-tabs.is-scrolling::-webkit-scrollbar { display: none; }
 .wama-face-tabs.is-scrolling .wama-face-tab { flex: 0 0 auto; }
 .wama-face-tabs.is-scrolling .wama-face-tab::after { display: none; }
+/* L'onglet qu'on vient de cliquer CHARGE (`_faceLoading`) : il tourne, la face d'avant s'efface, et la
+   note le dit — passé un quart de seconde, pour qu'une face immédiate ne clignote pas. */
+.wama-face-tab.is-busy i { animation: wama-face-busy 1s linear infinite; }
+@keyframes wama-face-busy { 50% { opacity: .25; } }
+.wama-face-note { padding: .35rem .5rem; font-size: .78rem; text-align: center;
+  color: var(--wv-muted, var(--wama-viewer-muted)); }
+.wama-face-note:not(.is-failed) { animation: wama-face-note .01s linear .25s both; }
+@keyframes wama-face-note { from { visibility: hidden; } to { visibility: visible; } }
+.is-face-loading > :not(.wama-face-tabs):not(.wama-face-note):not(.wama-preview-nav-btn) {
+  opacity: .35; pointer-events: none; transition: opacity .15s ease .2s; }
 /* Le texte de l'aperçu du volet se lit dans la police du texte, comme dans la visionneuse. */
 .wama-inspector-preview pre { font-family: var(--bs-body-font-family); }
 .wama-compare { position: relative; display: inline-block; max-width: 100%; }
@@ -688,7 +708,7 @@
 .wama-compare .wama-compare-base { object-fit: contain; }
 .wama-compare .wama-compare-top > img, .wama-compare .wama-compare-top > video {
   max-width: none; max-height: none; object-fit: contain; }
-/* Comparer des VIDÉOS (2026-10-05) : les contrôles sont ceux de la référence, sous le calque. */
+/* Le calque ne capte aucun clic : celui qui tombe sur l'image va à la référence, dessous. */
 .wama-compare-top { pointer-events: none; }
 .wama-compare-badge { position: absolute; top: 4px; font-size: .65rem; padding: 1px 6px;
                       border-radius: 4px; background: rgba(var(--wama-shadow-rgb), .55); color: var(--wama-text-bright); }

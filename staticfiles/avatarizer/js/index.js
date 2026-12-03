@@ -25,7 +25,7 @@
         onError: () => { /* réseau : ignorer ce tour */ },
         onData: (jobId, data) => {
             updateJobCard(jobId, data);
-            if (data.status === 'SUCCESS' || data.status === 'FAILURE') jobPoller.stop(jobId);
+            if (!WamaApp.isOpenStatus(data.status)) jobPoller.stop(jobId);
         },
     });
 
@@ -389,7 +389,7 @@
         try {
             const r = await fetch(`${cfg.urls.stop}${jobId}/`, { method: 'POST', headers: { 'X-CSRFToken': csrf } });
             const data = await r.json().catch(() => ({}));
-            if (card && data.status) card.dataset.status = data.status;
+            WamaApp.setCardStatus(card, data.status);
         } catch (e) { /* non-fatal */ }
         jobPoller.stop(jobId);
         // Re-rendu SERVEUR de la card (badge/boutons/barre) — sans lui, l'état visuel restait
@@ -405,9 +405,9 @@
         WamaCycleButton.wire(c, {
             start: async (id, btn) => {
                 const card = $(`.synthesis-card[data-job-id="${id}"]`);
-                if (card && (card.dataset.status || '').toUpperCase() === 'RUNNING') await stopJob(id);
+                if (WamaApp.isCardOpen(card)) await stopJob(id);
                 const process = WamaCycleButton.processOf(btn);
-                try { await startJob(id, process); if (card) card.dataset.status = 'RUNNING'; startPolling(id); }
+                try { await startJob(id, process); WamaApp.setCardStatus(card, 'RUNNING'); startPolling(id); }
                 catch (e) { WamaApp.toast(e.message || 'Erreur', 'error'); }
             },
             stop: (id) => stopJob(id),
@@ -429,8 +429,8 @@
         if (!card) return;
 
         // Transition d'etat -> la card est re-rendue par le serveur (source unique du markup)
-        if ((card.dataset.status || '') !== data.status) {
-            card.dataset.status = data.status;
+        if (WamaApp.elementStatus(card) !== data.status) {
+            WamaApp.setCardStatus(card, data.status);
             refreshCard(jobId);
             return;
         }
@@ -455,7 +455,7 @@
         }
 
         const stepDesc = $('.step-desc', card);
-        if (stepDesc && (data.status === 'RUNNING' || data.status === 'PENDING')) {
+        if (stepDesc && WamaApp.isOpenStatus(data.status)) {
             stepDesc.textContent = getStepLabel(data.progress, data.mode || card.dataset.mode || 'pipeline');
         }
     }
@@ -576,12 +576,11 @@
     // Bind events on pre-existing job cards (server-side rendered)
     $$('.synthesis-card').forEach(card => {
         bindJobCardEvents(card);
-        const status = card.dataset.status;
         // Lancé seulement : `begin_processing` pose RUNNING dès l'acceptation (puis la tâche peut
         // attendre sa VRAM : AWAITING_RESOURCES). Un PENDING n'a jamais été lancé (ajouté à la
         // file, ou créé par un lot) — l'interroger toutes les 2 s ne s'arrêtait jamais
         // (2026-09-29, au passage à « ajouter sans lancer »).
-        if (status === 'RUNNING' || status === 'AWAITING_RESOURCES') {
+        if (WamaApp.isCardOpen(card)) {
             startPolling(card.dataset.jobId);
             // Initialise step label from progress-fill width
             const stepDesc = $('.step-desc', card);

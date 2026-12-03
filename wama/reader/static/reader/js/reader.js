@@ -31,18 +31,6 @@
         } catch (e) { return ''; }
     }
 
-    function statusBadge(status) {
-        const m = {
-            PENDING: '<span class="badge bg-secondary">En attente</span>',
-            RUNNING: '<span class="badge bg-warning text-dark"><i class="fas fa-spinner fa-spin me-1"></i>En cours</span>',
-            SUCCESS: '<span class="badge bg-success">Terminé</span>',
-            FAILURE: '<span class="badge bg-danger">Échec</span>',
-            DONE:    '<span class="badge bg-success">Terminé</span>',   // tolérance ancien vocabulaire
-            ERROR:   '<span class="badge bg-danger">Échec</span>',
-        };
-        return m[status] || `<span class="badge bg-secondary">${status}</span>`;
-    }
-
     function backendLabel(b) {
         const m = { auto: 'Auto', olmocr: 'olmOCR-2', doctr: 'docTR' };
         return m[b] || b;
@@ -113,9 +101,7 @@
         urlTemplate: urls.progress,
         onData: function (id, item) {
             upsertCard(item);
-            if (item.status !== 'RUNNING' && item.status !== 'PENDING') {
-                poller.stop(id);
-            }
+            if (!WamaApp.isOpenStatus(item.status)) poller.stop(id);
         },
     });
 
@@ -131,7 +117,7 @@
         try {
             const r = await csrfFetch(urlFor('stop', id), { method: 'POST' });
             const data = await r.json().catch(() => ({}));
-            if (card && data.status) card.dataset.status = data.status;
+            WamaApp.setCardStatus(card, data.status);
             stopPolling(id);
         } catch (e) {
             console.error('[Reader] stop error:', e);
@@ -144,13 +130,10 @@
     async function startItem(id, process) {
         const card = document.querySelector(`.reader-card[data-id="${id}"]`);
         // Relance pendant le traitement : stopper d'abord (évite le 409 « déjà en cours »).
-        if (card && (card.dataset.elementStatus || card.dataset.status || '').toUpperCase() === 'RUNNING') {
+        if (WamaApp.isCardOpen(card)) {
             await stopItem(id);
         }
-        if (card) {
-            card.dataset.status = 'RUNNING';
-            card.dataset.elementStatus = 'RUNNING';
-        }
+        WamaApp.setCardStatus(card, 'RUNNING');
         try {
             await csrfFetch(WamaCycleButton.processUrl(urlFor('start', id), process), { method: 'POST' });
             startPolling(id);
@@ -286,8 +269,9 @@
         // au partial). Le ▶ déclare sa suite : suivre les cards lancées au lieu de recharger.
         WamaQueueActions.onQueueStarted(() => {
             document.querySelectorAll('.reader-card').forEach(card => {
-                const st = card.dataset.status;
-                if (st === 'RUNNING' || st === 'PENDING') {
+                // Une card encore « en attente » à l'écran vient peut-être d'être lancée : une
+                // réponse suffit à le savoir (le suivi s'arrête s'il n'y a rien en vol).
+                if (WamaApp.isCardOpen(card) || WamaApp.elementStatus(card) === 'PENDING') {
                     startPolling(parseInt(card.dataset.id));
                 }
             });
@@ -478,17 +462,11 @@
             el.addEventListener('change', () => localStorage.setItem(key, el.value));
         });
 
-        // Bind existing cards and start polling for RUNNING + PENDING items
-        // (PENDING items may have tasks already queued — catch the RUNNING transition).
-        // Lu sur l'état de l'ÉLÉMENT (`data-element-status`, 2026-10-13) : `data-status` est l'état
-        // MONTRÉ, déduit des process — une card terminée dont un optionnel reste à compléter s'y
-        // montre « en attente ».
+        // Bind existing cards and follow those in flight (`WamaApp.isCardOpen`). A PENDING one was
+        // never started : `begin_processing` writes RUNNING as soon as a start is accepted.
         document.querySelectorAll('.reader-card').forEach(card => {
             const id = parseInt(card.dataset.id);
-            const status = (card.dataset.elementStatus || card.dataset.status || '').toUpperCase();
-            if (status === 'RUNNING' || status === 'PENDING') {
-                startPolling(id);
-            }
+            if (WamaApp.isCardOpen(card)) startPolling(id);
             // Bind action buttons. ⚙ et 🗑 sont délégués par la brique commune (queue-actions.js),
             // comme dans `bindCardActions` depuis le 2026-08-23 — ce second câblage, resté ici,
             // ouvrait la modale de la card DEUX FOIS : deux modales de même id, et le ⚙ d'un

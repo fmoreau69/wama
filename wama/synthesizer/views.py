@@ -654,8 +654,7 @@ def batch_create(request):
 # ni JS du synthesizer n'appelle `batch_status`), la forme COMMUNE des lignes fait foi.
 # Les réglages de lot viennent de la fabrique depuis le 2026-10-02 : elle appelle
 # `_apply_synthesis_settings`, la fonction de la route d'élément (la vue locale
-# `batch_update_settings` réécrivait cinq champs à côté). `batch_list` n'est pas une vue de
-# lot : elle lit par `batch_elements`.
+# `batch_update_settings` réécrivait cinq champs à côté).
 from wama.common.utils.batch_views import make_batch_views
 
 
@@ -725,40 +724,6 @@ batch_duplicate = _bv['batch_duplicate']
 batch_update = _bv['batch_update']
 batch_promote = _bv['batch_promote']
 batch_realign = _bv['batch_realign']
-
-
-def batch_list(request):
-    """List the current user's batches with status counts."""
-    from wama.common.utils.batch_common import batch_elements
-    user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    batches = BatchSynthesis.objects.filter(user=user).prefetch_related('items__synthesis')
-
-    data = []
-    for batch in batches:
-        counts = {'success': 0, 'running': 0, 'pending': 0, 'failure': 0}
-        for s in batch_elements(batch, VoiceSynthesis):   # brique : lit le lot PRÉCHARGÉ, 0 requête
-            k = s.status.lower()
-            counts[k] = counts.get(k, 0) + 1
-
-        total = batch.total
-        if total > 0 and counts['success'] == total:
-            status = 'SUCCESS'
-        elif counts['running'] > 0:
-            status = 'RUNNING'
-        elif counts['pending'] == 0 and counts['running'] == 0 and counts['failure'] > 0:
-            status = 'FAILURE'
-        else:
-            status = 'PENDING'
-
-        data.append({
-            'id': batch.id,
-            'created_at': batch.created_at.strftime('%d/%m/%Y %H:%M'),
-            'total': total,
-            'status': status,
-            'counts': counts,
-        })
-
-    return JsonResponse({'batches': data})
 
 
 # ============= ÉCOUTER (le résultat EN DIRECT de la card d'entrée) =============

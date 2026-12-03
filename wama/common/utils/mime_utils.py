@@ -50,6 +50,27 @@ _EXT_MIME_3D = {
 }
 
 
+#: Le type d'un SON selon le conteneur que ffprobe LIT (`media_probe.probe_audio_format`).
+_AUDIO_CONTAINERS = (('ogg', 'audio/ogg'), ('webm', 'audio/webm'), ('matroska', 'audio/webm'),
+                     ('mp4', 'audio/mp4'), ('wav', 'audio/wav'), ('mp3', 'audio/mpeg'))
+
+
+def content_mime_type(path: str, guessed: str = '') -> str:
+    """Le type d'un fichier PRÉSENT : celui de son nom (`guessed`, sinon `guess_mime_type`), sauf
+    quand le nom dit « vidéo » et que le fichier n'a pas d'image (2026-12-03) — un conteneur
+    (`.webm`, `.mp4`, `.mkv`) porte aussi bien un son seul, et un enregistrement du micro
+    s'affichait dans un lecteur vidéo vide. La nature vient de `media_probe.content_nature`."""
+    mime = guessed or guess_mime_type(path)
+    if not mime.startswith('video/'):
+        return mime
+    from .media_probe import content_nature, probe_audio_format
+    if content_nature(path) != 'audio':
+        return mime
+    container = probe_audio_format(str(path)).get('container', '')
+    return next((said for name, said in _AUDIO_CONTAINERS if name in container),
+                'audio/' + mime.split('/', 1)[1])
+
+
 def guess_mime_type(path_or_name: str) -> str:
     """MIME type robuste pour un chemin/nom de fichier. '' si vraiment inconnu (jamais None)."""
     from pathlib import Path

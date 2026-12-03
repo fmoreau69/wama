@@ -454,6 +454,7 @@ def common_paint(served) -> str:
             + (served / 'wama-app-base.js').read_text(encoding='utf-8')
             + "\n__fake.paintProgress = window.WamaApp.paintProgress;"
               "\n__fake.progressBlockHtml = window.WamaApp.progressBlockHtml;"
+              "\n__fake.isOpenStatus = window.WamaApp.isOpenStatus;"
               "\nwindow.WamaApp = __fake;")
 
 
@@ -785,7 +786,7 @@ class ChatShowsALaunchedBatchTest(SimpleTestCase):
                                             order.push(i + 1); });
               return {children: children, order: order, lastEnded: last};
             }
-            return [f(b(['SUCCESS', 'FAILURE', 'RUNNING'])), f(b(['PENDING', 'RUNNING', 'RUNNING'])),
+            return [f(b(['SUCCESS', 'FAILURE', 'RUNNING'])), f(b(['PENDING', 'AWAITING_RESOURCES', 'RUNNING'])),
                     f(b(['PENDING', 'PENDING'])), f(b(['SUCCESS', 'SUCCESS'], 1)), f(b([]))];
         })()""")
         self.assertEqual([2, 2, 1, 1, None], out)

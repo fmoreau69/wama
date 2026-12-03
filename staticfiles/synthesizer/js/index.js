@@ -267,7 +267,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // RECHARGE la page (▶, lot, modale) : les cards en cours se lisent donc au chargement.
     // Lu sur `data-status` : la classe `.processing` a été retirée des cards le 2026-09-18
     // (le CSS lit l'attribut) — vu par le geste `synthesizer.worker_death`, 2026-09-24.
-    const RUNNING_CARDS = '.synthesis-card[data-status="RUNNING"], .synthesis-card[data-status="AWAITING_RESOURCES"]';
     const cardPoller = new WamaApp.Poller({
         urlTemplate: (id) => URLS.progress + id + '/',
         interval: 2000,
@@ -288,7 +287,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Update card in-place on completion — no full page reload
             // (a full reload interrupts audio preview and reloads the slow FileManager)
-            if (data.status === 'SUCCESS' || data.status === 'FAILURE') {
+            if (!WamaApp.isOpenStatus(data.status)) {
                 cardPoller.stop(id);
                 // Card redemandée par la brique commune (WamaApp.fetchCard, portage
                 // 2026-09-22 — la copie en ligne du fetch + parse vivait ici).
@@ -297,7 +296,9 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         },
     });
-    document.querySelectorAll(RUNNING_CARDS).forEach((card) => cardPoller.start(card.dataset.id));
+    document.querySelectorAll('.synthesis-card[data-id]').forEach((card) => {
+        if (WamaApp.isCardOpen(card)) cardPoller.start(card.dataset.id);
+    });
 
     // (Barre globale + ETA : brique commune wama-global-progress.js. La copie locale, neutralisée
     // par un `return` et pourtant rappelée toutes les 2 s, est retirée le 2026-10-13.)

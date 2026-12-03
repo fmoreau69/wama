@@ -226,7 +226,7 @@
     async function startJob(jobId, process) {
         const card = document.querySelector(`.job-card[data-job-id="${jobId}"]`);
         // Relance pendant le traitement (modale) : annuler d'abord (évite un double run / 409).
-        if (card && elementStatus(card) === 'RUNNING') {
+        if (WamaApp.isCardOpen(card)) {
             await cancelJob(jobId);
         }
         try {
@@ -274,12 +274,6 @@
 
     // ── Polling ───────────────────────────────────────────────────────────────
 
-    // L'état de l'ÉLÉMENT (`data-element-status`, 2026-10-13) : `data-status` est l'état MONTRÉ,
-    // déduit des process — le suivi et la comparaison au serveur se fient au premier.
-    function elementStatus(card) {
-        return (card.dataset.elementStatus || card.dataset.status || '').toUpperCase();
-    }
-
     // Boucle COMMUNE `WamaApp.Poller` (2026-10-13 : c'était un `setInterval` local, qui relançait
     // sans attendre la réponse et tournait en onglet caché). Une réponse en erreur saute le tour.
     const poller = new WamaApp.Poller({
@@ -302,7 +296,7 @@
                 const est = WamaEta.update(jobId, { progress: data.progress, status: data.status, seedSeconds: data.estimated_seconds, modelLoaded: false });
                 WamaEta.render(card.querySelector('.wama-eta'), est);
             }
-            if (data.status === elementStatus(card)) {
+            if (data.status === WamaApp.elementStatus(card)) {
                 // Même état : maj légère de la progression, le markup ne bouge pas — les
                 // PROCESS de la bande suivent en place (brique commune).
                 const fill = card.querySelector('.wama-progress-fill');
@@ -315,7 +309,7 @@
                 await refreshCard(jobId);
             }
         }
-        if (data.status === 'SUCCESS' || data.status === 'FAILURE') {
+        if (!WamaApp.isOpenStatus(data.status)) {
             stopPolling(jobId);
         }
     }
@@ -542,7 +536,7 @@
         // `values` carries media_type: the shared registry bounds formats to the item's nature.
         const values = Object.assign({ media_type: mediaType, output_format: data.output_format },
                                      data.options || {});
-        const isRunning = data.status === 'RUNNING';
+        const isRunning = WamaApp.isOpenStatus(data.status);
         return WamaParams.settingsModal({
             id: jobId,
             title: 'Paramètres — ' + (data.input_filename || `Job #${jobId}`),
@@ -758,7 +752,7 @@
 
     // Lu sur l'état de l'ÉLÉMENT (2026-10-13) : `data-status` est l'état montré, déduit des process.
     document.querySelectorAll('.job-card').forEach(card => {
-        if (elementStatus(card) === 'RUNNING') startPolling(card.dataset.jobId);
+        if (WamaApp.isCardOpen(card)) startPolling(card.dataset.jobId);
     });
 
     // ── Init ──────────────────────────────────────────────────────────────────

@@ -277,7 +277,12 @@ textarea {
     justify-content: center;
     background: var(--wama-surface-loading);
     pointer-events: none;
+    gap: .35rem;
+    font-size: .72rem;
+    color: var(--wama-text-label);
 }
+/* Au repos : la ligne plate d'un son qu'on n'a pas encore lancé. */
+.wama-waveform-flat { flex: 1 1 auto; height: 2px; background: currentColor; opacity: .35; }
 
 .wama-play-btn {
     background: none;

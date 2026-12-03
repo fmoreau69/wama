@@ -17,7 +17,6 @@
     'use strict';
 
     const POLL_MS = 3000;
-    const TERMINAL = ['SUCCESS', 'FAILURE', 'CANCELLED'];
 
     function cfg() { return window.IMAGER_CONFIG || { urls: {} }; }
     function cardEl(id) { return document.querySelector('.imager-card[data-id="' + id + '"]'); }
@@ -37,7 +36,7 @@
     }
     window.imagerRefreshCard = refreshCard;   // réutilisable (actions, modales)
 
-    // ── Polling : brique commune, un poller par card non terminale ──
+    // ── Polling : brique commune, un poller par card en vol ──
     const poller = new WamaApp.Poller({
         urlTemplate: cfg().urls.progress,
         interval: POLL_MS,
@@ -46,27 +45,23 @@
             if (!el) { poller.stop(id); return; }
             // L'état de l'ÉLÉMENT (`data-element-status`) : `data-status` porte l'état MONTRÉ,
             // qui peut être « périmé » sous un élément terminé — le suivre ferait interroger sans fin.
-            const status = (data.status || elementStatus(el)).toUpperCase();
+            const status = (data.status || WamaApp.elementStatus(el)).toUpperCase();
             const prog = String(data.progress != null ? data.progress : '');
-            if (status !== elementStatus(el) || prog !== el.dataset.lastProgress) {
+            if (status !== WamaApp.elementStatus(el) || prog !== el.dataset.lastProgress) {
                 el.dataset.lastProgress = prog;
                 refreshCard(id);
             }
-            if (TERMINAL.indexOf(status) !== -1) poller.stop(id);
+            if (!WamaApp.isOpenStatus(status)) poller.stop(id);
         },
     });
 
     // Aligne l'ensemble des pollers sur le DOM (Poller.has garde de tout doublon).
     // [data-id] EXIGÉ : la card MÈRE de batch porte aussi .imager-card mais n'a pas d'id
     // d'item (data-status="batch") — sans ce filtre on pollait /progress/undefined/.
-    function elementStatus(el) {
-        return (el.dataset.elementStatus || el.dataset.status || '').toUpperCase();
-    }
-
     function sync() {
         document.querySelectorAll('.imager-card[data-id][data-status]').forEach(function (el) {
             const id = el.dataset.id;
-            if (TERMINAL.indexOf(elementStatus(el)) === -1) poller.start(id);
+            if (WamaApp.isCardOpen(el)) poller.start(id);
             else poller.stop(id);
         });
     }

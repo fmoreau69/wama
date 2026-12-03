@@ -147,7 +147,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (window.WamaEta) WamaEta.render(card.querySelector('.wama-eta'), WamaEta.update(id, { progress: progress, status: status, seedSeconds: data.estimated_seconds, modelLoaded: false }));
 
-    if (status === (card.dataset.status || '').toUpperCase()) {
+    if (status === WamaApp.elementStatus(card)) {
       // Même état : maj légère de la progression (markup = brique _card_progress).
       const fill = card.querySelector('.wama-progress-fill');
       if (fill) fill.style.width = `${progress}%`;
@@ -158,12 +158,7 @@ document.addEventListener('DOMContentLoaded', function () {
       await refreshCard(id);
     }
 
-    if (status === 'SUCCESS') {
-      stopPolling(id);
-    } else if (status === 'FAILURE' || progress >= 100) {
-      stopPolling(id);
-    }
-
+    if (!WamaApp.isOpenStatus(status)) stopPolling(id);
   }
 
   // ⏹ Stop : arrête l'amélioration image/vidéo → item relançable (↻ via autoSync sur data-status).
@@ -173,7 +168,7 @@ document.addEventListener('DOMContentLoaded', function () {
       .then(r => r.json())
       .then(data => {
         const card = queueTable ? queueTable.querySelector(`[data-id="${id}"]`) : null;
-        if (card && data.status) card.dataset.status = data.status;
+        WamaApp.setCardStatus(card, data.status);
         stopPolling(id);
         // Re-rendu SERVEUR : sans lui la card restait visuellement « en cours » jusqu'au F5
         // (même défaut que l'avatarizer, corrigé en famille — constat Fabien 17/08).
@@ -198,8 +193,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const card = queueTable ? queueTable.querySelector(`[data-id="${id}"]`) : null;
     if (!card) return;
 
-    const status = (card.dataset.status || '').toUpperCase();
-    if (!(opts && opts.confirmed) && (status === 'SUCCESS' || status === 'RUNNING')) {
+    if (!(opts && opts.confirmed)
+        && (WamaApp.elementStatus(card) === 'SUCCESS' || WamaApp.isCardOpen(card))) {
       if (!confirm('Relancer le traitement de ce fichier ?')) {
         return;
       }
@@ -282,11 +277,8 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!queueTable) return;
     queueTable.querySelectorAll('[data-id]').forEach((card) => {
       const id = card.dataset.id;
-      const status = (card.dataset.status || '').toUpperCase();
       bindRowActions(card);
-      if (['PENDING', 'RUNNING', 'STARTED'].includes(status)) {
-        startPolling(id);
-      }
+      if (WamaApp.isCardOpen(card)) startPolling(id);
     });
   }
 

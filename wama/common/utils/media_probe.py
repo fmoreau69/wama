@@ -185,6 +185,34 @@ def probe_audio_format(path: str, *, timeout: int = 20) -> dict:
     return {'container': info['container'], 'codec': info['codec_name']} if info else {}
 
 
+def content_nature(path) -> str:
+    """La nature d'un fichier PRÉSENT, par son CONTENU là où l'extension ne tranche pas
+    (2026-12-03) : un conteneur vidéo (`.webm`, `.mp4`, `.mkv`…) sans flux d'image est un `audio` —
+    un enregistrement du micro. Pour tout le reste, et pour un fichier absent ou illisible, celle de
+    l'extension (`app_registry.category_of_path`, la source unique). Une sonde par version du
+    fichier (cache). Ne lève jamais."""
+    import os
+    from wama.common.app_registry import category_of_path
+    path = str(path or '')
+    nature = category_of_path(path)
+    if nature != 'video':
+        return nature
+    try:
+        stat = os.stat(path)
+        from django.core.cache import cache
+        key = f'wama:nature:{path}:{stat.st_size}:{int(stat.st_mtime)}'
+        known = cache.get(key)
+        if known is None:
+            image = probe_video_format(path)
+            sound = {} if image else probe_audio_format(path)
+            known = 'audio' if sound else nature
+            # Rien de lu (sonde en échec, délai passé) : l'extension tranche, on redemandera bientôt.
+            cache.set(key, known, 30 * 86400 if image or sound else 300)
+        return known
+    except Exception:
+        return nature
+
+
 def _gltf_document(path: str):
     """Le document JSON d'un glTF — lu dans le chunk JSON d'un GLB (en-tête binaire 12 octets,
     chunk 0 = JSON, spécification glTF 2.0) ou directement pour un `.gltf`. `None` si illisible.

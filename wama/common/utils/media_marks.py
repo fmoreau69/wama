@@ -166,9 +166,12 @@ def media_rel(path) -> str:
 
 
 def producers_for(rel: str) -> List[Producer]:
-    """Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit."""
-    from wama.common.app_registry import category_of_path
-    nature = category_of_path(str(rel or ''))
+    """Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit. La
+    nature est celle de son CONTENU (`media_probe.content_nature`, 2026-12-03) : un enregistrement du
+    micro nommé `.webm` n'a pas d'image, donc pas de plans à chercher."""
+    from .derived_json import absolute
+    from .media_probe import content_nature
+    nature = content_nature(absolute(str(rel or '')))
     return [p for p in producers().values() if nature in p.natures]
 
 
@@ -256,8 +259,8 @@ def card_media(card) -> List[Tuple[str, str]]:
     homonyme d'un port), sinon le champ ; une place répétée (une liste) prend son rang
     (`frames.2`). Un fichier une seule fois, à sa première place. Ne lève jamais.
 
-    Ce sont les chemins RANGÉS par la card, pas des chemins reçus : la nature se lit d'abord (pure)
-    et le confinement par la règle pure des chemins rangés (`file_references.relative_to_media`) —
+    Ce sont les chemins RANGÉS par la card, pas des chemins reçus : le confinement se fait par la
+    règle pure des chemins rangés (`file_references.relative_to_media`) —
     la garde qui résout les liens (`media_rel`) coûte une lecture du disque par dossier du chemin,
     mesuré 7 à 15 ms par fichier sur le disque des médias, et la première fois jusqu'à 15 s."""
     return [(use['place'], use['rel']) for use in card_uses(card)]
@@ -289,10 +292,9 @@ def card_uses(card) -> List[dict]:
                   for row in input_rows(card)]
         out, seen, counts = [], set(), {}
         for place, rel, field, row in found:
-            if not rel or not producers_for(rel):
-                continue
+            # Le confinement d'abord (pur) : la nature d'un conteneur vidéo se lit dans le fichier.
             rel = stored_rel(rel)
-            if not rel or rel in seen:
+            if not rel or rel in seen or not producers_for(rel):
                 continue
             seen.add(rel)
             counts[place] = counts.get(place, 0) + 1
@@ -367,10 +369,10 @@ def schedule_on_arrival(rel, app: str = '') -> List[str]:
     le récepteur commun des fichiers d'une card (`video_compat`, celui des copies de lecture), donc
     quelle que soit la voie d'arrivée. Ne lève jamais : un enregistrement ne casse pas pour lui."""
     try:
-        # Pur d'abord (la nature, ce que l'app demande) : un enregistrement de card sans média à
-        # analyser — la plupart, une progression — ne lit rien du disque.
-        wanted = [p for p in producers_for(rel) if asked_by(p, app)]
-        rel = stored_rel(rel) if wanted else ''
+        # Ce que l'app demande pour cette nature : rien à analyser, rien d'autre n'est lu. Seul un
+        # conteneur vidéo se SONDE pour la dire (`content_nature`), une fois par version du fichier.
+        rel = stored_rel(rel)
+        wanted = [p for p in producers_for(rel) if asked_by(p, app)] if rel else []
         # Prête, ou en échec (un échec se retente quand une page s'ouvre) : rien ne repart. Une
         # analyse partagée ne part qu'une fois — sous la clé de sa première piste.
         return [p.key for p in wanted
@@ -380,13 +382,14 @@ def schedule_on_arrival(rel, app: str = '') -> List[str]:
         return []
 
 
-def face_marks(rel, app: str = None) -> dict:
+def face_marks(rel, app: str = None, retry_failed: bool = True) -> dict:
     """Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
     `{'file', 'main', 'tracks': [{key, label, kind, count, start, end, status, on_demand?…}]}`, ou
     {} pour un fichier qu'aucun producteur n'analyse (2026-11-26, Fabien : « la piste doit suivre
     le média concerné par la preview »). `main` : la piste principale du FICHIER, que montre la
     ligne segmentée. Une face qui s'ouvre est une page qui s'ouvre : une règle se met en file, un
-    échec se retente ; une analyse à modèle ne part pas (elle se demande). Ne lève jamais.
+    échec se retente ; une analyse à modèle ne part pas (elle se demande). Une page qui REDEMANDE
+    sa face (`retry_failed` faux) ne relance aucun échec. Ne lève jamais.
 
     `app` : l'app de la card qui montre la face (2026-12-01, Fabien : « ne s'afficher que quand le
     fichier d'entrée en a besoin ») — une piste d'analyse à modèle que cette app ne demande pas
@@ -395,11 +398,11 @@ def face_marks(rel, app: str = None) -> dict:
     `card_tracks`). None : toutes."""
     from wama.common.catalog.marks import outline
     try:
-        found = producers_for(rel)
-        rel = stored_rel(rel) if found else ''
-        states = marks_state(rel, retry_failed=True) if rel else {}
+        rel = stored_rel(rel)
+        found = producers_for(rel) if rel else []
+        states = marks_state(rel, retry_failed=retry_failed) if found else {}
         tracks = tuple(
-            replace(p.track, source=_rows_of(p)) for p in (found if rel else ())
+            replace(p.track, source=_rows_of(p)) for p in found
             if app is None or asked_by(p, app)
             or (states.get(p.key) or {}).get('status') not in (None, 'none'))
         if not tracks:
@@ -414,7 +417,7 @@ def face_marks(rel, app: str = None) -> dict:
         return {}
 
 
-def card_face_marks(card, rel, axis: bool = False) -> dict:
+def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) -> dict:
     """Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
     (`ROUTE §10.7.14 ㉑`, décisions du 2026-11-28) : `{'file', 'main', 'tracks': [...], 'held'}`,
     sous les clés de la CARD, celles que lit sa route de marques (`marks_answer`).
@@ -433,12 +436,13 @@ def card_face_marks(card, rel, axis: bool = False) -> dict:
     celle du fichier. {} quand la face n'a aucune piste. Ne lève jamais."""
     from wama.common.catalog.marks import describe, tracks_of
     try:
-        said = face_marks(rel, app=card._meta.app_label) if rel else {}
+        said = face_marks(rel, app=card._meta.app_label, retry_failed=retry_failed) if rel else {}
         use = next((one for one in card_uses(card) if one['rel'] == said.get('file')), None)
         place = use['place'] if use else None
         prefix = f'{place}{PLACE_SEP}' if place is not None else ''
         takes = {p.key for p in producers_for(said['file']) if _takes_edits(use, p)} if use else set()
         filed = [{**track, 'key': prefix + track['key'],
+                  **({'parent': prefix + track['parent']} if track.get('parent') else {}),
                   **({'editable': True} if track['key'] in takes else {})}
                  for track in said.get('tracks', ())]
         # Une piste que la card a retouchée se compte telle qu'elle la MONTRE (sa dérivée), et le

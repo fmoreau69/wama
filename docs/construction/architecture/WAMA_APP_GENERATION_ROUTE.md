@@ -1772,9 +1772,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       l'offre — plus le pas, l'arrière (J, muet) et l'arrêt ; le téléchargement reste au pied
       de la visionneuse. Gardes : `OneFaceSwitchTest.test_a_video_of_the_viewer_has_the_thin_strip_instead_of_its_native_controls`,
       `AxisTest.test_the_transport_shows_a_command_only_with_its_option` (`keys: false`),
-      `common.preview_layout` (la bande présente et entière sous une vidéo). ⏳ Reste : les deux
-      vidéos de Comparer (contrôles natifs sur chacune), la vidéo en ligne du volet et des
-      cards, et une bande sous le son du volet et des cards.
+      `common.preview_layout` (la bande présente et entière sous une vidéo). ✅ **2026-12-03** :
+      la même bande sous la vidéo en ligne du volet, des cards et de l'échange (`is-inline`) et
+      sous les vidéos de Comparer. ⏳ Reste : une bande sous le SON (vitesse, pas, volume).
     - ✅ **2026-11-17 — le clic sur l'image rentre dans l'axe** (accord de Fabien, écart relevé
       à la revérification du troisième pas : le geste était écrit deux fois, dans la vue vidéo
       d'une surface et dans la visionneuse). Il est une option de l'attache,
@@ -4107,7 +4107,7 @@ outillé avant d'ouvrir cette marche.
      | | mesuré le 30/08 |
      |---|---|
      | apps `export_binding='late'` | **3** — describer `txt/pdf/docx`, reader `txt/md/pdf/docx/json`, transcriber `txt/srt/pdf/docx` |
-     | dont la vue `download_all` LIT `?format=` | **1** — le transcriber SEUL (`wama/transcriber/views.py:1256`) |
+     | dont la vue `download_all` LIT `?format=` | **1** — le transcriber SEUL (sa vue `download_all`) |
      | apps `export_binding='early'` (hors périmètre du menu) | **7** |
      | barres `_queue_toolbar` au total | **12** (imager et enhancer en ont 2) — dénominateur du markup, pas du menu |
 
@@ -7403,10 +7403,17 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   `task_skeleton._step_models`. Et une card « en attente de ressources » entre deux étapes est
 >   EN VOL pour le navigateur (`WAMA_STATES.open` ← `process_runs.OPEN_STATES`,
 >   `WamaApp.isOpenStatus`) : la face suivie ne passait plus sur la Sortie, ⏹ remplace ▶, le lot
->   la compte en cours. ⏳ Restent, nommées par la revérification : ~15 copies de la décision
->   « en cours » dans les scripts d'apps (stopper avant relance, état textuel du Transcriber,
->   `wama-assistant-chat.js`), et la place du modèle à côté de chaque étape (« ça prend trop de
->   place », décision d'affichage de Fabien attendue).
+>   la compte en cours. ✅ **2026-12-03** : les ~15 copies de la décision
+>   « en cours » des scripts d'apps, de l'échange de l'assistant et du générateur sont portées sur
+>   `WamaApp.isCardOpen` / `isOpenStatus` / `setCardStatus` (état de l'ÉLÉMENT) — plusieurs pages
+>   cessaient de suivre une card dès qu'elle attendait sa VRAM ; les cinq vues `batch_list`, qui
+>   l'ignoraient aussi et que rien ne lisait, sont retirées (`REMOVAL_LEDGER` R279). Garde :
+>   `tests_status_ui.test_no_app_script_decides_alone_what_is_in_flight`. ⏳ Reste : la PLACE DU
+>   MODÈLE à côté de chaque étape — Fabien, 03/12 : « je verrai à l'usage et je te redis », à lui
+>   rappeler en fin de session. ⏳ Et le refus d'une valeur ILLISIBLE (`param_schema.
+>   schema_refusals` : choix inconnu, nombre hors grille, texte à la place d'un nombre) n'est pas
+>   dans les routes communes de réglages (`batch_views`, `user_settings`) ni dans le générateur :
+>   `coerce_params` y remplace la valeur par le défaut sans le dire.
 > - **L'adaptateur unique de l'état montré** : `AppPipeline.shown_state(item)`. L'élément reste
 >   la vérité de ce qui est EN VOL (`RUNNING` / `AWAITING_RESOURCES`, posés par le lanceur avant
 >   toute ligne) ; hors de ces deux états, dès qu'un process a tourné, c'est l'état DÉDUIT des
@@ -9908,6 +9915,21 @@ logique »*).
       fait : masquer, couper, renommer) accompagnent l'EMPLOI du fichier par la card — la table
       des entrées côté Médias, le `.wdat` de travail côté Data, sous la même forme (une liste de
       gestes rejouée).
+  - **✅ 2026-12-03 — la piste montrée PAR DÉFAUT est le plus haut niveau qui DÉCOUPE** (règle de
+    Fabien : « les tours de paroles s'ils ont été calculés, sinon les phrases »). `wama-time-zone.js`,
+    `levelOf` : la piste principale déclarée désigne la FAMILLE, on remonte ses parentes, la première
+    d'au moins deux marques est montrée. Toute piste a son bouton, celle par défaut comprise ; une
+    piste retirée d'une card ne vide pas les suivantes (`opening`). Cartographie — Transcriber : tours
+    puis phrases ; Composer : parties ; Converter : plans ; Describer : images décrites ; Cam Analyzer :
+    situations ; Data : la première qui a des lignes. « Le plus haut niveau » seul serait ambigu au
+    Composer et au Cam Analyzer (plusieurs pistes sans parente), d'où l'ancrage sur la principale.
+    Le même jour : une longue piste se lit jusqu'au BOUT, page après page (seules 2 000 marques
+    l'étaient : fin noire des cards #135 et #142) ; la fenêtre du zoom se redimensionne par ses bords
+    (`windowGrip`, `draggedWindow`) ; l'onde d'un long son n'est plus calculée dans la requête de
+    l'aperçu (24 à 34 s) mais par la tâche des pics fins, l'onglet cliqué répond tout de suite ; un
+    conteneur vidéo sans image est un son (`media_probe.content_nature`, card #2352). Joué au
+    navigateur : `common.preview_time_zone`. ⏳ Le son de l'aperçu n'a pas la bande fine (vitesse,
+    pas, volume) de la vidéo.
   - **✅ 2026-11-28 — la ZONE TEMPORELLE en lecture seule, premier jet (E1, E2)**.
     - *Servir les pistes à la page.* La face de l'aperçu nomme ses pistes sous les clés de la
       CARD (`media_marks.card_face_marks`) : celles du fichier montré (`<place>.<piste>`) et, sur

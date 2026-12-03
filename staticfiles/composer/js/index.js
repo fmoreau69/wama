@@ -351,13 +351,13 @@
         onData: (genId, data) => {
             updateCardStatus(genId, data.status, data.progress, data);
 
-            if (data.status === 'SUCCESS' || data.status === 'FAILURE') {
+            if (!WamaApp.isOpenStatus(data.status)) {
                 stopPolling(genId);
                 // Card FINALE rendue serveur (waveform + boutons complets) — plus d'injection JS.
                 insertRenderedCard(genId);
                 if (data.status === 'SUCCESS') {
                     showToast('Génération terminée !', 'success');
-                } else {
+                } else if (data.status === 'FAILURE') {
                     showToast('Génération échouée : ' + (data.error || ''), 'error');
                 }
             }
@@ -371,7 +371,7 @@
     function updateCardStatus(id, status, progress, data) {
         const card = document.querySelector(`.generation-card[data-id="${id}"]`);
         if (!card) return;
-        card.dataset.status = status;   // pilote le bouton de cycle (WamaCycleButton.autoSync)
+        WamaApp.setCardStatus(card, status);   // pilote le bouton de cycle (WamaCycleButton.autoSync)
 
         // Border — les classes d'ÉTAT (processing/success/error) ne sont plus posées ici : le CSS
         // les lit sur `data-status`, écrit juste au-dessus (2026-09-18). Restent les bordures
@@ -403,10 +403,8 @@
         // Badge
         const badge = card.querySelector('.badge');
         if (badge) {
-            const labels = { PENDING: 'En attente', RUNNING: 'En cours', SUCCESS: 'Succès', FAILURE: 'Échec' };
-            const colors = { PENDING: 'bg-secondary', RUNNING: 'bg-warning', SUCCESS: 'bg-success', FAILURE: 'bg-danger' };
-            badge.className = `badge flex-shrink-0 ${colors[status] || 'bg-secondary'}`;
-            badge.textContent = labels[status] || status;
+            badge.className = `badge flex-shrink-0 ${WamaApp.statusBadge(status)}`;
+            badge.textContent = WamaApp.statusLabel(status);
         }
 
         // Card v3 (13/08) : le badge n'existe plus — point d'état + libellé mis à jour en
@@ -415,8 +413,7 @@
         if (dot) {
             dot.dataset.s = status;
             const lbl = dot.nextElementSibling;
-            const labelsV3 = { PENDING: 'En attente', RUNNING: 'En cours', SUCCESS: 'Terminé', FAILURE: 'Échec' };
-            if (lbl) lbl.textContent = labelsV3[status] || status;
+            if (lbl) lbl.textContent = WamaApp.statusLabel(status);
         }
 
         // PROCESS de la card (P5) : les lignes bougent pendant le traitement — brique commune.
@@ -457,7 +454,7 @@
     // `begin_processing` pose RUNNING dès l'acceptation (puis AWAITING_RESOURCES si la tâche
     // attend sa VRAM) ; un PENDING n'a jamais été lancé et l'interroger ne s'arrêtait jamais.
     document.querySelectorAll('.generation-card').forEach(card => {
-        if (card.dataset.status === 'RUNNING' || card.dataset.status === 'AWAITING_RESOURCES') {
+        if (WamaApp.isCardOpen(card)) {
             startPolling(parseInt(card.dataset.id));
         }
     });
@@ -469,7 +466,7 @@
         WamaCycleButton.wire(q, {
             start: async (id, btn) => {
                 const card = q.querySelector(`.generation-card[data-id="${id}"]`);
-                if (card && (card.dataset.status || '').toUpperCase() === 'RUNNING') {
+                if (WamaApp.isCardOpen(card)) {
                     try { await fetch(WamaApp.getUrl(APP.stopUrlTemplate, id), { method: 'POST', headers: { 'X-CSRFToken': CSRF } }); } catch (e) {}
                 }
                 // ▶ d'UN process (bande des process, `data-process`) : lancement BORNÉ, route
@@ -481,7 +478,7 @@
                 try {
                     const r = await fetch(WamaApp.getUrl(APP.stopUrlTemplate, id), { method: 'POST', headers: { 'X-CSRFToken': CSRF } });
                     const data = await r.json().catch(() => ({}));
-                    if (card && data.status) card.dataset.status = data.status;
+                    WamaApp.setCardStatus(card, data.status);
                 } catch (e) {}
                 // Re-rendu SERVEUR : sans lui la card restait « en cours » si aucun poller
                 // n'était actif (même défaut que l'avatarizer, corrigé en famille — 17/08).
@@ -511,7 +508,7 @@
                 if (window.WamaApp && WamaApp.toast) WamaApp.toast(why, 'error');
                 return false;
             }
-            if (card) card.dataset.status = 'RUNNING';
+            WamaApp.setCardStatus(card, 'RUNNING');
             if (window.WamaEta) WamaEta.reset(id);
             // Re-rendu SERVEUR, comme au ⏹ : une card rendue en attente n'a pas de barre
             // (`_generation_card.html`, `status != 'PENDING'`) — le suivi n'avait rien à

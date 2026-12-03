@@ -562,6 +562,26 @@
       .indexOf(s) >= 0;
   }
 
+  // L'état de l'ÉLÉMENT d'une card (`data-element-status`, 2026-10-13) : `data-status` est l'état
+  // MONTRÉ, déduit de ses process — une card terminée dont un process optionnel reste à compléter
+  // s'y montre « en attente ». Tout ce qui SUIT ou STOPPE une card se fie au premier.
+  function elementStatus(card) {
+    const data = (card && card.dataset) || {};
+    return String(data.elementStatus || data.status || '').toUpperCase();
+  }
+
+  // Cette card a-t-elle un traitement EN VOL ? La décision unique des scripts d'apps (2026-12-03 :
+  // quinze copies, dont celles qui cessaient de suivre une card dès qu'elle attendait sa VRAM).
+  function isCardOpen(card) { return isOpenStatus(elementStatus(card)); }
+
+  // L'état que le serveur vient de dire, posé sur la card : le montré et celui de l'élément (un
+  // script n'écrivait que le premier — la card redite « en cours » se relisait dans son ancien état).
+  function setCardStatus(card, status) {
+    if (!card || !status) return;
+    card.dataset.status = status;
+    card.dataset.elementStatus = status;
+  }
+
   // ── Le bloc « statut + progression » d'un élément rendu en JS (2026-11-06) ──────────────────
   // La forme de `common/_card_progress.html` (badge, barre, %, ETA) pour ce que le serveur ne rend
   // pas en gabarit. EXTRAIT du chat de l'assistant (sa ligne de suivi d'un job, 2026-10-20) au
@@ -2060,6 +2080,9 @@
     statusLabel: statusLabel,
     statusBadge: statusBadge,
     isOpenStatus: isOpenStatus,
+    elementStatus: elementStatus,
+    isCardOpen: isCardOpen,
+    setCardStatus: setCardStatus,
     progressBlockHtml: progressBlockHtml,
     paintProgress: paintProgress,
     rememberDomain: rememberDomain,

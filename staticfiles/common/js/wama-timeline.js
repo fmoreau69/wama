@@ -159,6 +159,37 @@
         return best;
     }
 
+    // ── La FENÊTRE du zoom, prise sur une vue d'ensemble (2026-12-03, Fabien : « en plus de
+    // déplacer la sélection temporelle, aussi de pouvoir la redimensionner aux limites ») ──────────
+
+    /** Ce que le pointeur (au temps `t`) tient de la fenêtre `[start, start + dur]` : son bord
+     *  `'start'` ou `'end'` (à `reach` secondes près ; en dedans, jamais plus du tiers de la
+     *  fenêtre, pour que son corps reste prenable), son `'body'`, ou `''` hors d'elle. */
+    function windowGrip(t, start, dur, reach) {
+        var end = start + dur, inner = Math.min(reach, dur / 3);
+        if (t >= start - reach && t <= start + inner) return 'start';
+        if (t >= end - inner && t <= end + reach) return 'end';
+        return t > start && t < end ? 'body' : '';
+    }
+
+    /** La fenêtre `{start, dur}` après un glissé du pointeur jusqu'au temps `t`. `held` : ce qu'il
+     *  tenait au départ (`{grip, t, start, dur}`). Un bord tiré laisse l'autre en place, la fenêtre
+     *  gardant au moins `min` secondes ; le corps la déplace sans saut ; hors d'elle, elle se centre
+     *  sous le pointeur. Toujours dans `[0, duration]`. */
+    function draggedWindow(held, t, min, duration) {
+        var end = held.start + held.dur, least = Math.min(min, duration);
+        if (held.grip === 'start') {
+            var from = Math.max(0, Math.min(end - least, held.start + t - held.t));
+            return { start: from, dur: end - from };
+        }
+        if (held.grip === 'end') {
+            var to = Math.min(duration, Math.max(held.start + least, end + t - held.t));
+            return { start: held.start, dur: to - held.start };
+        }
+        var at = held.grip === 'body' ? held.start + t - held.t : t - held.dur / 2;
+        return { start: Math.max(0, Math.min(duration - held.dur, at)), dur: held.dur };
+    }
+
     /** La SÉLECTION d'une ligne après un clic sur la marque de rang `rank` (`current` : les rangs
      *  choisis) : `'single'` — elle seule, ou plus rien si elle l'était déjà seule ; `'toggle'`
      *  (Ctrl+clic, la case du segment) — ajoutée ou retirée ; `'range'` (Maj+clic) — de
@@ -321,7 +352,7 @@
         var axisLine = null, axisSel = null, axisWin = null, axisHead = null, lanesHost = null;
         if (o.overview) {
             axisLine = el('div', 'wama-timeline-axis', { 'data-timeline': 'axis',
-                title: 'Toute la durée — clic : y aller et lever la sélection · glisser : déplacer la fenêtre' });
+                title: 'Toute la durée — clic : y aller et lever la sélection · glisser : déplacer la fenêtre · tirer un de ses bords : la redimensionner' });
             axisSel = el('div', 'wama-timeline-axis-ranges');
             axisWin = el('div', 'wama-timeline-axis-window');
             axisHead = el('div', 'wama-timeline-head');
@@ -388,11 +419,15 @@
 
         // ── Fenêtre de l'onde ───────────────────────────────────────────────────────────────
         var peaks = null, peaksDur = 0, peaksReady = false;
-        var viewStart = 0, viewDur = 0;
+        var viewStart = 0, viewDur = 0, boundTo = 0;
         function fullDur() { return axis.duration() || peaksDur || (cfg.duration ? cfg.duration() : 0) || 0; }
         function clampView() {
             var D = fullDur(); if (!D) return;
-            if (!viewDur || viewDur > D) viewDur = D;
+            // Une vue qui montrait TOUT suit une durée qui s'allonge : des marques lues page après page,
+            // puis le média enfin chargé. Sinon elle resterait sur le premier morceau connu.
+            var grew = o.window === 'all' && boundTo && D > boundTo && viewDur >= boundTo - 1e-6;
+            boundTo = D;
+            if (!viewDur || viewDur > D || grew) viewDur = D;
             viewDur = Math.max(minView, Math.min(D, viewDur));
             viewStart = Math.max(0, Math.min(D - viewDur, viewStart));
         }
@@ -418,15 +453,16 @@
         // ── Outil « Bornes » (décisions de Fabien du 2026-09-23 : une borne par jonction, deux
         // gestes, jamais un mot coupé ni perdu ; le calcul est serveur, `WamaSegments.retime`) ──
         var boundaryTool = false, boundaryDrag = null, hoverT = null, hoverHandle = -1, retiming = false;
-        var dragging = false, hatch = null;
-        function hatchPattern(ctx) {
-            if (hatch) return hatch;
+        var dragging = false, hatches = {};
+        function hatchPattern(ctx, color) {
+            color = color || 'rgba(255,255,255,0.16)';
+            if (hatches[color]) return hatches[color];
             var c = document.createElement('canvas'); c.width = c.height = 6;
             var g = c.getContext('2d');
-            g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 1;
+            g.strokeStyle = color; g.lineWidth = 1;
             g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke();
-            hatch = ctx.createPattern(c, 'repeat');
-            return hatch;
+            hatches[color] = ctx.createPattern(c, 'repeat');
+            return hatches[color];
         }
         function handleAt(px, W, reach) {
             var s = segs(), best = -1, bestD = (reach || HANDLE_PX) + 1;
@@ -673,6 +709,14 @@
                     ctx.strokeRect(x + 1, 2, Math.max(1, body - 2), H - 4);
                 }
             });
+            // Ce qui n'est pas (encore) LU se voit : des hachures, jamais le fond d'une piste vide.
+            if (track.until != null && track.until < viewStart + viewDur) {
+                var unread = Math.max(0, (track.until - viewStart) / viewDur) * W;
+                ctx.globalAlpha = 0.3;
+                ctx.fillStyle = hatchPattern(ctx, outline);
+                ctx.fillRect(unread, 0, W - unread, H);
+                ctx.globalAlpha = 1;
+            }
         }
 
         function moveHeads() {
@@ -689,7 +733,9 @@
         function drawOverview() {
             if (!axisLine) return;
             var D = fullDur();
-            axisWin.style.display = (D && viewDur < D - 1e-6) ? '' : 'none';
+            // Montrée même quand elle couvre tout : c'est par ses bords qu'on l'ouvre au zoom.
+            axisWin.style.display = D ? '' : 'none';
+            axisWin.classList.toggle('whole', viewDur >= D - 1e-6);
             if (D) {
                 axisWin.style.left = (viewStart / D * 100) + '%';
                 axisWin.style.width = (viewDur / D * 100) + '%';
@@ -852,22 +898,53 @@
                         viewStart + ((e.clientX - rect.left) / (rect.width || 300)) * viewDur);
             }, { passive: false });
         }
-        if (axisLine) {
-            var overviewAt = function (e) {
-                var rect = axisLine.getBoundingClientRect();
+        /** Prend la FENÊTRE du zoom sur une vue d'ensemble `node` (la ligne complète, la minimap) :
+         *  son corps la déplace, ses bords la redimensionnent (`windowGrip`, `draggedWindow`) et le
+         *  curseur dit lequel. `opts.jump` : appuyer hors d'elle l'y centre ; `opts.click(temps)` :
+         *  un clic sans glisser. */
+        var gripping = false;
+        function holdWindow(node, opts) {
+            function at(e) {
+                var rect = node.getBoundingClientRect();
                 return Math.max(0, Math.min(1, (e.clientX - rect.left) / (rect.width || 1))) * fullDur();
-            };
-            global.WamaGestures.track(axisLine, {
-                touchAction: 'pan-y', threshold: 3,
-                start: function () { return {}; },
-                move: function (e) { viewStart = overviewAt(e) - viewDur / 2; clampView(); redrawWindow(); },
-                end: function (e, ctx, info) {
-                    if (info.moved || info.cancelled || !fullDur()) return;
-                    choose('', []);                 // y cliquer LÈVE la sélection (E1)
-                    axis.seek(overviewAt(e));
+            }
+            function gripOf(e) {
+                var reach = global.WamaGestures.isTouch(e) ? HANDLE_PX_TOUCH : HANDLE_PX;
+                return windowGrip(at(e), viewStart, viewDur,
+                                  reach / (node.getBoundingClientRect().width || 1) * fullDur());
+            }
+            function drag(e, held) {
+                var D = fullDur(); if (!D) return;
+                var next = draggedWindow(held, at(e), minView, D);
+                viewStart = next.start; viewDur = next.dur;
+                redrawWindow();
+            }
+            global.WamaGestures.track(node, {
+                touchAction: 'pan-y', threshold: opts.threshold,
+                start: function (e) {
+                    clampView();
+                    var held = { grip: fullDur() ? gripOf(e) : '', t: at(e), start: viewStart, dur: viewDur };
+                    gripping = true;
+                    if (opts.jump && !held.grip) drag(e, held);
+                    return held;
+                },
+                move: drag,
+                end: function (e, held, info) {
+                    gripping = false;
+                    if (opts.click && !info.moved && !info.cancelled && fullDur()) opts.click(at(e));
                 },
             });
+            node.addEventListener('mousemove', function (e) {
+                if (gripping) return;
+                var grip = fullDur() ? gripOf(e) : '';
+                node.style.cursor = grip === 'start' || grip === 'end' ? 'ew-resize'
+                    : (grip === 'body' && viewDur < fullDur() - 1e-6 ? 'grab' : 'pointer');
+            });
         }
+        if (axisLine) holdWindow(axisLine, { threshold: 3, click: function (t) {
+            choose('', []);                 // y cliquer LÈVE la sélection (E1)
+            axis.seek(t);
+        } });
 
         var lastWindow = '';
         function redrawWindow() {
@@ -963,19 +1040,8 @@
             if (!boundaryTool || boundaryDrag) return;
             hoverT = null; hoverHandle = -1; drawZoom();
         });
-        if (mini) {
-            var jumpView = function (e) {
-                var D = fullDur(); if (!D) return;
-                var rect = mini.getBoundingClientRect();
-                viewStart = ((e.clientX - rect.left) / (mini.clientWidth || 600)) * D - viewDur / 2;
-                clampView(); redrawWindow();
-            };
-            global.WamaGestures.track(mini, {           // appuyer place la fenêtre, glisser la promène
-                touchAction: 'pan-y', threshold: 0,
-                start: function (e) { jumpView(e); return {}; },
-                move: function (e) { jumpView(e); },
-            });
-        }
+        // Appuyer place la fenêtre, glisser la promène ou tire son bord.
+        if (mini) holdWindow(mini, { threshold: 0, jump: true });
 
         // ── Clavier PROPRE à la vue : C (Bornes), Échap — par le clavier commun (`WamaKeys`) ─────
         // Une brique prioritaire de la page. Jamais pendant une saisie ; Échap déjà traité (sortir
@@ -1004,14 +1070,16 @@
             if (st.duration && !viewDur) viewDur = Math.min(st.duration, openView);
             // « Aller à » un temps nommé (`goto`) : la fenêtre le montre au centre.
             if (st.reason === 'goto') { viewStart = st.time - viewDur / 2; clampView(); }
-            if (followWindow(st.time) || st.reason !== 'tick') redrawWindow();
+            // Une fenêtre qu'on tient ne s'échappe pas sous la main parce que la lecture en sort.
+            if ((!gripping && followWindow(st.time)) || st.reason !== 'tick') redrawWindow();
             else { drawZoom(); moveHeads(); }
         });
 
         var help = 'Ligne de temps : clic = y aller, glisser = défiler, molette = zoom' +
                    (toolBtn ? ' · outil Bornes : glisser une borne, cliquer pour couper ou créer dans un blanc' : '') +
                    (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, sa case ou Ctrl+clic = '
-                                + 'en choisir plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '');
+                                + 'en choisir plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '') +
+                   (axisLine || mini ? ' · vue d’ensemble : glisser la fenêtre la déplace, tirer un de ses bords la redimensionne' : '');
 
         return {
             load: load,
@@ -1029,6 +1097,7 @@
         mount: mount,
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
+        windowGrip: windowGrip, draggedWindow: draggedWindow,
         rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };

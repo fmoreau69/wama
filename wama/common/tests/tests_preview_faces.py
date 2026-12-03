@@ -111,7 +111,7 @@ class CompareLetsBothVideosPlayTest(TestCase):
         self.assertIn("setAttribute('data-wama-multiplay'", view)
         # Both videos FOLLOW one axis (2026-11-05), the only clock — no more « the output follows
         # the reference » (`syncVideos`, retired).
-        self.assertIn('playOnAxis(view, [{ el: base }, { el: topMedia }])', view)
+        self.assertIn('playOnAxis(view, [{ el: base, opts: { toggle: true } }, { el: topMedia }])', view)
         self.assertNotIn('syncVideos', view)
         self.assertIn('wama-compare-top', view, 'the output laid over the reference')
         self.assertIn('wama-compare-range', view, 'a slider')
@@ -144,16 +144,20 @@ class CompareLetsBothVideosPlayTest(TestCase):
         for declaration in ('max-width: none', 'max-height: none', 'object-fit: contain'):
             self.assertIn(declaration, rule.group(1))
 
-    def test_the_output_video_shows_the_controls_it_covers(self):
+    def test_compared_videos_carry_the_common_strip_not_the_browser_controls(self):
+        """2026-12-03 (Fabien : « est-ce que tout est bien parfaitement aligné ») : the common strip
+        drives the axis both videos follow. Without the transport brick, the browser's controls on
+        BOTH — the layer covers those of the reference over the clipped part."""
         view = self._body('media-preview.js', 'function compareView')
-        self.assertRegex(view, r'wama-compare-top"><video[^>]*\bcontrols\b',
-                         'the layer hid the reference controls over the clipped part')
+        self.assertNotRegex(view, r'<video[^>]*\bcontrols\b')
+        self.assertIn('_stripOn(playOnAxis(', view)
+        self.assertIn('else [base, topMedia].forEach(function (m) { m.controls = true; });', view)
 
     def test_the_panel_and_the_modal_build_compare_with_the_common_view(self):
         # The panel's Compare is the common face viewer's since 2026-10-28 (the assistant's job lines
         # mount the same viewer).
         self.assertIn('P.faceViewer(previewHost', self._body('wama-inspector.js', 'function fillPreview'))
-        panel = self._body('media-preview.js', 'function compare(s)', indent='        ')
+        panel = self._body('media-preview.js', 'function compare(s, failed)', indent='        ')
         # La modale charge (`_modalCompare`) puis rend, fichier par fichier (`_showCompare`).
         modal = (self._body('media-preview.js', 'function _modalCompare')
                  + self._body('media-preview.js', 'function _showCompare'))

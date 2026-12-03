@@ -631,7 +631,9 @@ class VoletParametresGenereTest(SimpleTestCase):
         # en dur (c'est ce nom en dur qui avait rendu `poll: False` en silence).
         self.assertIn("urlTemplate: \"{% url 'converter:status' 0 %}\"", self.src)
         self.assertIn("{% url 'converter:card_html' 0 %}", self.src)
-        self.assertIn("card.replaceWith(tpl.content.firstElementChild)", self.src)
+        self.assertIn("WamaApp.fetchCard(_cardUrl, id)", self.src)
+        # En vol = l'ensemble du serveur : le suivi s'arrêtait à « en attente de ressources ».
+        self.assertIn("if (!open) _poller.stop(id);", self.src)
 
     def test_la_card_non_terminee_montre_la_preview_de_sa_source(self):
         # Demande Fabien 31/08 (« la preview n'apparaît pas dans les cards, uniquement dans

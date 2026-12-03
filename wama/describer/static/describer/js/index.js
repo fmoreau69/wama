@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // (Le texte qui se construit : la card suit la face PENDANT commune — `followCard`
             // de media-preview.js, 2026-10-20. Il était écrit ici, coupé à 150 caractères.)
 
-            if (data.status === 'SUCCESS' || data.status === 'FAILURE') {
+            if (!WamaApp.isOpenStatus(data.status)) {
                 stopPolling(id);
                 // Transition d'état → re-rendu SERVEUR (source unique du markup). AUSSI en
                 // FAILURE depuis la card v3 (13/08) : l'update en place ciblait .status-badge,
@@ -141,8 +141,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // et la suivre la ferait recharger en boucle. (La classe `.processing`, lue jusqu'au
     // 2026-09-24, avait été retirée des cards le 2026-09-18 : une card en cours restait figée.)
     document.querySelectorAll('.wama-card[data-id]').forEach(card => {
-        const status = (card.dataset.elementStatus || card.dataset.status || '').toUpperCase();
-        if (status === 'RUNNING' || status === 'AWAITING_RESOURCES') startPolling(card.dataset.id);
+        if (WamaApp.isCardOpen(card)) startPolling(card.dataset.id);
     });
 
     // === Settings Modal ===
@@ -237,7 +236,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 headers: { 'X-CSRFToken': config.csrfToken, 'Content-Type': 'application/json' },
             });
             const data = await response.json();
-            if (card && data && data.status) card.dataset.status = data.status;  // → autoSync repasse en ↻
+            WamaApp.setCardStatus(card, data && data.status);  // → autoSync repasse en ↻
         } catch (e) { /* non-fatal */ }
     }
 
@@ -247,8 +246,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Relance PENDANT le traitement (modale « Enregistrer & démarrer ») : stopper d'abord pour
         // éviter le 409 « déjà en cours », puis relancer avec les params à jour.
-        if ((card.dataset.status || '').toUpperCase() === 'RUNNING') {
-            card.dataset.status = 'PENDING';
+        if (WamaApp.isCardOpen(card)) {
+            WamaApp.setCardStatus(card, 'PENDING');
             await stopDescription(id);
         }
 
@@ -296,22 +295,15 @@ document.addEventListener('DOMContentLoaded', function() {
         // Update status badge
         const badge = card.querySelector('.status-badge');
         if (badge) {
-            badge.textContent = status;
-            badge.className = 'badge status-badge ';
-            switch (status) {
-                case 'PENDING': badge.classList.add('bg-secondary'); break;
-                case 'RUNNING': badge.classList.add('bg-warning'); break;
-                case 'SUCCESS': badge.classList.add('bg-success'); break;
-                case 'FAILURE': badge.classList.add('bg-danger'); break;
-            }
+            badge.textContent = WamaApp.statusLabel(status);
+            badge.className = 'badge status-badge ' + WamaApp.statusBadge(status);
         }
 
         // Update progress bar
         const progressBar = card.querySelector('.wama-progress-fill');
         if (progressBar) {
             progressBar.style.width = progress + '%';
-            if (status === 'RUNNING') progressBar.classList.add('active');
-            else progressBar.classList.remove('active');
+            progressBar.classList.toggle('active', status === 'RUNNING');
         }
 
         const progressText = card.querySelector('.progress-text');
@@ -336,8 +328,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // cycle (WamaCycleButton.autoSync, qui passe en ⏹ Stop sans qu'on retire de bouton).
         // Les classes processing/success/error posées ici recopiaient l'information — retirées
         // le 2026-09-18. `data-element-status` : l'état de l'ÉLÉMENT, sur lequel le suivi se fie.
-        card.dataset.status = status;
-        card.dataset.elementStatus = status;
+        WamaApp.setCardStatus(card, status);
     }
 
     // Card RENDUE SERVEUR — source unique : partial _description_card.html via

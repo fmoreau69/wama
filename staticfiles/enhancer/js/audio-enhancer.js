@@ -16,7 +16,7 @@ document.addEventListener('DOMContentLoaded', function () {
     onError: () => { /* le suivi s'arrête : la card reste telle quelle */ },
     onData: (id, data) => {
       updateRow(id, data);
-      if (data.status === 'SUCCESS' || data.status === 'FAILURE') poller.stop(id);
+      if (!WamaApp.isOpenStatus(data.status)) poller.stop(id);
     },
   });
 
@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const card = container ? container.querySelector(`[data-id="${id}"]`) : null;
     if (!card) return;
 
-    const status = (data.status || card.dataset.status || 'PENDING').toUpperCase();
+    const status = (data.status || WamaApp.elementStatus(card) || 'PENDING').toUpperCase();
 
     // ETA (moteur commun) — seed depuis l'estimateur serveur (service-based)
     if (window.WamaEta) {
@@ -165,7 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
                              seedSeconds: data.estimated_seconds, modelLoaded: false }));
     }
 
-    if (status === (card.dataset.status || '').toUpperCase()) {
+    if (status === WamaApp.elementStatus(card)) {
       // Même état : maj légère de la progression (markup = brique _card_progress).
       if (data.progress !== undefined) {
         const fill = card.querySelector('.wama-progress-fill');
@@ -213,7 +213,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const r = await fetch(`/enhancer/audio/stop/${id}/`, { method: 'POST', headers: csrfHeaders() });
       const data = await r.json().catch(() => ({}));
       const card = document.querySelector(`#audio-enhancer-queue [data-id="${id}"]`);
-      if (card && data.status) card.dataset.status = data.status;
+      WamaApp.setCardStatus(card, data.status);
     } catch (e) { /* non-fatal */ }
     // Re-rendu SERVEUR : sans lui la card restait visuellement « en cours » jusqu'au F5
     // (même défaut que l'avatarizer, corrigé en famille — constat Fabien 17/08).
@@ -314,8 +314,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Resume polling for running jobs on page load
     const audioContainer = document.getElementById('audio-enhancer-queue');
     if (audioContainer) {
-      audioContainer.querySelectorAll('[data-status="RUNNING"]').forEach(card => {
-        pollAudioProgress(parseInt(card.dataset.id));
+      audioContainer.querySelectorAll('.wama-card[data-id]').forEach(card => {
+        if (WamaApp.isCardOpen(card)) pollAudioProgress(parseInt(card.dataset.id));
       });
     }
 

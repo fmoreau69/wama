@@ -1097,11 +1097,16 @@ JS_ZONE_STATE = """() => {
         cut: axis && axis.cut ? axis.cut() : null,
         cutSaid: (function (line) { return line && !line.hidden ? line.textContent.trim() : ''; })(
             zone.querySelector('[data-time-zone-cut]')),
+        // La FENÊTRE du zoom sur la ligne complète, en secondes (bornes arrondies au dixième).
+        view: (function () { const all = box('.wama-timeline-axis'), part = box('.wama-timeline-axis-window');
+            if (!all || !part || !all.w) return null;
+            return [part.x - all.x, part.x - all.x + part.w].map(x => Math.round(x / all.w * SECONDS * 10) / 10); })(),
+        cursor: (zone.querySelector('.wama-timeline-axis') || {style: {}}).style.cursor,
         overview: box('.wama-timeline-axis'), ranges: zone.querySelectorAll('.wama-timeline-axis-range').length,
         main: box('.wama-timeline-lane-bar'), media: media ? media.getBoundingClientRect().bottom : null,
         top: zone.getBoundingClientRect().top,
     };
-}"""
+}""".replace('SECONDS', str(_ZONE_SECONDS))
 
 
 def _zone_parts_track():
@@ -1172,7 +1177,9 @@ def time_zone_fault(step: str, state, **want) -> str:
 def check_preview_time_zone(shot: str = '', mutations: dict = None):
     """La ZONE TEMPORELLE sous l'aperçu d'une card (`wama-time-zone.js`, 2026-11-28), geste par
     geste : repliée elle ne lit rien et ne crée rien ; dépliée, la ligne complète et la ligne de la
-    piste principale, SOUS le média ; une autre piste se déplie d'un geste ; un clic choisit un
+    piste principale, SOUS le média ; une autre piste se déplie d'un geste, et la principale se
+    masque du même (2026-12-03) ; la fenêtre du zoom se RÉTRÉCIT par un bord, se déplace par son
+    corps, et le curseur dit lequel (2026-12-03) ; un clic choisit un
     segment et y place la lecture, Ctrl+clic ou sa CASE en ajoute un, Maj+clic prend la plage, un
     clic sur la ligne complète lève la sélection ; la boucle est celle de l'axe. Puis les GESTES
     de la card sur la piste (2026-11-29) : la vue n'offre que ce que la sélection permet ; masquer,
@@ -1248,8 +1255,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.route(f'**/{script}*', mutated)
                 page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
                           timeout=PAGE_TIMEOUT_MS)
-                # Le repli se retient par navigateur : on part d'une zone repliée.
-                page.evaluate("() => { try { localStorage.removeItem('wama.timeZone.open'); } catch (e) {} }")
+                # Le repli et les pistes choisies se retiennent par navigateur : on part de rien.
+                page.evaluate("() => { try { ['open', 'tracks'].forEach(name => "
+                              "localStorage.removeItem('wama.timeZone.' + name)); } catch (e) {} }")
                 page.evaluate(JS_ZONE_CARD, _ZONE_ITEM)
                 try:
                     page.wait_for_selector('#wamaZoneProbe [data-time-zone]', timeout=10000)
@@ -1276,7 +1284,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.wait_for_function("() => /Parties · 3$/.test(document.querySelector('#wamaZoneProbe "
                                            ".wama-timeline-lane-label').textContent.trim())", timeout=8000)
                     opened = state()
-                    check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Repères 2'],
+                    check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Parties 3', 'Repères 2'],
                                           lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'mask', 'split',
                                                  'merge', 'label', 'undo', 'reset'],
@@ -1285,10 +1293,17 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
                           else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')
 
-                    page.click('#wamaZoneProbe .wama-time-zone-chip')
-                    page.wait_for_function("() => document.querySelectorAll('#wamaZoneProbe "
-                                           ".wama-timeline-lane').length === 2", timeout=8000)
+                    def chip(key, count):
+                        page.click(f'#wamaZoneProbe [data-track="{key}"]')
+                        page.wait_for_function("(count) => document.querySelectorAll('#wamaZoneProbe "
+                                               ".wama-timeline-lane').length === count", arg=count, timeout=8000)
+
+                    chip('work.cues', 2)
                     check('' if asked == ['work.parts', 'work.cues'] else f"piste dépliée : lues {asked}")
+                    chip('work.parts', 1)
+                    check(time_zone_fault('la principale masquée', state(),
+                                          lanes=[{'key': 'work.cues', 'label': 'Repères · 2'}]))
+                    chip('work.parts', 2)
 
                     bar = state()['main']
 
@@ -1327,6 +1342,29 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
 
                     seek(1.5)
                     check(time_zone_fault('clic sur la ligne complète', state(), selection=[], time=1.5, ranges=0))
+
+                    def drag(start, stop):
+                        """Un glissé sur la ligne complète, en secondes ; rend le curseur vu au départ."""
+                        place = lambda t: (overview['x'] + overview['w'] * t / _ZONE_SECONDS,     # noqa: E731
+                                           overview['y'] + overview['h'] / 2)
+                        page.mouse.move(*place(start))
+                        seen = state()['cursor']
+                        page.mouse.down()
+                        page.mouse.move(*place((start + stop) / 2), steps=4)
+                        page.mouse.move(*place(stop), steps=4)
+                        page.mouse.up()
+                        return seen
+
+                    check(time_zone_fault('fenêtre du zoom entière', state(), view=[0, 6]))
+                    cursor = drag(5.98, 2.98)
+                    check('' if cursor == 'ew-resize' else f"bord de la fenêtre : curseur {cursor!r}")
+                    check(time_zone_fault('bord droit tiré', state(), view=[0, 3], time=1.5))
+                    cursor = drag(1.5, 3.5)
+                    check('' if cursor == 'grab' else f"corps de la fenêtre : curseur {cursor!r}")
+                    check(time_zone_fault('fenêtre déplacée', state(), view=[2, 5], time=1.5))
+                    drag(2.02, 0.02)
+                    drag(4.98, 5.99)
+                    check(time_zone_fault('fenêtre rouverte par ses deux bords', state(), view=[0, 6]))
 
                     # ── Les GESTES de la card sur la piste ──
                     read_before = [0]
@@ -1455,7 +1493,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     if faults:
         return False, f"{steps} gestes : " + ' ; '.join(faults)
     return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
-                  "piste principale), piste dépliée à la demande, clic / Ctrl+clic / Maj+clic / case du "
+                  "piste principale), piste dépliée à la demande et principale masquée, fenêtre du zoom "
+                  "redimensionnée par ses bords et déplacée, clic / Ctrl+clic / Maj+clic / case du "
                   "segment, boucle de l'axe, sélection levée par la ligne complète ; gestes offerts selon "
                   "la sélection, masquer / défaire / scinder / fusionner / nommer / tout retirer postés "
                   "puis la ligne relue ; un segment masqué sauté par la lecture, la coupe dite "

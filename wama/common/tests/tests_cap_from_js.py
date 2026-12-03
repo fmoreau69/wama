@@ -2038,7 +2038,7 @@ class PreviewModalTest(SimpleTestCase):
         # The side panel's faces are the common face viewer since 2026-10-28 (the assistant's job
         # lines mount it too) : its PENDING face opens the modal like any other face.
         self.assertIn('P.faceViewer(previewHost', self._body('wama-inspector.js', 'function fillPreview'))
-        self.assertIn('attach(d)', self._body('media-preview.js', 'function follow()'),
+        self.assertIn('attach(d)', self._body('media-preview.js', 'function follow('),
                       'the PENDING face of the side panel opens the modal too')
         self.assertIn('_startModalDuring(modal, data)', self._body('media-preview.js',
                                                                   'function _display('),
@@ -2092,7 +2092,7 @@ class PreviewModalTest(SimpleTestCase):
     def test_one_follower_of_the_pending_face_for_the_panel_and_the_modal(self):
         """The modal had its own copy of the panel's follower (2026-10-05, removed the next day
         at Fabien's « rien réinventé ? ») : both go through `WamaMediaPreview.followDuring`."""
-        self.assertIn('followDuring(', self._body('media-preview.js', 'function follow()'),
+        self.assertIn('followDuring(', self._body('media-preview.js', 'function follow('),
                       'the face viewer of the side panel and of the job lines')
         modal = self._body('media-preview.js', 'function _startModalDuring')
         self.assertIn('followDuring(', modal)
@@ -2144,7 +2144,7 @@ class PreviewModalTest(SimpleTestCase):
             return endedBeforeReturn;
         })()""")
         self.assertTrue(out, 'the first turn ends a finished card at once : the order matters')
-        follow = self._body('media-preview.js', 'function follow()')
+        follow = self._body('media-preview.js', 'function follow(')
         self.assertRegex(follow, r'let follower = null;\s+follower = followDuring\(',
                          'the follower read by onEnd must exist before followDuring calls it')
 
@@ -2366,7 +2366,7 @@ class PreviewModalTest(SimpleTestCase):
 
     def test_both_consumers_hand_their_host_to_the_follower(self):
         self.assertIn('host: function () { return host; }',
-                      self._body('media-preview.js', 'function follow()'))
+                      self._body('media-preview.js', 'function follow('))
         modal = self._body('media-preview.js', 'function _startModalDuring')
         self.assertIn('host: _modalContainer', modal)
         self.assertNotIn('takeClock', modal, 'the clock is kept by the follower, not copied per consumer')
@@ -2389,6 +2389,7 @@ class FaceViewerTest(SimpleTestCase):
     tabs, the double-click to the viewer."""
 
     _follower_v8 = PreviewModalTest._follower_v8
+    _body = PreviewModalTest._body
 
     ELEMENT = """
         function el(tag) {
@@ -2483,6 +2484,48 @@ class FaceViewerTest(SimpleTestCase):
         })())"""))
         self.assertTrue(out[0], 'the Pending face was followed')
         self.assertEqual([True, 3], out[1:], 'the input stays : no partial asked after the choice')
+
+    def test_a_tab_answers_at_once_and_says_when_its_face_does_not_come(self):
+        """2026-12-03 (Fabien : « soit on débloque, soit on affiche l'onglet avec l'information du
+        chargement ») : the tab clicked is the active one while it loads ; nothing came → it is said, the
+        face before stays — the Pending face that publishes nothing included."""
+        v8 = self._v8()
+        out = json.loads(v8.eval("""JSON.stringify((function () {
+            function state(host) {
+              var note = host.children.filter(function (c) { return c.className && c.className.indexOf('wama-face-note') >= 0; })[0];
+              return [host.classList.contains('is-face-loading'), note ? note.children[0].textContent : null];
+            }
+            function open(sides) {
+              var host = el('div'); payloads = [face('input', 'in.jpg', sides)];
+              window.WamaMediaPreview.faceViewer(host, '/common/preview/imager/4/', {
+                status: function () { return 'PENDING'; }}).refresh();
+              var bar = host.children[0];
+              bar.querySelectorAll = function () { return bar.children; };
+              bar.querySelector = function () {
+                return bar.children.filter(function (b) { return b.classList.contains('is-busy'); })[0] || null; };
+              return host;
+            }
+            function click(host, side) {
+              host.children.forEach(function (bar) { (bar.children || []).forEach(function (b) {
+                if (b.attrs && b.attrs['data-side'] === side) b.on.click(); }); });
+            }
+            var out = [], host = open(SIDES), real = fetch;
+            fetch = function (url) { calls.push(url); return {then: function () { return this; }, catch: function () { return this; }}; };
+            click(host, 'output'); out.push(state(host));              // asked, not answered yet
+            fetch = real;
+            host = open(SIDES); payloads = [null]; click(host, 'output'); out.push(state(host));
+            return out;
+        })())"""))
+        self.assertEqual([True, 'Chargement de « Sortie »…'], out[0])
+        self.assertEqual([False, '« Sortie » : aperçu indisponible pour le moment.'], out[1])
+        v8 = self._v8()
+        self.assertEqual([1, 0], list(v8.eval("""(function () {
+            var none = 0, ended = 0; payloads = [{sides: {}}];
+            window.WamaMediaPreview.followDuring('/p/3/', {isRunning: function () { return true; },
+              onNone: function () { none++; }, onEnd: function () { ended++; }});
+            return [none, ended];
+        })()""")), 'a surface that publishes nothing : told apart from an end')
+        self.assertIn('onNone: failed', self._body('media-preview.js', 'function follow('))
 
     def test_a_host_gone_from_the_page_follows_nothing(self):
         """The assistant's thread cleared : its job lines leave the page — their follow ends."""

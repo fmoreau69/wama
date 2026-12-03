@@ -130,8 +130,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const progressText = card.querySelector('.progress-text');
     if (bar) {
       bar.style.width = `${progress}%`;
-      if (status === 'RUNNING') bar.classList.add('active');
-      else bar.classList.remove('active');
+      bar.classList.toggle('active', status === 'RUNNING');
     }
     if (progressText) progressText.textContent = `${progress}%`;
 
@@ -144,11 +143,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Update status badge
     const badge = card.querySelector('.status-badge');
     if (badge) {
-      badge.textContent = status;
-      badge.className = 'badge status-badge ' + ({
-        PENDING: 'bg-secondary', RUNNING: 'bg-warning',
-        SUCCESS: 'bg-success', FAILURE: 'bg-danger'
-      }[status] || 'bg-secondary');
+      badge.textContent = WamaApp.statusLabel(status);
+      badge.className = 'badge status-badge ' + WamaApp.statusBadge(status);
     }
 
     // Classe d'ÉTAT de la card — par `classList`, JAMAIS par `className =`.
@@ -167,8 +163,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // `data-status` pilote la COULEUR d'état (CSS sur l'attribut) et le bouton de cycle : les
     // classes processing/success/error posées ici recopiaient l'information — retirées le
     // 2026-09-18. ⚠ Le filet ci-dessus reste : il concerne `wama-card`, pas l'état.
-    card.dataset.status = status;
-    card.dataset.elementStatus = status;   // l'état de l'ÉLÉMENT (le suivi s'y fie, cf. initExistingCards)
+    WamaApp.setCardStatus(card, status);
 
     // Propriétés fichier (codec • kHz • canaux) : la ligne n'est remplie qu'à la création de card et
     // n'était jamais rafraîchie → certaines cards la perdaient (calcul différé après upload, ou rebuild).
@@ -180,14 +175,15 @@ document.addEventListener('DOMContentLoaded', function () {
       if (propEl) propEl.style.display = '';
     }
 
-    // État textuel de la card : pendant RUNNING, affiche l'action en cours (dernier message
-    // de log) si dispo, sinon « Traitement… ». Évite aussi « En attente » figé.
+    // État textuel de la card : EN VOL, l'action en cours (dernier message de log) si elle est
+    // connue, sinon le libellé commun de l'état — « En attente de ressources » compris, où la card
+    // ne disait plus rien.
     const st = card.querySelector('.card-state');
     if (st) {
-      if (status === 'RUNNING') {
-        const msg = (data.status_message || '').trim();
+      if (WamaApp.isOpenStatus(status)) {
+        const msg = (status === 'RUNNING' && (data.status_message || '').trim()) || '';
         st.className = 'card-state text-warning';
-        st.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ' + (msg ? escapeHtml(msg) : 'Traitement…');
+        st.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(msg || WamaApp.statusLabel(status));
       }
       else if (status === 'PENDING') { st.className = 'card-state text-body-secondary'; st.textContent = 'En attente'; }
       else if (status === 'FAILURE') { st.className = 'card-state text-danger'; st.innerHTML = '<i class="fas fa-triangle-exclamation"></i> Échec'; }
@@ -266,8 +262,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const card = queueContainer.querySelector(`.synthesis-card[data-id="${id}"]`);
     // Relance PENDANT le traitement (modale « Enregistrer & démarrer ») : on stoppe d'abord pour
     // éviter le 409 « déjà en cours », puis on relance avec les params à jour.
-    if (card && (card.dataset.status || '').toUpperCase() === 'RUNNING') {
-      card.dataset.status = 'PENDING';   // évite la récursion + reflète l'arrêt imminent
+    if (WamaApp.isCardOpen(card)) {
+      WamaApp.setCardStatus(card, 'PENDING');   // évite la récursion + reflète l'arrêt imminent
       fetch(getUrl(config.stopUrlTemplate, id), {
         method: 'POST', headers: csrfHeaders({ 'Content-Type': 'application/json' }), body: '{}',
       }).then(() => doStart(id, card, process)).catch(() => doStart(id, card, process));
@@ -293,7 +289,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         // Update card to RUNNING state
         if (card) {
-          card.dataset.status = 'RUNNING';
+          WamaApp.setCardStatus(card, 'RUNNING');
           // `classList` et non `className =` : voir le correctif du 2026-08-23 plus haut —
           // réassigner la classe entière effaçait `wama-card`, que la brique de suppression
           // et les scénarios utilisent pour identifier une card.
@@ -688,10 +684,7 @@ document.addEventListener('DOMContentLoaded', function () {
       // L'état de l'ÉLÉMENT décide du suivi, pas l'état MONTRÉ (déduit des process) : une card
       // terminée dont un process optionnel reste à compléter se montre « en attente » — la
       // suivre la ferait recharger la page en boucle (le serveur répond « terminé »).
-      const status = (card.dataset.elementStatus || card.dataset.status || '').toUpperCase();
-      if (['PENDING', 'RUNNING', 'STARTED'].includes(status)) {
-        startPolling(card.dataset.id);
-      }
+      if (WamaApp.isCardOpen(card)) startPolling(card.dataset.id);
     });
   }
 
