@@ -233,85 +233,38 @@ def vendor_material(engine: str, repo_id: str) -> str:
 
 
 def public_api(root: Path, budget: int) -> str:
-    """Ce qu'une librairie EXPOSE, lu par AST sans l'importer : la signature et la docstring de
-    chaque nom public — pour une classe, son constructeur et ses méthodes publiques. C'est ce
-    qu'un appelant doit savoir ; le code interne n'y est pas.
+    """Ce qu'une librairie EXPOSE à qui doit l'APPELER : signature et docstring de chaque nom
+    public — pour une classe, son constructeur et ses méthodes publiques. Lu par AST, sans
+    l'importer, par le lecteur commun de la carte des briques en mode détail
+    (`dev_docs.module_api(detail=True)`, `dev_docs.package_exports`) : ce rôle n'y ajoute que
+    l'ORDRE et le BUDGET.
 
-    D'ABORD ce que le paquet RÉEXPORTE depuis son `__init__` (dans l'ordre de `__all__` s'il en
-    a un) : c'est l'API qu'il annonce. Le reste suit tant que le budget le permet — servis par
-    ordre de nom de fichier, la ligne de commande et le diagnostic d'un paquet passaient avant la
-    classe à appeler, et sa méthode de travail tombait hors budget (mesuré le 2026-12-03)."""
-    import ast
+    D'ABORD ce que le paquet RÉEXPORTE depuis son `__init__` (l'API qu'il annonce), fonctions et
+    constantes avant les classes — leurs cartes sont courtes ; le reste suit tant que le budget le
+    permet. Servis par ordre de nom de fichier, la ligne de commande et le diagnostic d'un paquet
+    passaient avant la classe à appeler, et sa méthode de travail tombait hors budget (mesuré le
+    2026-12-03)."""
+    from wama.common.dev_docs import module_api, package_exports
 
-    def signature(node) -> str:
-        try:
-            return f"{node.name}({ast.unparse(node.args)})"
-        except Exception:
-            return f'{node.name}(…)'
-
-    def doc(node, limit: int, indent: str = '    ') -> str:
-        text = (ast.get_docstring(node) or '').strip()
-        return (f'\n{indent}' + text[:limit].replace('\n', f'\n{indent}')) if text else ''
-
-    def card(node) -> str:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return f'def {signature(node)}' + doc(node, 600)
-        if isinstance(node, ast.ClassDef):
-            lines = [f'class {node.name}:' + doc(node, 1400)]
-            for member in node.body:
-                if (isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        and (member.name == '__init__' or not member.name.startswith('_'))):
-                    lines.append(f'    def {signature(member)}' + doc(member, 500, '        '))
-            return '\n'.join(lines)
-        try:
-            return ast.unparse(node)[:200]
-        except Exception:
-            return ''
-
-    def name_of(node) -> str:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return node.name
-        if (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)):
-            return node.targets[0].id
-        return ''
+    def card(item: dict) -> str:
+        if item.get('kind') == 'constant':
+            return item['sig']
+        doc = ('\n    ' + item['doc'].replace('\n', '\n    ')) if item['doc'] else ''
+        if item.get('kind') != 'class':
+            return f"def {item['sig']}{doc}"
+        lines = [f"{item['sig']}:{doc}"]
+        for member in item.get('members') or []:
+            said = ('\n        ' + member['doc'].replace('\n', '\n        ')) if member['doc'] else ''
+            lines.append(f"    def {member['sig']}{said}")
+        return '\n'.join(lines)
 
     files = [root] if root.is_file() else sorted(
         (p for p in root.rglob('*.py') if 'tests' not in p.parts),
         key=lambda p: (p.name != '__init__.py', len(p.parts), p.name))
-    trees = {}
-    for path in files:
-        try:
-            trees[path] = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
-        except (OSError, SyntaxError, ValueError):
-            continue
+    apis = {path: module_api(path, detail=True) for path in files}
 
     def shown(path) -> str:
         return path.name if root.is_file() else f'{root.name}/{path.relative_to(root).as_posix()}'
-
-    # Ce que chaque `__init__` réexporte : nom → fichier d'où il vient (dernier segment du module).
-    exported, order = {}, []
-    for path, tree in trees.items():
-        if path.name != '__init__.py':
-            continue
-        for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and node.module:
-                source = path.parent / (node.module.rsplit('.', 1)[-1] + '.py')
-                for alias in node.names:
-                    if source in trees and not alias.name.startswith('_'):
-                        exported.setdefault(alias.asname or alias.name, (source, alias.name))
-            elif name_of(node) == '__all__':
-                try:
-                    order = [str(n) for n in ast.literal_eval(node.value)]
-                except (ValueError, SyntaxError):
-                    order = []
-    # Fonctions et constantes avant les classes : leurs cartes sont courtes, et une classe
-    # volumineuse placée avant elles dans `__all__` les faisait tomber hors budget.
-    def is_class(public) -> bool:
-        source, real = exported[public]
-        return any(isinstance(n, ast.ClassDef) and n.name == real for n in trees[source].body)
-    ranked = sorted(exported, key=lambda n: (is_class(n),
-                                             order.index(n) if n in order else len(order), n))
 
     out, used, served = [], 0, set()
 
@@ -323,26 +276,26 @@ def public_api(root: Path, budget: int) -> str:
             used += len(text) + 2
         return used < budget
 
-    for path, tree in trees.items():
-        if path.name == '__init__.py' and (ast.get_docstring(tree) or '').strip():
-            emit(f'--- {shown(path)} ---\n"""' + ast.get_docstring(tree).strip()[:700] + '"""')
-    for public in ranked:
-        source, real = exported[public]
-        node = next((n for n in trees[source].body if name_of(n) == real), None)
-        text = card(node) if node is not None else ''
-        if not text:
+    exported = []
+    for path in files:
+        if path.name != '__init__.py':
             continue
-        served.add((source, real))
-        if not emit(f'--- {shown(source)} — réexporté : `{public}` ---\n{text}'):
+        if apis[path]['doc']:
+            emit(f'--- {shown(path)} ---\n"""' + apis[path]['doc'] + '"""')
+        for public, module, real in package_exports(path):
+            source = path.parent / f'{module}.py'
+            item = next((i for i in apis.get(source, {}).get('items', ()) if i['name'] == real), None)
+            if item is not None:
+                exported.append((item.get('kind') == 'class', len(exported), public, source, item))
+    for _is_class, _rank, public, source, item in sorted(exported, key=lambda e: e[:2]):
+        served.add((source, item['name']))
+        if not emit(f'--- {shown(source)} — réexporté : `{public}` ---\n{card(item)}'):
             return '\n\n'.join(out)
-    for path, tree in trees.items():
+    for path in files:
         if path.name.startswith('_'):
             continue
-        lines = [card(n) for n in tree.body
-                 if name_of(n) and not name_of(n).startswith('_') and (path, name_of(n)) not in served
-                 and (not isinstance(n, ast.Assign) or name_of(n).isupper())]
-        lines = [line for line in lines if line]
-        if lines and not emit(f'--- {shown(path)} ---\n' + '\n'.join(lines)):
+        rest = [card(item) for item in apis[path]['items'] if (path, item['name']) not in served]
+        if rest and not emit(f'--- {shown(path)} ---\n' + '\n'.join(rest)):
             break
     return '\n\n'.join(out)
 

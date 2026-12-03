@@ -1920,6 +1920,20 @@ def api_prospect_install_options(request):
 @login_required
 @user_passes_test(is_admin_or_dev)
 @require_GET
+def api_model_route(request):
+    """La ROUTE d'un modèle du catalogue — chaque étape et son état, ce qui reste, le geste suivant
+    (`tool_api.plan_model_integration`, la seule lecture) : `?model_id=<model_key>`. Lue par la
+    fiche du modèle quand on l'ouvre (2026-12-03) : ce qui restait à faire n'était dit qu'à la fin
+    d'une installation et après un « Valider », puis disparaissait de l'écran."""
+    from wama.tool_api import plan_model_integration
+    plan = plan_model_integration(request.user, request.GET.get('model_id') or '')
+    return JsonResponse({'success': True, **{k: plan.get(k) for k in (
+        'model', 'route', 'remaining', 'next_step', 'human_gesture')}})
+
+
+@login_required
+@user_passes_test(is_admin_or_dev)
+@require_GET
 def api_manifest_proposals(request):
     """Propositions de manifestes EN ATTENTE (bac à sable du magasin), chacune avec son PLAN :
     champs comblés, divergences non appliquées, erreurs. Rien n'est écrit (`proposals.plan`)."""

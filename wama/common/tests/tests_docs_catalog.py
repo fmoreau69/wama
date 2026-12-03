@@ -207,6 +207,44 @@ class ModuleApiTest(SimpleTestCase):
         self.assertEqual(api['items'][0]['doc'], 'Fait f.')
         self.assertEqual(api['items'][1]['sig'], 'class C(Base)')
 
+    def test_the_detail_mode_says_what_a_caller_needs_and_changes_nothing_without_it(self):
+        """2026-12-03 : the role `backend` had its own AST reader of a library's public API beside
+        this one. ONE reader : `detail` adds whole docstrings, the members of a class (its
+        constructor first) and the module constants ; without it the map of the bricks is as before."""
+        source = ('LIMIT = 3\n_hidden = 1\n'
+                  'class Worker(Base):\n    """Does the work.\n\n    Second paragraph."""\n'
+                  '    def __init__(self, checkpoint: str, mode: str = "offline"):\n'
+                  '        """`checkpoint` is the FILE of the weights."""\n'
+                  '    def run(self, audio) -> int:\n        """Runs."""\n'
+                  '    def _private(self):\n        pass\n')
+        brief = self._api(source)
+        self.assertEqual(['Worker'], [i['name'] for i in brief['items']])
+        self.assertEqual('Does the work.', brief['items'][0]['doc'])
+        self.assertNotIn('members', brief['items'][0])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        f = Path(tmp.name) / 'mod.py'
+        f.write_text(source, encoding='utf-8')
+        constant, worker = module_api(f, detail=True)['items']
+        self.assertEqual(('constant', 'LIMIT = 3'), (constant['kind'], constant['sig']))
+        self.assertEqual('class', worker['kind'])
+        self.assertIn('Second paragraph.', worker['doc'])
+        self.assertEqual(["__init__(self, checkpoint: str, mode: str='offline')",
+                          'run(self, audio) -> int'], [m['sig'] for m in worker['members']])
+        self.assertEqual('`checkpoint` is the FILE of the weights.', worker['members'][0]['doc'])
+
+    def test_what_a_package_exports_is_read_in_the_order_it_announces(self):
+        from ..dev_docs import package_exports
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        init = Path(tmp.name) / '__init__.py'
+        init.write_text('from pkg.audio import load_audio as load\nfrom pkg.core import Worker\n'
+                        'from pkg.core import _secret\n__all__ = ["Worker", "load"]\n',
+                        encoding='utf-8')
+        self.assertEqual([('Worker', 'core', 'Worker'), ('load', 'audio', 'load_audio')],
+                         package_exports(init))
+        self.assertEqual([], package_exports(Path(tmp.name) / 'absent.py'))
+
     def test_un_module_illisible_le_dit(self):
         self.assertFalse(self._api("def (:\n")['lisible'])
         self.assertFalse(module_api(Path('/nulle/part/absent.py'))['lisible'])

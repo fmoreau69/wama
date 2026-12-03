@@ -52,7 +52,7 @@ def _code(s: str) -> str:
     return f"`` {s} ``" if '`' in s else f"`{s}`"
 
 
-def _signature(node) -> str:
+def _signature(node, limit: int = _SIG_MAX) -> str:
     if isinstance(node, ast.ClassDef):
         bases = ', '.join(ast.unparse(b) for b in node.bases)
         sig = f"class {node.name}({bases})" if bases else f"class {node.name}"
@@ -60,26 +60,81 @@ def _signature(node) -> str:
         sig = f"{node.name}({ast.unparse(node.args)})"
         if node.returns is not None:
             sig += f" -> {ast.unparse(node.returns)}"
-    return _une_ligne(sig, _SIG_MAX)
+    return _une_ligne(sig, limit)
 
 
-def module_api(path) -> dict:
+#: Bornes du mode DÉTAIL de `module_api` : une signature entière (un constructeur à onze
+#: arguments), une docstring qui dit ce qu'un argument doit désigner.
+_DETAIL_SIG_MAX = 900
+_DETAIL_DOC_MAX = 1400
+
+
+def module_api(path, detail: bool = False) -> dict:
     """`{'doc', 'items', 'lisible'}` d'un module Python, lu par AST : le premier paragraphe de sa
     docstring, et ses fonctions et classes PUBLIQUES de premier niveau (signature + première
-    ligne de docstring)."""
+    ligne de docstring).
+
+    `detail` (2026-12-03) — pour qui doit APPELER le module et non le situer (la matière du rôle
+    `backend` sur la librairie d'un moteur) : signatures entières, docstrings entières, pour une
+    classe ses `members` (constructeur et méthodes publiques, même forme), et les CONSTANTES du
+    module (`kind='constant'`, le texte de leur affectation). Chaque entrée porte alors son
+    `kind` (`function`, `class`, `constant`). Sans lui, rien ne change : une ligne par nom."""
     try:
         arbre = ast.parse(Path(path).read_text(encoding='utf-8', errors='replace'))
     except (OSError, SyntaxError, ValueError):
         return {'doc': '', 'items': [], 'lisible': False}
+
+    def entry(node, sig_max, doc_max) -> dict:
+        doc = (ast.get_docstring(node) or '').strip()
+        said = (doc[:doc_max] if detail
+                else _une_ligne(doc.split('\n', 1)[0], doc_max)) if doc else ''
+        return {'name': node.name, 'sig': _signature(node, sig_max), 'doc': said}
+
+    sig_max, doc_max = (_DETAIL_SIG_MAX, _DETAIL_DOC_MAX) if detail else (_SIG_MAX, _DOC_MAX)
+    callables = (ast.FunctionDef, ast.AsyncFunctionDef)
     items = []
     for node in arbre.body:
-        if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                and not node.name.startswith('_')):
-            doc = (ast.get_docstring(node) or '').strip()
-            items.append({'name': node.name, 'sig': _signature(node),
-                          'doc': _une_ligne(doc.split('\n', 1)[0], _DOC_MAX) if doc else ''})
+        if isinstance(node, (*callables, ast.ClassDef)) and not node.name.startswith('_'):
+            item = entry(node, sig_max, doc_max)
+            if detail:
+                item['kind'] = 'class' if isinstance(node, ast.ClassDef) else 'function'
+                if isinstance(node, ast.ClassDef):
+                    item['members'] = [
+                        entry(member, sig_max, doc_max // 3) for member in node.body
+                        if isinstance(member, callables)
+                        and (member.name == '__init__' or not member.name.startswith('_'))]
+            items.append(item)
+        elif (detail and isinstance(node, ast.Assign) and len(node.targets) == 1
+              and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper()):
+            items.append({'name': node.targets[0].id, 'kind': 'constant', 'doc': '',
+                          'sig': _une_ligne(ast.unparse(node), 200)})
     doc_module = (ast.get_docstring(arbre) or '').strip().split('\n\n', 1)[0]
     return {'doc': _une_ligne(doc_module, 600), 'items': items, 'lisible': True}
+
+
+def package_exports(init_path) -> list:
+    """Ce qu'un paquet RÉEXPORTE depuis son `__init__` — l'API qu'il annonce : `[(nom public,
+    module d'origine, nom d'origine)]`, dans l'ordre de `__all__` s'il en a un, sinon celui des
+    imports. Lu par AST, comme `module_api`. [] quand le fichier ne se lit pas ou n'importe rien."""
+    try:
+        arbre = ast.parse(Path(init_path).read_text(encoding='utf-8', errors='replace'))
+    except (OSError, SyntaxError, ValueError):
+        return []
+    found, order = {}, []
+    for node in arbre.body:
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                if not alias.name.startswith('_'):
+                    found.setdefault(alias.asname or alias.name,
+                                     (node.module.rsplit('.', 1)[-1], alias.name))
+        elif (isinstance(node, ast.Assign) and len(node.targets) == 1
+              and getattr(node.targets[0], 'id', '') == '__all__'):
+            try:
+                order = [str(name) for name in ast.literal_eval(node.value)]
+            except (ValueError, SyntaxError):
+                order = []
+    ranked = sorted(found, key=lambda name: (order.index(name) if name in order else len(order)))
+    return [(name, *found[name]) for name in ranked]
 
 
 def _lien_doc(doc) -> str:

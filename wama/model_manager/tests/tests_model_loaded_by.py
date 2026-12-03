@@ -239,6 +239,28 @@ class LoadedByTest(TestCase):
         self.assertIn('sans objet', state['backend']['detail'])
         self.assertIsNone(state['app']['done'], 'the selects alone never condemn a brick model')
 
+    def test_the_card_of_a_model_reads_its_route_where_the_plan_reads_it(self):
+        """2026-12-03 : what was left of a model's route was said at the end of an install and
+        after a « Valider », then left the screen. Its card reads it when opened — the plan, no
+        second reading ; an account that does not read the queue of proposals is turned away."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from wama.accounts.permissions import set_account_tier
+        self._row('unservedprobe:card', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
+        admin = get_user_model().objects.create_user('route_card_admin', password='x')
+        set_account_tier(admin, 'admin')
+        plain = get_user_model().objects.create_user('route_card_plain', password='x')
+        url = reverse('model_manager:api_model_route') + '?model_id=unservedprobe:card'
+        self.client.force_login(admin)
+        body = self.client.get(url).json()
+        from wama import tool_api
+        self.assertEqual([key for key, _label in tool_api.MODEL_ROUTE],
+                         [step['key'] for step in body['route']])
+        self.assertIn(dict(tool_api.MODEL_ROUTE)['backend'], body['remaining'])
+        self.assertIn('rôle `backend`', body['human_gesture'])
+        self.client.force_login(plain)
+        self.assertNotEqual(200, self.client.get(url).status_code)
+
     def test_packages_a_backend_misnames_leave_the_backend_due_and_not_the_library(self):
         """2026-12-03 (Voice Isolator) : the validated backend named the DISTRIBUTION in
         `REQUIRED_PACKAGES`, so its packages did not import — and the route said « library : left »

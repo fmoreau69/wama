@@ -88,6 +88,8 @@ urlpatterns = [
          name='api_prospect_install_progress'),
     path('api/prospect/install/options/', views.api_prospect_install_options,
          name='api_prospect_install_options'),
+    # La route d'un modèle (étapes, ce qui reste), lue par sa fiche (2026-12-03).
+    path('api/model/route/', views.api_model_route, name='api_model_route'),
     path('api/prospect/assess/', views.api_prospect_assess, name='api_prospect_assess'),
     path('api/prospect/assess/progress/', views.api_prospect_assess_progress,
          name='api_prospect_assess_progress'),

@@ -2275,6 +2275,45 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // La ROUTE du modèle sur sa fiche : chaque étape et son état, ce qui reste, le geste suivant
+    // (`api_model_route` → `plan_model_integration`, la lecture de la fin d'une installation et
+    // d'un « Valider »). Lue à l'ouverture de la fiche d'un modèle local installé ; un compte qui
+    // ne lit pas la file des propositions reçoit un refus, et la fiche reste telle qu'elle est.
+    async function mmShowRoute(host, m) {
+        if (!m || m.is_proposed || m.execution === 'cloud' || !m.is_downloaded) return;
+        const block = document.createElement('div');
+        block.className = 'mt-2 small';
+        host.appendChild(block);
+        let plan = null;
+        try {
+            // ⚠ Adresse DÉRIVÉE d'une route que le serveur en service connaît déjà : ce gabarit est
+            // lu à chaud, et un `url` d'une route NEUVE rendrait la page en erreur jusqu'à la
+            // relance (leçon du 2026-11 : « gabarit lu à chaud en prod »).
+            const routeUrl = '{% url "model_manager:api_prospect_install_options" %}'
+                .replace('prospect/install/options/', 'model/route/');
+            const r = await fetch(routeUrl + '?model_id=' + encodeURIComponent(m.model_key));
+            if (!r.ok) { block.remove(); return; }
+            plan = await r.json();
+        } catch (err) { block.remove(); return; }
+        if (String(mmCurrentId) !== String(m.id) || !plan || !(plan.route || []).length) {
+            block.remove();
+            return;
+        }
+        const esc = WamaApp.escapeHtml;
+        const mark = { true: '✓', false: '✗', null: '—' };
+        const rows = plan.route.map(function (step) {
+            const tone = step.done === false ? 'text-warning' : (step.done ? 'text-success' : 'text-body-secondary');
+            return '<div class="' + tone + '">' + mark[String(step.done)] + ' ' + esc(step.label)
+                + (step.detail ? ' <span class="text-body-secondary">— ' + esc(step.detail) + '</span>' : '')
+                + '</div>';
+        }).join('');
+        block.innerHTML = '<div class="fw-semibold mb-1">Route du modèle</div>' + rows
+            + (plan.human_gesture
+                ? '<div class="mt-1"><span class="fw-semibold">Étape suivante :</span> '
+                  + esc(plan.next_step || '') + ' — ' + esc(plan.human_gesture) + '</div>'
+                : '<div class="mt-1 text-body-secondary">Rien ne reste à faire.</div>');
+    }
+
     function renderModelInspector(host, card) {
         const id = card.dataset.id || card.dataset.modelId;
         mmCurrentId = id;
@@ -2286,6 +2325,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         host.innerHTML = WamaDetails.renderSections(m, MODEL_DETAIL_SCHEMA);
+        mmShowRoute(host, m);
         if (btnHost) {
             const a = WamaDetails.renderActions(m, MODEL_ACTIONS_SCHEMA);
             btnHost.innerHTML = a.html;

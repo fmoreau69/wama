@@ -8769,6 +8769,7 @@ ROUTE_TOOLS = {
     'model_manager:api_prospect_install': 'install_model',
     'model_manager:api_prospect_install_progress': 'install_model',
     'model_manager:api_prospect_install_options': 'get_install_options',
+    'model_manager:api_model_route': 'plan_model_integration',
     'model_manager:api_library_action': 'install_library',
     'model_manager:api_library_action_state': 'get_library_action',
     'model_manager:api_format_stats': 'get_model_formats',

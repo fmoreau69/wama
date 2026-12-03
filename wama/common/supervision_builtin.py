@@ -113,12 +113,11 @@ def _role_output_rows(user, decided_here: bool) -> list:
     if not (is_admin_tier(user) or is_developer(user)):
         return []
     import json
-    import re
 
     from django.urls import reverse
 
     from wama.accounts.app_access import can_develop
-    from wama.common.services.backend_proposals import outputs_dir
+    from wama.common.services.backend_proposals import outputs_dir, written_at
     from wama.common.services.dev_tools import ROLES
 
     from .supervision import _resolve
@@ -130,7 +129,8 @@ def _role_output_rows(user, decided_here: bool) -> list:
         for path in sorted(outputs_dir().glob(f'{role}_*.json'), reverse=True):
             if path.name.endswith('.manifest.json'):
                 continue
-            subject = re.sub(r'_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?\.json$', '', path.name)
+            stamp = written_at(path.name)
+            subject = path.name[:-len(f'_{stamp}.json')] if stamp else path.name
             if subject in subjects:
                 continue
             subjects.add(subject)
