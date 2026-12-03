@@ -77,6 +77,9 @@ def _champ_option(entry: dict) -> str:
         return f"{nom} = models.FloatField(null=True, blank=True)"
     if t == 'seed':
         return f"{nom} = models.IntegerField(null=True, blank=True)"
+    if t == 'model_range':                       # une plage laissée au modèle (2026-12-03)
+        whole = not any(isinstance(entry.get(k), float) for k in ('min', 'max', 'step'))
+        return f"{nom} = models.{'Integer' if whole else 'Float'}Field(null=True, blank=True)"
     if t in ('number', 'range'):
         bornes = (d, entry.get('min'), entry.get('max'), entry.get('step'))
         if any(isinstance(x, float) for x in bornes):

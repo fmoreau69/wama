@@ -63,18 +63,23 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
                 self.assertIn(cf.get('mode', 'range'), CAP_FROM_MODES)
                 self.assertLessEqual(set(MODEL_PRESET_MODES), set(CAP_FROM_MODES))
 
-    def test_a_recommended_binding_writes_a_number_into_a_number_setting(self):
-        """« recommended » (2026-12-01) WRITES the model's value into the setting, on screen and at
-        birth : the setting must take a number, and the capability be a recommended number — a
-        list or a flag would be written into a slider."""
-        recommended = [(app, p) for app, _attr, _schema, p in _declared_bindings()
+    def test_a_recommended_binding_names_what_empty_stands_for(self):
+        """« recommended » names the value an EMPTY `model_range` stands for (2026-12-03) : the
+        setting must be one — on any other type nothing reads it — and the capability a recommended
+        number ; conversely a `model_range` without it would never say the model's value."""
+        from wama.common.utils.param_schema import MODEL_RANGE
+        bound = _declared_bindings()
+        recommended = [(app, p) for app, _attr, _schema, p in bound
                        if p['cap_from'].get('mode') == 'recommended']
         self.assertTrue(recommended, 'no app declares a recommended value')
         for app, p in recommended:
             with self.subTest(app=app, param=p['name']):
-                self.assertIn(p['type'], ('range', 'number'))
+                self.assertEqual(MODEL_RANGE, p['type'])
                 self.assertTrue(p['cap_from']['capability'].startswith('recommended_'),
                                 p['cap_from']['capability'])
+        named = {(app, attr, p['name']) for app, attr, _s, p in bound if p['cap_from'].get('mode') == 'recommended'}
+        self.assertEqual([], [(app, attr, p['name']) for app, attr, _s, p in bound
+                              if p['type'] == MODEL_RANGE and (app, attr, p['name']) not in named])
 
     def test_a_sizes_binding_pairs_two_number_columns_of_its_schema(self):
         """« sizes » (2026-11-29) writes the size chosen into TWO settings — the carrier and its

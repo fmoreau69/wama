@@ -33487,6 +33487,14 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
 
 ---
 
+**✅ 2026-12-03 — pas et guidage de l'imager : VIDE = celui du modèle** (décision de Fabien). Type commun
+`model_range`, lu au lancement sur le modèle réellement tiré (« auto » compris) ; détail et gardes :
+`INPUT_MODEL_MATCHING §7`, retrait `REMOVAL_LEDGER R276`. Corrigé en passant, trouvé au navigateur : le
+curseur de la TEMPÉRATURE ne se réglait pas dès qu'un modèle le bornait (assistant, avatarizer, composer,
+describer, reader, synthesizer). Migrations `imager/0028` et `imager_01/0002` jouées en base le jour même
+(additives : la colonne accepte le vide). 🔴 relancer gunicorn + workers. `classes2blur` de l'anonymizer :
+transmis à la session qui s'en occupe.
+
 ## §PALIER — 2026-11-28, ZONE TEMPORELLE : concile, maquette, décisions de Fabien ; la boucle suit la sélection
 
 > Détail : `WAMA_APP_GENERATION_ROUTE.md §10.7.14 ㉑` (« Concile du 2026-11-26 », « Décisions de

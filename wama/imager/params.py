@@ -125,20 +125,20 @@ IMAGE_PARAMS = derive_from_model(
             help="Hauteur de l'image en pixels, bornée par le modèle choisi.",
         ),
         "steps": dict(
-            type="range", label="Steps", icon="fa-shoe-prints",
+            type="model_range", default=None, label="Steps", icon="fa-shoe-prints",
             dom_id={"item": "settings_steps", "panel": "steps"}, min=1, max=100, step=1,
             group="qualite",
             help="Nombre d'étapes de diffusion.",
             chip=True, chip_label="steps",
-            # Pas RECOMMANDÉS par l'éditeur du modèle choisi (capacité `recommended_steps`) : un
-            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24). Dits sous
-            # le curseur, ÉCRITS quand l'utilisateur change de modèle, posés à la naissance d'un
-            # élément (mode `recommended`, 2026-12-01 — le volet image le faisait seul, à la main).
+            # Laissés au MODÈLE tant que l'utilisateur ne les règle pas (type `model_range`, décision
+            # de Fabien du 2026-12-03 : « Vide = celui du modèle ») : un modèle distillé se dégrade
+            # avec les réglages d'un modèle plein. L'écran montre ceux du modèle choisi (capacité
+            # `recommended_steps`) ; le lancement lit ceux du modèle réellement TIRÉ, « auto » compris.
             cap_from={"field": "model", "capability": "recommended_steps", "mode": "recommended",
                       "unit": " pas", "label": "Recommandé pour ce modèle :"},
         ),
         "guidance_scale": dict(
-            type="range", label="Guidance scale", icon="fa-sliders-h",
+            type="model_range", default=None, label="Guidance scale", icon="fa-sliders-h",
             dom_id={"item": "settings_guidance_scale", "panel": "guidance_scale"},
             min=1, max=20, step=0.5,
             group="qualite",
@@ -232,21 +232,21 @@ VIDEO_PARAMS = derive_from_model(
         # schéma alors que le volet les exposait : c'était la SOURCE qui divergeait, pas la
         # surface (règle cardinale 3, common/README.md).
         "steps": dict(
-            type="range", label="Steps", icon="fa-shoe-prints",
+            type="model_range", default=None, label="Steps", icon="fa-shoe-prints",
             dom_id={"item": "video_settings_steps", "panel": "panel_video_steps"},
             min=1, max=100, step=1,
             group="qualite",
             chip=True, chip_label="steps",
             help="Nombre d'étapes de diffusion.",
-            # Pas RECOMMANDÉS par l'éditeur du modèle choisi (capacité `recommended_steps`) : un
-            # modèle distillé se dégrade avec les réglages d'un modèle plein (2026-09-24). Dits sous
-            # le curseur, ÉCRITS quand l'utilisateur change de modèle, posés à la naissance d'un
-            # élément (mode `recommended`, 2026-12-01 — le volet image le faisait seul, à la main).
+            # Laissés au MODÈLE tant que l'utilisateur ne les règle pas (type `model_range`, décision
+            # de Fabien du 2026-12-03 : « Vide = celui du modèle ») : un modèle distillé se dégrade
+            # avec les réglages d'un modèle plein. L'écran montre ceux du modèle choisi (capacité
+            # `recommended_steps`) ; le lancement lit ceux du modèle réellement TIRÉ, « auto » compris.
             cap_from={"field": "model", "capability": "recommended_steps", "mode": "recommended",
                       "unit": " pas", "label": "Recommandé pour ce modèle :"},
         ),
         "guidance_scale": dict(
-            type="range", label="Guidance scale", icon="fa-sliders-h",
+            type="model_range", default=None, label="Guidance scale", icon="fa-sliders-h",
             dom_id={"item": "video_settings_guidance", "panel": "panel_video_guidance"},
             min=1, max=20, step=0.5,
             group="qualite",

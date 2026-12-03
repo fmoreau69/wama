@@ -87,9 +87,30 @@ def imager_eta_key_size(generation, model: str = None) -> tuple[str, float, str]
     if generation.is_video_generation:
         return (f'imager:vid:{model}', float(getattr(generation, 'video_duration', 0) or 0),
                 'video_sec')
-    steps = (int(getattr(generation, 'steps', 0) or 0)
-             * int(getattr(generation, 'num_images', 1) or 1))
-    return f'imager:img:{model}', max(steps, 1), 'step'
+    # Les pas laissés au modèle comptent pour ceux du modèle désigné ; sous « auto » avant le tirage,
+    # ou sans recommandation, pour ceux que le moteur applique (`GenerationParams.steps`).
+    from wama.common.backends.image_generation_base import GenerationParams
+    steps = int(_model_tuning(generation).get('steps') or GenerationParams.steps)
+    return f'imager:img:{model}', max(steps * int(getattr(generation, 'num_images', 1) or 1), 1), 'step'
+
+
+def _model_tuning(generation, model_key=None) -> dict:
+    """`{'steps', 'guidance_scale'}` de CE lancement : ceux que l'utilisateur a réglés, sinon ceux que
+    le modèle recommande au catalogue — celui qu'« auto » vient de tirer compris (2026-12-03, décision
+    de Fabien : « Vide = celui du modèle »). Une clé absente : le moteur applique les siens. La règle
+    est commune (`param_schema.model_owned_values`) ; les deux colonnes sont partagées par les deux
+    domaines, leur schéma les lit de même."""
+    from wama.common.utils.param_schema import model_owned_values
+    from wama.imager.params import IMAGE_PARAMS_JSON
+    return model_owned_values(IMAGE_PARAMS_JSON, generation,
+                              model_key or _declared_model_key(generation) or '')
+
+
+def _tuning_kwargs(tuning: dict, steps: str = 'steps', guidance: str = 'guidance_scale') -> dict:
+    """Les arguments d'un moteur, sous les noms de SA classe de paramètres — rien pour ce que ni
+    l'utilisateur ni le catalogue ne disent : la valeur par défaut de cette classe joue."""
+    return {name: tuning[key] for key, name in (('steps', steps), ('guidance_scale', guidance))
+            if key in tuning}
 
 
 def generate_eta(generation):
@@ -349,6 +370,7 @@ def _generate_image(generation, ctx):
                                        instance=generation, user=generation.user)
 
         width, height = _output_size(generation, model_key, reference_image_path, user_id)
+        tuning = _model_tuning(generation, model_key)
 
         # Create generation parameters with multi-modal support
         params = GenerationParams(
@@ -357,8 +379,7 @@ def _generate_image(generation, ctx):
             model=backend_model,
             width=width,
             height=height,
-            steps=generation.steps,
-            guidance_scale=generation.guidance_scale,
+            **_tuning_kwargs(tuning),
             seed=generation.seed,
             num_images=generation.num_images,
             # Multi-modal parameters
@@ -375,7 +396,7 @@ def _generate_image(generation, ctx):
 
         # Generate images
         logger.info(f"[Imager] >>> Calling backend.generate() with {generation.num_images} image(s), model={model_key}")
-        logger.info(f"[Imager]     size={width}x{height}, steps={generation.steps}, guidance={generation.guidance_scale}")
+        logger.info(f"[Imager]     size={width}x{height}, steps={params.steps}, guidance={params.guidance_scale}")
 
         import time
         gen_start = time.time()
@@ -747,8 +768,9 @@ def _generate_video(generation, ctx):
         _console(user_id, f"[Imager Video] Parameters (demandés — l'effectif suit) :")
         _console(user_id, f"[Imager Video]   Resolution: {width}x{height}")
         _console(user_id, f"[Imager Video]   Frames: {num_frames} ({estimated_duration:.1f}s @ {generation.video_fps}fps)")
-        _console(user_id, f"[Imager Video]   Steps: {generation.steps}")
-        _console(user_id, f"[Imager Video]   Guidance: {generation.guidance_scale}")
+        tuning = _model_tuning(generation, model_key)
+        _console(user_id, f"[Imager Video]   Steps: {tuning.get('steps', 'ceux du moteur')}")
+        _console(user_id, f"[Imager Video]   Guidance: {tuning.get('guidance_scale', 'celui du moteur')}")
         _console(user_id, f"[Imager Video] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
         # Get reference image path if applicable
@@ -785,8 +807,7 @@ def _generate_video(generation, ctx):
                 width=width,
                 height=height,
                 num_frames=num_frames,
-                num_inference_steps=generation.steps,
-                cfg_scale=generation.guidance_scale,
+                **_tuning_kwargs(tuning, steps='num_inference_steps', guidance='cfg_scale'),
                 seed=generation.seed,
                 fps=export_fps,
                 reference_image=reference_image_path,
@@ -808,8 +829,7 @@ def _generate_video(generation, ctx):
                 width=cog_w,
                 height=cog_h,
                 num_frames=cogvideox_frames,
-                num_inference_steps=generation.steps,
-                guidance_scale=generation.guidance_scale,
+                **_tuning_kwargs(tuning, steps='num_inference_steps'),
                 seed=generation.seed,
                 fps=COGVIDEOX_FPS,
                 reference_image=reference_image_path,
@@ -850,8 +870,7 @@ def _generate_video(generation, ctx):
                 width=ltx_width,
                 height=ltx_height,
                 num_frames=ltx_frames,
-                num_inference_steps=generation.steps,
-                guidance_scale=generation.guidance_scale,
+                **_tuning_kwargs(tuning, steps='num_inference_steps'),
                 seed=generation.seed,
                 fps=LTX_FPS,
                 reference_image=reference_image_path,
@@ -872,8 +891,7 @@ def _generate_video(generation, ctx):
                 width=mochi_w,
                 height=mochi_h,
                 num_frames=mochi_frames,
-                num_inference_steps=generation.steps,
-                guidance_scale=generation.guidance_scale,
+                **_tuning_kwargs(tuning, steps='num_inference_steps'),
                 seed=generation.seed,
                 fps=MOCHI_FPS,
             )
@@ -896,8 +914,7 @@ def _generate_video(generation, ctx):
                 height=height,
                 num_frames=num_frames,
                 fps=export_fps,
-                guidance_scale=generation.guidance_scale,
-                num_inference_steps=generation.steps,
+                **_tuning_kwargs(tuning, steps='num_inference_steps'),
                 seed=generation.seed,
                 generation_mode=generation.generation_mode,
                 reference_image=reference_image_path,

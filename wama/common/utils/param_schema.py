@@ -37,6 +37,9 @@ class Param:
                                                 #  valeur : `{"low", "high"}`, `{}` = toute l'étendue,
                                                 #  `"outside": true` quand elle est inversée
                                                 #  (`invertible`) ; voir `_coerce_interval`)
+                                                # (`model_range` = une plage dont VIDE veut dire
+                                                #  « celle du modèle » — 2026-12-03, les pas et le
+                                                #  guidage de l'imager ; voir `model_owned_values`)
                                                 # (`multiselect` = une LISTE de choix, une case par
                                                 #  option — 2026-11-19, « ce qu'on floute » de
                                                 #  l'anonymizer ; voir `stores_unchecked`)
@@ -236,11 +239,11 @@ class Param:
                                                 # des tailles que le modèle accepte (route
                                                 # `common:api_model_sizes`) écrit les deux réglages.
                                                 # "mode": "recommended" (2026-12-01) — la valeur que
-                                                # le modèle RECOMMANDE (pas, guidage) : dite sous le
-                                                # champ, écrite quand l'utilisateur change de modèle
-                                                # (geste seul), et préréglage de la naissance d'un
-                                                # élément (`model_presets`, comme la taille d'une
-                                                # liaison `sizes`). La liste : `CAP_FROM_MODES`.
+                                                # le modèle RECOMMANDE (pas, guidage), sur un réglage
+                                                # de type `model_range` : VIDE la désigne (2026-12-03),
+                                                # l'écran la montre, le lancement la lit sur le modèle
+                                                # réellement tiré (`model_owned_values`). La liste :
+                                                # `CAP_FROM_MODES`.
     display_format: str = ""                    # FORMAT d'affichage de la valeur (2026-10-04) : "duration"
                                                 # (secondes → « 3:30 ») | "size" (octets → « 3,8 Go »).
                                                 # Remplace le suffixe nu `unit` partout où la valeur se LIT :
@@ -487,16 +490,18 @@ def cap_bindings(p) -> List[dict]:
 CAP_FROM_MODES = ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes', 'recommended')
 
 #: Les modes `cap_from` qui ÉCRIVENT une valeur du modèle choisi (le reste borne, grise ou dit).
-MODEL_PRESET_MODES = ('recommended', 'sizes')
+#: `recommended` n'en est plus depuis le 2026-12-03 : le vide désigne la valeur du modèle.
+MODEL_PRESET_MODES = ('sizes',)
 
 
 def model_presets(schema, values) -> dict:
-    """Ce que le modèle CHOISI (dans `values`) recommande pour les réglages du schéma liés à lui —
+    """Ce que le modèle CHOISI (dans `values`) pose dans les réglages du schéma liés à lui —
     jumeau serveur des liaisons `cap_from` qui écrivent une valeur à l'écran (2026-12-01) :
-    `recommended` → la capacité nommée ; `sizes` → la taille que l'écran MONTRE sous ce modèle
-    (`model_capabilities.size_choice`, jumeau de `sizeChoice`, depuis les défauts du couple : rien à
-    poser si le modèle offre cette taille ou si elle tient dans ses bornes, sa native sinon), dans le réglage et
-    son couple (`pair`). Les capacités sont celles du CATALOGUE (`catalog_capabilities`), la clé
+    `sizes` → la taille que l'écran MONTRE sous ce modèle (`model_capabilities.size_choice`, jumeau
+    de `sizeChoice`, depuis les défauts du couple : rien à poser si le modèle offre cette taille ou
+    si elle tient dans ses bornes, sa native sinon), dans le réglage et son couple (`pair`). Les pas
+    et le guidage RECOMMANDÉS n'y sont plus (2026-12-03) : laissés vides, ils se lisent au lancement
+    (`model_owned_values`) — un élément sous « auto » y gagne ceux du modèle tiré. Les capacités sont celles du CATALOGUE (`catalog_capabilities`), la clé
     résolue dans l'espace que la liaison lit (`source`, sinon le `help_source` du champ modèle —
     la règle de `wama-params.js::_bindOneCap`). Modèle « auto », inconnu, capacité non déclarée :
     rien (le schéma décide). C'est la couche PRÉRÉGLAGE de la naissance d'un élément
@@ -519,11 +524,7 @@ def model_presets(schema, values) -> dict:
             caps = caps_of[(field, source)]
             if not caps:
                 continue
-            if mode == 'recommended':
-                value = caps.get(cf.get('capability'))
-                if value is not None and value != '':
-                    out[_pget(p, 'name')] = value
-            elif cf.get('pair') in by_name:
+            if cf.get('pair') in by_name:
                 name, pair = _pget(p, 'name'), cf['pair']
                 # Depuis les DÉFAUTS du couple : ce que la naissance poserait sans préférence, et ce
                 # que l'écran montre sur un volet neuf — une taille gardée ou postée prime de toute
@@ -533,6 +534,36 @@ def model_presets(schema, values) -> dict:
                 if shown and shown != f'{current[0]}x{current[1]}':
                     width, _, height = shown.partition('x')
                     out[name], out[pair] = int(width), int(height)
+    return out
+
+
+#: Une plage dont VIDE veut dire « celle du modèle » (2026-12-03, décision de Fabien : « Vide = celui
+#: du modèle », comme la température) — les pas et le guidage de l'imager. Colonne nullable, défaut
+#: `None`, liaison `cap_from` de mode `recommended` (la capacité qui porte la valeur du modèle).
+MODEL_RANGE = 'model_range'
+
+
+def model_owned_values(schema, source, model_key) -> dict:
+    """`{réglage: valeur}` des réglages `model_range` de `schema` pour UN lancement sous le modèle
+    `model_key` (une clé de catalogue RÉSOLUE, jamais « auto ») : la valeur de l'élément `source`
+    (objet ou dict) si elle est réglée, sinon celle que ce modèle recommande au catalogue (la
+    capacité de sa liaison `recommended`). Ni l'une ni l'autre : la clé est ABSENTE — le moteur
+    applique la sienne, on n'en invente pas."""
+    from wama.common.utils.model_capabilities import catalog_capabilities
+    out, caps = {}, None
+    for p in schema or ():
+        if _pget(p, 'type') != MODEL_RANGE:
+            continue
+        name = _pget(p, 'name')
+        value = source.get(name) if isinstance(source, dict) else getattr(source, name, None)
+        if not _posee(value):
+            if caps is None:
+                caps = catalog_capabilities(model_key)
+            value = next((caps[cf['capability']] for cf in cap_bindings(p)
+                          if cf.get('mode') == 'recommended' and _posee(caps.get(cf['capability']))),
+                         None)
+        if _posee(value):
+            out[name] = value
     return out
 
 
@@ -982,13 +1013,14 @@ def effective_settings(schema, posees=None, preset=None, contexte=None) -> dict:
 #: Les types de réglage NUMÉRIQUES — bornés par le schéma (`coerce_params`). `temperature` en est un
 #: (2026-10-21), avec une valeur de plus : vide = celle du modèle (None, jamais le minimum). La
 #: graine (`seed`, vide = un tirage neuf) et le `top_p` (vide = celui du modèle) aussi (2026-10-22).
-NUMERIC_TYPES = ('range', 'number', 'intent') + SAMPLING_SETTINGS
+NUMERIC_TYPES = ('range', 'number', 'intent', MODEL_RANGE) + SAMPLING_SETTINGS
 
 #: Les réglages de TIRAGE pour qui VIDE est un CHOIX — « celle du modèle » (température, top_p),
 #: « un tirage neuf » (graine) — rendu `None`, jamais le minimum ni le défaut (2026-10-22 : la
 #: règle de la température étendue à ses deux voisins ; la graine de l'imager la tenait par une
 #: exception locale, `SETTINGS_EMPTY_IS_VALUE`, et un `seed_cleared` écrit dans sa vue).
-EMPTY_IS_NONE_TYPES = SAMPLING_SETTINGS     # chaque type porte le nom de son réglage
+#: Une plage laissée au modèle (`model_range`, 2026-12-03) aussi.
+EMPTY_IS_NONE_TYPES = SAMPLING_SETTINGS + (MODEL_RANGE,)   # un tirage porte le nom de son réglage
 
 
 def coerce_params(schema, data, caps=None):
@@ -1618,7 +1650,8 @@ def emptied_values(schema, data) -> dict:
       • un nombre SANS défaut vidé n'est plus réglé (`None`) : la largeur, le CRF du converter ;
         un nombre à défaut reste « non fourni » — un champ vide n'y dit rien, sa colonne nulle se
         lit déjà comme le défaut (ou celui du modèle, que le défaut du schéma écraserait) ;
-      • un réglage de tirage (`EMPTY_IS_NONE_TYPES`) : `None`, celui du modèle (`coerce_schema_values`) ;
+      • un réglage laissé au modèle (`EMPTY_IS_NONE_TYPES` : les tirages, une `model_range`) : `None`,
+        celui du modèle (`coerce_schema_values`) ;
         le curseur rapide/qualité (`intent`) aussi : vidé, il n'est plus réglé sur l'élément et la
         cascade retombe sur celui de l'utilisateur (`auto_model.posted_quality_intent`) ;
       • un choix vide ne vaut que si le schéma PROPOSE le vide parmi ses choix — une jumelle générée

@@ -630,7 +630,8 @@ var listeners = {};
 var CSS = {escape: function (s) { return s; }};
 var document = {readyState: 'complete', querySelectorAll: function () { return []; },
                 querySelector: function () { return null; }, getElementById: function () { return null; },
-                addEventListener: function (t, fn) { (listeners[t] = listeners[t] || []).push(fn); }};
+                addEventListener: function (t, fn, capture) {
+                  fn.capture = !!capture; (listeners[t] = listeners[t] || []).push(fn); }};
 function Event(type) { this.type = type; }
 function CustomEvent(type) { this.type = type; }
 function classList(initial) {
@@ -705,6 +706,22 @@ class TemperatureWidgetJsTest(SimpleTestCase):
                         "return state(w);")
         self.assertEqual(('0.6', False), (out['value'], out['own']))
         self.assertEqual(['change'], list(out['announced']), 'the field that posts says it')
+
+    def test_the_gesture_is_kept_before_the_models_bound_is_applied_again(self):
+        """In a page, the bound of the model runs on the slider at every `input` and says so
+        (`wama:cap-applied`) : the surface was put back from the old value before the gesture was
+        kept — the slider could not be set at all (measured in the browser, 2026-12-03)."""
+        for start in ('', '1'):
+            with self.subTest(start=start):
+                out = self._run(
+                    f"var w = temperatureWidget('{start}', '1'); w.slider.value = '0.6';"
+                    "var e = {type: 'input', target: w.slider, isTrusted: true};"
+                    "var on = listeners.input.slice();"
+                    "on.filter(function (f) { return f.capture; }).forEach(function (f) { f(e); });"
+                    "fire('wama:cap-applied', w.slider);"
+                    "on.filter(function (f) { return !f.capture; }).forEach(function (f) { f(e); });"
+                    "return state(w);")
+                self.assertEqual(('0.6', '0.6', False), (out['value'], out['slider'], out['own']))
 
     def test_a_bound_that_moves_the_slider_does_not_set_it(self):
         """The engine's maximum brings the slider back by program: the model's own stays."""

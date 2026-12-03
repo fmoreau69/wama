@@ -181,9 +181,13 @@ class ImageGeneration(ProcessingTimeMixin, NativeOutputsMixin, PromptScoped, Sco
     height = models.IntegerField(default=512, validators=[MinValueValidator(64), MaxValueValidator(2048)])
 
     # Generation parameters
-    steps = models.IntegerField(default=30, validators=[MinValueValidator(1), MaxValueValidator(100)],
-                                help_text="Number of diffusion steps")
-    guidance_scale = models.FloatField(default=7.5, validators=[MinValueValidator(1.0), MaxValueValidator(20.0)],
+    # VIDE = ceux du modèle réellement tiré au lancement (2026-12-03, décision de Fabien — la règle
+    # de la température) : 30 et 7,5 valaient sous « auto » quel que soit le modèle.
+    steps = models.IntegerField(null=True, blank=True, default=None,
+                                validators=[MinValueValidator(1), MaxValueValidator(100)],
+                                help_text="Number of diffusion steps (empty = the model's)")
+    guidance_scale = models.FloatField(null=True, blank=True, default=None,
+                                       validators=[MinValueValidator(1.0), MaxValueValidator(20.0)],
                                        help_text="How closely to follow the prompt")
     seed = models.IntegerField(null=True, blank=True, help_text="Random seed for reproducibility")
     num_images = models.IntegerField(default=1, validators=[MinValueValidator(1), MaxValueValidator(4)],

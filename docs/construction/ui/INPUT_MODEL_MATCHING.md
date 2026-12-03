@@ -1473,7 +1473,7 @@ tâche serveur) et règle le champ, sur TOUTES les surfaces (modale, volet) sans
 | `note` | la capacité est rappelée sous le champ | `video_resolution` ← `native_resolution` |
 | `reads` (2026-10-13) | le champ est GRISÉ, raison dite, quand le modèle ne le LIT pas — capacité liste `params` (appartenance du nom) ou booléenne `supports_*` ; inconnue → intact | reader `mode`/`language` ← `params` ; transcriber `hotwords` ← `supports_hotwords` ; enhancer mode/force/NFE ← `params` |
 | `sizes` (2026-11-29) | le CHOIX DE TAILLE d'un couple largeur × hauteur (`pair`) : un select des tailles que le modèle accepte, servies par `common:api_model_sizes` ; choisir écrit les deux réglages ; taille FIXE → les deux verrouillés, raison dite | imager `width` (+ `height`) ← `native_resolution` / `min_resolution` / `max_resolution` |
-| `recommended` (2026-12-01) | la valeur que le modèle RECOMMANDE est dite sous le champ (comme `note`) et s'y ÉCRIT quand l'utilisateur change de modèle — au geste seul, jamais au rendu ni sous une valeur posée par programme ; préréglage de la naissance d'un élément (`param_schema.model_presets`) | imager `steps` ← `recommended_steps`, `guidance_scale` ← `recommended_guidance` (deux domaines) |
+| `recommended` (2026-12-01 ; VIDE depuis le 2026-12-03) | nomme la valeur que VIDE désigne dans un réglage de type `model_range` : montrée à côté du curseur, rappelée dessous quand l'utilisateur a réglé la sienne ; rien n'est écrit. Le lancement la lit sur le modèle réellement tiré (`param_schema.model_owned_values`) | imager `steps` ← `recommended_steps`, `guidance_scale` ← `recommended_guidance` (deux domaines) |
 
 **Plusieurs capacités pour un réglage (2026-10-21)** : `cap_from` accepte une LISTE de liaisons
 (`param_schema.cap_bindings`, jumeau `WamaParams.capBindings`), une note par liaison. Premier usage,
@@ -1585,7 +1585,7 @@ modèle — un élément né sans volet (outil d'ajout, Studio, lot, import) par
 SD 1.5 (qwen-image-2 en recommande 1024×1024 / 50 / 4,0). Le volet ne garde pas la valeur
 recommandée comme un choix de l'auteur (`save_panel_settings`, la règle du curseur qui écrit) :
 gardée, elle reviendrait sous un autre modèle. Retraits : `REMOVAL_LEDGER R261`. Gardes :
-`tests_cap_from_js.RecommendedBindingTest`, `tests_birth_settings.TheChosenModelRecommendsAtBirthTest`.
+`tests_cap_from_js.RecommendedBindingTest`, `tests_birth_settings.TheChosenModelAtBirthAndAtLaunchTest` (renommé le 2026-12-03).
 ⚠ Ordre de la cascade inchangé : un réglage que l'auteur a GARDÉ au volet (autre que la valeur
 recommandée) prime sur la recommandation d'un autre modèle choisi ensuite — c'est la règle
 « défauts ← préréglage ← posé » (`ROADMAP §23.2bis`).
@@ -1604,6 +1604,26 @@ gardait l'ancienne valeur au nœud et la ⚙ d'un lot ne relâchait pas un régl
 désormais au nom du geste (`gestureEvent`), taille comprise. Reste, hors de ce chantier : un élément
 né sous « auto » garde les valeurs du schéma, le modèle n'étant tiré qu'au lancement
 (`imager/tasks.py`, résolution d'« auto ») — l'écran ne dit rien non plus sous « auto ».
+✅ **2026-12-03 — VIDE = celui du modèle** (décision de Fabien, la règle de la température). Les
+pas et le guidage de l'imager sont d'un type commun, **`model_range`** : colonne qui accepte le vide,
+défaut `None`, une case « Du modèle » cochée tant que rien n'est réglé. Un élément naît VIDE ; le
+lancement lit, APRÈS le tirage d'« auto », la valeur que le modèle tiré recommande au catalogue
+(`param_schema.model_owned_values`, appelé par `imager/tasks.py::_model_tuning`, image et vidéo), et
+ne passe rien quand ni l'utilisateur ni le catalogue ne disent : la valeur par défaut de la classe de
+paramètres du moteur joue (Mochi : 50 pas, quand le schéma en imposait 30). Une valeur réglée est
+toujours respectée, y compris quand on change de modèle. Ce que les deux paragraphes ci-dessus
+disent de l'ÉCRITURE des pas et du guidage (au geste, à la naissance, au volet) est donc
+historique ; `model_presets` ne pose plus que la TAILLE. L'estimation compte les pas du modèle.
+⚠ Les éléments d'avant gardent leurs 30 / 7,5 : rien ne distingue un défaut d'un choix.
+🔴 *Défaut trouvé au navigateur le même jour, dans le champ de la TEMPÉRATURE, en place depuis qu'elle a des bornes de
+modèle* : `_bindOneCap` réapplique la borne à chaque `input` sur le curseur et la surface
+se resynchronisait sur l'ANCIENNE valeur avant que le geste ne soit enregistré — le curseur ne se
+réglait pas, ni à la souris ni au clavier. Le geste s'enregistre en phase de CAPTURE. Et dans une
+demi-colonne du volet le curseur était écrasé à zéro pixel : la case passe dessous. Gardes :
+`tests_birth_settings.TheChosenModelAtBirthAndAtLaunchTest` (générique : toute app qui déclare une
+`model_range`), `tests_cap_from_js.RecommendedBindingTest`, `tests_temperature`
+(`test_the_gesture_is_kept_before_the_models_bound_is_applied_again`),
+`imager.tests.GenerationBornByTheCommonCascadeTest`. Retrait : `REMOVAL_LEDGER R276`.
 ✅ *Restes soldés le 2026-12-01 (« terminer tous les restes »)* : (1) `manifests/apps/imager.json`
 régénéré SANS perte acceptée — figé depuis le 12/11, la garde des pertes tenant pour perdue la citation
 d'un modèle DÉSINSTALLÉ par la route (`manifest_export._without_uninstalled_models`, `1ba20a005`) ;

@@ -2445,9 +2445,9 @@ def get_image_resolutions(user, model: str = '') -> dict:
     (`model_capabilities.recommended_sizes`), the one the size choice of the settings reads too.
     The size of a new image is then given to `add_to_imager` as `width` and `height`. With `model`,
     it also gives the steps and guidance that model recommends (`default_steps`,
-    `default_guidance_scale`, null when it recommends none) — the values a new image receives
-    when `add_to_imager` names that model without giving `steps` or `guidance_scale`, unless the
-    account kept its own in the panel (`param_schema.model_presets`, under the kept settings).
+    `default_guidance_scale`, null when it recommends none) — the values the
+    launch uses when `steps` or `guidance_scale` are left empty, read on the model really drawn
+    (« auto » included, `param_schema.model_owned_values`).
 
     Args:
         model: an imager model id (e.g. 'hunyuan-image-2.1'); empty = every preset.
@@ -7973,12 +7973,15 @@ def _arg_text(entry, sig_param):
         label = (entry.get('help') or entry.get('label') or '').strip()
         if label:
             bits.append('— ' + label)
-        from wama.common.utils.param_schema import choice_values, condition_fields, condition_text
+        from wama.common.utils.param_schema import (MODEL_RANGE, choice_values, condition_fields,
+                                                    condition_text)
         vals = choice_values(entry)
         if vals:
             bits.append('(choix : ' + ' | '.join(vals[:8]) + (' …' if len(vals) > 8 else '') + ')')
         if entry.get('min') is not None or entry.get('max') is not None:
             bits.append('[%s–%s%s]' % (entry.get('min'), entry.get('max'), entry.get('unit') or ''))
+        if entry.get('type') == MODEL_RANGE:          # vide est une valeur : il faut le DIRE (2026-12-03)
+            bits.append('— vide : valeur du modèle')
         if entry.get('type') == 'interval':
             # La FORME de la valeur d'une plage (2026-11-28) : sans elle un modèle la devine.
             bits.append('— valeur {"low": n, "high": n}'
@@ -8067,6 +8070,7 @@ def _tool_arg_names(fn, index) -> tuple:
 
 #: Type JSON par type de champ du schéma d'app (`param_schema.Param.type`).
 _PARAM_JSON_TYPES = {'toggle': 'boolean', 'number': 'number', 'range': 'number',
+                     'model_range': 'number',
                      'select': 'string', 'radio': 'string', 'text': 'string',
                      'textarea': 'string', 'interval': 'object'}
 #: Type JSON par annotation de signature, quand le schéma d'app ne dit rien.

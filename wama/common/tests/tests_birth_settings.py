@@ -228,17 +228,17 @@ def _catalogue_row(key, **caps):
                            capabilities={'task': 'text-to-image', **caps})
 
 
-class TheChosenModelRecommendsAtBirthTest(TestCase):
-    """What the CHOSEN model recommends is the birth's preset layer (`param_schema.model_presets`,
-    2026-12-01) — the server twin of the `cap_from` bindings that write a value on screen
-    (`recommended`, `sizes`). Measured the day before : the imager read it from its own declaration
-    by BARE id while its select holds catalogue keys, so every element was born at the SD 1.5
-    values (512×512, 30 steps, guidance 7.5) — qwen-image-2 recommends 1024×1024, 50, 4.0."""
+class TheChosenModelAtBirthAndAtLaunchTest(TestCase):
+    """What the CHOSEN model sets (`param_schema.model_presets` : the size, the server twin of the
+    `sizes` binding) is the birth's preset layer (2026-12-01) ; what it RECOMMENDS is left to it
+    (Fabien, 2026-12-03 : « Vide = celui du modèle ») : a `model_range` is born EMPTY and read at
+    launch on the model really drawn (`model_owned_values`) — an element under « auto » ran at 30
+    steps and 7.5 whatever the model drawn."""
 
     SCHEMA = [
         {'name': 'model', 'type': 'select', 'default': 'auto', 'help_source': 'huggingface',
          'dom_id': 'm', 'contexts': ['panel', 'item']},
-        {'name': 'steps', 'type': 'range', 'default': 30, 'min': 1, 'max': 100, 'dom_id': 's',
+        {'name': 'steps', 'type': 'model_range', 'default': None, 'min': 1, 'max': 100, 'dom_id': 's',
          'contexts': ['panel', 'item'],
          'cap_from': {'field': 'model', 'capability': 'recommended_steps', 'mode': 'recommended'}},
         {'name': 'guidance', 'type': 'range', 'default': 7.5, 'min': 1, 'max': 20, 'dom_id': 'g',
@@ -252,8 +252,8 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
     ]
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user('model_recommends_case', password='x')
-        self.app = 'model_recommends_case'
+        self.user = get_user_model().objects.create_user('model_at_birth_case', password='x')
+        self.app = 'model_at_birth_case'
         self.model = _model('model', 'steps', 'guidance', 'width', 'height')
         # 512×512 (the schema's size) is below its bounds : the screen shows its native size.
         _catalogue_row('huggingface:Org/Distilled', recommended_steps=8, recommended_guidance=1.0,
@@ -262,12 +262,15 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
     def _born(self, **kw):
         return user_settings.new_element_settings(self.user, self.app, self.SCHEMA, self.model, **kw)
 
-    def test_the_element_is_born_with_what_its_model_recommends(self):
-        born = self._born(post={'model': 'huggingface:Org/Distilled'})
-        self.assertEqual((8, 1024, 768), (born['steps'], born['width'], born['height']))
+    def _save(self, **posted):
+        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, posted)
+
+    def test_the_size_is_the_models_and_the_steps_are_left_to_it(self):
+        born = self._born(post={'model': 'huggingface:Org/Distilled', 'steps': ''})
+        self.assertEqual((None, 1024, 768), (born.get('steps'), born['width'], born['height']))
         self.assertEqual(7.5, born['guidance'], "a `note` binding only says it : the schema decides")
         # A BARE id is read in the space the binding reads (`help_source`), as on screen.
-        self.assertEqual(8, self._born(post={'model': 'Org/Distilled'})['steps'])
+        self.assertEqual(1024, self._born(post={'model': 'Org/Distilled'})['width'])
 
     def test_what_is_given_wins_and_nothing_known_leaves_the_schema(self):
         self.assertEqual((20, 1344), tuple(self._born(post={
@@ -275,87 +278,113 @@ class TheChosenModelRecommendsAtBirthTest(TestCase):
         for model in ('auto', 'huggingface:Org/Unknown'):
             with self.subTest(model=model):
                 born = self._born(post={'model': model})
-                self.assertEqual((30, 512, 512), (born['steps'], born['width'], born['height']))
+                self.assertEqual((None, 512, 512), (born.get('steps'), born['width'], born['height']))
+
+    def test_the_launch_reads_the_model_really_drawn(self):
+        """The element says « auto » ; the launch gives the key it drew."""
+        from wama.common.utils.param_schema import model_owned_values
+        element = SimpleNamespace(model='auto', steps=None, guidance=7.5)
+        self.assertEqual({'steps': 8}, model_owned_values(self.SCHEMA, element, 'huggingface:Org/Distilled'))
+        element.steps = 20
+        self.assertEqual({'steps': 20}, model_owned_values(self.SCHEMA, element, 'huggingface:Org/Distilled'),
+                         "the user's own value is always respected")
+        # Nothing recommended : the key is ABSENT — the engine applies its own, none is made up.
+        self.assertEqual({}, model_owned_values(self.SCHEMA, {'steps': None}, 'huggingface:Org/Unknown'))
 
     def test_a_size_the_model_offers_stays_as_on_screen(self):
         """The screen keeps a size the model offers or that fits its bounds (`sizeChoice`) : so
         does the birth (`size_choice`, its twin) — 512×512 under a model whose native is larger."""
-        _catalogue_row('huggingface:Org/Roomy', recommended_steps=50, native_resolution='1024x1024')
+        _catalogue_row('huggingface:Org/Roomy', native_resolution='1024x1024')
         born = self._born(post={'model': 'huggingface:Org/Roomy'})
-        self.assertEqual((50, 512, 512), (born['steps'], born['width'], born['height']))
+        self.assertEqual((512, 512), (born['width'], born['height']))
 
-    def test_what_the_model_recommends_is_not_kept_as_the_authors_choice(self):
-        """The screen WRITES the recommendation when the model is chosen, and the panel posts what
-        it shows : kept, it would come back under ANOTHER model (a tool, an import)."""
-        _catalogue_row('huggingface:Org/Full', recommended_steps=50, native_resolution='1024x1024',
-                       min_resolution=1024)
-        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
-            'model': 'huggingface:Org/Distilled', 'steps': '8', 'width': '1024', 'height': '768'})
-        self.assertEqual((50, 1024, 1024), tuple(self._born(post={'model': 'huggingface:Org/Full'})[k]
-                                                 for k in ('steps', 'width', 'height')))
-        # Counter-proof : a value the model did NOT recommend is the author's, kept.
-        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
-            'model': 'huggingface:Org/Distilled', 'steps': '12'})
+    def test_what_the_model_sets_is_not_kept_as_the_authors_choice(self):
+        """The screen WRITES the size when the model is chosen, and the panel posts what it shows :
+        kept, it would come back under ANOTHER model (a tool, an import)."""
+        _catalogue_row('huggingface:Org/Full', native_resolution='1024x1024', min_resolution=1024)
+        self._save(model='huggingface:Org/Distilled', steps='', width='1024', height='768')
+        born = self._born(post={'model': 'huggingface:Org/Full'})
+        self.assertEqual((None, 1024, 1024), (born.get('steps'), born['width'], born['height']))
+        # Counter-proof : a value the author set is kept — until given back to the model.
+        self._save(model='huggingface:Org/Distilled', steps='12')
         self.assertEqual(12, self._born(post={'model': 'huggingface:Org/Full'})['steps'])
+        self._save(model='huggingface:Org/Distilled', steps='')
+        self.assertIsNone(self._born(post={'model': 'huggingface:Org/Full'}).get('steps'))
 
-    def test_a_choice_equal_to_the_schema_default_is_kept_under_a_model_recommending_otherwise(self):
-        """Revérification of 2026-12-01 : 30 steps chosen under a model recommending 50 equals the
-        schema's default — removed as « a default », the next birth without the panel took 50."""
-        _catalogue_row('huggingface:Org/Full', recommended_steps=50)
-        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
-            'model': 'huggingface:Org/Full', 'steps': '30'})
-        self.assertEqual(30, self._born(post={'model': 'huggingface:Org/Full'})['steps'])
-        self.assertEqual(30, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['steps'])
+    def test_a_choice_equal_to_the_schema_default_is_kept_under_a_model_setting_otherwise(self):
+        """Revérification of 2026-12-01 : 512×512 posted under a model that sets its native size
+        equals the schema's default — removed as « a default », the next birth took the native."""
+        self._save(model='huggingface:Org/Distilled', width='512', height='512')
+        self.assertEqual(512, self._born(post={'model': 'huggingface:Org/Distilled'})['width'])
+        self.assertEqual(512, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['width'])
 
-    def test_the_panel_reopens_on_what_the_kept_model_recommends(self):
-        """The recommendation is not kept as a preference : the panel reads it under the kept
-        model, as the birth does — it reopened on the schema's 30 steps while showing « 50 »."""
-        _catalogue_row('huggingface:Org/Full', recommended_steps=50)
-        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {
-            'model': 'huggingface:Org/Full', 'steps': '50'})
+    def test_the_panel_reopens_on_what_the_kept_model_sets(self):
+        self._save(model='huggingface:Org/Distilled', steps='', width='1024', height='768')
         shown = user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)
-        self.assertEqual(('huggingface:Org/Full', 50), (shown['model'], shown['steps']))
-        self.assertEqual(50, self._born()['steps'], 'what the panel shows is what is born')
+        self.assertEqual(('huggingface:Org/Distilled', 1024, None),
+                         (shown['model'], shown['width'], shown['steps']))
+        self.assertEqual(1024, self._born()['width'], 'what the panel shows is what is born')
         # Counter-proof : under « auto » the schema decides, on screen and at birth.
-        user_settings.save_panel_settings(self.user, self.app, self.SCHEMA, {'model': 'auto'})
-        self.assertEqual(30, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['steps'])
+        self._save(model='auto')
+        self.assertEqual(512, user_settings.read_panel_settings(self.user, self.app, self.SCHEMA)['width'])
+
+    def _schemas(self):
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import declared_param_schemas
+        for app, spec in APP_CATALOG.items():
+            if not (spec or {}).get('sandbox'):
+                for name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
+                    yield app, name, schema
 
     def test_every_writing_binding_of_an_app_schema_is_born_with_its_models_value(self):
         """Every app schema whose bindings WRITE a value (`MODEL_PRESET_MODES`) — its real model
         class, a catalogue row in the space its model field reads : no app named here."""
-        from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.detail_registry import DetailRegistry
-        from wama.common.utils.param_schema import (MODEL_PRESET_MODES, cap_bindings,
-                                                    declared_param_schemas)
-        # A lower bound above every schema's own size : the native size is what the screen shows.
-        caps = {'recommended_steps': 7, 'recommended_guidance': 2.5, 'native_resolution': '896x512',
-                'min_resolution': 896}
+        from wama.common.utils.param_schema import MODEL_PRESET_MODES, cap_bindings
         seen = 0
-        for app, spec in APP_CATALOG.items():
-            if (spec or {}).get('sandbox'):
+        for app, name, schema in self._schemas():
+            writing = [(p, cf) for p in schema for cf in cap_bindings(p)
+                       if cf.get('mode') in MODEL_PRESET_MODES]
+            if not writing:
                 continue
-            for name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
-                writing = [(p, cf) for p in schema for cf in cap_bindings(p)
-                           if cf.get('mode') in MODEL_PRESET_MODES]
-                if not writing:
-                    continue
-                model_p = next(q for q in schema if q['name'] == writing[0][1]['field'])
-                key = f"{model_p.get('help_source')}:birth-recommends-{name.lower()}"
-                _catalogue_row(key, **caps)
-                expected = {}
-                for p, cf in writing:
-                    if cf['mode'] == 'sizes':
-                        expected.update({p['name']: 896, cf['pair']: 512})
-                    else:
-                        self.assertIn(cf['capability'], caps, 'give the fixture this capability')
-                        expected[p['name']] = caps[cf['capability']]
-                born = user_settings.new_element_settings(
-                    self.user, app, schema, DetailRegistry.get(app)['model'],
-                    post={model_p['name']: key})
-                with self.subTest(app=app, schema=name):
-                    self.assertEqual(expected, {k: born.get(k) for k in expected})
+            model_p = next(q for q in schema if q['name'] == writing[0][1]['field'])
+            key = f"{model_p.get('help_source')}:birth-sets-{name.lower()}"
+            # A lower bound above every schema's own size : the native size is what the screen shows.
+            _catalogue_row(key, native_resolution='896x512', min_resolution=896)
+            expected = {}
+            for p, cf in writing:
+                self.assertEqual('sizes', cf['mode'], 'give this mode its expected value')
+                expected.update({p['name']: 896, cf['pair']: 512})
+            born = user_settings.new_element_settings(
+                self.user, app, schema, DetailRegistry.get(app)['model'], post={model_p['name']: key})
+            with self.subTest(app=app, schema=name):
+                self.assertEqual(expected, {k: born.get(k) for k in expected})
+            seen += 1
+        self.assertGreaterEqual(seen, 1, 'an app offers the sizes of its model')
+
+    def test_every_setting_left_to_the_model_is_born_empty_and_read_at_launch(self):
+        """Every `model_range` an app carries : a nullable column, no schema default, one binding
+        that names the model's value — and the launch reads it."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.param_schema import MODEL_RANGE, cap_bindings, model_owned_values
+        from wama.tool_api import _arg_text
+        seen = 0
+        for app, name, schema in self._schemas():
+            for p in (q for q in schema if q.get('type') == MODEL_RANGE):
+                model = DetailRegistry.get(app)['model']
+                capability, = [cf['capability'] for cf in cap_bindings(p) if cf.get('mode') == 'recommended']
+                key = f'huggingface:Org/launch-{app}-{name}-{p["name"]}'
+                _catalogue_row(key, **{capability: 7})
+                with self.subTest(app=app, schema=name, setting=p['name']):
+                    self.assertTrue(model._meta.get_field(p['name']).null, 'empty must be storable')
+                    self.assertIsNone(p.get('default'))
+                    born = user_settings.new_element_settings(self.user, app, schema, model,
+                                                              post={p['name']: ''})
+                    self.assertIsNone(born.get(p['name']))
+                    self.assertEqual(7, model_owned_values(schema, born, key)[p['name']])
+                    self.assertIn('vide : valeur du modèle', _arg_text(p, None), 'the assistant is told')
                 seen += 1
-        self.assertGreaterEqual(seen, 2, 'the image and video schemas of the imager, at least')
+        self.assertGreaterEqual(seen, 4, 'steps and guidance, image and video')
 
 
 REAL_APPS = ('anonymizer', 'avatarizer', 'composer', 'converter', 'describer', 'enhancer',

@@ -286,12 +286,20 @@
               "args": [],
               "class": "django.db.models.IntegerField",
               "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
                 "default": {
-                  "expr": "30",
+                  "expr": "None",
                   "imports": []
                 },
                 "help_text": {
-                  "expr": "'Number of diffusion steps'",
+                  "expr": "\"Number of diffusion steps (empty = the model's)\"",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
                   "imports": []
                 },
                 "validators": {
@@ -307,12 +315,20 @@
               "args": [],
               "class": "django.db.models.FloatField",
               "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
                 "default": {
-                  "expr": "7.5",
+                  "expr": "None",
                   "imports": []
                 },
                 "help_text": {
                   "expr": "'How closely to follow the prompt'",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
                   "imports": []
                 },
                 "validators": {
@@ -1469,7 +1485,7 @@
               "batch",
               "panel"
             ],
-            "default": 30,
+            "default": null,
             "default_field": "",
             "default_from": null,
             "display_format": "",
@@ -1519,7 +1535,7 @@
             ],
             "step": 1,
             "stores_unchecked": false,
-            "type": "range",
+            "type": "model_range",
             "unit": "",
             "variants": null,
             "variants_from": null,
@@ -1541,7 +1557,7 @@
               "batch",
               "panel"
             ],
-            "default": 7.5,
+            "default": null,
             "default_field": "",
             "default_from": null,
             "display_format": "",
@@ -1591,7 +1607,7 @@
             ],
             "step": 0.5,
             "stores_unchecked": false,
-            "type": "range",
+            "type": "model_range",
             "unit": "",
             "variants": null,
             "variants_from": null,
@@ -2531,7 +2547,7 @@
               "batch",
               "panel"
             ],
-            "default": 30,
+            "default": null,
             "default_field": "",
             "default_from": null,
             "display_format": "",
@@ -2581,7 +2597,7 @@
             ],
             "step": 1,
             "stores_unchecked": false,
-            "type": "range",
+            "type": "model_range",
             "unit": "",
             "variants": null,
             "variants_from": null,
@@ -2603,7 +2619,7 @@
               "batch",
               "panel"
             ],
-            "default": 7.5,
+            "default": null,
             "default_field": "",
             "default_from": null,
             "display_format": "",
@@ -2653,7 +2669,7 @@
             ],
             "step": 0.5,
             "stores_unchecked": false,
-            "type": "range",
+            "type": "model_range",
             "unit": "",
             "variants": null,
             "variants_from": null,
@@ -3150,7 +3166,7 @@
         "add_to_imager": {
           "args": {
             "domain": "str",
-            "guidance_scale": "range — À quel point suivre le prompt. [1–20] (défaut : 7.5)",
+            "guidance_scale": "model_range — À quel point suivre le prompt. [1–20] — vide : valeur du modèle",
             "height": "number — Hauteur de l'image en pixels, bornée par le modèle choisi. [64–2048px] (défaut : 512)",
             "image_strength": "range — Influence de l'image de référence (img2img / style). 0=ignorer, 1=copier. [0–1] (défaut : 0.75)",
             "model": "select — Modèle de génération (Auto = tirage VRAM-aware au lancement). (défaut : 'auto')",
@@ -3162,7 +3178,7 @@
             "prompt": "str",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (n'agit que si model = \"auto\") (défaut : 50)",
             "seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
-            "steps": "range — Nombre d'étapes de diffusion. [1–100] (défaut : 30)",
+            "steps": "model_range — Nombre d'étapes de diffusion. [1–100] — vide : valeur du modèle",
             "width": "number — Largeur de l'image en pixels, bornée par le modèle choisi. [64–2048px] (défaut : 512)",
             "work_image": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },

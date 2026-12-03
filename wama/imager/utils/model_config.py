@@ -500,8 +500,8 @@ QWEN_IMAGE_MODELS = {
         # `default_true_cfg`) — recopiés à la main jusqu'au 2026-12-01, la copie de qwen-image-edit
         # avait dérivé (50 ici, 40 au moteur). Qwen attend 50 étapes et un true_cfg de 4.0, PAS les
         # 30/7.5 de l'ère SD. Ces clés deviennent les capacités `recommended_steps` / `_guidance`
-        # (`sampling_caps_from_declaration`), que l'écran écrit au choix du modèle et que la
-        # naissance d'un élément reçoit (`param_schema.model_presets`).
+        # (`sampling_caps_from_declaration`), que l'écran montre et que le lancement applique quand
+        # l'élément les laisse au modèle (`param_schema.model_owned_values`).
         **_engine_facts('qwen-image-2', 'qwen_image'),
         'description': 'Qwen Image 2 (20B) — #1 open source, text rendering, native 2K',
         'description_long': "Qwen-Image 2 (Alibaba, 20B): among the best open-source image models, "
@@ -753,7 +753,7 @@ DEFAULT_I2V_MODEL = 'cogvideox-5b-i2v'
 # `get_model_defaults(model_id)` RETIRÉE le 2026-12-01 (REMOVAL_LEDGER R261) : la naissance d'une
 # génération lisait ici pas, guidage et taille par IDENTIFIANT NU, alors que le select porte des clés
 # de catalogue — elle posait 512×512 / 30 / 7,5 sous tout modèle. Ce que le modèle recommande se lit
-# sur ses capacités au catalogue, par la cascade commune (`param_schema.model_presets`).
+# sur ses capacités au catalogue (`param_schema.model_presets` la taille, `model_owned_values` le reste).
 
 
 # =============================================================================

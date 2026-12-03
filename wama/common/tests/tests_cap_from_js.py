@@ -572,11 +572,12 @@ function listened(el) {
 }
 var REC_SCHEMA = [
   {name: 'model', type: 'select', help_source: 'app', dom_id: {panel: 'm'}},
-  {name: 'steps', type: 'range', min: 1, max: 100, dom_id: {panel: 's'},
+  {name: 'steps', type: 'model_range', min: 1, max: 100, dom_id: {panel: 's'},
    cap_from: {field: 'model', capability: 'recommended_steps', mode: 'recommended', unit: ' pas'}}];
 var s, m, box;
 function bindRecommended(model, steps) {
-  s = listened({value: String(steps), min: '1', max: '100', dataset: {}, disabled: false});
+  s = listened({value: String(steps), min: '1', max: '100', dataset: {recommended: 'recommended_steps'},
+                disabled: false});
   m = listened({value: model});
   var fields = {s: s, m: m};
   box = {querySelector: function (sel) { return fields[sel.slice(1)] || null; },
@@ -594,9 +595,9 @@ function choose(model, gesture) {
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
 class RecommendedBindingTest(SimpleTestCase):
-    """The value the chosen model RECOMMENDS (`cap_from` mode `recommended`, 2026-12-01) : said
-    under the setting, WRITTEN when the user changes the model — a gesture only. The imager's panel
-    did it alone, by hand (`bindModelSampling`) ; its modal ⚙ and its video domain did not."""
+    """The value the chosen model RECOMMENDS (`cap_from` mode `recommended`) is what an EMPTY
+    `model_range` stands for (Fabien, 2026-12-03) : shown beside the slider, never written into the
+    setting — it was written at the model change (2026-12-01), which left « auto » at 30 steps."""
 
     def setUp(self):
         from py_mini_racer import MiniRacer
@@ -609,44 +610,47 @@ class RecommendedBindingTest(SimpleTestCase):
     # end of an `eval` — the gesture is therefore played in a LATER one, never in the same.
 
     def _state(self):
-        return self.v8.eval("""({value: String(s.value), note: notes.map(function (n) {
-            return n.textContent; }).join('|'), written: s.dispatched.filter(function (t) {
+        return self.v8.eval("""({value: String(s.value), caps: JSON.stringify(s.wamaModelCaps),
+            note: notes.map(function (n) { return n.textContent; }).join('|'),
+            written: s.dispatched.filter(function (t) {
             return t === 'input' || t === 'change' || t === 'input!' || t === 'change!'; })})""")
 
-    def test_the_render_says_the_value_and_writes_nothing(self):
+    def test_a_chosen_model_says_its_value_and_writes_nothing(self):
         self.v8.eval("bindRecommended('app:distilled', 30);")
-        st = self._state()
-        self.assertEqual('30', st['value'], "the element's own value is never overwritten at render")
-        self.assertIn('Recommandé pour ce modèle : 8 pas', st['note'])
-        self.assertEqual([], list(st['written']))
+        self.assertIn('Recommandé pour ce modèle : 8 pas', self._state()['note'])
+        for gesture in ('true', 'false'):
+            with self.subTest(gesture=gesture):
+                self.v8.eval(f"choose('app:full', {gesture});")
+                st = self._state()
+                self.assertEqual(('30', []), (st['value'], list(st['written'])), "the user's value stays")
+                self.assertIn('50 pas', st['note'])
+                self.assertIn('"recommended_steps":50', st['caps'], 'the slider reads the sheet of the model')
+                self.v8.eval("choose('app:distilled', false);")
 
-    def test_choosing_a_model_writes_what_it_recommends(self):
-        self.v8.eval("bindRecommended('app:distilled', 30);")
-        self.v8.eval("choose('app:full', true);")
-        st = self._state()
-        self.assertEqual('50', st['value'])
-        self.assertEqual(['input!', 'change!'], list(st['written']),
-                         'written in the name of the gesture : the Studio records it, a held lot '
-                         'setting is released')
-        self.assertIn('50 pas', st['note'])
+    def test_a_model_recommending_nothing_says_nothing(self):
+        self.v8.eval("bindRecommended('app:silent', 30);")
+        self.assertEqual('', self._state()['note'].strip('|'))
 
-    def test_a_model_set_by_program_writes_nothing(self):
-        """The inspector shows a card (its model set, `change` dispatched), `apply`, ↺ : the
-        element's steps stay — the damage measured on 2026-08-07."""
-        self.v8.eval("bindRecommended('app:distilled', 30);")
-        self.v8.eval("choose('app:full', false);")
-        self.assertEqual('30', self._state()['value'])
-        self.v8.eval("m.value = 'app:distilled'; window.WamaParams.apply(box, {});")
-        self.assertEqual('30', self._state()['value'])
-
-    def test_a_model_recommending_nothing_leaves_the_setting(self):
-        """Counter-test : « auto » or no declared value — nothing to write, nothing said."""
-        self.v8.eval("bindRecommended('app:distilled', 30);")
-        self.v8.eval("choose('app:silent', true);")
-        st = self._state()
-        self.assertEqual(('30', []), (st['value'], list(st['written'])))
-        self.v8.eval("choose('auto', true);")
-        self.assertEqual('30', self._state()['value'])
+    def test_empty_shows_the_models_value_and_stays_empty(self):
+        """The field of the temperature, for any range left to the model : its own capability."""
+        out = self.v8.eval("""(function () {
+            function cls() { var on = {}; return {on: on, contains: function (c) { return !!on[c]; },
+              toggle: function (c, v) { on[c] = !!v; }}; }
+            var parts = {'.wama-temperature-value': {value: ''},
+              '.wama-temperature-slider': {value: '50', disabled: false, classList: cls(),
+                dataset: {recommended: 'recommended_steps'}, wamaModelCaps: {recommended_steps: 8}},
+              '.wama-temperature-own': {checked: false, disabled: false},
+              '.wama-temperature-val': {textContent: ''}};
+            var wrap = {classList: {contains: function () { return true; }},
+                        querySelector: function (sel) { return parts[sel] || null; }};
+            function state() { return [parts['.wama-temperature-value'].value,
+              String(parts['.wama-temperature-slider'].value), parts['.wama-temperature-val'].textContent,
+              parts['.wama-temperature-own'].checked]; }
+            window.WamaParams.syncTemperature(wrap); var empty = state();
+            parts['.wama-temperature-value'].value = '20';
+            window.WamaParams.syncTemperature(wrap);
+            return JSON.stringify([empty, state()]); })()""")
+        self.assertEqual([['', '8', '8', True], ['20', '20', '20', False]], json.loads(out))
 
 
 #: The composer's processes as the page receives them (`WAMA_APP_PROCESSES`), with what each one

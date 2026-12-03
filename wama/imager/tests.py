@@ -949,32 +949,55 @@ class ResolutionFromCapabilitiesTest(TestCase):
 
 class GenerationBornByTheCommonCascadeTest(TestCase):
     """The imager's own rules on top of the common cascade (`views.new_generation_settings`,
-    2026-10-18): the chosen model's RECOMMENDED values beat the schema's (the SD 1.5 values), an
+    2026-10-18): the steps and guidance are LEFT to the model (2026-12-03) and read at launch, an
     empty posted seed stays random even when a seed was remembered, and a video is born with the
     VIDEO schema's defaults (each video mode used to write its own: 50 steps, guidance 5). The
-    recommendation itself is the common birth's (`tests_birth_settings`,
-    `TheChosenModelRecommendsAtBirthTest`) ; here, the imager's view and its two domains."""
+    rule itself is the common one (`tests_birth_settings`,
+    `TheChosenModelAtBirthAndAtLaunchTest`) ; here, the imager's view and its two domains."""
 
     def setUp(self):
         self.user = get_user_model().objects.create_user('imager_birth', password='x')
 
-    def test_the_view_births_both_domains_by_the_common_cascade(self):
-        """The imager's view and its two domains, by catalogue KEY (the value of the model
-        select) : it read the declaration by bare id (`get_model_defaults`, R261) and found nothing
-        for a key — 30 / 7.5 under every model (measured on 2026-12-01). The cascade's order and the
-        size rule are the common birth's (`tests_birth_settings`), not repeated here."""
-        from wama.imager import views
+    def test_both_domains_leave_steps_and_guidance_to_the_model_drawn(self):
+        """Fabien, 2026-12-03 : « Vide = celui du modèle ». Born empty in both domains, read at launch
+        by catalogue key on the model « auto » drew, handed to the engine under ITS names ; nothing
+        recommended : the engine's own values play (Mochi : 50 steps, not the 30 of the schema)."""
+        from wama.common.backends.image_generation_base import GenerationParams
+        from wama.common.backends.mochi_backend import MochiBackend
+        from wama.imager import tasks, views
+        from wama.imager.models import ImageGeneration
         from wama.model_manager.models import AIModel
         AIModel.objects.create(
             model_key='imager:birth-distilled', name='birth-distilled', model_type='diffusion',
             source='imager', vram_gb=1.0, is_available=True, is_downloaded=True, is_proposed=False,
             capabilities={'task': 'text-to-image', 'recommended_steps': 8,
                           'recommended_guidance': 1.5})
-        born = views.new_generation_settings(self.user, 'txt2img', {'model': 'imager:birth-distilled'})
-        self.assertEqual((8, 1.5), (born['steps'], born['guidance_scale']))
-        video = views.new_generation_settings(self.user, 'txt2vid', {'model': 'imager:birth-distilled'})
-        self.assertEqual((8, 1.5), (video['steps'], video['guidance_scale']), 'the video domain too')
-        self.assertNotIn('width', video, "the video schema has no size: `video_resolution` sets it")
+        for mode in ('txt2img', 'txt2vid'):
+            with self.subTest(mode=mode):
+                born = views.new_generation_settings(self.user, mode, {'model': 'auto', 'steps': ''})
+                self.assertEqual((None, None), (born.get('steps'), born.get('guidance_scale')))
+        item = ImageGeneration.objects.create(user=self.user, prompt='x', model='auto')
+        drawn = tasks._model_tuning(item, 'imager:birth-distilled')
+        self.assertEqual({'num_inference_steps': 8, 'cfg_scale': 1.5},
+                         tasks._tuning_kwargs(drawn, steps='num_inference_steps', guidance='cfg_scale'))
+        item.steps = 20
+        self.assertEqual({'steps': 20, 'guidance_scale': 1.5}, tasks._model_tuning(item, 'imager:birth-distilled'))
+        item.steps = None
+        silent = tasks._model_tuning(item, 'imager:unknown')
+        self.assertEqual({}, silent)
+        self.assertEqual(30, GenerationParams(prompt='x', **tasks._tuning_kwargs(silent)).steps)
+        self.assertEqual(50, MochiBackend.PARAMS(
+            prompt='x', **tasks._tuning_kwargs(silent, steps='num_inference_steps')).num_inference_steps)
+
+    def test_the_estimate_counts_the_steps_of_the_model_when_they_are_left_to_it(self):
+        from wama.imager.models import ImageGeneration
+        from wama.imager.tasks import imager_eta_key_size
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='imager:eta-distilled', name='eta-distilled', source='imager',
+                               model_type='diffusion', capabilities={'recommended_steps': 4})
+        sizes = [imager_eta_key_size(ImageGeneration(model=model, steps=steps, num_images=2))[1]
+                 for model, steps in (('imager:eta-distilled', None), ('imager:eta-distilled', 20), ('auto', None))]
+        self.assertEqual([8, 40, 60], sizes)
 
     def test_an_empty_seed_stays_random_even_with_a_remembered_one(self):
         from wama.common.utils.user_settings import save_panel_settings

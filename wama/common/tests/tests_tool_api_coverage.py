@@ -435,7 +435,7 @@ class StopAndSettingsToolsTest(TestCase):
         T.stop_item(self.me, 'imager', self.theirs.pk)
         T.update_item_settings(self.me, 'imager', self.theirs.pk, settings={'steps': 3})
         self.theirs.refresh_from_db()
-        self.assertEqual(('PENDING', 30), (self.theirs.status, self.theirs.steps))
+        self.assertEqual(('PENDING', None), (self.theirs.status, self.theirs.steps))
 
     def test_no_settings_and_an_anonymous_caller_are_refused(self):
         from django.contrib.auth.models import AnonymousUser

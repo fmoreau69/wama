@@ -33,10 +33,10 @@
             "temperature",
             "seed",
             "top_p",
-            "text_file",
-            "voice_reference",
             "multi_speaker",
-            "scene_description"
+            "scene_description",
+            "text_file",
+            "voice_reference"
           ]
         }
       },

@@ -120,6 +120,12 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
 .wama-temperature-slider.is-own { opacity: .55; }
 .wama-temperature-hint:empty { display: none; }
 .wama-param .wama-cap-note:empty { display: none; }
+/* Le curseur garde une largeur utilisable : dans une demi-colonne du volet (pas et guidage côte à
+   côte), la case passe DESSOUS au lieu de l'écraser à zéro (mesuré au navigateur, 2026-12-03). */
+.wama-temperature .wama-temperature-slider { flex: 1 1 5rem; width: auto; min-width: 5rem; }
+/* Une plage laissée au modèle (`model_range`) dit déjà sa valeur à côté du curseur : le rappel
+   « Recommandé pour ce modèle » ne sert que sous une valeur réglée. */
+.wama-param:has(.wama-temperature-slider.is-own) .wama-cap-note.is-recommended { display: none; }
 
 /* Correspondance {clé: texte} (2026-10-21, type `mapping` — les noms des intervenants) : une ligne
    par clé, la clé en libellé fixe, le texte éditable. */

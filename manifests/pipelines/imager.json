@@ -26,6 +26,8 @@
             "quality_intent",
             "negative_prompt",
             "num_images",
+            "width",
+            "height",
             "steps",
             "guidance_scale",
             "seed",
@@ -36,9 +38,7 @@
             "prompt",
             "prompt_keywords",
             "generation_mode",
-            "reference_image",
-            "width",
-            "height"
+            "reference_image"
           ]
         }
       },
