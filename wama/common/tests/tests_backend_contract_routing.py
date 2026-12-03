@@ -149,6 +149,49 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
             with self.subTest(engine=klass.ENGINE):
                 self.assertTrue(issubclass(klass, AudioEnhancementBackend))
 
+    def test_the_door_loads_the_model_before_the_work_as_the_trial_does(self):
+        """2026-12-03 (Voice Isolator) : the two historical engines load themselves inside
+        `enhance`, so the door never called `load()` — a backend written to the contract passed
+        its trial (which loads) and would have raised « not loaded » on the first card. The door
+        loads with the identifier `SUPPORTED_MODELS` names ; a load that renders nothing is said."""
+        from unittest import mock
+
+        from wama.common.backends import audio_enhancement_base as base
+
+        class Probe(base.AudioEnhancementBackend):
+            ENGINE = 'probe'
+
+            def __init__(self, renders=True):
+                self.loads, self.ready, self.renders = [], False, renders
+
+            def load(self, model=None):
+                self.loads.append(model)
+                self.ready = bool(self.renders)
+                return self.renders
+
+            def unload(self):
+                self.ready = False
+
+            @property
+            def is_loaded(self):
+                return self.ready
+
+            def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
+                if not self.ready:
+                    raise RuntimeError('not loaded')
+                return output_path
+
+        probe = Probe()
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                        return_value=probe):
+            self.assertEqual('out.wav', base.restore_audio('source:Org/Some-Model', 'in.wav', 'out.wav'))
+            base.restore_audio('source:Org/Some-Model', 'in.wav', 'out.wav')
+        self.assertEqual(['Org/Some-Model'], probe.loads, 'loaded once, by the model identifier')
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                        return_value=Probe(renders=None)):
+            with self.assertRaisesRegex(RuntimeError, r'load\(\) a rendu None'):
+                base.restore_audio('source:Org/Some-Model', 'in.wav', 'out.wav')
+
     def test_the_door_reaches_the_engine_by_the_key_and_hands_it_only_what_it_names(self):
         from unittest import mock
 

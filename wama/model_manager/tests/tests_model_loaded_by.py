@@ -207,6 +207,61 @@ class LoadedByTest(TestCase):
         self.assertIn('REFUSERAIT : SUPPORTED_MODELS absent', plan['next_step'])
         self.assertIn('relancer le rôle `backend`', plan['human_gesture'])
 
+    def test_the_plan_says_the_whole_route_and_not_the_next_step_alone(self):
+        """2026-12-03 (Voice Isolator) : « Installer » said « done » for a model that still needed
+        its manifest, its library, its backend and an app, and each step passed announced only the
+        next one. The plan carries every step of `MODEL_ROUTE` with its state ; `remaining` names
+        those measured NOT done — never one that cannot be measured yet (None)."""
+        from unittest import mock
+        from wama import tool_api
+        keys = [key for key, _label in tool_api.MODEL_ROUTE]
+        labels = dict(tool_api.MODEL_ROUTE)
+        # No engine declared : the anatomy is the first thing left, the rest is not measured yet.
+        self._row('unservedprobe:bare', {}, source='unservedprobe')
+        plan = tool_api.plan_model_integration(None, 'unservedprobe:bare')
+        self.assertEqual(keys, [step['key'] for step in plan['route']])
+        state = {step['key']: step['done'] for step in plan['route']}
+        self.assertEqual((True, False, None, None, None),
+                         tuple(state[k] for k in ('weights', 'anatomy', 'library', 'backend', 'trial')))
+        self.assertEqual([labels['anatomy']], plan['remaining'])
+        # An engine nothing serves : the backend is left, and a library known under the engine's
+        # name and not installed is left too.
+        self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
+        absent = {'seeded_in_corpus': True, 'installed_version': None, 'in_registry': True}
+        with mock.patch('wama.tool_api._etat_librairie', lambda dist: dict(absent, dist=dist)):
+            plan = tool_api.plan_model_integration(None, 'unservedprobe:m')
+        self.assertEqual([labels['library'], labels['backend']], plan['remaining'])
+        # A model a brick loads has no backend of its own : neither step is ever « left ».
+        self._row('mediapipe_models:loader', {'loaded_by': 'wama.common.scene_views'})
+        plan = tool_api.plan_model_integration(None, 'mediapipe_models:loader')
+        state = {step['key']: step for step in plan['route']}
+        self.assertEqual([], plan['remaining'])
+        self.assertIn('sans objet', state['backend']['detail'])
+        self.assertIsNone(state['app']['done'], 'the selects alone never condemn a brick model')
+
+    def test_a_backend_validated_without_running_stays_on_the_route(self):
+        """The faulty backend of Voice Isolator had been validated WITHOUT its trial ever running
+        (no smoke for its contract) and nothing said so afterwards. The trial of the validated
+        proposal is a step of the route : not played, or failed, it is left."""
+        from unittest import mock
+        from wama import tool_api
+        self._row('huggingface:FluidVoice-Labs/fluid-speech-pro', {'engine': 'nemo'},
+                  source='huggingface')
+        label = dict(tool_api.MODEL_ROUTE)['trial']
+        for smoke, left in (({'ran': False, 'reason': 'pas de smoke pour le contrat'}, True),
+                            ({'ran': True, 'ok': False, 'error': 'TypeError'}, True),
+                            ({'ran': True, 'ok': True}, False)):
+            with mock.patch('wama.common.services.backend_proposals.applied',
+                            return_value={'smoke': smoke}):
+                plan = tool_api.plan_model_integration(
+                    None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
+            self.assertEqual(left, label in plan['remaining'], (smoke, plan['remaining']))
+        with mock.patch('wama.common.services.backend_proposals.applied', return_value=None):
+            plan = tool_api.plan_model_integration(
+                None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
+        self.assertNotIn(label, plan['remaining'],
+                         'counter-proof: a backend written outside the route has no trial on record')
+
     def test_the_route_reads_the_queue_itself(self):
         """La lecture de la file, sans doublure : une proposition refusée du magasin y est vue."""
         from unittest import mock

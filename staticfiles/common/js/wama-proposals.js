@@ -99,7 +99,10 @@
         if (decision !== 'apply') { return 'Proposition rejetée.'; }
         return 'Proposition appliquée.'
             + (data.written ? ' ' + data.written + ' écrit — ' + (data.note || '') : '')
-            + (data.human_gesture ? ' Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : '');
+            + (data.human_gesture ? ' Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : '')
+            // Toute la suite de la route, pas la seule prochaine étape.
+            + ((data.route_remaining || []).length > 1
+                ? ' Il reste en tout : ' + data.route_remaining.join(', ') + '.' : '');
     }
 
     function load(box) {

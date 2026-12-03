@@ -2971,7 +2971,9 @@ def integration_steps(keys) -> list:
             plan = plan_model_integration(None, key)
             if plan.get('human_gesture'):
                 out.append({'model': plan.get('model') or key, 'next_step': plan.get('next_step'),
-                            'human_gesture': plan['human_gesture']})
+                            'human_gesture': plan['human_gesture'],
+                            # Toute la suite, pas la seule prochaine étape (2026-12-02).
+                            'remaining': plan.get('remaining') or []})
     except Exception:
         logger.warning("étape d'intégration illisible après installation", exc_info=True)
     return out
@@ -3621,6 +3623,36 @@ def library_action_state(key: str) -> dict:
     return state
 
 
+def requirements_left(requires) -> list:
+    """Ce qui reste à faire pour que ce qu'une app REQUIERT serve — une entrée par référence qui
+    n'est pas prête, `[{kind, key, next_step, human_gesture, remaining}]` ; vide quand tout sert.
+    Lecture seule, sur n'importe quelle liste `requires` : le manifeste du corpus (le marcheur) ou
+    un BROUILLON (la chaîne « dépôt → app », qui annonçait la seule librairie de son dépôt).
+
+    Les lectures sont celles de la route, jamais une seconde : `plan_library_integration` pour une
+    librairie (semée ? installée ?), `integration_steps` pour un modèle (manifeste, librairie du
+    moteur, backend, essai)."""
+    out, model_keys = [], []
+    try:
+        from wama.tool_api import plan_library_integration
+        for ref in requires or ():
+            kind, key = (ref.get('kind'), ref.get('key')) if isinstance(ref, dict) else (None, None)
+            if kind == 'library' and key:
+                plan = plan_library_integration(None, key)
+                if plan.get('human_gesture'):
+                    out.append({'kind': 'library', 'key': key, 'next_step': plan['next_step'],
+                                'human_gesture': plan['human_gesture'], 'remaining': []})
+            elif kind == 'model' and key:
+                model_keys.append(key)
+    except Exception:
+        logger.warning("état des librairies requises illisible", exc_info=True)
+    for step in integration_steps(model_keys):
+        out.append({'kind': 'model', 'key': step['model'], 'next_step': step['next_step'],
+                    'human_gesture': step['human_gesture'],
+                    'remaining': step.get('remaining') or []})
+    return out
+
+
 def install_requirements(app_key: str, apply: bool = False) -> dict:
     """
     Le MARCHEUR d'app (« application = modèles + librairies », reste ③ de la route
@@ -3636,6 +3668,12 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
 
     Le marcheur n'invente RIEN : il n'installe que ce que les drivers savent installer,
     sous leurs propres gardes. `apply=False` (défaut) = plan complet sans effet.
+
+    « Téléchargé » n'est pas « utilisable » (2026-12-03) : chaque modèle requis porte ce qui RESTE
+    de sa route (`integration_steps`, la lecture de la fin d'une installation et d'un « Valider » —
+    manifeste, librairie du moteur, backend, essai), et `not_usable` nomme ceux qu'aucun moteur
+    ne sert encore. Une app née d'un manifeste dont un modèle n'a pas son backend s'installait
+    « ok » et ne tournait pas.
 
     ⚠ Jusqu'au 2026-10-10, l'exécution enfilait la tâche ELLE-MÊME (`install_catalog_task`,
     puis `dispatch_install`) : la garde d'espace disque, qui vivait alors dans la vue du bouton
@@ -3689,7 +3727,18 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
         else:
             autres.append(ref)   # function/dataset… : hors périmètre du marcheur, signalés
 
+    # Ce qui reste de la route de chaque modèle que le catalogue connaît (une lecture par clé).
+    known = [m['key'] for m in models if not str(m.get('state', '')).startswith('ABSENT')]
+    left = {step['model']: step for step in integration_steps(known)}
+    for entry in models:
+        step = left.get(entry['key'])
+        if step:
+            entry.update(usable=False, next_step=step['next_step'],
+                         human_gesture=step['human_gesture'],
+                         route_remaining=step.get('remaining') or [])
+    not_usable = [m['key'] for m in models if m.get('usable') is False]
     ok = all(r.get('ok', True) for r in libraries + models)
     return {'ok': ok, 'app': app_key, 'apply': apply,
             'libraries': libraries, 'models': models,
+            **({'not_usable': not_usable} if not_usable else {}),
             **({'ignored': autres} if autres else {})}

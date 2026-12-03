@@ -54,7 +54,16 @@ class AudioEnhancementBackend(BaseModelBackend):
         `output_path`       : chemin absolu du fichier WAV à écrire (son dossier existe) ;
         `progress_callback` : reçoit un pourcentage (0-100) ;
         `kept`              : les plages gardées de la card (sa coupe, `media_cut`) — seules elles
-                              sont traitées, bout à bout ; None ou [] : le fichier entier.
+                              sont traitées, bout à bout ; None ou [] : le fichier entier. Le
+                              signal gardé se lit par la brique commune, sans fichier —
+                              signature exacte `decode_kept(path, target_sr, kept, channels=1)`
+                              (`wama.common.utils.audio_decode`), soit
+                              `decode_kept(work_audio, 48000, kept, channels=1)` pour un moteur à
+                              48 kHz → tableau numpy float32 `(canaux, temps)` DÉJÀ à `target_sr`
+                              (`torch.from_numpy(...)` pour un moteur torch). ⚠ SEULEMENT quand
+                              `kept` nomme des plages (`if kept:`) : sans coupe, lire le fichier
+                              entier par le lecteur du moteur — `decode_kept` REFUSE une coupe
+                              absente ou vide.
 
         Un backend qui a d'autres réglages les ajoute en arguments nommés (défaut obligatoire).
         Un son illisible, ou des poids absents, LÈVENT en le disant — jamais un fichier vide, jamais
@@ -68,8 +77,21 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
     La classe vient de la clé (`backend_instance_for_key` : moteur déclaré ↔ `ENGINE`, une instance
     gardée chargée par classe — DeepFilterNet reste en mémoire d'un fichier au suivant, entre apps),
     la méthode du contrat (`run_contract`) ; `settings` : les réglages de l'élément, par leur nom —
-    seuls ceux que le moteur nomme lui arrivent. LÈVE `ModelNotServed` quand rien ne sert la clé."""
+    seuls ceux que le moteur nomme lui arrivent. LÈVE `ModelNotServed` quand rien ne sert la clé.
+
+    La porte CHARGE avant le travail (`load(<identifiant du modèle>)`, idempotent par contrat) —
+    ce que l'essai d'une proposition fait aussi (`backend_proposals._load_refusal`). Elle ne le
+    faisait pas (2026-12-03) : les deux moteurs historiques se chargent eux-mêmes dans `enhance`,
+    mais un backend écrit au contrat — `load()`, puis `enhance()` — passait son essai et aurait
+    levé « non chargé » à la première card."""
+    from wama.common.utils.model_keys import backend_model_id
+
     from .manager import backend_instance_for_key, run_contract
     instance = backend_instance_for_key(model_key, user)
+    if not instance.is_loaded:
+        loaded = instance.load(backend_model_id(model_key))
+        if not loaded:
+            raise RuntimeError(f"« {model_key} » : load() a rendu {loaded!r} — le modèle n'est "
+                               "pas chargé (contrat commun : True une fois chargé).")
     return run_contract(instance, work_audio=work_audio, output_path=output_path,
                         progress_callback=progress_callback, kept=kept, **settings)

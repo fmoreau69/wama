@@ -181,8 +181,25 @@ def main():
                                       'servie après le rechargement du serveur web')
 
 
+def draft_requirements_left(draft: dict) -> list:
+    """Ce qui reste pour que ce que le BROUILLON requiert serve (`requirements_left`, la lecture
+    de la route : librairies ET modèles, leur backend compris) — [] sans brouillon lisible."""
+    path = (draft or {}).get('manifest_file')
+    if not path:
+        return []
+    try:
+        manifest = json.loads((REPO_ROOT / path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    from wama.model_manager.services.model_installer import requirements_left
+    return requirements_left(manifest.get('requires'))
+
+
 def finish(args, summary: dict, log: list, outcome: str):
     summary['outcome'] = outcome
+    # Tout ce que l'app requiert, pas la seule librairie de son dépôt (2026-12-03) : un modèle
+    # requis sans backend validé, une seconde librairie non installée, restaient tus.
+    summary['requirements_left'] = draft_requirements_left(summary.get('draft'))
     out = write_output('repo_app', args.key, {**summary, 'steps': log})
     print(f'[repo_app] → {out.relative_to(REPO_ROOT)}')
     print(f'[repo_app] {outcome}')
@@ -194,6 +211,9 @@ def finish(args, summary: dict, log: list, outcome: str):
         print(f"[repo_app] librairie {lib['key']} : déjà inscrite — réutilisée, pas reproposée")
     for brick in (summary.get('draft') or {}).get('pending_bricks') or []:
         print(f'[repo_app] ⏳ brique en attente : {brick}')
+    for left in summary['requirements_left']:
+        print(f"[repo_app] ⏳ {left['kind']} {left['key']} : {left['next_step']} — étape suivante : "
+              f"{left['human_gesture']}")
     return None
 
 

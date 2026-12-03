@@ -1906,7 +1906,12 @@ def api_prospect_install_options(request):
     if not cand:
         return JsonResponse({'success': False, 'error': 'Candidat introuvable'}, status=404)
     try:
-        return JsonResponse({'success': True, **install_options(cand)})
+        # Ce que le téléchargement NE fait pas, dit AVANT le clic (2026-12-02) : les étapes de la
+        # route après les poids (`tool_api.MODEL_ROUTE`, la table que le plan mesure ensuite).
+        from wama.tool_api import MODEL_ROUTE
+        return JsonResponse({'success': True, **install_options(cand),
+                             'after_install': [label for key, label in MODEL_ROUTE
+                                               if key != 'weights']})
     except Exception as e:
         logger.exception("api_prospect_install_options failed")
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
@@ -1995,7 +2000,9 @@ def _integration_next_step(model_key) -> dict:
     installation (`model_installer.integration_steps`, 2026-11-17)."""
     from .services.model_installer import integration_steps
     step = next(iter(integration_steps([model_key] if model_key else [])), None)
-    return {'next_step': step['next_step'], 'human_gesture': step['human_gesture']} if step else {}
+    # `route_remaining` : TOUT ce qui reste de la route, pas la seule prochaine étape (2026-12-03).
+    return ({'next_step': step['next_step'], 'human_gesture': step['human_gesture'],
+             'route_remaining': step.get('remaining') or []} if step else {})
 
 
 @login_required

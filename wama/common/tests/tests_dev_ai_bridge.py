@@ -1503,7 +1503,40 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
         self.assertIn("REQUIRED_PACKAGES = ['dateutil']", material)
         self.assertIn(f"PIP_PACKAGES = ['python-dateutil=={version}']", material)
         self.assertIn("PAS un moteur vendorisé", material)
-        self.assertIn('CODE DE LA LIBRAIRIE : dateutil/__init__.py', material)
+        self.assertIn('API PUBLIQUE DE LA LIBRAIRIE `dateutil`', material)
+
+    def test_what_the_package_exports_is_served_first_and_functions_before_classes(self):
+        """2026-12-03 : served by file name, the command line and the diagnosis of a package came
+        before the class to call ; its constructor (line 226 of a file cut at 2 600 characters)
+        never reached the role, which passed a FOLDER where the class wants the checkpoint file."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            pkg = Path(root) / 'probe'
+            pkg.mkdir()
+            (pkg / '__init__.py').write_text(
+                '"""Public API."""\nfrom probe.zcore import Worker\nfrom probe.zcore import read\n'
+                "__all__ = ['Worker', 'read']\n", encoding='utf-8')
+            (pkg / 'aaa_cli.py').write_text(
+                'def main(argv):\n    """' + 'x' * 900 + '"""\n', encoding='utf-8')
+            (pkg / 'zcore.py').write_text(
+                'class Worker:\n    """Does the work."""\n'
+                '    def __init__(self, checkpoint: str, mode: str = "offline"):\n'
+                '        """`checkpoint` is the FILE of the weights."""\n'
+                '    def run(self, audio, rate: int):\n        """Runs."""\n'
+                '    def _hidden(self):\n        pass\n'
+                'def read(path: str):\n    """Reads a file."""\n'
+                'def _private():\n    pass\n', encoding='utf-8')
+            card = self.role.public_api(pkg, 700)
+        self.assertIn("def __init__(self, checkpoint: str, mode: str='offline')", card)
+        self.assertIn('`checkpoint` is the FILE of the weights.', card)
+        self.assertIn('def run(self, audio, rate: int)', card)
+        self.assertLess(card.index('def read(path: str)'), card.index('class Worker:'))
+        self.assertNotIn('_hidden', card)
+        self.assertNotIn('_private', card)
+        self.assertLessEqual(len(card), 700 + 20, 'the budget holds')
+        self.assertLess(card.index('class Worker:'), (card + 'def main').index('def main'),
+                        'what the package exports comes before the rest')
 
     def test_a_library_not_installed_yet_says_so_and_no_library_says_nothing(self):
         from wama.common.models import Library

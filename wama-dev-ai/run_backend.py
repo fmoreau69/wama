@@ -229,6 +229,121 @@ def vendor_material(engine: str, repo_id: str) -> str:
     return '\n\n'.join(parts)
 
 
+def public_api(root: Path, budget: int) -> str:
+    """Ce qu'une librairie EXPOSE, lu par AST sans l'importer : la signature et la docstring de
+    chaque nom public — pour une classe, son constructeur et ses méthodes publiques. C'est ce
+    qu'un appelant doit savoir ; le code interne n'y est pas.
+
+    D'ABORD ce que le paquet RÉEXPORTE depuis son `__init__` (dans l'ordre de `__all__` s'il en
+    a un) : c'est l'API qu'il annonce. Le reste suit tant que le budget le permet — servis par
+    ordre de nom de fichier, la ligne de commande et le diagnostic d'un paquet passaient avant la
+    classe à appeler, et sa méthode de travail tombait hors budget (mesuré le 2026-12-03)."""
+    import ast
+
+    def signature(node) -> str:
+        try:
+            return f"{node.name}({ast.unparse(node.args)})"
+        except Exception:
+            return f'{node.name}(…)'
+
+    def doc(node, limit: int, indent: str = '    ') -> str:
+        text = (ast.get_docstring(node) or '').strip()
+        return (f'\n{indent}' + text[:limit].replace('\n', f'\n{indent}')) if text else ''
+
+    def card(node) -> str:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return f'def {signature(node)}' + doc(node, 600)
+        if isinstance(node, ast.ClassDef):
+            lines = [f'class {node.name}:' + doc(node, 1400)]
+            for member in node.body:
+                if (isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and (member.name == '__init__' or not member.name.startswith('_'))):
+                    lines.append(f'    def {signature(member)}' + doc(member, 500, '        '))
+            return '\n'.join(lines)
+        try:
+            return ast.unparse(node)[:200]
+        except Exception:
+            return ''
+
+    def name_of(node) -> str:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return node.name
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)):
+            return node.targets[0].id
+        return ''
+
+    files = [root] if root.is_file() else sorted(
+        (p for p in root.rglob('*.py') if 'tests' not in p.parts),
+        key=lambda p: (p.name != '__init__.py', len(p.parts), p.name))
+    trees = {}
+    for path in files:
+        try:
+            trees[path] = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+        except (OSError, SyntaxError, ValueError):
+            continue
+
+    def shown(path) -> str:
+        return path.name if root.is_file() else f'{root.name}/{path.relative_to(root).as_posix()}'
+
+    # Ce que chaque `__init__` réexporte : nom → fichier d'où il vient (dernier segment du module).
+    exported, order = {}, []
+    for path, tree in trees.items():
+        if path.name != '__init__.py':
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module:
+                source = path.parent / (node.module.rsplit('.', 1)[-1] + '.py')
+                for alias in node.names:
+                    if source in trees and not alias.name.startswith('_'):
+                        exported.setdefault(alias.asname or alias.name, (source, alias.name))
+            elif name_of(node) == '__all__':
+                try:
+                    order = [str(n) for n in ast.literal_eval(node.value)]
+                except (ValueError, SyntaxError):
+                    order = []
+    # Fonctions et constantes avant les classes : leurs cartes sont courtes, et une classe
+    # volumineuse placée avant elles dans `__all__` les faisait tomber hors budget.
+    def is_class(public) -> bool:
+        source, real = exported[public]
+        return any(isinstance(n, ast.ClassDef) and n.name == real for n in trees[source].body)
+    ranked = sorted(exported, key=lambda n: (is_class(n),
+                                             order.index(n) if n in order else len(order), n))
+
+    out, used, served = [], 0, set()
+
+    def emit(text: str) -> bool:
+        nonlocal used
+        text = text[:max(0, budget - used)]
+        if text:
+            out.append(text)
+            used += len(text) + 2
+        return used < budget
+
+    for path, tree in trees.items():
+        if path.name == '__init__.py' and (ast.get_docstring(tree) or '').strip():
+            emit(f'--- {shown(path)} ---\n"""' + ast.get_docstring(tree).strip()[:700] + '"""')
+    for public in ranked:
+        source, real = exported[public]
+        node = next((n for n in trees[source].body if name_of(n) == real), None)
+        text = card(node) if node is not None else ''
+        if not text:
+            continue
+        served.add((source, real))
+        if not emit(f'--- {shown(source)} — réexporté : `{public}` ---\n{text}'):
+            return '\n\n'.join(out)
+    for path, tree in trees.items():
+        if path.name.startswith('_'):
+            continue
+        lines = [card(n) for n in tree.body
+                 if name_of(n) and not name_of(n).startswith('_') and (path, name_of(n)) not in served
+                 and (not isinstance(n, ast.Assign) or name_of(n).isupper())]
+        lines = [line for line in lines if line]
+        if lines and not emit(f'--- {shown(path)} ---\n' + '\n'.join(lines)):
+            break
+    return '\n\n'.join(out)
+
+
 def pip_engine_material(engine: str) -> str:
     """La recette d'un moteur installé PAR PIP (route library, canal pip) — le pendant de
     `vendor_material` : ce que WAMA MESURE de la librairie du moteur, pour que le rôle n'ait rien
@@ -269,23 +384,18 @@ def pip_engine_material(engine: str) -> str:
         found, usage = None, ''
     if usage:
         parts.append(f'===== USAGE PUBLIÉ PAR LA LIBRAIRIE (sa fiche) =====\n{usage[:VENDOR_CHARS // 2]}')
-    budget = VENDOR_CHARS
     for module in modules:
         root = Path(found.locate_file(module)) if found is not None else None
         if root is None or not root.exists():
             continue
-        files = [root] if root.is_file() else sorted(
-            (p for p in root.rglob('*.py') if 'tests' not in p.parts),
-            key=lambda p: (p.name != '__init__.py', len(p.parts), p.name))
-        for path in files:
-            if budget <= 0:
-                break
-            text = _read(path, min(budget, VENDOR_CHARS // 3))
-            if not text.strip():
-                continue
-            shown = path.name if root.is_file() else f'{module}/{path.relative_to(root).as_posix()}'
-            parts.append(f'===== CODE DE LA LIBRAIRIE : {shown} =====\n{text}')
-            budget -= len(text)
+        # L'API PUBLIQUE, pas le début des fichiers (2026-12-03) : servi par tranches de fichier,
+        # le rôle n'avait pas reçu le constructeur de la classe qu'il devait appeler (ligne 226
+        # d'un fichier coupé à 2 600 caractères) — il a passé un DOSSIER là où elle veut le
+        # fichier du point de contrôle.
+        card = public_api(root, VENDOR_CHARS)
+        if card:
+            parts.append(f'===== API PUBLIQUE DE LA LIBRAIRIE `{module}` (signatures et '
+                         f'docstrings, lues par AST) =====\n{card}')
         if root.is_dir():
             from wama.common.utils.download_calls import functions_reaching_download
             reaching = functions_reaching_download(root)
@@ -466,7 +576,11 @@ def main():
         print(f'[backend] librairie pip du moteur : {len(piped)} caractères (nom d\'import, usage, code)')
     user_msg = '\n\n'.join([
         f"CLÉ CATALOGUE : {args.catalog}\nIDENTIFIANT DU MODÈLE (clé de SUPPORTED_MODELS) : "
-        f"{model_id}\nMOTEUR (ENGINE) : {engine}\nCONTRAT : {contract[1]} "
+        f"{model_id}\n⚠ `load(model)` REÇOIT CET IDENTIFIANT (`{model_id}`), jamais la clé "
+        f"catalogue : les poids se lisent par `component_paths('{args.catalog}')` — la clé "
+        f"catalogue écrite en clair, ou `SUPPORTED_MODELS[model]['model_key']` —, et un "
+        f"composant est un FICHIER (`paths['<rôle>']` est le chemin du fichier de poids).\n"
+        f"MOTEUR (ENGINE) : {engine}\nCONTRAT : {contract[1]} "
         f"(from .{contract[0]} import {contract[1]})\nMÉTHODES À IMPLÉMENTER : "
         f"{sorted(bp.required_methods(contract))}",
         f"===== MANIFESTE DU MODÈLE =====\n{json.dumps(manifest.get('body'), ensure_ascii=False, indent=1)[:MANIFEST_CHARS]}",

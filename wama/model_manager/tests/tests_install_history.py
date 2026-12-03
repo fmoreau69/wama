@@ -446,7 +446,7 @@ class ThePageReadsTheServerRulesTest(SimpleTestCase):
 class TheAppWalkerTakesTheRouteTest(TestCase):
     """`install_requirements(apply=True)` : chaque modèle requis passe par `request_install`."""
 
-    def _walk(self, request_result):
+    def _walk(self, request_result, left=()):
         import json
         import tempfile
 
@@ -462,8 +462,10 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
                     mock.patch.object(mi, 'spec_for_catalog_row',
                                       return_value={'kind': 'hf', 'ref': 'o/x'}), \
                     mock.patch.object(mi, 'request_install',
-                                      return_value=request_result) as req:
+                                      return_value=request_result) as req,                     mock.patch.object(mi, 'integration_steps', return_value=[
+                        dict(step, model=row.model_key) for step in left]) as steps:
                 res = mi.install_requirements('walkertest', apply=True)
+        steps.assert_called_once_with([row.model_key])
         return row, res, req
 
     def test_each_model_is_requested_on_the_walker_way(self):
@@ -477,6 +479,45 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
                                       'blocked': {'error': 'Espace insuffisant'}})
         self.assertFalse(res['ok'])
         self.assertEqual('Espace insuffisant', res['models'][0]['error'])
+
+    def test_a_required_model_nothing_serves_yet_says_what_is_left_of_its_route(self):
+        """2026-12-03 : « downloaded » is not « usable ». An app born from a manifest whose model
+        has no backend installed « ok » and did not run : each required model carries what is
+        left of ITS route, the reading of the end of an install and of a validation."""
+        step = {'next_step': 'aucun backend', 'human_gesture': 'role backend',
+                'remaining': ['backend du moteur validé', 'essai du backend']}
+        row, res, _req = self._walk({'ok': True, 'started': True, 'task_id': 't-9'}, left=[step])
+        self.assertEqual([row.model_key], res['not_usable'])
+        entry = res['models'][0]
+        self.assertEqual((False, 'aucun backend', 'role backend', step['remaining']),
+                         (entry['usable'], entry['next_step'], entry['human_gesture'],
+                          entry['route_remaining']))
+
+    def test_a_required_model_that_serves_says_nothing_more(self):
+        _row, served, _req = self._walk({'ok': True, 'started': True, 'task_id': 't-9'})
+        self.assertNotIn('not_usable', served)
+        self.assertNotIn('usable', served['models'][0])
+
+    def test_what_a_draft_requires_is_read_with_the_readings_of_the_route(self):
+        """The chain « repository → app » announced the library of its repository only : a
+        required model without a validated backend, a second library not installed, went unsaid.
+        One reading for any `requires` list, the draft included."""
+        from wama.model_manager.services import model_installer as mi
+        requires = [{'kind': 'library', 'key': 'ready-lib'}, {'kind': 'library', 'key': 'absent-lib'},
+                    {'kind': 'model', 'key': 'test:m'}, {'kind': 'function', 'key': 'f'}, 'noise']
+        plans = {'ready-lib': {'next_step': 'rien à faire', 'human_gesture': None},
+                 'absent-lib': {'next_step': 'non installée', 'human_gesture': 'install_library'}}
+        step = {'model': 'test:m', 'next_step': 'aucun backend', 'human_gesture': 'role backend',
+                'remaining': ['backend du moteur validé']}
+        with mock.patch('wama.tool_api.plan_library_integration',
+                        lambda user, dist: plans[dist]), \
+                mock.patch.object(mi, 'integration_steps', return_value=[step]) as steps:
+            left = mi.requirements_left(requires)
+        steps.assert_called_once_with(['test:m'])
+        self.assertEqual([('library', 'absent-lib', []),
+                          ('model', 'test:m', ['backend du moteur validé'])],
+                         [(e['kind'], e['key'], e['remaining']) for e in left])
+        self.assertEqual([], mi.requirements_left(None))
 
 
 class CalendarLayerTest(TestCase):

@@ -288,11 +288,22 @@ class TheProgressRowTest(TestCase):
         """Une lecture, deux moments : la fin d'une installation et le « Valider » d'une proposition
         (`views._integration_next_step`) disent la même étape, celle du plan."""
         plan = {'model': 'test:row', 'next_step': 'aucun moteur déclaré', 'human_gesture': 'rôle `model`'}
-        with mock.patch('wama.tool_api.plan_model_integration', return_value=plan):
-            self.assertEqual([plan], mi.integration_steps(['test:row', 'test:row', '']))
+        left = ['manifeste validé (anatomie et moteur)', 'backend du moteur validé']
+        with mock.patch('wama.tool_api.plan_model_integration',
+                        return_value={**plan, 'remaining': left}):
+            self.assertEqual([{**plan, 'remaining': left}],
+                             mi.integration_steps(['test:row', 'test:row', '']))
             from wama.model_manager.views import _integration_next_step
-            self.assertEqual({'next_step': 'aucun moteur déclaré', 'human_gesture': 'rôle `model`'},
-                             _integration_next_step('test:row'))
+            self.assertEqual({'next_step': 'aucun moteur déclaré', 'human_gesture': 'rôle `model`',
+                              'route_remaining': left}, _integration_next_step('test:row'))
+            # 2026-12-03 : the WHOLE rest of the route is said, not the next step alone.
+            said = install_history.integration_text(
+                {'integration': mi.integration_steps(['test:row'])})
+            self.assertIn('Il reste en tout : ' + ', '.join(left), said)
+        with mock.patch('wama.tool_api.plan_model_integration', return_value=plan):
+            self.assertNotIn('Il reste en tout', install_history.integration_text(
+                {'integration': mi.integration_steps(['test:row'])}),
+                'counter-proof: one step left is already said as the next step')
         with mock.patch('wama.tool_api.plan_model_integration',
                         return_value={'model': 'test:row', 'next_step': 'rien à faire', 'human_gesture': None}):
             self.assertEqual([], mi.integration_steps(['test:row']))

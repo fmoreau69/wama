@@ -68,6 +68,8 @@ def integration_text(detail) -> str:
     steps = (detail or {}).get('integration') or []
     return ' '.join(f"{step.get('model')} n'est pas encore utilisable : {step.get('next_step')}. "
                     f"Étape suivante : {step.get('human_gesture')}."
+                    + (f" Il reste en tout : {', '.join(step['remaining'])}."
+                       if len(step.get('remaining') or []) > 1 else '')
                     for step in steps if isinstance(step, dict) and step.get('human_gesture'))
 
 

@@ -645,6 +645,30 @@ class SimulatedResolutionTest(SimpleTestCase):
         self.assertTrue(res['resolved'], res)
         self.assertTrue(any('ai_upscaler' in r for r in res['rivals']), res['rivals'])
 
+    def test_the_backend_a_proposal_would_replace_is_not_its_rival(self):
+        """2026-12-03 : the corrected proposal for Voice Isolator was said « not chosen » — the
+        faulty module it replaces, written by the route, barred its own successor. A module
+        written by hand stays a rival : nothing replaces it."""
+        from wama.common.services.backend_inventory import BackendEntry
+        old = BackendEntry(app='common', name='img_onnx_backend', path='img_onnx_backend',
+                           kind='classe', engine='onnxruntime', supported_models=['Org/Img-ONNX'],
+                           module='wama.common.backends.img_onnx_backend')
+        seen = {}
+
+        def resolve(engine, model_id, entries, task=''):
+            seen['pool'] = [e.module for e in entries]
+            return entries[-1]
+
+        for written, expected in ((object(), False), (None, True)):
+            with mock.patch('wama.common.services.backend_inventory.resolvable_entries',
+                            return_value=[old]), \
+                    mock.patch('wama.common.services.backend_inventory.resolve_entry', resolve), \
+                    mock.patch.object(bp, 'route_written', return_value=written):
+                res = bp.simulate_resolution(GOOD, module='img_onnx_backend',
+                                             engine='onnxruntime', model_id='Org/Img-ONNX')
+            self.assertEqual(expected, old.module in res['rivals'], (written, res))
+            self.assertEqual(expected, seen['pool'].count(old.module) == 2, seen['pool'])
+
 
 class AudioRestoreSmokeContractTest(SimpleTestCase):
     """2026-12-02 : the backend of Voice Isolator was validated without ever running — its task
@@ -663,6 +687,63 @@ class AudioRestoreSmokeContractTest(SimpleTestCase):
     def test_the_contract_has_its_smoke(self):
         from wama.common.services.backend_inventory import TASK_CONTRACTS
         self.assertIn(TASK_CONTRACTS['audio-enhance'][1], bp.SMOKES)
+
+    def test_a_trial_that_raises_says_where_in_the_proposed_module(self):
+        """2026-12-03 : « TypeError: 'NoneType' object is not iterable » named nothing, and the
+        reprise of the role changed something else. The line of the PROPOSED module is said, with
+        its text and the callee that raised ; an error born outside it stays as it is."""
+        code = ("def helper(spans):\n"
+                "    return [low for low, high in spans]\n"
+                "\n"
+                "def enhance(kept=None):\n"
+                "    return helper(kept)\n")
+        scope = {}
+        exec(compile(code, '/tmp/smoke/probe_backend.py', 'exec'), scope)
+        try:
+            scope['enhance']()
+        except TypeError as error:
+            said = bp.failure_text(error, 'probe_backend', code)
+            elsewhere = bp.failure_text(error, 'other_backend', code)
+        self.assertIn("TypeError: 'NoneType' object is not iterable", said)
+        self.assertIn('probe_backend.py ligne 2 : `return [low for low, high in spans]`', said)
+        self.assertEqual("TypeError: 'NoneType' object is not iterable", elsewhere)
+
+    def test_the_trial_plays_the_cut_of_the_contract(self):
+        """2026-12-03 : the trial restored the whole file only, and a backend that RAISED as soon
+        as a card was cut (an argument invented for the cut brick) passed it. The cut is in the
+        contract (`kept`) : the trial plays it and expects the KEPT duration."""
+        import numpy as np
+        import soundfile as sf
+
+        def backend(how):
+            class Probe:
+                def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
+                    audio, rate = sf.read(work_audio, dtype='float32')
+                    if how == 'raises':
+                        raise TypeError("decode_kept() got an unexpected keyword argument 'rate'")
+                    if how == 'honours':
+                        audio = np.concatenate([audio[int(low * rate):int(high * rate)]
+                                                for low, high in kept])
+                    sf.write(output_path, audio, rate)
+                    return output_path
+            return Probe()
+
+        seconds = bp.SMOKE_RESTORE_SECONDS
+        tone = 0.2 * np.sin(np.linspace(0, 440 * 2 * np.pi * seconds, int(48000 * seconds)))
+        with tempfile.TemporaryDirectory() as root:
+            extract = Path(root) / 'in.wav'
+            sf.write(str(extract), tone.astype('float32'), 48000)
+            verdicts = {how: bp.restored_under_cut(backend(how), extract, Path(root) / f'{how}.wav')
+                        for how in ('honours', 'ignores', 'raises')}
+        self.assertTrue(verdicts['honours']['ok'], verdicts['honours'])
+        self.assertEqual(sum(high - low for low, high in bp.SMOKE_RESTORE_CUT),
+                         verdicts['honours']['seconds_out'])
+        self.assertFalse(verdicts['ignores']['ok'])
+        self.assertIn('sous une coupe', verdicts['ignores']['error'])
+        self.assertIn(f'sortie de {seconds:.1f} s', verdicts['ignores']['error'])
+        self.assertIn("unexpected keyword argument 'rate'", verdicts['raises']['error'])
+        self.assertGreater(len(bp.SMOKE_RESTORE_CUT), 1, 'two spans: one alone would hide a '
+                           'backend that treats the first span only')
 
     def test_an_audible_file_of_the_input_length_passes(self):
         import numpy as np
@@ -723,6 +804,29 @@ class ApplyGestureTest(SimpleTestCase):
         self.assertFalse(res['applied'])
         self.assertEqual('# existant\n',
                          (self.backends / 'img_onnx_backend.py').read_text(encoding='utf-8'))
+
+    def test_a_proposal_deposited_again_replaces_the_one_that_waited(self):
+        """2026-12-03 : the role replayed three times left three proposals of the same module in
+        the queue, two of them known faulty. As for a manifest, the newest is THE proposal ; an
+        older one is no longer shown, and « Valider » on it says why."""
+        body = {'status': 'PENDING_HUMAN_VALIDATION', 'model_key': 'huggingface:Org/Img-ONNX',
+                'module': 'img_onnx_backend', 'engine': 'onnxruntime', 'code': GOOD}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            for stamp in ('2026-12-03_02-34', '2026-12-03_02-43'):
+                (out / f'backend_probe_{stamp}.json').write_text(json.dumps(body), encoding='utf-8')
+            (out / 'backend_other_2026-12-01_00-00.json').write_text(
+                json.dumps(dict(body, module='other_backend')), encoding='utf-8')
+            with mock.patch.object(bp, 'outputs_dir', return_value=out), \
+                    mock.patch.object(bp, 'backends_dir', return_value=out / 'backends'):
+                shown = [item['file'] for item in bp.pending()]
+                older = bp.refusals('backend_probe_2026-12-03_02-34.json')
+                newest = bp.refusals('backend_probe_2026-12-03_02-43.json')
+        self.assertEqual(['backend_probe_2026-12-03_02-43.json',
+                          'backend_other_2026-12-01_00-00.json'], shown)
+        self.assertEqual(1, len(older), older)
+        self.assertIn('backend_probe_2026-12-03_02-43.json', older[0])
+        self.assertFalse([e for e in newest if 'plus récente' in e], newest)
 
     def test_the_route_replaces_the_backend_it_wrote_and_never_a_module_touched_by_hand(self):
         """2026-12-02 (Voice Isolator : a validated backend declared a distribution name, and the

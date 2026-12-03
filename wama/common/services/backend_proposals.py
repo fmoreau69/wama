@@ -392,8 +392,14 @@ def simulate_resolution(code: str, *, module: str, engine: str, model_id: str,
             supported = list(value) if isinstance(value, dict) else []
     mine = BackendEntry(app='common', name=module, path=module, kind='classe', engine=engine,
                         supported_models=supported, module=f'wama.common.backends.{module}')
-    rivals = [e for e in resolvable_entries() if e.engine == engine]
-    chosen = resolve_entry(engine, model_id, entries=resolvable_entries() + [mine], task=task)
+    # Le backend que cette proposition REMPLACERAIT (`route_written`) n'est pas son rival : il
+    # ne sera plus là après « Valider » (2026-12-03 — la proposition corrigée de Voice Isolator
+    # était dite « non choisie », son propre prédécesseur lui barrant la résolution).
+    own = f'wama.common.backends.{module}'
+    pool = [e for e in resolvable_entries()
+            if not (e.module == own and route_written(module) is not None)]
+    rivals = [e for e in pool if e.engine == engine]
+    chosen = resolve_entry(engine, model_id, entries=pool + [mine], task=task)
     return {'resolved': chosen is mine,
             'rivals': [e.module or e.name for e in rivals],
             'chosen': (chosen.module if chosen is not None else None)}
@@ -413,6 +419,26 @@ def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: P
     if runner is None:
         return {'ran': False, 'reason': f'pas de smoke pour le contrat {contract[1]}'}
     return runner(code, module=module, model_key=model_key, out_dir=out_dir)
+
+
+def failure_text(error, module: str = '', code: str = '') -> str:
+    """Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
+    et son texte, puis la fonction appelée qui a levé. « TypeError: 'NoneType' object is not
+    iterable » seul ne désignait rien : le rôle se reprenait à l'aveugle, et sa reprise changeait
+    autre chose (2026-12-03, Voice Isolator)."""
+    import traceback
+    text = f'{type(error).__name__}: {error}'
+    frames = traceback.extract_tb(getattr(error, '__traceback__', None))
+    mine = [frame for frame in frames if module and Path(frame.filename).name == f'{module}.py']
+    if not mine:
+        return text
+    frame, lines = mine[-1], (code or '').splitlines()
+    source = (lines[frame.lineno - 1] if 0 < frame.lineno <= len(lines) else frame.line or '').strip()
+    text += f' — {module}.py ligne {frame.lineno}' + (f' : `{source}`' if source else '')
+    last = frames[-1]
+    if last is not frame:
+        text += f' (levé par {last.name}, {Path(last.filename).name}:{last.lineno})'
+    return text
 
 
 def _load_refusal(backend, model_key: str):
@@ -467,7 +493,7 @@ def _smoke_image(code: str, *, module: str, model_key: str, out_dir: Path) -> di
                     num_images=SMOKE_IMAGES))
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     if not getattr(result, 'success', False) or not result.images:
         return {'ran': True, 'ok': False, 'error': getattr(result, 'error', 'aucune image'),
@@ -577,7 +603,7 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                 result = backend.transcribe(audio_path=str(extract), language=language)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     text = (getattr(result, 'text', '') or '').strip()
@@ -609,6 +635,9 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
 #: entre l'entrée et la sortie (un moteur peut arrondir à sa trame, pas rendre une autre durée).
 SMOKE_RESTORE_SECONDS = 6.0
 SMOKE_RESTORE_DURATION_TOLERANCE = 0.10
+#: La COUPE que l'essai rejoue (`kept`, secondes de l'extrait) : deux plages, pour qu'un moteur
+#: qui n'en traiterait qu'une, ou le fichier entier, rende une autre durée que leur somme.
+SMOKE_RESTORE_CUT = ((1.0, 3.0), (4.0, 5.0))
 
 
 def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
@@ -633,6 +662,21 @@ def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
     elif abs(seconds - duration) > max(0.25, duration * SMOKE_RESTORE_DURATION_TOLERANCE):
         out.update(ok=False, error=f'sortie de {seconds:.1f} s pour une entrée de {duration:.1f} s')
     return out
+
+
+def restored_under_cut(backend, extract, wanted, module: str = '', code: str = '') -> dict:
+    """La restauration de `extract` sous la coupe de l'essai (`SMOKE_RESTORE_CUT`) : le verdict de
+    `restored_audio_verdict` pour la durée GARDÉE — un backend qui lève, qui ignore la coupe ou
+    qui n'en traite qu'une plage est dit, avec la coupe jouée."""
+    cut = [list(span) for span in SMOKE_RESTORE_CUT]
+    try:
+        rendered = backend.enhance(work_audio=str(extract), output_path=str(wanted), kept=cut)
+        verdict = restored_audio_verdict(rendered, wanted, sum(high - low for low, high in cut))
+    except Exception as e:
+        verdict = {'ok': False, 'error': failure_text(e, module, code)}
+    if not verdict['ok']:
+        verdict['error'] = f"sous une coupe (`kept` = {cut}) : {verdict['error']}"
+    return verdict
 
 
 def _smoke_audio_enhancement(code: str, *, module: str, model_key: str, out_dir: Path) -> dict:
@@ -666,15 +710,25 @@ def _smoke_audio_enhancement(code: str, *, module: str, model_key: str, out_dir:
                     return refused
                 rendered = backend.enhance(work_audio=str(extract), output_path=str(wanted),
                                            progress_callback=progress.append)
-            backend.unload()
             verdict = restored_audio_verdict(rendered, wanted, duration)
+            if verdict['ok']:
+                # La coupe est dans le contrat (`kept`) : l'essai du fichier entier seul laissait
+                # passer un backend qui LEVAIT dès qu'une card était coupée (2026-12-03, Voice
+                # Isolator : un argument inventé à la brique de coupe, jamais exécuté).
+                with mock.patch('torch.cuda.is_available', return_value=False):
+                    under_cut = restored_under_cut(backend, extract, Path(tmp) / 'smoke_cut.wav',
+                                                   module, code)
+                verdict['cut_seconds_out'] = under_cut.get('seconds_out')
+                if not under_cut['ok']:
+                    verdict.update(ok=False, error=under_cut['error'])
+            backend.unload()
             if verdict['ok']:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 kept = out_dir / f'{module}_smoke.wav'
                 kept.write_bytes(wanted.read_bytes())
                 verdict['audio'] = str(kept)
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     bad = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
     if verdict['ok'] and bad:
@@ -758,7 +812,7 @@ def _smoke_score(code: str, *, module: str, model_key: str, out_dir: Path) -> di
                                                melody_only=True)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     if not isinstance(abc, str) or not re.search(r'^\s*K:', abc, re.M):
@@ -847,7 +901,7 @@ def _smoke_music(code: str, *, module: str, model_key: str, out_dir: Path) -> di
                                             progress_callback=composer_progress)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}'
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code)
                     + _progress_misuse(misuse), 'seconds': round(time.time() - started, 1)}
         seconds = round(time.time() - started, 1)
         if misuse:
@@ -925,7 +979,7 @@ def _smoke_pii(code: str, *, module: str, model_key: str, out_dir: Path) -> dict
                                                 text=SMOKE_PII_TEXT, language='fr')
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     bad = [f for f in found or [] if not (0 <= f.get('start', -1) < f.get('end', -1)
@@ -974,7 +1028,7 @@ def _smoke_language(code: str, *, module: str, model_key: str, out_dir: Path) ->
                 language, probability = backend.identify_language(audio=audio)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'language': language,
@@ -1016,7 +1070,7 @@ def _smoke_end_of_turn(code: str, *, module: str, model_key: str, out_dir: Path)
                 probability = backend.turn_end_probability(audio=audio)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'probability': probability}
@@ -1061,7 +1115,7 @@ def _smoke_face_landmarks(code: str, *, module: str, model_key: str, out_dir: Pa
             none = backend.detect_face_landmarks(image=blank)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     h, w = portrait.shape[:2]
@@ -1104,7 +1158,7 @@ def _smoke_face_analysis(code: str, *, module: str, model_key: str, out_dir: Pat
             answer = backend.analyze_face(image=portrait)
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     out = {'ran': True, 'ok': True, 'seconds': round(time.time() - started, 1),
            'attributes': sorted(answer or [])}
@@ -1156,7 +1210,7 @@ def _smoke_orientation(code: str, *, module: str, model_key: str, out_dir: Path)
             angle, confidence = backend.page_orientation(image=np.asarray(turned))
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'angle': angle, 'confidence': confidence}
@@ -1196,7 +1250,7 @@ def _smoke_quality_metric(code: str, *, module: str, model_key: str, out_dir: Pa
             direction = getattr(backend, 'direction', '')
             backend.unload()
         except Exception as e:
-            return {'ran': True, 'ok': False, 'error': f'{type(e).__name__}: {e}',
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     seconds = round(time.time() - started, 1)
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'same': same, 'degraded': degraded,
@@ -1227,14 +1281,21 @@ SMOKES = {'ImageGenerationBackend': _smoke_image, 'SpeechToTextBackend': _smoke_
 # ── Le geste : lister, valider (ÉCRIRE), rejeter ─────────────────────────────────────────────
 
 def pending() -> list:
-    """Propositions de backend en attente : `outputs/backend_*.json` au statut PENDING."""
-    items = []
+    """Propositions de backend en attente : `outputs/backend_*.json` au statut PENDING — UNE par
+    module, la plus récente. Une proposition redéposée REMPLACE celle qui attendait, comme un
+    manifeste redéposé (`proposals.propose`) : le rôle relancé trois fois pour Voice Isolator
+    laissait trois propositions du même module à la file, dont deux à l'essai échoué ou au défaut
+    connu (2026-12-03)."""
+    items, seen = [], set()
     for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
         try:
             data = json.loads(f.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
         if data.get('status') == 'PENDING_HUMAN_VALIDATION' and data.get('code'):
+            if data.get('module') in seen:
+                continue
+            seen.add(data.get('module'))
             items.append({'file': f.name, **{k: data.get(k) for k in (
                 'model_key', 'module', 'engine', 'contract', 'checks', 'resolution', 'smoke',
                 'model')},
@@ -1242,6 +1303,19 @@ def pending() -> list:
                 # ou None : la page le dit avant la décision.
                 'replaces': route_written(data.get('module') or '')})
     return items
+
+
+def applied(model_key: str):
+    """La proposition de backend VALIDÉE la plus récente pour `model_key` (son contenu), ou None :
+    ce que la route sait du backend qu'elle a écrit — son essai (`smoke`), ses contrôles."""
+    for f in sorted(outputs_dir().glob('backend_*.json'), reverse=True):
+        try:
+            data = json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if data.get('status') == 'APPLIED' and data.get('model_key') == model_key:
+            return data
+    return None
 
 
 def route_written(module: str):
@@ -1276,10 +1350,13 @@ def route_written(module: str):
 def refusals(name: str) -> list:
     """Ce que « Valider » refuserait de ce backend proposé MAINTENANT — les contrôles qu'`apply`
     refait, sans rien écrire (le pendant de `proposals.plan` pour un manifeste, 2026-11-08)."""
-    _, data = _load(name)
+    f, data = _load(name)
     module = data.get('module') or ''
     if not MODULE_NAME.match(module):
         return [f'nom de module refusé : {module!r}']
+    newer = next((item['file'] for item in pending() if item.get('module') == module), None)
+    if newer and newer != f.name and data.get('status') == 'PENDING_HUMAN_VALIDATION':
+        return [f"remplacée par une proposition plus récente du même module : {newer}"]
     if (backends_dir() / f'{module}.py').exists() and route_written(module) is None:
         return [f"{module}.py existe déjà et n'est pas un backend que la route a écrit (ou il a "
                 "été retouché depuis sa validation) — jamais écrasé"]

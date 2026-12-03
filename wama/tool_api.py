@@ -2942,7 +2942,119 @@ def plan_model_integration(user, model: str) -> dict:
     else:
         etape, geste = ("rien à faire : catalogué, poids présents, "
                         + (f"chargé par {loader}" if loader else "moteur servi"), None)
-    return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste}
+    # LA ROUTE ENTIÈRE (2026-12-02) : chaque étape avec son état, pas seulement la prochaine —
+    # « Installer » rendait « terminé » un modèle dont il restait le manifeste, la librairie, le
+    # backend et l'app, et chaque étape franchie n'annonçait que la suivante.
+    route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
+                        engine_packages=engine_packages, libraries=libs, waiting=waiting)
+    return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste,
+            'route': route,
+            'remaining': [step['label'] for step in route if step['done'] is False]}
+
+
+#: Les étapes de la route d'un modèle, dans l'ordre, avec le libellé que la page, la notification
+#: et l'assistant disent. LA table : `model_route` en mesure l'état, « Installer » les annonce
+#: avant le téléchargement (`views.api_prospect_install_options`).
+MODEL_ROUTE = (
+    ('weights', "poids installés"),
+    ('anatomy', "manifeste validé (anatomie et moteur)"),
+    ('library', "librairie du moteur installée"),
+    ('backend', "backend du moteur validé"),
+    ('trial', "essai du backend"),
+    ('app', "proposé par une app"),
+)
+
+
+def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting) -> list:
+    """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+    None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
+    nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
+    Lecture seule ; ce que `plan_model_integration` a déjà mesuré lui est passé."""
+    from wama.common.backends.manager import engine_backends
+    steps = {key: {'key': key, 'label': label, 'done': None, 'detail': ''}
+             for key, label in MODEL_ROUTE}
+    steps['weights']['done'] = bool(row.is_downloaded)
+    steps['anatomy'].update(
+        done=bool(engine or loader) and 'manifest' not in waiting,
+        detail=('une proposition de manifeste attend « Valider »' if 'manifest' in waiting
+                else f"moteur « {engine} »" if engine else f"chargé par {loader}" if loader
+                else 'aucun moteur déclaré'))
+    declared = bool(engine and engine in engine_backends())
+    if loader:
+        missing = [lib['dist'] for lib in libraries if not lib['installed_version']]
+        steps['library'].update(done=not missing, detail=', '.join(missing))
+        steps['backend'].update(detail=f'sans objet : chargé par {loader}')
+        steps['trial'].update(detail='sans objet')
+    elif engine:
+        if declared:
+            steps['library'].update(done=not engine_packages,
+                                    detail=', '.join(map(str, engine_packages)))
+        else:
+            state = _etat_librairie(engine)
+            steps['library'].update(
+                done=(bool(state['installed_version']) if state['in_registry']
+                      or state['seeded_in_corpus'] else None),
+                detail=(f"{engine} {state['installed_version'] or 'non installée'}"
+                        if state['in_registry'] or state['seeded_in_corpus']
+                        else 'aucune librairie connue sous le nom du moteur'))
+        steps['backend'].update(
+            done=declared and (not unserved or bool(engine_packages)),
+            detail=('une proposition de backend attend « Valider »' if 'backend' in waiting
+                    else '' if declared else unserved or ''))
+        trial = _applied_trial(row.model_key)
+        if trial is None:
+            steps['trial'].update(detail="backend écrit hors de la route : pas d'essai consigné"
+                                  if declared else '')
+        else:
+            steps['trial'].update(
+                done=bool(trial.get('ran') and trial.get('ok')),
+                detail=(str(trial.get('error') or '') if trial.get('ran')
+                        else f"validé SANS exécution — {trial.get('reason') or 'essai non joué'}"))
+    # L'app qui le propose ne se cherche que pour un modèle qu'un moteur sert : avant, la réponse
+    # est « aucune » par construction, et la lecture coûte (la facette `models` de chaque app).
+    # Jamais « faux » sur la seule foi des selects (mesuré le 2026-12-03 sur les 152 modèles
+    # installés : 21 que leur moteur sert ne sont tirés par aucun select d'app — les plongements
+    # du RAG, l'analyse de visages du Lab, la détection de langue de l'assistant… une BRIQUE les
+    # charge). Vrai quand une app le tire ; sinon l'étape reste à juger, et le détail le dit.
+    if steps['weights']['done'] and not unserved and declared:
+        apps = _apps_offering(row.model_key)
+        task = (row.capabilities or {}).get('task') or '?'
+        steps['app'].update(
+            done=True if apps else None,
+            detail=(', '.join(apps) if apps else
+                    f"aucun select d'app ne le tire (tâche « {task} ») : une brique peut le "
+                    "charger ; sinon rôle `integrator` — quelle app porte cette tâche"))
+    elif loader:
+        steps['app'].update(detail=f'sans objet : chargé par {loader}')
+    else:
+        steps['app'].update(detail="se mesure une fois le modèle servi par son moteur")
+    return [steps[key] for key, _label in MODEL_ROUTE]
+
+
+def _applied_trial(model_key: str):
+    """L'essai (`smoke`) de la proposition de backend VALIDÉE pour ce modèle, ou None — celle que
+    « Valider » a écrite (`backend_proposals`, la plus récente)."""
+    try:
+        from wama.common.services.backend_proposals import applied
+        proposal = applied(model_key)
+    except Exception:
+        logger.debug("[plan_model_integration] essai de %s illisible", model_key, exc_info=True)
+        return None
+    return None if proposal is None else (proposal.get('smoke') or {})
+
+
+def _apps_offering(model_key: str):
+    """Les apps RÉELLES qui tirent ce modèle (la facette `models` de leur manifeste,
+    `builtin.app._models` — la lecture de `corpus.apps_concerned`), ou None si elle ne se lit pas."""
+    try:
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.manifests.builtin.app import _models
+        from wama.common.sandbox import non_sandbox_apps
+        return [app for app in non_sandbox_apps(APP_CATALOG)
+                if model_key in ((_models(app) or {}).get('catalog_keys') or [])]
+    except Exception:
+        logger.debug("[plan_model_integration] apps de %s illisibles", model_key, exc_info=True)
+        return None
 
 
 def _engine_library_gesture(user, engine: str, packages) -> str:

@@ -1485,7 +1485,12 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         if (!opts || !opts.success || !opts.choice || !(opts.options || []).length) {
-            if (!confirm('Installer ce modèle proposé ? Le téléchargement se fait en tâche de fond.')) return;
+            // Ce que le téléchargement ne fait PAS, dit avant le clic : la suite de la route.
+            const after = (opts && opts.after_install) || [];
+            if (!confirm('Installer ce modèle proposé ? Le téléchargement se fait en tâche de fond.'
+                    + (after.length ? '\n\nIl apporte les POIDS. Pour que le modèle serve dans une app, '
+                        + 'la route demande ensuite : ' + after.join(' ; ') + '. La fin de l’installation '
+                        + 'dit l’étape suivante.' : ''))) return;
             mmProspectInstallPost(id, {});
             return;
         }

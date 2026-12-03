@@ -5790,3 +5790,46 @@ l'entrée). Deux noms de transition restent dans `audio_enhancer.py` jusqu'à la
    même nature de reste ; jumelle `enhancer_01` et manifeste d'app à régénérer.
 6. Le critère de conformité `backend_routes` ne voit pas un moteur en dur derrière une route.
 7. Consignes de l'assistant, puis le skill.
+
+### Suite du 2026-12-03 — la route ÉPROUVÉE sur Voice Isolator, et ce qu'elle a fait corriger
+
+> Règle tenue : aucune correction manuelle. Chaque échec du rôle `backend` a été lu, sa CAUSE
+> corrigée dans la route, puis le rôle relancé — quatre passages. Le dernier a rendu une
+> proposition dont l'essai passe (`backend_huggingface__inworld~voice-isolator_2026-12-03_02-56.json` :
+> 6,0 s restituées pour 6,0 s d'entrée, 3,0 s sous la coupe de l'essai, 48 kHz, audible).
+> **Elle attend « Valider »** (un administrateur) : elle remplacera le backend fautif.
+
+| ce que le passage a montré | ce qui a été corrigé dans la route |
+|---|---|
+| Albert coupe la requête, le relais tombe sur le local et sert « ouvrez Albert dans votre profil » à un compte qui l'a ouvert | `role_utils._relay` dit ce qui s'est passé (fournisseur coupé, aucun autre du niveau) ; le rôle se lance en matière réduite (`--compact`) |
+| le backend fautif servi au rôle comme voisin à imiter, puis compté comme RIVAL de la proposition qui le remplace | exclu des voisins (`run_backend`), et du vivier de `simulate_resolution` quand la route l'a écrit (`route_written`) |
+| `load()` reçoit l'identifiant du modèle, le rôle y passait la clé de catalogue (« absent du catalogue ») ; un DOSSIER passé là où la classe veut le fichier du point de contrôle | la demande le dit en clair ; la librairie du moteur est servie par son API PUBLIQUE (`run_backend.public_api`, AST) : ce que son `__init__` réexporte d'abord, fonctions avant classes — par tranches de fichier, le constructeur de la classe à appeler (ligne 226) n'arrivait jamais |
+| la proposition passait son essai et LEVAIT dès qu'une card était coupée (un argument inventé à la brique de coupe) | l'essai de restauration joue la coupe du contrat (`restored_under_cut`, deux plages, durée gardée attendue) ; le contrat cite la signature exacte de `decode_kept` et dit quoi faire sans coupe |
+| « TypeError: 'NoneType' object is not iterable » ne désignait rien : la reprise du rôle changeait autre chose | l'erreur d'un essai dit la ligne du module proposé, son texte et la fonction qui a levé (`failure_text`, les 13 essais) — la reprise suivante a corrigé du premier coup |
+| le rôle relancé laissait trois propositions du même module à la file | UNE proposition par module, la plus récente (`pending`) ; « Valider » sur une plus ancienne dit pourquoi (`refusals`) — la règle d'un manifeste redéposé |
+| les deux moteurs historiques se chargent dans `enhance` ; un backend écrit au contrat (`load()` puis `enhance()`) aurait levé « non chargé » à la première card | la porte `restore_audio` charge le modèle (`load(<identifiant>)`, idempotent), comme l'essai |
+
+**✅ Le plan rend la route ENTIÈRE.** `tool_api.MODEL_ROUTE` : poids, manifeste (anatomie et
+moteur), librairie du moteur, backend, essai du backend, app qui le propose. `plan_model_integration`
+rend `route` (chaque étape : fait, pas fait, ou non mesurable — jamais « faux » sur la seule foi
+des selects : mesuré sur les 152 modèles installés, 21 que leur moteur sert ne sont tirés par aucun
+select, une brique les charge) et `remaining`. Dit au clic « Installer » (ce que le téléchargement
+ne fait pas), à la fin d'une installation, après un « Valider », et par le marcheur d'app : chaque
+modèle requis porte ce qui reste de SA route (`install_requirements`, `not_usable`). La chaîne
+« dépôt → app » lit de même tout ce que son BROUILLON requiert (`requirements_left`), plus la seule
+librairie de son dépôt. L'essai du backend validé est une étape : validé sans exécution, ou en
+échec, il reste dû.
+
+**Reste, dans l'ordre.**
+1. « Valider » la proposition de Voice Isolator (administrateur), relancer WAMA, l'éprouver par une
+   vraie card de l'Enhancer ; retirer alors les deux noms de transition d'`audio_enhancer.py`.
+2. ⏳ Décision de Fabien : un essai en ÉCHEC doit-il REFUSER « Valider » (aujourd'hui la page le
+   montre, le plan le garde dû, rien ne bloque) ?
+3. La suite gardée SUR LA CARD du modèle (aujourd'hui : dite à l'installation, à la validation et
+   par le plan) ; chaîne `repo_model` (prospection → poids → manifeste → librairie → backend en
+   une tâche, comme `repo_app`).
+4. Essais manquants (TTS, OCR, `detect`, séparation, `audio-to-midi`, `image-to-score`) ; la coupe
+   n'est jouée que par l'essai audio.
+5. Le contrat `audio-enhance` liant, après mesure ; `upscale_image_file` ; jumelle `enhancer_01`
+   et manifeste d'app à régénérer ; critère `backend_routes` aveugle à un moteur en dur.
+6. Consignes de l'assistant, puis le skill de la route.
