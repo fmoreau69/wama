@@ -2990,7 +2990,15 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
         steps['backend'].update(detail=f'sans objet : chargé par {loader}')
         steps['trial'].update(detail='sans objet')
     elif engine:
-        if declared:
+        # Les paquets que le backend DÉCLARE ne s'importent pas : la librairie du moteur manque —
+        # ou elle est installée, et c'est le backend qui la nomme mal (2026-12-03, Voice Isolator :
+        # un nom de distribution dans `REQUIRED_PACKAGES`). L'étape due est alors le BACKEND ;
+        # la route disait « librairie : reste » d'une librairie installée.
+        installed = (_etat_librairie(engine)['installed_version']
+                     if declared and engine_packages else None)
+        if declared and installed:
+            steps['library'].update(done=True, detail=f'{engine} {installed}')
+        elif declared:
             steps['library'].update(done=not engine_packages,
                                     detail=', '.join(map(str, engine_packages)))
         else:
@@ -3001,10 +3009,13 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
                 detail=(f"{engine} {state['installed_version'] or 'non installée'}"
                         if state['in_registry'] or state['seeded_in_corpus']
                         else 'aucune librairie connue sous le nom du moteur'))
+        awaited = 'une proposition de backend attend « Valider »' if 'backend' in waiting else ''
         steps['backend'].update(
-            done=declared and (not unserved or bool(engine_packages)),
-            detail=('une proposition de backend attend « Valider »' if 'backend' in waiting
-                    else '' if declared else unserved or ''))
+            done=declared and not installed and (not unserved or bool(engine_packages)),
+            detail=(' — '.join(filter(None, (
+                f"il déclare des paquets qui ne s'importent pas "
+                f"({', '.join(map(str, engine_packages))}) alors que la librairie est installée",
+                awaited))) if installed else awaited or ('' if declared else unserved or '')))
         trial = _applied_trial(row.model_key)
         if trial is None:
             steps['trial'].update(detail="backend écrit hors de la route : pas d'essai consigné"

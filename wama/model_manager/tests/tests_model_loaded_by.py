@@ -239,6 +239,27 @@ class LoadedByTest(TestCase):
         self.assertIn('sans objet', state['backend']['detail'])
         self.assertIsNone(state['app']['done'], 'the selects alone never condemn a brick model')
 
+    def test_packages_a_backend_misnames_leave_the_backend_due_and_not_the_library(self):
+        """2026-12-03 (Voice Isolator) : the validated backend named the DISTRIBUTION in
+        `REQUIRED_PACKAGES`, so its packages did not import — and the route said « library : left »
+        of a library that was installed. Installed, the step due is the BACKEND ; not installed,
+        it is the library."""
+        from unittest import mock
+        from wama import tool_api
+        labels = dict(tool_api.MODEL_ROUTE)
+        self._row('huggingface:FluidVoice-Labs/fluid-speech-pro', {'engine': 'nemo'},
+                  source='huggingface')
+        for version, left in (('1.0.0', labels['backend']), (None, labels['library'])):
+            state = {'dist': 'nemo', 'seeded_in_corpus': True, 'in_registry': True,
+                     'installed_version': version}
+            with mock.patch('wama.common.backends.manager.engine_missing_packages',
+                            return_value=['nemo-toolkit']), \
+                    mock.patch('wama.tool_api._etat_librairie', return_value=state), \
+                    mock.patch('wama.common.services.backend_proposals.applied', return_value=None):
+                plan = tool_api.plan_model_integration(
+                    None, 'huggingface:FluidVoice-Labs/fluid-speech-pro')
+            self.assertEqual([left], plan['remaining'], (version, plan['route']))
+
     def test_a_backend_validated_without_running_stays_on_the_route(self):
         """The faulty backend of Voice Isolator had been validated WITHOUT its trial ever running
         (no smoke for its contract) and nothing said so afterwards. The trial of the validated
