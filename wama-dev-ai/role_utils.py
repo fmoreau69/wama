@@ -1443,7 +1443,19 @@ def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, time
     picked = development_model(role_user())
     source = split_key(picked)[0] if picked else ''
     if not picked or source == provider:
-        picked, source = f"ollama:{resolve_model('ollama', 'dev')}", 'ollama'
+        # Plus aucun distant à tirer : le local, s'il y en a un du niveau. Sinon dire CE QUI s'est
+        # passé (2026-12-02) — le refus générique du tirage local (« ouvrez Albert dans votre
+        # profil ») était servi à un compte qui l'avait ouvert, et dont la requête venait d'être
+        # coupée par Albert : deux fois le même jour, l'assistant puis le rôle `backend`.
+        from wama.common.services.development_models import development_model as draw
+        local = draw(role_user(), source='ollama')
+        if not local:
+            raise RuntimeError(
+                f"{provider} {reason} ({(error or '')[:160]}) — et aucun relais : pas d'autre "
+                "fournisseur de niveau développement ouvert à ce compte, pas de modèle local de ce "
+                "niveau. Une requête LONGUE coupée par le fournisseur se rejoue en matière réduite "
+                "(`compact`, quand le rôle l'offre), ou après la note de panne (quelques minutes).")
+        picked, source = local, 'ollama'
     target = model_id(picked)
     print(f'[role_utils] {provider} {reason} ({(error or "")[:90]}) — relais UNE fois : '
           f'{source}:{target}')

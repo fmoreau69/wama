@@ -450,7 +450,10 @@ def main():
     contract = bp.contract_for_task(task)
     model_id = bp.model_id_of(args.catalog)
     module = module_name(args.catalog)
-    near = neighbours(engine, contract, task, limit=NEIGHBOURS)
+    # Le module que cette proposition REMPLACERAIT n'est pas un voisin (2026-12-02) : le backend
+    # fautif de Voice Isolator était servi au rôle comme exemple à suivre.
+    near = [p for p in neighbours(engine, contract, task, limit=NEIGHBOURS + 1)
+            if p.stem != module][:NEIGHBOURS]
     print(f'[backend] {args.catalog} | tâche {task or "?"} | moteur {engine} | contrat '
           f'{contract[1]} | module {module} | voisins {[p.name for p in near]}')
 
