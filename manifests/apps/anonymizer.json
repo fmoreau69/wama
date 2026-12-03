@@ -3754,6 +3754,18 @@
             {
               "text": "les petits visages",
               "understood": "small face"
+            },
+            {
+              "text": "tous les visages sauf celui du premier plan",
+              "understood": "face except face in the foreground"
+            },
+            {
+              "text": "les voitures sauf la rouge",
+              "understood": "car except red car"
+            },
+            {
+              "text": "toutes les personnes à part la plus proche",
+              "understood": "person except nearest person"
             }
           ],
           "field": "sam3_prompt",
