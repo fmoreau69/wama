@@ -1,0 +1,42 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "huggingface-hub",
+      "numpy",
+      "safetensors",
+      "soundfile",
+      "torch",
+      "torchaudio"
+    ],
+    "entry_points": {
+      "console_scripts": [
+        "voice-isolate",
+        "voice-isolate-doctor"
+      ]
+    },
+    "identity": {
+      "author": "Inworld AI",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/inworld-ai/voice-isolator",
+      "summary": "Inworld Voice Isolator: 48 kHz full-band voice isolation, offline or streaming, that preserves speaker timbre.",
+      "version": "1.0.0"
+    },
+    "install": {
+      "pip": "inworld-voice-isolation==1.0.0",
+      "requires_python": ">=3.10"
+    }
+  },
+  "description": "Inworld Voice Isolator: 48 kHz full-band voice isolation, offline or streaming, that preserves speaker timbre.",
+  "key": "inworld-voice-isolation",
+  "manifest_kind": "library",
+  "name": "inworld-voice-isolation",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:inworld-voice-isolation==1.0.0",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

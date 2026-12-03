@@ -1,0 +1,76 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_audio"
+      ],
+      "modalities": [
+        "audio"
+      ],
+      "realtime": true,
+      "supports_streaming": true,
+      "task": "audio-enhance"
+    },
+    "composition": {
+      "components": [
+        {
+          "pattern": "denoiser.safetensors",
+          "role": "offline-model"
+        },
+        {
+          "pattern": "denoiser_realtime.safetensors",
+          "role": "realtime-model"
+        }
+      ],
+      "runtime": {
+        "engine": "inworld-voice-isolation"
+      }
+    },
+    "extra_info": {
+      "category": "speech",
+      "family": "voice-isolator",
+      "vram_provenance": "estimated"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "safetensors"
+    },
+    "identity": {
+      "author": "inworld",
+      "description_short": "Snapshot HF voice-isolator",
+      "gated": "no",
+      "license": "apache-2.0",
+      "model_type": "speech",
+      "platform_ref": "huggingface:inworld/voice-isolator",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.45552754029631615,
+      "ram_gb": 0.0,
+      "vram_gb": 0.6
+    }
+  },
+  "description": "Installed HuggingFace snapshot (speech/voice-isolator), catalogued by the generic scan of installed models.",
+  "key": "huggingface:inworld/voice-isolator",
+  "manifest_kind": "model",
+  "name": "voice-isolator",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:inworld/voice-isolator",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

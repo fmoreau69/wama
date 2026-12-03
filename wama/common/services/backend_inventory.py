@@ -772,10 +772,12 @@ TASK_CONTRACTS = {
     'audio-source-separation': ('source_separation_base', 'SourceSeparationBackend', True),
     # RESTAURATION AUDIO (2026-12-02) : le contrat des deux moteurs de l'enhancer (Resemble,
     # DeepFilterNet) et de tout modèle `audio-enhance` qui arrive par la route (Voice Isolator).
-    # NON liant pour l'instant : les deux lignes de catalogue se résolvent par leur moteur, comme
-    # avant, et leurs classes ne nomment pas encore leurs modèles — le rendre liant se décide
-    # après une mesure du catalogue (la règle de l'en-tête de cette table).
-    'audio-enhance': ('audio_enhancement_base', 'AudioEnhancementBackend', False),
+    # LIANT depuis le 2026-12-03, après mesure du catalogue (la règle de l'en-tête de cette table) :
+    # les trois modèles installés de la tâche sont servis par une classe du contrat
+    # (`enhancer:deepfilternet`, `enhancer:resemble`, `huggingface:inworld/voice-isolator` une fois
+    # son backend remplacé par la route) — routage inchangé pour les trois. Non liant, un backend
+    # hors contrat restait réputé servir un modèle de la tâche.
+    'audio-enhance': ('audio_enhancement_base', 'AudioEnhancementBackend', True),
     'transcription': ('speech_to_text_base', 'SpeechToTextBackend', True),
     # 2026-11-06 : la langue PARLÉE d'un audio (Whisper tiny, la sonde du transcriber), chargée
     # jusque-là hors du contrat par `spoken_language`. LIANT : `faster-whisper` est le moteur de

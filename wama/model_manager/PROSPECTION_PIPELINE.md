@@ -5883,3 +5883,19 @@ moteur est installée avant de dire laquelle des deux étapes reste.
    Le passage suivant a réussi du premier coup, sans reprise
    (`backend_huggingface__inworld~voice-isolator_2026-12-03_12-17.json` : 6,0 s pour 6,0 s,
    3,0 s sous la coupe). C'est la seule proposition montrée ; elle attend « Valider ».
+10. ✅ **Voice Isolator ÉPROUVÉ EN SERVICE (2026-12-03, 14 h 05).** La proposition de 12 h 17
+    validée par Fabien (13 h 33), WAMA relancé : une card audio de l'Enhancer déposée et lancée
+    par les outils de l'assistant (`add_to_enhancer`, `start_audio_enhancer`) pour le compte de
+    test du nocturne, réglée sur `huggingface:inworld/voice-isolator`, traitée par le worker GPU —
+    SUCCESS en 39 s, 302,0 s rendues pour 302,0 s d'entrée, 48 kHz. `plan_model_integration` :
+    plus rien ne reste. Les trois fichiers que la route a écrits sont commités (le backend, le
+    manifeste du modèle, celui de sa librairie).
+    - La file ne propose plus une proposition plus ANCIENNE que celle validée en place (Fabien :
+      la bonne validée, celle d'avant, à l'essai échoué, remontait à sa place) ; une correction
+      proposée APRÈS la validation l'est toujours (`backend_proposals.pending`, `written_at`).
+    - Le contrat `audio-enhance` est LIANT (`backend_inventory.TASK_CONTRACTS`) : mesuré avant et
+      après, les trois modèles installés de la tâche gardent leur classe.
+    Reste de cette route : régénérer les jumelles `enhancer_01` et `converter_01` puis retirer
+    les deux noms de transition d'`audio_enhancer.py` ; chaîne `repo_model` ; essais manquants
+    (TTS, OCR, `detect`, séparation, `audio-to-midi`, `image-to-score`) ; la suite de la route
+    gardée sur la card du modèle ; `upscale_image_file` ; critère `backend_routes`.
