@@ -5886,10 +5886,9 @@ Ce que dit la mesure :
    au même bloc d'environ 466 modules, aucun n'en est indépendant. La fermeture statique ne borne
    donc rien. Trois PONTS le soudent, chacun importe une dizaine d'apps :
    `accounts/permissions.py:341` → `tool_api` (15 apps) ; `common/utils/auto_model.py:195` →
-   `cloud_models` → `model_registry`, dont la découverte nomme 10 apps (`model_registry.py:908`
-   importe `imager.backends.manager`) ; `filemanager.views` (11 apps). Exemple : le converter
-   atteint diffusers en 6 sauts (`params` → `auto_model` → `cloud_models` → `model_registry` →
-   gestionnaire de l'imager → `diffusers_backend`).
+   `cloud_models` → `model_registry`, dont la découverte nomme 10 apps ; `filemanager.views`
+   (11 apps). Exemple mesuré alors : le converter atteignait diffusers en 6 sauts, par le
+   gestionnaire de l'imager — retiré le 2026-12-03 (`R280`), la fermeture est à remesurer.
    ⚠ Et un pont **à l'import**, donc au démarrage de toute app : `common/app_registry.py:1872`
    importe `wama.converter.utils.format_router` au niveau du module (chargé par
    `common/apps.py:151`). Le substrat dépend de l'app converter : n'importe quelle app exportée

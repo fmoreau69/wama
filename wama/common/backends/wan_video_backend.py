@@ -168,6 +168,7 @@ class WanVideoBackend(ImageGenerationBackend):
     OFFLOADS = True   # composants déchargés vers le processeur (cf. BaseModelBackend.OFFLOADS)
     #: Classe de PARAMÈTRES déclarée par le backend (2026-09-07) — lue sur la classe RÉSOLUE.
     PARAMS = VideoGenerationParams
+    FRAME_STEP = 4              # 4k+1 images ; la grille de TAILLE (16 ou 32) est alignée plus bas
     # `DEPRECATED` RETIRÉ le 2026-09-15 : il disait « aucun modèle installé » — ce backend sert
     # désormais FastWan 2.2 (23 Go sur disque, déclaré par l'imager). Les trois Wan 2.2
     # officiels restent déclarés sans poids (partis du disque en 2026-01).
@@ -586,6 +587,11 @@ class WanVideoBackend(ImageGenerationBackend):
         Returns:
             GenerationResult (contains video frames for video modes).
         """
+        # Les paramètres VIDÉO de ce moteur (`PARAMS`) : le verbe du contrat est `generate` pour
+        # tous les moteurs vidéo — l'app n'a pas à savoir que celui-ci a deux méthodes (2026-12-03).
+        if isinstance(params, VideoGenerationParams):
+            return self.generate_video(params, progress_callback)
+
         # For video modes, route to video generation
         if params.generation_mode in ('txt2vid', 'img2vid'):
             video_params = VideoGenerationParams(
@@ -1012,23 +1018,6 @@ class WanVideoBackend(ImageGenerationBackend):
             self._torch.cuda.empty_cache()
 
         logger.info("Wan video models unloaded from memory")
-
-    @classmethod
-    def calculate_num_frames(cls, duration_seconds: float, fps: int = 16) -> int:
-        """
-        Calculate number of frames for Wan (must be 4k+1).
-
-        Args:
-            duration_seconds: Desired video duration in seconds.
-            fps: Frames per second.
-
-        Returns:
-            Number of frames (always 4k+1).
-        """
-        raw_frames = int(duration_seconds * fps)
-        # Round to nearest 4k+1
-        k = round((raw_frames - 1) / 4)
-        return 4 * k + 1
 
     @classmethod
     def get_resolution(cls, preset: str) -> tuple:

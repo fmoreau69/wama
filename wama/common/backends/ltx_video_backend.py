@@ -83,6 +83,10 @@ SUPPORTED_MODELS = {
         "tasks": "t2v+i2v",
         "vram": "8GB",
         "quantization": "fp8",
+        # Plafond MESURÉ sur la 4090 : le transformer fp8 prend ~12,5 Go, l'attention à 1280×720
+        # déborde des ~11 Go qui restent (erreur du pilote CUDA). Vivait dans la tâche de l'imager,
+        # sous une comparaison au nom du modèle. Le nombre d'images (161) est à sa déclaration.
+        "max_size": (768, 432),
     },
 }
 
@@ -98,6 +102,8 @@ class LTXVideoBackend(ImageGenerationBackend):
     OFFLOADS = True   # composants déchargés vers le processeur (cf. BaseModelBackend.OFFLOADS)
     #: Classe de PARAMÈTRES déclarée par le backend (2026-09-07) — lue sur la classe RÉSOLUE.
     PARAMS = LTXVideoParams
+    FRAME_STEP, FRAMES_ROUND_DOWN = 8, True     # 8n+1 images, jamais au-delà de la durée demandée
+    SIZE_STEP = 32
     REQUIRED_PACKAGES = ['torch', 'diffusers']
     name = "ltx_video"
     display_name = "LTX-Video"

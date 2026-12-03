@@ -78,7 +78,7 @@ class EngineFromAvatarNatureTest(TestCase):
             use_enhancer=True)
 
     def _run(self, job):
-        with patch.object(workers, '_backend', return_value=FakeRender()) as by_key:
+        with patch.object(workers, 'backend_instance_for_key', return_value=FakeRender()) as by_key:
             workers.generate_avatar.apply(args=[job.id])
         job.refresh_from_db()
         return job, [c.args[0] for c in by_key.call_args_list]
@@ -132,7 +132,7 @@ class EngineFromAvatarNatureTest(TestCase):
 
         job = self._job(self._talking_glb())
         key = job.id
-        with patch.object(workers, '_backend', return_value=FramingRender()):
+        with patch.object(workers, 'backend_instance_for_key', return_value=FramingRender()):
             workers.generate_avatar.apply(args=[job.id])
         job.refresh_from_db()
         self.assertEqual('SUCCESS', job.status, job.error_message)
@@ -150,7 +150,7 @@ class EngineFromAvatarNatureTest(TestCase):
                 return super().process(*args, **kwargs)
 
         job = self._job(self._talking_glb())
-        with patch.object(workers, '_backend', return_value=FramingRender()), \
+        with patch.object(workers, 'backend_instance_for_key', return_value=FramingRender()), \
                 patch('wama.common.utils.preview_utils.PartialFrames.publish',
                       side_effect=OSError('disk full')):
             workers.generate_avatar.apply(args=[job.id])

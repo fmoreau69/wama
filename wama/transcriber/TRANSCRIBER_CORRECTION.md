@@ -73,8 +73,9 @@ chaque étape (diarisation, résumé, cohérence) se relance seule au lieu de to
 
 ## 5. ASR — défaut & modèles (clarifié)
 
-- **Défaut basculé sur Whisper** `large-v3` (faster-whisper) — *fait* : `BACKEND_PRIORITY`
-  réordonné `whisper, vibevoice, qwen_asr`. L'ancien défaut VibeVoice était un **artefact
+- **Défaut basculé sur Whisper** `large-v3` (faster-whisper) — *fait* : le repli
+  statique suit l'ordre de déclaration des modèles (`TRANSCRIBER_MODELS`, Whisper d'abord ; une
+  liste `BACKEND_PRIORITY` de noms jusqu'au 2026-12-03). L'ancien défaut VibeVoice était un **artefact
   d'ordre d'implémentation** (placé devant pour sa diarisation native, redondante avec
   pyannote ; 16 GB vs 10 GB ; qualité jugée moindre).
 - **word_timestamps** : *fait* (capture des `words`).

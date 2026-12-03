@@ -152,21 +152,24 @@ _ENGINE_FACTS = {'default_steps': ('default_steps',),
                  'min_resolution': ('min_resolution',), 'max_resolution': ('max_resolution',)}
 
 
-def _engine_facts(name: str, engine: str = 'diffusers') -> dict:
+def _engine_facts(name: str, module: str = 'diffusers_backend') -> dict:
     """Pas, guidage et bornes de taille d'un modèle, LUS dans la table du moteur qui le rend
     (`<moteur>_backend.SUPPORTED_MODELS`) — une seule déclaration (revérification du 2026-12-01).
     Recopiés à la main jusque-là, ils avaient DÉRIVÉ : qwen-image-edit déclarait 50 pas (40 au
     moteur), flux-1-dev un côté minimal de 256 que le moteur relevait à 512 au rendu
     (`diffusers_backend`, `min_resolution`) — l'écran offrait une taille que le rendu changeait.
     Ce que la table ne porte pas reste écrit dans la déclaration."""
-    if engine == 'qwen_image':
-        from wama.common.backends.qwen_image_backend import SUPPORTED_MODELS
-    elif engine == 'flux2_klein':
-        from wama.common.backends.flux2_klein_backend import SUPPORTED_MODELS
-    else:
-        from wama.common.backends.diffusers_backend import DiffusersBackend
-        SUPPORTED_MODELS = DiffusersBackend.SUPPORTED_MODELS
-    spec = SUPPORTED_MODELS[name]
+    import importlib
+    # Le MODULE du substrat dont la table porte ces faits — un chemin, pas un moteur : l'argument
+    # s'appelait `engine` et valait « qwen_image » pour un moteur qui est `diffusers`, choisi par un
+    # if/elif (2026-12-03). Le moteur du modèle, lui, est sa déclaration `engine`.
+    backend_module = importlib.import_module(f'wama.common.backends.{module}')
+    table = getattr(backend_module, 'SUPPORTED_MODELS', None)
+    if table is None:                     # la table vit sur la classe (`DiffusersBackend`)
+        table = next(vars(c)['SUPPORTED_MODELS'] for c in vars(backend_module).values()
+                     if isinstance(c, type) and c.__module__ == backend_module.__name__
+                     and vars(c).get('SUPPORTED_MODELS'))
+    spec = table[name]
     return {key: spec[name_at_engine] for key, names in _ENGINE_FACTS.items()
             for name_at_engine in names if name_at_engine in spec}
 
@@ -384,11 +387,9 @@ STABLE_DIFFUSION_MODELS = {
         'model_id': 'stable-diffusion-v1-5',
         # Le CHEMIN RÉEL, et non « un des deux » (question Fabien, 2026-09-06). Deux backends
         # déclarent servir ce modèle — `DiffusersBackend` (moteur `diffusers`) et
-        # `ImaginAiryBackend` (moteur `imaginairy`) — mais ils ne sont pas à égalité :
-        # `BackendManager.BACKEND_PRIORITY = ['diffusers', 'imaginairy']` et « first available
-        # will be used ». Les deux sont installés, donc diffusers gagne À L'EXÉCUTION.
-        # ImaginAiry est un REPLI hérité, et un repli n'est pas un second moteur : c'est une
-        # décision de l'app au lancement, pas une propriété du modèle.
+        # `ImaginAiryBackend` (moteur `imaginairy`, déprécié et plus importable) : c'est le moteur
+        # DÉCLARÉ ci-dessous qui tranche, comme pour tout modèle (le registre d'app et son ordre
+        # de repli ont disparu le 2026-12-03).
         #
         # ⚠ Sur ses 4 modèles déclarés, imaginairy n'en sert plus qu'UN au catalogue :
         # `openjourney-v4`, `dreamlike-art-2` et `stable-diffusion-2-1` ont été retirés comme
@@ -502,7 +503,7 @@ QWEN_IMAGE_MODELS = {
         # 30/7.5 de l'ère SD. Ces clés deviennent les capacités `recommended_steps` / `_guidance`
         # (`sampling_caps_from_declaration`), que l'écran montre et que le lancement applique quand
         # l'élément les laisse au modèle (`param_schema.model_owned_values`).
-        **_engine_facts('qwen-image-2', 'qwen_image'),
+        **_engine_facts('qwen-image-2', 'qwen_image_backend'),
         'description': 'Qwen Image 2 (20B) — #1 open source, text rendering, native 2K',
         'description_long': "Qwen-Image 2 (Alibaba, 20B): among the best open-source image models, "
                             "remarkable rendering of text in the image and native 2K. Quality close "
@@ -528,7 +529,7 @@ QWEN_IMAGE_MODELS = {
         'composition': _pipeline_composition(transformer=True, text_encoder=True, vae=False),
         'resolution': '1024x1024', 'min_resolution': 512, 'max_resolution': 2048,
         # Idem qwen-image-2 : valeurs du backend Qwen, pas celles de SD.
-        **_engine_facts('qwen-image-edit', 'qwen_image'),   # 40 pas au moteur (la copie disait 50)
+        **_engine_facts('qwen-image-edit', 'qwen_image_backend'),   # 40 pas au moteur (la copie disait 50)
         'description': 'Qwen Image Edit — multi-image editing, 14 images, 2K',
         'description_long': "Qwen-Image-Edit (Alibaba): instruction-guided image editing — "
                             "retouching, merging and composing up to 14 reference images, 2K "
@@ -565,7 +566,7 @@ FLUX2_KLEIN_MODELS = {
         # Pas et guidage du moteur qui le rend (`flux2_klein_backend`) ; ses bornes restent les
         # siennes ici : ce moteur ne borne pas la taille, l'entrée de `diffusers_backend` à son
         # nom ne sert qu'à l'affichage.
-        **_engine_facts('flux2-klein-4b', 'flux2_klein'),
+        **_engine_facts('flux2-klein-4b', 'flux2_klein_backend'),
     },
 }
 

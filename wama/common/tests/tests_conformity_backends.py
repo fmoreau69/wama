@@ -107,10 +107,11 @@ class SurfaceLueParLaGrilleTest(TestCase):
     """`_AppFiles.backend_paths` = lien du catalogue ∪ imports de l'app — sans base, le repli."""
 
     def test_sans_catalogue_le_repli_lit_les_imports_de_l_app(self):
-        """Le transcriber nomme whisper/vibevoice/qwen_asr dans son manager ; `base` et
-        `manager` du substrat ne sont jamais des backends."""
+        """Le transcriber lit des faits de deux moteurs dans leurs modules (`utils/model_config` :
+        dépôts de Whisper, langues de NeMo) ; son manager n'en nomme plus aucun depuis le
+        2026-12-03. `base` et `manager` du substrat ne sont jamais des backends."""
         noms = {p.stem for p in cc._AppFiles('transcriber').backend_paths()}
-        self.assertTrue({'whisper_backend', 'vibevoice_backend', 'qwen_asr_backend'} <= noms, noms)
+        self.assertTrue({'whisper_backend', 'nemo_asr_backend'} <= noms, noms)
         self.assertFalse({'base', 'manager'} & noms)
 
     def test_un_import_de_module_sans_point_est_lu_aussi(self):

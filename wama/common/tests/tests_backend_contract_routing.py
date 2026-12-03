@@ -323,22 +323,12 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
     }
     #: Gaps measured on 2026-12-03, in files other sessions work on — a list that can only shrink.
     DECLARED_GAPS = {
-        ('wama/avatarizer/workers.py', 'talkinghead'):
-            "the 3D render path is chosen by the engine NAME ; the model's inputs say it "
-            "(`work_object3d`)",
-        ('wama/imager/utils/model_config.py', 'qwen_image'):
-            "the facts of a model are read in a backend module chosen by an if/elif on the engine",
-        ('wama/imager/utils/model_config.py', 'flux2_klein'):
-            "the same if/elif, second branch",
-        **{('wama/imager/tasks.py', name):
-           "the video generation branches on the NAME of the backend (frame rate, call form)"
-           for name in ('hunyuan', 'cogvideox', 'ltx', 'mochi')},
         ('wama/anonymizer/tasks.py', 'yolo'):
-            "the segmentation model is drawn only when the detector's engine is named « yolo »",
-        ('wama/model_manager/services/model_registry.py', 'nemo'):
-            "the discovery of the transcriber's models branches on the engine name",
+            "a NOTE, not a draw : which detector wrote the document, so whether missing contours "
+            "are to be explained",
         ('wama/common/backends/emotions.py', 'deepface'):
-            "the emotion analyzer of the substrate chooses its backend by NAME",
+            "the choice of the Face Analyzer's hand-written select ; closes when its settings "
+            "become a schema that draws the models (`face-analysis`)",
         ('wama/common/backends/emotions.py', 'fer'):
             "the same choice, second name",
         ('wama/transcriber/views.py', 'local'):

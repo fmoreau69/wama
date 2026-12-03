@@ -130,6 +130,14 @@ class HunyuanVideoBackend(ImageGenerationBackend):
     #: RÉSOLUE par le catalogue au lieu de l'importer avec elle — la branche vidéo cesse de
     #: dépendre du chemin du module.
     PARAMS = HunyuanVideoParams
+    FRAME_STEP = 4              # 4k+1 images
+
+    @classmethod
+    def video_params(cls, **offered):
+        """Son guidage s'appelle `cfg_scale`."""
+        if 'guidance_scale' in offered:
+            offered['cfg_scale'] = offered.pop('guidance_scale')
+        return super().video_params(**offered)
     DEPRECATED = ("aucun modèle HunyuanVideo au catalogue et poids partis du disque depuis "
                   "2026-01 (1 job SUCCESS à l'époque ; les 50 Go de `diffusion/hunyuan` sont "
                   "HunyuanImage 2.1, un modèle d'IMAGE servi par DiffusersBackend) ; conservé "

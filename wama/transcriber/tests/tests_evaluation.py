@@ -106,6 +106,22 @@ class AModelInstalledByProspectionTest(TestCase):
                              TranscriberBackendManager._backend_for_model_key('huggingface:org/x'))
         self.assertIs(klass, backends['validated_asr'])
 
+    def test_the_engines_of_the_app_derive_from_its_own_models(self):
+        """Four classes were imported by module, beside a priority list by name (2026-12-03)."""
+        from unittest import mock
+        with mock.patch.object(TranscriberBackendManager, '_backends', {}):
+            manager = TranscriberBackendManager()
+            manager._register_backends()
+            self.assertEqual(['whisper', 'vibevoice', 'qwen_asr', 'nemo'], list(manager._backends),
+                             'the order of declaration is the order of the static fallback')
+            with mock.patch('wama.transcriber.backends.manager.resolve_auto_key',
+                            side_effect=RuntimeError('no catalogue')), \
+                    mock.patch.object(manager, 'check_availability', return_value={
+                        'whisper': False, 'vibevoice': True, 'qwen_asr': True, 'nemo': True}), \
+                    mock.patch('wama.common.backends.manager.backend_instance',
+                               side_effect=lambda cls, *a, **kw: cls.name):
+                self.assertEqual('vibevoice', manager._get_best_backend())
+
     def test_a_module_level_list_is_read_and_its_case_does_not_decide(self):
         klass = _ValidatedBackend.make()
         M = TranscriberBackendManager

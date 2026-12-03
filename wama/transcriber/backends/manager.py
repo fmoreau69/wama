@@ -74,16 +74,9 @@ class TranscriberBackendManager:
     to the backend that runs it.
     """
 
-    # Priority order of the STATIC fallback (catalogue empty or unreadable) — the automatic draw
-    # itself goes through the common brick (`resolve_auto_key`, same whisper-first policy).
-    # Whisper d'abord : meilleure qualité FR, plus léger (~10 GB vs 16 GB pour VibeVoice), et la
-    # diarisation est assurée par pyannote (backend-agnostique).
-    BACKEND_PRIORITY = [
-        'whisper',     # Défaut fiable : faster-whisper large-v3 + pyannote
-        'vibevoice',   # Option : diarisation native (16 GB VRAM)
-        'qwen_asr',    # Option : context biasing (hotwords), une fois le modèle dispo
-    ]
-
+    # Moteurs de l'app, par NOM, dans l'ordre où `TRANSCRIBER_MODELS` déclare leurs modèles : c'est
+    # aussi l'ordre du repli STATIQUE (catalogue vide ou illisible) — Whisper d'abord. Le tirage
+    # automatique, lui, passe par la brique commune (`resolve_auto_key`).
     _backends: Dict[str, Type[SpeechToTextBackend]] = {}
     # Les INSTANCES ne vivent plus ici (2026-10-09) : la porte commune les garde, une par classe
     # (`backends.manager.backend_instance`) — le cache propre au transcriber en était un double.
@@ -103,36 +96,20 @@ class TranscriberBackendManager:
         return cls._instance
 
     def _register_backends(self) -> None:
-        """Register all available backends."""
-        # Import backends
-        try:
-            from wama.common.backends.whisper_backend import WhisperBackend
-            self._backends['whisper'] = WhisperBackend
-            logger.debug("[TranscriberManager] Registered: whisper")
-        except ImportError as e:
-            logger.warning(f"[TranscriberManager] Could not import WhisperBackend: {e}")
-
-        try:
-            from wama.common.backends.vibevoice_backend import VibeVoiceBackend
-            self._backends['vibevoice'] = VibeVoiceBackend
-            logger.debug("[TranscriberManager] Registered: vibevoice")
-        except ImportError as e:
-            logger.warning(f"[TranscriberManager] Could not import VibeVoiceBackend: {e}")
-
-        try:
-            from wama.common.backends.qwen_asr_backend import QwenASRBackend
-            self._backends['qwen_asr'] = QwenASRBackend
-            logger.debug("[TranscriberManager] Registered: qwen_asr")
-        except ImportError as e:
-            logger.warning(f"[TranscriberManager] Could not import QwenASRBackend: {e}")
-
-        try:
-            from wama.common.backends.nemo_asr_backend import NemoASRBackend
-            self._backends['nemo'] = NemoASRBackend
-            logger.debug("[TranscriberManager] Registered: nemo")
-        except ImportError as e:
-            logger.warning(f"[TranscriberManager] Could not import NemoASRBackend: {e}")
-
+        """Les moteurs des modèles que l'app DÉCLARE : le modèle porte son moteur, la classe s'en
+        dérive (`backend_for_engine`) — sans base, donc avant toute synchronisation du catalogue.
+        Quatre classes étaient importées ici par leur module jusqu'au 2026-12-03."""
+        from wama.common.backends.manager import backend_for_engine
+        from wama.common.utils.model_declarations import declarations
+        for model_id, config in declarations('transcriber').items():
+            if config.get('type') != 'speech-to-text':
+                continue
+            klass = backend_for_engine(config['engine'], model_id, task='transcription')
+            if klass is None:
+                logger.warning("[TranscriberManager] %s : moteur « %s » sans backend importable",
+                               model_id, config['engine'])
+            else:
+                self._backends.setdefault(klass.name, klass)
         logger.info(f"[TranscriberManager] Registered backends: {list(self._backends.keys())}")
 
     def check_availability(self, force: bool = False) -> Dict[str, bool]:
@@ -287,7 +264,7 @@ class TranscriberBackendManager:
             if registered is klass:
                 return name
         # Un backend de transcription VALIDÉ par la chaîne d'intégration (2026-10-01 : FrWhisper,
-        # Kyutai) vit dans `common/backends/` sans figurer à `_register_backends` : sans ceci, le
+        # Kyutai) vit dans `common/backends/` sans qu'aucun modèle DÉCLARÉ par l'app ne le porte : sans ceci, le
         # catalogue le résolvait et la card répondait « aucun backend ne sert ce modèle ». Le
         # gestionnaire ADOPTE ce que le catalogue lui désigne — il ne connaît pas ses producteurs.
         if (isinstance(klass, type) and issubclass(klass, SpeechToTextBackend)
@@ -377,7 +354,7 @@ class TranscriberBackendManager:
 
         1) The COMMON draw (`resolve_auto_key`) → its catalogue key → its backend.
         2) Failing that (empty catalogue, unresolvable draw, engine unavailable), the historical
-           static priority `BACKEND_PRIORITY` — no regression.
+           order of declaration (`_register_backends`) — no regression.
 
         Raises:
             RuntimeError: If no backend is available.
@@ -397,15 +374,9 @@ class TranscriberBackendManager:
 
         from wama.common.backends.manager import backend_instance
         availability = self.check_availability()
-        for backend_name in self.BACKEND_PRIORITY:
-            if backend_name in self._backends and availability.get(backend_name, False):
-                logger.info(f"[TranscriberManager] Auto-selected: {backend_name}")
-                return backend_instance(self._backends[backend_name])
-
-        # Try any available backend not in priority list
         for name, available in availability.items():
             if available:
-                logger.info(f"[TranscriberManager] Fallback to: {name}")
+                logger.info(f"[TranscriberManager] Auto-selected: {name}")
                 return backend_instance(self._backends[name])
 
         raise RuntimeError(

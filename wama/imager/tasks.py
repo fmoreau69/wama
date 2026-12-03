@@ -1,8 +1,8 @@
 """
 WAMA Imager - Celery Tasks
 
-Image generation using pluggable backends.
-Supports Diffusers (Python 3.12+) and ImaginAiry (legacy) with automatic fallback.
+Images et vidéos : le modèle est tiré ou désigné, son moteur vient avec lui
+(`backend_instance_for_key`).
 """
 
 from celery import shared_task
@@ -39,41 +39,38 @@ def _console(user_id: int, message: str, level: str = None) -> None:
 # GÉNÉRIQUE `common.tasks.enrich_prompt_at_ingest_task`, branchée par déclaration.
 
 
-def _image_backend_for(model_key: str):
+def _image_backend_for(model_key: str, user=None):
     """`(instance, None)` du backend qui exécute `model_key`, ou `(None, raison)`.
 
-    Le MODÈLE porte son moteur, la CLASSE s'en dérive par le catalogue (`backend_for_key`,
-    route F4b, 2026-09-29). Jusque-là seuls `qwen-image*`/`flux2-klein*` passaient par la
-    résolution — une liste de PRÉFIXES : un modèle d'une autre source (installé par le model
-    manager) n'avait aucun chemin. Règle unique désormais :
-      • la classe résolue est un backend GÉNÉRIQUE du manager d'app → son instance PARTAGÉE
-        (pipeline gardé chaud entre tâches, repli diffusers/imaginairy) — comme avant ;
-      • une autre classe (backend DÉDIÉ : Qwen, FLUX.2 Klein, Supra2…) → instanciée ;
-      • rien de résolu : générique pour un modèle de l'imager (comportement historique),
-        ARRÊT dit pour un modèle d'une autre source — jamais un repli muet.
-    """
-    from wama.common.backends.manager import backend_for_key
-    from .backends import get_backend
-    from .backends.manager import is_generic_backend
+    Le MODÈLE porte son moteur, la CLASSE s'en dérive par le catalogue, l'INSTANCE est celle de la
+    porte commune (`backend_instance_for_key`, une par classe, gardée d'une tâche à l'autre, sa clé
+    de catalogue posée). Jusqu'au 2026-12-03 l'imager gardait son propre registre de backends, qui
+    nommait quatre classes et ne servait plus qu'à partager l'instance de `DiffusersBackend` ; son
+    repli (imaginairy) est déprécié et n'est plus importable. Rien de résolu : l'arrêt est DIT,
+    quelle que soit la source du modèle — jamais un backend « par défaut ». `user` : sa clé d'accès,
+    pour un modèle servi par un fournisseur."""
+    from wama.common.backends.manager import (ModelNotServed, backend_for_key,
+                                              backend_instance_for_key)
     backend_class = backend_for_key(model_key)
-    if backend_class is None and not model_key.startswith('imager:'):
-        return None, (f"Modèle « {model_key} » : aucun backend résolu depuis le catalogue "
-                      f"(moteur non déclaré, ou sans backend)")
-    if backend_class is None or is_generic_backend(backend_class):
-        backend = get_backend()
-        if backend is None:
-            return None, "No image generation backend available. Install 'diffusers' or 'imaginairy'."
-    elif not backend_class.is_available():
+    if backend_class is not None and not backend_class.is_available():
         return None, (f"{backend_class.__name__} indisponible pour « {model_key} » "
                       f"(CUDA/VRAM ou dépendances manquantes).")
-    else:
-        backend = backend_class()
-    # La clé du modèle, sur l'instance — le champ du contrat (`BaseModelBackend.catalogue_key`) :
-    # le moteur y lit le modèle dont le gouverneur choisit la précision (`chosen_precision`).
-    from wama.common.backends.base import BaseModelBackend
-    if isinstance(backend, BaseModelBackend):
-        backend.catalogue_key = model_key
+    try:
+        backend = backend_instance_for_key(model_key, user)
+    except ModelNotServed as exc:
+        return None, str(exc)
+    _release_other_generators(backend)
     return backend, None
+
+
+def _release_other_generators(kept) -> None:
+    """UN générateur résident dans ce process : celui qui va servir (`unload_live_backends`)."""
+    from wama.common.backends.base import unload_live_backends
+    from wama.common.backends.image_generation_base import ImageGenerationBackend
+    freed = unload_live_backends(contract=ImageGenerationBackend, keep=kept)
+    if freed:
+        logger.info("[Imager] %d générateur(s) déchargé(s) : %s prend la place", freed,
+                    type(kept).__name__)
 
 
 def imager_eta_key_size(generation, model: str = None) -> tuple[str, float, str]:
@@ -289,19 +286,7 @@ def _generate_image(generation, ctx):
         _console(user_id, f"[Imager] Starting generation #{generation_id}: {generation.prompt[:50]}...")
         logger.info(f"Starting image generation #{generation_id}")
 
-        # Import backend system
-        try:
-            from .backends import get_available_backends
-            from wama.common.backends.image_generation_base import GenerationParams
-        except ImportError as e:
-            error_msg = f"Backend system not available: {e}"
-            logger.error(error_msg)
-            raise RuntimeError(error_msg)
-
-        # Check available backends
-        available = get_available_backends()
-        _console(user_id, f"[Imager] Available backends: {available}")
-        logger.info(f"Available backends: {available}")
+        from wama.common.backends.image_generation_base import GenerationParams
 
         # La valeur stockée est une CLÉ de catalogue (`imager:…`, `huggingface:…`, route F4b) ;
         # une valeur nue d'avant la migration est lue dans l'espace de l'imager, une provenance
@@ -309,7 +294,7 @@ def _generate_image(generation, ctx):
         from wama.common.utils.model_keys import model_id, resolve_catalog_key
         model_key = resolve_catalog_key(generation.model, 'imager')
         backend_model = model_id(model_key)          # ce que les backends connaissent
-        backend, error_msg = _image_backend_for(model_key)
+        backend, error_msg = _image_backend_for(model_key, generation.user)
         if backend is None:
             logger.error(error_msg)
             raise RuntimeError(error_msg)
@@ -671,37 +656,24 @@ def _generate_video(generation, ctx):
         _negative = process_prompt_for('imager', 'negative_prompt', generation.negative_prompt,
                                        instance=generation, user=generation.user, console=_cons)
 
-        # Clé de CATALOGUE (résolution) et IDENTIFIANT (ce que le backend connaît, et la
-        # politique de cadence par famille ci-dessous) — route F4b, 2026-09-29 : la valeur
+        # Clé de CATALOGUE (résolution) et IDENTIFIANT (ce que le backend connaît) — route F4b,
+        # 2026-09-29 : la valeur
         # stockée est une clé entière, une valeur nue d'avant la migration se lit dans l'imager.
         from wama.common.utils.model_keys import model_id, resolve_catalog_key
         model_key = resolve_catalog_key(generation.model, 'imager')
         model_name = model_id(model_key)
-        backend_type = None
-
-        if model_name.startswith('hunyuan-'):
-            backend_type = 'hunyuan'
-        elif model_name.startswith('cogvideox-'):
-            backend_type = 'cogvideox'
-        elif model_name.startswith('ltx-'):
-            backend_type = 'ltx'
-        elif model_name.startswith('mochi-'):
-            backend_type = 'mochi'
-        else:
-            backend_type = 'wan'  # Default to Wan
-
         # Le MODÈLE porte son moteur ; la CLASSE s'en dérive par le catalogue (les 5 backends
         # vidéo pilotent tous `diffusers` — `SUPPORTED_MODELS` les départage), et la classe de
         # PARAMÈTRES est DÉCLARÉE par le backend (`PARAMS`) : plus aucun import par chemin
-        # (2026-09-07, 5 branches → 1). `backend_type` (préfixe de nom) ne sert plus qu'à la
-        # POLITIQUE de cadence/résolution par famille, plus bas — c'est une décision d'app.
+        # (2026-09-07, 5 branches → 1). La politique de cadence et de taille par famille, restée
+        # aiguillée sur le préfixe du nom, est à son tour déclarée par le backend (2026-12-03,
+        # `ImageGenerationBackend.video_params`).
         # ⚠ Un modèle absent du catalogue ne se devine plus « par défaut » (l'ancien `else`
         # envoyait tout inconnu vers Wan) : il s'arrête en le DISANT. Wan et HunyuanVideo n'ont
         # plus ni déclaration ni poids sur disque depuis janvier ; leurs branches étaient mortes.
         from wama.common.backends.manager import backend_for_key
         backend_class = backend_for_key(model_key)
-        params_class = getattr(backend_class, 'PARAMS', None)
-        if backend_class is None or params_class is None:
+        if getattr(backend_class, 'PARAMS', None) is None:
             error_msg = (f"Modèle vidéo « {model_key} » : aucun backend résolu depuis le catalogue "
                          f"({model_key} absent, sans moteur déclaré, ou backend sans PARAMS)")
             logger.error(error_msg)
@@ -725,6 +697,7 @@ def _generate_video(generation, ctx):
 
         # Initialize backend
         backend = backend_class()
+        _release_other_generators(backend)
         _console(user_id, f"[Imager Video] Loading model: {model_key}")
         # ⚠ Un avertissement EN DUR vivait ici (« ~5-10GB on first run »), affiché à CHAQUE
         # lancement — donc même quand les poids étaient déjà là, et avec un volume inventé.
@@ -783,7 +756,7 @@ def _generate_video(generation, ctx):
         # tirées de SA déclaration — la même lecture que l'écran (`cap_from`). Les constantes
         # par moteur (8 / 24 / 30 i/s, 720×480, 848×480) écrites ici jusqu'au 2026-09-23
         # doublaient la déclaration et avaient DIVERGÉ d'elle (CogVideoX déclarait 24 i/s).
-        from wama.common.utils.model_capabilities import (derive_inputs_from_tasks,
+        from wama.common.utils.model_capabilities import (derive_inputs_from_tasks, resolution_bounds,
                                                           video_caps_from_declaration)
         from wama.common.utils.model_declarations import declaration_for
         _decl = declaration_for(model_key) or {}
@@ -791,134 +764,16 @@ def _generate_video(generation, ctx):
                                            is_video=True)['tokens']
         vcaps = video_caps_from_declaration(_decl, _tokens)
 
-        def _native_size(default):
-            w, _, h = str(vcaps.get('native_resolution') or '').partition('x')
-            return (int(w), int(h)) if w.isdigit() and h.isdigit() else default
-
-        # Create video generation parameters (different structure per backend)
-        # export_fps = FPS used when writing the MP4 — must match the model's native FPS
-        # so that playback duration == intended duration.
-        if backend_type == 'hunyuan':
-            export_fps = generation.video_fps
-            params = params_class(
-                prompt=_prompt,
-                negative_prompt=_negative,
-                model=model_name,
-                width=width,
-                height=height,
-                num_frames=num_frames,
-                **_tuning_kwargs(tuning, steps='num_inference_steps', guidance='cfg_scale'),
-                seed=generation.seed,
-                fps=export_fps,
-                reference_image=reference_image_path,
-            )
-        elif backend_type == 'cogvideox':
-            # CogVideoX native fps = 8. Frames must satisfy 4k+1 constraint.
-            # Use the requested duration to compute the correct frame count.
-            COGVIDEOX_FPS = int(vcaps.get('fps') or 8)       # déclarée : 8 i/s
-            export_fps = COGVIDEOX_FPS
-            cog_w, cog_h = _native_size((720, 480))           # résolution d'entraînement
-            raw_cogvideox = int(generation.video_duration * COGVIDEOX_FPS)
-            k = max(1, round((raw_cogvideox - 1) / 4))
-            cogvideox_frames = 4 * k + 1  # e.g. 5s→41f, 6s→49f, 8s→65f
-            _console(user_id, f"[Imager Video] CogVideoX: {cogvideox_frames} frames à {COGVIDEOX_FPS}fps = {cogvideox_frames / COGVIDEOX_FPS:.1f}s")
-            params = params_class(
-                prompt=_prompt,
-                negative_prompt=_negative,
-                model=model_name,
-                width=cog_w,
-                height=cog_h,
-                num_frames=cogvideox_frames,
-                **_tuning_kwargs(tuning, steps='num_inference_steps'),
-                seed=generation.seed,
-                fps=COGVIDEOX_FPS,
-                reference_image=reference_image_path,
-            )
-        elif backend_type == 'ltx':
-            # LTX-Video native fps = 24. Frames must be 8n+1.
-            LTX_FPS = int(vcaps.get('fps') or 24)            # déclarée : 24 i/s
-            export_fps = LTX_FPS
-            ltx_width = (width // 32) * 32
-            ltx_height = (height // 32) * 32
-
-            # FP8 variant: cap resolution + frames to avoid CUDA driver OOM.
-            # The FP8 transformer uses ~12.5GB, leaving ~11GB for computation.
-            # At 1280×720 × 361 frames the attention tensors exceed this budget.
-            # Safe ceiling (empirical): ≤ 768×432, ≤ 161 frames (~6.7s).
-            if model_name == 'ltx-video-13b-0.9.8-distilled-fp8':
-                LTX_FP8_MAX_W, LTX_FP8_MAX_H, LTX_FP8_MAX_FRAMES = 768, 432, 161
-                if ltx_width > LTX_FP8_MAX_W or ltx_height > LTX_FP8_MAX_H:
-                    scale = min(LTX_FP8_MAX_W / ltx_width, LTX_FP8_MAX_H / ltx_height)
-                    ltx_width  = ((int(ltx_width  * scale)) // 32) * 32
-                    ltx_height = ((int(ltx_height * scale)) // 32) * 32
-                    _console(user_id,
-                        f"[Imager Video] FP8: résolution réduite à {ltx_width}×{ltx_height} "
-                        f"(max {LTX_FP8_MAX_W}×{LTX_FP8_MAX_H} pour ce modèle)", level='warning')
-
-            raw_ltx = int(generation.video_duration * LTX_FPS)
-            ltx_frames = ((raw_ltx - 1) // 8) * 8 + 1  # 8n+1
-            ltx_frames = max(9, ltx_frames)  # minimum 9 frames
-
-            # Le plafond d'images de la variante fp8 (161) est DÉCLARÉ (`max_frames`) et appliqué
-            # plus bas, avec les autres moteurs — il n'est plus codé ici.
-
-            _console(user_id, f"[Imager Video] LTX-Video: {ltx_frames} frames à {LTX_FPS}fps = {ltx_frames / LTX_FPS:.1f}s")
-            params = params_class(
-                prompt=_prompt,
-                negative_prompt=_negative or "worst quality, inconsistent motion, blurry, jittery, distorted",
-                model=model_name,
-                width=ltx_width,
-                height=ltx_height,
-                num_frames=ltx_frames,
-                **_tuning_kwargs(tuning, steps='num_inference_steps'),
-                seed=generation.seed,
-                fps=LTX_FPS,
-                reference_image=reference_image_path,
-            )
-        elif backend_type == 'mochi':
-            # Mochi native fps = 30 ; le plafond (84 images) est DÉCLARÉ (`max_frames`) et
-            # appliqué plus bas, avec les autres moteurs.
-            MOCHI_FPS = int(vcaps.get('fps') or 30)          # déclarée : 30 i/s
-            export_fps = MOCHI_FPS
-            mochi_w, mochi_h = _native_size((848, 480))
-            raw_mochi = int(generation.video_duration * MOCHI_FPS)
-            mochi_frames = max(1, raw_mochi)
-            _console(user_id, f"[Imager Video] Mochi: {mochi_frames} frames à {MOCHI_FPS}fps = {mochi_frames / MOCHI_FPS:.1f}s")
-            params = params_class(
-                prompt=_prompt,
-                negative_prompt=_negative,
-                model=model_name,
-                width=mochi_w,
-                height=mochi_h,
-                num_frames=mochi_frames,
-                **_tuning_kwargs(tuning, steps='num_inference_steps'),
-                seed=generation.seed,
-                fps=MOCHI_FPS,
-            )
-        else:
-            # Wan backend — cadence et durée maximale DÉCLARÉES par le modèle quand il les porte
-            # (FastWan 2.2 : 24 i/s natifs, 121 images) ; sinon les réglages de la génération.
-            # La grille de résolution (multiple de 16 ou 32 selon le VAE) est alignée par le
-            # backend, qui seul connaît son pipeline.
-            from wama.common.utils.model_declarations import declaration_for
-            wan_declaration = declaration_for(model_key) or {}
-            export_fps = int(wan_declaration.get('fps') or generation.video_fps)
-            if wan_declaration.get('fps'):
-                raw_wan = int(generation.video_duration * export_fps)
-                num_frames = 4 * max(1, round((raw_wan - 1) / 4)) + 1
-            params = params_class(
-                prompt=_prompt,
-                negative_prompt=_negative,
-                model=model_name,
-                width=width,
-                height=height,
-                num_frames=num_frames,
-                fps=export_fps,
-                **_tuning_kwargs(tuning, steps='num_inference_steps'),
-                seed=generation.seed,
-                generation_mode=generation.generation_mode,
-                reference_image=reference_image_path,
-            )
+        # Un passage, dans les paramètres du moteur : durée, taille et grille d'images traduites
+        # par ce que SA classe déclare. Cadence : celle du modèle, sinon celle de la card (que l'écran
+        # laisse alors régler) ; l'export suit, donc la durée lue est la durée demandée.
+        params = backend_class.video_params(
+            model=model_name, seconds=generation.video_duration, size=(width, height),
+            fps=vcaps.get('fps') or generation.video_fps, native_size=resolution_bounds(vcaps)['native'],
+            prompt=_prompt, negative_prompt=_negative, seed=generation.seed,
+            generation_mode=generation.generation_mode, reference_image=reference_image_path,
+            **_tuning_kwargs(tuning, steps='num_inference_steps'))
+        export_fps = params.fps
 
         # ── Limites NATIVES du modèle (déclaration → capacités, 2026-09-23) ──────────────
         # Un seul fait pour l'écran et la tâche : `max_frames` borne UN passage. Au-delà, soit
@@ -958,15 +813,9 @@ def _generate_video(generation, ctx):
 
         # Generate video
         _console(user_id, f"[Imager Video] ⏳ Starting video generation... This may take 5-30 minutes.")
-        logger.info(f"Generating video with {num_frames} frames at {width}x{height}")
+        logger.info(f"Generating video with {params.num_frames} frames at {params.width}x{params.height}")
 
         generation_start = time.time()
-
-        # Call the appropriate generation method based on backend
-        def _run(run_params, callback):
-            if backend_type in ('hunyuan', 'cogvideox', 'ltx', 'mochi'):
-                return backend.generate(run_params, callback)       # .generate()
-            return backend.generate_video(run_params, callback)     # Wan : .generate_video()
 
         n_segments = _segment_count(wanted_frames, params.num_frames, overlap) if extend else 1
 
@@ -978,7 +827,7 @@ def _generate_video(generation, ctx):
         frames = _partial_frames(generation)
         backend.preview_sink = frames.sink('generate', 'Génération')
         try:
-            result = _run(params, _segment_progress(0) if extend else progress_callback)
+            result = backend.generate(params, _segment_progress(0) if extend else progress_callback)
             video_frames = result.video_frames
             seed_used = result.seed_used
             if result.success and extend:
@@ -988,7 +837,7 @@ def _generate_video(generation, ctx):
                     _console(user_id, f"[Imager Video] ↪ Segment {index + 1}/{n_segments} ({how})")
                     return _segment_progress(index)
                 video_frames = _extend_by_segments(
-                    _run, params, video_frames, wanted_frames, seed_used, output_dir,
+                    backend.generate, params, video_frames, wanted_frames, seed_used, output_dir,
                     on_segment=_on_segment, overlap=overlap)
         finally:
             backend.preview_sink = None

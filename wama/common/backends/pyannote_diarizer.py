@@ -71,6 +71,7 @@ class PyannoteDiarizerBackend(BaseModelBackend):
             'model_key':'huggingface:pyannote/speaker-diarization-community-1',
             'label': 'pyannote community-1'},
     }
+    supports_diarization = True     # c'est SA tâche (la découverte le forçait sous le nom du modèle)
     name = "pyannote"
     display_name = "pyannote (speaker-diarization 3.1 / community-1)"
     description = "Diarisation des locuteurs en post-traitement des segments ASR (Whisper, Qwen3-ASR)."

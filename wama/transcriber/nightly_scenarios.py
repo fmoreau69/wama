@@ -12,15 +12,15 @@ from wama.common.services.nightly_tests import register, SkipScenario
 
 
 def _run_asr_load(ctx):
-    """Charge le backend ASR (whisper de préférence), vérifie is_loaded, puis décharge."""
+    """Charge le premier moteur ASR disponible (ordre de déclaration : Whisper), vérifie
+    is_loaded, puis décharge."""
     from wama.transcriber.backends.manager import get_backend, get_available_backends
 
-    available = get_available_backends()
-    names = list(available)  # robuste : list OU dict {name: dispo}
+    names = get_available_backends()
     if not names:
         raise SkipScenario("aucun backend ASR disponible")
 
-    name = "whisper" if "whisper" in names else names[0]
+    name = names[0]
     backend = get_backend(name)
     if backend is None:
         return False, f"backend '{name}' introuvable"

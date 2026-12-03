@@ -78,12 +78,6 @@ FLUX_GGUF_PRECISION = LoadPrecision('Q8_0', quantized=('transformer',), library=
                                     weights=FLUX_GGUF_FILES, weights_dir=str(flux_gguf_folder()))
 
 
-# Module-level pipeline cache — persists across Celery tasks within the same worker process.
-# Without this, each task reloads from_pretrained() and WSL2 re-swaps 23 GB to page file.
-# Keyed by model_name (e.g. 'flux-lora-logo-design'). Only keeps the last loaded model.
-_PIPELINE_CACHE: dict = {}  # {model_name: pipeline}
-
-
 class DiffusersBackend(ImageGenerationBackend):
     """
     Image generation backend using Hugging Face Diffusers.
@@ -196,50 +190,6 @@ class DiffusersBackend(ImageGenerationBackend):
             "min_resolution": 512,
             "max_resolution": 1024,
             "recommended_resolutions": ["1024x1024", "1024x768", "768x1024"],
-        },
-
-        # =================================================================
-        # FLUX.2 KLEIN (Black Forest Labs) — Apache 2.0
-        # Routed to flux2_klein_backend at generation time — listed here
-        # so they appear in the UI model selector.
-        # =================================================================
-
-        "flux2-klein-4b": {
-            "name": "FLUX.2 Klein 4B",
-            "platform_ref": "huggingface:black-forest-labs/FLUX.2-klein-4B",
-            "description": "Ultra-rapide (<1s/image) - 13GB VRAM - 4 steps distillé - Apache 2.0",
-            "vram": "13GB",
-            "pipeline": "flux2_klein",
-            "min_resolution": 512,
-            "max_resolution": 2048,
-            "recommended_resolutions": ["1024x1024", "1344x768", "768x1344", "1920x1088"],
-        },
-
-        # =================================================================
-        # QWEN IMAGE MODELS (Alibaba Cloud)
-        # Routed to qwen_image_backend at generation time — listed here
-        # so they appear in the UI model selector.
-        # =================================================================
-
-        "qwen-image-2": {
-            "name": "Qwen Image 2 (20B)",
-            "platform_ref": "huggingface:Qwen/Qwen-Image-2512",
-            "description": "#1 open-source (AI Arena) - 16GB VRAM - native 2K, text rendering",
-            "vram": "16GB",
-            "pipeline": "qwen_image",
-            "min_resolution": 512,
-            "max_resolution": 2048,
-            "recommended_resolutions": ["1024x1024", "2048x2048", "2048x1152", "1152x2048"],
-        },
-        "qwen-image-edit": {
-            "name": "Qwen Image Edit",
-            "platform_ref": "huggingface:Qwen/Qwen-Image-Edit-2511",
-            "description": "Image editing - 12GB VRAM - multi-image, character consistency, 2K",
-            "vram": "12GB",
-            "pipeline": "qwen_image",
-            "min_resolution": 512,
-            "max_resolution": 2048,
-            "recommended_resolutions": ["1024x1024", "2048x2048", "2048x1152", "1152x2048"],
         },
     }
 
@@ -712,20 +662,11 @@ class DiffusersBackend(ImageGenerationBackend):
         pipeline_type = model_info.get("pipeline", "sd")
         model_type = model_info.get("model_type", "base")  # base, lora, full_finetune
 
-        # Check if already loaded on this instance
+        # Already loaded on this instance — the SHARED one (`backend_instance_for_key`), kept from one
+        # task to the next : no 23 GB read again. A module-level cache doubled it until 2026-12-03,
+        # and kept the pipeline alive after `unload()`.
         if self._loaded and self._current_model == model_id:
             logger.info(f"Model {model_id} already loaded")
-            return True
-
-        # Check module-level cache (survives across Celery tasks in same worker process).
-        # Avoids re-reading 23 GB from /mnt/d/ and re-swapping through WSL2 page file.
-        global _PIPELINE_CACHE
-        if model_name in _PIPELINE_CACHE:
-            logger.info(f"[Diffusers] Cache hit for '{model_name}' — reusing pipeline (skipping from_pretrained)")
-            self._pipe = _PIPELINE_CACHE[model_name]
-            self._current_model = model_id
-            self._current_model_info = model_info
-            self._loaded = True
             return True
 
         try:
@@ -740,12 +681,12 @@ class DiffusersBackend(ImageGenerationBackend):
             logger.info(f"[Diffusers] Pipeline type: {pipeline_type}")
             logger.info(f"[Diffusers] Model type: {model_type}")
 
-            # Store model info for prompt preprocessing
-            self._current_model_info = model_info
-
             # Unload previous model if any
             if self._pipe is not None:
                 self.unload()
+
+            # Store model info for prompt preprocessing
+            self._current_model_info = model_info
 
             # Load based on pipeline type
             if pipeline_type == "flux":
@@ -817,17 +758,6 @@ class DiffusersBackend(ImageGenerationBackend):
             self._current_model = model_id
             self._loaded = True
             logger.info(f"[Diffusers] ✓ Model {model_id} loaded successfully on {self._device}")
-
-            # Evict any other cached model to avoid holding multiple large models in RAM,
-            # then store this pipeline for reuse across future Celery tasks.
-            for old_name in list(_PIPELINE_CACHE.keys()):
-                if old_name != model_name:
-                    logger.info(f"[Diffusers] Evicting '{old_name}' from pipeline cache to free RAM")
-                    del _PIPELINE_CACHE[old_name]
-                    gc.collect()
-            _PIPELINE_CACHE[model_name] = self._pipe
-            logger.info(f"[Diffusers] Pipeline '{model_name}' stored in module cache for next task")
-
             return True
 
         except Exception as e:
@@ -1236,7 +1166,7 @@ class DiffusersBackend(ImageGenerationBackend):
             from diffusers import StableDiffusionImg2ImgPipeline, DPMSolverMultistepScheduler
 
             model_id = self._current_model
-            is_xl = "xl" in model_id.lower()
+            is_xl = (self._current_model_info or {}).get("pipeline") == "sdxl"
 
             logger.info(f"Loading img2img pipeline for {model_id}...")
 
@@ -1301,11 +1231,11 @@ class DiffusersBackend(ImageGenerationBackend):
 
     def unload(self) -> None:
         """Unload the model from memory."""
-        if self._pipe is not None:
-            del self._pipe
-            self._pipe = None
-
+        # The img2img pipeline with it : kept, it would serve the PREVIOUS model after a switch.
+        self._pipe = None
+        self._pipe_img2img = None
         self._current_model = None
+        self._current_model_info = None
         self._loaded = False
 
         # Force garbage collection

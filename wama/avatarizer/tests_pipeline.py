@@ -53,7 +53,7 @@ class AvatarPipelineTest(TestCase):
         """Plays the task ; returns the job, the number of TTS calls and the engines called."""
         tts = tts or (lambda j: _silent_wav(self.wav_dir / f'tts{j.id}.wav'))
         with patch.object(workers, '_call_tts_service', side_effect=tts) as spoken, \
-                patch.object(workers, '_backend', return_value=FakeRender()) as by_key, \
+                patch.object(workers, 'backend_instance_for_key', return_value=FakeRender()) as by_key, \
                 patch('wama.common.utils.input_match.input_attribute_verdict',
                       return_value=(None, '')):
             workers.generate_avatar.run(job.id, process)

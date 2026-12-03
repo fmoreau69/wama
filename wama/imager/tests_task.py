@@ -8,12 +8,15 @@ The engines are stand-ins : the CHAINING is tested, not the diffusion.
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Optional
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
+from wama.common.backends.image_generation_base import ImageGenerationBackend
 from wama.common.services import process_runs
 from wama.common.services import resource_governor as gov
 from wama.imager import tasks
@@ -80,7 +83,6 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         patches = self._patches() + (
             mock.patch.object(tasks, '_image_backend_for',
                               return_value=(backend or _FakeImageBackend(), None)),
-            mock.patch('wama.imager.backends.get_available_backends', return_value=['fake']),
             mock.patch(INLINE_CONVERSION,
                        side_effect=self._convert))
         for p in patches:
@@ -267,20 +269,37 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertEqual('auto', generation.model, 'the drawn model is on the line, not in the setting')
 
 
+@dataclass
+class _VideoParams:
+    """What a video engine declares in `PARAMS` — the task offers its values BY NAME."""
+    prompt: str
+    model: str = ''
+    negative_prompt: Optional[str] = None
+    width: int = 832
+    height: int = 480
+    num_frames: int = 81
+    fps: int = 24
+    seed: Optional[int] = None
+
+
 class VideoTaskOnSkeletonTest(_OnSkeleton):
 
-    class Backend:
-        PARAMS = None
+    class Backend(ImageGenerationBackend):
+        PARAMS = _VideoParams
+        FRAME_STEP = 4
         exported = None
 
-        @staticmethod
-        def is_available():
+        @classmethod
+        def is_available(cls):
             return True
 
-        def load(self, model):
+        def load(self, model_name=None):
             return True
 
-        def generate_video(self, params, progress):
+        def unload(self):
+            pass
+
+        def generate(self, params, progress):
             progress(50)
             return SimpleNamespace(success=True, error=None, seed_used=3,
                                    video_frames=[object()] * params.num_frames)
@@ -292,7 +311,6 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
             return True
 
     def test_a_video_succeeds_through_the_skeleton_with_its_file_and_its_line(self):
-        self.Backend.PARAMS = lambda **kw: SimpleNamespace(**kw)
         generation = ImageGeneration.objects.create(
             user=self.user, prompt='waves on a beach', model='imager:test-video-model',
             generation_mode='txt2vid', video_duration=2, video_fps=16, video_resolution='480p',
@@ -310,7 +328,8 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
                          generation.error_message)
         self.assertTrue(generation.output_video.name.endswith('.mp4'), generation.output_video.name)
         self.assertTrue(os.path.exists(os.path.join(self.root, generation.output_video.name)))
-        self.assertEqual(16, self.Backend.exported[1])
+        # 2 s at the card's 16 fps (the model declares none), on the engine's 4k+1 grid.
+        self.assertEqual((33, 16), self.Backend.exported)
         self.assertEqual('imager:test-video-model', process_runs.line(generation, 'generate').model_key)
         rendered = process_runs.line(generation, 'output')
         self.assertEqual(('SUCCESS', generation.output_video.name), (rendered.status, rendered.output_ref))
@@ -319,7 +338,7 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
         ImageGeneration.objects.filter(pk=generation.pk).update(status='RUNNING', output_format='webm')
         played = []
         self.enterContext(mock.patch.object(
-            self.Backend, 'generate_video', lambda self, params, progress: played.append(1)))
+            self.Backend, 'generate', lambda self, params, progress: played.append(1)))
 
         def convert(path, fmt, preset='balanced', **_kw):
             converted = os.path.splitext(path)[0] + '.' + fmt
@@ -343,15 +362,14 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
         class PreviewingBackend(self.Backend):
             preview_sink = None
 
-            def generate_video(self, params, progress):
+            def generate(self, params, progress):
                 sink = self.preview_sink
                 seen['sink'] = sink is not None
                 if sink is not None and sink.due():
                     sink(np.zeros((8, 8, 3), dtype=np.uint8))
                 seen['during'] = cache.get(preview_utils._partial_variants_key('imager', generation.pk))
-                return super().generate_video(params, progress)
+                return super().generate(params, progress)
 
-        self.Backend.PARAMS = lambda **kw: SimpleNamespace(**kw)
         generation = ImageGeneration.objects.create(
             user=self.user, prompt='waves on a beach', model='imager:test-video-model',
             generation_mode='txt2vid', video_duration=2, video_fps=16, video_resolution='480p',

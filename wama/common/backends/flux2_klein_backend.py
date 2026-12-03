@@ -44,9 +44,6 @@ def _get_flux2_klein_cache_dir() -> str:
     return str(models_dir)
 
 
-# Module-level pipeline cache — avoids reloading 13GB weights on every task.
-_PIPELINE_CACHE: dict = {}  # {model_name: pipeline}
-
 SUPPORTED_MODELS = {
     "flux2-klein-4b": {
         "name": "FLUX.2 Klein 4B",
@@ -100,20 +97,16 @@ class Flux2KleinBackend(ImageGenerationBackend):
         return "cuda" if self._torch.cuda.is_available() else "cpu"
 
     def load(self, model_name: str) -> bool:
-        """Load the FLUX.2 Klein pipeline. Uses module-level cache."""
-        global _PIPELINE_CACHE
-
+        """Load the FLUX.2 Klein pipeline — kept by the SHARED instance (`backend_instance_for_key`).
+        A module-level cache did it until 2026-12-03 : the instance never said it was loaded, so no
+        common unloading (`unload_live_backends`) reached it."""
         if model_name not in SUPPORTED_MODELS:
             logger.error(f"[Flux2Klein] Unknown model: {model_name}")
             return False
 
-        # Return cached pipeline
-        if model_name in _PIPELINE_CACHE:
-            logger.info(f"[Flux2Klein] Using cached pipeline for {model_name}")
-            self._pipe = _PIPELINE_CACHE[model_name]
-            self._current_model = model_name
-            self._device = self._get_device()
+        if self._loaded and self._current_model == model_name:
             return True
+        self.unload()
 
         # ── CRITIQUE : env vars avant tout import HF ─────────────────────────
         cache_dir = _get_flux2_klein_cache_dir()
@@ -132,16 +125,6 @@ class Flux2KleinBackend(ImageGenerationBackend):
 
         logger.info(f"[Flux2Klein] Loading {repo_id} → {cache_dir}")
 
-        # Evict previous cached model to free VRAM
-        if _PIPELINE_CACHE:
-            old_name = next(iter(_PIPELINE_CACHE))
-            logger.info(f"[Flux2Klein] Evicting cached model: {old_name}")
-            old_pipe = _PIPELINE_CACHE.pop(old_name)
-            del old_pipe
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-
         try:
             pipe = Flux2KleinPipeline.from_pretrained(
                 repo_id,
@@ -151,9 +134,9 @@ class Flux2KleinBackend(ImageGenerationBackend):
             pipe.enable_model_cpu_offload()
             logger.info(f"[Flux2Klein] Pipeline loaded, cpu_offload enabled")
 
-            _PIPELINE_CACHE[model_name] = pipe
             self._pipe = pipe
             self._current_model = model_name
+            self._loaded = True
             return True
 
         except Exception as e:
@@ -162,11 +145,9 @@ class Flux2KleinBackend(ImageGenerationBackend):
 
     def unload(self) -> None:
         """Unload the pipeline and free VRAM."""
-        global _PIPELINE_CACHE
-        if self._current_model and self._current_model in _PIPELINE_CACHE:
-            _PIPELINE_CACHE.pop(self._current_model)
         self._pipe = None
         self._current_model = None
+        self._loaded = False
         gc.collect()
         if self._torch and self._torch.cuda.is_available():
             self._torch.cuda.empty_cache()

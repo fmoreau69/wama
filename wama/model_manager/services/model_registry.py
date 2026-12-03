@@ -941,24 +941,10 @@ class ModelRegistry:
             )
             from django.conf import settings
 
-            # Check for loaded backends
-            loaded_model = None
-            try:
-                from wama.imager.backends.manager import get_manager
-                manager = get_manager()
-                if hasattr(manager, '_instances') and manager._instances:
-                    for backend in manager._instances.values():
-                        if hasattr(backend, '_current_model') and backend._current_model:
-                            loaded_model = backend._current_model
-                            break
-            except Exception:
-                pass
-
             # HuggingFace cache directory (fallback check only)
             hf_cache = settings.MODEL_PATHS.get('cache', {}).get('huggingface')
 
             for model_id, config in IMAGER_MODELS.items():
-                is_loaded = model_id == loaded_model
                 platform_ref = config.get('platform_ref') or ''
                 repo_id = hf_repo(platform_ref)
 
@@ -1070,7 +1056,6 @@ class ModelRegistry:
                     description_short=config.get('description', ''),
                     platform_ref=platform_ref or None,
                     vram_gb=vram_gb,
-                    is_loaded=is_loaded,
                     is_downloaded=is_downloaded,
                     backend_ref='imager',
                     format=model_format,
@@ -1154,15 +1139,6 @@ class ModelRegistry:
             from wama.describer.utils.model_config import DESCRIBER_MODELS
             from django.conf import settings
 
-            # Check if BLIP is loaded (backend sous contrat depuis 2026-08-17 —
-            # l'ancien état de module _blip_model n'existe plus)
-            blip_loaded = False
-            try:
-                from wama.describer.backends import get_blip
-                blip_loaded = get_blip().is_loaded
-            except Exception:
-                pass
-
             # Get all possible model directories
             model_paths = settings.MODEL_PATHS
 
@@ -1171,7 +1147,6 @@ class ModelRegistry:
                 if config.get('type') == 'speech-to-text':
                     model_type = ModelType.SPEECH
 
-                is_loaded = model_id == 'blip' and blip_loaded
                 platform_ref = config.get('platform_ref') or ''
                 repo_id = hf_repo(platform_ref)
 
@@ -1180,13 +1155,11 @@ class ModelRegistry:
                 model_format = ''
                 cache_dirs = []
 
-                # HuggingFace models (BLIP). La branche « Whisper en .pt » est partie avec
-                # `describer:whisper` le 2026-10-01 : le describer transcrit par
+                # Son dossier de famille, DÉCLARÉ par l'app. La branche « Whisper en .pt » est partie
+                # avec `describer:whisper` le 2026-10-01 : le describer transcrit par
                 # `transcriber:whisper`, il ne déclare plus de modèle de parole (R28).
-                if 'blip' in model_id.lower():
-                    blip_dir = model_paths.get('vlm', {}).get('blip')
-                    if blip_dir:
-                        cache_dirs.append(Path(blip_dir))
+                if config.get('local_dir'):
+                    cache_dirs.append(Path(config['local_dir']))
 
                 # Add generic directories as fallback
                 vlm_root = model_paths.get('vlm', {}).get('root')
@@ -1242,7 +1215,8 @@ class ModelRegistry:
                     description_short=config.get('description', ''),
                     platform_ref=platform_ref or None,
                     vram_gb=config.get('size_gb', 2),
-                    is_loaded=is_loaded,
+                    # La résidence est rabattue pour TOUTES les apps (`_overlay_residency`) : celle
+                    # d'un singleton de CE processus ne disait jamais celle des workers.
                     is_downloaded=is_downloaded,
                     backend_ref='describer',
                     format=model_format,
@@ -2280,7 +2254,7 @@ class ModelRegistry:
         """Discover Transcriber app models (Whisper, VibeVoice, Qwen3-ASR)."""
         try:
             from wama.transcriber.utils.model_config import (
-                TRANSCRIBER_MODELS, VIBEVOICE_DIR, QWEN_ASR_DIR, ALIGNMENT_DIR,
+                TRANSCRIBER_MODELS,
             )
             # Descriptions = SOURCE UNIQUE : les CLASSES backend (contrat BaseModelBackend,
             # attributs `description`/`description_long` — c'est ce que l'app AFFICHE via
@@ -2289,12 +2263,6 @@ class ModelRegistry:
             # (`engine` / `composition.runtime.engine`) — plus d'import par chemin ni de
             # correspondance par préfixe de nom (2026-09-07). Import CIBLÉ et tardif, sûr au sync.
             from wama.common.backends.manager import backend_for_engine
-
-            vibevoice_dir = Path(VIBEVOICE_DIR)
-            qwen_asr_dir = Path(QWEN_ASR_DIR)
-            from django.conf import settings as _s
-            diarization_dir = Path(_s.MODEL_PATHS.get('speech', {}).get(
-                'diarization', _s.AI_MODELS_DIR / 'models' / 'speech' / 'diarization'))
 
             for model_id, config in TRANSCRIBER_MODELS.items():
                 platform_ref = config.get('platform_ref') or ''
@@ -2313,71 +2281,18 @@ class ModelRegistry:
                                      or getattr(_cls, 'description', '') or model_id)
                 description_long = getattr(_cls, 'description_long', '') or description_short
 
-                if model_id.startswith('vibevoice-'):
-                    # HuggingFace hub format in vibevoice/
-                    is_downloaded = _check_hf_model_downloaded(vibevoice_dir, repo_id)
-                    name = "VibeVoice ASR"
-                    fmt = 'safetensors'
-                    # `install_dir` (2026-09-28) : ce que `spec_for_catalog_row` exige pour le geste
-                    # « Installer » (bouton et outil `install_model` de l'assistant) — le transcriber
-                    # ne le déclarait pas, essai de l'assistant du 28/09 : « no_install_location ».
-                    extra = {'path': str(vibevoice_dir),
-                             'install_dir': str(vibevoice_dir)}
-
-                elif model_id.startswith('qwen3-asr-'):
-                    # HuggingFace hub format in qwen_asr/
-                    is_downloaded = _check_hf_model_downloaded(qwen_asr_dir, repo_id)
-                    name = repo_id.split('/')[-1]   # "Qwen3-ASR-0.6B" / "Qwen3-ASR-1.7B"
-                    fmt = 'safetensors'
-                    extra = {'path': str(qwen_asr_dir),
-                             'install_dir': str(qwen_asr_dir)}
-
-                elif config.get('engine') == 'nemo':
-                    # ASR NeMo (canary, parakeet — 2026-09-28) : snapshot HF dans le dossier de
-                    # famille DÉCLARÉ par le modèle ; poids = une archive `.nemo` (comptée par
-                    # `_WEIGHT_EXTS`, sinon le jugement commun les dirait « sans poids »).
-                    nemo_dir = Path(config['dir'])
-                    is_downloaded = _check_hf_model_downloaded(nemo_dir, repo_id)
-                    name = repo_id.split('/')[-1]
-                    fmt = 'nemo'
-                    extra = {'path': str(nemo_dir), 'install_dir': str(nemo_dir)}
-
-                elif model_id == 'pyannote-diarization':
-                    # La RECETTE (config.yaml, 0 octet de poids) ; ses poids sont ses
-                    # COMPONENTS déclarés. On CONSTATE sa présence par le helper commun,
-                    # comme les autres — jamais en devinant un nom de dossier (§5b). Recette :
-                    # aucun poids propre à exiger (`weights_required=False`, 2026-09-28).
-                    is_downloaded = _check_hf_model_downloaded(diarization_dir, repo_id,
-                                                               weights_required=False)
-                    name = "pyannote 3.1 (diarization)"
-                    fmt = 'pytorch'
-                    extra = {'path': str(diarization_dir),
-                             'install_dir': str(diarization_dir)}
-
-                elif config.get('type') == 'alignment':
-                    # Aligneur acoustique (étage B de l'alignement forcé) : même constat par le
-                    # helper commun, dans le dossier de la famille.
-                    is_downloaded = _check_hf_model_downloaded(Path(ALIGNMENT_DIR), repo_id)
-                    name = f"{repo_id.split('/')[-1]} (alignment)"
-                    fmt = 'safetensors'
-                    extra = {'path': str(ALIGNMENT_DIR),
-                             'install_dir': str(ALIGNMENT_DIR)}
-                else:
-                    # Whisper : le dépôt CTranslate2 que le moteur LIT (`platform_ref`, dérivé de
-                    # `whisper_backend.WHISPER_REPOS`), installé dans le dossier de famille comme
-                    # tout dépôt du Hub et constaté par le helper commun ; le modèle d'ORIGINE
-                    # (`openai/whisper-large-v3`) voyage avec lui, relation `quantized` (2026-11-05).
-                    # Du 02 au 05/11 la ligne gardait l'identité d'origine et DÉCLARAIT ses fichiers
-                    # un à un — un dépôt nommé, un autre tiré : la provenance mentait sur la source.
-                    from wama.common.backends.whisper_backend import (
-                        whisper_base_model, whisper_folder, whisper_snapshot_root,
-                    )
-                    short_id = config['model_id']
-                    is_downloaded = _check_hf_model_downloaded(whisper_folder(), repo_id)
-                    name = f"Whisper {short_id.capitalize()}"
-                    fmt = 'pt'
-                    extra = {'path': str(whisper_snapshot_root(short_id)) if is_downloaded else '',
-                             'install_dir': str(whisper_folder()), **whisper_base_model(short_id)}
+                # Dossier, nom, format : DÉCLARÉS par le modèle (2026-12-03) — cinq branches sur le
+                # préfixe de son nom ou sur son moteur jusque-là. `install_dir` (2026-09-28) est ce
+                # que `spec_for_catalog_row` exige pour le geste « Installer ».
+                folder = Path(config['dir'])
+                is_downloaded = _check_hf_model_downloaded(
+                    folder, repo_id, weights_required=config.get('weights_required', True))
+                name = config.get('name') or repo_id.split('/')[-1]
+                fmt = config.get('format') or 'safetensors'
+                weights_path = config.get('weights_path')
+                extra = {'path': (str(folder) if weights_path is None
+                                  else str(weights_path) if is_downloaded else ''),
+                         'install_dir': str(folder), **(config.get('extra_info') or {})}
 
                 # Capacités CANONIQUES — LUES sur `_cls` (lot 4b, 2026-08-20), la même classe
                 # backend qui sert déjà de « SOURCE UNIQUE » aux descriptions 60 lignes plus haut.
@@ -2401,19 +2316,14 @@ class ModelRegistry:
                     # Langues DÉCLARÉES par l'app (NeMo : les 25 européennes de la carte) — la
                     # sélection automatique filtre par elles ; « * » les aurait dits universels.
                     caps['languages'] = list(config['languages'])
-                if model_id == 'pyannote-diarization':
-                    # Sa TÂCHE n'est pas la transcription : il dit QUI parle et QUAND, il ne
-                    # produit aucun texte. Le déclarer 'transcription' le ferait remonter dans
-                    # les sélecteurs d'ASR — un modèle qui ment sur sa tâche est pire qu'absent.
-                    caps.update({'task': 'diarization', 'supports_diarization': True})
-                elif config.get('type') == 'alignment':
-                    # Même raison : il ne produit AUCUN texte, il date les mots d'un texte donné.
-                    # Ses langues sont celles de son alphabet (déclarées par l'app) — c'est par
-                    # sa TÂCHE et ses langues que l'appelant le choisit (`select_model`).
-                    # Modalités et entrées : celles que la tâche implique (`TASK_DEFAULT_INPUTS`).
+                # Sa TÂCHE, quand ce n'est pas la transcription (diarisation : QUI parle et QUAND ;
+                # alignement : l'heure des mots d'un texte donné) : ni l'une ni l'autre ne produit de
+                # texte — déclarées « transcription », elles remonteraient dans les sélecteurs d'ASR.
+                # C'est par sa tâche et ses langues que l'appelant la choisit (`select_model`) ;
+                # modalités et entrées : celles que la tâche implique (`TASK_DEFAULT_INPUTS`).
+                if config.get('type') != 'speech-to-text':
                     from wama.model_manager.models import default_inputs_for
-                    caps.update({'task': 'alignment', 'languages': list(config['languages']),
-                                 **default_inputs_for('alignment')})
+                    caps.update({'task': config['type'], **default_inputs_for(config['type'])})
 
                 self._models[f"transcriber:{model_id}"] = ModelInfo(
                     id=f"transcriber:{model_id}",
@@ -2892,9 +2802,7 @@ class ModelRegistry:
                     #   modalities = sortie audio ; task dérivé du type (music vs sfx) ;
                     #   languages=['en'] car l'encodeur texte AudioCraft (T5) est anglais → lang_routing
                     #   traduit FR→EN en entrée (fait établi, pas une invention).
-                    #   inputs_optional : appariement card↔modèles (INPUT_MODEL_MATCHING.md) —
-                    #   seul musicgen-melody accepte une mélodie de référence (conditionnement
-                    #   OPTIONNEL : il improvise sans).
+                    #   inputs_optional : appariement card↔modèles (INPUT_MODEL_MATCHING.md), déclaré.
                     # Ce que le MOTEUR déclare (la température, 2026-10-21) : la règle commune
                     # `apply_engine_flags`, celle des voix et des lignes prospectées.
                     # Un modèle qui chante prend des PAROLES (`add_flagged_inputs`, 2026-12-01).
@@ -2906,12 +2814,9 @@ class ModelRegistry:
                         # la mélodie n'est OPTIONNELLE que pour melody — c'est cette
                         # distinction requis/optionnel que l'appariement exploite.
                         'inputs_required': ['prompt'],
-                        # `work_audio` (2026-10-03, décision de Fabien) : MusicGen Melody fait
-                        # un COVER de l'audio fourni — sa mélodie (chroma, batterie et basse
-                        # retirées par DEMUCS) rejouée dans le style de la description. Le
-                        # morceau source est donc un fichier de TRAVAIL (ex-`reference_melody`).
-                        **({'inputs_optional': ['work_audio']}
-                           if model_id == 'musicgen-melody' else {}),
+                        # Un fichier de travail OPTIONNEL : déclaré par le modèle qui en prend un.
+                        **({'inputs_optional': list(config['inputs_optional'])}
+                           if config.get('inputs_optional') else {}),
                         # Le modèle chante-t-il ? DÉCLARÉ par l'app pour chacun (2026-11-05).
                         'supports_vocals': bool(config.get('supports_vocals')),
                         # Durée maximale d'une sortie — lue par l'écran (`cap_from` du réglage

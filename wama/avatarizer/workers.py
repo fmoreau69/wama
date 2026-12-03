@@ -27,26 +27,13 @@ from wama.common.services.resource_governor import vram_reservation
 from wama.common.utils.console_utils import push_console_line
 
 # Backends hors process (contrat commun BaseModelBackend) — le worker orchestre, ils executent.
-# Le MODÈLE porte son moteur ; le backend s'en dérive (2026-09-07). Résolution PARESSEUSE et
-# mémoïsée : les deux singletons étaient instanciés À L'IMPORT du module, depuis des classes
-# importées par chemin. Le job ne porte pas de version MuseTalk — le backend exécute la v1.5
-# (`--version v15`, `musetalkV15/`), d'où la clé de catalogue employée plus bas.
-_backends_resolus: dict = {}
+# Le MODÈLE porte son moteur ; le backend s'en dérive, son instance vient de la porte commune —
+# cette app en gardait son propre cache jusqu'au 2026-12-03.
+from wama.common.backends.manager import backend_instance_for_key
 
 #: Le modèle catalogue de l'avatar 3D (moteur `talkinghead`) — déclaré dans `model_config`.
 TALKINGHEAD_KEY = 'avatarizer:talkinghead'
 
-
-def _backend(catalog_key: str):
-    """Instance (singleton) du backend que le catalogue désigne pour `catalog_key`."""
-    if catalog_key not in _backends_resolus:
-        from wama.common.backends.manager import backend_for_key
-        classe = backend_for_key(catalog_key)
-        if classe is None:
-            raise RuntimeError(f"{catalog_key} : aucun backend résolu depuis le catalogue "
-                               "(ligne absente, ou sans moteur déclaré)")
-        _backends_resolus[catalog_key] = classe()
-    return _backends_resolus[catalog_key]
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +139,7 @@ def avatarizer_eta_key_size(job, duration: float = None, avatar_3d: bool = None)
         avatar_3d = is_3d_avatar(job)
     if duration is None:
         duration = _video_seconds(job)
-    key = 'avatarizer:talkinghead' if avatar_3d else 'avatarizer:fast'
+    key = TALKINGHEAD_KEY if avatar_3d else 'avatarizer:fast'
     return key, duration, 'video_sec'
 
 
@@ -341,9 +328,9 @@ def _animate(job, ctx):
                 raise ValueError(
                     f"{chosen.name} n'anime pas {nature}. Choisissez « auto » dans les réglages "
                     "de l'élément, ou le modèle qui accepte cet avatar.")
-        row = {'capabilities': chosen.capabilities, 'composition': chosen.composition} if chosen else {}
-        engine = ((row.get('composition') or {}).get('runtime') or {}).get('engine') or ''
-        avatar_3d = engine == 'talkinghead'
+        # Le rendu 3D part des MOTS (datés), l'animation d'une photo du seul audio : c'est l'avatar
+        # fourni qui le dit — le modèle tiré est l'un de ceux qui l'acceptent.
+        avatar_3d = avatar_token == 'work_object3d'
         _console(job.user_id, f"Modèle d'animation → {model_key} "
                               + ("(choisi dans les réglages)" if named
                                  else "(choisi d'après l'avatar fourni)"), 'info')
@@ -353,7 +340,8 @@ def _animate(job, ctx):
         # doit être riggé, au visage ARKit). Jugé sur le FICHIER, avant tout rendu : un maillage
         # TripoSR est refusé avec sa raison. Sans exigence déclarée (MuseTalk), rien n'est jugé.
         from wama.media_library.natures import INCOMPATIBLE, WARNING
-        state, reason = input_attribute_verdict(row.get('capabilities'), avatar_token, image_path)
+        state, reason = input_attribute_verdict(chosen.capabilities if chosen else None,
+                                                avatar_token, image_path)
         if state == INCOMPATIBLE:
             raise ValueError(
                 f"Cet objet 3D ne peut pas servir d'avatar parlant ({reason}). Il faut un "
@@ -453,7 +441,7 @@ def _animate(job, ctx):
                 # d'un bloc en sous-processus, ne montre rien avant la fin.
                 frames = _partial_frames(job, output_folder)
                 try:
-                    animated_video = _backend(model_key).process(
+                    animated_video = backend_instance_for_key(model_key, user=job.user).process(
                         avatar_path=image_path, audio_path=audio_path,
                         output_path=str(travail / 'talkinghead.mp4'),
                         text=job.text_content, words=words, language=lang,
@@ -464,7 +452,7 @@ def _animate(job, ctx):
                 _console(job.user_id, "Rendu TalkingHead terminé.", 'info')
             else:
                 _console(job.user_id, "MuseTalk : synchronisation labiale en cours…", 'info')
-                animated_video = _backend(model_key).process(
+                animated_video = backend_instance_for_key(model_key, user=job.user).process(
                     image_path=image_path,
                     audio_path=audio_path,
                     output_dir=str(travail),
@@ -549,7 +537,7 @@ def _codeformer(job, animated_copy, ctx):
     ctx.progress(20)
     started = _time.time()
     with work_dir(f'avatarizer_face{job.id}') as travail:
-        enhanced = _backend('avatarizer:codeformer').process(
+        enhanced = backend_instance_for_key('avatarizer:codeformer').process(
             animated_copy, str(travail), progress=lambda f: ctx.progress(20 + int(f * 70)))
         target = Path(animated_copy).parent / compose_output_name(
             app='avatarizer', model='codeformer',

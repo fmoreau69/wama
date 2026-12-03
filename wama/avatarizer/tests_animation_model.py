@@ -48,6 +48,10 @@ class NamedAnimationModelTest(TestCase):
         wav_dir.mkdir(parents=True, exist_ok=True)
         for p in (patch.object(workers, '_call_tts_service',
                                side_effect=lambda job: _silent_wav(wav_dir / f'tts{job.id}.wav')),
+                  # Un avatar 3D fait ÉCOUTER la voix : sans ceci, le vrai Whisper se chargeait sur la
+                  # carte et l'instance partagée restait résidente pour les tests suivants.
+                  patch('wama.common.utils.whisper_utils.transcribe_audio',
+                        side_effect=RuntimeError('no ASR in a test')),
                   # La connexion de test ne se ferme pas : le squelette commun la recycle en tête.
                   patch('wama.common.utils.task_skeleton.close_old_connections')):
             p.start()
@@ -59,7 +63,7 @@ class NamedAnimationModelTest(TestCase):
             tts_model='synthesizer:kokoro', avatar_source='upload',
             avatar_upload=_media(f'avatarizer/{self.user.id}/input/{avatar_name}'),
             animation_model=animation_model)
-        with patch.object(workers, '_backend', return_value=FakeRender()) as by_key, \
+        with patch.object(workers, 'backend_instance_for_key', return_value=FakeRender()) as by_key, \
                 patch('wama.common.utils.input_match.input_attribute_verdict',
                       return_value=(None, '')):
             workers.generate_avatar.apply(args=[job.id])

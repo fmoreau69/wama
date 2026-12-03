@@ -293,8 +293,7 @@ class ModelNotServed(RuntimeError):
 #: Instances UNE PAR CLASSE de backend — le cache commun `BackendManager` (singletons
 #: keep_loaded) : un moteur lourd (olmOCR, ~10 min de chargement) reste chargé d'un élément au
 #: suivant. ⚠ Par CLASSE, pas par clé (corrigé le 2026-10-09, première version par clé) : c'est
-#: l'usage établi (un moteur par instance au transcriber, le singleton olmOCR du reader, l'instance
-#: partagée des backends génériques de l'imager), et un moteur qui sert PLUSIEURS modèles (Qwen3-ASR
+#: l'usage établi (un moteur par instance au transcriber, le singleton olmOCR du reader), et un moteur qui sert PLUSIEURS modèles (Qwen3-ASR
 #: 0,6B / 1,7B, NeMo) change de modèle à son `load(model)` — une instance par clé en aurait chargé
 #: deux côte à côte sur le GPU (cohabitation déjà mesurée en incident, `transcriber/workers.py`).
 _INSTANCES_BY_CLASS = None

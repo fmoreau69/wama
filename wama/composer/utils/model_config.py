@@ -125,6 +125,10 @@ COMPOSER_MODELS = {
         'platform_ref': 'huggingface:facebook/musicgen-melody',
         'audiocraft_name': 'melody',
         'type': 'music',
+        # `work_audio` (2026-10-03, décision de Fabien) : il fait un COVER de l'audio fourni — sa mélodie
+        # (chroma, batterie et basse retirées par DEMUCS) rejouée dans le style de la description. Le
+        # morceau source est un fichier de TRAVAIL, optionnel : il improvise sans.
+        'inputs_optional': ['work_audio'],
         'vram_gb': 8,
         'description': 'MusicGen Melody — conditioned on a reference melody',
         'description_long': "MusicGen Melody (Meta AudioCraft): generation guided by a reference "

@@ -956,12 +956,10 @@ def resolve_entry(engine: str, model_id: str = '', entries=None,
     if len(exacts) == 1:
         return exacts[0]
     if len(exacts) > 1:
-        # ⚠ Cas MESURÉ sur l'imager : `DiffusersBackend` LISTE des modèles qu'il ROUTE vers un
-        # backend spécialisé — son propre code le dit (« Routed to flux2_klein_backend at
-        # generation time — listed here »). Le générique et le spécialisé déclarent donc le
-        # même modèle, et les deux ont raison : l'un est la porte, l'autre l'exécutant.
-        # Règle : LE PLUS SPÉCIFIQUE gagne (celui qui déclare le moins de modèles), parce que
-        # c'est lui qui exécute. Heuristique ASSUMÉE, et bornée : à égalité on rend None
+        # Un générique et un spécialisé qui déclarent le même modèle (vécu sur l'imager jusqu'au
+        # 2026-12-03 : `DiffusersBackend` listait les modèles de FLUX.2 Klein et de Qwen-Image,
+        # qu'il n'exécutait pas). Règle : LE PLUS SPÉCIFIQUE gagne (celui qui déclare le moins de
+        # modèles). Heuristique ASSUMÉE, et bornée : à égalité on rend None
         # plutôt que de tirer au sort — une erreur silencieuse coûte plus qu'un refus.
         exacts.sort(key=lambda e: len(e.supported_models))
         if len(exacts[0].supported_models) < len(exacts[1].supported_models):

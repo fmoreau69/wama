@@ -5963,3 +5963,48 @@ CPU : six pistes, 43,5 s.
   déclarées, pas des rôles) — ⏳ décision de Fabien, pas une dérive.
 - **Essais encore absents** : synthèse vocale (`TTSBackend`), OCR, `detect`, `audio-to-midi`,
   `image-to-score`. Un backend proposé pour ces tâches se valide sans exécution, et la page le dit.
+
+### Suite du 2026-12-03, soir — les moteurs nommés en dur : la carte, et le portage terminé
+
+> Fabien : « il faut vérifier en profondeur ce qui est des restes de portage. On a normalement déjà
+> tout porté partout et les modèles portent la connaissance de leurs moteurs. Je veux bien que tu
+> cartographies tout ça pour être sûr et sinon, on termine le portage. »
+
+La question posée à chaque endroit : *le code CHOISIT-il un moteur par son nom, alors que le modèle
+tiré le porte déjà ?*
+
+**✅ Porté ce soir** (`REMOVAL_LEDGER R280`)
+
+| où | ce qui nommait un moteur | ce qui le remplace |
+|---|---|---|
+| imager, image | un registre propre à l'app (quatre classes, un ordre de repli) | la porte commune `backend_instance_for_key` |
+| imager, vidéo | quatre familles aiguillées par le PRÉFIXE du nom du modèle, chacune avec ses règles d'images et de taille dans la tâche | la même porte ; le moteur DÉCLARE ses règles (`ImageGenerationBackend.video_params`) |
+| imager, faits du modèle | un if/elif sur le moteur | le module de la classe que le moteur désigne (`_engine_facts`) |
+| découverte du catalogue | transcriber (cinq branches sur le nom ou le moteur), describer, composer | `dir`, `name`, `format`, `inputs_optional`… déclarés par le modèle |
+| transcriber | quatre classes importées, une liste de priorité par nom | les moteurs des modèles que l'app déclare, dans leur ordre |
+| avatarizer | `engine == 'talkinghead'`, son propre cache d'instances | la NATURE de l'avatar fourni ; la porte commune |
+
+Défauts réels trouvés en portant, réparés dans le même geste : FLUX.2 Klein ne se disait jamais
+chargé (aucun déchargement commun ne l'atteignait) ; `DiffusersBackend.unload()` ne libérait rien (le
+pipeline restait dans un cache de module) ; le pipeline image→image d'un ancien modèle pouvait
+resservir après un changement de modèle ; un modèle de l'imager que rien ne servait partait au moteur
+« par défaut » au lieu de s'arrêter.
+
+**Légitime, laissé** : un outil nommé, pas un modèle (moteur PDF de pandoc, décodeur audio) ; le
+service de voix (`common/tts/service.py`), qui HÉBERGE ses moteurs hors de Django et reçoit le moteur
+de l'appelant ; les faits qu'une découverte lit dans le module d'un moteur (liste de fichiers, dépôts) ;
+les sondes de mesure d'UN moteur (`probe_fastwan`).
+
+**⏳ Reste, déclaré** (`NoEngineNamedInADispatchTest.DECLARED_GAPS`, qui ne peut que baisser)
+- émotions du Face Analyzer (`emotions.py`, `fer` / `deepface`) : le choix vient d'un select écrit à la
+  main dans ses pages ; il tombe avec le passage de ses réglages au schéma ;
+- dictée en direct du transcriber (`views.py`) : le relevé étiquette « whisper » le moteur local ;
+- anonymizer (`tasks.py`) : une NOTE qui regarde quel détecteur a écrit le document — pas un choix.
+
+Hors de la garde (une clé de modèle, pas un moteur) : la card audio de l'enhancer affiche Force / NFE
+pour la seule clé `enhancer:resemble` et « Rapide » pour tout le reste, Voice Isolator compris
+(`_audio_card.html:43`) — à remplacer par une règle commune des puces : masquer un réglage que le
+moteur ne lit pas (`cap_from` « reads », déjà déclaré au schéma).
+
+**⏳ Décision de Fabien** : retirer `imaginairy_backend.py` — plus aucun appelant, sa librairie ne
+s'importe plus.

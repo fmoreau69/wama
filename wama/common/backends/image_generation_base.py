@@ -169,6 +169,71 @@ class ImageGenerationBackend(BaseModelBackend):
     #: cogvideox, ltx, mochi, wan, hunyuan) : la fiche le dit (`params` ∋ `seed`).
     reads_seed = True
 
+    # ── VIDÉO : ce que la FAMILLE impose, déclaré par le moteur qui la pilote (2026-12-03) ──────
+    # La tâche de l'imager l'écrivait par famille, aiguillée sur le PRÉFIXE du nom du modèle
+    # (`startswith('ltx-')`…) : un modèle vidéo d'une autre source tombait dans la branche « Wan ».
+    # Les faits du MODÈLE (cadence, plafond d'images, taille native) restent dans SA déclaration.
+    #: Classe de paramètres d'un moteur VIDÉO (dataclass) — None : ce moteur ne rend que des images.
+    PARAMS = None
+    #: Grille temporelle : le moteur rend `k × FRAME_STEP + 1` images (compression de son VAE).
+    #: 1 : n'importe quel nombre.
+    FRAME_STEP: int = 1
+    #: Vers la grille : au plus proche, ou toujours en dessous.
+    FRAMES_ROUND_DOWN: bool = False
+    #: Largeur et hauteur sont des multiples de ce pas (arrondies en dessous).
+    SIZE_STEP: int = 1
+    #: Ce moteur ne rend qu'à la taille NATIVE du modèle : la taille demandée est sans effet.
+    NATIVE_SIZE_ONLY: bool = False
+
+    @classmethod
+    def video_frames(cls, seconds: float, fps: int) -> int:
+        """Le nombre d'images de `seconds` à `fps`, ramené sur la grille du moteur — un pas au moins."""
+        raw, step = int(seconds * fps), max(1, int(cls.FRAME_STEP))
+        if step == 1:
+            return max(1, raw)
+        k = (raw - 1) // step if cls.FRAMES_ROUND_DOWN else round((raw - 1) / step)
+        return step * max(1, k) + 1
+
+    @classmethod
+    def video_size(cls, model: str, requested, native=None) -> tuple:
+        """La taille que le moteur rendra pour `requested` : la native s'il n'en connaît pas d'autre
+        (`NATIVE_SIZE_ONLY`, sinon le défaut de ses paramètres), alignée sur `SIZE_STEP`, et ramenée
+        sous le plafond que SA table donne à ce modèle (`SUPPORTED_MODELS[model]['max_size']`)."""
+        import sys
+        if cls.NATIVE_SIZE_ONLY:
+            return tuple(native) if native else (cls.PARAMS.width, cls.PARAMS.height)
+        step = max(1, int(cls.SIZE_STEP))
+        width, height = (int(side) // step * step for side in requested)
+        # La table vit sur la classe, ou au niveau du module (la double lecture de l'inventaire).
+        table = (cls.SUPPORTED_MODELS
+                 or getattr(sys.modules.get(cls.__module__), 'SUPPORTED_MODELS', None) or {})
+        info = table.get(model)
+        ceiling = info.get('max_size') if isinstance(info, dict) else None
+        if ceiling and (width > ceiling[0] or height > ceiling[1]):
+            scale = min(ceiling[0] / width, ceiling[1] / height)
+            width, height = (int(side * scale) // step * step for side in (width, height))
+        return width, height
+
+    @classmethod
+    def video_params(cls, *, model: str, seconds: float, size, fps=None, native_size=None,
+                     negative_prompt=None, **offered):
+        """Les paramètres d'UN passage vidéo, dans la classe que ce moteur déclare (`PARAMS`) : la
+        demande de la card (durée, taille) traduite par ce que le moteur sait rendre, et les valeurs
+        offertes passées PAR LEUR NOM — seules celles que la classe connaît (la règle de
+        `manager.run_contract` : un moteur texte→vidéo n'a pas d'image de référence).
+
+        `fps` : la cadence que le modèle déclare ; sans elle, celle de la classe. Un prompt négatif
+        VIDE laisse jouer celui de la classe quand elle en a un."""
+        import dataclasses
+        fps = int(fps or cls.PARAMS.fps)
+        width, height = cls.video_size(model, size, native_size)
+        if negative_prompt or not getattr(cls.PARAMS, 'negative_prompt', None):
+            offered['negative_prompt'] = negative_prompt
+        offered.update(model=model, width=width, height=height, fps=fps,
+                       num_frames=cls.video_frames(seconds, fps))
+        known = {field.name for field in dataclasses.fields(cls.PARAMS)}
+        return cls.PARAMS(**{name: value for name, value in offered.items() if name in known})
+
     def __init__(self):
         self._loaded = False
         self._device = None

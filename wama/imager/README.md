@@ -10,21 +10,22 @@ avec fichiers de référence, mots-clés imposés, enrichissement de prompt ✨ 
 
 ## Architecture réelle : des backends interchangeables
 
-Les backends vivent au **substrat** (`wama/common/backends/`) — `wama/imager/backends/` ne garde
-que `manager.py`. **Le modèle porte son moteur** : la classe d'un modèle se DÉRIVE du catalogue
-(`backend_for_key`, `wama/common/backends/manager.py`, appelé par `tasks.py:55-58` pour l'image et
-`:647-648` pour la vidéo). Le manager de l'app (`backends/manager.py:36-65`) n'enregistre que les
-génériques partagés (diffusers, imaginairy) et les dédiés image (Qwen, FLUX.2 Klein) ;
-**`diffusers` est le défaut**. *(Corrigé le 2026-10-31 : ce paragraphe disait « la génération passe
-par `wama/imager/backends/` — une dizaine de moteurs derrière un manager commun ».)*
+Les backends vivent au **substrat** (`wama/common/backends/`) ; l'app n'en nomme aucun. **Le modèle
+porte son moteur** : la classe se DÉRIVE du catalogue, l'instance vient de la porte commune
+(`backend_instance_for_key`, appelée par `tasks._image_backend_for` pour l'image ET la vidéo), et un
+seul générateur reste chargé (`unload_live_backends(contract=…, keep=…)`). Ce qu'un moteur vidéo
+attend (nombre d'images, taille, cadence, réglages) est DÉCLARÉ par sa classe
+(`image_generation_base` : `video_params`, `FRAME_STEP`, `SIZE_STEP`…). Aucun moteur « par défaut » :
+un modèle que rien ne sert arrête la card en le disant. *(2026-12-03 : le registre propre à l'app,
+`wama/imager/backends/`, est retiré — `REMOVAL_LEDGER R280`.)*
 
 | Backend (`wama/common/backends/`) | Domaine |
 |---|---|
-| `diffusers_backend` | images (SDXL, Qwen-Image, Hunyuan…) — **défaut** |
+| `diffusers_backend` | images (SDXL, SD 1.5, Hunyuan, FLUX…) |
 | `qwen_image_backend`, `flux2_klein_backend` | images spécialisées (édition, logos) |
 | `wan_video_backend`, `ltx_video_backend`, `cogvideox_backend`, `mochi_backend` | **vidéo** (t2v, i2v) |
 | `hunyuan_video_backend` | vidéo — **déclaré `DEPRECATED`** (aucun modèle HunyuanVideo au catalogue, conservé comme exemple : `hunyuan_video_backend.py:132`) |
-| `imaginairy_backend` | historique, conservé comme moteur optionnel |
+| `imaginairy_backend` | **déclaré `DEPRECATED`** — plus aucun appelant, librairie non importable |
 
 **Sources vivantes — ne pas recopier de listes de modèles ici** (elles dérivent, c'est ce qui a
 tué l'ancien README) :

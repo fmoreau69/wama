@@ -74,3 +74,82 @@ class GenerationParamsContractTest(SimpleTestCase):
                               encoding='utf-8')
             found = _violations(broken, shared)
         self.assertTrue(any('num_inference_steps' in f for f in found), found)
+
+
+class VideoParamsAreDeclaredByTheEngineTest(SimpleTestCase):
+    """What a video FAMILY imposes (grid of frames, step or fixity of the size, ceiling of a variant)
+    is declared by its engine and applied by `ImageGenerationBackend.video_params` (2026-12-03). The
+    task of the imager wrote it by family, dispatched on the PREFIX of the model name : a video model
+    of another source fell into the branch of another engine."""
+
+    def _engines(self):
+        """Every engine of the substrate that declares video parameters."""
+        import importlib
+
+        from wama.common.backends.image_generation_base import ImageGenerationBackend
+        engines = []
+        for path in sorted(BACKENDS.glob('*_backend.py')):
+            if 'PARAMS' not in path.read_text(encoding='utf-8'):
+                continue
+            module = importlib.import_module(f'wama.common.backends.{path.stem}')
+            engines += [c for c in vars(module).values()
+                        if isinstance(c, type) and issubclass(c, ImageGenerationBackend)
+                        and c.__module__ == module.__name__ and c.PARAMS is not None]
+        return engines
+
+    def test_every_video_engine_turns_a_request_into_its_own_parameters(self):
+        engines = self._engines()
+        self.assertGreaterEqual(len(engines), 5)
+        for engine in engines:
+            for seconds in (0.1, 1, 5, 6.5, 15):
+                with self.subTest(engine=engine.__name__, seconds=seconds):
+                    params = engine.video_params(
+                        model='x', seconds=seconds, size=(1280, 720), prompt='a fox',
+                        negative_prompt='', seed=3, guidance_scale=2.5, num_inference_steps=7,
+                        reference_image='/in.png', generation_mode='txt2vid')
+                    self.assertIsInstance(params, engine.PARAMS)
+                    self.assertEqual(('a fox', 3, 7), (params.prompt, params.seed,
+                                                       params.num_inference_steps))
+                    self.assertEqual(2.5, getattr(params, 'guidance_scale', None)
+                                     or getattr(params, 'cfg_scale', None), 'the guidance is received')
+                    self.assertEqual(1 % engine.FRAME_STEP, params.num_frames % engine.FRAME_STEP)
+                    self.assertGreaterEqual(params.num_frames, 1)
+                    if not engine.NATIVE_SIZE_ONLY:
+                        self.assertEqual((0, 0), (params.width % engine.SIZE_STEP,
+                                                  params.height % engine.SIZE_STEP))
+
+    def test_the_models_of_the_parc_keep_what_the_task_applied(self):
+        """Duration asked, size asked → what each model was given BEFORE the declaration (the
+        branches of `imager/tasks.py` at 7f4ba39e0), read on its real declaration."""
+        from wama.common.backends.cogvideox_backend import CogVideoXBackend
+        from wama.common.backends.ltx_video_backend import LTXVideoBackend
+        from wama.common.backends.mochi_backend import MochiBackend
+        from wama.common.backends.wan_video_backend import WanVideoBackend
+        from wama.common.utils.model_capabilities import (resolution_bounds,
+                                                          video_caps_from_declaration)
+        from wama.common.utils.model_declarations import declaration_for
+        before = [
+            (CogVideoXBackend, 'cogvideox-5b-i2v', 5, (1280, 720), (720, 480, 41, 8)),
+            (CogVideoXBackend, 'cogvideox-5b-i2v', 6, (832, 480), (720, 480, 49, 8)),
+            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled', 5, (1280, 720), (1280, 704, 113, 24)),
+            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled', 15, (832, 480), (832, 480, 353, 24)),
+            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled-fp8', 5, (1280, 720), (768, 416, 113, 24)),
+            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled-fp8', 5, (832, 480), (736, 416, 113, 24)),
+            (MochiBackend, 'mochi-1-preview', 2, (1280, 720), (848, 480, 60, 30)),
+            (WanVideoBackend, 'fastwan-2.2-ti2v-5b', 5, (1280, 720), (1280, 720, 121, 24)),
+        ]
+        for engine, model, seconds, size, expected in before:
+            with self.subTest(model=model, seconds=seconds, size=size):
+                declared = declaration_for(f'imager:{model}')
+                self.assertTrue(declared, 'the model is still declared')
+                caps = video_caps_from_declaration(declared, [])
+                params = engine.video_params(model=model, seconds=seconds, size=size, prompt='p',
+                                             fps=caps.get('fps'),
+                                             native_size=resolution_bounds(caps)['native'])
+                self.assertEqual(expected, (params.width, params.height, params.num_frames, params.fps))
+
+    def test_an_empty_negative_prompt_leaves_the_one_of_the_engine(self):
+        from wama.common.backends.ltx_video_backend import LTXVideoBackend
+        ask = dict(model='x', seconds=1, size=(704, 480), prompt='p')
+        self.assertIn('blurry', LTXVideoBackend.video_params(negative_prompt='', **ask).negative_prompt)
+        self.assertEqual('rain', LTXVideoBackend.video_params(negative_prompt='rain', **ask).negative_prompt)

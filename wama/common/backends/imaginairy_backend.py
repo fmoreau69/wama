@@ -30,11 +30,9 @@ class ImaginAiryBackend(ImageGenerationBackend):
     ENGINE = 'imaginairy'
     DEPRECATED = ("3 de ses 4 modèles ont quitté le catalogue (openjourney-v4, "
                   "dreamlike-art-2, stable-diffusion-2-1 — retirés comme obsolètes 2022-2023) "
-                  "et le 4ᵉ résout DiffusersBackend ; conservé comme REPLI historique de "
-                  "l'imager (le manager le propose encore quand diffusers manque) et comme "
-                  "exemple de backend à API tierce non-diffusers. ⚠ Sa liste `SUPPORTED_MODELS` "
-                  "est périmée aux trois quarts : la corriger ou retirer le backend est une "
-                  "décision, pas un ménage.")
+                  "et le 4ᵉ résout DiffusersBackend. Plus aucun appelant depuis le 2026-12-03 "
+                  "(l'imager ne tient plus de registre de moteurs, donc plus de repli), et la "
+                  "librairie ne s'importe plus : le retirer est une décision de Fabien.")
     REQUIRED_PACKAGES = ['torch', 'imaginairy']
     name = "imaginairy"
     display_name = "imaginAIry (Legacy)"

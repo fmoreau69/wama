@@ -94,6 +94,8 @@ class CogVideoXBackend(ImageGenerationBackend):
     OFFLOADS = True   # composants déchargés vers le processeur (cf. BaseModelBackend.OFFLOADS)
     #: Classe de PARAMÈTRES déclarée par le backend (2026-09-07) — lue sur la classe RÉSOLUE.
     PARAMS = CogVideoXParams
+    FRAME_STEP = 4              # 4k+1 images : 5 s → 41, 6 s → 49 (à 8 i/s)
+    NATIVE_SIZE_ONLY = True     # 720×480, sa résolution d'entraînement
     REQUIRED_PACKAGES = ['torch', 'diffusers']
     name = "cogvideox"
     display_name = "CogVideoX"

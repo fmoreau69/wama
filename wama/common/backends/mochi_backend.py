@@ -83,6 +83,7 @@ class MochiBackend(ImageGenerationBackend):
     OFFLOADS = True   # composants déchargés vers le processeur (cf. BaseModelBackend.OFFLOADS)
     #: Classe de PARAMÈTRES déclarée par le backend (2026-09-07) — lue sur la classe RÉSOLUE.
     PARAMS = MochiParams
+    NATIVE_SIZE_ONLY = True     # 848×480
     REQUIRED_PACKAGES = ['torch', 'diffusers']
     name = "mochi"
     display_name = "Mochi-1"

@@ -15,7 +15,9 @@ from pathlib import Path
 
 from django.conf import settings
 
-from wama.common.backends.whisper_backend import WHISPER_REPOS
+from wama.common.backends.whisper_backend import (
+    WHISPER_REPOS, whisper_base_model, whisper_folder, whisper_snapshot_root,
+)
 from wama.common.external_sources import hf_platform_ref
 
 # =============================================================================
@@ -43,6 +45,10 @@ CANARY_DIR = MODEL_PATHS.get('speech', {}).get('canary',
 PARAKEET_DIR = MODEL_PATHS.get('speech', {}).get('parakeet',
     settings.AI_MODELS_DIR / "models" / "speech" / "parakeet-tdt-0.6b-v3")
 
+# Diarisation (la recette pyannote et ses composants)
+DIARIZATION_DIR = MODEL_PATHS.get('speech', {}).get('diarization',
+    settings.AI_MODELS_DIR / "models" / "speech" / "diarization")
+
 # Ensure directories exist
 Path(CANARY_DIR).mkdir(parents=True, exist_ok=True)
 Path(PARAKEET_DIR).mkdir(parents=True, exist_ok=True)
@@ -54,6 +60,11 @@ Path(ALIGNMENT_DIR).mkdir(parents=True, exist_ok=True)
 # MODEL DEFINITIONS
 # =============================================================================
 
+# Ce qu'un modèle DÉCLARE pour sa découverte (`model_registry._discover_transcriber_models`, qui
+# l'aiguillait sur le PRÉFIXE du nom jusqu'au 2026-12-03) :
+#   `dir`     dossier de famille (découverte et installation) ;
+#   `type`    sa tâche au catalogue ('speech-to-text' → transcription, 'diarization', 'alignment') ;
+#   `name`    nom affiché — absent : le nom du dépôt ; `format` — absent : 'safetensors'.
 TRANSCRIBER_MODELS = {
     # UN SEUL moteur Whisper exposé par l'app (backend faster-whisper, modèle large-v3).
     # Les 5 variantes de taille (tiny/base/small/medium/large) étaient des stubs anglais jamais
@@ -73,6 +84,13 @@ TRANSCRIBER_MODELS = {
         'engine': 'faster-whisper',
         'type': 'speech-to-text',
         'size_gb': 2.87,
+        'dir': whisper_folder(),
+        'name': 'Whisper Large-v3',
+        'format': 'pt',
+        # Là où le moteur LIT le dépôt, une fois installé — et son modèle d'ORIGINE (relation
+        # `quantized`), que la ligne porte avec elle.
+        'weights_path': whisper_snapshot_root('large-v3'),
+        'extra_info': whisper_base_model('large-v3'),
     },
 }
 
@@ -83,6 +101,8 @@ VIBEVOICE_MODELS = {
         'engine': 'vibevoice',
         'platform_ref': 'huggingface:microsoft/VibeVoice-ASR',
         'type': 'speech-to-text',
+        'dir': VIBEVOICE_DIR,
+        'name': 'VibeVoice ASR',
         'size_gb': 18,
         'vram_gb': 16,
         # Description ABSENTE : tirée de la CLASSE backend (VibeVoiceBackend) par la découverte
@@ -103,6 +123,7 @@ QWEN_ASR_MODELS = {
         'model_id': 'Qwen/Qwen3-ASR-0.6B',
         'platform_ref': 'huggingface:Qwen/Qwen3-ASR-0.6B',
         'type': 'speech-to-text',
+        'dir': QWEN_ASR_DIR,
         'size_gb': 1.5,
         'vram_gb': 2,
         # Description PAR-MODÈLE (2 tailles pour un même moteur) — la VRAM vient du catalogue
@@ -118,6 +139,7 @@ QWEN_ASR_MODELS = {
         'model_id': 'Qwen/Qwen3-ASR-1.7B',
         'platform_ref': 'huggingface:Qwen/Qwen3-ASR-1.7B',
         'type': 'speech-to-text',
+        'dir': QWEN_ASR_DIR,
         'size_gb': 3.5,
         'vram_gb': 4,
         'description': 'Qwen3-ASR 1.7B — accurate, context biasing, 30 languages',
@@ -142,6 +164,7 @@ NEMO_ASR_MODELS = {
         'size_gb': 6.4,
         'vram_gb': 7.6,
         'dir': CANARY_DIR,
+        'format': 'nemo',
         'description': 'Canary 1B v2 (NVIDIA) — 25 European languages, best open model on the French benchmark',
         'languages': list(NEMO_LANGUAGES),
     },
@@ -153,6 +176,7 @@ NEMO_ASR_MODELS = {
         'size_gb': 2.5,
         'vram_gb': 3,
         'dir': PARAKEET_DIR,
+        'format': 'nemo',
         'description': 'Parakeet TDT 0.6B v3 (NVIDIA) — very fast, 25 languages, language detected',
         'languages': list(NEMO_LANGUAGES),
     },
@@ -181,6 +205,10 @@ DIARIZATION_MODELS = {
         'model_id': 'pyannote/speaker-diarization-3.1',
         'platform_ref': 'huggingface:pyannote/speaker-diarization-3.1',
         'type': 'diarization',
+        'dir': DIARIZATION_DIR,
+        'name': 'pyannote 3.1 (diarization)',
+        'format': 'pytorch',
+        'weights_required': False,      # une RECETTE : ses poids sont ses composants
         'size_gb': 0.032,
         'description': "pyannote 3.1 — diarisation (who speaks, and when)",
         'composition': {
@@ -207,6 +235,8 @@ ALIGNMENT_MODELS = {
         'model_id': 'jonatasgrosman/wav2vec2-large-xlsr-53-french',
         'platform_ref': 'huggingface:jonatasgrosman/wav2vec2-large-xlsr-53-french',
         'type': 'alignment',
+        'dir': ALIGNMENT_DIR,
+        'name': 'wav2vec2-large-xlsr-53-french (alignment)',
         'size_gb': 1.26,
         'vram_gb': 2,
         'languages': ['fr'],

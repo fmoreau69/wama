@@ -145,12 +145,17 @@ def _catalog_keys_of_instance(instance) -> list:
         return []
 
 
-def unload_live_backends(model_key: Optional[str] = None, exclude_sources=None) -> int:
+def unload_live_backends(model_key: Optional[str] = None, exclude_sources=None, *,
+                         contract=None, keep=None) -> int:
     """Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
 
     `model_key` : seulement ceux qui tiennent ce modèle du catalogue.
     `exclude_sources` : épargne ceux dont une clé porte l'une de ces sources (`anonymizer`…) —
     le propriétaire d'une inférence en cours ne se décharge pas lui-même.
+    `contract` : seulement les instances de cette classe de contrat ; `keep` : l'instance à garder.
+    Ensemble, ils tiennent UN seul résident par contrat (générateurs d'images, 2026-12-03) : un
+    moteur en déchargement garde ses poids (12 à 40 Go) dans la mémoire de la MACHINE, que le
+    gouverneur de la carte ne mesure pas.
     Une instance dont la clé n'est pas résolue n'est ni visée par `model_key` (on ne décharge
     pas au hasard) ni épargnée par `exclude_sources` (rien ne dit qu'elle est au propriétaire).
     """
@@ -158,6 +163,8 @@ def unload_live_backends(model_key: Optional[str] = None, exclude_sources=None) 
     freed = 0
     for instance in list(_LIVE_BACKENDS):
         try:
+            if instance is keep or (contract is not None and not isinstance(instance, contract)):
+                continue
             if not getattr(instance, 'is_loaded', True):
                 continue
             if model_key is not None or exclude:

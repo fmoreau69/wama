@@ -747,44 +747,61 @@ class CatalogKeyModelTest(TestCase):
 
 
 class LaunchDispatchTest(TestCase):
-    """The class DERIVES from the model's declared engine (`backend_for_key`) — no list of name
-    prefixes any more. What the launch does with each outcome."""
+    """The class DERIVES from the model's declared engine, the instance comes from the COMMON door
+    (`backend_instance_for_key`) — the app holds no registry of engines. What the launch does with
+    each outcome."""
 
-    def _dispatch(self, model_key, resolved, generic=False):
+    def _dispatch(self, model_key, resolved):
         from unittest.mock import patch
         from wama.imager import tasks
-        shared = object()
-        with patch('wama.common.backends.manager.backend_for_key', return_value=resolved), \
-                patch('wama.imager.backends.get_backend', return_value=shared), \
-                patch('wama.imager.backends.manager.is_generic_backend', return_value=generic):
-            backend, error = tasks._image_backend_for(model_key)
-        return backend, error, shared
+        with patch('wama.common.backends.manager.backend_for_key', return_value=resolved):
+            return tasks._image_backend_for(model_key)
 
-    def test_an_unresolved_key_of_another_source_stops_and_says_so(self):
-        backend, error, _ = self._dispatch('huggingface:Org/Img', None)
-        self.assertIsNone(backend)
-        self.assertIn('huggingface:Org/Img', error)
+    @staticmethod
+    def _engine(name, available=True):
+        from wama.common.backends.image_generation_base import ImageGenerationBackend
 
-    def test_an_unresolved_imager_model_keeps_the_historical_generic_backend(self):
-        backend, error, shared = self._dispatch('imager:sdxl', None)
-        self.assertIs(shared, backend)
+        def load(self, model_name=None):
+            self._loaded = True
+            return True
+
+        def unload(self):
+            self._loaded = False
+        return type(name, (ImageGenerationBackend,), {
+            'is_available': classmethod(lambda cls: available), 'load': load, 'unload': unload,
+            'generate': lambda self, params, progress_callback=None: None})
+
+    def test_an_unresolved_model_stops_and_says_so_whatever_its_source(self):
+        """An unresolved « imager: » model went to a « default » engine until 2026-12-03."""
+        for key in ('huggingface:Org/Img', 'imager:sdxl'):
+            with self.subTest(key=key):
+                backend, error = self._dispatch(key, None)
+                self.assertIsNone(backend)
+                self.assertIn(key, error)
+
+    def test_the_instance_is_shared_between_tasks_and_carries_the_key(self):
+        engine = self._engine('SharedEngine')
+        first, error = self._dispatch('imager:sdxl', engine)
         self.assertIsNone(error)
+        again, _ = self._dispatch('huggingface:Org/Img', engine)
+        self.assertIs(first, again, 'the pipeline stays warm between tasks')
+        self.assertEqual('huggingface:Org/Img', again.catalogue_key)
 
-    def test_a_generic_class_is_served_as_the_shared_instance(self):
-        backend, _, shared = self._dispatch('imager:sdxl', type('Diffusers', (), {}), generic=True)
-        self.assertIs(shared, backend, 'the generic pipeline stays warm between tasks')
-
-    def test_a_dedicated_class_is_instantiated(self):
-        dedicated = type('Dedicated', (), {'is_available': staticmethod(lambda: True)})
-        backend, error, _ = self._dispatch('huggingface:Org/Img', dedicated)
-        self.assertIsInstance(backend, dedicated)
-        self.assertIsNone(error)
-
-    def test_an_unavailable_dedicated_class_is_named_in_the_error(self):
-        dedicated = type('Dedicated', (), {'is_available': staticmethod(lambda: False)})
-        backend, error, _ = self._dispatch('huggingface:Org/Img', dedicated)
+    def test_an_unavailable_engine_is_named_in_the_error(self):
+        backend, error = self._dispatch('huggingface:Org/Img', self._engine('AbsentEngine', False))
         self.assertIsNone(backend)
-        self.assertIn('Dedicated', error)
+        self.assertIn('AbsentEngine', error)
+
+    def test_one_generator_is_resident_the_one_that_serves(self):
+        """The common door keeps every class loaded ; an offloading engine holds 12 to 40 GB of the
+        MACHINE's memory, which the governor of the card does not measure."""
+        first, _ = self._dispatch('imager:a', self._engine('FirstEngine'))
+        first.load('a')
+        self._dispatch('imager:a', type(first))
+        self.assertTrue(first.is_loaded, 'the same engine keeps its model from one task to the next')
+        second, _ = self._dispatch('imager:b', self._engine('SecondEngine'))
+        self.assertFalse(first.is_loaded, 'another engine takes the place')
+        self.assertIsNot(first, second)
 
 
 class AutoModelReturnsKeysTest(TestCase):

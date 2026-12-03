@@ -2376,8 +2376,9 @@ source — donc **muets pour tout select à clés entières** (synthesizer, avat
 son `options_query`) et indexée sous les deux formes. *Une brique jugée sur un seul consommateur
 ne dit rien des suivants.*
 
-Restent, assumés : le `BackendManager` propre à l'imager (distinct du `BackendManager` commun) ;
-pas de prévision « auto » sous les deux selects — une liste multi-tâches se tait plutôt que
+~~Restent, assumés : le `BackendManager` propre à l'imager (distinct du `BackendManager` commun) ;~~
+→ retiré le 2026-12-03 (`REMOVAL_LEDGER R280`, carte des moteurs : `PROSPECTION_PIPELINE` « Suite du
+2026-12-03, soir »). Reste, assumé : pas de prévision « auto » sous les deux selects — une liste multi-tâches se tait plutôt que
 d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
 
 ##### ✅ Étape ⑦ LIVRÉE le 2026-09-30 — le transcriber, au grain MODÈLE (décision de Fabien)

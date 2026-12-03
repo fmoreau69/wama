@@ -312,30 +312,6 @@ def ensure_yolo_directories():
             (type_dir / specialty).mkdir(parents=True, exist_ok=True)
 
 
-def infer_model_type(model_name: str) -> str:
-    """
-    Infer YOLO model type from model name.
-
-    Args:
-        model_name: Name of the model file (e.g., 'yolo11n-seg.pt')
-
-    Returns:
-        Model type string ('detect', 'segment', 'pose', 'classify', 'obb')
-    """
-    if '-seg' in model_name:
-        return 'segment'
-    elif '-pose' in model_name:
-        return 'pose'
-    elif '-cls' in model_name:
-        return 'classify'
-    elif '-obb' in model_name:
-        return 'obb'
-    elif any(x in model_name for x in ['yolov', 'yolo1']):
-        return 'detect'
-
-    return 'detect'  # Default
-
-
 def get_model_path(model_type: str, model_name: str, specialty: str = None) -> Path:
     """
     Get the full path for a YOLO model.
