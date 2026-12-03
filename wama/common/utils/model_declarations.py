@@ -50,9 +50,12 @@ def declarations(source: str) -> dict:
     """TOUTES les déclarations de modèle de l'app `source` (`{model_id: dict}`), `{}` si l'app
     n'existe pas ou ne suit pas la convention. Ajoutée le 2026-09-26 pour qu'un test générique
     parcoure les déclarations de TOUTES les apps au lieu d'une liste de modules écrite à la main
-    (`tests_model_anatomy`) — la même convention, un seul endroit."""
+    (`tests_model_anatomy`) — la même convention, un seul endroit. Une JUMELLE lit celles de sa
+    source (`sandbox.declaring_app`, comme le catalogue) : sa copie garde le nom `<APP>_MODELS`."""
     if not source:
         return {}
+    from wama.common.sandbox import declaring_app
+    source = declaring_app(source)
     try:
         module = importlib.import_module(f'{_app_package(source)}.utils.model_config')
     except Exception as e:

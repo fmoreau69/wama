@@ -1263,6 +1263,17 @@ class TwinRegistriesInjectedTest(SimpleTestCase):
             self.assertEqual('describer', sandbox.declaring_app('describer_01'))
         self.assertEqual('describer', sandbox.declaring_app('describer'))
 
+    def test_the_models_of_a_twin_are_those_of_its_source(self):
+        """A copied module asks by the label of the TWIN : `transcriber_01` had no engine left the
+        day its manager derived them from the models of the app (2026-12-03)."""
+        from wama.common import sandbox
+        from wama.common.utils.model_declarations import declarations
+        source = declarations('transcriber')
+        self.assertTrue(source, 'vacuous: the source has no model')
+        with patch.object(sandbox, 'twin_source', return_value='transcriber'):
+            self.assertIs(source, declarations('transcriber_99'))
+        self.assertEqual({}, declarations('transcriber_99'), 'the counter-proof: no such twin')
+
 
 class TwinStaticFollowsItsSourceTest(SimpleTestCase):
     """No `substitute` target covered `static/` (no JS template) : a twin's JS stayed the copy of

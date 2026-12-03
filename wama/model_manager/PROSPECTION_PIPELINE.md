@@ -5988,7 +5988,9 @@ Défauts réels trouvés en portant, réparés dans le même geste : FLUX.2 Klei
 chargé (aucun déchargement commun ne l'atteignait) ; `DiffusersBackend.unload()` ne libérait rien (le
 pipeline restait dans un cache de module) ; le pipeline image→image d'un ancien modèle pouvait
 resservir après un changement de modèle ; un modèle de l'imager que rien ne servait partait au moteur
-« par défaut » au lieu de s'arrêter.
+« par défaut » au lieu de s'arrêter. Et une jumelle qui lisait les modèles déclarés par SON nom n'en
+trouvait aucun (`transcriber_01`, sans moteur) : `model_declarations.declarations` lit désormais ceux de
+sa source (`sandbox.declaring_app`), comme le catalogue.
 
 **Légitime, laissé** : un outil nommé, pas un modèle (moteur PDF de pandoc, décodeur audio) ; le
 service de voix (`common/tts/service.py`), qui HÉBERGE ses moteurs hors de Django et reçoit le moteur
