@@ -5922,3 +5922,44 @@ jumelles aussi.
 **✅ Un garde rouge depuis l'arrivée d'ACE-Step est réparé** : `NoParallelDownloaderTest` relevait
 les 26 mentions du module `model_downloader` PROPRE au code vendorisé d'ACE-Step, homonyme du
 téléchargeur retiré de l'Enhancer ; le code vendorisé d'un moteur tiers sort de ce relevé par nom.
+
+**✅ Le côté IMAGE aligné de même.** La classe d'un agrandisseur vient du catalogue pour tout
+appelant (`ai_upscaler.upscaler_for_key`, remontée de l'enhancer au commun) : le converter et
+`upscale_image_file` sans fabrique construisaient `AIUpscaler` en direct. Le débruiteur de la passe
+« débruitage » se déclare UNE fois, par sa clé (`ai_upscaler.DENOISER_KEY`). Même modèle qu'avant :
+aucun résultat ne change. ⏳ Décision de Fabien : tirer ce débruiteur par sa tâche (`denoise`) —
+mesuré, le sélecteur tirerait `github:Phhofm/models:1xgaterv3_r_restore` à tout curseur, alors
+qu'aucun des trois candidats ne porte de mesure de qualité.
+
+**✅ Garde générique : aucun moteur nommé dans un aiguillage**
+(`tests_backend_contract_routing.NoEngineNamedInADispatchTest`, AST des trois mondes). Le critère
+de conformité `backend_routes` ne peut pas voir ce qu'une route appelle ; cette garde lit le code.
+Mesuré : cinq sites. Trois nomment un outil (le moteur PDF de pandoc). Quatre écarts déclarés hors
+de cette session, liste qui ne peut que baisser : l'avatarizer choisit son rendu 3D par le NOM du
+moteur (`workers.py`), l'imager lit les faits d'un modèle par un if/elif sur le moteur
+(`utils/model_config.py`, deux branches), le transcriber étiquette « whisper » son moteur local
+(`views.py`).
+
+**✅ La route se lit sur la FICHE du modèle** au model manager (`api_model_route`, la lecture du
+plan) : chaque étape et son état, ce qui reste, le geste suivant — ce n'était dit qu'à la fin d'une
+installation et après un « Valider ».
+
+**Deux doublons de la journée retirés** (Fabien : « attention à ne rien réinventer ») : le rôle
+`backend` avait son propre lecteur AST de l'API publique d'une librairie à côté de celui de la
+carte des briques — il compose désormais sur `dev_docs.module_api(detail=True)` et
+`dev_docs.package_exports` ; l'horodatage d'une sortie de rôle était lu par deux expressions —
+un lecteur, `backend_proposals.written_at`.
+
+**✅ Essai du contrat de SÉPARATION de sources** (`_smoke_separation`, `separated_verdict`) : la
+mélodie connue de l'essai de partition, séparée — une piste par source, dans le dossier demandé,
+de la durée de l'entrée, l'ensemble pas silencieux. Éprouvé sur le backend Demucs existant, sur
+CPU : six pistes, 43,5 s.
+
+**Non fait, et pourquoi.**
+- **Chaîne « modèle » en une tâche** : elle ne peut pas franchir les deux validations humaines
+  (manifeste, puis backend) ; la route est déjà dite à chaque étape et sur la fiche. Ce qui
+  manquerait est un bouton « lancer l'étape suivante » sur la fiche : lancer un rôle depuis une
+  page n'existe nulle part aujourd'hui (les opérations de la page Exploitation sont des commandes
+  déclarées, pas des rôles) — ⏳ décision de Fabien, pas une dérive.
+- **Essais encore absents** : synthèse vocale (`TTSBackend`), OCR, `detect`, `audio-to-midi`,
+  `image-to-score`. Un backend proposé pour ces tâches se valide sans exécution, et la page le dit.

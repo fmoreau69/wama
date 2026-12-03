@@ -746,6 +746,36 @@ class AudioRestoreSmokeContractTest(SimpleTestCase):
         self.assertIn('probe_backend.py ligne 2 : `return [low for low, high in spans]`', said)
         self.assertEqual("TypeError: 'NoneType' object is not iterable", elsewhere)
 
+    def test_separated_stems_are_judged_without_judging_the_separation(self):
+        """2026-12-03 : a proposed separation backend was validated without ever running (no
+        trial for its contract). What the trial can say : one file per stem, in the folder asked,
+        readable, as long as the input, and not all silent."""
+        import numpy as np
+        import soundfile as sf
+        from wama.common.services.backend_inventory import TASK_CONTRACTS
+        self.assertIn(TASK_CONTRACTS['audio-source-separation'][1], bp.SMOKES)
+        tone = (0.2 * np.sin(np.linspace(0, 440 * 2 * np.pi, 22050))).astype('float32')
+        silence = np.zeros(22050, dtype='float32')
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / 'stems'
+            out.mkdir()
+
+            def stem(name, samples, folder=out):
+                sf.write(str(folder / f'{name}.wav'), samples, 22050)
+                return str(folder / f'{name}.wav')
+            good = bp.separated_verdict({'vocals': stem('vocals', silence),
+                                         'other': stem('other', tone)}, out, 1.0)
+            silent = bp.separated_verdict({'vocals': stem('quiet', silence)}, out, 1.0)
+            short = bp.separated_verdict({'other': stem('short', tone[:5000])}, out, 1.0)
+            elsewhere = bp.separated_verdict({'other': stem('away', tone, Path(root))}, out, 1.0)
+            nothing = bp.separated_verdict({}, out, 1.0)
+        self.assertTrue(good['ok'], good)
+        self.assertEqual(['vocals', 'other'], good['stems'], 'one silent stem is not a failure')
+        self.assertIn('silencieuses', silent['error'])
+        self.assertIn('piste « other » : sortie de', short['error'])
+        self.assertIn('hors du dossier demandé', elsewhere['error'])
+        self.assertIn('dictionnaire {piste: chemin} non vide', nothing['error'])
+
     def test_the_trial_plays_the_cut_of_the_contract(self):
         """2026-12-03 : the trial restored the whole file only, and a backend that RAISED as soon
         as a card was cut (an argument invented for the cut brick) passed it. The cut is in the

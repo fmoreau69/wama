@@ -892,6 +892,67 @@ def _smoke_score(code: str, *, module: str, model_key: str, out_dir: Path) -> di
     return out
 
 
+def separated_verdict(stems, out_dir, duration: float) -> dict:
+    """Ce qu'on peut DIRE de pistes séparées sans juger la séparation : un dictionnaire
+    `{piste: chemin}` non vide, chaque fichier écrit DANS le dossier demandé, lisible, de la durée
+    de l'entrée, et l'ensemble pas silencieux. Rend `{ok, error?, stems, peak}` — la lecture d'un
+    son par `restored_audio_verdict`, qui juge déjà la sortie d'une restauration."""
+    if not isinstance(stems, dict) or not stems:
+        return {'ok': False, 'error': f'separate_sources() a rendu {str(stems)[:120]!r} : le contrat '
+                                      'veut un dictionnaire {piste: chemin} non vide'}
+    out = {'ok': True, 'stems': list(stems), 'peak': 0.0}
+    for name, path in stems.items():
+        if Path(str(path)).resolve().parent != Path(out_dir).resolve():
+            return {**out, 'ok': False, 'error': f"la piste « {name} » est écrite hors du dossier "
+                                                 f"demandé : {path}"}
+        heard = restored_audio_verdict(path, path, duration)
+        out['peak'] = max(out['peak'], heard.get('peak') or 0.0)
+        if not heard['ok'] and heard.get('error') != 'sortie silencieuse':
+            return {**out, 'ok': False, 'error': f"piste « {name} » : {heard['error']}"}
+    if out['peak'] < 1e-4:
+        out.update(ok=False, error='toutes les pistes sont silencieuses')
+    return out
+
+
+def _smoke_separation(code: str, *, module: str, model_key: str, out_dir: Path) -> dict:
+    """Chargement, puis séparation de la mélodie connue de l'essai de partition (un timbre à
+    harmoniques et une grosse caisse sur chaque temps) : une piste par source, dans le dossier
+    demandé, de la durée de l'entrée. Avant lui (2026-12-03), un backend de séparation proposé se
+    validait sans aucune exécution (`smoke` : « pas de smoke pour le contrat »)."""
+    import tempfile
+    from unittest import mock
+
+    import soundfile as sf
+    started = time.time()
+    progress = []
+    with tempfile.TemporaryDirectory() as tmp:
+        clip = Path(tmp) / 'smoke_separation.wav'
+        smoke_score_clip(clip)
+        info = sf.info(str(clip))
+        target = Path(tmp) / 'stems'
+        target.mkdir()
+        try:
+            backend = _proposed_backend(code, module, tmp, 'separate_sources')
+            if not type(backend).is_available():
+                return {'ran': False, 'reason': 'is_available() = False (paquets absents ?)'}
+            # CPU, comme les autres essais : le rôle ne dispute jamais le GPU au worker.
+            with mock.patch('torch.cuda.is_available', return_value=False):
+                if refused := _load_refusal(backend, model_key):
+                    return refused
+                stems = backend.separate_sources(model_id=model_id_of(model_key),
+                                                 audio_path=str(clip), output_dir=str(target),
+                                                 progress_callback=progress.append)
+            backend.unload()
+            verdict = separated_verdict(stems, target, info.frames / float(info.samplerate))
+        except Exception as e:
+            return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
+                    'seconds': round(time.time() - started, 1)}
+    bad = [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
+    if verdict['ok'] and bad:
+        verdict.update(ok=False, error=f'progress_callback a reçu {bad[:3]} : un pourcentage 0-100')
+    return {'ran': True, 'seconds': round(time.time() - started, 1), **verdict}
+
+
 #: Le smoke de MUSIQUE (2026-11-10, ACE-Step 1.5) : un instrumental court, demandé comme le
 #: composer le demande. Avant lui, un backend `text-to-music` qui passait les contrôles se validait
 #: sans aucune exécution (`smoke` : « pas de smoke pour le contrat »). 10 s : la durée minimale
@@ -1338,7 +1399,8 @@ SMOKES = {'ImageGenerationBackend': _smoke_image, 'SpeechToTextBackend': _smoke_
           'FaceLandmarkDetectionBackend': _smoke_face_landmarks,
           'FaceAnalysisBackend': _smoke_face_analysis,
           'QualityMetricBackend': _smoke_quality_metric,
-          'AudioEnhancementBackend': _smoke_audio_enhancement}
+          'AudioEnhancementBackend': _smoke_audio_enhancement,
+          'SourceSeparationBackend': _smoke_separation}
 
 
 # ── Le geste : lister, valider (ÉCRIRE), rejeter ─────────────────────────────────────────────
