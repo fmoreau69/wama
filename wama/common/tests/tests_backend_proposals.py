@@ -805,6 +805,41 @@ class ApplyGestureTest(SimpleTestCase):
         self.assertEqual('# existant\n',
                          (self.backends / 'img_onnx_backend.py').read_text(encoding='utf-8'))
 
+    def test_a_trial_that_failed_or_predates_the_trial_of_today_bars_the_validation(self):
+        """Decision of Fabien, 2026-12-03 : a trial that RAN and FAILED refuses « Valider » ; one
+        that could not run lets it through, said on the page. Lived that day : three proposals of
+        one backend validated one after the other — the one left in place had passed the trial of
+        BEFORE the cut and raised on a cut card, the one in between had a failed trial."""
+        audio = ['audio_enhancement_base', 'AudioEnhancementBackend']
+        cases = (
+            ({'ran': True, 'ok': False, 'error': 'TypeError: x'}, audio, 'ÉCHOUÉ (TypeError: x)'),
+            ({'ran': True, 'ok': True}, audio, "date d'avant"),
+            ({'ran': True, 'ok': True, 'cut_seconds_out': 3.0}, audio, ''),
+            ({'ran': True, 'ok': True}, list(bp.DEFAULT_CONTRACT), ''),
+            ({'ran': False, 'reason': 'pas de smoke pour le contrat'}, audio, ''),
+            ({}, audio, ''),
+        )
+        for trial, contract, expected in cases:
+            with self.subTest(trial=trial, contract=contract[1]):
+                said = bp.trial_refusal({'smoke': trial, 'contract': contract})
+                self.assertIn(expected, said) if expected else self.assertEqual('', said)
+        self.assertEqual(set(bp.SMOKE_MARKS) - set(bp.SMOKES), set(),
+                         'a mark is declared for a contract that has a trial')
+        body = {'status': 'PENDING_HUMAN_VALIDATION', 'model_key': 'huggingface:Org/Img-ONNX',
+                'module': 'img_onnx_backend', 'engine': 'onnxruntime', 'code': GOOD,
+                'smoke': {'ran': True, 'ok': False, 'error': 'boom'}}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            (out / 'backend_probe_2026-12-03_02-49.json').write_text(json.dumps(body),
+                                                                    encoding='utf-8')
+            with mock.patch.object(bp, 'outputs_dir', return_value=out), \
+                    mock.patch.object(bp, 'backends_dir', return_value=out / 'backends'):
+                refused = bp.refusals('backend_probe_2026-12-03_02-49.json')
+                written = bp.apply('backend_probe_2026-12-03_02-49.json')
+        self.assertEqual(1, len(refused), refused)
+        self.assertIn('son essai a ÉCHOUÉ (boom)', refused[0])
+        self.assertFalse(written['applied'], 'nothing is written past a failed trial')
+
     def test_a_proposal_deposited_again_replaces_the_one_that_waited(self):
         """2026-12-03 : the role replayed three times left three proposals of the same module in
         the queue, two of them known faulty. As for a manifest, the newest is THE proposal ; an

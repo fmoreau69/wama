@@ -819,6 +819,55 @@ def replace_glue_hole(source: str, function: str, code: str) -> str:
     return new_source
 
 
+def glue_plan(data: dict, label: str = '') -> dict:
+    """Ce que `app_sandbox glue` ferait de la sortie `data` du rôle `codegen`, SANS rien écrire —
+    les gardes mêmes de la commande (`_apply_glue` les lit ici), et ce qu'elle écrirait en clair.
+
+    Rend `{applicable, reason, app, function, title, summary}` (+ `source` et `path`, le fichier
+    résultant, quand elle s'applique). Lu par la supervision (`dev_tools.ROLES[…]['explains']`) :
+    « Sortie de rôle à appliquer » ne disait ni ce que la commande change ni si elle le peut encore
+    (2026-12-03 : deux sorties d'août écrites pour des apps RÉELLES, que la commande refuse,
+    attendaient depuis quatre mois)."""
+    label = label or str(data.get('app') or '')
+    function, task, process = (data.get(k) or '' for k in ('function', 'task', 'process'))
+    plan = {'applicable': False, 'reason': '', 'app': label, 'function': function,
+            'title': '', 'summary': ''}
+
+    def refuse(reason: str) -> dict:
+        plan['reason'] = reason
+        return plan
+
+    if not next((e for e in load_registry() if e.get('label') == label), None):
+        return refuse(f"{label} n'est pas une app du bac à sable.")
+    if data.get('role') != 'codegen':
+        return refuse("Sortie qui n'est pas celle du rôle codegen.")
+    # APPLIED est admis : RÉ-appliquer une glu déjà validée sur une app RÉGÉNÉRÉE (ses trous
+    # sont revenus) ne redemande pas la décision — elle a eu lieu ; chaque application est tracée.
+    if data.get('status') not in ('PENDING_HUMAN_VALIDATION', 'APPLIED'):
+        return refuse(f"Sortie {data.get('status')} : elle ne s'applique pas.")
+    if data.get('app') != label:
+        return refuse(f"Glu écrite pour {data.get('app')}, pas pour {label}.")
+    code = _rename_text(data.get('code') or '', LABEL_RE.match(label).group('base'), label)
+    path = WAMA_DIR / label / 'tasks.py'
+    try:
+        source = replace_glue_hole(path.read_text(encoding='utf-8'), function, code)
+    except (OSError, ValueError) as exc:
+        return refuse(str(exc))
+    warnings = (data.get('checks') or {}).get('warnings') or []
+    plan.update(
+        applicable=True, source=source, path=path,
+        title=(f"Glu de la tâche `{task}`" + (f" (process {process})" if process else '')
+               + f" — app du bac à sable « {label} »"),
+        summary=(f"remplace le corps provisoire (« trou de glu ») de `{function}` dans "
+                 f"wama/{label}/tasks.py par le code que le rôle a écrit"
+                 + (f" ({data['model']})" if data.get('model') else '')
+                 + " ; aucune app réelle n'est touchée, une glu déjà écrite n'est jamais écrasée"
+                 + (f" ; le contrôle a relevé {len(warnings)} avertissement(s), dont : {warnings[0]}"
+                    if warnings else '')
+                 + " ; relancer les workers ensuite"))
+    return plan
+
+
 #: Le JUGE d'un paquet, en UN sous-processus frais (le boot relit le registre) : `check`, la page,
 #: puis la file habitée. Chaque étape s'annonce (`JUDGE-STAGE`) avant de jouer, pour que l'appelant
 #: sache laquelle a échoué. Codes : 0 tout tient ; 3 `check` KO ; 1 la page ou un rendu de card
@@ -1174,31 +1223,18 @@ class Command(BaseCommand):
         Appliquer est une DÉCISION HUMAINE : la commande la sert, elle ne la prend pas."""
         import json
 
-        entry = next((e for e in load_registry() if e.get('label') == label), None)
-        if not entry:
+        if not next((e for e in load_registry() if e.get('label') == label), None):
             raise CommandError(f'{label} n\'est pas une app du bac à sable.')
         if not output_path:
             raise CommandError('app_sandbox glue <label> <sortie codegen .json>')
         out_file = Path(output_path) if Path(output_path).is_absolute() else BASE_DIR / output_path
         data = json.loads(out_file.read_text(encoding='utf-8'))
-        if data.get('role') != 'codegen':
-            raise CommandError('Sortie qui n\'est pas celle du rôle codegen.')
-        # APPLIED est admis : RÉ-appliquer une glu déjà validée sur une app RÉGÉNÉRÉE (ses trous
-        # sont revenus) ne redemande pas la décision — elle a eu lieu ; chaque application est tracée.
-        if data.get('status') not in ('PENDING_HUMAN_VALIDATION', 'APPLIED'):
-            raise CommandError(f"Sortie {data.get('status')} : elle ne s'applique pas.")
-        if data.get('app') != label:
-            raise CommandError(f"Glu écrite pour {data.get('app')}, pas pour {label}.")
-        function = data.get('function') or ''
-        key = LABEL_RE.match(label).group('base')
-        code = _rename_text(data.get('code') or '', key, label)
-
-        tasks_path = WAMA_DIR / label / 'tasks.py'
-        try:
-            new_source = replace_glue_hole(tasks_path.read_text(encoding='utf-8'), function, code)
-        except ValueError as exc:
-            raise CommandError(str(exc))
-        tasks_path.write_text(new_source, encoding='utf-8')
+        # Les gardes, et ce qui serait écrit : UNE lecture, celle que la supervision montre.
+        plan = glue_plan(data, label)
+        if not plan['applicable']:
+            raise CommandError(plan['reason'])
+        function, tasks_path = plan['function'], plan['path']
+        tasks_path.write_text(plan['source'], encoding='utf-8')
         now = datetime.now(timezone.utc).isoformat(timespec='seconds')
         data.setdefault('applications', []).append({'by': applied_by or None, 'at': now})
         data.update(status='APPLIED', applied_by=applied_by or None, applied_at=now,

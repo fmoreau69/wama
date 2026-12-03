@@ -5830,8 +5830,16 @@ moteur est installée avant de dire laquelle des deux étapes reste.
 **Reste, dans l'ordre.**
 1. « Valider » la proposition de Voice Isolator (administrateur), relancer WAMA, l'éprouver par une
    vraie card de l'Enhancer ; retirer alors les deux noms de transition d'`audio_enhancer.py`.
-2. ⏳ Décision de Fabien : un essai en ÉCHEC doit-il REFUSER « Valider » (aujourd'hui la page le
-   montre, le plan le garde dû, rien ne bloque) ?
+2. ~~⏳ Décision de Fabien : un essai en ÉCHEC doit-il REFUSER « Valider » ?~~ ✅ DÉCIDÉ ET
+   CÂBLÉ le 2026-12-03 : un essai qui a tourné et échoué refuse « Valider » ; un essai qui n'a pas
+   pu tourner laisse passer, dit sur la page ; un essai réussi mais d'AVANT ce que l'essai du
+   contrat joue aujourd'hui ne vaut plus (`backend_proposals.trial_refusal`, `SMOKE_MARKS`). La
+   route lit le même verdict : l'essai reste dû et le plan renvoie au rôle `backend`.
+   **Vécu le jour même** : la page (code d'avant la relance) montrait cinq propositions du même
+   module ; trois ont été validées de la plus récente à la plus ancienne, chacune remplaçant la
+   précédente — celle de 02 h 49, essai en échec, a été écrite un instant, et celle de 02 h 43
+   est restée en place (essai d'avant la coupe : elle lève sur une card coupée). Les deux règles
+   (une proposition par module, l'essai qui barre) l'auraient empêché ; le rôle est relancé.
 3. La suite gardée SUR LA CARD du modèle (aujourd'hui : dite à l'installation, à la validation et
    par le plan) ; chaîne `repo_model` (prospection → poids → manifeste → librairie → backend en
    une tâche, comme `repo_app`).
@@ -5854,3 +5862,10 @@ moteur est installée avant de dire laquelle des deux étapes reste.
    ce qu'écrivait la section du soir : les jumelles `enhancer_01` et `converter_01` (glu copiée à
    leur naissance) les appellent encore — à retirer quand elles sont régénérées. La tolérance de
    l'option `engine` dans la route audio de l'Enhancer, elle, est retirée (WAMA relancé à 01:01).
+8. ✅ Supervision, « Sortie de rôle à appliquer » (question de Fabien, 2026-12-03 : « comment je
+   sais ce que ça fait concrètement ? ») : chaque ligne dit ce que sa commande FERAIT — quoi, dans
+   quel fichier, de quelle app, et la commande complète — par la lecture des gardes de la commande
+   elle-même (`dev_tools.ROLES[…]['explains']` : `app_sandbox.glue_plan`, `dev_tools.task_output_plan`).
+   Une sortie que sa commande refuserait n'est plus montrée. Mesuré : les trois lignes en attente
+   étaient inapplicables (deux glus d'août écrites pour des apps réelles, une pour un trou de
+   `translator_01` déjà rempli).

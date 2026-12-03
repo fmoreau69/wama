@@ -664,6 +664,37 @@ def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
     return out
 
 
+#: Ce qu'un essai RÉUSSI du contrat consigne aujourd'hui, au-delà de `ok` — la marque de chaque
+#: passe ajoutée à l'essai depuis sa première forme. Un essai consigné sans elle date d'avant :
+#: il ne dit rien de ce que la passe éprouve (`trial_refusal`).
+SMOKE_MARKS = {'AudioEnhancementBackend': ('cut_seconds_out',)}
+
+
+def trial_refusal(proposal: dict) -> str:
+    """Pourquoi l'ESSAI de cette proposition interdit de la valider — '' quand il ne l'interdit pas.
+
+    Décision de Fabien (2026-12-03) : un essai qui a TOURNÉ et ÉCHOUÉ refuse « Valider » ; un essai
+    qui n'a pas pu tourner (contrat sans essai, corpus absent, paquets absents) laisse passer — la
+    page le montre, l'humain valide en le sachant. S'y ajoute l'essai d'AVANT : réussi, mais sans
+    une passe que l'essai du contrat joue aujourd'hui (`SMOKE_MARKS`).
+
+    Vécu ce jour-là : trois propositions du même backend validées l'une après l'autre, de la plus
+    récente à la plus ancienne — celle qui est restée en place avait réussi l'essai d'avant la
+    coupe et levait sur une card coupée ; celle d'entre les deux avait un essai en échec."""
+    trial = proposal.get('smoke') or {}
+    if not trial.get('ran'):
+        return ''
+    if not trial.get('ok'):
+        return (f"son essai a ÉCHOUÉ ({str(trial.get('error') or 'sans message')[:200]}) — "
+                "relancer le rôle `backend`, qui en propose un autre")
+    contract = (tuple(proposal.get('contract') or DEFAULT_CONTRACT))[1]
+    missing = [mark for mark in SMOKE_MARKS.get(contract, ()) if mark not in trial]
+    if missing:
+        return ("son essai date d'avant ce que l'essai de ce contrat joue aujourd'hui "
+                f"({', '.join(missing)} absent) — relancer le rôle `backend`, qui le rejoue")
+    return ''
+
+
 def restored_under_cut(backend, extract, wanted, module: str = '', code: str = '') -> dict:
     """La restauration de `extract` sous la coupe de l'essai (`SMOKE_RESTORE_CUT`) : le verdict de
     `restored_audio_verdict` pour la durée GARDÉE — un backend qui lève, qui ignore la coupe ou
@@ -1357,6 +1388,8 @@ def refusals(name: str) -> list:
     newer = next((item['file'] for item in pending() if item.get('module') == module), None)
     if newer and newer != f.name and data.get('status') == 'PENDING_HUMAN_VALIDATION':
         return [f"remplacée par une proposition plus récente du même module : {newer}"]
+    if refused := trial_refusal(data):
+        return [refused]
     if (backends_dir() / f'{module}.py').exists() and route_written(module) is None:
         return [f"{module}.py existe déjà et n'est pas un backend que la route a écrit (ou il a "
                 "été retouché depuis sa validation) — jamais écrasé"]

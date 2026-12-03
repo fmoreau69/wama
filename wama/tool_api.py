@@ -2951,6 +2951,13 @@ def plan_model_integration(user, model: str) -> dict:
     # backend et l'app, et chaque étape franchie n'annonçait que la suivante.
     route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
                         engine_packages=engine_packages, libraries=libs, waiting=waiting)
+    trial = next(step for step in route if step['key'] == 'trial')
+    if geste is None and trial.get('redo'):
+        # Servi, mais par un backend dont l'essai est en échec ou d'avant : le geste est de faire
+        # REJOUER l'essai — par le rôle, dont la proposition remplace ce backend.
+        etape = f"moteur servi, mais l'essai de son backend reste dû : {trial['detail']}"
+        geste = (f"rôle `backend` (dev_run_role, args={{catalog: \"{row.model_key}\"}}) — sa "
+                 "proposition REMPLACE le backend en place une fois validée par un administrateur")
     return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste,
             'route': route,
             'remaining': [step['label'] for step in route if step['done'] is False]}
@@ -2973,6 +2980,8 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
     """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
     None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
     nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
+    L'étape `trial` porte aussi `redo` : vrai quand l'essai du backend en place est en échec ou
+    d'avant ce que l'essai joue aujourd'hui — le rôle `backend` le rejoue.
     Lecture seule ; ce que `plan_model_integration` a déjà mesuré lui est passé."""
     from wama.common.backends.manager import engine_backends
     steps = {key: {'key': key, 'label': label, 'done': None, 'detail': ''}
@@ -3016,15 +3025,20 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
                 f"il déclare des paquets qui ne s'importent pas "
                 f"({', '.join(map(str, engine_packages))}) alors que la librairie est installée",
                 awaited))) if installed else awaited or ('' if declared else unserved or '')))
-        trial = _applied_trial(row.model_key)
-        if trial is None:
+        applied = _applied_proposal(row.model_key)
+        if applied is None:
             steps['trial'].update(detail="backend écrit hors de la route : pas d'essai consigné"
                                   if declared else '')
         else:
+            # Le verdict même de « Valider » (`backend_proposals.trial_refusal`) : en échec, ou
+            # d'avant ce que l'essai joue aujourd'hui, l'essai reste dû.
+            from wama.common.services.backend_proposals import trial_refusal
+            trial, refused = applied.get('smoke') or {}, trial_refusal(applied)
             steps['trial'].update(
-                done=bool(trial.get('ran') and trial.get('ok')),
-                detail=(str(trial.get('error') or '') if trial.get('ran')
-                        else f"validé SANS exécution — {trial.get('reason') or 'essai non joué'}"))
+                done=bool(trial.get('ran') and trial.get('ok')) and not refused,
+                detail=(refused if refused else '' if trial.get('ran')
+                        else f"validé SANS exécution — {trial.get('reason') or 'essai non joué'}"),
+                redo=bool(refused))
     # L'app qui le propose ne se cherche que pour un modèle qu'un moteur sert : avant, la réponse
     # est « aucune » par construction, et la lecture coûte (la facette `models` de chaque app).
     # Jamais « faux » sur la seule foi des selects (mesuré le 2026-12-03 sur les 152 modèles
@@ -3046,16 +3060,15 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
     return [steps[key] for key, _label in MODEL_ROUTE]
 
 
-def _applied_trial(model_key: str):
-    """L'essai (`smoke`) de la proposition de backend VALIDÉE pour ce modèle, ou None — celle que
-    « Valider » a écrite (`backend_proposals`, la plus récente)."""
+def _applied_proposal(model_key: str):
+    """La proposition de backend VALIDÉE pour ce modèle, ou None — celle que « Valider » a écrite
+    (`backend_proposals.applied`, la plus récente) : son essai y est consigné."""
     try:
         from wama.common.services.backend_proposals import applied
-        proposal = applied(model_key)
+        return applied(model_key)
     except Exception:
         logger.debug("[plan_model_integration] essai de %s illisible", model_key, exc_info=True)
         return None
-    return None if proposal is None else (proposal.get('smoke') or {})
 
 
 def _apps_offering(model_key: str):

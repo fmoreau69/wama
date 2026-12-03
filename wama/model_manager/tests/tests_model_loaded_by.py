@@ -283,6 +283,29 @@ class LoadedByTest(TestCase):
         self.assertNotIn(label, plan['remaining'],
                          'counter-proof: a backend written outside the route has no trial on record')
 
+    def test_a_trial_due_sends_back_to_the_role_and_one_that_cannot_run_does_not(self):
+        """The verdict of « Valider » (`backend_proposals.trial_refusal`) is the one the route
+        reads : a served model whose backend FAILED its trial, or passed the trial of before, is
+        sent back to role `backend` — its proposal replaces the backend in place. A trial that
+        could not run stays due without a gesture : replaying the role would change nothing."""
+        from unittest import mock
+        from wama import tool_api
+        key = 'huggingface:FluidVoice-Labs/fluid-speech-pro'
+        from wama.model_manager.models import AIModel
+        AIModel.objects.update_or_create(model_key=key, defaults=dict(
+            name=key, model_type='speech', source='huggingface', is_downloaded=True,
+            composition={'runtime': {'engine': 'nemo'}}, capabilities={'task': 'transcription'}))
+        for trial, sent_back in (({'ran': True, 'ok': False, 'error': 'boom'}, True),
+                                 ({'ran': False, 'reason': 'corpus absent'}, False),
+                                 ({'ran': True, 'ok': True}, False)):
+            with mock.patch('wama.common.services.backend_proposals.applied',
+                            return_value={'smoke': trial}):
+                plan = tool_api.plan_model_integration(None, key)
+            with self.subTest(trial=trial):
+                self.assertEqual(sent_back, 'rôle `backend`' in (plan['human_gesture'] or ''), plan)
+                if sent_back:
+                    self.assertIn('reste dû', plan['next_step'])
+
     def test_the_route_reads_the_queue_itself(self):
         """La lecture de la file, sans doublure : une proposition refusée du magasin y est vue."""
         from unittest import mock

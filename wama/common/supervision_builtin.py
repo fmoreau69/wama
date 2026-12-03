@@ -101,7 +101,13 @@ def pending_role_outputs(user) -> list:
     appliquées. Les rôles concernés et leur commande se lisent à la déclaration des rôles
     (`dev_tools.ROLES[…]['applies']`) : aucun n'est nommé ici. La DERNIÈRE sortie de chaque sujet
     seule (le nom sans son horodatage) : un rôle relancé remplace son brouillon précédent — mesuré
-    le 2026-12-02, 38 fichiers en attente pour une poignée de sujets."""
+    le 2026-12-02, 38 fichiers en attente pour une poignée de sujets.
+
+    Chaque ligne dit CE QUE la commande ferait (`ROLES[…]['explains']`, la lecture des gardes de
+    la commande elle-même) : quoi, dans quel fichier, de quelle app — et la commande complète.
+    Une sortie que sa commande REFUSERAIT n'attend plus de décision : elle n'est pas montrée
+    (2026-12-03, Fabien : « comment je sais ce que ça fait concrètement ? » — trois lignes
+    disaient un nom de fichier et `<app>`, dont deux écrites pour des apps réelles, inapplicables)."""
     from wama.accounts.permissions import is_admin_tier, is_developer
     if not (is_admin_tier(user) or is_developer(user)):
         return []
@@ -110,6 +116,8 @@ def pending_role_outputs(user) -> list:
 
     from wama.common.services.backend_proposals import outputs_dir
     from wama.common.services.dev_tools import ROLES
+
+    from .supervision import _resolve
     rows, subjects = [], set()
     for role, spec in ROLES.items():
         command = spec.get('applies')
@@ -128,8 +136,24 @@ def pending_role_outputs(user) -> list:
                 continue
             if data.get('status') != 'PENDING_HUMAN_VALIDATION' or data.get('mode') == 'read':
                 continue                         # une réponse en lecture seule ne s'applique pas
-            rows.append({'id': path.name, 'can_decide': False, 'label': f'{role} — {path.name}',
-                         'detail': command.replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')})
+            line = command.replace('<sortie>', f'wama-dev-ai/outputs/{path.name}')
+            plan = {}
+            if spec.get('explains'):
+                try:
+                    plan = _resolve(spec['explains'])(data) or {}
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "sortie de rôle %s : lecture de ce qu'elle ferait impossible",
+                        path.name, exc_info=True)
+            if plan and not plan.get('applicable', True):
+                continue                         # sa commande la refuserait : plus rien à décider
+            if plan.get('app'):
+                line = line.replace('<app>', plan['app'])
+            rows.append({'id': path.name, 'can_decide': False,
+                         'label': plan.get('title') or f'{role} — {path.name}',
+                         'detail': (f"{plan['summary']} — commande : {line}"
+                                    if plan.get('summary') else line)})
     return rows
 
 

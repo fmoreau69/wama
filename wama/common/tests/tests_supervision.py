@@ -206,16 +206,77 @@ class WhatWaitsInTheSubstrateTest(TestCase):
             write('task_fix_2026-10-03_10-00.json', role='task', mode='write')
             write('task_read_2026-10-03_11-00.json', role='task', mode='read')
             write('codegen_app_02_step_2026-10-01_10-00.json', role='codegen', status='APPLIED')
+            # 2026-12-03 : written for a REAL app, or for a hole already filled — its command
+            # would refuse it, so nothing waits for a decision any more.
+            write('codegen_real_step_2026-10-01_10-00.json', role='codegen', app='real')
+
+            def plan(data):
+                if data.get('app') == 'real':
+                    return {'applicable': False, 'reason': "real n'est pas une app du bac à sable."}
+                return {'applicable': True, 'app': 'app_01', 'title': 'Glu de la tâche `step`',
+                        'summary': 'remplace le trou de glu de `_step` dans wama/app_01/tasks.py'}
+
             with mock.patch('wama.common.services.backend_proposals.outputs_dir',
-                            return_value=Path(folder)):
+                            return_value=Path(folder)), \
+                    mock.patch('wama.common.management.commands.app_sandbox.glue_plan', plan):
                 rows = [r for r in supervision.waiting(self.admin) if r['kind'] == 'role_output']
                 self.assertEqual([], [r for r in supervision.waiting(self.author)
                                       if r['kind'] == 'role_output'], 'developers and administrators')
         self.assertEqual({'codegen_app_01_step_2026-10-02_10-00.json', 'task_fix_2026-10-03_10-00.json'},
                          {r['id'] for r in rows})
         self.assertTrue(all(not r['decidable'] and r['speed'] == TERMINAL for r in rows))
+        details = {r['id']: r for r in rows}
         self.assertIn('wama-dev-ai/run_task.py --apply wama-dev-ai/outputs/task_fix_2026-10-03_10-00.json',
-                      {r['detail'] for r in rows})
+                      details['task_fix_2026-10-03_10-00.json']['detail'])
+        # What it DOES is said, and the command is complete: the app, never `<app>`.
+        glue = details['codegen_app_01_step_2026-10-02_10-00.json']
+        self.assertEqual('Glu de la tâche `step`', glue['label'])
+        self.assertIn('remplace le trou de glu de `_step` dans wama/app_01/tasks.py', glue['detail'])
+        self.assertIn('manage.py app_sandbox glue app_01 wama-dev-ai/outputs/'
+                      'codegen_app_01_step_2026-10-02_10-00.json', glue['detail'])
+        self.assertNotIn('<app>', glue['detail'])
+
+    def test_every_role_that_applies_says_what_its_command_would_do(self):
+        """Read at the declaration of the roles : a role with a command to apply names the reading
+        of what that command would do — the supervision never shows a bare file name again."""
+        from wama.common.services.dev_tools import ROLES
+        from wama.common.supervision import _resolve
+        applying = {role: spec for role, spec in ROLES.items() if spec.get('applies')}
+        self.assertTrue(applying)
+        for role, spec in applying.items():
+            with self.subTest(role=role):
+                self.assertTrue(callable(_resolve(spec['explains'])))
+
+    def test_the_glue_reading_is_the_guards_of_the_command(self):
+        """`glue_plan` refuses what `app_sandbox glue` refuses, with its words, and writes nothing :
+        a real app, a hole already filled ; a hole still open says the file and the function."""
+        import tempfile
+        from pathlib import Path
+        from wama.common.management.commands import app_sandbox
+        hole = "def _step(item, ctx):\n    raise NotImplementedError('TROU DE GLU')\n"
+        output = {'role': 'codegen', 'status': 'PENDING_HUMAN_VALIDATION', 'app': 'probe_01',
+                  'task': 'step_task', 'function': '_step', 'model': 'm',
+                  'code': 'def _step(item, ctx):\n    return 1\n',
+                  'checks': {'warnings': ['brique non appelée']}}
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'probe_01').mkdir()
+            tasks = Path(root) / 'probe_01' / 'tasks.py'
+            tasks.write_text(hole, encoding='utf-8')
+            with mock.patch.object(app_sandbox, 'load_registry',
+                                   return_value=[{'label': 'probe_01'}]), \
+                    mock.patch.object(app_sandbox, 'WAMA_DIR', Path(root)):
+                open_hole = app_sandbox.glue_plan(output)
+                real = app_sandbox.glue_plan(dict(output, app='reader'))
+                self.assertEqual(hole, tasks.read_text(encoding='utf-8'), 'a reading writes nothing')
+                tasks.write_text('def _step(item, ctx):\n    return 0\n', encoding='utf-8')
+                filled = app_sandbox.glue_plan(output)
+        self.assertTrue(open_hole['applicable'], open_hole)
+        self.assertIn('`_step` dans wama/probe_01/tasks.py', open_hole['summary'])
+        self.assertIn('1 avertissement(s)', open_hole['summary'])
+        self.assertEqual((False, "reader n'est pas une app du bac à sable."),
+                         (real['applicable'], real['reason']))
+        self.assertFalse(filled['applicable'])
+        self.assertIn("n'est plus un trou de glu", filled['reason'])
 
 
 class TheSurfacesReadTheRegistryTest(TestCase):

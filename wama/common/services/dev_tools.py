@@ -72,9 +72,12 @@ ROLES = {
                    'args': {'manifest': str, 'candidate': str, 'need': str, 'dry_run': bool}},
     # `applies` : la commande qui APPLIQUE la sortie du rôle, AU TERMINAL — le geste du
     # superviseur, que la surface n'expose pas ; la supervision la DIT (`supervision_builtin`).
+    # `explains` : la lecture de CE QUE la commande ferait de cette sortie, sans rien écrire
+    # (`{applicable, reason, app, title, summary}`) — ses propres gardes ; la supervision le montre.
     'codegen':    {'script': 'run_codegen.py',
                    'args': {'app': str, 'task': str, 'truth': str},
-                   'applies': 'manage.py app_sandbox glue <app> <sortie>'},
+                   'applies': 'manage.py app_sandbox glue <app> <sortie>',
+                   'explains': 'wama.common.management.commands.app_sandbox:glue_plan'},
     # Marche B2 (2026-09-29) : écrit le BACKEND d'un modèle installé ; sa proposition se valide
     # au model manager, qui seul l'écrit dans wama/common/backends/.
     'backend':    {'script': 'run_backend.py',
@@ -84,7 +87,8 @@ ROLES = {
     # l'intégration. Lecture seule, ou édits PROPOSÉS ; `--apply` n'est volontairement pas admis.
     'task':       {'script': 'run_task.py',
                    'args': {'task': str, 'files': str, 'write': bool},
-                   'applies': 'wama-dev-ai/run_task.py --apply <sortie>'},
+                   'applies': 'wama-dev-ai/run_task.py --apply <sortie>',
+                   'explains': 'wama.common.services.dev_tools:task_output_plan'},
     # Brouillon du manifeste `app` d'une app NOUVELLE (2026-10-15, même décision) : le maillon de
     # la route « dépôt → app » qu'aucun rôle ne produisait (ROUTE §10.5). L'app naît ensuite par
     # `dev_sandbox(action="create", manifest=…)`, dans le bac à sable.
@@ -585,6 +589,25 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
         if resolved.get('remaining'):
             job['route_remaining'] = resolved['remaining']
     return job
+
+
+def task_output_plan(data: dict) -> dict:
+    """Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
+    ses édits touchent et ce que la proposition dit d'elle-même. Les contrôles (texte à remplacer
+    encore unique, fichier qui se compile) sont REFAITS par la commande sur le fichier du moment."""
+    proposal = data.get('proposal') if isinstance(data.get('proposal'), dict) else {}
+    edits = [e for e in proposal.get('edits') or [] if isinstance(e, dict)]
+    paths = sorted({str(e.get('path')) for e in edits if e.get('path')}
+                   or {str(f.get('path')) for f in data.get('files') or []
+                       if isinstance(f, dict) and f.get('path')})
+    asked = ' '.join(str(data.get('task') or '').split())
+    return {'applicable': True, 'reason': '', 'app': '',
+            'title': 'Tâche de développement' + (f" : {asked[:110]}" if asked else ''),
+            'summary': ((f"applique {len(edits)} modification(s) proposée(s) à "
+                         f"{', '.join(paths) or 'ses fichiers'}" if edits or paths
+                         else 'applique les modifications proposées')
+                        + (f" — {proposal['summary']}" if proposal.get('summary') else '')
+                        + ' ; contrôles refaits sur le fichier du moment, rien n\'est commité')}
 
 
 #: Les rôles lancés sur UN modèle du catalogue (`args.catalog`).
