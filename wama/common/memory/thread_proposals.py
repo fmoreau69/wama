@@ -13,10 +13,12 @@ retenir, `store.merge` fusionne des souvenirs qui existent déjà. Ici, une fois
   - un réglage du compte la coupe (`assistant.memory_proposals`, schéma de l'assistant) ;
   - un compte de test ne déclenche rien (`accounts.permissions.account_kind`).
 
-QUAND : une passe périodique (`common.propose_thread_memories`, toutes les `IDLE`) prend les fils
-dont le dernier tour date de `IDLE` à `2 × IDLE` : chaque échange retombé est relu UNE fois, sans
-marque à tenir en base. Ce qu'elle relit : la SÉANCE en cours — les derniers tours sans silence de
-plus de `IDLE` entre eux —, donc un fil repris des jours plus tard n'est pas relu en entier.
+QUAND : une passe périodique (`common.propose_thread_memories`, toutes les `IDLE`) prend les SÉANCES
+finies depuis `IDLE` à `2 × IDLE` — un tour de cet âge que rien n'a suivi pendant `IDLE` : chaque
+échange retombé est relu UNE fois, sans marque à tenir en base, même si le fil a repris depuis
+(2026-12-03 : jugée au dernier tour du FIL, une séance reprise entre 30 et 60 min plus tard n'était
+jamais relue — 20 silences réels sur 105). Ce qu'elle relit : la séance seule, donc un fil repris
+des jours plus tard n'est pas relu en entier.
 """
 from __future__ import annotations
 
@@ -40,7 +42,10 @@ MAX_CONTENT_CHARS = 500
 #: Un appel ne tient pas le worker indéfiniment (relecture du 2026-12-01) : la passe tourne sur la
 #: file GPU, et le modèle du compte peut être distant — le worker attendrait alors le réseau.
 CALL_TIMEOUT_S = 120
-CALL_MAX_TOKENS = 600
+#: Réflexion COMPRISE : un modèle de raisonnement dont la source n'a pas mesuré comment la couper
+#: (`ExternalSource.lowest_reasoning_effort`) la dépense ici. À 600, `deepseek-v4-flash` rendait une
+#: réponse VIDE à chaque lecture réelle (mesuré le 2026-12-03 : E2 n'avait rien proposé en deux jours).
+CALL_MAX_TOKENS = 4096
 
 #: Le réglage du compte qui coupe les propositions (`wama/assistant/params.py`).
 SETTING = 'memory_proposals'
@@ -79,9 +84,13 @@ def enabled_for(user) -> bool:
     return bool(assistant_settings(user)[SETTING])
 
 
-def session_turns(conversation) -> list:
-    """Les tours de la SÉANCE en cours : les derniers, sans silence de plus de `IDLE` entre deux."""
-    turns = list(conversation.turns.order_by('-created_at', '-pk')[:MAX_TURNS])
+def session_turns(conversation, until=None) -> list:
+    """Les tours de la SÉANCE qui finit à `until` (défaut : la dernière du fil) : les derniers, sans
+    silence de plus de `IDLE` entre deux."""
+    turns = conversation.turns.order_by('-created_at', '-pk')
+    if until is not None:
+        turns = turns.filter(created_at__lte=until)
+    turns = list(turns[:MAX_TURNS])
     session = []
     for turn in turns:
         if session and session[-1].created_at - turn.created_at > IDLE:
@@ -90,15 +99,23 @@ def session_turns(conversation) -> list:
     return list(reversed(session))
 
 
-def due_conversations(now=None):
-    """Les fils dont le dernier tour date de `IDLE` à `2 × IDLE` — retombés depuis la passe
-    précédente, chacun relu une fois."""
+def due_sessions(now=None):
+    """`(fil, fin de séance)` des séances retombées depuis la passe précédente : leur dernier tour
+    date de `IDLE` à `2 × IDLE`, et aucun ne l'a suivi pendant `IDLE`. Chacune relue une fois."""
     from django.utils import timezone
 
-    from wama.common.models import Conversation
+    from wama.common.models import ConversationTurn
     now = now or timezone.now()
-    return Conversation.objects.filter(updated_at__lte=now - IDLE,
-                                       updated_at__gt=now - 2 * IDLE).select_related('user')
+    ends = {}
+    for turn in (ConversationTurn.objects
+                 .filter(created_at__lte=now - IDLE, created_at__gt=now - 2 * IDLE)
+                 .select_related('conversation__user').order_by('created_at', 'pk').iterator()):
+        ends[turn.conversation_id] = turn          # le dernier de la fenêtre, par fil
+    for turn in ends.values():
+        followed = turn.conversation.turns.filter(created_at__gt=turn.created_at,
+                                                  created_at__lte=turn.created_at + IDLE)
+        if not followed.exists():
+            yield turn.conversation, turn.created_at
 
 
 def _known(user) -> list:
@@ -111,12 +128,13 @@ def _known(user) -> list:
 
 
 def _messages(turns, known) -> list:
+    # La FIN de la séance d'abord : la borne coupait les derniers tours, ceux qui décident.
     text, used = [], 0
-    for turn in turns:
+    for turn in reversed(turns):
         line = f"{turn.role.upper()}: {(turn.content or '')[:TURN_CHARS]}"
         if used + len(line) > SESSION_CHARS:
             break
-        text.append(line)
+        text.insert(0, line)
         used += len(line)
     known_block = '\n'.join(f"- {k}" for k in known) or '(none)'
     return [{'role': 'system', 'content': INSTRUCTIONS.format(max=MAX_PROPOSALS,
@@ -164,22 +182,24 @@ def _chat(user, messages) -> tuple:
                                    timeout=CALL_TIMEOUT_S, num_predict=CALL_MAX_TOKENS)
 
 
-def propose(conversation, *, chat=None) -> list:
-    """Les souvenirs PROPOSÉS pour la séance en cours de `conversation` — `MemoryItem` écrits
-    non approuvés (souvent aucun). `chat(user, messages) -> (texte, erreur)` : le modèle du compte
-    par défaut."""
+def propose(conversation, *, until=None, chat=None) -> list:
+    """Les souvenirs PROPOSÉS pour la séance de `conversation` qui finit à `until` (défaut : la
+    dernière) — `MemoryItem` écrits non approuvés (souvent aucun). `chat(user, messages) -> (texte,
+    erreur)` : le modèle du compte par défaut."""
     from wama.common.memory.store import remember
     from wama.common.models import MemoryItem
 
     user = conversation.user
     if not enabled_for(user):
         return []
-    turns = session_turns(conversation)
+    turns = session_turns(conversation, until)
     if not any(t.role == 'user' and (t.content or '').strip() for t in turns):
         return []
     answer, error = (chat or _chat)(user, _messages(turns, _known(user)))
     if error:
-        logger.info("[memory] propositions du fil #%s : %s", conversation.pk, error)
+        # WARNING : une lecture qui échoue à chaque fois rend le même compte qu'une lecture sans rien à
+        # proposer (`proposed: 0`) — c'est ainsi que la panne du 01 au 03/12 est passée inaperçue.
+        logger.warning("[memory] propositions du fil #%s : %s", conversation.pk, error)
         return []
     written = []
     for proposal in parse(answer):

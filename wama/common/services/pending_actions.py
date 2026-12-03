@@ -2,28 +2,34 @@
 L'ACCORD de l'utilisateur avant une action de l'assistant — le chantier 2 de `WAMA_HARNESS §9`
 (« la marque d'ÉCRITURE, et l'approbation qu'elle déclenche »), décidé par Fabien le 2026-12-01 :
 les DESTRUCTIONS et les écritures DURABLES attendent son accord ; sur un canal sans bouton, il
-répond « oui » ou « non » (sur le web, deux boutons qui envoient ces mots).
+répond « oui » ou « non » (sur le web, deux boutons).
 
 POURQUOI. Jusque-là, un geste « à confirmer » se jouait en deux appels du MODÈLE : le premier
 recevait le refus `_unconfirmed`, le second repassait `confirm=true` — c'est le modèle qui
-remplissait l'argument, pas l'utilisateur qui confirmait (`WAMA_HARNESS §9`, chantier 2 :
-« `clear_my_queue(confirm)` n'est pas une approbation »).
+remplissait l'argument, pas l'utilisateur qui confirmait.
 
-CE QUE FAIT LA BOUCLE (`assistant_engine.run_assistant_turn`) :
-  - elle retire `confirm` des arguments du modèle — il ne peut plus approuver lui-même ;
-  - un outil MARQUÉ (`tool_effect(..., approval=True)`, toute destruction par défaut) n'est pas
-    exécuté : l'action est GARDÉE ici ;
-  - un outil qui répond lui-même « à confirmer » (`_unconfirmed`, marque `awaiting_confirmation`
-    — sa règle propre, parfois conditionnelle : `free_memory(action='gc')` n'en demande pas) est
-    gardé de même.
-Le modèle reçoit `awaiting_user_approval` : il dit l'action en une phrase et demande « oui » ou
-« non ». La réponse suivante de l'utilisateur, lue par `conversation_turn` AVANT le modèle :
-« oui » exécute l'action gardée (avec `confirm=True` pour l'outil qui le prend), « non » l'annule,
-TOUTE AUTRE demande l'annule aussi et suit son cours.
+UNE PORTE, `gate` : tout outil demandé par un MODÈLE de l'assistant y passe — la boucle
+(`assistant_engine.run_assistant_turn`, registre et relais de développement) et les outils que
+Claude Code appelle par MCP quand c'est l'assistant qui l'a lancé (`TURN_HEADER`, posé par
+`claude_code.wama_mcp_config`, lu par `mcp_server`). Elle retire `confirm` des arguments, garde
+l'action d'un outil MARQUÉ (`tool_effect(approval=…, when=…)`), et celle d'un outil qui répond
+lui-même « à confirmer » (`_unconfirmed`, marque `awaiting_confirmation`). Un client extérieur de
+l'API ou du MCP n'y passe pas : il répond de l'accord de SON utilisateur.
 
-LE MAGASIN : une action par compte et par fil, dans le cache (aucune migration — même parti que la
-progression des files), `TTL_S` au plus ; un jeton à usage unique ; reprise impossible par un
-autre compte (la clé porte le compte). Rien n'est gardé pour un compte anonyme.
+LES TROIS TEMPS (refondus le 2026-12-03, relecture à neuf : un « oui » pouvait exécuter une action
+que l'écran ne montrait pas) :
+  1. GARDER — l'action va au BROUILLON du tour en cours (`in_turn`). Sans tour (API sans fil,
+     tâche détachée, sous-agent) rien n'est gardé : c'est un refus, parce que personne ne pourrait
+     répondre.
+  2. ARMER — une fois la réponse du tour prête, `arm` range TOUTES les actions du tour sous un
+     jeton, et la réponse les montre (`notice`). Un tour en échec, ou dépassé par un message plus
+     récent, n'arme rien.
+  3. RÉPONDRE — le message suivant prend le groupe (`take`), quoi qu'il dise : « oui » l'exécute en
+     entier, « non » l'annule, toute autre demande l'annule et le dit. Un bouton porte le jeton de
+     SON groupe : périmé, il n'exécute rien et n'annule rien.
+
+LE MAGASIN : le cache (aucune migration — même parti que la progression des files), `TTL_S` au
+plus ; la prise est atomique (`cache.add`) : deux « oui » simultanés n'exécutent qu'une fois.
 """
 from __future__ import annotations
 
@@ -31,23 +37,38 @@ import json
 import logging
 import re
 import time
-import unicodedata
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
 
-#: Durée de garde d'une action en attente (secondes) : au-delà, « oui » ne l'exécute plus.
+#: Durée de garde d'un groupe d'actions (secondes) : au-delà, « oui » ne l'exécute plus.
 TTL_S = 15 * 60
-#: Les réponses qui DÉCIDENT — listes fermées, rien d'autre n'est lu comme un accord.
-YES = frozenset({'oui', 'yes', 'ok', 'confirme', 'confirmer', 'je confirme', "d'accord", 'dac',
-                 'vas-y', 'go', 'valide', 'oui confirme', 'oui vas-y'})
-NO = frozenset({'non', 'no', 'annule', 'annuler', 'stop', 'non merci'})
-#: Longueur gardée du résumé d'une action (ce que la surface affiche au-dessus des boutons).
-SUMMARY_CHARS = 300
+#: Un tour ne dure pas plus : son brouillon et sa marque de « dernier tour » s'effacent ensuite.
+TURN_TTL_S = 2 * 3600
+#: Actions gardées au plus dans un tour.
+MAX_ACTIONS = 10
+#: Les mots qui DÉCIDENT, et ceux qui peuvent les entourer. Listes FERMÉES : un seul autre mot
+#: (« oui mais renomme-le ») et ce n'est plus une réponse, c'est une autre demande.
+YES = frozenset({'oui', 'yes', 'ok', 'confirme', 'confirmer', 'valide', 'go', 'vas-y', "d'accord",
+                 'dac'})
+NO = frozenset({'non', 'no', 'annule', 'annuler', 'stop'})
+POLITE = frozenset({'je', 'merci', 'stp', 'svp', 'bien', 'sûr'})
+#: Longueur montrée d'UNE valeur d'argument ; au-delà, sa taille est dite.
+VALUE_CHARS = 300
 
+#: L'en-tête HTTP par lequel le MCP de WAMA sait qu'un client a été lancé par l'assistant, et pour
+#: quel tour. Sa PRÉSENCE suffit à passer la porte ; une valeur `NO_TURN` n'a personne pour répondre.
+TURN_HEADER = 'X-WAMA-Turn'
+NO_TURN = 'none'
 
-def _key(user, thread: str) -> str:
-    return f'assistant_pending:{user.pk}:{thread}'
+#: Le tour en cours dans ce fil d'exécution (`conversation_turn`), None hors d'un tour.
+_turn: ContextVar = ContextVar('wama_assistant_turn', default=None)
+
+#: Ce que lit le modèle quand personne ne peut donner l'accord.
+NOBODY_TO_ASK = ("{what} : cette action demande l'accord de l'utilisateur, que cette session ne peut "
+                 "pas recueillir. Rien n'a été fait : dis-le dans ta réponse, avec l'action voulue.")
 
 
 def thread_of(surface: str, thread_key: str = '') -> str:
@@ -55,87 +76,227 @@ def thread_of(surface: str, thread_key: str = '') -> str:
     return f'{surface or "web"}:{thread_key or ""}'
 
 
+def _group_key(user, thread: str) -> str:
+    return f'assistant_pending:{user.pk}:{thread}'
+
+
+def _latest_key(user, thread: str) -> str:
+    return f'assistant_latest_turn:{user.pk}:{thread}'
+
+
+def _draft_key(user, turn: str, slot: int) -> str:
+    return f'assistant_draft:{user.pk}:{turn}:{slot}'
+
+
+def _known(user) -> bool:
+    return bool(getattr(user, 'is_authenticated', False))
+
+
+# ── Le tour ──────────────────────────────────────────────────────────────────────────────────
+
+def begin(user, thread: str) -> str | None:
+    """Un message part sur ce fil : son tour devient le DERNIER — un tour plus ancien encore en
+    train de répondre n'armera plus rien."""
+    from django.core.cache import cache
+    if not _known(user):
+        return None
+    turn = uuid.uuid4().hex
+    cache.set(_latest_key(user, thread), turn, TURN_TTL_S)
+    return turn
+
+
+def forget(user, thread: str) -> None:
+    """Le fil s'efface : ce qui y attendait un accord aussi, tour en cours compris."""
+    take(user, thread)
+    begin(user, thread)
+
+
+@contextmanager
+def in_turn(turn: str | None):
+    """Le temps où les actions demandées par un modèle vont au brouillon de `turn` — jamais au-delà :
+    un fil d'exécution du serveur sert ensuite une autre requête."""
+    token = _turn.set(turn)
+    try:
+        yield
+    finally:
+        _turn.reset(token)
+
+
+def current_turn() -> str | None:
+    return _turn.get()
+
+
+# ── 1. Garder ────────────────────────────────────────────────────────────────────────────────
+
+def _without_confirm(args) -> dict:
+    return {k: v for k, v in (args or {}).items() if k != 'confirm'}
+
+
+def _shown(value) -> str:
+    if isinstance(value, bool):
+        return 'oui' if value else 'non'
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    text = ' '.join(text.split())
+    return text if len(text) <= VALUE_CHARS else f"{text[:VALUE_CHARS]}… ({len(text)} caractères)"
+
+
+def summary_of(tool: str, args: dict, gesture: str = '') -> str:
+    """Ce que l'utilisateur APPROUVE, en une ligne : le geste, PUIS les arguments exacts qui seront
+    exécutés. Le geste seul (« Désinstaller le modèle ») laissait au modèle le soin de nommer la
+    cible — et sa phrase peut différer de ce qui part (relecture du 2026-12-03)."""
+    target = ' · '.join(f"{k} : {_shown(v)}" for k, v in (args or {}).items()
+                        if v not in (None, '', [], {}))
+    return f"{gesture or tool} — {target}" if target else (gesture or tool)
+
+
+def hold(user, tool: str, args: dict, *, turn: str | None, relay: str = 'registry',
+         gesture: str = '') -> dict:
+    """GARDE l'action au brouillon du tour, sans l'exécuter, et rend ce que le modèle lit. `relay` :
+    'registry' (la porte `execute_tool`) ou 'dev' (la surface de développement)."""
+    from django.core.cache import cache
+
+    summary = summary_of(tool, args, gesture)
+    if not _known(user) or not turn or turn == NO_TURN:
+        return {'error': NOBODY_TO_ASK.format(what=summary)}
+    action = {'tool': tool, 'args': dict(args or {}), 'relay': relay, 'summary': summary}
+    for slot in range(MAX_ACTIONS):
+        if cache.get(_draft_key(user, turn, slot)) == action:
+            break                                   # le même appel refait dans le tour : une action
+        if cache.add(_draft_key(user, turn, slot), action, TURN_TTL_S):
+            break
+    else:
+        return {'error': f"{summary} : déjà {MAX_ACTIONS} actions en attente d'accord dans ce tour. "
+                         "Celle-ci n'est pas gardée."}
+    return {'awaiting_user_approval': True, 'action': summary,
+            'next_step': ("NOT done yet: WAMA shows this action under your answer and runs it only "
+                          "if the user answers « oui ». Do not call the tool again, do not pass "
+                          "`confirm`, and do not claim it is done. If other actions are needed for "
+                          "the same request, call them now: one « oui » covers them all.")}
+
+
+def gate(user, tool: str, args, run, *, turn: str | None, relay: str = 'registry') -> dict:
+    """LA porte d'un outil demandé par un modèle de l'assistant : `run(args)` l'exécute, sauf s'il
+    lui faut l'accord de l'utilisateur — l'action est alors gardée. Les deux façons de le dire :
+    la MARQUE de l'outil, pour ceux qui n'ont pas de `confirm` ; le refus `_unconfirmed`, pour
+    ceux qui savent quand il leur en faut un (parfois selon leurs arguments)."""
+    args = _without_confirm(args)
+    if relay == 'registry':
+        from wama.accounts.permissions import tool_accessible
+        from wama.tool_api import TOOL_REGISTRY, effect_of, needs_approval, takes_confirm
+        # Un outil que le compte ne peut pas appeler n'attend aucun accord : la porte commune le
+        # refuse tout de suite, en disant pourquoi.
+        if (needs_approval(tool, args) and not takes_confirm(TOOL_REGISTRY.get(tool))
+                and tool_accessible(user, tool)):
+            return hold(user, tool, args, turn=turn, relay=relay,
+                        gesture=(effect_of(tool) or {}).get('gesture') or '')
+    result = run(args)
+    if isinstance(result, dict) and result.get('awaiting_confirmation'):
+        return hold(user, tool, args, turn=turn, relay=relay, gesture=result.get('gesture') or '')
+    return result
+
+
+# ── 2. Armer ─────────────────────────────────────────────────────────────────────────────────
+
+def _draft(user, turn: str) -> list:
+    from django.core.cache import cache
+    actions = []
+    for slot in range(MAX_ACTIONS):
+        action = cache.get(_draft_key(user, turn, slot))
+        if action is None:
+            break
+        actions.append(action)
+        cache.delete(_draft_key(user, turn, slot))
+    return actions
+
+
+def arm(user, thread: str, turn: str | None) -> dict | None:
+    """Range les actions du tour sous UN jeton, en attente de la réponse de l'utilisateur ; None
+    quand le tour n'en a gardé aucune. Un tour DÉPASSÉ (un message plus récent est parti) n'arme
+    rien et le dit (`overtaken`) : son avis arriverait après une autre conversation."""
+    from django.core.cache import cache
+    if not turn or not _known(user):
+        return None
+    actions = _draft(user, turn)
+    if not actions:
+        return None
+    if cache.get(_latest_key(user, thread)) != turn:
+        return {'overtaken': True, 'actions': actions}
+    group = {'token': uuid.uuid4().hex, 'actions': actions, 'at': time.time()}
+    cache.set(_group_key(user, thread), group, TTL_S)
+    return group
+
+
+def drop_draft(user, turn: str | None) -> None:
+    """Un tour en échec : son avis ne s'affichera pas, ses actions ne s'arment pas."""
+    if turn and _known(user):
+        _draft(user, turn)
+
+
+def _lines(actions) -> str:
+    return '\n'.join(f"- {a['summary']}" for a in actions)
+
+
+def notice(group: dict) -> str:
+    """Ce que la réponse DIT des actions gardées, quoi qu'ait écrit le modèle — un contrôle, comme
+    l'avis des refus (`assistant_engine._refusals_notice`), jamais une consigne."""
+    if group.get('overtaken'):
+        return ("_Non exécuté (vous aviez envoyé un autre message entre-temps) :_\n"
+                + _lines(group['actions']))
+    return ("⏳ **En attente de votre accord** — rien n'est fait tant que vous n'avez pas répondu "
+            f"« oui » (« non » ou toute autre demande l'annule) :\n{_lines(group['actions'])}")
+
+
+def public(group: dict | None) -> dict | None:
+    """Ce que la surface reçoit pour ses boutons : le jeton du groupe et les actions montrées."""
+    if not group or group.get('overtaken'):
+        return None
+    return {'token': group['token'], 'actions': [a['summary'] for a in group['actions']]}
+
+
+# ── 3. Répondre ──────────────────────────────────────────────────────────────────────────────
+
 def decision(message: str) -> str | None:
-    """'yes', 'no', ou None — la réponse de l'utilisateur lue dans une liste FERMÉE, à la casse,
-    aux accents et à la ponctuation de fin près. Rien n'est deviné : « oui mais… » n'en est pas une."""
-    text = unicodedata.normalize('NFC', ' '.join((message or '').split())).casefold()
-    text = re.sub(r'[\s.!?…]+$', '', text).replace('’', "'")
-    if text in YES:
+    """'yes', 'no', ou None. Chaque mot doit être de la liste FERMÉE, à la casse et à la ponctuation
+    près (« Oui, vas-y. », la forme que rend la dictée) ; rien n'est deviné."""
+    text = (message or '').casefold().replace('’', "'").replace('vas y', 'vas-y')
+    words = re.sub(r'[.,;:!?…]+', ' ', text).split()
+    said = [w for w in words if w not in POLITE]
+    if said and all(w in YES for w in said):
         return 'yes'
-    if text in NO:
+    if said and all(w in NO for w in said):
         return 'no'
     return None
 
 
-def summary_of(tool: str, args: dict, refusal: dict | None = None) -> str:
-    """Ce que l'action FERAIT, en une ligne : le geste que l'outil a nommé dans son refus
-    (`_unconfirmed` : « Supprimer le pipeline #3… ») ; sinon l'outil et ses arguments."""
-    said = str((refusal or {}).get('error') or '').split(' : geste à confirmer')[0].strip()
-    if said:
-        return said[:SUMMARY_CHARS]
-    shown = json.dumps(args or {}, ensure_ascii=False, default=str)
-    return f"{tool}({shown})"[:SUMMARY_CHARS]
-
-
-def hold(user, thread: str, tool: str, args: dict, *, relay: str = 'registry',
-         refusal: dict | None = None) -> dict:
-    """GARDE l'action, sans l'exécuter, et rend le résultat d'outil que le modèle lit. `relay` :
-    'registry' (la porte `execute_tool`) ou 'dev' (la surface de développement)."""
+def waiting(user, thread: str) -> dict | None:
+    """Le groupe en attente sur ce fil, encore valable, ou None — sans le prendre."""
     from django.core.cache import cache
-
-    if not getattr(user, 'is_authenticated', False):
-        return {'error': "Action à confirmer : réservée aux utilisateurs identifiés."}
-    action = {'token': uuid.uuid4().hex, 'tool': tool, 'args': dict(args or {}), 'relay': relay,
-              'summary': summary_of(tool, args, refusal), 'at': time.time()}
-    cache.set(_key(user, thread), action, TTL_S)
-    return {'awaiting_user_approval': True, 'action': action['summary'],
-            'token': action['token'],
-            'next_step': ("NOT done yet: this action waits for the user's agreement. Say in one "
-                          "sentence what it will do, then ask the user to answer « oui » or « non ». "
-                          "Do not call the tool again and do not claim it is done.")}
+    if not _known(user):
+        return None
+    group = cache.get(_group_key(user, thread))
+    if not group or time.time() - group.get('at', 0) > TTL_S:
+        return None
+    return group
 
 
-def pending(user, thread: str) -> dict | None:
-    """L'action gardée de ce fil, encore valable, ou None."""
+def take(user, thread: str) -> dict | None:
+    """PREND le groupe en attente : il ne servira plus, quoi que dise le message. Une seule prise
+    réussit (`cache.add` sur son jeton), deux réponses simultanées n'exécutent donc qu'une fois."""
     from django.core.cache import cache
-
-    if not getattr(user, 'is_authenticated', False):
+    group = waiting(user, thread)
+    if group is None or not cache.add(f"assistant_answered:{group['token']}", 1, TTL_S):
         return None
-    action = cache.get(_key(user, thread))
-    if not action or time.time() - action.get('at', 0) > TTL_S:
-        return None
-    return action
+    cache.delete(_group_key(user, thread))
+    return group
 
 
-def drop(user, thread: str) -> None:
-    from django.core.cache import cache
-    if getattr(user, 'is_authenticated', False):
-        cache.delete(_key(user, thread))
-
-
-def answer(user, thread: str, message: str) -> dict | None:
-    """La réponse de l'utilisateur à l'action gardée de ce fil, AVANT le modèle :
-      - aucune action gardée → None (le tour suit son cours) ;
-      - « oui » → l'action est exécutée, le tour rend `{response, tool_steps}` ;
-      - « non » → annulée, le tour le dit ;
-      - toute autre demande → l'action est annulée en silence, None (le tour suit son cours).
-    Le jeton est consommé dans tous les cas : un second « oui » n'exécute rien."""
-    action = pending(user, thread)
-    if action is None:
-        return None
-    drop(user, thread)
-    said = decision(message)
-    if said is None:
-        logger.info("[pending] action %s annulée par une autre demande", action['tool'])
-        return None
-    if said == 'no':
-        return {'success': True, 'response': f"Annulé : {action['summary']}.", 'tool_steps': [],
-                'approval': {'decision': 'no', 'action': action['summary']}}
-    return _run(user, action)
+def run_group(user, group: dict) -> list:
+    """Exécute les actions ACCORDÉES, dans l'ordre, par la même porte que la boucle (droits
+    revérifiés) et avec les arguments MONTRÉS ; rend leurs étapes pour la trace."""
+    return [_run(user, action) for action in group['actions']]
 
 
 def _run(user, action: dict) -> dict:
-    """Exécute l'action ACCORDÉE, par la même porte que la boucle, et rend le tour qui le dit."""
     from wama.common.services import tool_trace
 
     tool, args = action['tool'], dict(action['args'])
@@ -152,9 +313,33 @@ def _run(user, action: dict) -> dict:
     except Exception as exc:
         logger.exception("[pending] %s impossible", tool)
         result = {'error': f"{tool} impossible : {exc}"}
-    step = tool_trace.step(tool, args, result, started=started, approved=True)
-    error = tool_trace.result_error(result)
-    response = (f"⚠ Accordé, mais l'action a échoué : {error}" if error
-                else f"Fait : {action['summary']}.")
-    return {'success': True, 'response': response, 'tool_steps': [step],
-            'approval': {'decision': 'yes', 'action': action['summary'], 'ok': not error}}
+    return tool_trace.step(tool, args, result, started=started, approved=True,
+                           action=action['summary'])
+
+
+def report(steps: list) -> str:
+    """Ce qui a été demandé AVEC l'accord, par la trace : l'échec est un échec, et rien ici ne dit
+    « fait » — une installation ou une tâche de fond n'est que lancée à cet instant."""
+    from wama.common.services import tool_trace
+    lines = []
+    for step in steps:
+        error = tool_trace.result_error(step.get('result'))
+        lines.append(f"⚠ **Accordé, mais refusé ou en échec** : {step['action']} — {error}" if error
+                     else f"✔ **Avec votre accord** : {step['action']}")
+    return '\n'.join(lines)
+
+
+def cancelled_note(group: dict) -> str:
+    return f"_Annulé, rien n'a été fait :_\n{_lines(group['actions'])}"
+
+
+#: Dit au MODÈLE, à la suite du message de l'utilisateur.
+GRANTED_PROMPT = (
+    "[WAMA] The user agreed and WAMA has just run the action(s) above, with the results shown. "
+    "WAMA already tells the user what was granted: do not repeat it. Say what the results mean — a "
+    "started background task is STARTED, not finished —, then go on with what you had announced if "
+    "a step is left. Do not run these actions again.")
+CANCELLED_PROMPT = (
+    "[WAMA] The action(s) that were waiting for the user's agreement are CANCELLED and were NOT run, "
+    "because this message is not a plain « oui »:\n{actions}\nIf the message still asks for them, "
+    "possibly changed, call the tool again.")

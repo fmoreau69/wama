@@ -378,20 +378,20 @@ def propose_thread_memories_task():
     autres."""
     from django.core.cache import cache
 
-    from wama.common.memory.thread_proposals import due_conversations, enabled_for, propose
+    from wama.common.memory.thread_proposals import due_sessions, enabled_for, propose
 
     if not cache.add(THREAD_PROPOSALS_LOCK, 1, timeout=THREAD_PROPOSALS_LOCK_SECONDS):
         return {'skipped': 'en cours'}
     proposed = read = 0
     try:
-        for conversation in due_conversations().iterator():
+        for conversation, until in due_sessions():
             if read >= THREAD_PROPOSALS_PER_PASS:
                 break
             if not enabled_for(conversation.user):
                 continue
             read += 1
             try:
-                proposed += len(propose(conversation))
+                proposed += len(propose(conversation, until=until))
             except Exception:
                 logger.exception("[memory] propositions du fil #%s impossibles", conversation.pk)
     finally:

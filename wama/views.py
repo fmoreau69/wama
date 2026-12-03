@@ -354,7 +354,8 @@ def ai_chat(request):
         # La page où se trouve l'utilisateur (le chat la poste, 2026-11-28) : le tour s'en sert
         # pour préciser, jamais pour restreindre (`assistant_engine._page_line`).
         result = conversation_turn(request.user, message, surface='web', provider=provider,
-                                   model=model, domain=domain, page=data.get('page'))
+                                   model=model, domain=domain, page=data.get('page'),
+                                   approval=data.get('approval') or None)
         _turn_follow_ups(request, result)
 
         # Check for errors
@@ -609,13 +610,15 @@ def ai_chat_stream(request):
     # (2026-10-13) ; même paramètre que le tour synchrone, mêmes gardes (`cloud_access`).
     model = data.get('model') or None
     page = data.get('page')       # où se trouve l'utilisateur — même paramètre que le tour synchrone
+    approval = data.get('approval') or None       # le bouton d'une demande d'accord (son jeton)
     events: 'queue.Queue' = queue.Queue()
 
     def engine():
         from wama.common.services.assistant_engine import conversation_turn
         try:
             result = conversation_turn(user, message, surface='web', domain=domain,
-                                       model=model, on_event=events.put, page=page)
+                                       model=model, on_event=events.put, page=page,
+                                       approval=approval)
             _turn_follow_ups(request, result)
             events.put({'type': 'done', 'result': result})
         except Exception as e:                      # jamais de trace nue vers le navigateur

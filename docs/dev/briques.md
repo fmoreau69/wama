@@ -1481,7 +1481,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `dev_run_role(user, role: str, args: dict=None, provider: str='', model: str='') -> dict` — Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
   - `task_output_plan(data: dict) -> dict` — Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
   - `catalog_argument(value: str) -> dict` — La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
-  - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='') -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
+  - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
   - `dev_regen_check(user, app: str) -> dict` — Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde.
   - `running_write_job()` — La tâche Claude Code EN ÉCRITURE qui tourne en ce moment (sa fiche), ou None — lue parmi les
   - `dev_claude_code(user, task: str, write: bool=False, model: str='', confirm: bool=False) -> dict` — Confie une tâche de développement à Claude Code (abonnement du demandeur) en TÂCHE DE FOND : audit, explication, ou modification du dépôt avec write=true. Réponds aussitôt à l'utilisateur ; la réponse de Claude Code arrive dans le fil à la…
@@ -1682,7 +1682,7 @@ Un seul contrat d'outils pour TOUS les cerveaux (Ollama, Claude Code, Albert, un
   - `user_for_token(key: str)` — Compte ACTIF porteur de ce jeton d'API, ou None.
   - `class WamaTokenVerifier` — `TokenVerifier` du SDK adossé au jeton d'API WAMA — aucune seconde gestion de jetons.
   - `tools_for(user) -> list` — Outils MCP visibles par `user` — le registre filtré par ses droits, comme `/api/v1/tools/`.
-  - `call(user, name: str, arguments) -> dict` — Un appel d'outil = `execute_tool`. Rien de plus.
+  - `call(user, name: str, arguments, turn: str=None) -> dict` — Un appel d'outil = `execute_tool`. Rien de plus — sauf quand c'est l'ASSISTANT qui a lancé ce
   - `build_server(fixed_user=None, surface: str=SURFACE_WAMA)` — Serveur MCP d'une surface (`wama` ou `wama-dev`).
   - `serve_stdio(user, surface: str=SURFACE_WAMA) -> None` — Transport stdio : un process par client, compte fixé au lancement.
   - `http_address(host: str='', port: int=0, surface: str=SURFACE_WAMA) -> tuple` — (hôte, port) d'écoute — le registre des sources externes par défaut.
@@ -2410,9 +2410,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (182) :
-  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval: bool=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
-  - `needs_approval(tool_name: str) -> bool` — La boucle doit-elle garder cet outil jusqu'à l'accord de l'utilisateur ? Sa marque le dit
+- **API publique** (186) :
+  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
+  - `needs_approval(tool_name: str, args: dict=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
@@ -4967,9 +4967,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (182) :
-  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval: bool=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
-  - `needs_approval(tool_name: str) -> bool` — La boucle doit-elle garder cet outil jusqu'à l'accord de l'utilisateur ? Sa marque le dit
+- **API publique** (186) :
+  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
+  - `needs_approval(tool_name: str, args: dict=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de

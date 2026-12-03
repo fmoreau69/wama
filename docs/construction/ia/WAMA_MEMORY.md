@@ -265,7 +265,16 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > montrés au modèle avec les autres, pour qu'il ne les repropose pas ; une passe à la fois
 > (verrou), une passe en retard qui EXPIRE au lieu de s'empiler (elles reliraient les mêmes fils),
 > les comptes qui n'en veulent pas écartés avant le plafond (5 fils relus par passe), chaque appel
-> au modèle borné (120 s, 600 jetons) — la file GPU n'attend pas indéfiniment un modèle distant.
+> au modèle borné (120 s, et en jetons) — la file GPU n'attend pas indéfiniment un modèle distant.
+>
+> ✅ **Réparé le 2026-12-03 — E2 tournait et ne proposait RIEN** (mesuré en service : deux séances
+> relues en deux jours, zéro proposition). Quatre défauts. La réflexion du modèle du compte
+> (`deepseek-v4-flash`, dont la source ne déclare pas comment la couper) mangeait les 600 jetons :
+> réponse VIDE à chaque fois — borne portée à 4096, celle d'un tour. L'échec n'était écrit qu'en
+> INFO, donc invisible : WARNING. La lecture s'arrêtait à la borne en partant du DÉBUT, et perdait
+> les derniers tours : elle part de la fin. Et une séance reprise 30 à 60 min plus tard n'était
+> jamais relue (20 silences réels sur 105) : la passe juge désormais la SÉANCE (`due_sessions`),
+> plus le dernier tour du fil.
 >
 > ✅ **Décidé et appliqué le 2026-12-01 — la file d'un administrateur ne montre plus le souvenir
 > PRIVÉ d'un autre compte.** Elle était non scopée (E1, pour les souvenirs sans propriétaire) : un

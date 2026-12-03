@@ -51,9 +51,13 @@ FAMILIES = {
 
 def result_error(result) -> str:
     """L'erreur que porte le résultat d'un outil, '' s'il a abouti — LA règle (contrat des outils :
-    une erreur est `{'error': …}`)."""
+    une erreur est `{'error': …}`). Une DÉCISION refusée la dit autrement, `{'done': False,
+    'reason': …}` (`supervision.decide`, et les gestes qu'il atteint) : c'est un refus aussi —
+    « Fait » s'affichait d'une validation refusée (relecture du 2026-12-03)."""
     if isinstance(result, dict) and result.get('error'):
         return str(result['error'])
+    if isinstance(result, dict) and result.get('done') is False and result.get('reason'):
+        return str(result['reason'])
     return ''
 
 

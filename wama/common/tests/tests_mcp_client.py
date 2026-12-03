@@ -92,7 +92,7 @@ class DevToolsThroughTheAssistantTest(TestCase):
         opened = {t['name']: t['sub_agent'] for t in tools}
         self.assertEqual((True, False), (opened['dev_read_output'], opened['dev_sandbox']))
         # `manifest` (2026-10-15) : une app NOUVELLE naît d'un manifeste au bac à sable.
-        self.assertIn('dev_sandbox(action, app, target, manifest)', seen[0])
+        self.assertIn('dev_sandbox(action, app, target, manifest, confirm)', seen[0])
         self.assertIn('never applies it', seen[0])
 
     def test_a_dev_tool_call_is_relayed_to_the_dev_surface_not_to_the_local_gate(self):

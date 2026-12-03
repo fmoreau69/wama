@@ -917,6 +917,7 @@
     // parle le REPREND — le tour en cours s'interrompt et celui-ci le remplace, la règle de la
     // conversation vocale. Le nouveau tour attend que l'ancien se soit dénoué.
     if (this.isBusy()) this.abort();
+    this.closeApproval();
     this.dropGreeting();
     var names = relay ? files.map(function (p) { return p.split('/').pop(); })
       : this.deposits.map(function (d) { return d.name; });
@@ -934,6 +935,7 @@
     var model = relay ? relay.model : null;
     this.turn = Promise.resolve(this.turn).then(function () {
       self.lastFiles = files;
+      self.lastApproval = relay ? relay.approval : null;
       self.busy(true);
       self.startWaiting();
       self.controller = global.AbortController ? new AbortController() : null;
@@ -991,24 +993,17 @@
     });
   };
 
-  /** L'ACCORD demandé (2026-12-01, chantier 2 de `WAMA_HARNESS §9`) : une action GARDÉE par la
-   *  boucle (`awaiting_user_approval`, `pending_actions`) se confirme ou s'annule par deux boutons
-   *  qui envoient « oui » ou « non » — le MÊME chemin qu'un message tapé, et que la réponse sur un
-   *  canal sans bouton : le serveur seul décide, au tour suivant. */
-  Chat.prototype.offerApproval = function (steps) {
+  /** L'ACCORD demandé (2026-12-01, chantier 2 de `WAMA_HARNESS §9`) : les actions que le tour a
+   *  GARDÉES (`approval`, `{token, actions}` — `pending_actions.public`) se confirment ou s'annulent
+   *  par deux boutons qui envoient « oui » ou « non » avec le JETON de ce qu'ils montrent : le
+   *  serveur seul décide, et un bouton périmé (vieille demande, autre onglet) n'exécute rien. La
+   *  réponse nomme déjà les actions ; le bouton les redit au survol. */
+  Chat.prototype.offerApproval = function (approval) {
     var self = this;
-    var held = null;
-    (steps || []).forEach(function (step) {
-      var r = step && step.result;
-      if (r && r.awaiting_user_approval) held = r;
-    });
-    if (!held) return;
+    if (!approval || !approval.token) return;
     var box = document.createElement('div');
     box.className = 'wama-assistant-approval d-flex flex-wrap gap-2 align-items-center my-1';
-    var what = document.createElement('span');
-    what.className = 'small text-body-secondary';
-    what.textContent = held.action || '';
-    box.appendChild(what);
+    box.title = (approval.actions || []).join('\n');
     [['oui', 'Confirmer', 'btn-success'], ['non', 'Annuler', 'btn-outline-secondary']]
       .forEach(function (choice) {
         var btn = document.createElement('button');
@@ -1017,13 +1012,22 @@
         btn.textContent = choice[1];
         btn.setAttribute('data-approval', choice[0]);
         btn.addEventListener('click', function () {
-          box.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-          self.send({ message: choice[0], files: [] });
+          self.send({ message: choice[0], files: [], approval: approval.token });
         });
         box.appendChild(btn);
       });
+    this.approvalBox = box;
     this.feed.appendChild(box);
     this.scrollToEnd();
+  };
+
+  /** Tout message répond à la demande en cours (le serveur la prend, quoi qu'il dise) : ses boutons
+   *  ne s'offrent plus. */
+  Chat.prototype.closeApproval = function () {
+    if (!this.approvalBox) return;
+    Array.prototype.forEach.call(this.approvalBox.querySelectorAll('button'),
+                                 function (b) { b.disabled = true; });
+    this.approvalBox = null;
   };
 
   /** Les MAINS (`use_hand_mode`, 2026-10-30) : l'icône ✋ de la barre, cliquée comme par
@@ -1058,12 +1062,13 @@
    *  page où se trouve l'utilisateur — l'assistant s'en sert pour préciser sa réponse, jamais
    *  pour la restreindre (`assistant_engine._page_line`, le serveur n'en lit que la page
    *  déclarée qu'elle désigne). */
-  function turnBody(message, model, files) {
+  function turnBody(message, model, files, approval) {
     var body = { message: message };
     var here = global.location;
     if (here && here.pathname) body.page = here.pathname + (here.search || '');
     if (model) body.model = model;
     if (files && files.length) body.files = files;
+    if (approval) body.approval = approval;
     return JSON.stringify(body);
   }
 
@@ -1072,7 +1077,7 @@
     return fetch(this.cfg.chatUrl, {
       method: 'POST', signal: this.signal(),
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-      body: turnBody(message, model, this.lastFiles),
+      body: turnBody(message, model, this.lastFiles, this.lastApproval),
     }).then(function (r) {
       // ⚠ Brique commune : un 502/504 rend du HTML, et `response.json()` seul faisait lire
       // « Unexpected token '<' » à l'utilisateur au lieu de la raison (mesuré le 23/09).
@@ -1091,7 +1096,7 @@
         self.applyActions(data.tool_steps);
       }
       self.feed.appendChild(self.bubble(data.response, 'assistant', data.model));
-      self.offerApproval(data.tool_steps);
+      self.offerApproval(data.approval);
       self.appendJobs(data.jobs);
       if (data.model) self.setStatus(data.model);
       var said = [data.response].concat(self.tellTurnFollowUps(data.follow_ups));
@@ -1112,7 +1117,7 @@
       return this.sendBlocking(message, model);
     }
     var voix = global.WamaAssistantVoice ? global.WamaAssistantVoice.speakStream() : null;
-    var bulle = null, texte = '', recu = false, etapes = [];
+    var bulle = null, texte = '', recu = false;
 
     function ecrire(fragment) {
       if (!bulle) {
@@ -1130,7 +1135,7 @@
     return fetch(this.cfg.streamUrl, {
       method: 'POST', signal: this.signal(),
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-      body: turnBody(message, model, this.lastFiles),
+      body: turnBody(message, model, this.lastFiles, this.lastApproval),
     }).then(function (resp) {
       var type = resp.headers.get('Content-Type') || '';
       // Le serveur n'a pas ouvert de flux (garde GPU, erreur, route absente) : on retombe sur
@@ -1150,7 +1155,6 @@
         if (evt.type === 'delta') { recu = true; ecrire(evt.text || ''); }
         else if (evt.type === 'eta') { self.showCountdown(evt.seconds); }
         else if (evt.type === 'step') {
-          etapes.push(evt.step);
           self.stopWaiting();
           self.feed.insertBefore(self.toolSteps([evt.step]), bulle ? bulle.parentNode : null);
           self.applyActions([evt.step]);
@@ -1172,7 +1176,7 @@
             bulle.innerHTML = toHtml(texte);
             self.markModel(bulle, r.model);
           }
-          self.offerApproval(etapes.length ? etapes : r.tool_steps);
+          self.offerApproval(r.approval);
           self.appendJobs(r.jobs);
           if (r.model) self.setStatus(r.model);
           self.tellTurnFollowUps(r.follow_ups).forEach(function (text) {

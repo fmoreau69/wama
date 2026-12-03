@@ -615,45 +615,61 @@ function sse(events) {
 
 
 class ApprovalButtonsTest(SimpleTestCase):
-    """Le chantier 2 (2026-12-01) : une action GARDÉE (`awaiting_user_approval`) se confirme ou
-    s'annule par deux boutons sous la réponse, qui envoient « oui » ou « non » par le chemin d'un
-    message tapé — dans les deux transports ; sans action gardée, aucun bouton. V8, fichier SERVI."""
+    """Le chantier 2 (2026-12-01) : les actions GARDÉES (`approval`) se confirment ou s'annulent par
+    deux boutons sous la réponse, qui envoient « oui » ou « non » avec le JETON de ce qu'ils montrent
+    — dans les deux transports ; sans action gardée, aucun bouton. V8, fichier SERVI."""
+
+    APPROVAL = "approval: {token: 'jeton7', actions: ['Supprimer la card — pk : 7']}"
 
     def _chat(self):
         ctx = ModelLabelTest._chat(self, 'compact')
-        ctx.eval("var sentMessages = [];"
-                 "chat.send = function (relay) { sentMessages.push(relay.message); };"
-                 "var approvalBoxes = function () { return chat.feed.children.filter(function (c) {"
+        ctx.eval("var sent = []; chat.send = function (relay) { sent.push(relay); };"
+                 "chat.applyActions = function () {};"
+                 "var makeElement = document.createElement;"
+                 "document.createElement = function (tag) { var e = makeElement(tag);"
+                 "  e.addEventListener = function (name, fn) { e.click = fn; };"
+                 "  e.querySelectorAll = function () { return e.children; }; return e; };"
+                 "var boxes = function () { return chat.feed.children.filter(function (c) {"
                  "  return (c.className || '').indexOf('wama-assistant-approval') !== -1; }); };")
         return ctx
 
-    def test_a_held_action_offers_two_buttons_that_send_yes_or_no(self):
-        held = ("{tool: 'delete_item', result: {awaiting_user_approval: true,"
-                " action: 'Supprimer reader#7'}}")
+    def _answer(self, ctx, transport, extra):
+        if transport == 'blocking':
+            ctx.eval("fetch = function () { return Promise.resolve({ json: function () {"
+                     "  return Promise.resolve({success: true, response: 'Je supprime ?', " + extra
+                     + "}); } }); }; chat.sendBlocking('x', null);")
+        else:
+            ctx.eval("fetch = function () { return Promise.resolve(sse(["
+                     "  {type: 'done', result: {success: true, response: 'Je supprime ?', " + extra
+                     + "}}])); }; chat.sendStreaming('x', null);")
+
+    def test_the_buttons_send_yes_or_no_with_the_token_of_what_they_show(self):
         for transport in ('blocking', 'streaming'):
             ctx = self._chat()
-            if transport == 'blocking':
-                ctx.eval("fetch = function () { return Promise.resolve({ json: function () {"
-                         "  return Promise.resolve({success: true, response: 'Je supprime ?',"
-                         f"   tool_steps: [{held}]}}); }} }}); }};"
-                         "chat.applyActions = function () {}; chat.sendBlocking('x', null);")
-            else:
-                ctx.eval("fetch = function () { return Promise.resolve(sse(["
-                         f"  {{type: 'step', step: {held}}},"
-                         "  {type: 'done', result: {success: true, response: 'Je supprime ?'}}])); };"
-                         "chat.applyActions = function () {}; chat.sendStreaming('x', null);")
-            self.assertEqual(1, ctx.eval('approvalBoxes().length'), transport)
-            labels = ctx.eval("approvalBoxes()[0].children.map(function (c) {"
-                              "  return c.textContent; }).join('|')")
-            self.assertEqual('Supprimer reader#7|Confirmer|Annuler', labels, transport)
+            self._answer(ctx, transport, self.APPROVAL)
+            with self.subTest(transport=transport):
+                self.assertEqual(1, ctx.eval('boxes().length'))
+                self.assertEqual('Confirmer|Annuler', ctx.eval(
+                    "boxes()[0].children.map(function (c) { return c.textContent; }).join('|')"))
+                ctx.eval("boxes()[0].children.forEach(function (b) { b.click(); });")
+                self.assertEqual('oui/jeton7|non/jeton7', ctx.eval(
+                    "sent.map(function (r) { return r.message + '/' + r.approval; }).join('|')"))
+
+    def test_the_token_travels_in_the_body_and_a_new_message_closes_the_buttons(self):
+        ctx = self._chat()
+        self._answer(ctx, 'blocking', self.APPROVAL)
+        ctx.eval("var shown = boxes()[0]; chat.closeApproval();")
+        self.assertTrue(ctx.eval("shown.children.every(function (b) { return b.disabled; })"))
+        for transport in ('sendBlocking', 'sendStreaming'):
+            ctx.eval("var body; fetch = function (url, o) { body = JSON.parse(o.body);"
+                     "  return new Promise(function () {}); }; chat.lastApproval = 'jeton7';"
+                     f"chat.{transport}('oui', null);")
+            self.assertEqual('jeton7', ctx.eval('body.approval'), transport)
 
     def test_no_held_action_no_button(self):
         ctx = self._chat()
-        ctx.eval("fetch = function () { return Promise.resolve({ json: function () {"
-                 "  return Promise.resolve({success: true, response: 'Fait',"
-                 "   tool_steps: [{tool: 'list_my_items', result: {items: []}}]}); } }); };"
-                 "chat.applyActions = function () {}; chat.sendBlocking('x', null);")
-        self.assertEqual(0, ctx.eval('approvalBoxes().length'))
+        self._answer(ctx, 'blocking', "tool_steps: [{tool: 'list_my_items', result: {items: []}}]")
+        self.assertEqual(0, ctx.eval('boxes().length'))
 
 
 class ModelLabelTest(SimpleTestCase):

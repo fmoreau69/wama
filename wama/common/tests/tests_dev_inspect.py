@@ -100,6 +100,30 @@ class GitReadingTest(_Base):
         self.assertEqual(1, len(self.git('log', '--format=%h').stdout.splitlines()),
                          'rien écrit dans le dépôt')
 
+    def test_a_refused_file_never_shows_through_a_commit_and_reading_leaves_the_index_alone(self):
+        """Un commit a pu toucher un fichier refusé à la lecture (`.env`, une clé) : `show` et `diff`
+        l'écartent sans qu'on donne de chemin. Et lire n'écrit pas dans `.git`, où un verrou
+        d'index arrêterait les commits des autres instances (relecture du 2026-12-03)."""
+        import os
+        (self.root / 'pkg' / 'clef.pem').write_text('CLEF-PRIVEE\n', encoding='utf-8')
+        self.git('add', '-f', '.env', 'pkg/clef.pem')
+        self.git('commit', '-q', '-m', 'fichiers refusés')
+        (self.root / 'pkg' / 'clef.pem').write_text('CLEF-NEUVE\n', encoding='utf-8')
+        (self.root / 'HEADS').write_text('un fichier au nom de référence\n', encoding='utf-8')
+        for args in ({'action': 'show'}, {'action': 'diff'}, {'action': 'diff', 'ref': 'HEAD~1'}):
+            with self.subTest(**args):
+                out = self._call(self.admin, 'dev_git', **args)['output']
+                self.assertNotIn('CLEF', out)
+                self.assertNotIn('SECRET=1', out)
+        self.assertIn('fichiers refusés', self._call(self.admin, 'dev_git', action='show')['output'])
+        self.assertIn('error', self._call(self.admin, 'dev_git', action='diff', ref='HEADS'),
+                      'une référence n’est jamais lue comme un nom de fichier')
+        index = self.root / '.git' / 'index'
+        os.utime(self.root / 'pkg' / 'a.py', (1, 1))        # l'index est périmé : git le rafraîchirait
+        before = index.read_bytes()
+        self._call(self.admin, 'dev_git', action='status')
+        self.assertEqual(before, index.read_bytes())
+
 
 class DatabaseTest(_Base):
 

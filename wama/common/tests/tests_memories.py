@@ -410,17 +410,41 @@ class ThreadProposalsTest(TestCase):
         self.assertEqual([], propose(other, chat=chat))
         self.assertEqual([], seen)
 
-    def test_each_quiet_thread_is_due_once(self):
-        from ..memory.thread_proposals import IDLE, due_conversations
-        from ..models import Conversation
-        now = timezone.now()
-        for minutes, expected in ((10, False), (45, True), (75, False)):
-            with self.subTest(minutes=minutes):
-                Conversation.objects.filter(pk=self.conversation.pk).update(
-                    updated_at=now - timezone.timedelta(minutes=minutes))
-                due = set(due_conversations(now).values_list('pk', flat=True))
-                self.assertEqual(expected, self.conversation.pk in due)
+    def test_each_finished_session_is_due_once_even_when_the_thread_went_on(self):
+        """Une séance est relue UNE fois, 30 à 60 min après son dernier tour — même si le fil a
+        repris entre-temps : jugée au dernier tour du FIL, une séance reprise 45 min plus tard ne
+        l'était jamais (20 silences réels sur 105, 2026-12-03)."""
+        from ..memory.thread_proposals import IDLE, due_sessions, session_turns
+        from ..models import ConversationTurn
+        end = self.conversation.turns.latest('created_at').created_at
+
+        def due(minutes):
+            return [(c.pk, until) for c, until in due_sessions(end + timezone.timedelta(minutes=minutes))]
+        self.assertEqual([[], [(self.conversation.pk, end)], []], [due(m) for m in (10, 45, 75)])
+        resumed = ConversationTurn.objects.create(conversation=self.conversation, role='user',
+                                                  content='Je reprends.')
+        for gap, expected in ((20, []), (40, [(self.conversation.pk, end)])):
+            ConversationTurn.objects.filter(pk=resumed.pk).update(
+                created_at=end + timezone.timedelta(minutes=gap))
+            with self.subTest(resumed_after=gap):
+                self.assertEqual(expected, due(45))
+        self.assertNotIn('Je reprends.', [t.content for t in session_turns(self.conversation, end)])
         self.assertEqual(timezone.timedelta(minutes=30), IDLE)
+
+    def test_the_end_of_a_long_session_is_what_the_model_reads_and_a_failure_is_logged(self):
+        from types import SimpleNamespace
+
+        from ..memory import thread_proposals as tp
+        turns = [SimpleNamespace(role='user', content=f'tour{n:02d} ' + 'x' * tp.TURN_CHARS)
+                 for n in range(tp.MAX_TURNS)]
+        read = tp._messages(turns, [])[-1]['content']
+        self.assertIn(f'tour{tp.MAX_TURNS - 1:02d}', read)
+        self.assertNotIn('tour00', read)
+        self.assertLess(read.index(f'tour{tp.MAX_TURNS - 2:02d}'),
+                        read.index(f'tour{tp.MAX_TURNS - 1:02d}'))
+        with self.assertLogs('wama.common.memory.thread_proposals', 'WARNING') as logs:
+            tp.propose(self.conversation, chat=lambda user, messages: (None, 'réponse vide'))
+        self.assertIn('réponse vide', logs.output[0])
 
     def test_the_pass_runs_every_idle_period_on_the_gpu_queue(self):
         from django.conf import settings
@@ -454,13 +478,16 @@ class ThreadProposalsTest(TestCase):
         from django.core.cache import cache
 
         from .. import tasks
-        from ..models import Conversation
+        from ..models import Conversation, ConversationTurn
         User = get_user_model()
         now = timezone.now()
         for i in range(tasks.THREAD_PROPOSALS_PER_PASS + 2):
             tester = User.objects.create_user(f'wama_proposals_pass_{i}', password='x')
-            Conversation.objects.create(user=tester, surface='web', thread_key=f'p{i}')
-        Conversation.objects.all().update(updated_at=now - timezone.timedelta(minutes=45))
+            ConversationTurn.objects.create(
+                conversation=Conversation.objects.create(user=tester, surface='web',
+                                                         thread_key=f'p{i}'),
+                role='user', content='bonjour')
+        ConversationTurn.objects.update(created_at=now - timezone.timedelta(minutes=45))
         calls = []
         with mock.patch('wama.common.memory.thread_proposals._chat',
                         lambda user, messages: calls.append(user.pk) or ('[]', None)):

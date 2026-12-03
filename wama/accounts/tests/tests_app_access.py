@@ -153,7 +153,8 @@ class GrantOpensUseOnlyTest(_Sandbox):
         refused = dev_tools.dev_sandbox(self.dev, 'remove', app=APP)
         self.assertEqual('forbidden', refused.get('error'))
         with mock.patch.object(dev_tools, 'start_job', return_value={'job_id': 'x'}) as job:
-            self.assertEqual({'job_id': 'x'}, dev_tools.dev_sandbox(self.creator, 'remove', app=APP))
+            self.assertEqual({'job_id': 'x'}, dev_tools.dev_sandbox(
+                self.creator, 'remove', app=APP, confirm=True))
             dev_tools.dev_sandbox(self.admin, 'substitute', app=APP, target='params')
         self.assertEqual(2, job.call_count)
 

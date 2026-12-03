@@ -221,9 +221,15 @@ def wama_mcp_config(user) -> tuple:
         return '', {}
     from wama.common.services.mcp_client import api_key, surface_url
     from wama.common.services.mcp_server import SURFACE_WAMA, TOKEN_ENV
+    # Le TOUR de l'assistant qui lance ce Claude (2026-12-03) : `--allowedTools mcp__wama` autorise
+    # tous les outils et personne ne répond à une demande de permission en non-interactif — c'est
+    # donc la surface qui garde une destruction ou une écriture durable jusqu'à l'accord de
+    # l'utilisateur (`pending_actions.gate`). Sans tour (tâche détachée), elle la refuse.
+    from wama.common.services.pending_actions import NO_TURN, TURN_HEADER, current_turn
     config = {'mcpServers': {MCP_SERVER_NAME: {
         'type': 'http', 'url': surface_url(SURFACE_WAMA),
-        'headers': {'Authorization': 'Bearer ${' + TOKEN_ENV + '}'}}}}
+        'headers': {'Authorization': 'Bearer ${' + TOKEN_ENV + '}',
+                    TURN_HEADER: current_turn() or NO_TURN}}}}
     return json.dumps(config), {TOKEN_ENV: api_key(user)}
 
 

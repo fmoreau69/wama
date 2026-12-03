@@ -1193,9 +1193,35 @@ aucune migration, aucun changement de contrat de surface.
 >   par la même porte (avec `confirm=True` pour l'outil qui le prend), « non » annule, toute autre
 >   demande annule et suit son cours ; le web montre deux boutons qui envoient ces mots ;
 > - hors de la boucle, rien ne change : l'API REST et un client MCP passent `confirm=true` sur
->   l'accord de LEUR utilisateur. ⚠ L'abonnement Claude Code tourne sa propre boucle par MCP :
->   il s'appuie sur `destructiveHint` (et ses propres réglages d'approbation), pas sur ce magasin.
+>   l'accord de LEUR utilisateur. ~~L'abonnement Claude Code s'appuie sur `destructiveHint` et ses
+>   propres réglages d'approbation.~~ *(Faux, corrigé le 2026-12-03 ci-dessous.)*
 > Gardes : `tests_tool_effects.ApprovalMarkTest`, `ApprovalInTheLoopTest`.
+>
+> ✅ **REFONDU le 2026-12-03** (revérification de la session : relecteur au contexte neuf, et premiers
+> usages réels de Fabien lus dans le fil). L'accord fonctionnait en service, mais :
+> - **l'abonnement Claude Code passait à côté** : `claude_code.prepare` autorise `mcp__wama` en
+>   entier et personne ne répond à une demande en non-interactif. La configuration MCP porte
+>   désormais le TOUR qui a lancé le CLI (en-tête `X-WAMA-Turn`), et la surface applique la MÊME
+>   porte que la boucle — `pending_actions.gate`, la seule ; sans tour (tâche détachée, API sans fil,
+>   sous-agent) l'action est refusée en le disant, jamais gardée dans le chat web du compte ;
+> - **un « oui » pouvait exécuter autre chose que ce qui s'affichait** (vieux bouton, second onglet,
+>   tour interrompu ou en échec, « Effacer ») : les actions d'un tour vont à un brouillon, armé
+>   seulement avec la réponse qui les MONTRE ; le bouton porte le jeton de SON groupe ; la prise est
+>   atomique ; tout message la consomme, une commande aussi, et l'annulation se dit ;
+> - **toutes les actions d'un tour** sont gardées (au plus 10), un seul « oui » les couvre — la
+>   dernière écrasait les autres ;
+> - **ce que l'utilisateur approuve nomme la CIBLE** : le geste (`approval='Supprimer la card'`) puis
+>   les arguments exacts qui partiront, écrits par WAMA et non par le modèle ;
+> - **après « oui », le modèle CONTINUE** avec les résultats (`run_assistant_turn(prior_steps=…)`) ;
+>   il s'arrêtait à « Fait : install_library({…}) », d'une installation seulement lancée. WAMA ne dit
+>   plus « fait » mais « avec votre accord », ou le refus (`{'done': False}` compris) ;
+> - **sept outils rejoignent la règle** : répondre à une demande de rôle, partager un document du RAG
+>   (et l'y ajouter déjà partagé), effacer des données de son profil, convertir un modèle en retirant
+>   sa source, retirer ou annuler une jumelle du bac à sable. L'accord peut dépendre des ARGUMENTS
+>   (`when=`) : simuler une installation n'en demande plus. Une garde générique refuse désormais toute
+>   écriture qui n'est ni gardée ni dans la liste des écritures directes (`DIRECT_WRITES`).
+> ⏳ À trancher si l'usage le demande : `sync_model_catalog` retire du catalogue les lignes dont les
+> poids ont disparu du disque, sans accord (comme la page) ; `answer_share_offer` répond directement.
 >
 > 🔄 **LA MARQUE est livrée le 2026-10-28** (étape 0 bis du §7.4) ; **l'approbation ne l'est pas.**
 > *(État du 2026-10-28 — l'approbation est livrée depuis, ci-dessus.)*
@@ -1414,7 +1440,9 @@ aucune migration, aucun changement de contrat de surface.
 >   administrateurs comme `dev_read_code`, ouvert à leurs sous-agents (une lecture) ; une référence
 >   ne passe jamais d'option ni de `:` (qui lirait un fichier en contournant les refus de chemin) ;
 >   `path` porte les refus de `dev_read_code` ; aucun pilote de diff ni conversion de texte ; git
->   lancé sans les `GIT_*` du processus ; sortie bornée, secrets masqués
+>   lancé sans les `GIT_*` du processus ; depuis le 2026-12-03, sans verrou d'index (`status`
+>   rafraîchissait l'index partagé) et les fichiers refusés écartés de TOUT diff, même sans
+>   `path` ; sortie bornée, secrets masqués
 >   (`console_utils.redact_secrets`). Écrire avec git (commit, push) reste hors de portée de
 >   l'assistant (`AGENTS.md` § Collaboration wama-dev-ai). Garde `tests_dev_inspect.GitReadingTest`.
 
@@ -1454,6 +1482,7 @@ aucune migration, aucun changement de contrat de surface.
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-03** | **L'accord de l'utilisateur refondu** (§9, chantier 2) après relecture à neuf et lecture des premiers usages réels : une seule porte (`pending_actions.gate`), l'abonnement Claude compris, un « oui » qui couvre tout ce qui est montré et rien d'autre, et le modèle qui continue ensuite. `dev_git` n'écrit plus l'index et écarte les fichiers refusés de tout diff. Les propositions de souvenirs (E2) n'avaient RIEN produit en deux jours : réparées (`WAMA_MEMORY §6`). |
 | **2026-12-01** (soir) | **Chantier 2 livré — l'accord de l'utilisateur** : les destructions et les écritures durables attendent son « oui » (boucle, magasin en cache, boutons du web, réponse sur un canal). Et `dev_git`, la lecture de git (commit `127f5abb3`) ; l'accès d'un administrateur aux souvenirs par `dev_db_query` gardé et consigné. |
 | **2026-12-01** (après-midi) | **Les trous comblés** (§9, « Comblés le 2026-12-01 ») : T1/D2 composer un pipeline, T2 les 7 gestes du menu de la card, T3 les lectures de développement d'un sous-agent, T4 les erreurs du navigateur, T5 le genre d'un souvenir et la section d'une doc par son numéro. Et la file d'un administrateur ne montre plus le souvenir privé d'autrui (`WAMA_MEMORY §6`). |
 | **2026-12-01** | **Skills alignés et relecteur neuf** (décisions de Fabien du 29/11 au 01/12, `§7.5`) : le registre `skills` porte les cinq familles ; l'assistant d'un développeur liste et lit tout skill par son nom (`dev_read_skill`) ; Claude Code délégué atteint les skills en lecture seule (mesuré) ; `/reverif §0 bis`, un relecteur au contexte neuf. Plan du 18/11 : D2 et E2 décidés, C2 attend, B2 garde ses deux mesures (Fabien : peut-être un skill des outils, mesuré au rejeu). |

@@ -147,12 +147,21 @@ def tools_for(user) -> list:
             for name in accessible_tools(user, sorted(TOOL_REGISTRY))]
 
 
-def call(user, name: str, arguments) -> dict:
-    """Un appel d'outil = `execute_tool`. Rien de plus."""
+def call(user, name: str, arguments, turn: str = None) -> dict:
+    """Un appel d'outil = `execute_tool`. Rien de plus — sauf quand c'est l'ASSISTANT qui a lancé ce
+    client (`turn`, l'en-tête `pending_actions.TURN_HEADER`) : l'accord de l'utilisateur s'y
+    recueille comme dans sa boucle, par la même porte. Un client extérieur (Codex, Claude Code d'un
+    développeur) demande l'accord de SON utilisateur, sur `destructiveHint`."""
     from wama.tool_api import execute_tool
-    # Les arguments d'un client MCP sont écrits par un modèle : un argument inconnu est refusé
-    # pour une écriture, dit pour une lecture (`tool_api._ignored_arguments_answer`).
-    return execute_tool(name, dict(arguments or {}), user, model_call=True)
+
+    def run(args):
+        # Les arguments d'un client MCP sont écrits par un modèle : un argument inconnu est refusé
+        # pour une écriture, dit pour une lecture (`tool_api._ignored_arguments_answer`).
+        return execute_tool(name, args, user, model_call=True)
+    if turn:
+        from wama.common.services.pending_actions import gate
+        return gate(user, name, dict(arguments or {}), run, turn=turn)
+    return run(dict(arguments or {}))
 
 
 def _toolset(surface: str) -> tuple:
@@ -210,6 +219,17 @@ def build_server(fixed_user=None, surface: str = SURFACE_WAMA):
             return None
         return await _run_sync(lambda: _user_by_pk(subject))
 
+    def assistant_turn() -> str | None:
+        """Le tour de l'assistant qui a lancé ce client, None pour un client extérieur."""
+        from wama.common.services.pending_actions import TURN_HEADER
+        if surface != SURFACE_WAMA:
+            return None
+        try:
+            request = server.request_context.request
+        except LookupError:
+            return None
+        return request.headers.get(TURN_HEADER) if request is not None else None
+
     @server.list_tools()
     async def list_tools():
         user = await current_user()
@@ -224,7 +244,10 @@ def build_server(fixed_user=None, surface: str = SURFACE_WAMA):
         if user is None:
             return _as_call_result({'error': 'unauthenticated',
                                     'detail': "Jeton d'API WAMA requis."})
-        return _as_call_result(await _run_sync(lambda: call_as(user, name, arguments)))
+        turn = assistant_turn()
+        return _as_call_result(await _run_sync(
+            lambda: call_as(user, name, arguments, turn=turn) if turn
+            else call_as(user, name, arguments)))
 
     return server
 

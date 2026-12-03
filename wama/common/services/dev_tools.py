@@ -673,7 +673,8 @@ def _record_participation(user, app: str) -> None:
 
 
 @tool_effect(WRITE)
-def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: str = '') -> dict:
+def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: str = '',
+                confirm: bool = False) -> dict:
     """Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
 
     create app=<app source> : jumelle <app>_NN dont le demandeur est le créateur. create
@@ -683,11 +684,17 @@ def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: st
     target=<apps|urls|models|params|tasks|views|templates>. remove app=<jumelle>. Après create,
     revert ou remove, le serveur web se recharge pour servir le changement : control_service
     (service='web', action='restart'), un geste d'administrateur confirmé par l'utilisateur.
+    remove (la jumelle, ses tables et ses données) et revert (ce qu'une cible a reçu) sont des
+    DESTRUCTIONS : elles attendent l'accord de l'utilisateur.
     """
     owner = getattr(user, 'username', '') if action == 'create' else ''
     if action in ('substitute', 'revert', 'remove') and app:
         if refused := _sandbox_development_refusal(user, app):
             return refused
+    if action in ('remove', 'revert') and not confirm:
+        from wama.tool_api import _unconfirmed
+        return _unconfirmed("Retirer la jumelle, ses tables et ses données" if action == 'remove'
+                            else "Annuler ce que cette cible de la jumelle a reçu", app=app)
     job = start_job(user, f'sandbox:{action}',
                     sandbox_command(action, app, target, owner, manifest))
     if action in ('substitute', 'revert') and app:
@@ -775,8 +782,7 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
         if not confirm:
             # Le refus COMMUN d'un geste à confirmer (`tool_api._unconfirmed`), jamais une variante.
             from wama.tool_api import _unconfirmed
-            return _unconfirmed("Modifier le dépôt par Claude Code (dites la tâche et le diagnostic "
-                                "qui la fonde)", task=task[:300])
+            return _unconfirmed("Modifier le dépôt par Claude Code", task=task[:300])
     # La porte de confidentialité sur la tâche (`common/privacy/gate`). ⚠ En tâche de fond, la
     # réponse arrive au journal sans repasser par la porte : les pseudonymes y restent.
     from wama.common.privacy.gate import privacy_gate

@@ -22,6 +22,7 @@ CE QUE CETTE GARDE TIENT :
 """
 import ast
 import inspect
+import json
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
@@ -172,100 +173,273 @@ class DevelopmentSurfaceEffectsTest(TestCase):
         self.assertFalse(listed['dev_run_role'].meta[tool_api.SUB_AGENT_META])
 
 
+#: Les écritures de l'assistant qui s'exécutent DIRECTEMENT — chacune défaisable, privée, ou portée
+#: par le geste même que l'utilisateur vient de demander. Une écriture neuve absente d'ici doit dire
+#: l'accord qu'elle attend (`tool_effect(approval=…)`) ou prendre `confirm` ; les triades (ajouter,
+#: lancer) sont directes par décision de Fabien (2026-12-01).
+DIRECT_WRITES = {
+    # ranger, régler, copier, arrêter ses propres cards
+    'duplicate_item', 'duplicate_batch', 'launch_batch', 'start_process_on_batch', 'stop_item',
+    'start_process_on_items', 'update_item_settings', 'update_batch_settings', 'set_card_active',
+    'keep_item_version',
+    'reorder_batch_items', 'reorder_my_queue', 'move_item_to_batch', 'remove_item_from_batch',
+    'merge_items_into_batch', 'set_item_result_file', 'add_item_to_media_library',
+    'place_outputs_in_folder', 'run_studio_pipeline',
+    # son calendrier, son affichage, ses demandes
+    'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
+    'reset_page_layout', 'set_brick_keys', 'request_app_access', 'request_role',
+    'answer_share_offer',          # sa réponse à ce qu'on LUI offre ; elle se retire
+    'remember_fact',               # une proposition, inactive jusqu'à sa validation
+    # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs
+    'sync_model_catalog', 'sync_model_benchmarks', 'search_models', 'prospect_models',
+    'get_install_options', 'set_model_task_limit', 'control_memory_cleaner', 'control_model_watcher',
+}
+#: Même règle pour la surface de développement : un rôle PROPOSE, une opération est une lecture longue.
+DIRECT_DEV_WRITES = {'dev_run_role', 'dev_regen_check', 'dev_run_operation'}
+
+
 class ApprovalMarkTest(SimpleTestCase):
     """Le chantier 2 (décision de Fabien du 2026-12-01) : les DESTRUCTIONS et les écritures
     DURABLES attendent l'accord de l'utilisateur — dit par la même marque."""
 
-    def test_every_destruction_and_the_declared_durable_writes_need_approval(self):
+    def test_every_write_is_either_held_or_listed_as_direct(self):
+        """Sans cette garde, une écriture durable neuve s'exécutait d'elle-même : la relecture du
+        2026-12-03 en a trouvé cinq, dont le rôle donné à un compte et le partage au RAG."""
+        held = {n for n, fn in TOOL_REGISTRY.items()
+                if tool_api.needs_approval(n) or tool_api.takes_confirm(fn)}
+        writes = {n for n in TOOL_REGISTRY if _effect(n) in (WRITE, DESTROY)
+                  and not n.startswith(('add_to_', 'start_'))}
+        writes |= {'start_process_on_batch', 'start_process_on_items'}
+        self.assertEqual(set(), writes - held - DIRECT_WRITES, 'écriture sans accord ni raison')
+        self.assertEqual(set(), DIRECT_WRITES - writes, 'outil disparu ou devenu une lecture')
+        self.assertEqual(set(), DIRECT_WRITES & held, 'gardé désormais : le retirer de la liste')
+        from wama.common.services.dev_tools import DEV_TOOLS
+        dev = {n for n, fn in DEV_TOOLS.items() if fn.wama_effect['effect'] != READ}
+        self.assertEqual(DIRECT_DEV_WRITES,
+                         {n for n in dev if not tool_api.takes_confirm(DEV_TOOLS[n])})
+
+    def test_every_destruction_needs_approval_and_names_its_gesture(self):
         destructions = [n for n in TOOL_REGISTRY if _effect(n) == DESTROY]
         self.assertTrue(destructions)
-        for name in destructions + ['install_model', 'install_library', 'grant_app_access',
-                                    'save_studio_pipeline', 'activate_accounts']:
-            with self.subTest(tool=name):
-                self.assertTrue(tool_api.needs_approval(name))
-                self.assertTrue(tool_api.tool_annotations(name)['destructiveHint'],
-                                'un client MCP le demande sur ce signal')
-        for name in ('add_to_transcriber', 'start_transcriber', 'list_my_items'):
-            self.assertFalse(tool_api.needs_approval(name), name)
+        for name in destructions:
+            self.assertTrue(tool_api.needs_approval(name), name)
+        for name in TOOL_REGISTRY:
+            if tool_api.needs_approval(name):
+                with self.subTest(tool=name):
+                    self.assertTrue(tool_api.tool_annotations(name)['destructiveHint'],
+                                    'un client MCP le demande sur ce signal')
+                    if not tool_api.takes_confirm(TOOL_REGISTRY[name]):
+                        self.assertTrue(effect_of(name)['gesture'], 'que lirait l’utilisateur ?')
         with self.assertRaises(ValueError):
             tool_effect(READ, approval=True)
 
-    def test_only_a_closed_list_of_answers_decides(self):
+    def test_some_approvals_depend_on_the_arguments(self):
+        for name, held, direct in (
+                ('install_library', {'key': 'x'}, {'key': 'x', 'simulate': True}),
+                ('set_rag_document_level', {'level': 'unit'}, {'level': 'user'}),
+                ('add_file_to_rag', {'path': 'a', 'level': 'project'}, {'path': 'a'}),
+                ('set_my_directory_data', {'remove': ['tel']}, {'add': ['tel']}),
+                ('convert_model_format', {'delete_source': True}, {'model_key': 'x'})):
+            with self.subTest(tool=name):
+                self.assertEqual((True, False), (tool_api.needs_approval(name, held),
+                                                 tool_api.needs_approval(name, direct)))
+
+    def test_only_a_closed_vocabulary_decides(self):
         from wama.common.services.pending_actions import decision
-        self.assertEqual(['yes', 'yes', 'no', None, None],
-                         [decision(m) for m in ('Oui !', ' OK. ', 'non', 'oui mais renomme-le',
-                                                'supprime aussi l’autre')])
+        for expected, answers in (('yes', ('Oui !', ' OK. ', 'Oui, vas-y.', 'je confirme', 'oui merci',
+                                           "D’accord")),
+                                  ('no', ('non', 'Non, merci.', 'annule')),
+                                  (None, ('oui mais renomme-le', 'supprime aussi l’autre', '', 'merci',
+                                          'ok non'))):
+            for answer in answers:
+                with self.subTest(answer=answer):
+                    self.assertEqual(expected, decision(answer))
 
 
 class ApprovalInTheLoopTest(TestCase):
-    """La boucle GARDE l'action ; le « oui » de l'utilisateur, lu avant le modèle, l'exécute."""
+    """La boucle GARDE l'action, la réponse la MONTRE, le « oui » de l'utilisateur, lu avant le modèle,
+    l'exécute — puis le modèle continue. Vrais outils, vraie base : ce qui ne doit pas bouger ne
+    bouge pas (le contrat de `WAMA_HARNESS §9`, chantier 2)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.accounts.permissions import set_account_tier
+        cls.user = User.objects.create_user('approval_owner', password='x')
+        set_account_tier(cls.user, 'admin')
 
     def setUp(self):
-        from unittest import mock
-        self.user = User.objects.create_user('approval_owner', password='x')
-        self.executed = []
+        from wama.converter.models import ConversionJob
+        self.jobs = [ConversionJob.objects.create(user=self.user, media_type='image') for _ in range(3)]
 
-        def run(name, args, user, **_options):
-            self.executed.append((name, dict(args)))
-            if name == 'clear_my_queue' and not args.get('confirm'):
-                return tool_api._unconfirmed('Vider toute la file reader (3 élément(s))')
-            return {'done': name}
-        for target, kwargs in (('wama.tool_api.execute_tool', {'side_effect': run}),
-                               ('wama.accounts.permissions.accessible', {'return_value': True})):
-            patcher = mock.patch(target, **kwargs)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+    def _left(self):
+        from wama.converter.models import ConversionJob
+        return set(ConversionJob.objects.filter(user=self.user).values_list('pk', flat=True))
 
-    def _turn(self, message, calls=()):
-        """Un tour par `conversation_turn` ; le modèle appelle `calls` puis répond."""
+    def _turn(self, message, calls=(), answer='Réponse.', **kwargs):
+        """Un tour par `conversation_turn` ; le modèle appelle `calls` puis répond (ou tombe en
+        panne, quand `answer` est une exception)."""
         from unittest import mock
 
         from wama.common.services import assistant_engine
-        answers = [f'{{"tool": "{name}", "args": {json}}}' for name, json in calls]
+        answers = [json.dumps({'tool': name, 'args': args}) for name, args in calls]
 
-        def llm_call(*_args, **_kwargs):
-            return (answers.pop(0) if answers else 'Réponse.'), {}
+        def llm_call(messages, *_args, **_kwargs):
+            self.read = [dict(m) for m in messages]
+            if answers:
+                return answers.pop(0), {}
+            if isinstance(answer, Exception):
+                raise answer
+            return answer, {}
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm_call) as llm:
             result = assistant_engine.conversation_turn(self.user, message, provider='ollama',
-                                                        model='m')
+                                                        model='m', **kwargs)
         return result, llm
 
-    def test_a_marked_tool_waits_then_runs_on_yes_once(self):
-        result, _ = self._turn('supprime le 7', [('delete_item',
-                                                  '{"app": "reader", "pk": 7, "confirm": true}')])
-        (step,) = [s for s in result['tool_steps'] if s['tool'] == 'delete_item']
-        self.assertTrue(step['result']['awaiting_user_approval'])
-        self.assertEqual([], self.executed, "le modèle ne s'approuve pas en remplissant confirm")
-        self.assertIn('En attente de votre accord', result['response'],
-                      "dit d'office, quoi qu'ait écrit le modèle")
-        done, llm = self._turn('oui')
-        llm.assert_not_called()
-        self.assertEqual([('delete_item', {'app': 'reader', 'pk': 7})], self.executed)
-        self.assertTrue(done['response'].startswith('Fait'), done['response'])
-        self._turn('oui')
-        self.assertEqual(1, len(self.executed), 'le jeton est consommé : un second oui ne refait rien')
+    def _delete(self, *jobs):
+        return [('delete_item', {'app': 'converter', 'pk': j.pk, 'confirm': True}) for j in jobs]
 
-    def test_a_tool_that_says_unconfirmed_waits_and_runs_with_confirm(self):
-        self._turn('vide ma file', [('clear_my_queue', '{"app": "reader", "confirm": true}')])
-        self.assertEqual([('clear_my_queue', {'app': 'reader'})], self.executed,
-                         'appelé SANS le confirm du modèle')
-        self._turn('Oui.')
-        self.assertEqual(('clear_my_queue', {'app': 'reader', 'confirm': True}), self.executed[-1])
-
-    def test_no_or_another_request_cancels_and_another_account_cannot_confirm(self):
-        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 1}')])
-        cancelled, llm = self._turn('non')
-        llm.assert_not_called()
-        self.assertIn('Annulé', cancelled['response'])
-        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 2}')])
-        _, llm = self._turn('en fait, liste mes éléments')
+    def test_every_action_of_the_turn_is_shown_then_run_on_one_yes_and_the_model_goes_on(self):
+        a, b, c = self.jobs
+        asked, _ = self._turn('supprime les deux premières', self._delete(a, b),
+                              answer='C’est fait, tout est supprimé.')
+        self.assertEqual({a.pk, b.pk, c.pk}, self._left(), 'le modèle ne s’approuve pas lui-même')
+        self.assertEqual([f'Supprimer la card — app : converter · pk : {j.pk}' for j in (a, b)],
+                         asked['approval']['actions'])
+        for shown in asked['approval']['actions']:
+            self.assertIn(shown, asked['response'], 'la CIBLE est dite d’office, quoi qu’il écrive')
+        self.assertIn('En attente de votre accord', asked['response'])
+        done, llm = self._turn('Oui, vas-y.', answer='Il en reste une.')
+        self.assertEqual({c.pk}, self._left())
         llm.assert_called()
+        self.assertTrue(done['response'].endswith('Il en reste une.'), done['response'])
+        self.assertIn('Avec votre accord', done['response'])
+        self.assertEqual([True, True], [s['approved'] for s in done['tool_steps']])
+        self.assertIn('[WAMA] The user agreed', self.read[-1]['content'])
+        self.assertIn('delete_item', self.read[-2]['content'])
         self._turn('oui')
-        other = User.objects.create_user('approval_other', password='x')
+        self.assertEqual({c.pk}, self._left(), 'une seule fois')
+
+    def test_anything_else_cancels_and_says_so(self):
+        a = self.jobs[0]
+        for said, reaches_model in (('non', False), ('oui mais renomme-la', True), ('/aide', False)):
+            with self.subTest(said=said):
+                self._turn('supprime', self._delete(a))
+                answer, llm = self._turn(said)
+                self.assertEqual(reaches_model, llm.called)
+                self.assertIn(f'pk : {a.pk}', answer['response'], 'l’annulation se dit')
+                if reaches_model:
+                    self.assertIn('CANCELLED', self.read[-1]['content'])
+                self._turn('oui')
+                self.assertIn(a.pk, self._left())
+
+    def test_a_button_runs_only_what_it_shows(self):
+        """Une vieille demande restée à l'écran, un autre onglet : son bouton n'exécute rien, et la
+        demande en cours attend toujours."""
+        a, b, _c = self.jobs
+        old, _ = self._turn('supprime la 1', self._delete(a))
+        new, _ = self._turn('plutôt la 2', self._delete(b))
+        stale, llm = self._turn('oui', approval=old['approval']['token'])
+        llm.assert_not_called()
+        self.assertIn("n'est plus en attente", stale['response'])
+        self.assertTrue({a.pk, b.pk} <= self._left())
+        self._turn('oui', approval=new['approval']['token'])
+        self.assertEqual((True, False), (a.pk in self._left(), b.pk in self._left()))
+
+    def test_nothing_stays_armed_behind_a_failure_a_newer_message_or_a_cleared_thread(self):
+        from unittest import mock
+
+        from wama.common.services import assistant_engine, conversation_store, pending_actions
+        a = self.jobs[0]
+        thread = pending_actions.thread_of('web')
+
+        def broken_turn(user, *args, **kwargs):
+            pending_actions.hold(user, 'delete_item', {'app': 'converter', 'pk': a.pk},
+                                 turn=pending_actions.current_turn())
+            return {'error': 'panne'}
+        with mock.patch.object(assistant_engine, 'run_assistant_turn', side_effect=broken_turn):
+            self.assertIn('error', assistant_engine.conversation_turn(self.user, 'supprime'))
+        self.assertIsNone(pending_actions.waiting(self.user, thread))
+
+        turn = pending_actions.begin(self.user, thread)
+        pending_actions.hold(self.user, 'delete_item', {'app': 'converter', 'pk': a.pk}, turn=turn)
+        pending_actions.begin(self.user, thread)                # un message plus récent est parti
+        self.assertTrue(pending_actions.arm(self.user, thread, turn)['overtaken'])
+        self.assertIsNone(pending_actions.waiting(self.user, thread))
+
+        self._turn('supprime', self._delete(a))
+        self.assertIsNotNone(pending_actions.waiting(self.user, thread))
+        conversation_store.clear_thread(self.user)
+        self._turn('oui')
+        self.assertIn(a.pk, self._left())
+
+    def test_another_account_or_thread_never_answers_and_one_yes_is_taken_once(self):
+        from django.core.cache import cache
+
         from wama.common.services import pending_actions
-        self._turn('supprime', [('delete_item', '{"app": "reader", "pk": 3}')])
-        self.assertIsNone(pending_actions.answer(other, pending_actions.thread_of('web'), 'oui'))
-        self.assertEqual([], self.executed, 'rien exécuté : non, autre demande, autre compte')
+        a = self.jobs[0]
+        self._turn('supprime', self._delete(a))
+        other = User.objects.create_user('approval_other', password='x')
+        thread = pending_actions.thread_of('web')
+        self.assertIsNone(pending_actions.take(other, thread))
+        self._turn('oui', surface='discord', thread_key='salon')
+        self.assertIn(a.pk, self._left())
+        group = pending_actions.waiting(self.user, thread)
+        self.assertIsNotNone(pending_actions.take(self.user, thread))
+        cache.set(pending_actions._group_key(self.user, thread), group, 60)    # l'autre lecture, en course
+        self.assertIsNone(pending_actions.take(self.user, thread))
+
+    def test_a_failure_after_the_yes_is_a_failure(self):
+        from unittest import mock
+        refused = {'done': False, 'reason': 'demande introuvable'}
+        with mock.patch('wama.common.supervision.decide', return_value=refused):
+            self._turn('valide', [('decide_pending', {'kind': 'role', 'item_id': '9', 'accept': True})])
+            answer, _ = self._turn('oui')
+        self.assertIn('refusé ou en échec', answer['response'])
+        self.assertIn('demande introuvable', answer['response'])
+
+    def test_a_turn_nobody_can_answer_holds_nothing_and_says_it(self):
+        """L'API sans fil (`history` fourni) : la demande ne doit pas atterrir dans le chat web du
+        compte, où un « ok » l'exécuterait."""
+        from unittest import mock
+
+        from wama.common.services import assistant_engine, pending_actions
+        a = self.jobs[0]
+        answers = [json.dumps({'tool': n, 'args': p}) for n, p in self._delete(a)] + ['Voilà.']
+        with mock.patch.object(assistant_engine, '_llm_call',
+                               side_effect=lambda *x, **k: (answers.pop(0), {})):
+            result = assistant_engine.run_assistant_turn(self.user, 'supprime', provider='ollama',
+                                                         model='m')
+        self.assertIn("demande l'accord", result['response'])
+        self.assertIsNone(pending_actions.waiting(self.user, pending_actions.thread_of('web')))
+        self.assertIn(a.pk, self._left())
+
+    def test_a_claude_launched_by_the_assistant_passes_the_same_gate(self):
+        """L'abonnement et `ask_claude_code` appellent les outils par MCP, tous autorisés d'avance et
+        sans personne pour répondre : la surface reconnaît le TOUR qui les a lancés."""
+        from unittest import mock
+
+        from wama.common.services import claude_code, mcp_server, pending_actions
+        a = self.jobs[0]
+        args = {'app': 'converter', 'pk': a.pk, 'confirm': True}
+        thread = pending_actions.thread_of('web')
+        turn = pending_actions.begin(self.user, thread)
+
+        def header():
+            config = json.loads(claude_code.wama_mcp_config(self.user)[0])
+            return config['mcpServers']['wama']['headers'][pending_actions.TURN_HEADER]
+        with mock.patch('wama.common.services.mcp_client.api_key', return_value='k'):
+            with pending_actions.in_turn(turn):
+                inside = header()
+            outside = header()
+        self.assertEqual([turn, pending_actions.NO_TURN], [inside, outside])
+        self.assertIn('error', mcp_server.call(self.user, 'delete_item', args, turn=outside))
+        self.assertTrue(mcp_server.call(self.user, 'delete_item', args, turn=inside)
+                        ['awaiting_user_approval'])
+        self.assertIn(a.pk, self._left())
+        self.assertEqual(1, len(pending_actions.arm(self.user, thread, turn)['actions']))
+        self.assertTrue(mcp_server.call(self.user, 'delete_item',
+                                        {'app': 'converter', 'pk': a.pk})['deleted'],
+                        'un client extérieur répond de l’accord de son utilisateur')
 
 
 class McpAnnotationsTest(TestCase):

@@ -189,8 +189,12 @@ def clear_thread(user, surface: str = 'web', thread_key: str = '') -> bool:
     modèle à chaque tour (fil Discord n° 11, `WAMA_LLM.md` §2026-10-05). L'historique assaini
     rend la récidive improbable ; repartir d'un fil vierge reste le remède sûr, et il doit être
     à la portée de l'utilisateur, pas seulement d'un administrateur en base.
-    ⚠ La trace part avec le fil : c'est ce que fait déjà « Effacer » côté web.
+    ⚠ La trace part avec le fil : c'est ce que fait déjà « Effacer » côté web. Et ce qui attendait un
+    accord sur ce fil (`pending_actions`) : un « oui » tapé ensuite exécuterait une action dont la
+    demande a disparu de l'écran.
     """
+    from wama.common.services import pending_actions
+    pending_actions.forget(user, pending_actions.thread_of(surface, thread_key))
     n, _ = Conversation.objects.filter(
         user=user, surface=surface, thread_key=(thread_key or '')[:255]).delete()
     return n > 0

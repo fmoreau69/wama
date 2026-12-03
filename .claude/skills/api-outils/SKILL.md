@@ -56,7 +56,11 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
   rend `{'error': …}` lisible — jamais une exception (`execute_tool` ne lève pas).
 - **Confirmation** : un geste que la PAGE fait confirmer (`confirm(…)` du gabarit) exige
   `confirm=true` dans l'outil (`_unconfirmed`), comme un destructif ou un geste de masse ; une
-  décision réservée (valider une proposition) dit le droit AVANT de demander l'accord.
+  décision réservée (valider une proposition) dit le droit AVANT de demander l'accord. Un outil
+  SANS `confirm` qui détruit ou écrit durablement (installer, partager, donner un droit) déclare
+  le geste montré à l'utilisateur : `@tool_effect(WRITE, approval='Installer la librairie')`, et
+  `when=` si cela dépend des arguments. Une écriture qui reste directe s'inscrit, avec sa raison,
+  dans `tests_tool_effects.DIRECT_WRITES` — la garde rougit sinon.
 
 ## 3. Vérifier
 

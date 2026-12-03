@@ -612,6 +612,8 @@ class ThePageReportsItsErrorsTest(TestCase):
                  " lineno: 4, colno: 2});"
                  "fire('unhandledrejection', {reason: {name: 'Error', message: 'rejet'}});"
                  "console.error('échec', 503);"
+                 "fire('error', {target: window, message: 'ResizeObserver loop completed with "
+                 "undelivered notifications.'});"
                  "fire('error', {target: {tagName: 'SCRIPT', src: '/api/ai-chat/page-errors/'}});")
         self.assertEqual(0, ctx.eval('posted.length'), 'groupé : rien avant le calme')
         ctx.eval('tick()')

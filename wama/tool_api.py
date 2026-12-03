@@ -98,7 +98,7 @@ READ, WRITE, DESTROY = 'read', 'write', 'destroy'
 TOOL_EFFECTS = (READ, WRITE, DESTROY)
 
 
-def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approval: bool = None):
+def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approval=None, when=None):
     """Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
     sous-agent peut appeler, et `reason` le justifie (obligatoire) ; une écriture n'y entre de
     toute façon jamais (sous-agents en lecture seule, décision de Fabien du 28/10).
@@ -106,7 +106,11 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
     `approval` : la boucle de l'assistant n'exécute pas l'outil sans l'ACCORD de l'utilisateur
     (`common/services/pending_actions`, chantier 2 — décision de Fabien du 2026-12-01 : « les
     destructions et les écritures durables »). Toute DESTRUCTION par défaut ; une écriture durable
-    le déclare (`approval=True`) ; une lecture jamais."""
+    le déclare ; une lecture jamais. Sa valeur est le GESTE montré à l'utilisateur (« Installer la
+    librairie ») — obligatoire pour un outil sans `confirm`, que la boucle garde avant l'appel ;
+    `True` suffit à un outil qui nomme lui-même son geste dans son refus (`_unconfirmed`).
+    `when(args)` : l'accord dépend des ARGUMENTS — simuler une installation n'en demande pas, ranger
+    un document dans son propre RAG non plus, le partager si."""
     if effect not in TOOL_EFFECTS:
         raise ValueError(f"effet d'outil inconnu : {effect!r} (connus : {', '.join(TOOL_EFFECTS)})")
     if not sub_agent and not reason:
@@ -118,15 +122,23 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
 
     def mark(fn):
         fn.wama_effect = {'effect': effect, 'sub_agent': sub_agent, 'reason': reason,
-                          'approval': bool(approval)}
+                          'approval': bool(approval), 'when': when,
+                          'gesture': approval if isinstance(approval, str) else ''}
         return fn
     return mark
 
 
-def needs_approval(tool_name: str) -> bool:
-    """La boucle doit-elle garder cet outil jusqu'à l'accord de l'utilisateur ? Sa marque le dit
-    (`tool_effect(approval=…)`)."""
-    return bool((effect_of(tool_name) or {}).get('approval'))
+def needs_approval(tool_name: str, args: dict = None) -> bool:
+    """Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
+    — avec `args`, pour CET appel (`when`) ; sans, « peut-il en demander un ? »."""
+    effect = effect_of(tool_name) or {}
+    when = effect.get('when')
+    return bool(effect.get('approval')) and (args is None or when is None or bool(when(args)))
+
+
+def _shares_in_rag(args: dict) -> bool:
+    """Le niveau demandé sort-il du RAG PRIVÉ du compte (unité, projet) ? Vide = privé."""
+    return str(args.get('level') or 'user').strip().lower() not in ('user', 'private')
 
 
 def takes_confirm(fn) -> bool:
@@ -1852,7 +1864,7 @@ def _models_disk() -> dict:
                      'drive': info.get('drive', ''), 'margin_gb': DISK_MARGIN_GB}}
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval='Installer le modèle')
 def install_model(user, model_key: str, force: bool = False,
                   variant_ref: str = '', variant_file: str = '') -> dict:
     """
@@ -1991,7 +2003,8 @@ def _library_action_answer(res: dict) -> dict:
                           "datés au journal (list_installations(kind='library'))")}
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval='Installer la librairie',
+             when=lambda args: not _truthy(args.get('simulate')))
 def install_library(user, key: str, simulate: bool = False) -> dict:
     """
     INSTALL a Python library of the WAMA library registry into the reference environment — the
@@ -2020,7 +2033,7 @@ def install_library(user, key: str, simulate: bool = False) -> dict:
         key, 'plan' if simulate else 'install', user=user, via='assistant'))
 
 
-@tool_effect(DESTROY)
+@tool_effect(DESTROY, approval='Désinstaller la librairie')
 def uninstall_library(user, key: str) -> dict:
     """
     UNINSTALL a library of the WAMA registry from the reference environment — the "Désinstaller"
@@ -2121,7 +2134,8 @@ def get_model_formats(user, model_key: str = '') -> dict:
             'suggestions': [asdict(s) for s in converter.scan_and_suggest()]}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Convertir le modèle et retirer sa source locale',
+             when=lambda args: _truthy(args.get('delete_source')))
 def convert_model_format(user, model_key: str, target_format: str = 'safetensors',
                          backup: bool = True, delete_source: bool = False) -> dict:
     """
@@ -2210,7 +2224,7 @@ def _unconfirmed(gesture: str, **context) -> dict:
     avec `confirm=true` une fois l'accord de son utilisateur obtenu."""
     return {'error': f"{gesture} : geste à confirmer. Dites à l'utilisateur ce qu'il va faire, "
                      "obtenez son accord explicite, puis rappelez avec confirm=true.",
-            'awaiting_confirmation': True, **context}
+            'awaiting_confirmation': True, 'gesture': gesture, **context}
 
 
 #: `view` de get_memory_state → (route, paramètres d'adresse lus par la vue).
@@ -4575,7 +4589,7 @@ def _card_gesture(user, app: str, gesture: str, pk, what: str, route_kind: str, 
     return (failure, None) if failure else (None, payload or {})
 
 
-@tool_effect(DESTROY)
+@tool_effect(DESTROY, approval='Supprimer la card')
 def delete_item(user, app: str, pk: int) -> dict:
     """
     Delete ONE of the user's items from an app queue.
@@ -5313,7 +5327,7 @@ def request_app_access(user, app: str, reason: str = '') -> dict:
         'request_id': app_access.request_access(user, app, reason).pk})
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval="Ouvrir l'app du bac à sable à ce développeur")
 def grant_app_access(user, app: str, username: str) -> dict:
     """
     Open a sandbox app to a developer so they can use and test it — for its creator or an
@@ -5338,7 +5352,7 @@ def grant_app_access(user, app: str, username: str) -> dict:
     return _app_access_call(user, run)
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval="Répondre à la demande d'accès")
 def answer_app_access(user, request_id: int, accept: bool) -> dict:
     """
     Accept or refuse a developer's request to use a sandbox app — for its creator or an
@@ -5393,7 +5407,7 @@ def answer_share_offer(user, request_id: int, accept: bool) -> dict:
         return {'error': str(exc)}
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval="Retirer l'accès à l'app du bac à sable")
 def revoke_app_access(user, grant_id: int) -> dict:
     """
     Withdraw a developer's access to a sandbox app — for its creator or an administrator.
@@ -5702,7 +5716,8 @@ def get_my_directory_data(user) -> dict:
             'roles': role_requests.requestable_roles(user), **_profile_page()}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Effacer des données de mon profil',
+             when=lambda args: bool(args.get('remove')))
 def set_my_directory_data(user, add: list = None, remove: list = None) -> dict:
     """
     Add to your own profile, or remove from it, data of the institution's directory. A removed
@@ -5773,7 +5788,7 @@ def list_pending_decisions(user) -> dict:
     return _local_times({'waiting': rows, 'count': len(rows)})
 
 
-@tool_effect(WRITE, approval=True)
+@tool_effect(WRITE, approval='Trancher ce qui attend une décision')
 def decide_pending(user, kind: str, item_id: str, accept: bool) -> dict:
     """
     VALIDATE or REFUSE one item of list_pending_decisions — the user's decision, never yours: call
@@ -5811,7 +5826,7 @@ def list_role_requests(user) -> dict:
     return _local_times(_app_access_call(user, lambda: role_requests.overview(user)))
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Répondre à la demande de rôle')
 def answer_role_request(user, request_id: int, accept: bool) -> dict:
     """
     Accept or refuse a person's request for a business role — for an administrator
@@ -5925,7 +5940,7 @@ def _rag_answer(res: dict) -> dict:
     return res
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)
 def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '',
                     project: str = '') -> dict:
     """
@@ -5958,7 +5973,7 @@ def add_file_to_rag(user, path: str, level: str = '', org_unit: str = '',
                                                     project=project))
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Partager le document du RAG', when=_shares_in_rag)
 def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
                            project: str = '') -> dict:
     """
@@ -5990,7 +6005,7 @@ def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
     return res
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)
 def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
                    project: str = '') -> dict:
     """
@@ -6019,7 +6034,7 @@ def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
                                                    project=project))
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)
 def add_text_to_rag(user, text: str, title: str = '', level: str = '', org_unit: str = '',
                     project: str = '') -> dict:
     """
@@ -6050,7 +6065,7 @@ def add_text_to_rag(user, text: str, title: str = '', level: str = '', org_unit:
                                                     org_unit=org_unit, project=project))
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)
 def add_item_to_rag(user, app: str, pk: int, level: str = '', org_unit: str = '',
                     project: str = '') -> dict:
     """

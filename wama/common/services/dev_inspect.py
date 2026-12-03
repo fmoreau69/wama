@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from django.apps import apps
@@ -346,9 +347,15 @@ GIT_ACTIONS = ('status', 'log', 'diff', 'show', 'blame')
 GIT_REF = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]{0,99}$')
 #: Ce qui neutralise ce qu'une configuration git pourrait lancer en lisant (pilote de diff externe,
 #: conversion de texte, pagination).
-GIT_SAFE = ('--no-pager', '-c', 'core.quotepath=off', '-c', 'core.pager=cat')
+#: `--no-optional-locks` : `status` et `diff` rafraîchissent sinon l'index au passage — une écriture
+#: dans `.git`, sous un verrou que les commits des autres instances attendraient.
+GIT_SAFE = ('--no-pager', '--no-optional-locks', '-c', 'core.quotepath=off', '-c', 'core.pager=cat')
 GIT_NO_DRIVERS = ('--no-ext-diff', '--no-textconv')
 GIT_TIMEOUT_S = 20
+#: Les fichiers refusés à la lecture (`_refused_code_path`), dits à git comme des chemins à écarter.
+GIT_REFUSED = ([f':(exclude,glob)**/{part}/**' for part in sorted(DENIED_PARTS - {'.git'})]
+               + [f':(exclude,glob)**/*{suffix}' for suffix in sorted(DENIED_SUFFIXES)]
+               + [':(exclude,glob)**/.env*'])
 
 
 @tool_effect(READ)
@@ -367,11 +374,15 @@ def dev_git(user, action: str = 'status', ref: str = '', path: str = '', limit: 
     if ref and not GIT_REF.match(ref):
         raise DevToolError(f"référence git refusée : {ref!r} (un sha, une branche, HEAD~n, a..b)")
     root = base_dir().resolve()
-    paths = []
-    if (path or '').strip():
-        paths = ['--', _code_path(path).relative_to(root).as_posix() or '.']
-    elif action == 'blame':
+    chosen = (path or '').strip()
+    if action == 'blame' and not chosen:
         raise DevToolError("blame : donner `path`, le fichier à relire")
+    # TOUJOURS un « -- » : sans lui, git lit une référence qui porte le nom d'un fichier comme ce
+    # fichier. Et ce qui MONTRE du contenu (diff, show) écarte les fichiers refusés à la lecture,
+    # même quand aucun chemin n'est demandé — un commit peut les avoir touchés.
+    paths = ['--', *([_code_path(chosen).relative_to(root).as_posix() or '.'] if chosen else [])]
+    if action in ('diff', 'show'):
+        paths += ([] if chosen else ['.']) + GIT_REFUSED
     revs = [ref] if ref else []
     if action == 'status':
         args = ['status', '--porcelain=v1', '--branch']
@@ -381,24 +392,30 @@ def dev_git(user, action: str = 'status', ref: str = '', path: str = '', limit: 
     elif action == 'diff':
         args = ['diff', *GIT_NO_DRIVERS, *(revs or ['HEAD'])]
     elif action == 'show':
-        args = ['show', *GIT_NO_DRIVERS, '--format=%H %ad %an%n%n%B', '--date=short',
+        # `--sparse` : avec des chemins, git tait sinon un commit qui n'en touche aucun.
+        args = ['show', '--sparse', *GIT_NO_DRIVERS, '--format=%H %ad %an%n%n%B', '--date=short',
                 *(revs or ['HEAD'])]
     else:
         args = ['blame', '--date=short', *revs]
     # Sans les `GIT_*` du processus : un `GIT_DIR` hérité ferait lire un AUTRE dépôt (vécu le
     # 2026-11-08, `AGENTS.md` § discipline git) — `-C` seul désigne le dépôt.
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    try:
-        done = subprocess.run(['git', '-C', str(root), *GIT_SAFE, *args, *paths],
-                              capture_output=True, timeout=GIT_TIMEOUT_S, env=env)
-    except subprocess.TimeoutExpired:
-        raise DevToolError(f"git {action} : plus de {GIT_TIMEOUT_S} s — borner par `path` ou `ref`")
-    if done.returncode != 0:
-        raise DevToolError(f"git {action} : "
-                           + done.stderr.decode('utf-8', errors='replace').strip()[:300])
+    # La sortie va dans un fichier temporaire, dont on ne lit que le début : le diff d'un gros commit
+    # ne passe pas par la mémoire du serveur.
+    with tempfile.TemporaryFile() as out:
+        try:
+            done = subprocess.run(['git', '-C', str(root), *GIT_SAFE, *args, *paths], stdout=out,
+                                  stderr=subprocess.PIPE, timeout=GIT_TIMEOUT_S, env=env)
+        except subprocess.TimeoutExpired:
+            raise DevToolError(f"git {action} : plus de {GIT_TIMEOUT_S} s — borner par `path` ou "
+                               "`ref`")
+        if done.returncode != 0:
+            raise DevToolError(f"git {action} : "
+                               + done.stderr.decode('utf-8', errors='replace').strip()[:300])
+        out.seek(0)
+        text = out.read(MAX_CHARS * 4).decode('utf-8', errors='replace')
     from wama.common.utils.console_utils import redact_secrets
-    text = done.stdout.decode('utf-8', errors='replace')
-    return {'action': action, 'command': 'git ' + ' '.join([*args, *paths]),
+    return {'action': action, 'command': ' '.join(['git', *args, *([chosen] if chosen else [])]),
             'output': redact_secrets(_clip(text)), 'truncated': len(text) > MAX_CHARS}
 
 

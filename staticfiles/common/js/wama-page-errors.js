@@ -28,6 +28,10 @@
   var MAX_PER_PAGE = 20;
   var FLUSH_MS = 2000;
   var MESSAGE_CHARS = 300;
+  // Ce que le navigateur signale sans que rien n'échoue : une observation de taille reportée à
+  // l'image suivante. C'était l'essentiel de ce que les pages postaient (mesuré le 2026-12-03),
+  // et l'assistant se voyait annoncer des erreurs sur une page saine.
+  var HARMLESS = /^ResizeObserver loop/;
 
   var queue = [];
   var seen = {};
@@ -49,7 +53,7 @@
 
   function keep(entry) {
     entry.message = text(entry.message).replace(/\s+/g, ' ').trim().slice(0, MESSAGE_CHARS);
-    if (!entry.message || isOwnReport(entry.source)) return;
+    if (!entry.message || HARMLESS.test(entry.message) || isOwnReport(entry.source)) return;
     var key = entry.kind + '|' + entry.message + '|' + (entry.source || '') + '|' + (entry.line || '');
     if (seen[key] || sent + queue.length >= MAX_PER_PAGE) return;
     seen[key] = true;
