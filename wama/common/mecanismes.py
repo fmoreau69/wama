@@ -890,7 +890,13 @@ MECHANISMS = (
               "La REPRISE d'une panne passagère de la source (2026-11-17, `network_retry`) dans "
               "chaque pilote ; et la FIN d'une installation dit ce qui reste à faire pour que le "
               "modèle serve (`integration_steps` ← `tool_api.plan_model_integration`) — au journal, "
-              "à la notification et au message de la page",
+              "à la notification et au message de la page. LA ROUTE ENTIÈRE d'un modèle "
+              "(2026-12-03, `tool_api.MODEL_ROUTE`) : poids, manifeste, librairie du moteur, "
+              "backend, essai du backend, app — le plan rend chaque étape avec son état (`route`) "
+              "et ce qui reste dû (`remaining`), dit AVANT le clic « Installer », à la fin d'une "
+              "installation, après un « Valider », par le marcheur d'app (`not_usable`) et par la "
+              "chaîne « dépôt → app » sur son brouillon (`requirements_left`) ; un rôle lancé sur "
+              "un modèle reçoit sa clé exacte (`dev_tools.catalog_argument`)",
               'wama/model_manager/services/model_installer.py', '',
               # Route `library` (install_library) : voie pip ici, voie VENDOR (dépôt épinglé au
               # commit + correctif, ROADMAP D-a, 2026-09-30) dans son exécuteur délégué.
@@ -2033,11 +2039,16 @@ MECHANISMS = (
               "installé ; ce module le JUGE (forme : contrat, ENGINE, SUPPORTED_MODELS au niveau "
               "module, interdits cache HF / téléchargement ; résolution SIMULÉE par le vivier ; "
               "smoke CPU PAR CONTRAT, `SMOKES`) puis, sur « Valider » au model manager, l'ÉCRIT "
-              "dans `wama/common/backends/` — contrôles REFAITS, jamais par-dessus un module, rien "
-              "de commité. Levée ciblée de la règle « l'agent n'écrit pas dans wama/ » (Fabien, "
-              "29/09). Smoke image : deux images DISTINCTES ; smoke parole (2026-10-02) : un extrait "
-              "réel des corpus d'évaluation, calé sur la référence, texte + segments ordonnés + WER "
-              "≤ 75 % (garde-fou contre l'absurde, pas un critère de qualité)",
+              "dans `wama/common/backends/` — contrôles REFAITS, jamais par-dessus un module écrit "
+              "ou retouché à la main (un backend que la route a écrit se REMPLACE, `route_written`, "
+              "2026-12-02), rien de commité. Levée ciblée de la règle « l'agent n'écrit pas dans "
+              "wama/ » (Fabien, 29/09). Smoke image : deux images DISTINCTES ; smoke parole "
+              "(2026-10-02) : un extrait réel des corpus d'évaluation, calé sur la référence, texte "
+              "+ segments ordonnés + WER ≤ 75 % (garde-fou contre l'absurde, pas un critère de "
+              "qualité) ; smoke restauration audio (2026-12-02) : fichier rendu, audible, de la "
+              "durée de l'entrée, puis sous la COUPE du contrat (`restored_under_cut`). Une erreur "
+              "d'essai désigne la ligne du module proposé (`failure_text`) ; UNE proposition en "
+              "attente par module, la plus récente (`pending`)",
               'wama/common/services/backend_proposals.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               depends_on=('backend_inventory', 'model_components', 'result_evaluation',
