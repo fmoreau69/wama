@@ -420,6 +420,28 @@ class NothingIsFetchedBesideTheRouteTest(TestCase):
         self.assertEqual([('face', 'Face'), ('plate', 'Plate'), ('Person', 'Person'),
                           ('Car', 'Car')], get_all_class_choices())
 
+    def test_the_offered_classes_are_grouped_named_and_understood_by_either_name(self):
+        """2026-12-03 : one source for the panel, the ⚙ and the Studio ; a tool that writes « voiture »
+        or « CAR » means `Car` ; a name nothing knows stays — the launch says no model detects it."""
+        import json
+
+        from django.test import RequestFactory
+
+        from wama.anonymizer.params import clean_classes
+        from wama.anonymizer.views import api_class_choices
+        from wama.model_manager.models import AIModel
+        AIModel.objects.update_or_create(model_key='anonymizer:yolo:yolov8n.pt', defaults=dict(
+            name='yolov8n.pt', model_type='vision', source='anonymizer', is_downloaded=False,
+            capabilities={'task': 'detect', 'classes': ['person', 'car', 'oven', 'sink', 'widget']}))
+        personal, common = json.loads(api_class_choices(RequestFactory().get('/')).content)['groups']
+        self.assertEqual([['face', 'Visage'], ['plate', 'Plaque d’immatriculation']], personal['options'])
+        self.assertEqual([['Sink', 'Évier'], ['Oven', 'Four'], ['Person', 'Personne'],
+                          ['Car', 'Voiture'], ['Widget', 'Widget']], common['options'])
+        self.assertEqual(['Car', 'plate', 'face', 'Person', 'glasses'],
+                         clean_classes(['voiture', 'CAR', 'License_Plate', 'Visage', 'person', 'false',
+                                        'glasses']))
+        self.assertEqual([], clean_classes('not a list'))
+
     def test_the_designated_model_is_installed_before_it_is_read(self):
         from wama.anonymizer import tasks
         from wama.model_manager.models import AIModel

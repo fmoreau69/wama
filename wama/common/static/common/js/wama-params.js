@@ -887,22 +887,85 @@
     if (typeof v === 'string') { try { v = JSON.parse(v || '[]'); } catch (e) { v = [v]; } }
     return Array.isArray(v) ? v.map(String) : [];
   }
+  // Une LONGUE liste (2026-12-03, décision de Fabien sur les classes à flouter de l'anonymizer, 82
+  // cases) se montre COMPACTE, partout la même : ce qui est choisi en étiquettes qu'on retire d'un
+  // ×, une recherche qui déplie ce qui y ressemble, « ▾ » qui déplie tout, groupé. Les cases restent
+  // les MÊMES (`data-multiselect-value`) : les étiquettes n'en sont que le reflet, et tout ce qui
+  // agit sur une case (grisage par capacité, inversion, scénarios) agit ici sans rien savoir de plus.
+  // Déduit, jamais déclaré : au-delà de `MULTISELECT_INLINE` options, ou quand elles viennent d'un
+  // endpoint. Une sélection qui garde ses DÉCOCHÉS reste en cases : tout y est coché d'office.
+  var MULTISELECT_INLINE = 12;
+
+  /** Les options d'une multi-sélection en GROUPES `[{group, options: [{value, label}]}]` — d'une
+   *  réponse de source, des `option_groups` du schéma, ou de ses choix plats (un groupe sans nom). */
+  function _choiceGroups(p, api) {
+    var data = null;
+    if (p.options_source && typeof api.resolver === 'function') {
+      try { data = api.resolver(p); } catch (e) { data = null; }
+    }
+    if (!data && p.option_groups) {
+      data = p.option_groups.map(function (g) { return { group: g[0], options: g[1] || [] }; });
+    }
+    if (!data) data = (p.choices || []);
+    if (!(data.length && data[0] && data[0].options)) data = data.length ? [{ group: '', options: data }] : [];
+    return data.map(function (g) {
+      return { group: g.group || '', options: (g.options || []).map(function (o) {
+        return Array.isArray(o) ? { value: o[0], label: o[1] } : o;
+      }) };
+    });
+  }
+
+  function _checkHtml(id, n, o, checked, inline) {
+    var rid = id + '-' + n;
+    return '<div class="form-check' + (inline ? ' form-check-inline' : '') + '">' +
+      '<input class="form-check-input" type="checkbox" id="' + rid + '" data-multiselect-value="' +
+      esc(o.value) + '"' + (checked ? ' checked' : '') + '>' +
+      '<label class="form-check-label" for="' + rid + '">' + esc(o.label) + '</label></div>';
+  }
+
+  /** La liste dépliable d'une sélection compacte : un bloc par groupe. Une valeur gardée que les
+   *  options ne portent pas (un modèle retiré, une classe écrite par un outil) a sa case elle aussi —
+   *  la perdre au premier geste changerait le réglage sans le dire. */
+  function _pickListHtml(id, groups, v) {
+    var known = {}, n = 0;
+    groups.forEach(function (g) { g.options.forEach(function (o) { known[String(o.value)] = true; }); });
+    var own = v.filter(function (x) { return !known[x]; })
+      .map(function (x) { return { value: x, label: x }; });
+    return (own.length ? [{ group: '', options: own }] : []).concat(groups).map(function (g) {
+      return '<div class="wama-multi-group">' +
+        (g.group ? '<div class="wama-multi-group-title">' + esc(g.group) + '</div>' : '') +
+        '<div class="wama-multi-group-body">' + g.options.map(function (o) {
+          return _checkHtml(id, n++, o, v.indexOf(String(o.value)) >= 0, false);
+        }).join('') + '</div></div>';
+    }).join('');
+  }
+
   registerRenderer('multiselect', function (p, api) {
     var v = _listValue(api.value);
     var hidden = '<input type="hidden" id="' + api.id + '" ' + api.idAttr + ' value="' +
       esc(JSON.stringify(v)) + '">';
-    var opts = api.options(p);
+    var groups = _choiceGroups(p, api);
+    var opts = [];
+    groups.forEach(function (g) { opts = opts.concat(g.options); });
+    var fetched = !!(p.options_source && OPTION_SOURCES[p.options_source]);
+    if (!p.stores_unchecked && (fetched || opts.length > MULTISELECT_INLINE)) {
+      return '<div class="wama-param-multiselect is-compact" data-multiselect-for="' + api.id + '"' +
+        ' data-empty-label="' + esc(p.empty_label || 'Rien de choisi') + '">' +
+        '<div class="wama-multi-picked"></div>' +
+        '<div class="input-group input-group-sm">' +
+        '<input type="text" class="form-control" data-multiselect-search autocomplete="off"' +
+        ' placeholder="Ajouter…" aria-label="Chercher un choix à ajouter">' +
+        '<button type="button" class="btn btn-outline-secondary" data-multiselect-all' +
+        ' aria-expanded="false" title="Voir tous les choix"><i class="fas fa-chevron-down"></i></button></div>' +
+        '<div class="wama-multi-list" hidden>' + _pickListHtml(api.id, groups, v) + '</div></div>' + hidden;
+    }
     if (!opts.length) {
       return '<div class="small text-muted">' + esc(p.empty_label || 'Aucun choix pour l’instant') +
         '</div>' + hidden;
     }
     var boxes = opts.map(function (o, i) {
       var listed = v.indexOf(String(o.value)) >= 0;
-      var rid = api.id + '-' + i;
-      return '<div class="form-check form-check-inline">' +
-        '<input class="form-check-input" type="checkbox" id="' + rid + '" data-multiselect-value="' +
-        esc(o.value) + '"' + ((p.stores_unchecked ? !listed : listed) ? ' checked' : '') + '>' +
-        '<label class="form-check-label" for="' + rid + '">' + esc(o.label) + '</label></div>';
+      return _checkHtml(api.id, i, o, p.stores_unchecked ? !listed : listed, true);
     }).join('');
     // `invertible` (2026-11-28, « l'inversion par catégorie de réglage ») : un geste échange les
     // cases cochées et décochées — la valeur dit le résultat, aucun état de plus.
@@ -913,7 +976,114 @@
       : '';
     return '<div class="wama-param-multiselect" data-multiselect-for="' + api.id + '"' +
       (p.stores_unchecked ? ' data-stores-unchecked="1"' : '') + '>' + boxes + invert + '</div>' + hidden;
-  }, { labelIsBlock: true });
+  }, { labelIsBlock: true, optionSources: true });
+
+  /** Sans accents ni casse : « velo » trouve « Vélo ». */
+  function _plain(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  /** Le TEXTE sous lequel une case se cherche : son libellé et sa valeur (« car » trouve « Voiture »). */
+  function _checkText(inp) {
+    var label = inp.closest('.form-check');
+    return _plain((label ? label.textContent : '') + ' ' + inp.getAttribute('data-multiselect-value'));
+  }
+
+  /** Les ÉTIQUETTES d'une sélection compacte, redites depuis ses cases. Une case grisée (le modèle
+   *  choisi ne la sert pas) garde son étiquette, marquée, sa raison au survol : elle reste à retirer. */
+  function _paintPicked(box) {
+    var host = box.querySelector('.wama-multi-picked');
+    if (!host) return;
+    var tags = [];
+    box.querySelectorAll('.wama-multi-list input[data-multiselect-value]').forEach(function (inp) {
+      if (!inp.checked) return;
+      var row = inp.closest('.form-check');
+      var text = row.textContent.trim();
+      tags.push('<span class="wama-multi-tag' + (inp.disabled ? ' is-unserved' : '') + '"' +
+        (inp.disabled && row.title ? ' title="' + esc(row.title) + '"' : '') + '>' +
+        (inp.disabled ? '<i class="fas fa-triangle-exclamation me-1"></i>' : '') + esc(text) +
+        '<button type="button" data-multiselect-remove="' + inp.id + '" aria-label="Retirer ' + esc(text) +
+        '" title="Retirer">×</button></span>');
+    });
+    host.innerHTML = tags.join('') ||
+      '<span class="small text-muted">' + esc(box.getAttribute('data-empty-label')) + '</span>';
+  }
+
+  /** Les cases suivent la VALEUR du champ caché, quand c'est elle qui vient d'être posée (une card
+   *  inspectée, un profil, ↺) — puis les étiquettes. Sur toute multi-sélection, compacte ou non. */
+  function _syncMultiselect(container) {
+    if (!container || !container.querySelectorAll) return;
+    container.querySelectorAll('[data-multiselect-for]').forEach(function (box) {
+      if (box._wpFollow) box._wpFollow();
+    });
+  }
+
+  /** La liste dépliée d'une sélection compacte : tout (« ▾ »), ou ce qui ressemble à la recherche. */
+  function _filterPickList(box) {
+    var list = box.querySelector('.wama-multi-list');
+    var search = box.querySelector('[data-multiselect-search]');
+    var all = box.querySelector('[data-multiselect-all]');
+    var asked = _plain(search.value), open = all.getAttribute('aria-expanded') === 'true';
+    list.hidden = !asked && !open;
+    list.querySelectorAll('.wama-multi-group').forEach(function (group) {
+      var shown = 0;
+      group.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
+        var fits = !asked || _checkText(inp).indexOf(asked) >= 0;
+        inp.closest('.form-check').hidden = !fits;
+        if (fits) shown += 1;
+      });
+      group.hidden = !shown;
+    });
+  }
+
+  function _bindCompact(box) {
+    var search = box.querySelector('[data-multiselect-search]');
+    var all = box.querySelector('[data-multiselect-all]');
+    if (!search || !all) return;
+    // La recherche n'est pas un réglage : ses évènements ne sortent pas du champ — le volet qui
+    // enregistre au geste (`autoSave`) aurait enregistré à chaque lettre.
+    ['input', 'change'].forEach(function (type) {
+      search.addEventListener(type, function (e) { e.stopPropagation(); _filterPickList(box); });
+    });
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();           // jamais la soumission du formulaire qui porte le champ
+        if (!_plain(search.value)) return;
+        var first = Array.prototype.filter.call(
+          box.querySelectorAll('.wama-multi-list input[data-multiselect-value]'), function (inp) {
+            return !inp.checked && !inp.disabled && !inp.closest('.form-check').hidden;
+          })[0];
+        if (!first) return;
+        first.click();
+        search.value = '';
+        _filterPickList(box);
+      } else if (e.key === 'Escape' && search.value) {
+        e.stopPropagation();          // Échap vide la recherche ; la modale, elle, reste ouverte
+        e.preventDefault();
+        search.value = '';
+        _filterPickList(box);
+      }
+    });
+    all.addEventListener('click', function () {
+      all.setAttribute('aria-expanded', all.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
+      _filterPickList(box);
+    });
+    box.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-multiselect-remove]') : null;
+      var inp = btn && document.getElementById(btn.getAttribute('data-multiselect-remove'));
+      if (!inp) return;
+      // Le geste est celui de la CASE (un vrai `change` du navigateur) ; grisée, elle se retire quand
+      // même : c'est la seule façon d'ôter ce que le modèle choisi ne sert pas.
+      var off = inp.disabled;
+      inp.disabled = false;
+      inp.click();
+      inp.disabled = off;
+      _paintPicked(box);
+    });
+    // Le grisage par les capacités du modèle arrive après coup (`wama-model-caps.js`).
+    box.addEventListener('wama:controls-state', function () { _paintPicked(box); });
+    _paintPicked(box);
+  }
 
   /** Une case cochée ou décochée réécrit le JSON du champ caché que `read()` lit. */
   function _bindMultiselect(container) {
@@ -928,7 +1098,24 @@
           if (inp.checked !== unchecked) out.push(inp.getAttribute('data-multiselect-value'));
         });
         hidden.value = JSON.stringify(out);
+        _paintPicked(box);
       });
+      // L'inspecteur pose la valeur d'une card puis émet `change` sur le champ caché : les cases suivent.
+      box._wpFollow = function () {
+        var v = _listValue(hidden.value);
+        var list = box.querySelector('.wama-multi-list');
+        // Une valeur que la liste n'a pas (la card inspectée en porte une à elle) y prend sa case.
+        if (list && v.some(function (x) {
+          return !Array.prototype.some.call(list.querySelectorAll('input[data-multiselect-value]'),
+            function (inp) { return inp.getAttribute('data-multiselect-value') === x; });
+        })) list.innerHTML = _pickListHtml(hidden.id, box._wpGroups || [], v);
+        box.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
+          inp.checked = (v.indexOf(inp.getAttribute('data-multiselect-value')) >= 0) !== unchecked;
+        });
+        _paintPicked(box);
+      };
+      if (hidden.addEventListener) hidden.addEventListener('change', box._wpFollow);
+      _bindCompact(box);
       // « Inverser » : chaque case change d'état, puis le champ le DIT comme un geste (`change`).
       box.addEventListener('click', function (e) {
         var btn = e.target && e.target.closest ? e.target.closest('[data-multiselect-invert]') : null;
@@ -1482,6 +1669,8 @@
     voices: '/common/api/voices/',
     catalog: '/model-manager/api/models/options/',
     avatar_gallery: '/avatarizer/api/avatar-gallery/',
+    // Les classes qu'on peut demander à un détecteur (2026-12-03, `classes2blur` de l'anonymizer).
+    detection_classes: '/anonymizer/api/class-choices/',
   };
   var _optionSourceCache = {};
 
@@ -1513,6 +1702,33 @@
     return '';
   }
 
+  /** Les options d'une multi-sélection servies par un endpoint (même forme que celles d'un select,
+   *  même cache) : la liste se remplit, la valeur du champ reste celle du moment. Une source muette
+   *  laisse ce qui est choisi affiché, et le dit à la console du navigateur. */
+  function _fillMultiselect(hidden, url) {
+    var box = hidden && document.querySelector('[data-multiselect-for="' + hidden.id + '"]');
+    if (!box || box._wpOptionsBound) return;
+    box._wpOptionsBound = true;
+    var use = function (d) {
+      box._wpGroups = _choiceGroups({ options_source: 'fetched' },
+                                    { resolver: function () { return (d || {}).groups || []; } });
+      var list = box.querySelector('.wama-multi-list');
+      if (!list) return;
+      list.innerHTML = _pickListHtml(hidden.id, box._wpGroups, _listValue(hidden.value));
+      _filterPickList(box);
+      _paintPicked(box);
+      box.dispatchEvent(new CustomEvent('wama:options-filled', { bubbles: true }));
+    };
+    if (_optionSourceCache[url]) { use(_optionSourceCache[url]); return; }
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (d) { _optionSourceCache[url] = d || {}; use(d); })
+      .catch(function (e) { console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message); });
+  }
+
   // `only` (optionnel) : prédicat de filtrage — permet à un appelant EXTERNE (volet via
   // WamaInspector.initFromSchema) de ne lier que certaines sources. Ce qu'il sert : ne pas
   // lier DEUX FOIS un champ que l'app a déjà rendu elle-même (le champ de voix du volet
@@ -1532,6 +1748,11 @@
       // distincts sur la même page (ex. un select TTS et un select ASR) ne doivent pas se
       // servir mutuellement leur liste.
       url += _optionQuery(p);
+      // Une multi-SÉLECTION n'est pas un <select> : ses options deviennent des cases (2026-12-03).
+      if (p.type === 'multiselect') {
+        _fillMultiselect(document.getElementById(perCtx(p.dom_id, ctx) || ('wp-' + ctx + '-' + p.name)), url);
+        return;
+      }
       // `options_auto` (schéma, route F4b) : « auto » en 1ʳᵉ option + PRÉVISION du modèle
       // retenu. Hors de `options_query` À DESSEIN : c'est un drapeau d'UI, pas une borne de
       // domaine — les consommateurs serveur du domaine (chips de card…) ne doivent pas le voir.
@@ -2524,7 +2745,7 @@
       var opts = last.sizes.slice();
       if (choice.own) opts.push({ key: choice.key, label: choice.key + ' (personnalisée)' });
       picker.innerHTML = opts.map(function (s) {
-        return '<option value="' + esc(s.key) + '">' + esc(s.label || s.key) + '</option>';
+        return optionHtml([s.key, s.label || s.key]);
       }).join('');
       picker.value = choice.key;
       return choice;
@@ -3072,6 +3293,7 @@
       if (s._wpTellEffect && !s._wpWriting) s._wpTellEffect(false, false);
     });
     _syncTemperature(container);     // température : champ caché → case, position, libellé
+    _syncMultiselect(container);     // multi-sélection : champ caché → cases, étiquettes
     _bindConditional(container);
     // Bornes par capacité du modèle (`cap_from`) : rejouées sur les valeurs qu'on vient de poser.
     (container._wpCapApply || []).forEach(function (replay) { replay(); });

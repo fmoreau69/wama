@@ -738,6 +738,20 @@ class CardGearPolymorpheTest(SimpleTestCase):
         params = [{'name': 'fps', 'type': 'number', 'contexts': ['item']}]
         self.assertEqual(gear_data(self._Objet(), params), {'fps': ''})
 
+    def test_a_composed_value_is_written_as_json(self):
+        """2026-12-03 : a list went out as Python writes it (`['face']`), which the panel cannot read
+        back — the first list setting shown by a panel."""
+        import json
+
+        from wama.common.utils.card_gear import gear_data
+        card = self._Objet()
+        card.classes, card.levels = ['face', 'é'], {'voice': 0.5}
+        params = [{'name': n, 'type': t, 'contexts': ['item']}
+                  for n, t in (('classes', 'multiselect'), ('levels', 'mapping'))]
+        out = gear_data(card, params)
+        self.assertEqual((['face', 'é'], {'voice': 0.5}),
+                         (json.loads(out['classes']), json.loads(out['levels'])))
+
     def test_chips_lisent_le_conteneur_json_via_values_comme_gear_data(self):
         # Brique JUMELLE de gear_data, même contrat `values` : les réglages d'un converter
         # vivent dans options/cross_app_options, pas en colonnes — sans `values`, chipper un

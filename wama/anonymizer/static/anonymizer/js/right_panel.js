@@ -1,6 +1,6 @@
 /**
  * Anonymizer Right Panel Handler
- * Manages SAM3/YOLO toggle, precision settings, classes selection, and HuggingFace configuration
+ * État de SAM3, compteur et exemples de la description, remise à zéro des réglages de l'utilisateur.
  */
 
 (function() {
@@ -12,14 +12,6 @@
 
     function getCsrfToken() {
         return document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
-    }
-
-    // Widgets du volet HORS schéma (mode YOLO/SAM3, classes) : ils règlent les défauts de
-    // l'utilisateur (brique `user_settings`, 2026-09-27 — ex-`update_settings/` par champ).
-    function saveUserSetting(settingName, value) {
-        if (!window.AnonQueue || !window.AnonQueue.saveUserSettings) return;
-        window.AnonQueue.saveUserSettings({ [settingName]: value })
-            .catch(err => console.error('[right_panel.js] Failed to save setting:', err));
     }
 
     // Le switch de mode (Classes / Description) est la brique commune WamaModes, qui porte le
@@ -154,54 +146,7 @@
     // zones du partial commun _intent_slider.html (Rapide/Équilibré/Qualité tricolores),
     // mises à jour par la liaison DÉLÉGUÉE de wama-params.js — plus rien à faire ici.
 
-    // ========================================
-    // Classes Selection Modal Handler
-    // ========================================
-
-    function initClassesModal() {
-        const checkboxes = document.querySelectorAll('.classes2blur-checkbox');
-        const countEl = document.getElementById('classes2blur_count');
-
-        if (!checkboxes.length) return;
-
-        function updateCount() {
-            const checked = document.querySelectorAll('.classes2blur-checkbox:checked').length;
-            if (countEl) {
-                countEl.textContent = checked + ' classe(s) selectionnee(s)';
-            }
-        }
-
-        // La LISTE entière est envoyée : le serveur la garde telle quelle.
-        function saveClasses() {
-            const checked = Array.from(document.querySelectorAll('.classes2blur-checkbox:checked'))
-                .map(cb => cb.value);
-            saveUserSetting('classes2blur', Array.from(new Set(checked)));
-        }
-
-        checkboxes.forEach(function(cb) {
-            cb.addEventListener('change', function() {
-                updateCount();
-                saveClasses();
-            });
-        });
-
-        // Initial count
-        updateCount();
-    }
-
     // (Configuration du jeton HuggingFace RETIRÉE le 2026-09-27 : il se pose au profil.)
-
-    // ========================================
-    // Move Modals to Body Level (for z-index fix)
-    // ========================================
-
-    function fixModalZIndex() {
-        document.querySelectorAll('[id^="modal_classes2blur"]').forEach(function(modal) {
-            if (modal.parentElement !== document.body) {
-                document.body.appendChild(modal);
-            }
-        });
-    }
 
     // ========================================
     // Reset Global Settings Handler
@@ -259,17 +204,6 @@
         if (window._anonInspector && window._anonInspector.apply) window._anonInspector.apply(settings);
         // Le volet du domaine document (2026-11-02) : son inspecteur applique ses réglages.
         if (window._anonDocInspector && window._anonDocInspector.apply) window._anonDocInspector.apply(settings);
-        // Classes à flouter : hors schéma (cases de la modale des classes).
-        if (settings.classes2blur) {
-            document.querySelectorAll('.classes2blur-checkbox').forEach(function(cb) {
-                cb.checked = settings.classes2blur.includes(cb.value);
-            });
-            const countEl = document.getElementById('classes2blur_count');
-            if (countEl) {
-                const checked = document.querySelectorAll('.classes2blur-checkbox:checked').length;
-                countEl.textContent = checked + ' classe(s) selectionnee(s)';
-            }
-        }
     }
 
     function showResetSuccessMessage() {
@@ -304,9 +238,7 @@
         checkSam3Status();
         initSam3Prompt();
         initSam3Examples();
-        initClassesModal();
         initResetGlobalSettings();
-        fixModalZIndex();
 
         console.log('[right_panel.js] Initialized successfully');
     }
@@ -317,11 +249,5 @@
     } else {
         init();
     }
-
-    // Re-initialize after AJAX content updates
-    window.reinitializeRightPanel = function() {
-        initClassesModal();
-        fixModalZIndex();
-    };
 
 })();

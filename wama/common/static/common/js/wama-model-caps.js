@@ -80,6 +80,13 @@
         host.classList.toggle('opacity-50', dis);
         host.title = dis ? (c.reason || 'Non géré par ce modèle') : '';
       });
+      // Une multi-sélection compacte redit ses cases en étiquettes : elle les repeint (2026-12-03).
+      const boxes = new Set();
+      els.forEach(function (el) {
+        const box = el.closest('[data-multiselect-for]');
+        if (box) boxes.add(box);
+      });
+      boxes.forEach(function (box) { box.dispatchEvent(new CustomEvent('wama:controls-state')); });
     }
 
     function applySection(s, caps) {
@@ -108,6 +115,10 @@
     filters.forEach(function (f) {
       const target = document.getElementById(f.selectId);
       if (target) target.addEventListener('wama:options-filled', render);
+    });
+    // Les CASES d'une multi-sélection servie par un endpoint arrivent après ce passage, elles aussi.
+    if (controls.length) document.addEventListener('wama:options-filled', function (e) {
+      if (e.target && e.target.matches && e.target.matches('[data-multiselect-for]')) render();
     });
     render();  // 1er passage sur la meta serveur (sans attendre le réseau)
 

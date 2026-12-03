@@ -129,12 +129,12 @@ register(FunctionSpec(
 MEDIA_DOMAINS = ('image_video',)
 DOCUMENT_DOMAINS = ('document',)
 
-#: Ce que la DÉTECTION surveille HORS schéma : le fichier et les classes (liste éditée à part).
+#: Ce que la DÉTECTION surveille HORS schéma : le fichier.
 #: Les RÉGLAGES déclarent eux-mêmes ce qu'ils périment (`Param.stales`, params.py, 2026-10-05) —
-#: détection : mode, prompt SAM3, modèle, curseur, segmentation, seuil ; floutage : flou, bords,
+#: détection : mode, classes, prompt SAM3, modèle, curseur, segmentation, seuil ; floutage : flou, bords,
 #: zone, flou progressif, interpolation. `PIPELINE.watched_of(spec)` réunit les deux. Les réglages
 #: d'AFFICHAGE (`show_*`) ne périment rien : ils ne changent que l'aperçu (`stales=()`).
-DETECT_WATCHED = ('file', 'classes2blur')
+DETECT_WATCHED = ('file',)
 #: Les corrections humaines (2026-10-10) : les modifier rend le floutage périmé, jamais la
 #: détection — corriger ne redétecte rien.
 BLUR_WATCHED = ('detection_corrections',)

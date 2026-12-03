@@ -2113,7 +2113,10 @@ def item_schema_choices(schema, item) -> list:
         if source and pipeline is not None:
             port = source.get('port') or ''
             values = pipeline.output_property(item, port, source.get('property') or '')
-            choices = [[v, v] for v in values]
+            # Un LIBELLÉ de détection se montre en français (`class_label`, 2026-12-03), sa valeur reste.
+            from wama.common.services.model_coverage import class_label
+            shown = class_label if source.get('property') == 'labels' else (lambda v: v)
+            choices = [[v, shown(v)] for v in values]
             # Les LIBELLÉS d'une case à cocher comptent ce qui sera flouté (2026-11-25) : les
             # objets au-dessus du seuil de leur classe — « face · 0 » dit qu'il faut le baisser.
             if (thresholds is not None and source.get('property') == 'labels'
@@ -2121,7 +2124,7 @@ def item_schema_choices(schema, item) -> list:
                 from wama.common.utils import detections
                 steps = pipeline.output_property(item, port, 'found_confidences') or {}
                 above = detections.found_above(steps, *thresholds)
-                choices = [[v, f"{v} · {above.get(v, 0)}"] for v in values]
+                choices = [[v, f"{shown(v)} · {above.get(v, 0)}"] for v in values]
             p = dict(p if isinstance(p, dict) else p.to_dict(), choices=choices)
         out.append(p)
     return out

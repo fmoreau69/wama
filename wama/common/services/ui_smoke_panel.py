@@ -44,6 +44,19 @@ JS_PANEL = """() => {
     return out;
 }"""
 
+#: Les multi-sélections COMPACTES du volet (longue liste, 2026-12-03) dont les étiquettes ne sont pas
+#: exactement ce que porte leur champ : l'écran dirait autre chose que ce qui sera enregistré.
+JS_COMPACT_DRIFT = """() => Array.from(
+    document.querySelectorAll('#wama-right-panel [data-multiselect-for].is-compact')).map(box => {
+        const field = document.getElementById(box.getAttribute('data-multiselect-for'));
+        const kept = JSON.parse((field && field.value) || '[]').slice().sort();
+        const shown = Array.from(box.querySelectorAll('[data-multiselect-remove]')).map(b =>
+            document.getElementById(b.getAttribute('data-multiselect-remove'))
+                .getAttribute('data-multiselect-value')).sort();
+        return JSON.stringify(kept) === JSON.stringify(shown) ? null
+            : (field && field.getAttribute('data-param')) + ' : montre ' + shown + ', porte ' + kept;
+    }).filter(Boolean)"""
+
 #: Sélectionne la première card visible (lot déplié comme le ferait son chevron) par un clic DOM
 #: sur la card elle-même — la délégation remonte par `closest`, la card n'est pas une zone ignorée.
 #: Rend l'id et ce que le ⚙ de la card dit des champs du volet.
@@ -147,6 +160,9 @@ def check_app_panel_reflect(app: str, url_path: str):
                 if wrong:
                     return False, (f"card #{selection['id']} sélectionnée : le volet ne montre pas "
                                    f"ses réglages — {wrong} (affiché, réglage de la card)")
+                drifted = _evaluate(page, JS_COMPACT_DRIFT)
+                if drifted:
+                    return False, f"card #{selection['id']} sélectionnée : {' | '.join(drifted)}"
                 mode, why = _clic_de_deselection(page)
                 if mode is None:
                     return False, f"card #{selection['id']} : désélection impossible ({why})"
@@ -157,6 +173,9 @@ def check_app_panel_reflect(app: str, url_path: str):
                 if drift:
                     return False, (f"✕ après la card #{selection['id']} : le volet ne revient pas "
                                    f"aux réglages de file — {drift} (affiché, avant sélection)")
+                drifted = _evaluate(page, JS_COMPACT_DRIFT)
+                if drifted:
+                    return False, f"✕ : {' | '.join(drifted)}"
                 if js_errors:
                     return False, f"volet juste mais JS en erreur : {' | '.join(js_errors)}"
                 detail = (f"card #{selection['id']} : {len(gear)}/{len(before)} champ(s) du volet "

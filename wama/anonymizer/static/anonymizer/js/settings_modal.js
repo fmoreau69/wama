@@ -6,10 +6,8 @@
  * du gabarit serveur #mediaSettingsFooterTpl (_settings_modal_footer.html, délégation par
  * classes .save-settings-btn / .save-and-restart-btn).
  *
- * Exceptions app-spécifiques (déclarées en tête de params.py, PAS des champs du schéma) :
- *   • classes2blur : grille de cases à cocher (multi-sélection d'objets YOLO).
- * Le menu de modèle, lui, est un réglage du schéma comme un autre depuis le 2026-09-27 :
- * WamaParams le remplit depuis le catalogue, borné par le mode de l'élément (`options_mode`).
+ * Plus aucun réglage hors schéma (2026-12-03 : les objets à flouter, multi-sélection commune). Le
+ * menu de modèle : WamaParams le remplit depuis le catalogue, borné par le mode (`options_mode`).
  *
  * Remplace l'ancien settings_modal.js hand-built (listes sliders/booleans en dur qui
  * recopiaient le schéma).
@@ -26,34 +24,6 @@
     return d.innerHTML;
   }
 
-
-  // ── Section bespoke classes2blur (exception hors schéma) — insérée DANS le groupe
-  // « Quoi flouter (classes) » : masquée avec lui en mode Description. ──
-  function appendClassesSection(host, classes) {
-    if (!classes || !classes.length) return;
-    const yolo = host.querySelector('[data-group="classes"] .wama-param-group-body');
-    const sec = document.createElement('div');
-    sec.className = 'mt-3 anon-classes2blur';
-    sec.innerHTML =
-      '<label class="form-label small fw-bold text-body-emphasis">' +
-      '<i class="fas fa-list-check"></i> Objets à flouter (YOLO)</label>' +
-      '<div class="row">' +
-      classes.map(c =>
-        '<div class="col-md-4 col-sm-6"><div class="form-check">' +
-        '<input class="form-check-input" type="checkbox" name="classes2blur" value="' + esc(c.value) + '"' +
-        (c.checked ? ' checked' : '') + ' id="msClasses_' + esc(c.value) + '">' +
-        '<label class="form-check-label text-body-emphasis small" for="msClasses_' + esc(c.value) + '">' +
-        esc(c.label) + '</label></div></div>'
-      ).join('') +
-      '</div>';
-    // Visibilité : la condition du GROUPE déclaré (params.py, groupe `classes`), appliquée par
-    // la visibilité conditionnelle commune de WamaParams — jamais réécrite ici. Le groupe n'est
-    // pas rendu quand aucun réglage du schéma n'y vit ; la grille porte alors sa condition.
-    const group = (window.WAMA_ANONYMIZER_GROUPS || []).find(g => g.key === 'classes');
-    if (group && group.show_if) sec.setAttribute('data-show-if', JSON.stringify(group.show_if));
-    (yolo || host).appendChild(sec);
-    host.dispatchEvent(new Event('change', { bubbles: true }));   // applique la condition
-  }
 
   // ── Ce que le système a COMPRIS de la description, et QUI cherchera chaque concept
   // (`tasks.description_plan`, le routeur du lancement lu sans LLM, 2026-11-24). Rien tant que
@@ -97,7 +67,7 @@
   }
 
   // Ouverture : ORCHESTRATION COMMUNE (WamaParams.settingsModal). Ce fichier ne declare
-  // plus que les specificites anonymizer via les hooks decorate/collect/onSaved/errorOf.
+  // plus que les specificites anonymizer via les hooks decorate/onSaved/errorOf.
   async function openSettingsModal(id) {
     let data;
     try {
@@ -126,7 +96,6 @@
       saveUrl: getUrl(cfg.settingsSaveUrlTemplate, id),   // `settings/<id>/` (§3.1)
       csrf: cfg.csrfToken,
       decorate: function (host) {
-        appendClassesSection(host, data.classes2blur);
         appendSam3Badge(host);
         // La description à DEUX ÉTATS (pipeline commune) : ce que l'utilisateur a tapé, et ce que
         // le système en a COMPRIS (`sam3_prompt_processed` — gardé au lancement ou posé par ✨),
@@ -142,11 +111,6 @@
           });
           appendUnderstood(promptEl, data.understood);
         }
-      },
-      collect: function (fd, host) {
-        // classes2blur : multi-sélection bespoke (hors schéma)
-        host.querySelectorAll('input[name="classes2blur"]:checked')
-            .forEach(function (cb) { fd.append('classes2blur', cb.value); });
       },
       errorOf: function (resp) {
         return resp && resp.success ? null : ((resp && resp.error) || 'Enregistrement impossible');

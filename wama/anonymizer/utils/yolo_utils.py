@@ -161,10 +161,14 @@ def get_yolo_class_choices(model_filename: str = "yolov8n.pt"):
         return [('0', 'Face'), ('1', 'Plate')]
     return [(str(index), str(name).capitalize()) for index, name in enumerate(names)]
 
+#: Les cibles de CONFIDENTIALITÉ, en tête de ce qu'on propose de flouter.
+PRIVACY_CLASSES = ('face', 'plate')
+
+
 def get_all_class_choices():
     yolo_choices = get_yolo_class_choices()
 
-    fixed_classes = [("face", "Face"), ("plate", "Plate")]
+    fixed_classes = [(name, name.capitalize()) for name in PRIVACY_CLASSES]
     all_classes = fixed_classes + [
         (lbl, lbl) for _, lbl in yolo_choices if lbl.lower() not in ['face', 'plate']
     ]

@@ -300,6 +300,44 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertTrue(self.ctx.eval('WamaParams.isGesture(mbox.events[0])'),
                         'the swap is a decision, said like one')
 
+    # ── Une LONGUE liste se montre compacte : étiquettes, recherche, liste dépliable (2026-12-03) ──
+
+    def _many(self, n=40, **more):
+        return dict({'name': 'classes', 'type': 'multiselect', 'label': 'Objets',
+                     'option_groups': [['Personal', [['face', 'Visage'], ['plate', 'Plaque']]],
+                                       ['Common', [[f'c{k}', f'Objet {k}'] for k in range(n)]]]}, **more)
+
+    def test_a_long_choice_list_is_compact_and_a_short_one_keeps_its_boxes(self):
+        html = self._render(self._many(), {'classes': ['face', 'c3']})
+        self.assertIn('is-compact', html)
+        self.assertIn('data-multiselect-search', html)
+        self.assertIn('<div class="wama-multi-list" hidden>', html, 'folded until asked for')
+        self.assertIn('wama-multi-group-title">Personal<', html)
+        self.assertEqual(42, html.count('data-multiselect-value='), 'the boxes are the same ones')
+        self.assertEqual(2, html.count(' checked'))
+        self.assertIn('value="[&quot;face&quot;,&quot;c3&quot;]"', html)
+        short = self._render(self._many(3), {'classes': ['face']})
+        self.assertNotIn('is-compact', short)
+        self.assertEqual(5, short.count('form-check-inline'), 'the groups of a short list are all shown')
+        kept = self._render(self._many(stores_unchecked=True), {'classes': []})
+        self.assertNotIn('is-compact', kept, 'everything is ticked there : no tag list')
+
+    def test_a_value_the_options_do_not_carry_keeps_its_box(self):
+        """A class written by a tool, a model since removed : losing it at the first gesture would
+        change the setting without a word."""
+        html = self._render(self._many(), {'classes': ['glasses', 'face']})
+        self.assertIn('data-multiselect-value="glasses" checked', html)
+        self.assertEqual(43, html.count('data-multiselect-value='))
+
+    def test_options_served_by_an_endpoint_show_what_is_chosen_before_they_arrive(self):
+        self.ctx.eval("var asked = []; var fetch = function (u) { asked.push(u); return { then: function () "
+                      "{ return { then: function () { return { catch: function () {} }; } }; } }; };")
+        html = self._render({'name': 'classes', 'type': 'multiselect', 'options_source': 'detection_classes',
+                             'empty_label': 'Aucun objet'}, {'classes': ['face']})
+        self.assertIn('is-compact', html)
+        self.assertIn('data-multiselect-value="face" checked', html)
+        self.assertIn('data-empty-label="Aucun objet"', html)
+
     def test_a_media_field_carries_its_path_like_any_field(self):
         html = self._render({'name': 'asset_path', 'type': 'media_picker', 'label': 'Média'},
                             {'asset_path': 'users/1/trace.csv'})

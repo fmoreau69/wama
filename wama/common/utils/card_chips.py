@@ -271,6 +271,10 @@ def display_value(field, value, instance=None):
     if isinstance(value, dict):
         return ', '.join(f"{k} {v}" for k, v in value.items())
     if isinstance(value, (list, tuple)):
+        # Les classes d'un détecteur par leur nom affiché, comme le champ les montre (2026-12-03).
+        if field.get('options_source') == 'detection_classes':
+            from wama.common.services.model_coverage import class_label
+            value = [class_label(v) for v in value]
         return ', '.join(str(v) for v in value if v not in (None, ''))
     if field.get('type') in ('number', 'range'):
         # FORMAT DÉCLARÉ (`display_format`, 2026-10-04) : « 3:30 » plutôt que « 210 s » — le

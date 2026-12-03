@@ -17,13 +17,6 @@ Classes, les modèles à classes ; en Description, ceux qui consomment un prompt
 le menu est GROUPÉ par tâche du catalogue (Détection / Segmentation).
 
 Exceptions app-spécifiques VOLONTAIREMENT hors schéma (widgets bespoke) :
-  • `classes2blur` : multi-sélection d'objets (modale à cases `#modal_classes2blur_*`) → reste géré par
-    le JS anonymizer. ⚠ Constat corrigé le 2026-12-01 : la raison donnée ici (« pas un type scalaire du
-    schéma ») ne tient plus, le type `multiselect` existe et sert trois réglages plus bas, des choix
-    DYNAMIQUES compris (`options_from`) ; ceux-ci viendraient du catalogue
-    (`yolo_utils.get_all_class_choices`, une source d'options à déclarer comme `options_source`). Seul
-    obstacle réel : le volet rendrait EN LIGNE la liste groupée (~82 cases) que la modale présente —
-    une décision d'interface de Fabien (`INPUT_MODEL_MATCHING §7`).
   • `use_segmentation` : « déterminé automatiquement par le niveau de précision » → non éditable.
   • (`use_sam3`, booléen « YOLO/SAM3 », remplacé par le mode `target_mode` le 2026-09-27.)
 
@@ -40,7 +33,7 @@ from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
 )
-from wama.anonymizer.models import Media
+from wama.anonymizer.models import Media, default_classes2blur
 from wama.anonymizer.utils.model_config import DEPTH_RESOLUTION, DEPTH_SPEC, MODEL_SPEC
 
 
@@ -64,7 +57,7 @@ PARAMS = derive_from_model(
     Media,
     include=[
         # ── Quoi détecter ──
-        "target_mode", "sam3_prompt", "model_to_use",
+        "target_mode", "classes2blur", "sam3_prompt", "model_to_use",
         # ── Réglage de détection ──
         "precision_level", "detection_floor", "detection_decimation",
         # ── Qualification des objets (couleur, taille, profondeur — 2026-11-24) ──
@@ -96,6 +89,19 @@ PARAMS = derive_from_model(
                  "décrit en texte.",
             # Ce que chaque réglage PÉRIME (`Param.stales`, 2026-10-05) : `ProcessSpec.watched`
             # s'en dérive (function_specs.py n'y garde que les champs hors schéma).
+            stales=("detect",),
+        ),
+        # Les CLASSES à flouter (2026-12-03, décision de Fabien : le même champ compact au volet et
+        # dans la ⚙ — ce qui est choisi en étiquettes, une recherche, la liste qui se déplie). Hors
+        # schéma jusque-là : une fenêtre à cases au volet, les 82 cases d'un bloc dans la ⚙, et un
+        # réglage que le Studio, l'assistant et la ⚙ d'un lot ne voyaient pas.
+        "classes2blur": dict(
+            type="multiselect", label="Objets à flouter", icon="fa-list-check", group="classes",
+            dom_id={"panel": "user_setting_classes2blur"}, default=default_classes2blur(),
+            options_source="detection_classes",
+            show_if={"field": "target_mode", "equals": "classes"},
+            empty_label="Aucun objet choisi : le traitement refusera de se lancer.",
+            help="Visages, plaques, véhicules, objets courants : tapez un nom, ou dépliez la liste.",
             stales=("detect",),
         ),
         # La DESCRIPTION (2026-11-24) : ce qu'il faut anonymiser, en langage naturel, dans la
@@ -439,23 +445,24 @@ DOCUMENT_PARAMS_JSON = schema_to_dicts(DOCUMENT_PARAMS)
 # Remplace les tables `UserSettings` (défauts recopiés à la main du modèle `Media`) et
 # `GlobalSettings` (défauts semés par une liste en dur) : un défaut ne vit plus qu'à UN endroit,
 # la colonne de `Media` dont le schéma le dérive. Clé de stockage = le NOM du param.
-from wama.anonymizer.models import default_classes2blur  # noqa: E402
-
 # La clé de stockage est celle de TOUTES les apps, `<domaine>.<nom>` d'un réglage retenu
 # (`param_schema.setting_key`, bascule du 2026-11-12) : rien à déclarer ici.
 
-#: `classes2blur` est hors schéma (multi-sélection à cases, cf. en-tête) mais c'est un réglage
-#: du volet comme les autres : même stockage, même naissance de l'élément.
-CLASSES_SETTING = 'classes2blur'
-USER_SETTINGS_EXTRA = {CLASSES_SETTING: default_classes2blur()}
-
-
-def clean_classes(classes):
-    """Une liste postée de classes à flouter, assainie (mêmes règles que la tâche)."""
+def clean_classes(classes) -> list:
+    """Une liste REÇUE de classes à flouter, sous les noms que la liste propose : « voiture », « CAR »
+    et `Car` désignent la même — un outil (assistant, API) écrit ce qu'on lui a dit. Assainie par la
+    règle de la tâche (`sane_classes`) ; un nom que rien ne reconnaît reste tel quel : le lancement
+    dit alors qu'aucun modèle ne le détecte."""
     from wama.anonymizer.utils.media_utils import sane_classes
-    return sane_classes(classes) if isinstance(classes, list) else default_classes2blur()
-
-
-#: Tout ce que la brique commune doit savoir des réglages du volet de l'anonymizer.
-PANEL_SETTINGS = dict(extra=USER_SETTINGS_EXTRA,
-                      clean={CLASSES_SETTING: clean_classes})
+    from wama.anonymizer.utils.yolo_utils import get_all_class_choices
+    from wama.common.services.model_coverage import canonical_class, class_label
+    known = {}
+    for value, _label in get_all_class_choices():
+        for said in (canonical_class(value), class_label(value).casefold()):
+            known.setdefault(said, value)
+    out = []
+    for name in sane_classes(classes if isinstance(classes, (list, tuple)) else []):
+        value = known.get(canonical_class(name)) or known.get(name.strip().casefold()) or name.strip()
+        if value not in out:
+            out.append(value)
+    return out

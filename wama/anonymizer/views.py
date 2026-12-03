@@ -488,7 +488,6 @@ def _reset_for_relaunch(media):
 # désormais celui de la fabrique : il n'était local que parce que la sortie n'était pas un
 # champ fichier — et il cherchait le nom `<entrée>_blurred`, que plus rien n'écrit.
 from wama.common.utils.batch_views import make_batch_views
-from .params import CLASSES_SETTING
 
 
 def _get_user(request):
@@ -522,7 +521,7 @@ def _apply_media_settings(media, data):
     sémantique PROPRE ; le reste du schéma passe par l'écrivain COMMUN (choix, longueurs).
     Lève `ValueError` sur un prompt SAM3 invalide (rien n'est sauvé)."""
     from wama.common.utils.batch_views import apply_item_settings
-    from wama.anonymizer.params import CLASSES_SETTING, clean_classes
+    from wama.anonymizer.params import clean_classes
     data = dict(data)
     touched = []
     if 'sam3_prompt' in data:
@@ -544,13 +543,13 @@ def _apply_media_settings(media, data):
         model = data.pop('model_to_use')
         media.model_to_use = AUTO if is_auto(model) else str(model).strip()
         touched.append('model_to_use')
-    # Les classes à flouter : multi-sélection hors schéma — une liste vide ne touche à rien.
-    classes = data.pop(CLASSES_SETTING, None)
-    if isinstance(classes, list) and classes:
-        media.classes2blur = clean_classes(classes)
-        touched.append(CLASSES_SETTING)
     names = tuple(p['name'] for p in _media_schema(media) if p.get('name'))
-    return touched + apply_item_settings(media, data, params_fields=names)
+    touched += apply_item_settings(media, data, params_fields=names)
+    if 'classes2blur' in touched:
+        # Un réglage du schéma (2026-12-03), sous les noms que la liste propose. Une liste VIDE est
+        # ce que l'écran montre : le lancement la refuse en le disant (elle ne touchait à rien).
+        media.classes2blur = clean_classes(media.classes2blur)
+    return touched
 
 
 def _media_schema(media):
@@ -585,8 +584,7 @@ start_all = _iv['start_all']
 clear_all_media = _iv['clear_all']
 # ⏹ ⬇ 🗑 ⧉ ⚙ d'une card : la fabrique COMMUNE (2026-11-02, ROUTE §11 #42 ④), qui lit ce que l'app
 # déclare à sa fabrique de lot (`_bv`, plus bas) : le nettoyage de ses verrous (`_forget_outputs`,
-# au retrait comme à l'arrêt), LA fonction de réglage d'un média et ses classes à flouter, une
-# liste (`list_settings`). ⏹ suit la règle commune : la card s'arrête en échec « Interrompu par
+# au retrait comme à l'arrêt) et LA fonction de réglage d'un média. ⏹ suit la règle commune : la card s'arrête en échec « Interrompu par
 # l'utilisateur », relançable — elle revenait en attente sans le dire, ses process restant ouverts.
 stop = _iv['stop']
 download = _iv['download']
@@ -609,7 +607,6 @@ _bv = make_batch_views(
     # floutage et l'occultation depuis le 2026-11-02 (le lister ici le disait deux fois).
     read_lookup=_read_batch,
     schema=_media_schema,
-    list_settings=(CLASSES_SETTING,),
     apply_settings=_apply_media_settings, after_update=_mark_customised,
     item_model=BatchAnonymizerItem, fk_name='media', **PROGRESS,
     reset_on_duplicate={'status': 'PENDING', 'blur_progress': 0},
@@ -663,10 +660,11 @@ def _decorate_card(media, preloaded=False):
     schema = _media_schema(media)
     extra = []
     if 'target_mode' in {p['name'] for p in schema} and media.target_mode == 'classes' and media.classes2blur:
-        extra.append({'label': ', '.join(media.classes2blur[:3])
-                                + ('…' if len(media.classes2blur) > 3 else ''),
+        from wama.common.services.model_coverage import class_label
+        names = [class_label(c) for c in media.classes2blur]
+        extra.append({'label': ', '.join(names[:3]) + ('…' if len(names) > 3 else ''),
                       'icon': 'fa-eye-slash',
-                      'title': 'Objets floutés : ' + ', '.join(media.classes2blur),
+                      'title': 'Objets floutés : ' + ', '.join(names),
                       'section': 'settings'})
     media.chips = chips_by_section(media, schema, extra=extra)
     return media
@@ -758,7 +756,7 @@ consolidate       = _qm['consolidate']
 # ── Réglages UTILISATEUR — brique commune `user_settings`, dérivés du schéma (2026-09-27) ──
 # Remplacent les tables `UserSettings` / `GlobalSettings`. Lire, garder, remettre à zéro, faire
 # naître un média et les deux routes JSON : la brique commune, sur la déclaration de params.py.
-from wama.anonymizer.params import PANEL_SETTINGS, PARAMS as _PARAMS  # noqa: E402
+from wama.anonymizer.params import PARAMS as _PARAMS  # noqa: E402
 from wama.anonymizer.params import DOCUMENT_PARAMS as _DOCUMENT_PARAMS  # noqa: E402
 from wama.common.utils.user_settings import (  # noqa: E402
     make_panel_settings_views, new_element_settings, read_panel_settings, reset_panel_settings,
@@ -769,17 +767,15 @@ from wama.common.utils.user_settings import (  # noqa: E402
 _PANEL_PARAMS = list(_PARAMS) + list(_DOCUMENT_PARAMS)
 
 get_user_anonymizer_settings, save_user_anonymizer_settings = make_panel_settings_views(
-    'anonymizer', _PANEL_PARAMS, **PANEL_SETTINGS)
+    'anonymizer', _PANEL_PARAMS)
 
 
 def _request_user(request):
     return request.user if request.user.is_authenticated else get_or_create_anonymous_user()
 
 
-#: Le schéma de NAISSANCE de chaque domaine, par le nom que le domaine déclare (`params_schema`) —
-#: le volet de l'image / vidéo porte en plus les classes à flouter (hors schéma).
-_BIRTH = {'PARAMS_JSON': (_PARAMS, PANEL_SETTINGS),
-          'DOCUMENT_PARAMS_JSON': (_DOCUMENT_PARAMS, {})}
+#: Le schéma de NAISSANCE de chaque domaine, par le nom que le domaine déclare (`params_schema`).
+_BIRTH = {'PARAMS_JSON': _PARAMS, 'DOCUMENT_PARAMS_JSON': _DOCUMENT_PARAMS}
 
 
 def new_media_settings(user, model=None, app='anonymizer', post=None, inputs=None, nature=None):
@@ -791,8 +787,12 @@ def new_media_settings(user, model=None, app='anonymizer', post=None, inputs=Non
     from wama.common.utils.app_modes import element_schema_name
     item_model = model or Media
     name = element_schema_name(item_model(media_type=nature)) if nature else ''
-    params, settings = _BIRTH.get(name, _BIRTH['PARAMS_JSON'])
-    return new_element_settings(user, app, params, item_model, post=post, inputs=inputs, **settings)
+    params = _BIRTH.get(name, _BIRTH['PARAMS_JSON'])
+    values = new_element_settings(user, app, params, item_model, post=post, inputs=inputs)
+    if values.get('classes2blur'):
+        from wama.anonymizer.params import clean_classes
+        values['classes2blur'] = clean_classes(values['classes2blur'])   # sous les noms de la liste
+    return values
 
 
 def get_context(request):
@@ -800,12 +800,12 @@ def get_context(request):
     vient de `_queue_context` (briques communes)."""
     user = _request_user(request)
     # `gs_values` : nom historique du gabarit du volet, qui lit ces valeurs par NOM de param.
-    gs_values = read_panel_settings(user, 'anonymizer', _PANEL_PARAMS, **PANEL_SETTINGS)
+    gs_values = read_panel_settings(user, 'anonymizer', _PANEL_PARAMS)
     gs_values['sam3_prompt'] = gs_values.get('sam3_prompt') or ''
     # Le menu de modèle est rempli par le CATALOGUE (source `catalog`, `options_mode`) : sa
     # valeur est une CLÉ de catalogue ou « auto » (route F4b ⑤, 2026-10-07) — un réglage
     # mémorisé avant la bascule (identifiant, ancien chemin) s'y traduit à la lecture.
-    from .utils.yolo_utils import catalogue_key_for, get_all_class_choices
+    from .utils.yolo_utils import catalogue_key_for
     gs_values['model_to_use'] = catalogue_key_for(gs_values.get('model_to_use')) or 'auto'
 
     import json as _json
@@ -813,14 +813,14 @@ def get_context(request):
     return {
         'user': user,
         'gs_values': gs_values,
-        # Les valeurs de la section du volet GÉNÉRÉE du schéma (Sortie, 2026-10-28) — elles seules.
+        # Les valeurs des sections du volet GÉNÉRÉES du schéma (Sortie, 2026-10-28 ; les objets à
+        # flouter, 2026-12-03) — elles seules.
         # Le gabarit les pose dans un `<script>` par `|script_json` (`wama_json`), qui échappe `<`.
         'panel_values_json': _json.dumps({k: v for k, v in gs_values.items()
-                                          if k in OUTPUT_PARAM_NAMES}),
+                                          if k in OUTPUT_PARAM_NAMES or k == 'classes2blur'}),
         # Celles du volet du domaine DOCUMENT (2026-11-02), généré de son schéma.
         'document_panel_values_json': _json.dumps(
             {p.name: gs_values.get(p.name) for p in _DOCUMENT_PARAMS}),
-        'classes': get_all_class_choices(),
         # Appariement entrée↔modèles (brique commune input_match) — JSON déjà sérialisé, clé =
         # identifiant du catalogue (valeur d'option du menu).
         'input_match_meta': _input_match_meta(),
@@ -829,6 +829,25 @@ def get_context(request):
         # WamaModelCaps : griser les checkboxes de classes hors modèle (jamais cachées).
         'class_coverage_meta': _class_coverage_meta(),
     }
+
+
+def api_class_choices(request):
+    """GET : les objets qu'on peut demander de flouter, GROUPÉS et nommés en français, sous la forme des
+    sources d'options communes (`{'groups': …}`) — la source `detection_classes` de `WamaParams`
+    (2026-12-03) : volet, ⚙ d'une card, ⚙ d'un lot, nœud du Studio lisent la même."""
+    from wama.common.services.model_coverage import class_label
+    from .utils.yolo_utils import PRIVACY_CLASSES, get_all_class_choices
+    options = [[value, class_label(value)] for value, _label in get_all_class_choices()]
+    return JsonResponse({'groups': [
+        {'group': 'Données personnelles', 'options': [o for o in options if o[0] in PRIVACY_CLASSES]},
+        {'group': 'Objets courants', 'options': sorted(
+            (o for o in options if o[0] not in PRIVACY_CLASSES), key=lambda o: _sort_key(o[1]))}]})
+
+
+def _sort_key(text):
+    """L'ordre alphabétique FRANÇAIS : « Évier » se range à E, pas après Z."""
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c)).lower()
 
 
 def _class_coverage_meta():
@@ -851,12 +870,14 @@ def _class_coverage_meta():
         auto_covered = set()
         # Système et publics seuls, comme le tirage de l'anonymizer (`couvrir_classes` sans
         # compte) : la clé d'un modèle privé d'autrui ne sort pas dans la page (ROADMAP §29).
-        for m in AIModel.objects.catalogue_visible_to(None).filter(source='anonymizer',
-                                                                   is_proposed=False):
+        # Chaque détecteur que le menu PROPOSE (ses tâches, toutes sources : 2026-12-03, un RT-DETR
+        # désigné ne grisait rien) ; « auto » ne réunit que ceux où la couverture tire, l'app.
+        for m in AIModel.objects.catalogue_visible_to(None).filter(
+                capabilities__task__in=list(DETECTION_TASKS), is_proposed=False):
             if (m.capabilities or {}).get('classes'):
                 covered = classes_couvertes(m, voulues)
                 meta[m.model_key] = {'covered_classes': sorted(covered)}
-                if m.is_downloaded and (m.capabilities or {}).get('task') in DETECTION_TASKS:
+                if m.is_downloaded and m.source == 'anonymizer':
                     auto_covered |= covered
         meta['auto'] = {'covered_classes': sorted(auto_covered)}
         return _json.dumps(meta)
@@ -865,15 +886,18 @@ def _class_coverage_meta():
 
 
 def _input_match_meta(models_by_type=None):
-    """Meta JSON brique COMMUNE, clée sur les VALEURS D'OPTION du select de modèle — les
-    identifiants du CATALOGUE sans la source (`yolo:<fichier>`, `sam3`), servis par la source
-    `catalog` depuis le 2026-09-27 — plus l'entrée `auto`."""
+    """Meta JSON brique COMMUNE, clée sur les VALEURS D'OPTION du select de modèle — les clés de
+    CATALOGUE du domaine que le select déclare (`MODEL_SPEC`) — plus l'entrée `auto`. Clée sans la
+    source jusqu'au 2026-12-03 : le menu porte des clés entières depuis le 2026-10-07, l'appariement
+    ne trouvait plus aucun modèle et se taisait."""
     import json as _json
     from wama.common.utils.input_match import auto_entry, input_match_meta
-    meta = input_match_meta('anonymizer', key=lambda mk: mk.split(':', 1)[-1])
+    from .tasks import SAM3_KEY
+    from .utils.model_config import MODEL_SPEC
+    meta = input_match_meta(query=MODEL_SPEC)
     if not meta:
         return '{}'
-    meta['auto'] = auto_entry({k: v for k, v in meta.items() if k != 'sam3'} or meta)
+    meta['auto'] = auto_entry({k: v for k, v in meta.items() if k != SAM3_KEY} or meta)
     return _json.dumps(meta)
 
 
@@ -914,7 +938,7 @@ def check_all_processed(request):
 def reset_user_settings(request):
     """Remet les réglages de l'utilisateur sur les défauts du schéma (brique commune : ses
     préférences sont RETIRÉES, jamais réécrites avec les défauts du jour)."""
-    values = reset_panel_settings(_request_user(request), 'anonymizer', _PANEL_PARAMS, **PANEL_SETTINGS)
+    values = reset_panel_settings(_request_user(request), 'anonymizer', _PANEL_PARAMS)
     return JsonResponse({"success": True, "settings": values})
 
 
@@ -942,9 +966,7 @@ def _description_plan(media) -> list:
 def get_media_settings(request, media_id):
     """Valeurs COURANTES d'un média pour la modale paramètres — SCHÉMA-DRIVEN.
 
-    Le payload est plat : `values[name]` pour chaque champ du schéma (params.py),
-    + les deux cas à sémantique propre (classes2blur = liste à cocher ; modèles =
-    options du select peuplées côté JS). Les listes sliders/booleans en dur ont
+    Le payload est plat : `values[name]` pour chaque champ du schéma (params.py). Les listes sliders/booleans en dur ont
     disparu avec settings_modal.js (port 2026-08-03) : la modale est rendue par
     WamaParams.renderSettingsModal depuis le schéma."""
     try:
@@ -966,20 +988,14 @@ def get_media_settings(request, media_id):
             v = getattr(media, field['name'], None)
             if v is not None:
                 values[field['name']] = v
-        classes2blur_list = []
         if 'model_to_use' in names:
             # La modale resélectionne la valeur STOCKÉE parmi ses options : même espace de clés.
-            from .utils.yolo_utils import catalogue_key_for, get_all_class_choices
+            from .utils.yolo_utils import catalogue_key_for
             values['model_to_use'] = catalogue_key_for(media.model_to_use) or 'auto'
             values['sam3_prompt'] = media.sam3_prompt or ''
             # Ce que le système a COMPRIS de la description (le champ à deux états la montre), et
             # qui cherchera chaque concept (2026-11-24, `tasks.description_plan`).
             values['sam3_prompt_processed'] = getattr(media, 'sam3_prompt_processed', '') or ''
-            media_classes = media.classes2blur or []
-            classes2blur_list = [
-                {'value': code, 'label': label, 'checked': code in media_classes}
-                for code, label in get_all_class_choices()
-            ]
         # Les options du menu de modèle ne partent plus d'ici : la modale les tire du CATALOGUE
         # (source `catalog`, bornées par le mode de l'élément — `options_mode`).
         return JsonResponse({
@@ -988,7 +1004,6 @@ def get_media_settings(request, media_id):
             'schema': schema,
             'groups': GROUPS_JSON if domain_schema_name('anonymizer', domain) == 'PARAMS_JSON' else [],
             'values': values,
-            'classes2blur': classes2blur_list,
             'understood': _description_plan(media),
         })
 

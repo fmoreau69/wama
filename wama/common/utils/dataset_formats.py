@@ -107,8 +107,10 @@ READERS = {'wider_face': read_wider_face, 'yolo': read_yolo}
 # 3D par rapport à une personne filmée, par exemple).
 
 #: Encodages de profondeur publiés : un tableau NumPy en mètres (DIODE), un PNG 16 bits où la
-#: profondeur vaut `valeur / 256` mètres et 0 = pas de mesure (KITTI).
-DEPTH_NPY_METRES, DEPTH_PNG_U16_256 = 'npy_m', 'png_u16_256'
+#: profondeur vaut `valeur / 256` mètres et 0 = pas de mesure (KITTI), un PNG 16 bits
+#: LOGARITHMIQUE entre les bornes `near` et `far` écrites dans le fichier (le recueil d'évaluation
+#: de MoGe, qui sert DDAD ; 0 = pas de mesure, 65535 = l'infini).
+DEPTH_NPY_METRES, DEPTH_PNG_U16_256, DEPTH_PNG_U16_LOG = 'npy_m', 'png_u16_256', 'png_u16_log'
 
 
 def read_diode(root) -> list:
@@ -147,6 +149,20 @@ def read_kitti_depth(root) -> list:
     return entries
 
 
+def read_monocular_geometry(root) -> list:
+    """Le recueil d'évaluation de MoGe (`Ruicheng/monocular-geometry-evaluation`, 2026-12-03 — DDAD ;
+    ETH3D, iBims-1, Sintel y ont la même forme) : un dossier par image, `image.jpg`, `depth.png`
+    (logarithmique) et `meta.json` (focale normalisée par la taille de l'image). Le groupe est le
+    jeu, premier dossier sous `root`."""
+    entries = []
+    for folder, _dirs, files in os.walk(root):
+        if 'depth.png' in files and 'image.jpg' in files:
+            rel = os.path.relpath(folder, root)
+            entries.append({'path': os.path.join(rel, 'image.jpg'), 'depth': os.path.join(rel, 'depth.png'),
+                            'mask': None, 'encoding': DEPTH_PNG_U16_LOG, 'group': rel.split(os.sep)[0]})
+    return sorted(entries, key=lambda e: e['path'])
+
+
 def read_depth_map(entry, root):
     """`(profondeur HxW float32 en mètres, valide HxW bool)` d'une entrée de lecteur de profondeur :
     un pixel est valide s'il est mesuré (masque publié, ou valeur > 0) et fini."""
@@ -159,6 +175,14 @@ def read_depth_map(entry, root):
         from PIL import Image
         with Image.open(path) as image:
             depth = np.asarray(image, dtype=np.float32) / 256.0
+    elif entry['encoding'] == DEPTH_PNG_U16_LOG:
+        from PIL import Image
+        with Image.open(path) as image:
+            near, far = float(image.info['near']), float(image.info['far'])
+            coded = np.asarray(image).astype(np.float32)
+        depth = near * (far / near) ** ((coded - 1) / 65533)
+        depth[coded == 0] = 0.0
+        depth[coded == 65535] = np.inf
     else:
         raise ValueError(f"encodage de profondeur inconnu : {entry['encoding']!r}")
     valid = np.isfinite(depth) & (depth > 0)
@@ -169,4 +193,5 @@ def read_depth_map(entry, root):
 
 
 #: Format déclaré par une référence de banc de PROFONDEUR → son lecteur.
-DEPTH_READERS = {'diode': read_diode, 'kitti_depth': read_kitti_depth}
+DEPTH_READERS = {'diode': read_diode, 'kitti_depth': read_kitti_depth,
+                 'monocular_geometry': read_monocular_geometry}

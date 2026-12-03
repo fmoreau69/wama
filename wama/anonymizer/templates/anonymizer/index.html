@@ -36,10 +36,10 @@ GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
     `data-mode-section` ci-dessous suivent le mode — plus de radios cachées ni de script d'app.{% endcomment %}
     <div id="wamaAnonModes" data-initial-mode="{{ gs_values.target_mode|default:'classes' }}"></div>
 
+    {% comment %}Les objets à flouter : champ GÉNÉRÉ du schéma (2026-12-03), le même que dans la ⚙ d'une
+    card — rendu en bas de page avec la section Sortie, et les valeurs RETENUES de l'utilisateur.{% endcomment %}
     <div data-mode-section="classes">
-        <button type="button" class="btn btn-sm btn-outline-primary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#modal_classes2blur_{{ user.id }}">
-            <i class="fas fa-list-check"></i> Sélectionner les classes
-        </button>
+        <div id="anonPanelClasses"></div>
     </div>
 
     <div data-mode-section="description">
@@ -247,14 +247,19 @@ window.WAMA_ANON = {
 {% include 'common/_app_scripts.html' with with_input_match=True with_model_caps=True with_modes=True %}  {# socle JS d'app commun (ROUTE §11 #25) #}
 {# wama-inspector.js + wama-inspector-autofill.js : GLOBAUX (base.html) — ne PAS les ré-inclure ici (double inclusion, cf. REMOVAL_LEDGER R7). #}
 <script>
-// Section SORTIE du volet, GÉNÉRÉE du schéma (son groupe `sortie`), avec les valeurs RETENUES de
-// l'utilisateur — après le socle (WamaParams), avant les scripts d'app qui lisent ses champs.
-(function renderOutputSection() {
-    var host = document.getElementById('anonPanelOutput');
-    if (!host || !window.WamaParams) { console.warn('[anonymizer] WamaParams absent — section Sortie non générée'); return; }
-    var group = (window.WAMA_ANONYMIZER_GROUPS || []).filter(function (g) { return g.key === 'sortie'; });
-    WamaParams.render(host, (window.WAMA_ANONYMIZER_SCHEMA || []).filter(function (p) { return p.group === 'sortie'; }),
-                      { context: 'panel', values: {{ panel_values_json|default:"{}"|script_json }}, groups: group });
+// Sections du volet GÉNÉRÉES du schéma — les objets à flouter (groupe `classes`, sans son titre : la
+// section du volet le porte) et la SORTIE (groupe `sortie`) —, avec les valeurs RETENUES de
+// l'utilisateur, après le socle (WamaParams) et avant les scripts d'app qui lisent leurs champs.
+(function renderPanelSections() {
+    if (!window.WamaParams) { console.warn('[anonymizer] WamaParams absent — sections du volet non générées'); return; }
+    var values = {{ panel_values_json|default:"{}"|script_json }};
+    [['anonPanelClasses', 'classes', false], ['anonPanelOutput', 'sortie', true]].forEach(function (s) {
+        var host = document.getElementById(s[0]);
+        if (!host) return;
+        WamaParams.render(host, (window.WAMA_ANONYMIZER_SCHEMA || []).filter(function (p) { return p.group === s[1]; }),
+                          { context: 'panel', values: values,
+                            groups: s[2] ? (window.WAMA_ANONYMIZER_GROUPS || []).filter(function (g) { return g.key === s[1]; }) : null });
+    });
 })();
 // Volet du domaine DOCUMENT (2026-11-02), GÉNÉRÉ de son schéma avec les valeurs RETENUES.
 (function renderDocumentPanel() {
@@ -333,7 +338,8 @@ if (window.WamaInputMatch) {
 }
 
 // UI DEPUIS les capacités-modèle (brique commune wama-model-caps) : un modèle choisi grise
-// les checkboxes des classes qu'il ne DÉTECTE PAS (raison en title, jamais cachées).
+// les cases des classes qu'il ne DÉTECTE PAS (raison en title, jamais cachées) et marque l'étiquette
+// de celles qui sont déjà choisies.
 // L'appariement d'alias (vocabulaire checkboxes ≠ vocabulaire catalogue) est fait CÔTÉ
 // SERVEUR (meta class_coverage_meta, brique model_coverage) — pas de re-appariement JS.
 // Auto ('') → entrée `auto` de la meta serveur : l'union des modèles de détection installés
@@ -343,17 +349,15 @@ if (window.WamaModelCaps) {
     WamaModelCaps.init({
         source: 'anonymizer',
         modelSelectId: 'user_setting_model_to_use',
-        // Valeurs du menu = identifiants du catalogue (`yolo:<fichier>`) ou « auto ».
-        resolveKey: function (v) {
-            if (!v || v === 'auto') return 'auto';
-            return 'anonymizer:' + v;
-        },
+        // Valeurs du menu = CLÉS de catalogue, ou « auto » : pas de `resolveKey` (2026-12-03 — celui
+        // d'avant préfixait encore la source, et rien n'était plus grisé depuis le 2026-10-07).
+        resolveKey: function (v) { return v || 'auto'; },
         meta: {{ class_coverage_meta|script_json }},
         controls: [
-            { selector: '.classes2blur-checkbox',
+            { selector: '#anonPanelClasses input[data-multiselect-value]',
               disableWhen: function (caps, el) {
                   return Array.isArray(caps.covered_classes)
-                         && caps.covered_classes.indexOf(el.value) === -1;
+                         && caps.covered_classes.indexOf(el.getAttribute('data-multiselect-value')) === -1;
               },
               reason: 'Classe non détectée par le modèle choisi (en auto : par aucun modèle installé)' },
         ],
@@ -449,67 +453,6 @@ WamaParams.render(context:'batch') dans #anonBatchParams, appliqués à tous les
                 <div id="anonBatchParams"></div>
             </div>
             {% include 'common/_settings_modal_footer.html' with save_id='saveBatchSettingsBtn' save_start_id='saveBatchSettingsAndStartBtn' save_label='Appliquer' save_start_label='Appliquer & lancer' %}
-        </div>
-    </div>
-</div>
-
-<!-- Classes Selection Modal -->
-<div class="modal fade" id="modal_classes2blur_{{ user.id }}" tabindex="-1" aria-labelledby="modalClasses2blurLabel">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-body text-body-emphasis">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="modalClasses2blurLabel">
-                    <i class="fas fa-list-check me-2"></i>Sélectionner les classes à flouter
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
-                <div class="mb-3">
-                    <strong class="text-info">Classes spéciales</strong>
-                    <div class="row mt-2">
-                        {% for cls in classes %}
-                            {% if cls.0 == 'face' or cls.0 == 'plate' %}
-                            <div class="col-md-4 col-sm-6 mb-2">
-                                <div class="form-check">
-                                    <input class="form-check-input classes2blur-checkbox" type="checkbox"
-                                           name="classes2blur" value="{{ cls.0 }}"
-                                           id="classes2blur_global_{{ cls.0 }}"
-                                           {% if cls.0 in gs_values.classes2blur %}checked{% endif %}>
-                                    <label class="form-check-label text-body-emphasis" for="classes2blur_global_{{ cls.0 }}">
-                                        {{ cls.1 }}
-                                    </label>
-                                </div>
-                            </div>
-                            {% endif %}
-                        {% endfor %}
-                    </div>
-                </div>
-                <hr class="border-secondary">
-                <div class="mb-3">
-                    <strong class="text-info">Classes COCO (objets courants)</strong>
-                    <div class="row mt-2">
-                        {% for cls in classes %}
-                            {% if cls.0 != 'face' and cls.0 != 'plate' %}
-                            <div class="col-md-4 col-sm-6 mb-2">
-                                <div class="form-check">
-                                    <input class="form-check-input classes2blur-checkbox" type="checkbox"
-                                           name="classes2blur" value="{{ cls.0 }}"
-                                           id="classes2blur_global_{{ cls.0 }}"
-                                           {% if cls.0 in gs_values.classes2blur %}checked{% endif %}>
-                                    <label class="form-check-label text-body-emphasis small" for="classes2blur_global_{{ cls.0 }}">
-                                        {{ cls.1 }}
-                                    </label>
-                                </div>
-                            </div>
-                            {% endif %}
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer border-secondary">
-                <span class="text-body-secondary me-auto" id="classes2blur_count">0 classe(s) sélectionnée(s)</span>
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fermer</button>
-            </div>
         </div>
     </div>
 </div>

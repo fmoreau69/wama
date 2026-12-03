@@ -138,6 +138,30 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
 .wama-param-invert { font-size: .72rem; color: var(--wama-accent-text); text-decoration: none; white-space: nowrap; }
 .wama-param-invert:hover { text-decoration: underline; }
 
+/* Multi-sélection COMPACTE (longue liste, 2026-12-03) : ce qui est choisi en étiquettes, une
+   recherche, et la liste qui se déplie sur place, groupée. */
+.wama-multi-picked { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .4rem; }
+.wama-multi-tag {
+    display: inline-flex; align-items: center; gap: .25rem; max-width: 100%;
+    padding: .1rem .2rem .1rem .55rem; border-radius: 1rem; font-size: .8rem;
+    color: var(--wama-text-ui); background: rgba(var(--wama-overlay-rgb), .12);
+    border: 1px solid rgba(var(--wama-overlay-rgb), .18);
+}
+.wama-multi-tag.is-unserved { color: var(--wama-param-extrapolated-text); border-style: dashed; }
+.wama-multi-tag button {
+    border: 0; background: none; color: inherit; line-height: 1; font-size: 1rem;
+    width: 1.4rem; height: 1.4rem; border-radius: 50%;
+}
+.wama-multi-tag button:hover { background: rgba(var(--wama-overlay-rgb), .18); }
+.wama-multi-tag button:focus-visible { outline: 2px solid var(--wama-accent-text); }
+.wama-multi-list {
+    max-height: 15rem; overflow-y: auto; margin-top: .4rem; padding: .5rem .6rem; border-radius: .375rem;
+    border: 1px solid rgba(var(--wama-overlay-rgb), .15); background: var(--wama-param-field);
+}
+.wama-multi-list .form-check-label { font-weight: 400; margin-bottom: 0; }
+.wama-multi-group-title { font-size: .72rem; font-weight: 700; color: var(--wama-param-note); margin: .2rem 0; }
+.wama-multi-group-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); column-gap: .75rem; }
+
 /* PLAGE entre deux bornes (type `interval`, 2026-11-28) : deux curseurs natifs SUPERPOSÉS sur une
    même piste — seules leurs poignées reçoivent le pointeur —, la partie gardée peinte entre elles
    (ou de part et d'autre, plage inversée), les repères des objets dessous. */
@@ -181,4 +205,5 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
 .wama-interval-val { font-variant-numeric: tabular-nums; color: var(--wama-text-soft); }
 
 /* Réglage TENU (`holdField`) : affiché, jamais posté tant qu'on n'y touche pas. */
-.wama-param.is-unset .form-control, .wama-param.is-unset .form-select, .wama-param.is-unset .form-range { opacity: .55; }
+.wama-param.is-unset .form-control, .wama-param.is-unset .form-select, .wama-param.is-unset .form-range,
+.wama-param.is-unset .wama-multi-tag { opacity: .55; }

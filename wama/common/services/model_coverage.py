@@ -93,6 +93,42 @@ def canonical_class(name: str) -> str:
     return n
 
 
+#: Le nom AFFICHÉ d'une classe de détection, sous son nom COMMUN (`canonical_class`, 2026-12-03 : on
+#: choisissait « Person » et « Car » dans une interface en français). Les valeurs gardées sur les
+#: éléments restent les noms des modèles — c'est l'affichage qui se traduit, jamais la donnée. Les
+#: classes de COCO et les deux cibles de confidentialité ; une classe absente se lit telle quelle.
+CLASS_LABELS = {
+    'face': 'Visage', 'license plate': 'Plaque d’immatriculation',
+    'person': 'Personne', 'bicycle': 'Vélo', 'car': 'Voiture', 'motorcycle': 'Moto',
+    'airplane': 'Avion', 'bus': 'Bus', 'train': 'Train', 'truck': 'Camion', 'boat': 'Bateau',
+    'traffic light': 'Feu de circulation', 'fire hydrant': 'Borne d’incendie',
+    'stop sign': 'Panneau stop', 'parking meter': 'Parcmètre', 'bench': 'Banc', 'bird': 'Oiseau',
+    'cat': 'Chat', 'dog': 'Chien', 'horse': 'Cheval', 'sheep': 'Mouton', 'cow': 'Vache',
+    'elephant': 'Éléphant', 'bear': 'Ours', 'zebra': 'Zèbre', 'giraffe': 'Girafe',
+    'backpack': 'Sac à dos', 'umbrella': 'Parapluie', 'handbag': 'Sac à main', 'tie': 'Cravate',
+    'suitcase': 'Valise', 'frisbee': 'Frisbee', 'skis': 'Skis', 'snowboard': 'Snowboard',
+    'sports ball': 'Ballon', 'kite': 'Cerf-volant', 'baseball bat': 'Batte de baseball',
+    'baseball glove': 'Gant de baseball', 'skateboard': 'Skateboard', 'surfboard': 'Planche de surf',
+    'tennis racket': 'Raquette de tennis', 'bottle': 'Bouteille', 'wine glass': 'Verre à vin',
+    'cup': 'Tasse', 'fork': 'Fourchette', 'knife': 'Couteau', 'spoon': 'Cuillère', 'bowl': 'Bol',
+    'banana': 'Banane', 'apple': 'Pomme', 'sandwich': 'Sandwich', 'orange': 'Orange',
+    'broccoli': 'Brocoli', 'carrot': 'Carotte', 'hot dog': 'Hot-dog', 'pizza': 'Pizza',
+    'donut': 'Beignet', 'cake': 'Gâteau', 'chair': 'Chaise', 'couch': 'Canapé',
+    'potted plant': 'Plante en pot', 'bed': 'Lit', 'dining table': 'Table', 'toilet': 'Toilettes',
+    'tv': 'Télévision', 'laptop': 'Ordinateur portable', 'mouse': 'Souris', 'remote': 'Télécommande',
+    'keyboard': 'Clavier', 'cell phone': 'Téléphone', 'microwave': 'Micro-ondes', 'oven': 'Four',
+    'toaster': 'Grille-pain', 'sink': 'Évier', 'refrigerator': 'Réfrigérateur', 'book': 'Livre',
+    'clock': 'Horloge', 'vase': 'Vase', 'scissors': 'Ciseaux', 'teddy bear': 'Ours en peluche',
+    'hair drier': 'Sèche-cheveux', 'toothbrush': 'Brosse à dents',
+}
+
+
+def class_label(name: str) -> str:
+    """Le nom AFFICHÉ d'une classe (`CLASS_LABELS`), quelle que soit son écriture (`License_Plate`,
+    `plate`, `human face`) — elle-même quand rien ne la traduit."""
+    return CLASS_LABELS.get(canonical_class(name)) or str(name or '')
+
+
 def canonical_names() -> dict:
     """`{écriture normalisée: nom commun}` de chaque groupe d'alias — la table que lit un dessin
     dans le navigateur pour ranger une détection sous sa classe (`detections.threshold_payload`,

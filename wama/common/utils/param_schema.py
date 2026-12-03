@@ -42,7 +42,10 @@ class Param:
                                                 #  guidage de l'imager ; voir `model_owned_values`)
                                                 # (`multiselect` = une LISTE de choix, une case par
                                                 #  option — 2026-11-19, « ce qu'on floute » de
-                                                #  l'anonymizer ; voir `stores_unchecked`)
+                                                #  l'anonymizer ; voir `stores_unchecked`. Une longue
+                                                #  liste se montre compacte : étiquettes et recherche,
+                                                #  2026-12-03 ; ses options : `choices`,
+                                                #  `option_groups` ou `options_source`)
                                                 # (`datetime` = date et heure locales, 2026-09-28 :
                                                 #  programmation d'une card)
                                                 # (`date` = une date seule, `AAAA-MM-JJ` — vide l'EFFACE ;

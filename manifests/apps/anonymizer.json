@@ -1492,6 +1492,77 @@
               "batch",
               "panel"
             ],
+            "default": [
+              "face"
+            ],
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "panel": "user_setting_classes2blur"
+            },
+            "effect_source": null,
+            "empty_label": "Aucun objet choisi : le traitement refusera de se lancer.",
+            "group": "classes",
+            "help": "Visages, plaques, véhicules, objets courants : tapez un nom, ou dépliez la liste.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-list-check",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Objets à flouter",
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "classes2blur",
+            "numeric_values": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": "detection_classes",
+            "pills": [],
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "equals": "classes",
+              "field": "target_mode"
+            },
+            "stales": [
+              "detect"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "multiselect",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
             "default": "visages, plaques d'immatriculation, textes, logos, écrans",
             "default_field": "",
             "default_from": null,
@@ -3387,6 +3458,7 @@
       "batch_link_model": "BatchAnonymizerItem",
       "endpoints": [
         "about",
+        "api_class_choices",
         "batch_create",
         "batch_delete",
         "batch_download",
@@ -3479,6 +3551,11 @@
           "name": "get_user_settings",
           "pattern": "user_settings/",
           "view": "views.get_user_anonymizer_settings"
+        },
+        {
+          "name": "api_class_choices",
+          "pattern": "api/class-choices/",
+          "view": "views.api_class_choices"
         },
         {
           "name": "save_user_settings",
@@ -3590,6 +3667,7 @@
           "name": "Media",
           "params_fields": [
             "target_mode",
+            "classes2blur",
             "sam3_prompt",
             "model_to_use",
             "precision_level",
@@ -4008,6 +4086,7 @@
             "blur_skip_colors": "multiselect — Décocher une couleur laisse net les objets de cette couleur. (défaut : [])",
             "blur_skip_labels": "multiselect — Ce que la détection a trouvé sur ce média. Décocher ce qu'on veut laisser net : seul le floutage est refait, sans redétecter. (défaut : [])",
             "blur_skip_sizes": "multiselect — small : moins de 1 % de l'image ; large : au moins 10 %. (défaut : [])",
+            "classes2blur": "multiselect — Visages, plaques, véhicules, objets courants : tapez un nom, ou dépliez la liste. (n'agit que si target_mode = \"classes\") (défaut : ['face'])",
             "depth_model": "select — Modèle de profondeur (n'agit que si qualify_depth = true) (défaut : 'auto')",
             "detection_decimation": "number — Une image analysée sur N d'une vidéo (1 : toutes). 0 : automatique — chaque modèle sa cadence (LocateAnything : une image par seconde ; YOLO, SAM3 : toutes). Les images sautées sont déduites des images analysées voisines. [0–250] (défaut : 0)",
             "detection_floor": "range — La confiance la plus basse demandée au détecteur : en dessous, rien n'est trouvé. Ce n'est PAS le seuil de floutage, qui choisit ensuite parmi ce qui est trouvé. Plus bas : plus d'objets trouvés, une détection et un suivi plus longs. Le changer refait la détection. [0.01–0.5] (défaut : 0.05)",

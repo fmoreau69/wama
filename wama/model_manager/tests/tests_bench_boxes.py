@@ -295,6 +295,30 @@ class DepthMetricTest(TestCase):
         depth, valid = read_depth_map(row, kitti)
         self.assertEqual(([2.0, 0.0], [True, False]), (depth[0].tolist(), valid[0].tolist()))
 
+    def test_a_logarithmic_depth_is_read_between_the_bounds_the_file_carries(self):
+        """2026-12-03, the MoGe evaluation set (DDAD) : 0 = not measured, 65535 = infinity, the rest a
+        logarithmic position between `near` and `far`."""
+        import numpy as np
+        from PIL import Image, PngImagePlugin
+
+        from wama.common.utils.dataset_formats import DEPTH_READERS, read_depth_map
+        folder = os.path.join(self.root, 'DDAD', 'val', '000007')
+        os.makedirs(folder)
+        Image.new('RGB', (5, 1)).save(os.path.join(folder, 'image.jpg'))
+        bounds = PngImagePlugin.PngInfo()
+        bounds.add_text('near', '2.0')
+        bounds.add_text('far', '200.0')
+        middle = 1 + 65533 // 2
+        Image.fromarray(np.array([[0, 1, middle, 65534, 65535]], dtype=np.uint16)).save(
+            os.path.join(folder, 'depth.png'), pnginfo=bounds)
+        (row,) = DEPTH_READERS['monocular_geometry'](self.root)
+        self.assertEqual(('DDAD', os.path.join('DDAD', 'val', '000007', 'image.jpg')),
+                         (row['group'], row['path']))
+        depth, valid = read_depth_map(row, self.root)
+        self.assertEqual([False, True, True, True, False], valid[0].tolist())
+        for got, expected in zip(depth[0][1:4].tolist(), (2.0, 20.0, 200.0)):
+            self.assertAlmostEqual(expected, got, delta=0.01)
+
     def test_the_errors_are_summed_per_band_of_true_distance(self):
         import numpy as np
 

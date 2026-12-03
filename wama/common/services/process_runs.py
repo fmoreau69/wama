@@ -360,14 +360,16 @@ def found_rows(summary, thresholds=None) -> list:
     nombreux d'abord — vide sans rien de trouvé. `thresholds` (`(seuil commun, {classe: seuil})`,
     ceux que la card DÉCLARE, `process_pipeline.declared_thresholds`, 2026-11-25) : seuls les
     objets au-dessus du seuil de leur classe comptent — ce qui sera flouté, pas le bruit du
-    plancher. Une ligne d'avant les crans de confiance garde son compte entier."""
+    plancher. Une ligne d'avant les crans de confiance garde son compte entier. Le libellé est le nom
+    AFFICHÉ de la classe (`class_label`, 2026-12-03)."""
+    from wama.common.services.model_coverage import class_label
     from wama.common.utils import detections
     steps = (summary or {}).get(FOUND_CONF_KEY)
     if thresholds is not None and steps is not None:
         found = detections.found_above(steps, thresholds[0], thresholds[1])
     else:
         found = (summary or {}).get(FOUND_KEY) or {}
-    return [{'label': label, 'count': int(n)}
+    return [{'label': class_label(label), 'count': int(n)}
             for label, n in sorted(found.items(), key=lambda kv: (-int(kv[1]), kv[0]))]
 
 

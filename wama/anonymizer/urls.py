@@ -28,6 +28,8 @@ urlpatterns = [
     # Réglages de l'UTILISATEUR (brique commune user_settings, 2026-09-27) — ex-`update_settings/`
     # (réglage par champ) et ex-`reset_media_settings/`, `expand_area/`, retirés avec les tables.
     path('user_settings/', views.get_user_anonymizer_settings, name='get_user_settings'),
+    # Les choix du réglage « Objets à flouter » (source `detection_classes` de WamaParams, 2026-12-03).
+    path('api/class-choices/', views.api_class_choices, name='api_class_choices'),
     path('user_settings/save/', views.save_user_anonymizer_settings, name='save_user_settings'),
     # Route au FORMAT COMMUN (2026-08-23) — les 9 autres apps exposent `delete/<pk>/` et
     # répondent l'état du lot (`batch`) ; c'est ce contrat que la brique `queue-actions.js` consomme.

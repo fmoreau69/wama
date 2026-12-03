@@ -2413,6 +2413,22 @@ def get_converter_presets(user) -> dict:
 
 
 @tool_effect(READ)
+def get_anonymizer_classes(user) -> dict:
+    """
+    The objects the anonymizer can be asked to blur, grouped, each `[value, French name]` — what the
+    « Objets à flouter » setting offers (faces and plates first, then everyday objects).
+
+    Read from the anonymizer's own route (`anonymizer:api_class_choices`), for an account that may use
+    it. Pass the values in `classes2blur` to add_to_anonymizer (the French name is understood too).
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    failure, payload = _page_view(user, 'anonymizer:api_class_choices', "Objets à flouter",
+                                  method='get')
+    return failure or payload
+
+
+@tool_effect(READ)
 def get_slider_effect(user, source: str, position: int, carriers: dict = None) -> dict:
     """
     What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
@@ -6690,6 +6706,7 @@ TOOL_REGISTRY = {
     # Les SOURCES d'options d'un réglage d'app (2026-11-17, critère `tool_routes`) : la route de la
     # page, appelée au nom du compte.
     'get_converter_presets':         get_converter_presets,
+    'get_anonymizer_classes':        get_anonymizer_classes,
     'get_slider_effect':             get_slider_effect,
     'get_image_resolutions':         get_image_resolutions,
     'free_memory':                   free_memory,
@@ -6774,6 +6791,7 @@ _TRIAD = (('add', 'add_to_', ''), ('start', 'start_', ''), ('status', 'get_', '_
 # 2026-11-26, `REMOVAL_LEDGER R250`). `None` = outil TRANSVERSE (aucun gating d'app).
 TOOL_APP_OVERRIDE = {
     'get_converter_presets': 'converter',
+    'get_anonymizer_classes': 'anonymizer',
     'get_slider_effect':   None,
     'get_image_resolutions': 'imager',
     'sam3_examples':       'anonymizer',
@@ -8072,7 +8090,7 @@ def _tool_arg_names(fn, index) -> tuple:
 _PARAM_JSON_TYPES = {'toggle': 'boolean', 'number': 'number', 'range': 'number',
                      'model_range': 'number',
                      'select': 'string', 'radio': 'string', 'text': 'string',
-                     'textarea': 'string', 'interval': 'object'}
+                     'textarea': 'string', 'interval': 'object', 'multiselect': 'array'}
 #: Type JSON par annotation de signature, quand le schéma d'app ne dit rien.
 _ANNOTATION_JSON_TYPES = {int: 'integer', float: 'number', bool: 'boolean', str: 'string',
                           list: 'array', dict: 'object'}
@@ -8093,6 +8111,8 @@ def _json_property(entry, sig_param) -> dict:
             values = [v for v in choice_values(entry) if v != '']   # '' = « défaut », jamais un choix
             if values:
                 prop['enum'] = values
+        if json_type == 'array':
+            prop['items'] = {'type': 'string'}
         if json_type == 'number':
             if entry.get('min') is not None:
                 prop['minimum'] = entry['min']
@@ -8805,6 +8825,7 @@ ROUTE_TOOLS = {
     # The OPTION SOURCES of an app's settings (2026-11-17, conformity criterion `tool_routes`) :
     # each tool calls the route's own view, or reads what it reads.
     'converter:api_presets': 'get_converter_presets',
+    'anonymizer:api_class_choices': 'get_anonymizer_classes',
     # What a slider that WRITES settings sets at a position (`Param.effect_source`, 2026-11-27).
     'common:intent_effect': 'get_slider_effect',
     'imager:api_model_resolutions': 'get_image_resolutions',      # `model=…`

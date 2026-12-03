@@ -34,9 +34,14 @@ class AnonymizerUserSettingsTest(TestCase):
         served = self.client.get('/anonymizer/user_settings/').json()
         self.assertEqual(Media._meta.get_field('blur_ratio').default, served['blur_ratio'])
 
-    def test_the_classes_to_blur_are_kept_cleaned_and_reset(self):
-        served = self._save({'classes2blur': ['face', 'false', 'plate']})
+    def test_the_classes_to_blur_are_kept_and_reset_and_a_media_receives_names(self):
+        """The panel posts the JSON of its hidden field (2026-12-03) ; a value an old page left in a
+        preference (`'false'`) never reaches a media, nor does a name the list does not use."""
+        from wama.anonymizer.views import new_media_settings
+        served = self._save({'classes2blur': json.dumps(['face', 'plate'])})
         self.assertEqual(['face', 'plate'], served['classes2blur'])
+        self._save({'classes2blur': ['face', 'false', 'License_Plate'], 'target_mode': 'classes'})
+        self.assertEqual(['face', 'plate'], new_media_settings(self.user)['classes2blur'])
         reset = self.client.post('/anonymizer/reset_user_settings/').json()
         self.assertEqual(['face'], reset['settings']['classes2blur'])
 

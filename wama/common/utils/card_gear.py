@@ -37,14 +37,20 @@ Règles :
   `btn.dataset.outputStyle`…). Une émission underscore casse le second — mesuré sur
   describer le 18/08.
 """
+import json
 
 
 def _flat(v):
-    """Valeur d'attribut data-* : booléens JS-compatibles, None → ''."""
+    """Valeur d'attribut data-* : booléens JS-compatibles, None → '', une valeur COMPOSÉE (liste,
+    table) en JSON — la forme que lisent les champs `multiselect`, `mapping` et `interval`. Rendue
+    telle quelle, elle partait en écriture Python (`['face', 'plate']`), que le volet ne sait pas
+    relire (2026-12-03, premier réglage en liste montré par le volet)."""
     if v is True:
         return 'true'
     if v is False:
         return 'false'
+    if isinstance(v, (list, tuple, dict)):
+        return json.dumps(v, ensure_ascii=False)
     return '' if v is None else v
 
 

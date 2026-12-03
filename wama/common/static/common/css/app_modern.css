@@ -147,20 +147,17 @@ footer .container {
 
 /* Specific modal fixes */
 #modal-progress,
-[id^="modal_classes2blur"],
 [id^="settingsModal"] {
     z-index: 2020 !important;
 }
 
 #modal-progress .modal-dialog,
-[id^="modal_classes2blur"] .modal-dialog,
 [id^="settingsModal"] .modal-dialog {
     z-index: 2021 !important;
     position: relative;
 }
 
 #modal-progress .modal-content,
-[id^="modal_classes2blur"] .modal-content,
 [id^="settingsModal"] .modal-content {
     z-index: 2022 !important;
     position: relative;

@@ -1930,10 +1930,32 @@ classes et les descriptions (SAM3, LocateAnything).
   DÉCOCHÉES — une exclusion, pour qu'une option apparue plus tard parte cochée.
 - Pilote : « Ce qu'on floute » de l'anonymizer (`blur_skip_labels`, `stales=('blur',)`) — décocher
   une classe refait le floutage seul (`detections.without_labels`), jamais la détection ; un objet
-  qu'une détection relancée trouve en plus est flouté. ⏳ `classes2blur`, la liste des classes à
-  DÉTECTER, reste hors schéma (sa modale à cases) : le type existe désormais pour l'y faire entrer.
+  qu'une détection relancée trouve en plus est flouté.
   Tenu par `tests_process_pipeline.WhatTheCardShowsTest` et le contrat générique des réglages d'un
   élément (`tests_item_settings_contract`, une liste écrite par la modale et par l'inspecteur).
+- **Une LONGUE liste se montre COMPACTE (2026-12-03, décision de Fabien sur les 82 classes de
+  l'anonymizer)** : au-delà de 12 options, ou quand elles viennent d'un endpoint, le même type
+  `multiselect` montre ce qui est choisi en ÉTIQUETTES (× pour retirer), une recherche sans accents
+  ni casse (nom affiché ou valeur : « car » trouve « Voiture », Entrée coche le premier), et « ▾ » qui
+  déplie tout sur place, groupé. Déduit, jamais déclaré ; une sélection qui garde ses décochés
+  (`stores_unchecked`) reste en cases. Les cases sont les MÊMES dans les deux formes
+  (`data-multiselect-value`) : grisage par capacité (`WamaModelCaps`, l'étiquette d'un choix que le
+  modèle ne sert pas est marquée et reste à retirer), inversion, scénarios n'ont rien à savoir. Une
+  valeur gardée que les options ne portent pas a sa case : elle ne se perd pas au premier geste.
+  `multiselect` accepte désormais `options_source` (endpoint `{groups}`, comme un select) et
+  `option_groups`. Pilote : **`classes2blur`, entré au schéma** (source `detection_classes`,
+  `anonymizer:api_class_choices`) — le même champ au volet, dans la ⚙ d'une card et d'un lot, et au
+  nœud du Studio ; l'assistant l'a par l'outil d'ajout et lit les choix (`get_anonymizer_classes`).
+  Mémoire du volet : même clé (`image_video.classes2blur`), rien à migrer. Noms affichés en français
+  (`model_coverage.class_label`), la valeur reste celle du modèle ; les mêmes noms à la bande « trouvé »,
+  à « Ce qu'on floute » et au chip de la card.
+  ✅ Trouvé en l'éprouvant au navigateur, corrigé : la page grisait les classes d'après une clé de
+  modèle préfixée deux fois — plus rien n'était grisé depuis que le menu porte des clés de catalogue
+  entières (2026-10-07) ; l'appariement entrée ↔ modèle avait le même défaut. Et une valeur en liste
+  partait de la card en écriture Python, illisible du volet (`card_gear._flat` : JSON).
+  Tenu par `tests_wama_params_fields` (V8), `tests_codegen_templates` (valeur composée du ⚙),
+  `tests_intent_vision` (clés du menu), `anonymizer.tests_model_keys`, et au navigateur par
+  `<app>.panel_reflect` (les étiquettes disent ce que le champ porte).
 - **Une VALEUR par choix — `mapping` à `numeric_values` (2026-11-25, `ROADMAP §17quater` étape 2a ;
   Fabien : « un seuil par classe, à côté de ce qu'on floute »)** : les clés lues sur la sortie comme
   les choix (`options_from`), un curseur par clé borné par `min`/`max`/`step` (`WamaParams`) ; une

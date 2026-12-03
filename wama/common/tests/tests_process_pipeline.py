@@ -1612,7 +1612,7 @@ class WhatTheCardShowsTest(TestCase):
         with mock.patch.object(AppPipeline, '_ports',
                                return_value=([], [PortSpec('detections', 'detections')])):
             served = item_schema_choices(schema, item)
-            self.assertEqual([['face', 'face'], ['logo', 'logo']], served[0]['choices'])
+            self.assertEqual([['face', 'Visage'], ['logo', 'logo']], served[0]['choices'])
             self.assertNotIn('choices', schema[0], 'the declared schema is untouched')
             self.assertIs(schema[1], served[1])
             self.assertEqual([], pipeline.output_property(item, 'another_port', 'labels'))
@@ -1624,7 +1624,7 @@ class WhatTheCardShowsTest(TestCase):
                         'variants': {'face': {'unit': '%', 'options_from': {
                             'port': 'detections', 'property': 'labels'}}}}]
             resolved = item_schema_choices(varying, item)[0]
-            self.assertEqual(('%', 'm', [['face', 'face'], ['logo', 'logo']]),
+            self.assertEqual(('%', 'm', [['face', 'Visage'], ['logo', 'logo']]),
                              (resolved['unit'], resolved['base_unit'], resolved['choices']),
                              'the declaration\'s unit travels with the variant')
             self.assertEqual('m', varying[0]['unit'], 'the declared schema is untouched')
@@ -1637,7 +1637,7 @@ class WhatTheCardShowsTest(TestCase):
         self.assertIsNone(process_runs.found_by_label('video', 'found.json'), 'another type')
         process_runs.start(item, 'plan')
         process_runs.succeed(item, 'plan', output_summary={process_runs.FOUND_KEY: {'logo': 1, 'face': 2}})
-        self.assertEqual([{'label': 'face', 'count': 2}, {'label': 'logo', 'count': 1}],
+        self.assertEqual([{'label': 'Visage', 'count': 2}, {'label': 'logo', 'count': 1}],
                          pipeline.card_rows(item)[0]['found'])
         process_runs.fail(item, 'plan', 'boom')
         self.assertEqual([], pipeline.card_rows(item)[0]['found'], 'a failed line found nothing')
@@ -1667,15 +1667,15 @@ class WhatTheCardShowsTest(TestCase):
         process_runs.start(item, 'plan')
         process_runs.succeed(item, 'plan', output_summary=process_runs.found_summary('detections', 'found.json'))
         with mock.patch.object(AppPipeline, '_ports', return_value=([], [PortSpec('detections', 'detections')])):
-            self.assertEqual([{'label': 'face', 'count': 2}, {'label': 'logo', 'count': 1}],
+            self.assertEqual([{'label': 'Visage', 'count': 2}, {'label': 'logo', 'count': 1}],
                              pipeline.card_rows(item)[0]['found'], 'nothing declared : all is counted')
             with mock.patch.object(pp, 'declared_thresholds', return_value=('own', 'threshold', {})):
-                self.assertEqual([{'label': 'face', 'count': 1}, {'label': 'logo', 'count': 1}],
+                self.assertEqual([{'label': 'Visage', 'count': 1}, {'label': 'logo', 'count': 1}],
                                  pipeline.card_rows(item)[0]['found'])
-                self.assertEqual([['face', 'face · 1'], ['logo', 'logo · 1']],
+                self.assertEqual([['face', 'Visage · 1'], ['logo', 'logo · 1']],
                                  pp.item_schema_choices(schema, item)[0]['choices'])
                 item.own = {}
-                self.assertEqual([['face', 'face · 1'], ['logo', 'logo · 0']],
+                self.assertEqual([['face', 'Visage · 1'], ['logo', 'logo · 0']],
                                  pp.item_schema_choices(schema, item)[0]['choices'],
                                  'a class with nothing above stays offered, its threshold can go down')
                 item.own = {'face': 'beaucoup', 'logo': 0.95}
@@ -1688,7 +1688,7 @@ class WhatTheCardShowsTest(TestCase):
                 item.own = {'logo': 0.15}
                 self.assertEqual((0.5, {'face': 0.25, 'logo': 0.15}),
                                  pp.item_thresholds('demo_pipeline', item))
-                self.assertEqual([{'label': 'face', 'count': 2}, {'label': 'logo', 'count': 1}],
+                self.assertEqual([{'label': 'Visage', 'count': 2}, {'label': 'logo', 'count': 1}],
                                  pipeline.card_rows(item)[0]['found'],
                                  'the measured face threshold, not the common one, counts the faces')
 

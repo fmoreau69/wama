@@ -854,8 +854,10 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   `process_runs.found_by_label` → `output_summary['found']`) : le nom d'une classe comme le concept
   d'une description, en OBJETS sur une vidéo (un visage suivi compte une fois,
   `detections.objects_by_label`). Aucune ligne d'app ; les lignes existantes ont été complétées une
-  fois le 2026-11-19. ⏳ Le chip des classes DEMANDÉES de l'anonymizer reste écrit à la main dans
-  sa vue (`_decorate_card`) : il rejoindra le schéma avec `classes2blur` (`INPUT_MODEL_MATCHING §7ter`).
+  fois le 2026-11-19. Les classes s'y disent en
+  français (`class_label`, 2026-12-03). ⏳ `classes2blur` est entré au schéma le 2026-12-03 ; le chip des
+  classes DEMANDÉES reste écrit dans la vue (`_decorate_card`), parce qu'un chip du schéma ne suit pas
+  la condition de son réglage (`show_if` : le mode Classes) — à porter avec cette règle.
 - **Zone de PREVIEW PERMANENTE** (jamais retirée) : récapitulatif de sortie dès l'ajout (fond
   légèrement distinct, ex. « Transcription (texte) + diarisation · formats après traitement :
   TXT · SRT · PDF · DOCX ») → PENDANT : préviz de process si disponible → APRÈS : préviz réelle.

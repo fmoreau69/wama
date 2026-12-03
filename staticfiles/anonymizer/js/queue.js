@@ -239,9 +239,6 @@
   // la brique `_download_button.html`, rendu prêt par la barre globale (2026-10-17, URLs passées
   // au partial). Rien à écrire ici — le formulaire POST fabriqué pour le ⬇ est retiré avec lui.
 
-  // Le volet lu par le lecteur DÉRIVÉ du schéma (inspecteur commun) — jamais tout le conteneur,
-  // qui porte aussi les cases des classes à flouter : leurs valeurs brutes (`'false'`) finissaient
-  // dans `classes2blur` de l'élément.
   // ── Inspecteur (volet droit) — dérivé du SCHÉMA (dom_id.panel = ids legacy), UN PAR DOMAINE
   // (2026-11-02, comme l'enhancer) : une card document reflète le volet du document. ──
   function initInspector(queueEl, panelEl, schema) {
@@ -291,9 +288,5 @@
   }
 
   pollRunningCards();
-  // `saveUserSettings` : les widgets du volet HORS schéma (mode YOLO/SAM3, classes à flouter)
-  // ne règlent que les défauts de l'utilisateur, jusqu'au rendu du volet depuis le schéma.
-  const saveUserSettings = (values) => (window._anonInspector && window._anonInspector.saveUserValues
-    ? window._anonInspector.saveUserValues(values) : Promise.resolve(null));
-  window.AnonQueue = { refreshCard, startMedia, startPolling, stopPolling, pollAllCards, saveUserSettings };
+  window.AnonQueue = { refreshCard, startMedia, startPolling, stopPolling, pollAllCards };
 })();

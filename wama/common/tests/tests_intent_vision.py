@@ -216,6 +216,16 @@ class AnonymizerAutoGreyingTest(TestCase):
                          ['face'])
         self.assertEqual([c.lower() for c in meta['anonymizer:yolo:absent.pt']['covered_classes']],
                          ['person'])
+        # Keyed as the menu's options are (2026-12-03 : the page still prefixed the source, and
+        # nothing was greyed since the menu carries whole catalogue keys).
+        from wama.anonymizer.params import PARAMS
+        from wama.anonymizer.views import _input_match_meta
+        from wama.common.utils.param_schema import catalog_options
+        menu = {value for value, _label in
+                catalog_options(next(p for p in PARAMS if p.name == 'model_to_use'))}
+        self.assertTrue(menu)
+        self.assertLessEqual(menu - {'auto'}, set(json.loads(_input_match_meta())))
+        self.assertLessEqual({k for k in menu if 'absent' not in k and 'yolov8n' not in k}, set(meta))
 
 
 class ReaderCarriesTheSliderAsAnAppSettingTest(TestCase):

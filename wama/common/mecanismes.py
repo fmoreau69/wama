@@ -2723,7 +2723,9 @@ MECHANISMS = (
               "Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, "
               "valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par "
               "`options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un "
-              "`multiselect` échangées, « hors de la plage » pour un `interval`) — "
+              "`multiselect` échangées, « hors de la plage » pour un `interval`). Une LONGUE "
+              "multi-sélection se montre compacte (étiquettes, recherche, liste groupée dépliable, "
+              "2026-12-03 — les classes à flouter de l'anonymizer) — "
               "`INPUT_MODEL_MATCHING §7ter`",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
