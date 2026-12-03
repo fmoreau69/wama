@@ -5809,6 +5809,11 @@ l'entrée). Deux noms de transition restent dans `audio_enhancer.py` jusqu'à la
 | le rôle relancé laissait trois propositions du même module à la file | UNE proposition par module, la plus récente (`pending`) ; « Valider » sur une plus ancienne dit pourquoi (`refusals`) — la règle d'un manifeste redéposé |
 | les deux moteurs historiques se chargent dans `enhance` ; un backend écrit au contrat (`load()` puis `enhance()`) aurait levé « non chargé » à la première card | la porte `restore_audio` charge le modèle (`load(<identifiant>)`, idempotent), comme l'essai |
 
+**✅ Preuve en service (2026-12-03, 10 h 45, WAMA relancé à 01:01).** Trois scénarios réels sur
+GPU passent sous NCCL 2.27.5 : `enhancer.deepfilternet_load`, `transcriber.asr_load`, et
+`enhancer.audio.processing` — une card audio traitée de bout en bout par l'Enhancer, donc par la
+porte du modèle (`restore_audio`). Le point laissé ouvert la veille est clos.
+
 **✅ Le plan rend la route ENTIÈRE.** `tool_api.MODEL_ROUTE` : poids, manifeste (anatomie et
 moteur), librairie du moteur, backend, essai du backend, app qui le propose. `plan_model_integration`
 rend `route` (chaque étape : fait, pas fait, ou non mesurable — jamais « faux » sur la seule foi
@@ -5818,7 +5823,9 @@ ne fait pas), à la fin d'une installation, après un « Valider », et par le m
 modèle requis porte ce qui reste de SA route (`install_requirements`, `not_usable`). La chaîne
 « dépôt → app » lit de même tout ce que son BROUILLON requiert (`requirements_left`), plus la seule
 librairie de son dépôt. L'essai du backend validé est une étape : validé sans exécution, ou en
-échec, il reste dû.
+échec, il reste dû. Des paquets que le backend NOMME MAL (un nom de distribution dans
+`REQUIRED_PACKAGES`) laissent le backend dû, pas la librairie : la route lit si la librairie du
+moteur est installée avant de dire laquelle des deux étapes reste.
 
 **Reste, dans l'ordre.**
 1. « Valider » la proposition de Voice Isolator (administrateur), relancer WAMA, l'éprouver par une
@@ -5830,8 +5837,13 @@ librairie de son dépôt. L'essai du backend validé est une étape : validé sa
    une tâche, comme `repo_app`).
 4. Essais manquants (TTS, OCR, `detect`, séparation, `audio-to-midi`, `image-to-score`) ; la coupe
    n'est jouée que par l'essai audio.
-5. Le contrat `audio-enhance` liant, après mesure ; `upscale_image_file` ; jumelle `enhancer_01`
-   et manifeste d'app à régénérer ; critère `backend_routes` aveugle à un moteur en dur.
+5. Le contrat `audio-enhance` liant — MESURÉ le 2026-12-03 : trois modèles de la tâche sont
+   installés ; `enhancer:deepfilternet` et `enhancer:resemble` sont servis par une classe du
+   contrat, `huggingface:inworld/voice-isolator` par le backend fautif, hors contrat
+   (`BaseModelBackend`). Le contrat se rend liant APRÈS le « Valider » de sa proposition (qui est
+   au contrat) : rien d'installé ne restera alors hors contrat. Puis `upscale_image_file` ;
+   jumelle `enhancer_01` et manifeste d'app à régénérer ; critère `backend_routes` aveugle à un
+   moteur en dur.
 6. ~~Consignes de l'assistant, puis le skill de la route.~~ ✅ le même jour : les consignes
    `assistant-dev` et `assistant-models` font LIRE la route (`plan_model_integration`, toute la
    liste `remaining` dite à l'utilisateur, `install_library` simulé d'abord, la proposition et
