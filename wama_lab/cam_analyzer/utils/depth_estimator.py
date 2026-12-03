@@ -131,8 +131,9 @@ def _load_depth_map(depth_frame, max_depth=None):
         with np.load(abs_path) as z:
             depth = z['depth'].astype(np.float32)
             if max_depth:
-                written = float(z['max_depth']) if 'max_depth' in z.files else 0.0
-                depth *= float(max_depth) / (written or UNSAID_MAX_DEPTH_M)
+                written = float(z['max_depth']) if 'max_depth' in z.files else UNSAID_MAX_DEPTH_M
+                if written:                     # 0 : un modèle sans borne, sa carte n'est pas proportionnelle
+                    depth *= float(max_depth) / written
             return depth
     except Exception:
         logger.warning('[profondeur] carte de profondeur illisible : %s', abs_path, exc_info=True)
@@ -193,8 +194,7 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
     plus, dans les fenêtres d'intersection, `depth_window_fps` images/s portant au moins un objet.
     Toutes voient leur carte stockée (~84 Ko l'une : ~0,6 Go pour les 7 143 images de la session
     de référence à 2 images/s) — la donnée brute une fois, les calculs la relisent sans GPU.
-    Retourne {'maps', 'contacts', 'cameras', 'model', 'max_depth_m', 'window_frames', 'window_fps'}, ou None
-    (`max_depth_m` : la borne du modèle, l'unité des profondeurs de contact).
+    Retourne {'maps', 'contacts', 'cameras', 'model', 'window_frames', 'window_fps'}, ou None.
 
     ⚠ SEUL point d'inférence GPU de la chaîne profondeur (interdit sous WSL2 ici → runtime/R760xa).
     """
@@ -282,6 +282,8 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
                         if dd is None:
                             continue
                         d['depth_distance_m'] = round(dd, 2)     # champ ADDITIF (n'écrase rien)
+                        if max_depth:
+                            d['depth_max_m'] = max_depth         # …et la borne de SON unité
                         changed = True
                         n_contacts += 1
                     if changed:
@@ -323,7 +325,6 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
                     '%d contacts', cam.position, model_key, n_maps, n_window, n_contacts)
 
     return {'maps': n_maps, 'contacts': n_contacts, 'cameras': cams_done, 'model': model_key,
-            'max_depth_m': max_depth,
             'window_frames': n_window, 'window_fps': fps_win}
 
 
@@ -342,13 +343,17 @@ def stored_depth_model(session) -> str:
 
 
 PLANE_MAX_FRAMES = 60
-#: Plage utile des profondeurs et tolérance du plan de sol, dans l'UNITÉ DE LA CARTE — elles s'appliquent
-#: avant l'ancrage. Modèle métrique : des mètres. Modèle à ancrer (ZoeDepth) : les mêmes réglages que le
-#: 2026-09-28, portés ×8 avec la borne (2026-12-03) — session de référence, caméra avant : le plan est
-#: identique au point près (13,05°, 84 906 points), là où la borne corrigée SEULE le déplaçait (13,27°,
-#: 29 623 points). Sur le rig, un facteur ≈ 0,49 : de 2 m à 39 cm près.
-PLANE_LIMITS = {True: {'z_min': 0.5, 'z_max': 60.0, 'thresh': 0.10},
-                False: {'z_min': 4.0, 'z_max': 480.0, 'thresh': 0.80}}
+#: Plage utile des profondeurs et tolérance du plan de sol, en mètres pour un modèle métrique. Elles
+#: s'appliquent AVANT l'ancrage : pour un modèle à ancrer, elles sont dans l'unité sous laquelle elles ont été
+#: réglées (2026-09-28, borne de 10 m) et suivent la borne d'aujourd'hui — session de référence, caméra avant :
+#: plan identique au point près (13,05°, 84 906 points), là où la borne corrigée SEULE le déplaçait (13,27°,
+#: 29 623 points). Sur le rig, la tolérance vaut alors 39 cm réels.
+PLANE_LIMITS = {'z_min': 0.5, 'z_max': 60.0, 'thresh': 0.10}
+
+
+def _plane_limits(spec) -> dict:
+    unit = 1.0 if spec['metric_scale'] or not spec['max_depth'] else spec['max_depth'] / UNSAID_MAX_DEPTH_M
+    return {name: value * unit for name, value in PLANE_LIMITS.items()}
 
 
 def _has_road_mask(detections) -> bool:
@@ -404,7 +409,7 @@ def ground_plane_from_stored_depth(session, position):
     all_pts = []
     frames_used = 0
     spec = depth_model_spec(stored_depth_model(session))
-    limits = PLANE_LIMITS[spec['metric_scale']]
+    limits = _plane_limits(spec)
     for df in usable:
         dets = det_by_fn.get(df.frame_number)
         depth = _load_depth_map(df, spec['max_depth'])
@@ -502,12 +507,6 @@ def depth_distance_report(session, max_frames=12, scales=None):
     model_key = stored_depth_model(session)
     spec = depth_model_spec(model_key)
     metric = spec['metric_scale']
-    # Les profondeurs de contact sont dans l'unité de la borne sous laquelle la session a été analysée ;
-    # le facteur ancré vaut pour la borne d'aujourd'hui (`_load_depth_map`).
-    unit = 1.0
-    if spec['max_depth']:
-        written = (getattr(session, 'results_summary', None) or {}).get('depth_max_m')
-        unit = spec['max_depth'] / float(written or UNSAID_MAX_DEPTH_M)
     scales = dict(scales or {})
     diffs_pin, diffs_hom = [], []          # usage 3 : |profondeur − pinhole| / − homographie
     art_pin, clean_pin = [], []            # usage 1 : |profondeur − pinhole| reflets vs propres
@@ -532,7 +531,11 @@ def depth_distance_report(session, max_frames=12, scales=None):
                     continue
                 hit = True
                 n_obj += 1
-                dd = float(dd) * unit * k
+                # Chaque profondeur de contact dit la borne de son unité (une analyse interrompue en laisse de
+                # deux âges) ; le facteur ancré vaut pour celle d'aujourd'hui, comme `_load_depth_map`.
+                if spec['max_depth']:
+                    dd = float(dd) * spec['max_depth'] / float(d.get('depth_max_m') or UNSAID_MAX_DEPTH_M)
+                dd = float(dd) * k
                 pin = d.get('distance_m')
                 if pin:
                     e = abs(dd - float(pin))

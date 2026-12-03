@@ -84,14 +84,21 @@ _HUES = ((8, 'red'), (20, 'orange'), (33, 'yellow'), (78, 'green'), (95, 'cyan')
          (130, 'blue'), (150, 'purple'), (170, 'pink'), (181, 'red'))
 
 
+def _shape_of(det: dict, shape):
+    """Le masque booléen du CONTOUR de l'objet, ou None (pas de contour, ou un contour vide)."""
+    from wama.common.utils.detections import polygons_to_mask
+    if not det.get('polygons'):
+        return None
+    mask = np.asarray(polygons_to_mask(det['polygons'], tuple(shape[:2]))) > 0
+    return mask if mask.any() else None
+
+
 def _mask_of(det: dict, shape) -> 'np.ndarray':
     """Le masque booléen de l'objet : son contour quand il en a un, sa boîte sinon."""
-    from wama.common.utils.detections import polygons_to_mask
     h, w = shape[:2]
-    if det.get('polygons'):
-        mask = np.asarray(polygons_to_mask(det['polygons'], (h, w))) > 0
-        if mask.any():
-            return mask
+    outline = _shape_of(det, shape)
+    if outline is not None:
+        return outline
     x1, y1, x2, y2 = [int(v) for v in det.get('box') or (0, 0, 0, 0)]
     mask = np.zeros((h, w), dtype=bool)
     mask[max(0, y1):max(0, min(h, y2)), max(0, x1):max(0, min(w, x2))] = True
@@ -119,14 +126,15 @@ def dominant_color(image_bgr, det: dict) -> dict:
     petit pour la dire (`MIN_COLOR_PIXELS`). `color_sure` quand elle est celle de l'OBJET et non du décor
     que sa boîte contient (`SURE_ON_SHAPE`, `SURE_IN_BOX`) : une couleur peu sûre suffit à flouter,
     jamais à laisser net."""
-    mask = _mask_of(det, image_bgr.shape)
+    outline = _shape_of(det, image_bgr.shape)
+    mask = _mask_of(det, image_bgr.shape) if outline is None else outline
     shares = _color_shares(image_bgr[mask])
     if shares is None:
         return {}
     best = int(shares.argmax())
     share = float(shares[best])
     out = {'color': COLORS[best], 'color_share': round(share, 3)}
-    if det.get('polygons'):
+    if outline is not None:
         sure = share >= SURE_ON_SHAPE
     else:
         sure = share >= SURE_IN_BOX
@@ -281,9 +289,17 @@ def read_request(phrase: str) -> dict:
     return out
 
 
-#: Ce qui introduit ce qu'une demande ÉPARGNE : les mots de l'exception (`natural_logic.WORDS`), et le
-#: « not » nu qu'un modèle de langue glisse de lui-même (« face not in the foreground »).
-_EXCEPT = re.compile(r'(?:^|\s+)(?:' + '|'.join(WORDS['except']) + r'|not)\s+', re.IGNORECASE)
+#: Ce qui introduit ce qu'une demande ÉPARGNE : les mots ANGLAIS de l'exception (`natural_logic.WORDS` — la
+#: phrase lue ici a été comprise en anglais), et le « not » qu'un modèle de langue glisse de lui-même devant
+#: un attribut, un rang ou une relation (« face not in the foreground »). Devant autre chose (« person not
+#: wearing helmet »), « not » appartient à la phrase : le modèle à description la reçoit entière.
+_EXCEPT = re.compile(
+    r'(?:^|\s+)(?:(?:' + '|'.join(WORDS['except']['en']) + r')\s+|not\s+(?=(?:(?:' + '|'.join(_ARTICLES) + r')\s+)?(?:'
+    + r'in\s+(?:the\s+)?(?:' + '|'.join(PLANES) + r')|(?:' + '|'.join(RELATION_WORDS) + r')\s|(?:'
+    + '|'.join((*VALUE_ATTRIBUTE, *_SYNONYMS, *_RANK_WORDS)) + r')(?:\s|$))))', re.IGNORECASE)
+#: Ce qui désigne quelqu'un que WAMA ne connaît pas (« tous les visages sauf le mien ») : un modèle à
+#: description répondrait oui à n'importe quel visage. Une telle exception n'est jamais cherchée, ni prouvée.
+PERSONAL = ('my', 'mine', 'me', 'myself', 'our', 'ours', 'your', 'yours', 'his', 'her', 'hers', 'their', 'theirs')
 #: « tout » : une demande qui ne nomme aucun objet (« tout sauf les visages »).
 EVERYTHING = ('everything', 'anything', 'all', 'everything else', 'image', 'whole image')
 _PRONOUNS = ('one', 'ones', 'that', 'those')

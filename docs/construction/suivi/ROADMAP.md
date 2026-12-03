@@ -5181,6 +5181,15 @@ sont souvent les mêmes »*) ; puis B.
       · **la prudence est inversée** : une demande garde un objet dans le doute, une exception n'épargne que
         ce qui est PROUVÉ (`detections._spared`) — attribut lu et majoritaire sur l'objet, rang jugé sur tout
         le média, objet d'une autre classe trouvé à 0,5 au même endroit ; jamais une zone posée à la main ;
+      · **revu le soir même par un relecteur neuf : sept façons de laisser quelqu'un net sans preuve, corrigées**
+        (gardes `test_nobody_is_left_sharp_on_a_doubt`, `test_in_a_video_a_proof_does_not_pass…`) : « les visages
+        des enfants » se fiait à un « enfant » trouvé à 0,3 ; « sauf le mien » s'en remettait au modèle à
+        description (jamais cherché désormais, `PERSONAL`) ; un modèle qui ne note pas ses boîtes passait le
+        seuil (`scored`) ; le second prenait la place d'un premier douteux ; un voisin à demi recouvert suivait ;
+        « tout sauf les visages et les plaques » floutait les plaques ; une zone dessinée sous le nom épargné
+        disparaissait. Et une preuve démentie trois images de suite ne vaut plus là. ⚠ Limites : un NOM propre
+        (« sauf Paul ») n'est pas reconnu comme tel, seul l'arrête le fait d'épargner toute une scène ; un rang
+        ne voit pas une piste qui change de personne ;
       · **une couleur ne prouve que si elle est celle de l'objet** (`color_sure`) — trouvé en regardant les
         vraies photos : une personne en vert devant un hall rouge était lue « rouge » et restait NETTE, et un
         joueur en blanc est « vert » à 66 % de sa boîte (la pelouse). Sur 144 personnes et véhicules de

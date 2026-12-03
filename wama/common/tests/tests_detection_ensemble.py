@@ -379,8 +379,25 @@ class RouteConceptsTest(SimpleTestCase):
             {'concept': 'child', 'by': SAM3, 'except': True, 'from': 'car'}], route['plan'][:7])
         alone = route_concepts(['face', 'except face in the background'], cover=self._cover)['plan']
         self.assertEqual({'concept': 'face', 'by': FACES, 'attrs': {'plane': 'background'}, 'except': True}, alone[1])
-        nothing = route_concepts(['everything except face'], cover=self._cover)['plan']
-        self.assertEqual([('face', True)], [(s['concept'], s.get('except')) for s in nothing])
+        for said in (['everything except face'], ['everything except face', 'car'], ['car', 'everything except face']):
+            with self.subTest(said=said):              # « tout sauf les visages et les voitures », cut in two
+                plan = route_concepts(said, cover=self._cover)['plan']
+                self.assertTrue(all(s.get('except') for s in plan), 'nothing named is to be blurred : the caller says no')
+                self.assertEqual({'face'} | ({'car'} & set(said)), {s['concept'] for s in plan})
+
+    def test_what_spares_is_measured_even_under_one_model_that_reads_descriptions(self):
+        """2026-12-03, review : « face of red person » left to that model spared on its word alone ; and
+        « my face », whom WAMA does not know, would be answered yes on any face."""
+        from wama.common.services.detection_ensemble import route_concepts
+        ask = lambda *said: route_concepts(said, cover=lambda wanted: {}, open_model_key='la')   # noqa: E731
+        route = ask('face except face of red person', 'small logo except blue logo')
+        self.assertEqual('face, small logo, person, logo', route['models'][0]['prompt'])
+        spared = [s for s in route['plan'] if s.get('except')]
+        self.assertEqual([{'concept': 'person', 'attrs': {'color': 'red'}}, {'color': 'blue'}],
+                         [spared[0]['of'], spared[1]['attrs']])
+        mine = ask('face except my face')
+        self.assertEqual('face', mine['models'][0]['prompt'])
+        self.assertEqual({'concept': 'my face', 'by': [], 'except': True, 'from': 'face'}, mine['plan'][1])
 
     def test_the_open_model_of_a_detector_set_receives_its_own_part(self):
         from wama.common.services import detection_ensemble

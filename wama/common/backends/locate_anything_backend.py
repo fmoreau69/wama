@@ -219,7 +219,7 @@ class LocateAnythingBackend(FrameDetectionBackend):
                     valid = dets.valid_box([box['x1'], box['y1'], box['x2'], box['y2']],
                                            frame.shape)
                     if valid:
-                        found.append(dets.detection(box=valid, label=concept, conf=1.0))
+                        found.append(dets.detection(box=valid, label=concept, conf=1.0, scored=False))
             out.append(found)
         return out
 

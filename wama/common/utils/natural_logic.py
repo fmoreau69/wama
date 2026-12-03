@@ -14,20 +14,21 @@ Un connecteur s'ajoute ici quand un lecteur s'en sert — aujourd'hui l'exceptio
 """
 import re
 
-#: Connecteur → les mots qui le disent. `except` : « A SAUF B ».
+#: Connecteur → langue → les mots qui le disent (`''` : les autres langues d'interface). `except` : « A SAUF B ».
+#: L'anglais est à part : c'est la langue d'une consigne COMPRISE, que `detection_attributes` découpe.
 WORDS = {
-    'except': (
-        # français
-        r"sauf", r"hormis", r"except[ée]e?s?", r"[àa] part(?! of\b)", r"mais pas", r"[àa] l['’]exception",
-        r"en dehors", r"autres? que",
-        # anglais (ce qu'écrit aussi un modèle de langue)
-        r"except(?:ing)?(?: for)?", r"excluding", r"apart from", r"other than", r"but not", r"but the", r"besides",
-        # autres langues d'interface fréquentes
-        r"au(?:ß|ss)er", r"salvo", r"excepto", r"eccetto", r"tranne",
-    ),
+    'except': {
+        'fr': (r"sauf", r"hormis", r"except[ée]e?s?", r"à part",
+               r"a part(?= (?:le|la|les|celui|celles?|ceux|mon|ma|mes|moi|ces?|cette|l['’]))",
+               r"mais pas", r"[àa] l['’](?:exception|exclusion)", r"en dehors", r"autres? que"),
+        'en': (r"except(?:ing)?(?: for)?", r"excluding", r"apart from", r"other than", r"but not", r"but the",
+               r"but mine"),
+        '': (r"au(?:ß|ss)er", r"salvo", r"excepto", r"eccetto", r"tranne"),
+    },
 }
-_SAID = {name: re.compile(r"(?<!\w)(?:" + '|'.join(words) + r")(?!\w)", re.IGNORECASE)
-         for name, words in WORDS.items()}
+_SAID = {name: re.compile(r"(?<!\w)(?:" + '|'.join(word for words in languages.values() for word in words) + r")(?!\w)",
+                          re.IGNORECASE)
+         for name, languages in WORDS.items()}
 
 
 def says(text: str, connector: str) -> bool:

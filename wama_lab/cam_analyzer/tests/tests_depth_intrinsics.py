@@ -73,7 +73,7 @@ class StoredMapUnitTest(SimpleTestCase):
 
     def _session(self, bounds):
         """A road seen from 2.4 m, its map 0.5x too long under the corrected bound ; one map per bound
-        (None : written before the maps said theirs), contacts in the unit of the LAST analysis."""
+        (None : written before the maps said theirs), each contact in the unit of ITS image."""
         import math
         import os
 
@@ -92,7 +92,9 @@ class StoredMapUnitTest(SimpleTestCase):
             extra = {} if bound is None else {'max_depth': np.float32(bound)}
             np.savez_compressed(path, depth=(corrected * unit).astype(np.float16), **extra)
             frames.append(SimpleNamespace(frame_number=n, depth_path=path, focal_px=None))
-        contact = {'bbox': [1, 1, 2, 2], 'distance_m': 10.0, 'depth_distance_m': 20.0 * (bounds[-1] or 10.0) / 80.0}
+        contact = lambda bound: {                                                            # noqa: E731
+            'bbox': [1, 1, 2, 2], 'distance_m': 10.0, 'depth_distance_m': 20.0 * (bound or 10.0) / 80.0,
+            **({'depth_max_m': bound} if bound else {})}
 
         class Rows(list):
             filter = order_by = lambda self, *a, **k: self
@@ -100,10 +102,8 @@ class StoredMapUnitTest(SimpleTestCase):
 
         cam = SimpleNamespace(
             position='front', width=self.W, height=self.H, depth_frames=Rows(frames),
-            detections=Rows([(f.frame_number, road + [contact]) for f in frames]))
+            detections=Rows([(f.frame_number, road + [contact(b)]) for f, b in zip(frames, bounds)]))
         summary = {'depth_model': 'zoedepth-kitti'}
-        if bounds[-1]:
-            summary['depth_max_m'] = bounds[-1]
         return SimpleNamespace(
             config={'camera_fov': {'front': {'h': self.FOV_H, 'v': self.FOV_V}}}, results_summary=summary,
             cameras=SimpleNamespace(all=lambda: [cam], filter=lambda **k: SimpleNamespace(first=lambda: cam)))
@@ -131,6 +131,8 @@ class StoredMapUnitTest(SimpleTestCase):
             read = lambda bound: float(depth_estimator._load_depth_map(                     # noqa: E731
                 SimpleNamespace(depth_path=path), bound)[0, 0])
             self.assertEqual([16.0, 16.0, 8.0], [read(None), read(80.0), read(40.0)])
+            path = depth_estimator._save_depth_map(None, 4, np.full((4, 4), 16.0), 100.0, None)
+            self.assertEqual(16.0, read(80.0), 'a model without bound : its map is not proportional to one')
 
 
 class WindowSamplingTest(SimpleTestCase):

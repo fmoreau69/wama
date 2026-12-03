@@ -129,30 +129,38 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
 
     Et une EXCEPTION (2026-12-03, `read_exceptions` : « face except face in the foreground ») : ce qui
     est épargné a son pas marqué `except`, de la même forme, cherché comme tout concept et jamais
-    flouté pour lui-même ; `from` dit le concept dont il sort (absent : il a été donné seul). La
-    sélection n'en épargne que ce qui est PROUVÉ (`detections.within_request`)."""
+    flouté pour lui-même ; `from` dit le concept dont il sort (absent : il a été donné seul). Ses
+    attributs se mesurent TOUJOURS, même sous un modèle à description. La sélection n'en épargne que ce
+    qui est PROUVÉ (`detections.within_request`)."""
     from wama.common.services.model_coverage import formes_equivalentes
-    from wama.common.utils.detection_attributes import (EVERYTHING, read_concept, read_exceptions,
+    from wama.common.utils.detection_attributes import (EVERYTHING, PERSONAL, read_concept, read_exceptions,
                                                         read_request)
-    requests, read, wanted, seen, exceptions = [], {}, [], set(), []
+    requests, read, wanted, seen, exceptions, everything = [], {}, [], set(), [], False
     for phrase in concepts or ():
         if not phrase or phrase in seen:
             continue
         seen.add(phrase)
         asked, spared = read_exceptions(phrase)
-        if asked.casefold() in EVERYTHING and spared:
-            asked = ''
+        if spared and asked.casefold() in EVERYTHING:
+            asked, everything = '', True
         if asked:
             requests.append(read_request(asked))
         exceptions += [dict(read_request(one), source=requests[-1]['phrase'] if asked else '') for one in spared]
-    asked_phrases = {request['phrase'] for request in requests}
+    if everything:
+        # « tout sauf les visages et les plaques » arrive en deux phrases, la seconde sans son « sauf » : rien
+        # de nommé n'est à flouter, et l'appelant le refuse (un plan qui ne fait qu'épargner).
+        exceptions = [dict(one, source='') for one in requests + exceptions]
+        requests = []
     for spared in exceptions:
-        # « blue logo » épargné parmi des « logo » cherchés tels quels : l'attribut se MESURE sur eux (la
-        # même qualification que pour une demande), au lieu d'une seconde phrase au modèle à description.
-        concept, attrs = read_concept(spared['phrase'])
-        if attrs and concept in asked_phrases:
-            spared['phrase'], spared['attrs'] = concept, attrs
-    for request in requests + exceptions:
+        # Ce qui ÉPARGNE se MESURE, jamais laissé à l'avis du modèle à description : « blue logo » est un
+        # « logo » dont la couleur est prouvée, « face of red person » un visage dans une « person » rouge.
+        for unit, attrs in (('phrase', 'attrs'), ('of', 'of_attrs')):
+            if spared.get(unit):
+                spared[unit], spared[attrs] = read_concept(spared[unit])
+        spared['personal'] = any(word.casefold() in PERSONAL for unit in ('phrase', 'of')
+                                 for word in (spared.get(unit) or '').split())
+    searched = requests + [one for one in exceptions if not one['personal']]
+    for request in searched:
         for unit in (request['phrase'], request.get('of')):
             if unit and unit not in read:
                 read[unit] = read_concept(unit)
@@ -193,17 +201,20 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
         if request.get('of'):
             owner = step_of(request['of'])
             step['of'] = {key: owner[key] for key in ('concept', 'attrs') if key in owner}
+            if request.get('of_attrs'):
+                step['of']['attrs'] = request['of_attrs']
         return step
 
     plan, targets = [], {request['phrase'] for request in requests}
     plan += [request_step(request) for request in requests]
     for spared in exceptions:
-        step = {**request_step(spared), 'except': True}
+        step = ({'concept': spared['phrase'], 'by': []} if spared['personal'] else request_step(spared))
+        step['except'] = True
         if spared['source']:
             step['from'] = step_of(spared['source'])['concept']
         plan.append(step)
     owners = []
-    for request in requests + exceptions:
+    for request in searched:
         unit = request.get('of')
         if unit and unit not in targets and unit not in owners:
             owners.append(unit)

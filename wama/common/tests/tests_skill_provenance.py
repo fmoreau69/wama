@@ -341,6 +341,7 @@ class PageAndCallersTest(_Accounts):
             'tous les visages sauf le mien': True, 'les visages, à part celui du fond': True,
             "les voitures à l'exception des rouges": True, "à l’exception d'un seul": True,
             'every face but the largest': True, 'faces except mine': True,
+            'les visages a part le mien': True, 'a part number': False, 'person besides car': False,
             'les petits visages': False, 'a part of the car': False, 'le saufconduit': False, '': False,
         }.items():
             with self.subTest(sentence=sentence):

@@ -72,6 +72,8 @@ porte aussi la gestion des skills d'un compte (section « Mes skills »).
 [[/when]]
 ```
 
+(Lu par l'enrichissement génératif seul, `enrich_generative` : ne pas en écrire dans une consigne que lit un
+autre lecteur — l'assistant, les rôles de développement —, elle y arriverait avec ses balises.)
 Une section `[[when <connecteur>]]` n'est envoyée que si la phrase de l'utilisateur DIT ce connecteur
 (`prompt_skills.applicable`, mots dans `common/utils/natural_logic.py::WORDS`) ; les autres phrases
 reçoivent leur consigne au caractère près. Pourquoi : **une règle de plus se paie sur toutes les phrases**

@@ -1125,6 +1125,10 @@ class QualificationTest(SimpleTestCase):
             'face except face of red person except small face':
                 ('face', ['face of red person', 'small face']),
             'person except child': ('person', ['child']),
+            'car not the red one': ('car', ['red car']), 'logo not on car': ('logo', ['logo on car']),
+            'person not wearing helmet': ('person not wearing helmet', []),
+            'person not in uniform': ('person not in uniform', []),
+            'person besides car': ('person besides car', []), 'a part number': ('a part number', []),
             'except face in the background': ('', ['face in the background']),
             'nearest license plate': ('nearest license plate', []),
             'notebook': ('notebook', []),
@@ -1206,11 +1210,85 @@ class QualificationTest(SimpleTestCase):
                 self.assertEqual(2 - sharp, len([d for d in kept if d['label'] == 'person']))
                 self.assertNotIn('child', {d['label'] for d in kept}, 'searched to spare, never blurred for itself')
 
+    @staticmethod
+    def _objects_at(*objects, media='image', **doc):
+        """One image : `(label, box, attrs, other keys)`."""
+        out = dets.new_document(media=media, width=400, height=200)
+        out.update(doc)
+        dets.add(out, 0, [{**dets.detection(box=box, label=label), **({'attrs': attrs} if attrs else {}), **more}
+                          for label, box, attrs, more in objects])
+        return out
+
+    def _sharp(self, doc, plan, label='person'):
+        blurred = {id(d) for f in dets.within_request(doc, plan)['frames'] for d in f['d']}
+        return [(f['i'], d['box'][0]) for f in doc['frames'] for d in f['d']
+                if d['label'] == label and id(d) not in blurred]
+
+    def test_nobody_is_left_sharp_on_a_doubt(self):
+        """The review of 2026-12-03 : seven ways to leave somebody sharp without a proof. Each case, and the
+        neighbour where the proof is there."""
+        A, B = [0, 0, 100, 200], [200, 0, 300, 200]
+        RED, BLUE = {'color': 'red', 'color_sure': True}, {'color': 'blue', 'color_sure': True}
+        asked = lambda concept, **spare: [                                                      # noqa: E731
+            {'concept': concept, 'by': ['k']},
+            {'concept': concept, 'by': ['k'], 'except': True, 'from': concept, **spare}]
+        child = [{'concept': 'person', 'by': ['k']}, {'concept': 'child', 'by': ['s'], 'except': True, 'from': 'person'}]
+        of_child = asked('face', of={'concept': 'child'}) + [{'concept': 'child', 'by': ['s'], 'owner': True}]
+        faces = [('face', [30, 10, 60, 40], None, {}), ('face', [230, 10, 260, 40], None, {})]
+        red_nearest = asked('person', attrs={'color': 'red'}, rank='nearest')
+        near = lambda attrs: self._objects_at(('person', A, {**attrs, 'depth': 1.0}, {}),            # noqa: E731
+                                         ('person', B, {**RED, 'depth': 9.0}, {}))
+        cases = [
+            ('a holder found without assurance', of_child, 'face',
+             self._objects_at(*faces, ('child', A, None, {'conf': 0.3})), []),
+            ('the holder found for sure', of_child, 'face', self._objects_at(*faces, ('child', A, None, {})), [30]),
+            ('a model that does not score its boxes', child, 'person',
+             self._objects_at(('person', A, None, {}), ('person', B, None, {}), ('child', A, None, {'scored': False})), []),
+            ('an unmeasured exception that spares the whole scene', child, 'person',
+             self._objects_at(*[(label, box, None, {}) for box in (A, B) for label in ('person', 'child')]), []),
+            ('the nearest may be the red one : the second does not take its place', red_nearest, 'person',
+             near({'color': 'red'}), []),
+            ('the nearest is blue for sure', red_nearest, 'person', near(BLUE), [200]),
+            ('a neighbour of another colour, half covered', asked('person', attrs={'color': 'red'}), 'person',
+             self._objects_at(('person', A, RED, {}), ('person', [10, 0, 110, 200], BLUE, {})), [0]),
+            ('a neighbour nothing was read on, half covered', asked('person', attrs={'color': 'red'}), 'person',
+             self._objects_at(('person', A, RED, {}), ('person', [25, 0, 125, 200], None, {})), [0]),
+            ('the same one, seen by two detectors', asked('person', attrs={'color': 'red'}), 'person',
+             self._objects_at(('person', A, RED, {}), ('person', [5, 0, 105, 200], None, {})), [0, 5]),
+            ('a zone drawn by hand under the name of what is spared', child, 'child',
+             self._objects_at(('person', A, None, {}), ('child', B, None, {'manual': True})), []),
+        ]
+        for name, plan, label, doc, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(expected, [x for _i, x in self._sharp(doc, plan, label)])
+
+    def test_in_a_video_a_proof_does_not_pass_from_one_person_to_the_next(self):
+        RED, BLUE = {'color': 'red', 'color_sure': True}, {'color': 'blue', 'color_sure': True}
+        red = [{'concept': 'person', 'by': ['k']},
+               {'concept': 'person', 'by': ['k'], 'except': True, 'from': 'person', 'attrs': {'color': 'red'}}]
+        video = dets.new_document(media='video', width=300, height=200, fps=25)
+        for index in range(10):
+            dets.add(video, index, [{**dets.detection(box=[0, 0, 50, 100], label='person', track=1),
+                                     'attrs': RED if index < 6 else BLUE}])
+        self.assertEqual(list(range(6)), [i for i, _x in self._sharp(video, red)], 'the track changed person')
+
+        ranked = lambda rank: [{'concept': 'face', 'by': ['k']},                                # noqa: E731
+                               {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'rank': rank}]
+        two = dets.new_document(media='video', width=300, height=200, fps=1)
+        for index, (x, depth, area) in enumerate(((0, 6.0, 0.0002), (200, 4.0, 0.0002))):
+            dets.add(two, index, [{**dets.detection(box=[x, 0, x + 20, 20], label='face', track=index),
+                                   'attrs': {'depth': depth, 'area': area}}])
+        self.assertEqual([], self._sharp(two, ranked('nearest'), 'face'),
+                         'depths that are not metres are not compared from one image to another')
+        self.assertEqual([(1, 200)], self._sharp(dict(two, depth_metric=True), ranked('nearest'), 'face'))
+        self.assertEqual([], self._sharp(two, ranked('smallest'), 'face'), 'two people, equal, never together')
+
     def test_in_a_video_the_exception_is_judged_on_the_whole_object(self):
         """The nearest of the VIDEO : when it leaves the picture, the next one is not spared in turn ;
         and an image where a colour is misread leaves nobody sharp."""
         FACES = {'concept': 'face', 'by': ['k']}
         doc = dets.new_document(media='video', width=300, height=200, fps=2)
+        doc['depth_metric'] = True
         for index in range(6):
             near = dets.detection(box=[0, 0, 50, 50], label='face', track=1)
             far = dets.detection(box=[100, 0, 150, 50], label='face', track=2)

@@ -85,14 +85,17 @@ def new_document(*, media: str, width: int, height: int, fps: float = 0.0,
             'classes': list(classes), 'prompt': prompt or '', 'frames': []}
 
 
-def detection(*, box, label: str = '', conf: float = 1.0, track=None, polygons=None) -> dict:
-    """Une détection au format du document : entiers pour les pixels, confiance arrondie."""
+def detection(*, box, label: str = '', conf: float = 1.0, track=None, polygons=None, scored: bool = True) -> dict:
+    """Une détection au format du document : entiers pour les pixels, confiance arrondie. `scored=False` :
+    le modèle ne note pas ses boîtes, sa confiance de 1 ne dit rien (elle ne prouve aucune exception)."""
     entry = {'label': str(label or ''), 'conf': round(float(conf), 3),
              'box': [int(round(float(v))) for v in list(box)[:4]]}
     if track is not None:
         entry['track'] = str(track)
     if polygons:
         entry['polygons'] = polygons
+    if not scored:
+        entry['scored'] = False
     return entry
 
 
@@ -736,12 +739,18 @@ def _ranked_first(candidates, rank: str, objects: dict = None) -> list:
     return [d for d, v in zip(candidates, values) if v == best]
 
 
-#: Recouvrement au-delà duquel deux boîtes d'une même image désignent le même objet : ce qui est épargné
-#: l'est sous TOUTES ses détections (deux détecteurs réunis en posent chacun une sur le même visage).
+#: Recouvrement à partir duquel un objet d'une AUTRE classe est à la même place (« child » sur « person »).
 SPARE_IOU = 0.5
+#: …et deux détections de la MÊME classe sont le même objet, vu par deux détecteurs (`merge` ne dédoublonne
+#: rien) : plus haut, deux personnes d'une foule se recouvrent à moitié.
+TWIN_IOU = 0.7
 #: Confiance qu'il faut à un objet d'une AUTRE classe pour en épargner un (« les personnes sauf les
-#: enfants ») : la détection descend au plancher, où un faux « enfant » laisserait un adulte net.
+#: enfants », « les visages sauf ceux des enfants ») : la détection descend au plancher, où un faux
+#: « enfant » laisserait un adulte net. Un modèle qui ne note pas ses boîtes (`scored`) ne prouve rien.
 SPARE_CONFIDENCE = 0.5
+#: Images de suite qui démentent une exception : moins, c'est une image mal lue ; autant, ce n'est plus le
+#: même objet (une piste qui passe d'une personne à l'autre) ou il a changé — on floute.
+SPARE_LASTING = 3
 
 
 def _majority(values):
@@ -756,84 +765,147 @@ def _spared(doc: dict, steps) -> list:
     """Pour chaque pas ÉPARGNÉ d'un plan (`except`), les détections à laisser nettes — `[{id(détection)}]`
     (2026-12-03, « les visages sauf celui du premier plan », « les voitures sauf la rouge »).
 
-    La prudence s'INVERSE par rapport à une demande : dans le doute on floute, donc on n'épargne que ce qui
-    est prouvé. Une couleur doit être celle de l'objet et non du décor (`color_sure`). Un attribut se juge par OBJET, à la majorité de ses mesures (une image où la couleur se lit
-    mal ne laisse personne net) ; une relation, par tous ceux qui le contiennent ; un rang, sur TOUT le
-    média (la plus proche de la vidéo, pas celle de chaque image : quand elle sort du champ, la suivante
-    ne devient pas épargnée), et seulement si ceux qu'il départage sont mesurés ; un objet d'une autre
-    classe, s'il est trouvé avec assurance (`SPARE_CONFIDENCE`) à la même place (`SPARE_IOU`). L'objet
-    est épargné quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
-    from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, proven
+    La prudence s'INVERSE par rapport à une demande : dans le doute on floute, on n'épargne que ce qui est
+    PROUVÉ.
+      • un attribut : par OBJET, à la majorité de ses mesures, une couleur étant celle de l'objet et non du
+        décor (`color_sure`) ; démenti plusieurs images de suite (`SPARE_LASTING`), il ne vaut plus là ;
+      • une relation : tous ceux qui contiennent l'objet le prouvent, trouvés avec assurance ;
+      • un rang : sur TOUT le média (quand la plus proche sort du champ, la suivante ne devient pas épargnée),
+        parmi tous ceux qui PEUVENT répondre — si le premier n'est pas prouvé, le second ne prend pas sa
+        place. Une distance d'une image à l'autre demande des mètres (`depth_metric`) ;
+      • un objet d'une autre classe : trouvé avec assurance (`SPARE_CONFIDENCE`), à la même place ;
+      • ce que rien ne mesure (« child », « police car ») et qui épargnerait TOUS les objets d'une scène n'y
+        départage rien : rien n'est épargné.
+    L'objet l'est quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
+    from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, compatible, proven
     from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
+    names = set(VALUE_ATTRIBUTE.values())
     frames = [list(frame.get('d') or []) for frame in doc.get('frames') or []]
+    video = doc.get('media') == 'video'
     object_of = object_keys(doc)
     measures = _object_measures(doc)
-    label_of, seen, read = {}, {}, {}
+    label_of, members, own = {}, {}, {}
     for dets in frames:
         for det in dets:
-            obj = object_of.get(id(det))
+            attrs = det.get('attrs') or {}
             label_of[id(det)] = common_label(det.get('label') or '')
-            seen[obj] = seen.get(obj, 0) + 1
-            for name in set(VALUE_ATTRIBUTE.values()):
-                value = (det.get('attrs') or {}).get(name)
-                if value is not None:
-                    # Une couleur lue dans une boîte peut être celle du décor (`color_sure`) : elle compte
-                    # comme une mesure qui ne dit rien.
-                    sure = name != 'color' or (det.get('attrs') or {}).get('color_sure')
-                    read.setdefault((obj, name), []).append(value if sure else None)
+            members.setdefault(object_of.get(id(det)), []).append(det)
+            # Une couleur lue dans une boîte peut être celle du décor (`color_sure`) : elle ne dit rien.
+            own[id(det)] = {name: attrs.get(name) if name != 'color' or attrs.get('color_sure') else None
+                            for name in names}
+    objects = {obj: {name: _majority([own[id(d)][name] for d in dets if name in (d.get('attrs') or {})])
+                     for name in names} for obj, dets in members.items()}
 
     def attrs_of(det):
-        obj = object_of.get(id(det))
-        return {name: _majority(read.get((obj, name))) for name in set(VALUE_ATTRIBUTE.values())}
+        return objects[object_of.get(id(det))]
+
+    def sure(det):
+        return (det.get('scored', True)
+                and float(det.get('object_conf', det.get('conf', 1.0))) >= SPARE_CONFIDENCE)
+
+    def holders_of(det, dets, step):
+        owner = common_label(step['of'].get('concept') or '')
+        return [o for o in dets if label_of[id(o)] == owner and o is not det
+                and box_centre_inside(det.get('box'), o.get('box'))]
 
     def answers(det, dets, step):
         if not proven(attrs_of(det), step.get('attrs')):
             return False
         if not step.get('of'):
             return True
-        owner = common_label(step['of'].get('concept') or '')
-        holders = [o for o in dets if label_of[id(o)] == owner and o is not det
-                   and box_centre_inside(det.get('box'), o.get('box'))]
-        return bool(holders) and all(proven(attrs_of(o), step['of'].get('attrs')) for o in holders)
+        holders = holders_of(det, dets, step)
+        return bool(holders) and all(sure(o) and proven(attrs_of(o), step['of'].get('attrs')) for o in holders)
+
+    def may_answer(det, dets, step, read=attrs_of):
+        """Rien ne le DÉMENT (`read` : les mesures de l'objet, ou celles de cette seule image)."""
+        if not compatible(read(det), step.get('attrs')):
+            return False
+        holders = holders_of(det, dets, step) if step.get('of') else []
+        return not holders or any(compatible(read(o), step['of'].get('attrs')) for o in holders)
+
+    def first_of(step, found, label):
+        """Parmi ceux qui PEUVENT répondre, le premier selon le rang — `found` vide s'il n'est pas prouvé."""
+        none = [[] for _dets in frames]
+        key, highest = RANKS[step['rank']]
+        if video and key == 'depth' and not doc.get('depth_metric'):
+            return none                      # d'une image à l'autre, ces profondeurs ne se comparent pas
+        able = [[d for d in dets if label_of[id(d)] == label and may_answer(d, dets, step)] for dets in frames]
+        values = {id(d): (measures.get(id(d)) or {}).get(key) for dets in able for d in dets}
+        # Un passage d'une seconde peut n'avoir jamais été mesuré (la profondeur l'est une image par
+        # seconde) : il ne bloque pas le rang, et reste flouté.
+        if any(values[id(d)] is None and len(members[object_of.get(id(d))]) > second for dets in able for d in dets):
+            return none
+        measured = [v for v in values.values() if v is not None]
+        if not measured:
+            return none
+        best = max(measured) if highest else min(measured)
+        winners = [[d for d in dets if values[id(d)] == best] for dets in able]
+        kept = {id(d) for dets in found for d in dets}
+        first = {object_of.get(id(d)) for dets in winners for d in dets}
+        # Un seul objet, ou ses jumelles (deux détecteurs) ; deux objets DISTINCTS à égalité, sur une image
+        # ou sur deux : rien ne dit lequel est demandé.
+        one = set(list(first)[:1])
+        for _turn in first:
+            one |= {object_of.get(id(b)) for dets in winners for a in dets if object_of.get(id(a)) in one
+                    for b in dets if box_iou(a.get('box'), b.get('box')) >= TWIN_IOU} if len(first) > 1 else set()
+        if one != first:
+            return none
+        return [[d for d in dets if id(d) in kept] for dets in winners]     # le premier, s'il est prouvé
 
     # Une seconde de présence : ce que la profondeur, mesurée une image par seconde, doit avoir vu.
-    second = max(1.0, float(doc.get('fps') or 0)) / decimation_of(doc) if doc.get('media') == 'video' else 0
+    second = max(1.0, float(doc.get('fps') or 0)) / decimation_of(doc) if video else 0
     asked = {common_label(step.get('concept') or '') for step in doc.get('plan') or ()
              if not step.get('except') and not step.get('owner')}
     out = []
     for step in steps:
         label = common_label(step.get('concept') or '')
         source = common_label(step.get('from') or '')
-        targets = {source} if source else ({label} if label in asked else None)
-        if targets == {label} and not any(step.get(key) for key in _REQUEST_KEYS):
+        targets = {source} if source else ({label} if label in asked else asked - {label})
+        same = targets == {label}
+        if same and not any(step.get(key) for key in _REQUEST_KEYS):
             out.append(set())                # « les visages du fond sauf les visages » : rien à départager,
             continue                         # l'épargner laisserait tout net
-        found = [[d for d in dets if label_of[id(d)] == label and answers(d, dets, step)
-                  and (targets == {label} or float(d.get('object_conf', d.get('conf', 1.0))) >= SPARE_CONFIDENCE)]
+        found = [[d for d in dets if label_of[id(d)] == label and answers(d, dets, step) and (same or sure(d))]
                  for dets in frames]
         if step.get('rank'):
-            key, highest = RANKS[step['rank']]
-            values = {id(d): (measures.get(id(d)) or {}).get(key) for dets in found for d in dets}
-            blind = any(values[id(d)] is None and seen.get(object_of.get(id(d)), 1) > second
-                        for dets in found for d in dets)
-            measured = [v for v in values.values() if v is not None]
-            best = None if blind or not measured else (max(measured) if highest else min(measured))
-            found = [[d for d in dets if best is not None and values[id(d)] == best] for dets in found]
-            # Deux objets DISTINCTS à égalité : rien ne dit lequel est demandé.
-            if any(box_iou(a.get('box'), b.get('box')) < SPARE_IOU for dets in found for a in dets for b in dets):
-                found = [[] for _dets in frames]
-        hits = {}
+            found = first_of(step, found, label)
+        near = TWIN_IOU if same else SPARE_IOU
+        hits, against = set(), set()
         for dets, answer in zip(frames, found):
             for det in dets:
-                name = label_of[id(det)]
-                if (targets is not None and name not in targets) or (targets is None and name == label):
+                if label_of[id(det)] not in targets or det.get('manual'):
                     continue
-                if any(det is a or box_iou(det.get('box'), a.get('box')) >= SPARE_IOU for a in answer):
-                    obj = object_of.get(id(det))
-                    hits[obj] = hits.get(obj, 0) + 1
-        out.append({id(det) for dets in frames for det in dets if not det.get('manual')
-                    and hits.get(object_of.get(id(det)), 0) * 2 > seen[object_of.get(id(det))]
-                    and (targets is None or label_of[id(det)] in targets)})
+                if any(det is a or (box_iou(det.get('box'), a.get('box')) >= near
+                                    and compatible(attrs_of(det), step.get('attrs'))) for a in answer):
+                    hits.add(id(det))
+                if not may_answer(det, dets, step, read=lambda d: own[id(d)]):
+                    against.add(id(det))
+                elif not same and id(det) not in hits:
+                    against.add(id(det))
+        # Une autre classe se perd plus volontiers qu'une mesure ne se trompe : une seconde, pas trois images.
+        lasting = SPARE_LASTING if same else max(SPARE_LASTING, second)
+        left = set()
+        for dets in members.values():
+            if sum(id(d) in hits for d in dets) * 2 <= len(dets):
+                continue
+            run = []
+            for det in dets + [None]:
+                if det is not None and id(det) in against:
+                    run.append(id(det))
+                    continue
+                left |= set(run) if len(run) < lasting else set()
+                run = []
+                if det is not None:
+                    left.add(id(det))
+        left = {id(d) for dets in frames for d in dets
+                if id(d) in left and not d.get('manual') and label_of[id(d)] in targets}
+        measured = step.get('attrs') or step.get('rank') or (step.get('of') or {}).get('attrs')
+        if left and not measured:
+            scene = [[d for d in dets if label_of[id(d)] in targets and not d.get('manual')] for dets in frames]
+            several = any(box_iou(a.get('box'), b.get('box')) < TWIN_IOU for dets in scene for a in dets for b in dets)
+            if several and all(id(d) in left for dets in scene for d in dets):
+                left = set()
+        out.append(left)
     return out
 
 
@@ -880,6 +952,8 @@ def within_request(doc: dict, plan=None) -> dict:
         keep, ranked = set(), {}
         for index, (det, label) in enumerate(zip(dets, labels)):
             if label in owners:
+                if det.get('manual'):
+                    keep.add(index)          # une zone posée à la main se floute, quel que soit son nom
                 continue
             asks = wanted.get(label)
             if asks is None:

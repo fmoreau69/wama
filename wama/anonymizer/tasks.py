@@ -1029,11 +1029,17 @@ def blur_selection(media, doc, say=None) -> tuple:
                  " — baisser le plancher de détection pour voir en dessous.", 'warning')
     doc = detections.confident(doc, common, own)
     doc = detections.within_request(doc)
-    # Ce que la consigne épargne (« sauf… », 2026-12-03) : dit, surtout quand rien n'a été assez sûr.
+    # Ce que la consigne épargne (« sauf… », 2026-12-03) : dit, surtout quand rien n'a été assez sûr. Sous
+    # l'INVERSION, c'est la sélection qui reste nette : ce qui en sort est flouté avec le reste.
+    inverted = bool(getattr(media, 'blur_invert', False))
     for step, count in doc.pop('spared', None) or ():
-        tell(f"Floutage : « {_said_step(step)} » — "
-             + (f"{count} détection(s) laissée(s) nette(s)" if count else
-                "rien d'assez sûr à épargner, tout est flouté"), 'info' if count else 'warning')
+        if inverted:
+            said = (f"{count} détection(s) floutée(s) avec le reste (tout sauf la sélection)" if count else
+                    "rien d'assez sûr à écarter, toute la sélection reste nette (tout sauf la sélection)")
+        else:
+            said = (f"{count} détection(s) laissée(s) nette(s)" if count else
+                    "rien d'assez sûr à épargner, tout est flouté")
+        tell(f"Floutage : « {_said_step(step)} » — {said}", 'info' if count else 'warning')
     # « Ce qu'on floute » (2026-11-19) : les libellés décochés restent nets — choisis parmi ce que
     # la détection a trouvé, sans la refaire. Une zone ajoutée à la main suit sa classe.
     skipped = list(getattr(media, 'blur_skip_labels', None) or [])
