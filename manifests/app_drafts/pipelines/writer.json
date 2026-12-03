@@ -24,7 +24,8 @@
           ],
           "share": 2,
           "watched": [
-            "reference_document"
+            "reference_document",
+            "context_document"
           ]
         }
       },

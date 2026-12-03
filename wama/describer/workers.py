@@ -173,6 +173,7 @@ def _frames_step(item, ctx):
     # Ce que la card GARDE de sa vidéo (`cut_inputs`) : les images se tirent dans ces plages, et
     # chaque légende reste datée sur la source (l'axe de l'aperçu).
     kept = ctx.kept_ranges('work_file')
+    opts['context'] = _context_of(item, ctx, opts)
     captions = caption_frames(item.input_file.path, opts, progress_callback=ctx.progress,
                               console=ctx.console, **({'kept': kept} if kept else {}))
     return {'fields': {'frame_captions': captions}, 'label': f'{len(captions)} images',
@@ -209,6 +210,10 @@ def _describe_step(item, ctx):
     if kept:
         from wama.common.utils.intervals import total_length
         opts['duration'] = total_length(kept)
+    # Le CONTEXTE de la card guide aussi la DESCRIPTION (2026-12-03, `WAMA_LLM` « CONTEXTE JETABLE »
+    # point 4 : « un document de domaine guide la description ») — chaque backend le donne au modèle
+    # qui rédige, ou dit qu'il n'en appelle aucun (`model_choice.say_context_unread`).
+    opts['context'] = _context_of(item, ctx, opts)
     from wama.common.utils.auto_model import is_auto
     designated = opts.get('vision_model' if nature == 'image' else 'llm_model')
     if nature == 'image':
@@ -239,6 +244,13 @@ def _describe_step(item, ctx):
             'label': item.filename or f"description #{item.id}"}
 
 
+def _context_of(item, ctx, opts) -> str:
+    """Le CONTEXTE de la card (documents joints, ou choisis dans le RAG), lu par la brique commune —
+    donné au modèle pour les noms, sigles et faits (`llm_utils.with_context`). '' sans contexte."""
+    from wama.common.utils.card_context import card_context
+    return card_context(item, console=ctx.console, language=opts.get('output_language') or 'fr')
+
+
 def _meeting_source(item, nature) -> str:
     """Ce qu'un compte-rendu de réunion lit : la parole ENTIÈRE (audio, vidéo — jamais la
     description, qui la condense), le texte du document, ou à défaut la description."""
@@ -259,10 +271,7 @@ def _summarize_step(item, ctx):
     opts = _options(item)
     nature = nature_of(item)
     language = opts.get('output_language') or 'fr'
-    # Le CONTEXTE de la card (documents joints, ou choisis dans le RAG — 2026-12-02) : lu par la
-    # brique commune, donné au modèle pour les noms, sigles et faits.
-    from wama.common.utils.card_context import card_context
-    context = card_context(item, console=ctx.console, language=language)
+    context = _context_of(item, ctx, opts)
     if opts.get('summary_type') == 'meeting':
         source = _meeting_source(item, nature)
         if not source.strip():
@@ -303,12 +312,10 @@ def _coherence_step(item, ctx):
     nature = nature_of(item)
     model, provider = llm_for(opts, nature, 'scientific')   # heavy tier sous « auto »
     ctx.console(f"Vérification de cohérence — modèle : {model}")
-    from wama.common.utils.card_context import card_context
     coherence = verify_text_coherence(item.result_text, content_hint=nature,
                                       language=opts.get('output_language') or 'fr',
                                       model=model, provider=provider,
-                                      context=card_context(item, console=ctx.console,
-                                                           language=opts.get('output_language') or 'fr'),
+                                      context=_context_of(item, ctx, opts),
                                       **sampling_of(opts, 'llm_'))
     ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100 ✓")
     notes = '\n'.join(coherence['notes'])

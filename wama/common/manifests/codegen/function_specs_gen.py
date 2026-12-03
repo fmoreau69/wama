@@ -44,6 +44,8 @@ def _port(p: dict) -> str:
     args = [repr(p['key']), repr(p.get('data_type') or 'document')]
     if p.get('optional'):
         args.append('optional=True')
+    if p.get('cardinality') and p.get('cardinality') != 'one':
+        args.append(f"cardinality={p['cardinality']!r}")
     if p.get('group') and p.get('group') != 'travail':
         args.append(f"group={p['group']!r}")
     if p.get('description'):

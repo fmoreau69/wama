@@ -45,6 +45,16 @@
         "optional": true,
         "produced_fields": [],
         "required_fields": []
+      },
+      {
+        "cardinality": "many",
+        "data_type": "document",
+        "description": "Le contexte joint à la card : les noms, sigles et faits à respecter.",
+        "group": "reference",
+        "key": "context_document",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": []
       }
     ],
     "key": "describer.describe",

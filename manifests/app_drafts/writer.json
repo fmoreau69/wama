@@ -43,6 +43,7 @@
         "file_field": "output_file",
         "user_field": "user"
       },
+      "port_table": {"WriterDocument": ["context_document"]},
       "preview_registered": true
     },
     "models": {
@@ -57,7 +58,7 @@
           "accepts": ["prompt", "document"],
           "icon": "fa-file-lines",
           "id": "document",
-          "inputs": ["prompt", "reference_document", "reference_layout"],
+          "inputs": ["prompt", "reference_document", "reference_layout", "context_document"],
           "label": "Document",
           "modes": []
         }
@@ -191,6 +192,14 @@
           "label": "Modèle de mise en page",
           "multi": false,
           "types": ["document"]
+        },
+        {
+          "description": "Des documents lus pour CETTE card (noms, sigles, faits du projet) : ils la suivent et n'entrent pas dans votre RAG.",
+          "group": "reference",
+          "id": "context_document",
+          "label": "Contexte",
+          "multi": true,
+          "types": ["document"]
         }
       ],
       "outputs": [
@@ -249,7 +258,7 @@
           "field": "prompt",
           "kind": "intent",
           "model_field": "model",
-          "reference_field": "reference_document"
+          "reference_field": ["reference_document", "context_document"]
         },
         {
           "field": "style_instruction",

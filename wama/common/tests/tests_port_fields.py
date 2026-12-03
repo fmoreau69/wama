@@ -310,7 +310,8 @@ class TheListingTravelsThroughTheManifestTest(SimpleTestCase):
         for label, mapping in registered().items():
             app, model = label.split('.')[0], apps.get_model(label).__name__
             with self.subTest(model=label):
-                self.assertEqual(mapping, (_inspector(app).get('port_fields') or {}).get(model))
+                # An app that lists only ports of the common table maps no column (the Writer).
+                self.assertEqual(mapping, (_inspector(app).get('port_fields') or {}).get(model) or {})
                 seen += 1
         self.assertGreater(seen, 5)
         self.assertNotIn('port_fields', _inspector('no_such_app'))
@@ -327,7 +328,9 @@ class TheListingTravelsThroughTheManifestTest(SimpleTestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(item, calls[0].args[0].id)
         self.assertEqual(mapping, ast.literal_eval(calls[0].args[1]), 'literals only')
-        plain, _reason = render_apps(json.loads(self.DRAFT.read_text(encoding='utf-8')))
+        draft = json.loads(self.DRAFT.read_text(encoding='utf-8'))
+        (draft['body'].get('inspector') or {}).pop('port_table', None)
+        plain, _reason = render_apps(draft)
         self.assertNotIn('register_port_fields', plain, 'nothing for an app that lists nothing')
         stranger, why = render_apps(self._manifest(mapping, model='Stranger')[0])
         self.assertIsNone(stranger)
@@ -856,7 +859,7 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
                 continue
             source, _reason = render_views(manifest)
             if source:
-                self.assertIn('store_port_inputs(item, _port, _r)', source)
+                self.assertIn('store_received_ports(', source)
                 return
         self.fail('no app manifest renders an add view with a port without column')
 

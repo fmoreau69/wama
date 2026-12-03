@@ -15,8 +15,11 @@ Chaque target : {field, kind, [model_field, source, default_model_type, when, do
 - when              : ce qui conditionne le traitement — un attribut booléen de l'instance
                       (ex. 'use_sam3'), ou une condition de la grammaire `show_if` du schéma
                       ({'field': 'target_mode', 'equals': 'description'}, 2026-09-27).
-- reference_field   : champ fichier dont le contenu est replié dans le prompt (fichier de
-                      référence, `reference_comprehension`) ;
+- reference_field   : le champ fichier ou le PORT dont le contenu est replié dans le prompt
+                      (fichier de référence, `reference_comprehension`) — ou une liste des deux :
+                      le document de référence du Writer ET son contexte (`context_document`, plusieurs
+                      fichiers joints ou choisis dans le RAG, 2026-12-03). Un port de CONTEXTE est
+                      replié à part, sous la règle du contexte (`llm_utils.CONTEXT_RULE`) ;
 - reference_reading : `content` (défaut — ce que la référence DIT) ou `form` (comment elle est
                       FAITE : styles, squelette, mise en page — la référence de mise en page du
                       Writer, 2026-10-01). Lue avec une consigne vide aussi.
@@ -293,6 +296,7 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                          model_capabilities=caps, model_type=mtype,
                          enrich=tgt.get('enrich', False) if enrich is None else enrich,
                          reference_files=references,
+                         context_files=_resolve_reference_files(instance, tgt, context=True),
                          reference_reading=tgt.get('reference_reading', 'content'),
                          user=user, console=console, glossary=glossary,
                          app=app, domain=domain, prompt_contract=contract)
@@ -662,18 +666,28 @@ def enrich_instance_prompts(app, instance, user=None, glossary=None, source='ing
     return done
 
 
-def _resolve_reference_files(instance, tgt):
+def _resolve_reference_files(instance, tgt, context=False):
     """Chemin(s) du/des fichier(s) de référence déclaré(s) par `reference_field`, ou None.
 
-    `reference_field` peut viser un FileField/ImageField (→ .path) ou une liste de fichiers.
+    `reference_field` nomme un FileField/ImageField (→ .path), une liste de fichiers, ou un PORT
+    (`port_fields.port_files` : sa colonne, ou tous ses rangs dans la table commune des entrées) —
+    ou plusieurs de ces noms, lus dans l'ordre déclaré. `context` : les seuls ports de CONTEXTE
+    (`app_registry.is_context_token`) ; sans lui, tous les autres — deux rôles, deux règles d'emploi.
     """
     rfield = tgt.get('reference_field')
     if not rfield or instance is None:
         return None
-    val = getattr(instance, rfield, None)
-    if not val:
-        return None
-    items = val if isinstance(val, (list, tuple)) else [val]
+    from wama.common.app_registry import is_context_token
+    from .app_modes import INPUT_TYPES
+    from .port_fields import port_files
+    items = []
+    for name in ([rfield] if isinstance(rfield, str) else rfield):
+        if bool(is_context_token(name)) != context:
+            continue
+        val = getattr(instance, name, None)
+        if not val and name in INPUT_TYPES and getattr(instance, '_meta', None) is not None:
+            val = port_files(instance, name)
+        items += list(val) if isinstance(val, (list, tuple)) else ([val] if val else [])
     paths = []
     for it in items:
         # FileField/ImageField → .path (si un fichier est réellement associé), sinon str

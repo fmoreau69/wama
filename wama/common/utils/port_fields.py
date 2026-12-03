@@ -166,6 +166,21 @@ def element_value(element, name: str):
     return None
 
 
+def watched_value(element, name: str):
+    """La valeur qu'un process SURVEILLE sous `name` (`process_runs.snapshot`) : celle
+    d'`element_value` — sauf un port qui tient PLUSIEURS fichiers pour l'élément (son contexte),
+    dont chaque fichier compte : retirer le second change ce que le process a lu. Un seul fichier
+    garde la forme d'un port ordinaire (son chemin), aucun : None."""
+    from wama.common.app_registry import holds_several
+    from wama.common.utils.app_modes import INPUT_TYPES
+    spec = INPUT_TYPES.get(name) or {}
+    if (not holds_several({'multi': spec.get('multi'), 'group': spec.get('port')})
+            or hasattr(element, name) or getattr(element, '_meta', None) is None):
+        return element_value(element, name)
+    names = [getattr(value, 'name', value) for value in port_files(element, name)]
+    return names if len(names) > 1 else (names[0] if names else None)
+
+
 def port_field_map(model) -> dict:
     """`{port: champ}` que le modèle d'élément déclare (`register_port_fields`), ou {}."""
     return dict(_LISTED.get(_label(model)) or {})
@@ -390,12 +405,13 @@ def store_port_inputs(element, port: str, received) -> int:
     return len(received)
 
 
-def store_received_ports(request, user, element, app_name: str) -> str:
+def store_received_ports(request, user, element, app_name: str, ports=None) -> str:
     """Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
     son modèle DÉCLARE vivre dans la table commune (`register_port_fields(…, table=…)`), sous l'id
-    du port (`media_paths.received_port`) — le geste des vues générées (`views_gen`, ports
-    secondaires), pour une vue écrite à la main (le Describer et son contexte, 2026-12-02). Un port
-    qui n'a rien reçu ne change pas.
+    du port (`media_paths.received_port`) — UN geste pour la vue écrite à la main (le Describer et
+    son contexte, 2026-12-02) et pour celle que le générateur écrit (`views_gen`, 2026-12-03). Un
+    port qui n'a rien reçu ne change pas. `ports` : ceux-là seulement (la vue générée nomme les
+    ports de son manifeste qui accompagnent l'entrée).
 
     « Garder aussi dans mon RAG » (`media_paths.keep_in_rag_field`, posté par la card pour un port de
     CONTEXTE dont la case est cochée) : le texte de chaque fichier rangé entre AUSSI au RAG, sous son
@@ -412,7 +428,7 @@ def store_received_ports(request, user, element, app_name: str) -> str:
     from wama.common.app_registry import is_context_token
     from wama.common.utils.media_paths import keep_in_rag_field, received_port
     said = []
-    for port in table_ports(element):
+    for port in (table_ports(element) if ports is None else ports):
         try:
             received = received_port(request, user, app_name, port)
             if received.refusal:

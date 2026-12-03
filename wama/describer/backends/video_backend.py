@@ -77,8 +77,11 @@ def caption_frames(input_path: str, options: dict = None, progress_callback=None
         if chosen and chosen != BLIP:
             captions = describe_frames_with(chosen, frames, progress, console,
                                             sampling=sampling_of(options, 'vision_'),
-                                            interval=frame_interval)
+                                            interval=frame_interval,
+                                            context=options.get('context') or '')
         else:
+            from .model_choice import BLIP_READS_NO_CONTEXT, say_context_unread
+            say_context_unread(options, console, BLIP_READS_NO_CONTEXT)
             captions = describe_frames(frames, progress, console, interval=frame_interval)
     if kept:
         from wama.common.utils.media_cut import source_time
@@ -150,7 +153,7 @@ def describe_video(input_path: str, options: dict = None,
             audio_transcript = condense_transcript(
                 audio_transcript, max_length // 2, output_language=output_language,
                 llm_model=llm_model, llm_provider=llm_provider,
-                llm_sampling=sampling_of(options, 'llm_'))
+                llm_sampling=sampling_of(options, 'llm_'), context=options.get('context') or '')
         progress(75)
 
         # Combine visual and audio descriptions
@@ -310,11 +313,12 @@ def has_audio(file_path: str) -> bool:
 
 
 def describe_frames_with(model: str, frames: list, progress=None, console=None,
-                         sampling=None, interval: float = 10) -> list:
+                         sampling=None, interval: float = 10, context: str = '') -> list:
     """Légende chaque image-clé avec le modèle de vision Ollama DÉSIGNÉ — même forme que
     `describe_frames` (BLIP). Une image sans réponse est sautée, comme BLIP ; aucune réponse du
     tout est une erreur dite (un modèle désigné n'est jamais remplacé en silence). `sampling` :
-    les réglages de tirage de la card (`sampling_of(options, 'vision_')`), None = ceux du modèle."""
+    les réglages de tirage de la card (`sampling_of(options, 'vision_')`), None = ceux du modèle ;
+    `context` : le contexte de la card, donné à chaque légende (2026-12-03)."""
     if not frames:
         return []
     progress = progress or _noop
@@ -327,7 +331,7 @@ def describe_frames_with(model: str, frames: list, progress=None, console=None,
     descriptions = []
     for i, frame_path in enumerate(frames):
         progress(30 + int((i / len(frames)) * 25))
-        caption = _describe_with_ollama_vision(model, frame_path, prompt, sampling)
+        caption = _describe_with_ollama_vision(model, frame_path, prompt, sampling, context)
         if not caption:
             logger.warning(f"{model} : aucune légende pour l'image {i}")
             continue
@@ -386,7 +390,7 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
 
 def condense_transcript(transcript: str, max_words: int, output_language: str = 'fr',
                         llm_model: str = '', llm_provider: str = None,
-                        llm_sampling=None) -> str:
+                        llm_sampling=None, context: str = '') -> str:
     """La piste son, telle que la description d'une vidéo la cite : un transcript trop long pour
     elle (`max_words`) est résumé par le LLM, tronqué si le LLM ne répond pas.
 
@@ -402,7 +406,7 @@ def condense_transcript(transcript: str, max_words: int, output_language: str = 
         from wama.common.utils.llm_utils import generate_structured_summary
         summary_data = generate_structured_summary(
             transcript, content_hint='audio',
-            language=output_language, model=llm_model, provider=llm_provider,
+            language=output_language, model=llm_model, provider=llm_provider, context=context,
             temperature=(llm_sampling or {}).get('temperature'),
             seed=(llm_sampling or {}).get('seed'),
             top_p=(llm_sampling or {}).get('top_p'),

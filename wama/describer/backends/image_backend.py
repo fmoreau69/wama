@@ -74,16 +74,17 @@ VISION_NUM_PREDICT = 1024
 
 
 def _describe_with_ollama_vision(model: str, image_path: str, prompt: str,
-                                 sampling: Optional[dict] = None) -> Optional[str]:
+                                 sampling: Optional[dict] = None,
+                                 context: str = '') -> Optional[str]:
     """La description de l'image par le modèle de vision Ollama `model`, ou None s'il ne répond
     pas. Par le client de vision COMMUN (`vision_probe.describe_image_ollama`, 2026-10-20) : ce
     module tenait le sien, du même `/api/chat` à images, plus un repli sur `/api/generate` pour
     les anciens Ollama et moondream — mort sur l'Ollama servi (0.40.6, où `/api/chat` porte les
     images de tout modèle de vision) et pour les seuls modèles qu'il reçoit (catalogue, vision).
     `sampling` : température, graine et top_p de la card (`sampling_of(options, 'vision_')`,
-    2026-10-22) ; un None = celui du modèle."""
+    2026-10-22) ; un None = celui du modèle. `context` : le contexte de la card (2026-12-03)."""
     from wama.model_manager.services.vision_probe import describe_image_ollama
-    result = describe_image_ollama(image_path, model=model, prompt=prompt,
+    result = describe_image_ollama(image_path, model=model, prompt=prompt, context=context,
                                    num_predict=VISION_NUM_PREDICT,
                                    temperature=(sampling or {}).get('temperature'),
                                    seed=(sampling or {}).get('seed'),
@@ -199,7 +200,8 @@ def describe_image(input_path: str, options: dict = None,
         if ollama_model:
             console(f"Essai {ollama_model} (Ollama)…")
             caption = _describe_with_ollama_vision(ollama_model, input_path, moondream_prompt,
-                                                   sampling_of(options, 'vision_'))
+                                                   sampling_of(options, 'vision_'),
+                                                   options.get('context') or '')
             if caption:
                 console(f"Description générée avec {ollama_model} ✓")
                 progress(70)
@@ -213,6 +215,8 @@ def describe_image(input_path: str, options: dict = None,
             if not _gpu_safe_mode() and chosen != BLIP:
                 msg = "Aucun modèle Ollama vision disponible" if not ollama_model else f"{ollama_model} indisponible"
                 console(f"{msg}, utilisation de BLIP…")
+            from .model_choice import BLIP_READS_NO_CONTEXT, say_context_unread
+            say_context_unread(options, console, BLIP_READS_NO_CONTEXT)
             partial("Chargement du modèle BLIP…")
 
             from . import get_blip

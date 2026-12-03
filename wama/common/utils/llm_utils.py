@@ -982,6 +982,13 @@ def extract_json_from_llm(text: str) -> Optional[dict]:
 #    porte passe les siens (`**param_schema.sampling_of(item, 'llm_')`).
 # ─────────────────────────────────────────────────────────────────────────────
 
+#: LA règle d'emploi du contexte d'une card, dite au modèle : ici, et par la pipeline de prompts
+#: (`prompt_pipeline`, une consigne qu'un contexte accompagne).
+CONTEXT_RULE = ("Contexte fourni par l'utilisateur pour cette tâche (documents de référence). Sers-t'en "
+                "pour les noms propres, les sigles, les termes et les faits ; ne le résume pas et ne le "
+                "recopie pas.")
+
+
 def with_context(messages: list, context: str) -> list:
     """Les `messages` d'un appel, avec le CONTEXTE de la card (`common/utils/card_context`,
     2026-12-02) : des documents que l'utilisateur a joints à CETTE card (ou choisis dans son RAG),
@@ -992,9 +999,7 @@ def with_context(messages: list, context: str) -> list:
     context = (context or '').strip()
     if not context:
         return messages
-    block = ("Contexte fourni par l'utilisateur pour cette tâche (documents de référence). Sers-t'en "
-             "pour les noms propres, les sigles, les termes et les faits ; ne le résume pas et ne le "
-             "recopie pas.\n\n" + context)
+    block = f"{CONTEXT_RULE}\n\n{context}"
     if messages and messages[0].get('role') == 'system':
         head = dict(messages[0], content=f"{messages[0].get('content') or ''}\n\n{block}".strip())
         return [head] + list(messages[1:])

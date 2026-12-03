@@ -313,13 +313,13 @@ def _donnees(manifest: dict) -> dict:
     # (`addToQueue(ports: 'card')`). Le port principal se reçoit sous le sien, `file` en repli
     # (le nom d'une dépose `WamaImport`). Chacun se range là où le LECTEUR le dit (2026-11-25) :
     # le champ que l'app déclare (`inspector.port_fields`), sinon son homonyme, sinon la table
-    # commune des entrées (`port_fields.store_port_inputs`, champ ''). Jusqu'ici seul un port qui
+    # commune des entrées (`port_fields.store_received_ports`, champ ''). Jusqu'ici seul un port qui
     # ÉTAIT une colonne était reçu : la partition de composer_01 (`work_score` → `reference_score`)
     # ou l'avatar d'avatarizer_01 (→ `avatar_upload`) se perdaient en silence.
     # Le port dont le champ EST la colonne d'entrée se reçoit plus bas, comme le principal.
     from wama.common.manifests.codegen.models_gen import declared_port_storage
     listed_fields, tabled = declared_port_storage(body, item)
-    d['secondary_fields'] = {}
+    d['secondary_fields'], d['reference_ports'] = {}, []
     for p in ((body.get('ports') or {}).get('inputs') or []):
         pid = p.get('id')
         if not pid or p.get('group') not in PORT_GROUPS:
@@ -334,6 +334,10 @@ def _donnees(manifest: dict) -> dict:
             # sur le fichier temporaire, mesuré le 2026-11-29).
             continue
         d['secondary_fields'][pid] = field
+        # Ce que reçoit AUSSI la forme « le dépôt crée » : les ports qui accompagnent le fichier
+        # déposé. Un port de TRAVAIL y est le fichier déposé lui-même (`received_work`).
+        if p.get('group') != 'travail':
+            d['reference_ports'].append(pid)
     d['secondary_ports'] = list(d['secondary_fields'])
     d['a_output'] = 'output_file' in champs
     # Le champ de PROGRESSION enregistrée de l'élément (2026-10-27) : `progress` par convention,
@@ -973,6 +977,15 @@ index = IndexView.as_view()   # la même vue sous forme de FONCTION (route `view
     # (`<jumelle>.tree_drop`, 2026-11-18).
     # Sous l'id du port de travail que la card déclare (`received_work` : le contrat du créateur
     # dérivé de la card, 2026-11-26), ou sous `file`, le nom d'une dépose (`WamaImport`).
+    # Les ports qui ACCOMPAGNENT le fichier déposé (le contexte du Describer, 2026-12-03) : par le
+    # geste commun des vues écrites à la main, une fois l'élément créé. Jusque-là cette forme ne
+    # recevait que le fichier de travail : un contexte posté à `describer_01` se perdait.
+    def stored_ports(ports):
+        if not ports:
+            return ''
+        return ("\n    from wama.common.utils.port_fields import store_received_ports"
+                f"\n    _avert = ' ; '.join(filter(None, (_avert, store_received_ports("
+                f"\n        request, user, item, '{app}', ports={tuple(ports)!r}))))")
     vues['upload'] = f'''@require_POST
 def upload(request):
     from wama.common.utils.media_paths import received_work
@@ -985,7 +998,7 @@ def upload(request):
     {f"kwargs['{d['name_field']}'] = f.name" if d['name_field'] else ''}
     {up_nature}{up_reglages}
     item = {item}.objects.create(**kwargs){up_wrap}
-    f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ
+    f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ{stored_ports(d['reference_ports'])}
     return JsonResponse({{'id': item.id, 'status': item.status, 'warning': _avert}})'''
     if d['entry']['adds']:
         # Formes ATTACHE et MIXTE : la consigne et les réglages arrivent par la cascade (POST >
@@ -1003,31 +1016,14 @@ def upload(request):
                      if has_url else '')
         if has_url:
             vide += " and not kwargs.get('source_url')"
-        # Ports secondaires : reçus par la MÊME brique, chacun sous son nom de port ; leur
-        # provenance s'enregistre comme celle du principal. Un port secondaire ne suffit pas à
-        # créer l'élément (une référence de forme n'est pas une consigne).
-        # Chaque port secondaire va là où le LECTEUR le dit (`d['secondary_fields']`, 2026-11-25) :
-        # son champ — posé à la création, provenance ensuite —, ou, sans champ, la table commune des
-        # entrées, après la création (`port_fields.store_port_inputs` : un rang par fichier).
+        # Ports secondaires : rangés une fois l'élément créé, chacun sous son nom de port, par le
+        # geste commun des vues écrites à la main (`port_fields.store_received_ports`, 2026-12-03 —
+        # cette vue en tenait sa propre boucle, sans « garder aussi dans mon RAG » ni réserve par
+        # port). Chacun va là où le LECTEUR le dit : sa colonne, provenance comprise, ou la table
+        # commune des entrées, un rang par fichier. Un port secondaire ne suffit pas à créer
+        # l'élément (une référence de forme n'est pas une consigne).
         sec = d['secondary_fields']
-        to_table = any(not field for field in sec.values())
-        secondary_lines = (f"\n    _others = []"
-                     f"\n    for _port, _field in {tuple(sec.items())!r}:"
-                     f"\n        _r = received_inputs(request, user, '{app}', field=_port)"
-                     f"\n        if _r:"
-                     f"\n            if _field:"
-                     f"\n                kwargs[_field] = _r[0].value"
-                     f"\n            _others.append((_port, _field, _r))"
-                     f"\n        elif _r.refusal and not _avert:"
-                     f"\n            _avert = _r.refusal"
-                     if sec else '')
-        record_sec = ("\n    for _port, _field, _r in _others:"
-                      "\n        if _field:"
-                      "\n            _r[0].record(item, _field)"
-                      + ("\n        else:"
-                         "\n            from wama.common.utils.port_fields import store_port_inputs"
-                         "\n            store_port_inputs(item, _port, _r)" if to_table else '')
-                      if sec else '')
+        record_sec = stored_ports(sec)
         # La CONSIGNE vient de la card seule : passée par la cascade, une consigne vide
         # retomberait sur la DERNIÈRE consigne enregistrée, et chaque ajout l'enregistrerait
         # comme défaut du suivant. Elle sort du POST donné à la cascade et se pose après.
@@ -1082,18 +1078,18 @@ def upload(request):
         if content_post and 'posted_port' not in att_reglages:
             content_post = "\n    from wama.common.utils.media_paths import posted_port" + content_post
         for port, cache in second:
-            # Un document VERSÉ sur ce port (reçu comme port secondaire) prime : le texte ne le
-            # remplace pas — la règle de la saisie principale (`alone`).
-            versed = (f" and not any(_p == '{port}' for _p, _f, _r in _others)" if port in sec else '')
-            typed_lines += (f"\n    if kwargs.get('{cache}'){versed}:"
-                            "\n        from wama.common.utils.port_fields import store_typed_content"
+            # Un document VERSÉ sur ce port (rangé juste avant, port secondaire) prime : le texte ne
+            # le remplace pas — la règle de la saisie principale (`alone`).
+            versed = f" and not port_value(item, '{port}')" if port in sec else ''
+            typed_lines += ("\n    from wama.common.utils.port_fields import port_value, store_typed_content"
+                            f"\n    if kwargs.get('{cache}'){versed}:"
                             f"\n        store_typed_content(item, kwargs['{cache}'])")
         att_reglages += content_post
         vues['upload'] = f'''@require_POST
 def upload(request):
     """Ajout à la file depuis la card d'entrée : consigne + fichier facultatif (téléversé ou
     désigné). Forme d'entrée déduite de l'obligation des ports du manifeste (`card_entry`)."""
-    from wama.common.utils.media_paths import received_inputs, received_port
+    from wama.common.utils.media_paths import received_port
     user = _user(request)
     # Chaque port est posté sous SON nom (`addToQueue(ports: 'card')`, le créateur dérivé de la
     # card) ; `file` reste le nom d'une dépose (`WamaImport`), accepté en repli pour le port
@@ -1108,7 +1104,7 @@ def upload(request):
     if f is not None:
         {up_nature.replace(chr(10) + '    ', chr(10) + '        ')}
     else:
-        _avert = received.refusal{secondary_lines}{att_reglages}{ligne_url}
+        _avert = received.refusal{att_reglages}{ligne_url}
     if f is None and {vide}:
         return JsonResponse({{'error': received.refusal or 'Rien à ajouter : écrivez une consigne '
                                        'ou joignez un fichier.'}}, status=400)

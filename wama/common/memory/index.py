@@ -522,6 +522,55 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     return res
 
 
+def add_source_to_rag(user, source, **where):
+    """UNE source vers le RAG, par le geste de sa nature — l'aiguillage que partagent la route
+    d'ajout (`views.rag_ajouter` : le menu « … », l'arbre, la card de « Mon RAG ») et le nœud
+    « Ajouter au RAG » du Studio (2026-12-03 : chacun tenait le sien). `source` nomme UNE nature :
+    `{'item': (app, pk)}`, `{'url': …}`, `{'upload': ReceivedInput}`, `{'path': …}`, ou
+    `{'text': …, 'source_ref': …}` (les premiers mots du texte, sans référence). `where` : le niveau
+    du geste (`level`, `org_unit`, `project`) ; absent, celui du profil."""
+    if 'item' in source:
+        app_name, pk = source['item']
+        return add_item_to_rag(user, app_name, pk, **where)
+    if 'url' in source:
+        return add_url_to_rag(user, source['url'], **where)
+    if 'upload' in source:
+        return add_upload_to_rag(user, source['upload'], **where)
+    if 'path' in source:
+        return add_file_to_rag(user, source['path'], **where)
+    text = str(source.get('text') or '')
+    return add_text_to_rag(user, text, source_ref=source.get('source_ref') or ' '.join(text.split()[:8]),
+                           **where)
+
+
+def _source_label(source) -> str:
+    """Le nom sous lequel une source se dit à l'utilisateur."""
+    if source.get('item'):
+        return ':'.join(str(part) for part in source['item'])
+    if source.get('upload'):
+        return getattr(source['upload'], 'name', '') or 'document'
+    if source.get('path'):
+        return os.path.basename(str(source['path']))
+    return source.get('url') or str(source.get('text') or '')[:60]
+
+
+def add_sources_to_rag(user, sources, **where) -> dict:
+    """PLUSIEURS sources d'un même geste : chacune entre par `add_source_to_rag`, un refus n'arrête
+    pas les autres. Rend `{'added': [résultat + 'source'], 'rejected': ['nom : raison'],
+    'status'}` — `status` est celui du dernier refus (le code HTTP à rendre quand rien n'est entré)."""
+    added, rejected, status = [], [], 400
+    for source in sources:
+        label = _source_label(source)
+        res = add_source_to_rag(user, source, **where)
+        if res.get('erreur'):
+            rejected.append(f"{label} : {res['erreur']}")
+            status = res.get('status', 400)
+        else:
+            res.pop('status', None)
+            added.append(dict(res, source=label))
+    return {'added': added, 'rejected': rejected, 'status': status}
+
+
 def remove_from_rag(user, source_id):
     """
     Retire un document du RAG — tous ses fragments, son ancre, et les partages EN PERSONNE qui le

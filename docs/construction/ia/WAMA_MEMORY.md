@@ -1222,7 +1222,7 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 >   d'une image, budget par fichier et global, un fichier illisible ignoré, ce qui est pris dit en
 >   console) — une seule règle pour « des fichiers joints à un appel » (la première version la
 >   recopiait, ramenée à la revérification du même jour) ; donnée au modèle par
->   `llm_utils.with_context` (un message système après le premier : « pour les noms, sigles et
+>   `llm_utils.with_context` (ajouté au premier message système : « pour les noms, sigles et
 >   faits, ni résumé ni recopié »), paramètre `context=` de `generate_meeting_summary`,
 >   `generate_structured_summary` et `verify_text_coherence`. Le Describer le passe à son résumé
 >   et à sa cohérence.
@@ -1244,23 +1244,50 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > `UrlToRagTest.test_the_assistant_tool_is_the_same_gesture`, le miroir JS du suffixe
 > (`tests_designation_js`) ; dix-sept contre-épreuves rouges,
 > `RagSharingTest.test_from_my_rag_offers_what_i_may_read_and_nothing_before_my_answer`.
-> ⏳ **Restes** : le contexte n'est pas SURVEILLÉ par les process (changer le contexte ne périme pas
-> le résumé) — la photo d'un port de la table ne lit que son premier fichier (`port_value`), et
-> ajouter la clé périmerait d'un coup les cards existantes : à mesurer avant ; le Writer (sa jumelle
-> `writer_01`) et le chemin de consigne (`process_prompt_for`, Hook B) ; le rappel AUTOMATIQUE du
-> RAG déclaré par point d'usage (§7septies) reste à faire — le contexte choisi en est le geste
-> manuel. **Le générateur ne suit pas encore** : une vue générée range ses ports de la table par
-> sa propre boucle (`views_gen`, ports secondaires) et ignore « garder aussi dans mon RAG » — à
-> porter sur `store_received_ports`, et la jumelle `describer_01` à régénérer, ce qu'empêche la
-> migration `common/0047` tant qu'elle n'est pas jouée sur la base (le juge du bac à sable lit
-> `ObjectGrant.offered`). Un port tient des fichiers OU des désignations : « Depuis mon RAG »
-> remplace des documents de la médiathèque en le DISANT, la médiathèque remplace des documents
-> choisis au RAG comme elle le fait sur tout port. Deux répartiteurs des sources vers le RAG (la
-> card de « Mon RAG », `views._rag_card_add` ; le nœud du Studio, `_sink_rag`), aux règles
-> d'erreur différentes : à réunir dans `memory.index`. **Écart au plan du 2026-09-30, à trancher
-> par Fabien** (`WAMA_LLM.md` « CONTEXTE JETABLE », point 1) : le plan dérivait le port des
-> MODÈLES qui lisent un contexte (grisant les autres) et le faisait lire à la description ; il est
-> ici déclaré par le domaine et lu par le résumé et la cohérence.
+> ✅ **Restes soldés le 2026-12-03** (Fabien : « tu peux revérifier tout ça et terminer les restes ») :
+> - **le contexte guide aussi la DESCRIPTION** (le plan du 2026-09-30, `WAMA_LLM.md` « CONTEXTE
+>   « JETABLE » », point 4) : `describer.workers._context_of` le met dans les options de chaque backend
+>   — document, audio, vidéo (`generate_structured_summary(context=)`), image et images-clés par un
+>   modèle de vision Ollama (`vision_probe.describe_image_ollama(context=)`, même `with_context`).
+>   ⚠ Il n'agit que là où un MODÈLE rédige : BLIP (le tirage « auto » des images-clés) ne reçoit
+>   aucune consigne, et un document ou une transcription plus courts que la longueur demandée sont
+>   rendus tels quels ; la console le DIT (`model_choice.say_context_unread`). Le résumé et la
+>   cohérence, eux, le lisent toujours ;
+> - **il est SURVEILLÉ** (`watched`, sur les images-clés, la description, le résumé et la
+>   cohérence) et chaque fichier compte (`port_fields.watched_value`, lue par
+>   `process_runs.snapshot` : un chemin seul, ou la liste dès deux fichiers). ⚠ Cette page disait que
+>   l'ajouter « périmerait d'un coup les cards existantes » : FAUX, écrit sans lire
+>   `process_runs._watched_changed`, qui ne compare que les réglages présents aux DEUX dates — et le
+>   test le tient désormais ;
+> - **la consigne lit plusieurs références** : `reference_field` d'une cible de `PROMPT_TARGETS`
+>   nomme un champ, un PORT, ou une liste (`app_metadata._resolve_reference_files`). Le manifeste du
+>   Writer l'emploie (`reference_document` + `context_document`), jumelle `writer_01` régénérée. Un port
+>   de contexte y est replié à part, sous la MÊME règle que partout (`llm_utils.CONTEXT_RULE` : des noms
+>   et des faits, pas une matière à reprendre) et avec son propre budget ;
+> - **le générateur** range les ports qui accompagnent l'entrée par `store_received_ports`, dans les
+>   deux formes d'ajout (`views_gen`) : « garder aussi dans mon RAG » y vaut comme ailleurs, et la
+>   forme « le dépôt crée » ne recevait JUSQUE-LÀ aucun port secondaire (un contexte posté à
+>   `describer_01` se perdait sans un mot) ;
+> - **un seul aiguillage des sources vers le RAG** : `memory.index.add_source_to_rag` /
+>   `add_sources_to_rag` (élément, adresse, téléversement, chemin, texte), appelé par `rag_ajouter`, la
+>   card de « Mon RAG » et le nœud du Studio. Un refus n'arrête pas les autres sources ; le nœud du
+>   Studio échoue quand même (une sortie non rangée n'est pas une réussite) et dit ce qui est entré.
+>
+> **Attesté** : `describer.tests_pipeline.CardContextReadByTheProcessesTest`,
+> `tests_memory.CardContextTest` (surveillance, références multiples), `StudioRagOutputTest`,
+> `tests_codegen_agreement.TheGeneratedUploadKeepsEveryPortThatGoesWithTheInputTest` (toute app) ; et en
+> service le 2026-12-03 (navigateur, compte de test) : card de « Mon RAG », port « Contexte » à deux
+> fichiers gardés au RAG, « Depuis mon RAG ».
+> ⏳ **Ce qui reste** : le rappel AUTOMATIQUE du RAG déclaré par point d'usage (§7septies) — le contexte
+> choisi en est le geste manuel ; griser BLIP quand un contexte est joint (`WamaInputMatch` juge ce que
+> les modèles déclarent, et aucun ne déclare lire un contexte). 🔴 **Décision de Fabien** : la page
+> « Mon RAG » reste fermée aux comptes sans le rôle qu'exige la politique d'accès des Registres
+> (`tests_access_points.OWN_PAGES_STILL_CLOSED = {'rag'}`) ; depuis le partage à une personne, un tel
+> compte reçoit une proposition dont il ne peut pas ouvrir la page. « Mes souvenirs » a été ouverte de
+> cette façon le 2026-11-29 (`Registry.account_page=True`).
+> Un port tient des fichiers OU des désignations : « Depuis mon RAG » remplace des documents de la
+> médiathèque en le DISANT, la médiathèque remplace des documents choisis au RAG comme elle le fait sur
+> tout port.
 
 ### Le niveau LABO est OPÉRATIONNEL depuis le 2026-08-22 — ce qui manquait n'était pas le LDAP
 

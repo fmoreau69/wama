@@ -46,6 +46,8 @@ class _Cards(TestCase):
     def setUp(self):
         self.user = User.objects.create_user('describer_pipeline', password='x')
         self.heard, self.framed, self.summaries, self.checks, self.reports = [], [], [], [], []
+        self.framed_with = []
+        self.contexts = []          # what each language-model call received as the card's context
         self.summary_error = None
 
     def _card(self, nature, name, content, **fields):
@@ -75,19 +77,23 @@ class _Cards(TestCase):
 
     def _frames(self, path, options=None, **kwargs):
         self.framed.append(options.get('vision_model'))
+        self.framed_with.append(options.get('context') or '')
         return [{'frame': 1, 'time': 0, 'description': 'a red car'}]
 
     def _summary(self, text, **kwargs):
         if self.summary_error:
             raise self.summary_error
+        self.contexts.append(kwargs.get('context') or '')
         self.summaries.append((text, kwargs.get('model'), kwargs.get('provider')))
         return {'summary': 'a greeting', 'key_points': [], 'action_items': []}
 
     def _check(self, text, **kwargs):
+        self.contexts.append(kwargs.get('context') or '')
         self.checks.append(text)
         return {'score': 90, 'notes': ['fine'], 'suggestion': ''}
 
     def _meeting(self, text, **kwargs):
+        self.contexts.append(kwargs.get('context') or '')
         self.reports.append((text, kwargs.get('model')))
         return '# Meeting report'
 
@@ -257,6 +263,94 @@ class VideoCardRunTest(_Cards):
         self._run(card)
         self.assertEqual((1, 2), (len(self.heard), len(self.framed)))
         self.assertEqual('describer:blip', self.framed[-1])
+
+
+class CardContextReadByTheProcessesTest(_Cards):
+    """The documents joined to a card guide its DESCRIPTION, its summary and its coherence check
+    (2026-12-03, the plan of 2026-09-30: « a domain document guides the description »), and changing
+    them replays these three — never the transcription."""
+
+    def _join(self, card, *texts):
+        from wama.common.utils.media_paths import ReceivedInput
+        from wama.common.utils.port_fields import store_port_inputs
+        store_port_inputs(card, 'context_document', [
+            ReceivedInput(f'c{i}.md', ContentFile(text.encode('utf-8'), name=f'c{i}.md'))
+            for i, text in enumerate(texts)])
+
+    def test_every_process_that_writes_receives_it(self):
+        long_text = b'The test protocol of the project. ' * 60      # long enough to be condensed
+        makers = {'audio': self._audio, 'video': self._video,
+                  'document': lambda **f: self._card('document', 'a.txt', long_text, **f)}
+        for nature, make in makers.items():
+            with self.subTest(nature=nature):
+                card = make(generate_summary=True, verify_coherence=True, max_length=1,
+                            llm_model='ollama:qwen3.8:latest')
+                self._join(card, 'SIMU is the name of the project.')
+                self.contexts.clear()
+                self._run(card)
+                self.assertEqual(3, len(self.contexts), 'description, summary, coherence')
+                self.assertTrue(all('SIMU is the name' in c for c in self.contexts), self.contexts)
+
+    def test_an_image_is_seen_with_it_and_blip_says_it_cannot_read_it(self):
+        from wama.common.utils import llm_utils
+        from wama.describer.backends import image_backend
+        card = self._card('image', 'a.png', _png())
+        options = {'output_language': 'en', 'context': 'SIMU is the name of the project.'}
+        with mock.patch.object(llm_utils, 'ollama_chat', return_value=('a red square', None)) as chat:
+            image_backend.describe_image(card.input_file.path,
+                                         options={**options, 'vision_model': 'ollama:gemma4:e4b'})
+        messages = chat.call_args.args[0]
+        self.assertIn('SIMU is the name', messages[0]['content'])
+        self.assertTrue(messages[-1]['images'])
+        said, fake = [], mock.MagicMock()
+        fake.process.return_value = 'a red square'
+        with mock.patch('wama.describer.backends.get_blip', return_value=fake):
+            image_backend.describe_image(card.input_file.path, console=said.append,
+                                         options={**options, 'vision_model': 'describer:blip'})
+        self.assertTrue(any('Contexte joint sans effet' in line for line in said), said)
+
+    def test_the_key_frames_of_a_video_are_seen_with_it(self):
+        from wama.describer.backends import image_backend, video_backend
+        context = 'SIMU is the name of the project.'
+        with mock.patch.object(video_backend, 'extract_frames', return_value=['f1.jpg']), \
+                mock.patch.object(image_backend, '_describe_with_ollama_vision',
+                                  return_value='a road') as seen:
+            video_backend.caption_frames('/nowhere/a.mp4', {'vision_model': 'ollama:gemma4:e4b',
+                                                            'context': context}, duration=10)
+        self.assertIn(context, seen.call_args.args)
+        card = self._video()
+        self._join(card, context)
+        self._run(card)
+        self.assertIn(context, self.framed_with[-1])
+
+    def test_a_short_text_returned_as_is_says_the_context_had_no_effect(self):
+        from wama.describer.backends import audio_backend, text_backend
+        card = self._card('document', 'a.txt', b'A short note.')
+        for call, options in ((text_backend.describe_text, {}),
+                              (audio_backend.describe_audio, {'transcript': 'A short speech.'})):
+            for context, expected in (('SIMU', 1), ('', 0)):
+                said = []
+                call(card.input_file.path, options={**options, 'context': context}, console=said.append)
+                self.assertEqual(expected, sum('Contexte joint sans effet' in s for s in said), said)
+
+    def test_changing_it_replays_its_readers_and_keeps_the_transcription(self):
+        card = self._audio(generate_summary=True, verify_coherence=True)
+        self._join(card, 'first', 'second')
+        card = self._run(card)
+        self.assertEqual(set(), PIPELINE.refresh(card))
+        from wama.common.utils.port_fields import input_rows
+        list(input_rows(card, 'context_document'))[1].delete()     # the second file alone goes
+        self.assertEqual({'describe', 'summarize', 'coherence'}, PIPELINE.refresh(card))
+
+    def test_a_card_rendered_before_the_context_was_watched_stays_valid(self):
+        card = self._audio()
+        self._join(card, 'joined before the watch')
+        card = self._run(card)
+        for row in process_runs.lines(card):
+            row.settings_snapshot = {k: v for k, v in (row.settings_snapshot or {}).items()
+                                     if k != 'context_document'}
+            row.save()
+        self.assertEqual(set(), PIPELINE.refresh(card))
 
 
 class ModelChoiceTest(SimpleTestCase):

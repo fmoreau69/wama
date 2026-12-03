@@ -1261,7 +1261,9 @@ MECHANISMS = (
               "; le rappel suit, un redécoupage ne perd rien, le destinataire le voit sur sa page "
               "et l'en retire (`reception.hide`). Depuis le 2026-12-01, le nœud de SORTIE "
               "« Ajouter au RAG » du Studio (`rag_output`, texte seul) : la sortie d'un élément "
-              "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag`",
+              "entre comme l'élément, un texte par `add_text_to_rag`, un fichier par `add_file_to_rag` "
+              "— par l'aiguillage UNIQUE des sources (`memory.index.add_sources_to_rag`, 2026-12-03 : "
+              "la card et le nœud tenaient chacun le leur), où un refus n'arrête pas les autres",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ia/WAMA_MEMORY.md §7ter',
               # Le domicile est le JS : c'est LUI qui rend le geste universel (menu « … » global).
               # Les vues sont l'annexe serveur — la seule porte d'écriture offerte à l'UI.
@@ -1581,8 +1583,9 @@ MECHANISMS = (
               "FORME (`reference_reading`, 05/10 — le modèle de mise en page du Writer). Le "
               "CONTEXTE d'une card (port `context_document`, 2026-12-02 : fichiers joints ou "
               "choisis « Depuis mon RAG ») se lit par la même compréhension (`card_context`) et "
-              "se donne aux process qui analysent (`llm_utils.with_context` — résumé et cohérence "
-              "du Describer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase "
+              "se donne aux process qui rédigent (`llm_utils.with_context` — images-clés, description, "
+              "résumé et cohérence du Describer ; `CONTEXT_RULE`, la règle qu'une consigne suit aussi) ; `reference_field` nomme un champ, un PORT ou une liste des "
+              "deux (2026-12-03 : le document de référence ET le contexte du Writer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase "
               "qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03)",
               'wama/common/utils/prompt_enrichment.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/utils/app_metadata.py',
@@ -1840,7 +1843,9 @@ MECHANISMS = (
               "qui l'a quittée (`legacy=`, vidée à l'écriture) ; `store_by_nature` range une "
               "entrée que plusieurs ports se disputent sur celui de sa nature (l'avatar : photo OU "
               "objet 3D), les autres vidés. `element_value` : un NOM de "
-              "déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port. "
+              "déclaration (spec du volet, aperçu, réglages surveillés) désigne un champ OU un port "
+              "(`watched_value` : d'un port à plusieurs fichiers, chacun compte). Une vue d'ajout, "
+              "écrite à la main ou générée, range ce qu'elle reçoit par `store_received_ports`. "
               "Une ligne de la table est l'EMPLOI d'un port (2026-11-29, décision de Fabien du "
               "28/11) : son fichier et ce que la card en fait — `edits`, les gestes posés sur les "
               "pistes de ce fichier, chaque liste sous le nom de sa piste (`store_port_edits` / "

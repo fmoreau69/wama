@@ -48,6 +48,18 @@ def vision_for(options: dict):
     return local_ollama_name(key, 'vision')
 
 
+#: BLIP légende une image sans recevoir de consigne : un contexte ne peut pas l'atteindre.
+BLIP_READS_NO_CONTEXT = ("BLIP ne reçoit aucune consigne (un modèle de vision choisi dans les "
+                         "réglages de la card, lui, la lit)")
+
+
+def say_context_unread(options: dict, console, why: str) -> None:
+    """Un contexte joint que CETTE rédaction ne lit pas se DIT (2026-12-03) : sinon la console annonce
+    ses fichiers et la description sort identique sans un mot. Rien sans contexte."""
+    if (options or {}).get('context') and console:
+        console(f"Contexte joint sans effet ici : {why}.")
+
+
 def catalog_key_of(name: str) -> str:
     """La clé de catalogue d'un modèle de vision ou de langage nommé par un backend — ce que la
     ligne d'exécution du process retient (`models` du retour de glu)."""

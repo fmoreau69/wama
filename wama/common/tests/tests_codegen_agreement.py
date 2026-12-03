@@ -200,6 +200,45 @@ class TheGeneratedUploadReceivesADesignationTest(_Rendered):
         self.assertEqual({}, wrong)
 
 
+class TheGeneratedUploadKeepsEveryPortThatGoesWithTheInputTest(_Rendered):
+    """Whatever the entry form, the view the card posts to stores every port that ACCOMPANIES the
+    input (a reference voice, a context) — by the common gesture of the hand-written views
+    (`port_fields.store_received_ports`). The « deposit creates » form received the work file alone :
+    a context joined on `describer_01` was lost without a word (2026-12-03)."""
+
+    def test_every_reference_port_is_stored_by_the_common_gesture(self):
+        from wama.common.manifests.codegen.views_gen import _donnees, render_views
+        wrong, seen = {}, 0
+        for app, manifest in self.manifests.items():
+            views, _ = render_views(manifest)
+            if views is None or 'def upload(request):' not in views:
+                continue
+            stored = {port for ports in re.findall(
+                r"store_received_ports\(\s*request, user, item, '\w+', ports=(\([^)]*\))", views)
+                for port in re.findall(r"'(\w+)'", ports)}
+            data = _donnees(manifest)
+            main = (data.get('entry') or {}).get('work_port') or ''
+            expected = {p['id'] for p in manifest['body']['ports']['inputs']
+                        if p.get('group') == 'reference' and p['id'] != main
+                        and data['secondary_fields'].get(p['id']) is not None}
+            seen += len(expected)
+            if expected - stored:
+                wrong[app] = sorted(expected - stored)
+        self.assertGreater(seen, 2, 'reference ports are declared')
+        self.assertEqual({}, wrong)
+
+
+class TheGeneratedProcessKeepsTheCardinalityOfItsPortsTest(_Rendered):
+    def test_a_port_holding_several_files_is_declared_so(self):
+        from wama.common.catalog.function_catalog import PortSpec
+        from wama.common.manifests.codegen.function_specs_gen import _port
+        for cardinality in ('one', 'many'):
+            port = PortSpec('context_document', 'document', optional=True, cardinality=cardinality,
+                            group='reference', description='x')
+            made = eval(_port(port.port_dict('input')), {'PortSpec': PortSpec})
+            self.assertEqual(port, made)
+
+
 class TheBatchTemplateExampleIsAWorkInputTest(_Rendered):
     """The example line of a generated batch template has the nature of the app's WORK input, never
     of a reference (2026-11-27) : sorted over ALL natures, the synthesizer's example was an `.mp3` —

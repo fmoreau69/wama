@@ -794,6 +794,13 @@ class StudioRagOutputTest(TestCase):
         self.assertTrue(chunk.source_id.startswith(f'adhoc:{self.u.pk}:'))
         self.assertIn('exécution n° 41', chunk.source_ref)
 
+    def test_a_turned_down_source_does_not_stop_the_others_and_the_node_says_both(self):
+        rel = self._file(self.u, 'cr.md', 'compte rendu : le protocole des essais')
+        image = self._file(self.u, 'photo.png', b'\x89PNG\r\n\x1a\n')
+        with self.assertRaisesRegex(ValueError, r"photo\.png : .*déjà ajouté : 1 fragment"):
+            self._sink([{'type': 'image', 'value': image}, {'type': 'document', 'value': rel}])
+        self.assertEqual(1, RagChunk.objects.filter(user=self.u, source_ref=rel).count())
+
     def test_a_text_document_file_enters_and_an_image_or_a_table_never(self):
         rel = self._file(self.u, 'cr.md', 'compte rendu : le protocole des essais')
         self._sink([{'type': 'document', 'value': rel}])
@@ -861,6 +868,10 @@ class UrlToRagTest(TestCase):
                      'id="ragAddBtn"', 'data-rag-entry-result'):
             self.assertContains(page, mark)
         self.assertNotContains(page, 'id="ragAddPage"')
+        from django.template.loader import render_to_string
+        for app, shown in (('rag_output', False), ('describer', True)):     # elle ne lance rien : aucun réglage
+            card = render_to_string('common/_new_item_card_v4.html', {'app_id': app})
+            self.assertEqual(shown, 'wama-settings-hint' in card, app)
         self.assertNotContains(page, 'data-url-lot', msg_prefix="pas de lot d'une ligne : l'URL se lit à l'ajout")
         # Une APP garde sa card d'avant : sa tuile principale reste celle de sa voie d'import.
         from wama.common.app_registry import APP_CATALOG
@@ -1417,6 +1428,51 @@ class CardContextTest(TestCase):
         self.assertEqual('', deposit(self._card(), keep=True))
         self.assertEqual(1, RagChunk.objects.filter(user=self.u, content__contains='SIMU')
                          .values('source_id').distinct().count())
+
+    def test_the_process_that_reads_the_context_watches_each_of_its_files(self):
+        from wama.common.sandbox import sandbox_labels
+        from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.services.process_runs import snapshot
+        from wama.common.utils.port_fields import store_port_inputs
+        for app in set(self.apps) - set(sandbox_labels()):     # une jumelle se régénère, elle ne s'édite pas
+            readers = [s.key for s in app_pipeline(app).specs if self.port in s.watched]
+            self.assertTrue(readers, f'{app} : aucun process ne surveille son contexte')
+        card = self._card()
+        self.assertEqual({self.port: None}, snapshot(card, [self.port]))
+        store_port_inputs(card, self.port, [self._received('a.md', 'a')])
+        self.assertIsInstance(snapshot(card, [self.port])[self.port], str, 'un fichier : son chemin')
+        store_port_inputs(card, self.port, [self._received('a.md', 'a'), self._received('b.md', 'b')])
+        both = snapshot(card, [self.port])[self.port]
+        self.assertEqual(2, len(both), 'chaque fichier compte')
+
+    def test_a_prompt_target_reads_several_references_the_context_of_the_card_included(self):
+        """`reference_field` nomme un champ, un PORT, ou plusieurs (le Writer : son document de
+        référence ET son contexte, 2026-12-03) — par la pipeline de prompts commune."""
+        from wama.common.utils.app_metadata import _resolve_reference_files
+        from wama.common.utils.port_fields import store_port_inputs
+        card = self._card()
+        self.assertFalse(_resolve_reference_files(card, {'reference_field': [self.port]}))
+        store_port_inputs(card, self.port, [self._received('a.md', 'a'), self._received('b.md', 'b')])
+        for named in (self.port, ['no_such_field', self.port]):
+            target = {'reference_field': named}
+            self.assertEqual(2, len(_resolve_reference_files(card, target, context=True)), named)
+            self.assertFalse(_resolve_reference_files(card, target), 'un contexte n\'est pas une référence')
+
+    def test_the_prompt_pipeline_gives_the_context_under_its_own_rule(self):
+        from unittest import mock
+
+        from wama.common.utils.llm_utils import CONTEXT_RULE
+        from wama.common.utils.prompt_pipeline import process_prompt
+        with mock.patch('wama.common.utils.reference_comprehension.comprehend_files',
+                        side_effect=lambda files, **kw: ' '.join(files)):
+            res = process_prompt('écris la note', kind='intent', user=self.u,
+                                 reference_files=['modele.md'], context_files=['sigles.md'])
+            alone = process_prompt('', kind='intent', user=self.u, context_files=['sigles.md'])
+        reference, context = res['prompt'].split(CONTEXT_RULE)
+        self.assertIn('modele.md', reference)
+        self.assertNotIn('sigles.md', reference)
+        self.assertIn('sigles.md', context)
+        self.assertEqual('', alone['prompt'], 'un contexte seul n\'est pas une demande')
 
     def test_several_context_files_go_with_one_element_never_as_a_lot(self):
         """Un port qui tient plusieurs fichiers POUR l'élément (`app_registry.holds_several`) : la

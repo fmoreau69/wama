@@ -356,7 +356,7 @@ class AnAppWithSeveralProcessesIsGeneratedTest(SimpleTestCase):
         manifest['body']['data'] = {'models': [{'name': 'WriterDocument', 'fields': [
             {'name': n, 'class': 'django.db.models.FileField'}
             for n in ('reference_document', 'reference_layout', 'draft_file', 'output_file')]}]}
-        self.assertEqual(['reference_layout'], _donnees(manifest)['secondary_ports'])
+        self.assertEqual(['reference_layout', 'context_document'], _donnees(manifest)['secondary_ports'])
 
     def test_the_common_output_process_is_declared_by_its_brick(self):
         """The « Sortie » process of a real app (the composer) is the common one: declared by

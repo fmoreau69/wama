@@ -53,6 +53,8 @@ def describe_text(input_path: str, options: dict = None,
         # If text is short, just format it
         if word_count <= max_length:
             console("Text is short, formatting directly...")
+            from .model_choice import say_context_unread
+            say_context_unread(options, console, "un texte court est rendu tel quel, sans modèle")
             result = format_text_result(text, output_style)
             partial(result[:500])
             return result
@@ -71,7 +73,7 @@ def describe_text(input_path: str, options: dict = None,
             console(f"Modèle LLM : {_model}")
             summary_data = generate_structured_summary(
                 text, content_hint='text', language=output_language or 'fr',
-                model=_model, provider=_provider,
+                model=_model, provider=_provider, context=options.get('context') or '',
                 **sampling_of(options, 'llm_'),
             )
             progress(85)

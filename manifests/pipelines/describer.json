@@ -68,7 +68,8 @@
             "vision_temperature",
             "vision_seed",
             "vision_top_p",
-            "input_file"
+            "input_file",
+            "context_document"
           ]
         }
       },
@@ -100,7 +101,8 @@
             "llm_temperature",
             "llm_seed",
             "llm_top_p",
-            "input_file"
+            "input_file",
+            "context_document"
           ]
         }
       },
@@ -124,7 +126,8 @@
             "llm_temperature",
             "llm_seed",
             "llm_top_p",
-            "summary_type"
+            "summary_type",
+            "context_document"
           ]
         }
       },
@@ -147,7 +150,8 @@
             "llm_model",
             "llm_temperature",
             "llm_seed",
-            "llm_top_p"
+            "llm_top_p",
+            "context_document"
           ]
         }
       }

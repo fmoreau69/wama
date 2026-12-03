@@ -27,7 +27,7 @@ class DescriberConfig(AppConfig):
         # Le champ de chaque port d'entrée qui ne porte pas son nom (`common/utils/port_fields`).
         from wama.common.utils.port_fields import register_port_fields
         # Le CONTEXTE (`context_document`, 2026-12-02) vit dans la table commune des entrées : des
-        # documents lus par le résumé et la cohérence, qui suivent la card (`card_context`).
+        # documents lus par tous ses process sauf la transcription (`card_context`).
         register_port_fields(Description, {'work_file': 'input_file'}, table=('context_document',))
 
         register_app_preview(

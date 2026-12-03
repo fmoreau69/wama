@@ -107,13 +107,17 @@ register(FunctionSpec(
                      description="La vidéo dont la piste son est transcrite.")],
     outputs=[PortSpec('transcript', 'document', description="Le texte parlé.")]))
 
+#: Le CONTEXTE de la card, l'entrée facultative des process qui le lisent (tous, sauf la transcription).
+_CONTEXT = PortSpec('context_document', 'document', optional=True, cardinality='many', group='reference',
+                    description="Le contexte joint à la card : les noms, sigles et faits à respecter.")
+
 register(FunctionSpec(
     key='describer.frames', name='Describer — légender les images-clés',
     description="Extrait les images-clés d'une vidéo (une toutes les 10 s, 18 au plus) et légende "
                 "chacune avec le modèle de vision de la card (BLIP en automatique).",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['video', 'vision', 'gpu'],
-    inputs=[PortSpec('work_video', 'video', description="La vidéo à parcourir.")],
+    inputs=[PortSpec('work_video', 'video', description="La vidéo à parcourir."), _CONTEXT],
     outputs=[PortSpec('frames', 'events', description="Les légendes, datées, des images-clés.")]))
 
 register(FunctionSpec(
@@ -130,7 +134,8 @@ register(FunctionSpec(
             PortSpec('work_image', 'image', optional=True, group='travail',
                      description="L'image à décrire."),
             PortSpec('work_document', 'document', optional=True, group='travail',
-                     description="Le document à décrire.")],
+                     description="Le document à décrire."),
+            _CONTEXT],
     outputs=[PortSpec('description', 'document', description="La description.")]))
 
 register(FunctionSpec(
@@ -142,7 +147,8 @@ register(FunctionSpec(
     tags=['text', 'llm'],
     inputs=[PortSpec('description', 'document', description="La description à résumer."),
             PortSpec('transcript', 'document', optional=True,
-                     description="La parole entière, source d'un compte-rendu de réunion.")],
+                     description="La parole entière, source d'un compte-rendu de réunion."),
+            _CONTEXT],
     outputs=[PortSpec('summary', 'document', description="Le résumé ou le compte-rendu.")]))
 
 register(FunctionSpec(
@@ -151,10 +157,14 @@ register(FunctionSpec(
                 "version corrigée (LLM).",
     category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['text', 'llm'],
-    inputs=[PortSpec('description', 'document', description="La description à vérifier.")],
+    inputs=[PortSpec('description', 'document', description="La description à vérifier."), _CONTEXT],
     outputs=[PortSpec('report', 'document', description="Score, remarques et version proposée.")]))
 
 
+#: Le CONTEXTE de la card (`context_document`, 2026-12-02) est surveillé par les process qui le
+#: lisent : légendes des images-clés, description, résumé, cohérence (2026-12-03). Le surveiller ne périme aucune
+#: card déjà rendue : seuls les réglages présents aux DEUX dates se comparent
+#: (`process_runs._watched_changed`).
 #: `watched` : les champs HORS schéma — le fichier d'entrée. Les RÉGLAGES déclarent eux-mêmes ce
 #: qu'ils périment (`Param.stales`, params.py) ; `PIPELINE.watched_of(spec)` réunit les deux.
 #: `gpu` : tous — la description, le résumé et la cohérence passent par un modèle de langage
@@ -166,19 +176,20 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('transcribe', label='Transcription', watched=('input_file',),
                 applies=_hears, gpu=True, share=4, eta='describer.workers:transcribe_eta',
                 result=f'{_SELF}:transcript_text', cut_inputs=('work_file',)),
-    ProcessSpec('frames', label='Images-clés', watched=('input_file',),
+    ProcessSpec('frames', label='Images-clés', watched=('input_file', 'context_document'),
                 applies=_has_frames, gpu=True, share=3, eta='describer.workers:frames_eta',
                 result=f'{_SELF}:frames_text', cut_inputs=('work_file',)),
     ProcessSpec('describe', label='Description', depends_on=('transcribe', 'frames'),
-                watched=('input_file',), gpu=True, share=3, eta='describer.workers:describe_eta',
+                watched=('input_file', 'context_document'), gpu=True, share=3,
+                eta='describer.workers:describe_eta',
                 result=f'{_SELF}:description_text', cut_inputs=('work_file',)),
     ProcessSpec('summarize', label='Résumé', depends_on=('describe',), degree=OPTIONAL,
-                toggle='generate_summary', gpu=True, share=1,
+                toggle='generate_summary', watched=('context_document',), gpu=True, share=1,
                 eta='describer.workers:summarize_eta', result=f'{_SELF}:summary_text',
                 result_format='markdown'),
     ProcessSpec('coherence', label='Cohérence', depends_on=('describe',), degree=OPTIONAL,
-                toggle='verify_coherence', gpu=True, share=1, eta='describer.workers:coherence_eta',
-                result=f'{_SELF}:coherence_report', result_format='coherence'),
+                toggle='verify_coherence', watched=('context_document',), gpu=True, share=1,
+                eta='describer.workers:coherence_eta', result=f'{_SELF}:coherence_report', result_format='coherence'),
 ), label='Describer — transcription, images-clés, description, résumé, cohérence',
    source_ref='describer.function_specs:PIPELINE',
    model_of=describe_model)

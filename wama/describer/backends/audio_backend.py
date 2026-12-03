@@ -73,6 +73,8 @@ def describe_audio(input_path: str, options: dict = None,
         # If short, just format the transcript
         if word_count <= max_length:
             console("Transcript is short, using directly...")
+            from .model_choice import say_context_unread
+            say_context_unread(options, console, "une transcription courte est rendue telle quelle, sans modèle")
             result = format_audio_result(transcript, output_style, is_summary=False)
             return result
 
@@ -90,7 +92,7 @@ def describe_audio(input_path: str, options: dict = None,
             summary_data = generate_structured_summary(
                 transcript, content_hint='audio',
                 language=output_language or 'fr',
-                model=_model, provider=_provider,
+                model=_model, provider=_provider, context=options.get('context') or '',
                 **sampling_of(options, 'llm_'),
             )
             progress(85)

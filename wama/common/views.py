@@ -1888,25 +1888,24 @@ def rag_ajouter(request):
       • un FICHIER (`path`, chemin du gestionnaire de fichiers) — menu de l'arbre, 2026-10-14 ;
       • une PAGE WEB (`url`) — « Mon RAG », 2026-11-26.
 
-    Les gestes vivent dans la brique (`memory.index.add_item_to_rag` / `add_file_to_rag` /
-    `add_url_to_rag`), que l'outil de l'assistant appelle aussi : cette vue ne fait que lire la
-    requête et rendre le code HTTP du refus. `niveau` / `org_unit` / `project` sont optionnels —
-    défauts du profil sinon.
+    La CARD d'entrée de « Mon RAG » en poste plusieurs d'un coup (`_rag_card_sources`). Les gestes
+    vivent dans la brique (`memory.index.add_source_to_rag` / `add_sources_to_rag`), que le Studio
+    appelle aussi — l'assistant a un outil par geste : cette vue ne fait que lire la requête et rendre
+    le code HTTP du refus. `niveau` / `org_unit` / `project` sont optionnels — défauts du profil sinon.
     """
-    from .memory.index import add_file_to_rag, add_item_to_rag, add_url_to_rag
+    from .memory.index import add_source_to_rag
 
-    level = request.POST.get('niveau') or ''
-    unit = request.POST.get('org_unit') or ''
-    project = request.POST.get('project') or ''
+    where = {'level': request.POST.get('niveau') or '', 'org_unit': request.POST.get('org_unit') or '',
+             'project': request.POST.get('project') or ''}
     path = (request.POST.get('path') or '').strip()
     url = (request.POST.get('url') or '').strip()
-    card = _rag_card_sources(request)
+    card = _rag_card_sources(request, url)
     if card is not None:
-        return _rag_card_add(request.user, card, url, level=level, org_unit=unit, project=project)
+        return _rag_card_add(request.user, card, **where)
     if url:
-        res = add_url_to_rag(request.user, url, level=level, org_unit=unit, project=project)
+        source = {'url': url}
     elif path:
-        res = add_file_to_rag(request.user, path, level=level, org_unit=unit, project=project)
+        source = {'path': path}
     else:
         app_name = (request.POST.get('app') or '').strip()
         try:
@@ -1915,19 +1914,20 @@ def rag_ajouter(request):
             pk = 0
         if not app_name or not pk:
             return JsonResponse({'erreur': 'app et pk requis (ou path, ou url)'}, status=400)
-        res = add_item_to_rag(request.user, app_name, pk, level=level, org_unit=unit,
-                              project=project)
+        source = {'item': (app_name, pk)}
+    res = add_source_to_rag(request.user, source, **where)
     status = res.pop('status', 200)
     return JsonResponse(res, status=status)
 
 
-def _rag_card_sources(request):
+def _rag_card_sources(request, url=''):
     """Ce que la CARD d'entrée de « Mon RAG » poste (2026-12-02) — sous l'id de son port, que
     déclare le nœud « Ajouter au RAG » (`BuiltinNode.card_ports`) : le texte saisi, les fichiers
-    téléversés, les fichiers désignés (médiathèque, gestionnaire). `{'text', 'uploads', 'paths'}`,
-    ou None quand rien n'est posté sous ce port (les autres désignations : élément, chemin, page)."""
+    téléversés, les fichiers désignés (médiathèque, gestionnaire), et l'adresse `url` — la liste des
+    SOURCES au vocabulaire de `memory.index.add_sources_to_rag`, ou None quand rien n'est posté sous
+    ce port (les autres désignations : élément, chemin, page)."""
     from .manifests.builtin.pipeline import builtin_node
-    from .utils.media_paths import designation_field
+    from .utils.media_paths import ReceivedInput, designation_field
 
     node = builtin_node('rag_output')
     port = next((p['id'] for p in (node.card_ports() if node else [])), '')
@@ -1938,45 +1938,26 @@ def _rag_card_sources(request):
     paths = [p.strip() for p in request.POST.getlist(designation_field(port)) if p.strip()]
     if not (text or uploads or paths) and port not in request.POST:
         return None
-    return {'text': text, 'uploads': uploads, 'paths': paths}
+    return ([{'text': text}] if text else []) + [{'upload': ReceivedInput(f.name, f)} for f in uploads] \
+        + [{'path': p} for p in paths] + ([{'url': url}] if url else [])
 
 
-def _rag_card_add(user, card, url, **where):
-    """Chaque source de la card devient un document du RAG, par les gestes de `memory.index` —
-    ceux du menu, de l'arbre et du Studio. Réponse : `{'added': [...]}` (fragments, niveau, ce qui
-    est entré), plus `error` quand rien n'est entré (le contrat de réponse de l'ajout d'une card,
+def _rag_card_add(user, sources, **where):
+    """Chaque source de la card devient un document du RAG, par les gestes de `memory.index`
+    (`add_sources_to_rag`) — ceux du menu, de l'arbre et du Studio. Réponse : `{'added': [...]}`
+    (fragments, niveau, ce qui est entré), plus `error` quand rien n'est entré (le contrat de réponse de l'ajout d'une card,
     `WamaApp.addToQueue`) ; un refus partiel se dit dans `warning`."""
-    import os
+    from .memory.index import add_sources_to_rag
 
-    from .memory.index import add_file_to_rag, add_text_to_rag, add_upload_to_rag, add_url_to_rag
-    from .utils.media_paths import ReceivedInput
-
-    done, rejected, status = [], [], 400
-    sources = ([(card['text'][:60], lambda: add_text_to_rag(
-                    user, card['text'], source_ref=' '.join(card['text'].split()[:8]), **where))]
-               if card['text'] else [])
-    sources += [(f.name, (lambda f=f: add_upload_to_rag(user, ReceivedInput(f.name, f), **where)))
-                for f in card['uploads']]
-    sources += [(os.path.basename(p), (lambda p=p: add_file_to_rag(user, p, **where)))
-                for p in card['paths']]
-    if url:
-        sources.append((url, lambda: add_url_to_rag(user, url, **where)))
     if not sources:
         return JsonResponse({'error': "Rien à ajouter : saisissez un texte, déposez un document "
                                       "ou donnez l'adresse d'une page."}, status=400)
-    for label, add in sources:
-        res = add()
-        if res.get('erreur'):
-            rejected.append(f"{label} : {res['erreur']}")
-            status = res.get('status', 400)
-        else:
-            res.pop('status', None)
-            done.append(dict(res, source=label))
-    if not done:
-        return JsonResponse({'error': ' ; '.join(rejected)}, status=status)
-    body = {'added': done}
-    if rejected:
-        body['warning'] = 'Non ajouté — ' + ' ; '.join(rejected)
+    res = add_sources_to_rag(user, sources, **where)
+    if not res['added']:
+        return JsonResponse({'error': ' ; '.join(res['rejected'])}, status=res['status'])
+    body = {'added': res['added']}
+    if res['rejected']:
+        body['warning'] = 'Non ajouté — ' + ' ; '.join(res['rejected'])
     return JsonResponse(body)
 
 

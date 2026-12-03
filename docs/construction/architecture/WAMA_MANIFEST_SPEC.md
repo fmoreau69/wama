@@ -416,7 +416,8 @@ Writer (alors « Editor ») rédige le fond PUIS le met en forme.
   `CARD_DESIGN §11.11`). Une app qui lit son texte d'un fichier comme d'une saisie le DÉCLARE
   par la capacité `has_text_file_input` (le Translator, comme le synthesizer) ;
 - sa **consigne** par une cible de `PROMPT_TARGETS` (facette `prompts`) : `kind: 'intent'` et
-  `reference_field` — le pipeline de prompts comprend le document de référence ;
+  `reference_field` (un champ, un port, ou une liste des deux depuis le 2026-12-03 : la référence ET le
+  contexte de la card) — le pipeline de prompts comprend le document de référence ;
 - ~~son **traitement** en **un seul process** (`§10.6` 11) : une glu qui rédige puis met en
   forme~~ — ⚠ **corrigé le 2026-10-05** : le Writer a DEUX process sur le patron du composer
   (`write` → le fond dans `draft_file`, `layout` → le HTML avec le port `reference_layout`),

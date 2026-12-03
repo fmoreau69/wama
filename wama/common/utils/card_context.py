@@ -13,8 +13,10 @@ celle des fichiers de référence d'une consigne (`reference_comprehension.compr
 de la PromptPipeline) : texte d'un document, description d'une image, budget par fichier et global,
 un fichier illisible ignoré, ce qui est pris dit en console — une seule règle pour « des fichiers
 joints à un appel » (revérification du 2026-12-02 : la première version la recopiait). Un process
-d'analyse (le résumé et la cohérence du Describer, premier client) demande `card_context(élément)`
+d'analyse (ceux du Describer, premier client, sauf la transcription) demande `card_context(élément)`
 et passe son texte à la fonction de `llm_utils` qui l'appelle (`context=`, `llm_utils.with_context`).
+Une app née d'un manifeste (le Writer) le lit par sa consigne : `reference_field` d'une cible de
+`PROMPT_TARGETS`, sous la même règle d'emploi (`llm_utils.CONTEXT_RULE`).
 Il ne connaît aucune app : les ports lus sont ceux que le vocabulaire marque `context` et que le
 modèle de l'élément range.
 """

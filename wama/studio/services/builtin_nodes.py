@@ -237,26 +237,31 @@ def _sink_rag(user, incoming, params, run_id):
     L'ordre est celui du gestionnaire de fichiers (`add_file_to_rag`) : la sortie d'un ÉLÉMENT
     d'app entre comme l'élément (`<app>:<pk>`, son texte tel que l'app l'a produit — le geste du
     menu « … ») ; un texte sans élément, comme un texte ; un fichier, s'il est un document texte.
+    L'aiguillage est celui de la card de « Mon RAG » (`add_sources_to_rag`) ; ici un refus fait
+    échouer le nœud — un graphe ne se dit pas réussi quand une de ses sorties n'est pas rangée —,
+    en disant aussi ce qui est entré.
     Le niveau est le défaut du profil, comme au menu de la card : il se change sur « Mon RAG »."""
     from wama.common.memory import index
     from .entries import is_text_value
     if not incoming:
         raise ValueError("Nœud « Ajouter au RAG » : aucune entrée reçue (connectez un nœud amont).")
-    notes = []
+    sources = []
     for item in incoming:                 # chaque entrée reçue, jamais la seule première
         if item.get('is_frame') or item.get('is_lots') or item.get('is_card'):
             raise ValueError("Nœud « Ajouter au RAG » : le RAG ne prend que du texte — une donnée "
                              "typée ou une card d'entrée n'en sont pas.")
         if item.get('app') and item.get('item_id'):
-            res = index.add_item_to_rag(user, item['app'], item['item_id'])
+            sources.append({'item': (item['app'], item['item_id'])})
         elif is_text_value(item):
-            res = index.add_text_to_rag(user, str(item['value']),
-                                        source_ref=f"Studio — exécution n° {run_id}")
+            sources.append({'text': str(item['value']),
+                            'source_ref': f"Studio — exécution n° {run_id}"})
         else:
-            res = index.add_file_to_rag(user, str(item['value']))
-        if res.get('erreur'):
-            raise ValueError(f"Nœud « Ajouter au RAG » : {res['erreur']}")
-        notes.append(f"{res['fragments']} fragment(s), niveau {res['niveau']} ({res['etat']})")
+            sources.append({'path': str(item['value'])})
+    res = index.add_sources_to_rag(user, sources)
+    notes = [f"{r['fragments']} fragment(s), niveau {r['niveau']} ({r['etat']})" for r in res['added']]
+    if res['rejected']:
+        raise ValueError(f"Nœud « Ajouter au RAG » : {' ; '.join(res['rejected'])}"
+                         + (f" — déjà ajouté : {' ; '.join(notes)}" if notes else ''))
     return f"RAG : {' ; '.join(notes)} — vectorisé par la passe de nuit"
 
 

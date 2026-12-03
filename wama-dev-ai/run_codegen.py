@@ -704,7 +704,10 @@ def read_by_bricks(man: dict) -> set:
     de référence des cibles de prompt (`process_prompt_for`) et le curseur de type `intent`
     (`resolve_model_choice(item=…)`)."""
     body = (man or {}).get('body') or {}
-    refs = {t.get('reference_field') for t in (body.get('prompts') or {}).get('targets') or []}
+    refs = set()
+    for target in (body.get('prompts') or {}).get('targets') or []:
+        named = target.get('reference_field')          # un champ, un port, ou une liste des deux
+        refs |= {named} if isinstance(named, str) else set(named or [])
     intents = {f.get('name') for s in ((body.get('params') or {}).get('schemas') or {}).values()
                for f in s or [] if f.get('type') == 'intent'}
     return {n for n in refs | intents if n}
