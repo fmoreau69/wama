@@ -84,6 +84,22 @@ class MeasureTest(_WitnessSurface):
         self.assertEqual({'composer:musicgen-large'}, set(rows.values_list('model_key', flat=True)))
         self.assertEqual(0.0, rows.get(metric='wer').value)
 
+    def test_a_version_is_measured_for_itself_and_the_kept_measure_stays_the_card_s(self):
+        """2026-12-03 : the stored measure is the present result's. A version shown in the viewer is
+        measured when asked, against the card's reference, and writes nothing."""
+        import copy
+        from wama.common.models import ResultEvaluation
+        item = self._item('autre chose')
+        evaluation.attach_reference(SURFACE, [item], self._upload('le chat dort'))
+        kept = list(ResultEvaluation.objects.values_list('metric', 'value', 'measured_at'))
+        version = copy.copy(item)
+        version.prompt, version.model = 'le chat dort', 'composer:musicgen-large'
+        view = evaluation.version_evaluation(SURFACE, version)
+        self.assertEqual((0.0, 'composer:musicgen-large'), (view['metrics'][0]['value'], view['model_key']))
+        self.assertEqual(kept, list(ResultEvaluation.objects.values_list('metric', 'value', 'measured_at')))
+        version.prompt = ''
+        self.assertIsNone(evaluation.version_evaluation(SURFACE, version))
+
     def test_no_result_yet_means_no_measure(self):
         item = self._item(prompt='')
         evaluation.attach_reference(SURFACE, [item], self._upload('texte'))

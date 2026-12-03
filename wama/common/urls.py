@@ -11,6 +11,7 @@ from .utils import preview_utils
 from .utils import detail_registry
 from . import scene_views
 from . import surface_views
+from . import version_views
 from . import views
 from . import panel_views
 from .vectors import views as vector_views
@@ -35,6 +36,12 @@ urlpatterns = [
     # `set_card_active`, adressé comme l'aperçu.
     path('api/card/<str:app_name>/<item:pk>/active/', preview_utils.card_active,
          name='api_card_active'),
+    # Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat, supprimer
+    # une version ; on les regarde par l'aperçu et les infos (`?version=N`).
+    path('api/card/<str:app_name>/<item:pk>/versions/', version_views.keep_card_version,
+         name='api_card_version_keep'),
+    path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/delete/',
+         version_views.delete_card_version, name='api_card_version_delete'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

@@ -227,58 +227,14 @@ def evaluate(surface: str, item) -> List:
     if spec is None or item is None:
         return []
     try:
-        reference = getattr(item, spec.reference_field, None)
-        hypothesis = spec.result_text(item)
-        if not reference or not getattr(reference, 'name', '') or hypothesis is None:
+        measures = _measures(spec, item)
+        if measures is None:
             clear(surface, item)
             return []
-        path = reference.path
-        reference_text, reading = spec.read_reference(path)
-        kept_segments, reading = _restricted(spec, item, reading)
-        if kept_segments is not None:
-            hypothesis = ' '.join((s.get('text') or '').strip() for s in kept_segments).strip()
-        sha = _file_sha256(path)
-        name = os.path.basename(reference.name)
-        model_key = spec.model_key(item) or ''
-        language = (spec.language(item) or '') if spec.language else ''
-
         from wama.common.models import ResultEvaluation
-        written = []
-        text_metrics = _text_metrics()
-        segment_metrics = _segment_metrics()
-        segments = None
-        for metric in spec.metrics:
-            common = {'user': getattr(item, 'user', None), 'direction': 'lower',
-                      'reference_sha256': sha, 'reference_name': name}
-            if metric in text_metrics:
-                measure = text_metrics[metric][1](reference_text, hypothesis,
-                                                  language=language or None)
-                defaults = {**common, 'model_key': model_key, 'protocol': spec.protocol,
-                            'detail': {**measure.as_dict(), 'reading': reading,
-                                       'language': language}}
-            else:
-                # Une métrique à segments qui échoue n'emporte pas les autres (best-effort).
-                try:
-                    if segments is None:
-                        segments = (spec.read_reference_segments(path),
-                                    kept_segments if kept_segments is not None
-                                    else spec.result_segments(item) or [])
-                    measure = segment_metrics[metric][1](*segments, language=language or None)
-                except Exception as exc:
-                    logger.warning('[evaluation] %s %s#%s impossible : %s',
-                                   metric, surface, item.pk, exc)
-                    measure = None
-                if measure is None:          # sans objet : sortie non diarisée, pas de temps…
-                    continue
-                speaker_key = (spec.segment_model_key(item) if spec.segment_model_key
-                               else model_key) or model_key
-                defaults = {**common, 'model_key': speaker_key, 'protocol': spec.segment_protocol,
-                            'detail': {**measure.as_dict(), 'reading': reading,
-                                       'language': language, 'result_model_key': model_key}}
-            row, _ = ResultEvaluation.objects.update_or_create(
-                app=surface, object_type=type(item).__name__, object_id=item.pk, metric=metric,
-                defaults={**defaults, 'value': measure.rate})
-            written.append(row)
+        written = [ResultEvaluation.objects.update_or_create(
+            app=surface, object_type=type(item).__name__, object_id=item.pk, metric=metric,
+            defaults=fields)[0] for metric, fields in measures]
         # Une métrique qui n'est plus déclarée — ou plus mesurable (diarisation retirée à la
         # relance) — ne doit pas survivre à côté des autres.
         _rows_of(surface, item).exclude(metric__in=[r.metric for r in written]).delete()
@@ -287,6 +243,81 @@ def evaluate(surface: str, item) -> List:
         logger.warning('[evaluation] mesure %s#%s impossible : %s',
                        surface, getattr(item, 'pk', '?'), exc)
         return []
+
+
+def version_evaluation(surface: str, version) -> Optional[dict]:
+    """La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
+    faite à la demande : `ResultEvaluation` ne garde que celle du résultat présent. Rien n'est écrit. None :
+    ni référence, ni résultat à mesurer."""
+    spec = evaluation_spec(surface)
+    measures = _measures(spec, version) if spec is not None else None
+    if not measures:
+        return None
+    from django.utils import timezone
+
+    from wama.common.models import ResultEvaluation
+    now = timezone.now()
+    return _measure_view(spec, [ResultEvaluation(metric=metric, measured_at=now, **fields)
+                                for metric, fields in measures], checks=[])
+
+
+def has_reference(surface: str, item) -> bool:
+    """La card porte-t-elle une référence contre laquelle la mesurer ?"""
+    spec = evaluation_spec(surface)
+    return bool(spec and getattr(getattr(item, spec.reference_field, None), 'name', ''))
+
+
+def _measures(spec: EvaluationSpec, item) -> Optional[list]:
+    """`[(métrique, champs de sa ligne)]` du résultat que porte `item`, mesuré contre sa référence ; None
+    sans référence ou sans résultat. Ne lit ni n'écrit la base : une card ou l'une de ses versions."""
+    reference = getattr(item, spec.reference_field, None)
+    hypothesis = spec.result_text(item)
+    if not reference or not getattr(reference, 'name', '') or hypothesis is None:
+        return None
+    path = reference.path
+    reference_text, reading = spec.read_reference(path)
+    kept_segments, reading = _restricted(spec, item, reading)
+    if kept_segments is not None:
+        hypothesis = ' '.join((s.get('text') or '').strip() for s in kept_segments).strip()
+    sha = _file_sha256(path)
+    name = os.path.basename(reference.name)
+    model_key = spec.model_key(item) or ''
+    language = (spec.language(item) or '') if spec.language else ''
+
+    measures = []
+    text_metrics = _text_metrics()
+    segment_metrics = _segment_metrics()
+    segments = None
+    for metric in spec.metrics:
+        common = {'user': getattr(item, 'user', None), 'direction': 'lower',
+                  'reference_sha256': sha, 'reference_name': name}
+        if metric in text_metrics:
+            measure = text_metrics[metric][1](reference_text, hypothesis,
+                                              language=language or None)
+            defaults = {**common, 'model_key': model_key, 'protocol': spec.protocol,
+                        'detail': {**measure.as_dict(), 'reading': reading,
+                                   'language': language}}
+        else:
+            # Une métrique à segments qui échoue n'emporte pas les autres (best-effort).
+            try:
+                if segments is None:
+                    segments = (spec.read_reference_segments(path),
+                                kept_segments if kept_segments is not None
+                                else spec.result_segments(item) or [])
+                measure = segment_metrics[metric][1](*segments, language=language or None)
+            except Exception as exc:
+                logger.warning('[evaluation] %s %s#%s impossible : %s',
+                               metric, spec.surface, item.pk, exc)
+                measure = None
+            if measure is None:          # sans objet : sortie non diarisée, pas de temps…
+                continue
+            speaker_key = (spec.segment_model_key(item) if spec.segment_model_key
+                           else model_key) or model_key
+            defaults = {**common, 'model_key': speaker_key, 'protocol': spec.segment_protocol,
+                        'detail': {**measure.as_dict(), 'reading': reading,
+                                   'language': language, 'result_model_key': model_key}}
+        measures.append((metric, {**defaults, 'value': measure.rate}))
+    return measures
 
 
 # ── Lecture (interface) ─────────────────────────────────────────────────────────────────────
@@ -347,6 +378,11 @@ def item_evaluation(surface: str, item) -> Optional[dict]:
             return {'reference_name': os.path.basename(reference.name), 'metrics': [],
                     'pending': True, 'checks': checks}
         return _checks_only(checks)
+    return _measure_view(spec, rows, checks)
+
+
+def _measure_view(spec: EvaluationSpec, rows: list, checks: list) -> dict:
+    """Des lignes de mesure (`ResultEvaluation`, gardées ou non) à ce que dessine la face « Évaluation »."""
     labels = _all_metrics()
     # Le modèle de la card est celui des mesures de TEXTE ; une mesure de diarisation est rangée
     # sous le diariseur (`segment_model_key`) et ne doit pas renommer la card.

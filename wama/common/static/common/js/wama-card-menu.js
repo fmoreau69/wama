@@ -622,6 +622,26 @@
         };
     }
 
+    /**
+     * VERSIONS (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder le résultat d'une card finie, ou le
+     * garder puis la relancer. Un choix EXPLICITE : ↻ seul remplace le résultat, comme avant.
+     */
+    function versionEntries(card) {
+        var coords = global.WamaShare && WamaShare.coordonnees(card);
+        if (!global.WamaCardVersions || !coords || !card.dataset.id
+            || String(card.dataset.status || '').toUpperCase() !== 'SUCCESS') return [];
+        var entries = [{ icone: 'fas fa-bookmark', libelle: 'Garder cette version',
+                         agir: function () { WamaCardVersions.keep(coords).catch(function () {}); } }];
+        var again = card.querySelector('.wama-cycle-btn[data-cycle-action="restart"]:not([data-process])');
+        if (again) {
+            entries.push({ icone: 'fas fa-clock-rotate-left', libelle: 'Garder cette version et relancer',
+                agir: function () {
+                    WamaCardVersions.keep(coords).then(function () { again.click(); }, function () {});
+                } });
+        }
+        return entries;
+    }
+
     var REREAD_AFTER_MS = 400;         // une rafale de cards remplacées, puis UNE relecture
 
     /** Lit les cards dérivées DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
@@ -813,6 +833,7 @@
         if (!estLot && !recue && cibles.length === 1) {
             var activeEntry = cardActiveEntry(card, d);
             if (activeEntry) entrees.push(activeEntry);
+            versionEntries(card).forEach(function (entry) { entrees.push(entry); });
         }
 
         if (d.dndRemoveUrl && dansUnLot.length) {

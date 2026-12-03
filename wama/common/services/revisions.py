@@ -323,7 +323,10 @@ def keep_version(app_id: str, item, *, user=None):
     relance. Un état retouché depuis sans trace reçoit la sienne. Rend la révision.
 
     Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface."""
+    from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.file_references import relocated_list
+    if getattr(item, 'status', None) in OPEN_STATES:
+        raise ValueError("Cette card est en cours de traitement : son résultat est en train de changer.")
     fields = result_fields(app_id, item, _noted_fields(app_id, item))
     if not fields:
         raise ValueError("Cette card n'a pas encore de résultat à garder.")
@@ -877,13 +880,6 @@ def versions_of(app_id: str, item) -> list:
                 .select_related('user'))
 
 
-def shown_version(app_id: str, item, number: int):
-    """Le numéro de la version à qui appartient le résultat PRÉSENT de la card, s'il est gardé : c'est la
-    dernière révision, et elle est une version."""
-    last = current_revision(app_id, item)
-    return last is not None and last.number == number and number in version_numbers(app_id, item)
-
-
 def item_at(app_id: str, item, number: int):
     """`item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
     contenu et les réglages de cette version. L'aperçu, le détail et la mesure communs le lisent comme ils
@@ -895,6 +891,8 @@ def item_at(app_id: str, item, number: int):
     import copy
 
     from django.db.models import FileField
+
+    from wama.common.services.process_pipeline import PRELOADED
     contents = _kept_contents(app_id, item)
     if number not in {n for n, _field in contents}:
         raise LookupError(f"La card n'a pas de version {number}.")
@@ -902,6 +900,10 @@ def item_at(app_id: str, item, number: int):
     shown = copy.copy(item)
     shown._state = copy.copy(item._state)
     shown.save = shown.delete = _read_only
+    shown.version_shown = revision
+    # Les lignes des process sont celles du DERNIER passage : ses modèles et ses mesures n'ont rien à
+    # dire d'une version (`AppPipeline.rows` les lit ici avant la base).
+    setattr(shown, PRELOADED, [])
     columns = {f.name: f for f in type(item)._meta.concrete_fields}
     for name, value in (revision.settings or {}).items():
         if name in columns and not columns[name].is_relation and not isinstance(columns[name], FileField):
@@ -927,6 +929,28 @@ def item_at(app_id: str, item, number: int):
 
 def _read_only(*_args, **_kwargs):
     raise RuntimeError("Une version se regarde : elle ne s'enregistre pas et ne s'efface pas comme une card.")
+
+
+def version_rows(app_id: str, item) -> list:
+    """Les versions de `item` telles qu'on les LISTE — le volet, l'assistant : numéro, date, origine,
+    auteur, modèles employés, publiée, et si le résultat présent de la card est celui-là."""
+    from wama.common.models import ItemRevision
+    from wama.common.utils.card_chips import catalog_names
+    # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
+    found = versions_of(app_id, item) if isinstance(item.pk, int) else []
+    if not found:
+        return []
+    labels = dict(ItemRevision.ORIGIN_CHOICES)
+    names = catalog_names({key for revision in found for key in revision.model_keys or []})
+    present = current_revision(app_id, item)
+    return [{'number': r.number,
+             'created_at': r.created_at.isoformat(),
+             'origin': r.origin,
+             'origin_label': str(labels.get(r.origin, r.origin)),
+             'user': (r.user.get_full_name() or r.user.username) if r.user else '',
+             'models': [names.get(key) or key for key in r.model_keys or []],
+             'published': r.published_at is not None,
+             'current': r.number == present.number} for r in found]
 
 
 def delete_version(app_id: str, item, number: int) -> None:

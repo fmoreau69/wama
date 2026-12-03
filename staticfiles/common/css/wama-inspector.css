@@ -306,6 +306,14 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
 /* ── Sections de la face Infos (18/08, demande Fabien) — miroir de l'anatomie card v3 §11
    (Entrée / Réglages / Sortie) : libellé identique au .wcv3-lbl des cards « Affinée ». */
 .wama-insp-sec { margin-bottom: .45rem; }
+/* Versions gardées de la card (`wama-card-versions.js`) : une ligne par version, celle qu'on regarde marquée. */
+.wama-version-row { display: flex; align-items: center; gap: .4rem; border-radius: .25rem;
+  border-left: 2px solid transparent; }
+.wama-version-row.is-shown { border-left-color: var(--bs-info); background: var(--bs-tertiary-bg); }
+.wama-version-pick { flex: 1; min-width: 0; text-align: left; background: none; border: 0;
+  padding: .2rem .4rem; font-size: .74rem; color: var(--bs-secondary-color); }
+.wama-version-pick:hover { background: var(--bs-tertiary-bg); }
+.wama-version-pick b { color: var(--bs-emphasis-color); }
 .wama-insp-sec-lbl {
   display: block;
   font-size: .62rem;

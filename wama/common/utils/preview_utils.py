@@ -828,7 +828,8 @@ def _score_face(app_name, instance, side, data, input_data, output_data):
     if follows not in [a['key'] for a in audios]:
         follows = ''
     field = data.get('field')
-    found = _score_surface(app_name, instance, field)
+    # Une VERSION se lit : la page d'édition, elle, écrirait la partition présente de la card.
+    found = None if getattr(instance, 'version_shown', None) else _score_surface(app_name, instance, field)
     edit_url = ''
     if found is not None and field in tuple(found.fields) + tuple(found.also_edits):
         from django.urls import reverse
@@ -971,7 +972,9 @@ def _process_faces(app_name, instance, request, input_data, output_data) -> dict
             data = _process_face(app_name, pipeline, spec, instance, request, input_data)
             # Les briques que la page pose aussi dans cet onglet (`BrickSlot.face`) : le mixeur des
             # pistes séparées du composer sur la face de sa séparation.
-            bricks = _brick_face(app_name, instance, spec.key) if data else None
+            # Une VERSION se regarde : ces briques éditent la card, elles n'y sont pas montées.
+            bricks = (_brick_face(app_name, instance, spec.key)
+                      if data and not getattr(instance, 'version_shown', None) else None)
             if bricks:
                 data = {**data, 'bricks': bricks}
         except Exception as exc:
@@ -986,6 +989,35 @@ def _process_faces(app_name, instance, request, input_data, output_data) -> dict
                             'icon': FACE_ICONS.get(pipeline.output_type(spec), FACE_ICON_DEFAULT)},
                            data)
     return faces
+
+
+def at_version(request, app_name, instance):
+    """`(élément, None)` — l'élément tel qu'il était à la version `?version=N` (`revisions.item_at`,
+    2026-12-03), ou tel quel sans ce paramètre ; `(None, 404)` quand il n'a pas cette version. L'aperçu et
+    les infos lisent la version comme ils lisent la card."""
+    number = request.GET.get('version') or ''
+    if not number:
+        return instance, None
+    from wama.common.services.revisions import item_at
+    try:
+        return item_at(app_name, instance, int(number)), None
+    except (ValueError, LookupError):
+        return None, HttpResponseNotFound("Cette card n'a pas cette version.")
+
+
+def _version_evaluation_face(app_name, instance, asked):
+    """La face « Évaluation » d'une VERSION : sa mesure contre la référence de la card, faite quand on la
+    demande (`asked`) — la mesure gardée est celle du résultat présent, elle ne dirait rien d'elle."""
+    from wama.common.services.result_evaluation import (evaluation_text, has_reference,
+                                                        version_evaluation)
+    if not has_reference(app_name, instance):
+        return {}
+    meta = {'key': 'evaluation', 'label': 'Évaluation', 'icon': 'fa-scale-balanced'}
+    measure = version_evaluation(app_name, instance) if asked else None
+    return {'evaluation': (meta, {'name': 'Évaluation', 'mime_type': 'text/plain',
+                                  'content': (evaluation_text(measure) if measure else
+                                              "Ce résultat ne se mesure pas contre la référence."),
+                                  'evaluation': measure})}
 
 
 def _evaluation_face(app_name, instance):
@@ -1229,6 +1261,12 @@ def unified_preview(request, app_name: str, pk: int):
     instance, refusal = _viewed_item(request, app_name, pk)
     if refusal is not None:
         return refusal
+    # `?version=N` (2026-12-03) : la card telle qu'elle était. Ce qui AGIT sur la card ou ne parle que
+    # de son état présent n'y est pas : Pendant, téléchargements, marques, pages d'édition.
+    instance, refusal = at_version(request, app_name, instance)
+    if refusal is not None:
+        return refusal
+    version = getattr(instance, 'version_shown', None)
 
     # Get preview data using the registered adapter
     try:
@@ -1244,7 +1282,8 @@ def unified_preview(request, app_name: str, pk: int):
         # RÉSULTAT (clé canonique result_file du detail) ; méta `sides` additive pour que
         # l'inspecteur affiche le toggle [Entrée|Sortie] (+ slider comparatif si comparable).
         output_data = _output_preview_data(app_name, instance, request)
-        during_data = _during_preview_data(app_name, instance, request)   # chantier 2 (PENDANT)
+        during_data = (None if version else
+                       _during_preview_data(app_name, instance, request))   # chantier 2 (PENDANT)
         has_input = bool(preview_data and not preview_data.get('error'))
         has_output = bool(output_data)
         # Faces ENTRE Entrée et Sortie : les PROCESS du pipeline de la card (2026-10-12) —
@@ -1254,12 +1293,13 @@ def unified_preview(request, app_name: str, pk: int):
         # … et APRÈS la Sortie, ce qui la mesure (l'évaluation contre la référence). Une face
         # ou un menu qui casse n'emporte pas le reste de l'aperçu.
         try:
-            after = _evaluation_face(app_name, instance)
+            after = (_version_evaluation_face(app_name, instance, request.GET.get('side') == 'evaluation')
+                     if version else _evaluation_face(app_name, instance))
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : face Évaluation indisponible : {exc}")
             after = {}
         try:
-            downloads = _downloads(app_name, instance, has_output)
+            downloads = _downloads(app_name, instance, has_output and not version)
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : téléchargements indisponibles : {exc}")
             downloads = []
@@ -1283,7 +1323,7 @@ def unified_preview(request, app_name: str, pk: int):
             'downloads': downloads,
             # PENDANT : l'app sait-elle montrer sa sortie EN CONSTRUCTION (capacité) vs a-t-elle
             # un partiel MAINTENANT
-            'during_capable': app_supports_during_preview(app_name),
+            'during_capable': not version and app_supports_during_preview(app_name),
             'has_during': bool(during_data),
         }
         side = (request.GET.get('side') or 'input').lower()
@@ -1319,7 +1359,7 @@ def unified_preview(request, app_name: str, pk: int):
         # qui montre l'AXE de la card (le média de son entrée), les pistes que son app déclare —
         # sous les clés que lit la route de marques de l'élément (`unified_marks`, 2026-11-28).
         shown = _media_rel(data.get('url')) if data.get('url') else None
-        if shown:
+        if shown and not version:
             from wama.common.utils.media_marks import card_face_marks
             entered = _media_rel(preview_data.get('url')) if has_input else None
             marks = card_face_marks(instance, shown, axis=shown == entered,
@@ -1336,6 +1376,8 @@ def unified_preview(request, app_name: str, pk: int):
         _add_server_peaks(data, poll=bool(request.GET.get('poll')))
         with_playback_copy(data, request)
         data['sides'] = sides
+        if version:
+            data['version'] = version.number
         return JsonResponse(data)
     except Exception as e:
         logger.error(f"Error generating preview for {app_name}/{pk}: {e}")

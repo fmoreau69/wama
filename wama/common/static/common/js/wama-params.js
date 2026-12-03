@@ -3521,6 +3521,34 @@
       if (old) old.replaceWith(foot);
     }
 
+    // « Garder la version actuelle » (2026-12-03) : au-dessus d'« Enregistrer et relancer », pour une card
+    // qui a un résultat. Décochée : une relance le remplace, sauf choix explicite de l'utilisateur.
+    function keepVersionChoice(modal, card) {
+      const foot = modal.querySelector('.modal-footer');
+      const coords = card && global.WamaShare && WamaShare.coordonnees(card);
+      if (!foot || !foot.querySelector('.save-and-restart-btn') || !coords || !global.WamaCardVersions
+          || String(card.dataset.status || '').toUpperCase() !== 'SUCCESS') return;
+      const label = document.createElement('label');
+      label.className = 'small d-flex align-items-center justify-content-end gap-2 px-3 py-2 wama-keep-version';
+      label.title = 'Le résultat présent reste lisible dans le volet de la card, section « Versions »';
+      label.innerHTML = '<input type="checkbox" class="form-check-input mt-0">'
+        + '<span>Si je relance, garder la version actuelle</span>';
+      label._coords = coords;
+      foot.parentNode.insertBefore(label, foot);
+    }
+
+    // Enregistre — après avoir GARDÉ la version, quand la case le demande avant une relance. Une version
+    // non gardée est dite par `keep` : on n'enregistre ni ne relance rien.
+    function keepThenSave(modal, host, data, restart) {
+      const choice = restart && modal.querySelector('.wama-keep-version');
+      const box = choice && choice.querySelector('input');
+      if (!box || !box.checked) { doSave(modal, host, data, restart); return; }
+      WamaCardVersions.keep(choice._coords).then(function () {
+        box.checked = false;
+        doSave(modal, host, data, restart);
+      }, function () {});
+    }
+
     function build(data) {
       const res = renderSettingsModal({
         id: cfg.id, title: cfg.title, titleIcon: cfg.titleIcon,
@@ -3536,6 +3564,7 @@
         const group = card && card.closest ? card.closest('.batch-group[data-batch-id]') : null;
         if (group) batchAlignment(host, group, card);
         setInapplicable(host, card);
+        keepVersionChoice(modal, card);
       }
       if (typeof cfg.decorate === 'function') cfg.decorate(host, data || {}, res);
 
@@ -3544,7 +3573,7 @@
       modal.addEventListener('click', function (e) {
         const save = e.target.closest('.save-settings-btn');
         const restart = e.target.closest('.save-and-restart-btn');
-        if (save || restart) doSave(modal, host, data || {}, !!restart);
+        if (save || restart) keepThenSave(modal, host, data || {}, !!restart);
       });
 
       // Fermée, la modale QUITTE la page (2026-10-21, card 1532 de l'avatarizer). Ses champs

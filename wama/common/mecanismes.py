@@ -1055,9 +1055,15 @@ MECHANISMS = (
               "du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de "
               "`RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture "
               "posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. "
-              "Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) GARDE la copie "
-              "des fichiers de ses révisions, qui vivent autant que sa card (2026-12-02, décisions de "
-              "Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card "
+              "⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le "
+              "CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de "
+              "réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour "
+              "toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la "
+              "mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du "
+              "volet, absente quand la card n'en a pas (`version_views.py`). "
+              "Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la "
+              "copie de travail de son DERNIER état. Les versions vivent autant que leur card "
+              "(2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card "
               "garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la "
               "révision dit « fichier purgé » ; une card supprimée emporte ses versions "
               "(`forget`) (`KeptOutputsMixin`, liste "
@@ -1065,15 +1071,16 @@ MECHANISMS = (
               "DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections "
               "des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, "
               "`kept_value` ; sans déclaration d'app) : la brique « Versions » la "
-              "reprend comme un fichier gardé — et un résultat texte d'un PROCESS aussi (2026-12-02, "
-              "`result_values` : la passe d'avant se relit). La révision note le RÉSULTAT : les "
+              "reprend comme un fichier gardé. La révision note le RÉSULTAT : les "
               "champs que la spec de détail nomme résultat, les champs CONTENU que la glu a "
               "écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare "
               "de sa sortie (`result_fields`, `fingerprint_references`). "
-              "⏳ Restaurer d'un geste, les dix apps, volet Historique : marches suivantes",
+              "⏳ Remettre une version en résultat présent, la télécharger, le geste de lot",
               'wama/common/services/revisions.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md §7.1',
-              annexes=('wama/common/tests/tests_kept_revision_outputs.py',)),
+              annexes=('wama/common/tests/tests_kept_revision_outputs.py',
+                       'wama/common/version_views.py',
+                       'wama/common/static/common/js/wama-card-versions.js')),
     Mechanism('item_sharing', "Partage d'un élément ou d'un lot (1ʳᵉ interface)",
               "LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` "
               "disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). "

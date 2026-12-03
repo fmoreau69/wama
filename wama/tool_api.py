@@ -3684,7 +3684,7 @@ def _foreign_item(user, instance, owner_field: str = 'user'):
 
 
 @tool_effect(READ)
-def get_item_detail(user, app: str, pk: int) -> dict:
+def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
     """
     Everything known about ONE item, in the canonical schema — exactly what the user sees in
     the right-hand inspector, and, while it waits, its place in the GPU queue.
@@ -3700,6 +3700,7 @@ def get_item_detail(user, app: str, pk: int) -> dict:
     Args:
         app: app id the item belongs to (as returned by `list_my_items`).
         pk:  item id.
+        version: a kept version's number (`list_item_versions`) to see the item as it was then.
 
     Returns:
         {"app","id","detail":{…},"raw":{"status","progress","created_at"},"queue"?:{…}}
@@ -3720,6 +3721,12 @@ def get_item_detail(user, app: str, pk: int) -> dict:
 
     if refusal := _foreign_item(user, instance):
         return refusal
+    if version:
+        from wama.common.services.revisions import item_at
+        try:
+            instance = item_at(app, instance, int(version))
+        except LookupError as absent:
+            return {'error': str(absent), 'app': app, 'id': pk}
 
     try:
         detail = entry['adapter'](instance)
@@ -3766,7 +3773,7 @@ def _url_relative(valeur):
 
 @tool_effect(READ)
 def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str = '',
-                     look: bool = False, question: str = '') -> dict:
+                     look: bool = False, question: str = '', version: int = 0) -> dict:
     """
     Look at what an item actually holds — the SAME faces the user sees on the card, in the
     right panel and in the viewer: the file it started from, each step of its pipeline, what it
@@ -3787,6 +3794,8 @@ def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str 
         variant:  for 'during' only — one of the `variants` it lists (e.g. detection / blur).
         look:     true = describe the image(s) of this face with the vision model.
         question: what to look for, in the user's language (with look=true).
+        version:  a kept version's number (`list_item_versions`) — its result, its steps, its
+                  evaluation; 0 = the item as it is now.
 
     Returns:
         {"app","id","side","sides":{…}, …preview payload with relative URLs…, "look"?}
@@ -3796,8 +3805,8 @@ def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str 
         return refusal
     side = (side or 'input').lower()
     if side == 'compare':
-        return _compare_preview(user, app, pk, look, question)
-    face = _preview_face(user, app, pk, side, variant)
+        return _compare_preview(user, app, pk, look, question, version)
+    face = _preview_face(user, app, pk, side, variant, version)
     if 'error' in face:
         from wama.common.utils.preview_utils import RESERVED_SIDES
         if side not in RESERVED_SIDES and face['error'] != 'forbidden':
@@ -3823,7 +3832,7 @@ def get_item_preview(user, app: str, pk: int, side: str = 'input', variant: str 
     return face
 
 
-def _preview_face(user, app: str, pk: int, side: str, variant: str = '') -> dict:
+def _preview_face(user, app: str, pk: int, side: str, variant: str = '', version: int = 0) -> dict:
     """UNE face de l'aperçu commun, telle que le volet la reçoit (URL rendues relatives)."""
     # ⭐ On RÉUTILISE l'endpoint de l'inspecteur au lieu de refaire sa logique : mêmes adapters,
     # MÊME contrôle de permission (`PreviewRegistry.check_permission`), même charge. C'est la
@@ -3833,7 +3842,8 @@ def _preview_face(user, app: str, pk: int, side: str, variant: str = '') -> dict
 
     from wama.common.utils.preview_utils import unified_preview
 
-    params = {'side': side, **({'variant': variant} if variant else {})}
+    params = {'side': side, **({'variant': variant} if variant else {}),
+              **({'version': int(version)} if version else {})}
     requete = RequestFactory(SERVER_NAME=_HOTE_SYNTHETIQUE).get('/', params)
     requete.user = user
     try:
@@ -3859,16 +3869,16 @@ def _preview_face(user, app: str, pk: int, side: str, variant: str = '') -> dict
     return charge
 
 
-def _compare_preview(user, app: str, pk: int, look: bool, question: str) -> dict:
+def _compare_preview(user, app: str, pk: int, look: bool, question: str, version: int = 0) -> dict:
     """Comparer, comme la visionneuse : la Sortie face à la face qui montre la SOURCE
     (`sides.compare_base` — l'entrée, ou l'entrée avec ses détections dessinées)."""
-    output = _preview_face(user, app, pk, 'output')
+    output = _preview_face(user, app, pk, 'output', version=version)
     if 'error' in output:
         return output
     sides = output.get('sides') or {}
     if output.get('side') != 'output':
         return {'error': f"Rien à comparer : {app}#{pk} n'a pas encore de sortie.", 'sides': sides}
-    base = _preview_face(user, app, pk, sides.get('compare_base') or 'input')
+    base = _preview_face(user, app, pk, sides.get('compare_base') or 'input', version=version)
     if 'error' in base:
         return base
     result = {'app': app, 'id': pk, 'side': 'compare', 'sides': sides,
@@ -4270,6 +4280,103 @@ def set_card_active(user, app: str, pk, active: bool) -> dict:
     except RuntimeError as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
     return {'app': app, 'id': pk, 'active': bool(active), 'changed': changed}
+
+
+def _versioned_item(user, app: str, pk, *, write: bool):
+    """`(item, None)` whose versions `user` may read (`write=False`) or change, else `(None, refusal)`."""
+    from wama.common.utils.preview_utils import PreviewRegistry
+    from wama.common.utils.scoping import can_edit
+    model = PreviewRegistry.get_model(app) if PreviewRegistry.is_registered(app) else None
+    if model is None:
+        return None, {'error': f"App inconnue : '{app}'."}
+    item = model.objects.filter(pk=pk).first()
+    if item is None:
+        return None, {'error': f"Élément #{pk} introuvable dans '{app}'."}
+    if write and not can_edit(user, item):
+        return None, {'error': 'forbidden', 'hint': "Cet élément n'est pas modifiable par ce compte."}
+    if not write and (refusal := _foreign_item(user, item)):
+        return None, refusal
+    return item, None
+
+
+@tool_effect(READ)
+def list_item_versions(user, app: str, pk: int) -> dict:
+    """
+    List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
+    hand). An item has none until someone keeps one — a relaunch alone keeps nothing. Look at one
+    with `get_item_preview(version=…)` or `get_item_detail(version=…)`.
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id.
+
+    Returns:
+        {"app","id","versions":[{"number","created_at","origin_label","user","models",
+        "published","current": whether it is the item's present result}]} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=False)
+    if refusal:
+        return refusal
+    from wama.common.services.revisions import version_rows
+    return {'app': app, 'id': pk, 'versions': version_rows(app, item)}
+
+
+@tool_effect(WRITE)
+def keep_item_version(user, app: str, pk: int) -> dict:
+    """
+    KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+    and models. Call it BEFORE relaunching an item when the user wants to keep what it holds now:
+    a relaunch replaces the result and keeps nothing by itself. Only when the user asks for it.
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id (a finished item).
+
+    Returns:
+        {"app","id","kept": version number,"versions":[…]} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=True)
+    if refusal:
+        return refusal
+    from wama.common.services.revisions import keep_version, version_rows
+    try:
+        kept = keep_version(app, item, user=user)
+    except ValueError as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+    return {'app': app, 'id': pk, 'kept': kept.number, 'versions': version_rows(app, item)}
+
+
+@tool_effect(DESTROY)
+def delete_item_version(user, app: str, pk: int, number: int, confirm: bool = False) -> dict:
+    """
+    DELETE one kept version of an item (not undoable): its content goes, the item and its present
+    result stay. Say which one, get the user's explicit agreement, then call with confirm=true.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        number: version number, as `list_item_versions` gives it.
+
+    Returns:
+        {"app","id","deleted": number,"versions": what remains} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=True)
+    if refusal:
+        return refusal
+    if not _truthy(confirm):
+        return _unconfirmed(f"Supprimer la version {number} de {app}#{pk}", app=app, id=pk, number=number)
+    from wama.common.services.revisions import delete_version, version_rows
+    try:
+        delete_version(app, item, int(number))
+    except LookupError as absent:
+        return {'app': app, 'id': pk, 'error': str(absent)}
+    return {'app': app, 'id': pk, 'deleted': int(number), 'versions': version_rows(app, item)}
 
 
 @tool_effect(READ)
@@ -6583,6 +6690,9 @@ TOOL_REGISTRY = {
     'get_file_marks':   get_file_marks,
     # Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, `card_activity`).
     'set_card_active':  set_card_active,
+    'list_item_versions': list_item_versions,
+    'keep_item_version': keep_item_version,
+    'delete_item_version': delete_item_version,
     # VERBES DE CYCLE — premières ÉCRITURES. 🔴 Transverses par leur nom, donc NI `tool_accessible`
     # NI `AppAccessMiddleware` ne les gardent : la garde d'app est écrite DANS leurs corps
     # (`_refus_app`). Ne jamais leur donner un nom d'app sans relire ce bloc.
@@ -8747,6 +8857,8 @@ ROUTE_TOOLS = {
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',
+    'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
+    'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`
     # The two RESULT ports of the card menu (2026-12-01, `WAMA_HARNESS §9` T2) : the tool posts the
     # route's view (`_result_gesture`), the one the creator already used for a NEW card.
     'common:api_result_reference': 'set_item_result_file',

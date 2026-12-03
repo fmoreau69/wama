@@ -280,6 +280,12 @@ Voir l'audit (transcriber `backend→engine` `audio→source_file` … ; reader 
 
 ---
 
+## Ajout au schéma canonique (2026-12-03) — `versions`
+
+`unified_detail` joint `versions` — `{rows, editable, url, shown}` — quand la card a des versions GARDÉES, et
+rien sinon (`common/version_views.version_panel`) : aucune déclaration d'app. Le volet les liste sous la Sortie ;
+`?version=N` rend les infos de la card telle qu'elle était. Règle et gestes : `WAMA_COLLABORATION §7.0`.
+
 ## Chips de la card ↔ section INFOS du volet, et format des DURÉES — chantier ouvert le 2026-11-19 ⏳
 
 > Fabien, 2026-11-19 : *« régler les écarts entre les chips affichées sur la card et celles qui

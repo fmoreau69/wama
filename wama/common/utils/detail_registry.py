@@ -614,7 +614,19 @@ def unified_detail(request, app_name: str, pk: int):
     if not can_view(instance, viewer):
         return HttpResponseForbidden("Accès refusé.")
 
+    # `?version=N` : les infos de la card telle qu'elle était à cette version (2026-12-03).
+    from wama.common.version_views import version_panel
+
+    from .preview_utils import at_version
+    shown, missing = at_version(request, app_name, instance)
+    if missing is not None:
+        return missing
+
     try:
-        return JsonResponse(entry['adapter'](instance))
+        detail = entry['adapter'](shown)
+        versions = version_panel(app_name, instance, viewer)
+        if versions:
+            detail = {**detail, 'versions': {**versions, 'shown': request.GET.get('version') or ''}}
+        return JsonResponse(detail)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

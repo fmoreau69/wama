@@ -243,6 +243,73 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                     item_at(app, live, kept.number)
         self.assertGreater(checked, 0, 'no adopter names a text result')
 
+    def test_the_page_and_the_assistant_keep_show_and_delete_a_version(self):
+        """The common routes and their twin tools (2026-12-03), for every app: a card without a version
+        says nothing of versions; a kept one is listed with the card's infos and read by the common
+        preview and infos at `?version=N`; only who may edit the card keeps or deletes."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from wama.tool_api import (delete_item_version, get_item_detail, get_item_preview,
+                                   keep_item_version, list_item_versions)
+        stranger = get_user_model().objects.create_user('versions_stranger', password='x')
+        # The app access of the account is another contract's matter.
+        access = mock.patch('wama.tool_api._refus_app', return_value=None)
+        access.start()
+        self.addCleanup(access.stop)
+        for app, model, values in self._named_results():
+            with self.subTest(app=app):
+                item = self._run(app, model, lambda item, ctx, m=model, v=values: (
+                    m.objects.filter(pk=item.pk).update(**v) and {}) or {})
+                detail = reverse('common:unified_detail', args=[app, item.pk])
+                preview = reverse('common:unified_preview', args=[app, item.pk])
+                keep = reverse('common:api_card_version_keep', args=[app, item.pk])
+                self.client.force_login(item.user)
+                self.assertNotIn('versions', self.client.get(detail).json())
+                self.assertEqual(404, self.client.get(preview + '?version=1').status_code)
+                self.client.force_login(stranger)
+                self.assertEqual(404, self.client.post(keep).status_code)
+                self.assertIn('error', keep_item_version(stranger, app, item.pk))
+
+                self.client.force_login(item.user)
+                number = self.client.post(keep).json()['kept']
+                model.objects.filter(pk=item.pk).update(status='RUNNING')
+                self.assertEqual(409, self.client.post(keep).status_code, 'a result being rewritten')
+                shown = self.client.get(f'{detail}?version={number}').json()
+                self.assertEqual([number], [v['number'] for v in shown['versions']['rows']])
+                self.assertEqual((str(number), True, keep), (
+                    shown['versions']['shown'], shown['versions']['editable'], shown['versions']['url']))
+                self.assertEqual('SUCCESS', shown['status'])
+                seen = self.client.get(f'{preview}?version={number}&side=output').json()
+                self.assertEqual((number, [], False), (
+                    seen['version'], seen['sides']['downloads'], seen['sides']['during_capable']))
+
+                rows = list_item_versions(item.user, app, item.pk)
+                self.assertEqual([number], [v['number'] for v in rows['versions']], rows)
+                self.assertNotIn('error', get_item_detail(item.user, app, item.pk, version=number))
+                self.assertEqual(number, get_item_preview(
+                    item.user, app, item.pk, side=seen['side'], version=number).get('version'))
+                self.assertTrue(delete_item_version(item.user, app, item.pk, number)['awaiting_confirmation'])
+                gone = self.client.post(reverse('common:api_card_version_delete', args=[app, item.pk, number]))
+                self.assertEqual([], gone.json()['versions'])
+                self.assertNotIn('versions', self.client.get(detail).json())
+
+    def test_the_infos_of_every_surface_answer_to_its_revisions(self):
+        """A surface (an app, or one of its domains) and the app id its tasks record under must name the
+        same card: the routes address a version by the surface."""
+        import ast
+        from pathlib import Path
+        from wama.common.utils.preview_registry import PreviewRegistry
+        for app, _model in _adopters():
+            for path in Path('wama', app).glob('*.py'):
+                for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                    if not (isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'run_item_task'):
+                        continue
+                    given = {k.arg: k.value for k in node.keywords}
+                    if isinstance(given.get('app_id'), ast.Constant) and isinstance(given.get('model'), ast.Name):
+                        surface = PreviewRegistry.get_model(given['app_id'].value)
+                        with self.subTest(path=str(path), app_id=given['app_id'].value):
+                            self.assertEqual(given['model'].id, surface and surface.__name__)
+
     def test_the_fingerprint_a_process_gives_of_its_output_is_kept_in_the_revision(self):
         """A result that is not one field (a transcript's text AND its speaker turns) is known by
         the fingerprint its glue already gives to make the downstream stale."""

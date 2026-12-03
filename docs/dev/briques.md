@@ -1628,11 +1628,11 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 ### Révisions d'un élément (historique DANS la card)
 
-Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) GARDE la copie des fichiers de ses révisions, qui vivent autant que sa card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé — et un résultat texte d'un PROCESS aussi (2026-12-02, `result_values` : la passe d'avant se relit). La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). ⏳ Restaurer d'un geste, les dix apps, volet Historique : marches suivantes
+Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. ⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du volet, absente quand la card n'en a pas (`version_views.py`). Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la copie de travail de son DERNIER état. Les versions vivent autant que leur card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé. La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). ⏳ Remettre une version en résultat présent, la télécharger, le geste de lot
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
-- **Module** : Révisions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
-- **API publique** (33) :
+- **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
+- **API publique** (38) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
   - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de son app. `{}` sans schéma.
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
@@ -1641,27 +1641,32 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `result_values(item, fields) -> dict` — `{champ: valeur}` des résultats de `fields` qui ne sont PAS des fichiers — ce que la révision
   - `fingerprint_references(fingerprints) -> list` — `[{process, path: '', sha256}]` des empreintes `{clé du process: empreinte}` que les process
   - `record_revision(app_id: str, item, *, origin: str='process', user=None, outcome=None, model_keys=None, instruction: str='', output_fields=None, values=None, fi…` — Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
-  - `keep_current_result(app_id: str, item) -> int` — Garde le résultat PRÉSENT d'une card qu'une relance va remplacer, s'il n'est dans aucune
-  - `keep_values(references: list, values) -> list` — Les références de sortie, celles des champs de `values` portant leur VALEUR (`VALUE_KEY`).
-  - `share_values(app_id: str, item, references: list) -> list` — Les références, une valeur INCHANGÉE remplacée par un renvoi (`VALUE_FROM`) à la révision qui
+  - `keep_version(app_id: str, item, *, user=None)` — GARDE l'état présent de `item` comme une VERSION — le choix explicite de l'utilisateur, avant une
+  - `keep_values(references: list, values, limit=MAX_KEPT_VALUE_CHARS) -> list` — Les références de sortie, celles des champs de `values` portant leur VALEUR (`VALUE_KEY`).
+  - `share_values(app_id: str, item, references: list, before=None) -> list` — Les références, une valeur INCHANGÉE remplacée par un renvoi (`VALUE_FROM`) à la révision qui
   - `kept_value(app_id: str, item, number: int, field: str) -> tuple` — `(gardée, valeur)` du champ de donnée `field` à la révision `number` — `(False, None)`
   - `last_kept_value(app_id: str, item, field: str) -> tuple` — `(gardée, valeur)` de la DERNIÈRE révision qui garde la valeur de `field` — ce à quoi un
   - `keeps_value(revision, field: str) -> bool` — La révision garde-t-elle la valeur du champ de donnée `field` (chez elle, ou par renvoi) ?
   - `prune_values(app_id: str, item, keep: int=0) -> int` — Ne garde que les VALEURS des `keep` dernières versions et des publiées (`_within`) ; au-delà la
   - `apply_limit(app_id: str, item) -> None` — Applique à `item` la limite de versions de son PROPRIÉTAIRE (`accounts.limits`) — son choix
   - `forget(item) -> int` — Une card supprimée emporte ses VERSIONS (2026-12-02) : elles portent le contenu de ses
-  - `keep_outputs(app_id: str, fields=None, *, keep=None) -> None` — Déclare que `app_id` GARDE les fichiers de ses révisions. Son modèle d'élément hérite
+  - `keep_outputs(app_id: str, fields=None, *, keep=None) -> None` — Déclare que `app_id` garde la copie de ses sorties SANS QU'ON LE DEMANDE : celle du dernier état
   - `keeps_outputs(app_id: str) -> bool` — `app_id` garde-t-il les fichiers de ses révisions ?
   - `kept_declaration(app_id: str)` — La déclaration de `app_id` telle que le manifeste la porte (`processing.revisions`) : `{}`
   - `keeps_field(app_id: str, field: str) -> bool` — La copie de la sortie `field` se garde-t-elle pour `app_id` ?
   - `kept_path(path: str, number: int) -> str` — Où vit la copie de `path` pour la révision `number` : à côté de lui, dans `revisions/`,
-  - `keep_files(app_id: str, item, revision) -> list` — Garde les fichiers de sortie de `revision` dans la liste de `item`. Un contenu que la card
+  - `keep_files(app_id: str, item, revision, *, working=False) -> list` — Garde les fichiers de sortie de `revision` que l'app DÉCLARE (`keep_outputs`) : une correction à la
   - `prune_kept(app_id: str, item, keep: int=0) -> list` — Ne garde que les fichiers des `keep` dernières versions et des PUBLIÉES (`_within` ; 0 : tous).
   - `ensure_kept(app_id: str, item, field: str)` — Garde l'état PRÉSENT du fichier `field` avant qu'une correction à la main ne le réécrive
   - `kept_file(app_id: str, item, number: int, field: str) -> str` — Le fichier GARDÉ du champ `field` à la révision `number` (chemin relatif à MEDIA_ROOT), ''
   - `revisions_of(app_id: str, item)` — Toutes les révisions de `item`, la plus récente d'abord.
   - `current_revision(app_id: str, item)` — La dernière révision de `item`, ou None s'il n'a encore rien produit.
   - `published_revision(app_id: str, item)` — La dernière révision PUBLIÉE — la version qu'un hébergement montre. None si aucune.
+  - `version_numbers(app_id: str, item) -> set` — Les numéros des révisions de `item` qui sont des VERSIONS : leur contenu est gardé.
+  - `versions_of(app_id: str, item) -> list` — Les versions de `item`, la plus récente d'abord. Vide pour une card qui n'en a pas.
+  - `item_at(app_id: str, item, number: int)` — `item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
+  - `version_rows(app_id: str, item) -> list` — Les versions de `item` telles qu'on les LISTE — le volet, l'assistant : numéro, date, origine,
+  - `delete_version(app_id: str, item, number: int) -> None` — Supprime la VERSION `number` : son contenu part, sauf ce dont une version gardée est encore faite
   - `get_revision(app_id: str, item, number: int)` — La révision `number` de `item`. Lève `LookupError` si elle n'existe pas.
   - `outputs_changed_since(revision, item=None) -> list` — Les champs dont le fichier a changé (ou disparu) depuis `revision` — ce qui rend
   - `publish(app_id: str, item, number: int, *, user, note: str='')` — Publie la révision `number` : elle devient une VERSION. Republier la même révision
@@ -1768,6 +1773,8 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `evaluable_surface_of(element_model) -> Optional[str]` — La surface ÉVALUABLE dont `element_model` est le modèle d'élément, None sinon.
   - `clear(surface: str, item) -> None` — Retire la mesure d'un élément (référence retirée, résultat disparu).
   - `evaluate(surface: str, item) -> List` — Mesure le résultat COURANT de `item` contre sa référence ; rend les lignes écrites.
+  - `version_evaluation(surface: str, version) -> Optional[dict]` — La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
+  - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
   - `item_evaluation(surface: str, item) -> Optional[dict]` — La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
   - `evaluation_text(measure: dict) -> str` — La mesure d'`item_evaluation` en TEXTE — ce que Copier emporte de la face « Évaluation »
   - `class Check` — Une mesure sans référence de la sortie d'un process. `measure(app_id, item, pipeline,
@@ -2171,6 +2178,7 @@ Un worker publie plusieurs vues du même instant (`publish_partial(variant=, lab
   - `publish_partial_text(app_name, pk, text)` — Worker : publie le TEXTE partiel courant (transcription/description qui se construit),
   - `get_partial_text(app_name, pk)` — Lecture du texte partiel (endpoints de progression des apps + `?side=during`).
   - `clear_partial(app_name, pk)` — Worker : retire l'aperçu partiel (fin de traitement — la face SORTIE prend le relais).
+  - `at_version(request, app_name, instance)` — `(élément, None)` — l'élément tel qu'il était à la version `?version=N` (`revisions.item_at`,
   - `unified_marks(request, app_name: str, pk)` — Les PISTES de marques d'un élément, pour la PAGE — la zone temporelle sous son aperçu
   - `unified_marks_edit(request, app_name: str, pk)` — Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
   - `card_active(request, app_name: str, pk)` — ACTIVER ou DÉSACTIVER une card dans ce qui la compose (2026-12-01, décision de Fabien : « on
@@ -2485,13 +2493,16 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `charger_competence(user, domaine: str, question: str='') -> dict` — Load a specialised competence (role skill) and the matching laboratory context.
   - `ask_claude_code(user, task: str, write: bool=False, timeout: int=300, model: str='') -> dict` — Delegate a DEVELOPMENT task to Claude Code, running on the owner's subscription.
   - `list_my_items(user, app: str='', limite: int=25, statut: str='all', q: str='') -> dict` — List what the user has produced across ALL apps — one vocabulary instead of ten.
-  - `get_item_detail(user, app: str, pk: int) -> dict` — Everything known about ONE item, in the canonical schema — exactly what the user sees in
-  - `get_item_preview(user, app: str, pk: int, side: str='input', variant: str='', look: bool=False, question: str='') -> dict` — Look at what an item actually holds — the SAME faces the user sees on the card, in the
+  - `get_item_detail(user, app: str, pk: int, version: int=0) -> dict` — Everything known about ONE item, in the canonical schema — exactly what the user sees in
+  - `get_item_preview(user, app: str, pk: int, side: str='input', variant: str='', look: bool=False, question: str='', version: int=0) -> dict` — Look at what an item actually holds — the SAME faces the user sees on the card, in the
   - `place_outputs_in_folder(user, folder: str, enabled: bool=True) -> dict` — Turn on (or off) the COPY of results beside the input files of a connected folder: every card
   - `get_item_result(user, app: str, pk: int, output_format: str='') -> dict` — Read the RESULT of a finished item — the extracted text of an OCR, a transcript, a
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
+  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
+  - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
   - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.
@@ -3006,7 +3017,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
   - `class MediaDurationMixin` — `duration_display` d'un élément qui porte la durée de son média en secondes (`duration`) :
   - `class NativeOutputsMixin(models.Model)` — Les fichiers D'ORIGINE d'une card dont les réglages de sortie transforment le rendu
-  - `class KeptOutputsMixin(models.Model)` — Les fichiers de RÉVISION gardés d'une card — ses sorties telles que chaque révision les a
+  - `class KeptOutputsMixin(models.Model)` — Les fichiers des VERSIONS d'une card — ses sorties telles qu'une version les a gardées, pour
   - `class DerivedCardMixin(models.Model)` — Une card NÉE d'une autre — un résultat d'une card devenu l'entrée d'une card sœur, dans le
   - `class QueueOrderMixin(models.Model)` — Position MANUELLE de l'entrée dans la file (CARD_DESIGN §3bis — manipulation directe).
   - `class BatchMixin` — Sémantique + cycle de fichiers communs aux modèles Batch (tout est batch ; unitaire = card unique).
@@ -3036,7 +3047,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
   - `class Library(models.Model)` — Registre des librairies externes — **NÉ de la projection** du manifeste `library`.
   - `class RunOutcome(models.Model)` — Journal des FAITS observés sur un résultat produit — préalable de toute auto-amélioration
-  - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : l'état que lui a donné un résultat produit — marche 8a de
+  - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : la trace de l'état que lui a donné un résultat produit — marche 8a
   - `class ProcessRun(models.Model)` — La LIGNE D'EXÉCUTION d'un process : « tel process, pour telle card, dans tel état » —
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
@@ -4823,7 +4834,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
   - `class MediaDurationMixin` — `duration_display` d'un élément qui porte la durée de son média en secondes (`duration`) :
   - `class NativeOutputsMixin(models.Model)` — Les fichiers D'ORIGINE d'une card dont les réglages de sortie transforment le rendu
-  - `class KeptOutputsMixin(models.Model)` — Les fichiers de RÉVISION gardés d'une card — ses sorties telles que chaque révision les a
+  - `class KeptOutputsMixin(models.Model)` — Les fichiers des VERSIONS d'une card — ses sorties telles qu'une version les a gardées, pour
   - `class DerivedCardMixin(models.Model)` — Une card NÉE d'une autre — un résultat d'une card devenu l'entrée d'une card sœur, dans le
   - `class QueueOrderMixin(models.Model)` — Position MANUELLE de l'entrée dans la file (CARD_DESIGN §3bis — manipulation directe).
   - `class BatchMixin` — Sémantique + cycle de fichiers communs aux modèles Batch (tout est batch ; unitaire = card unique).
@@ -4853,7 +4864,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
   - `class Library(models.Model)` — Registre des librairies externes — **NÉ de la projection** du manifeste `library`.
   - `class RunOutcome(models.Model)` — Journal des FAITS observés sur un résultat produit — préalable de toute auto-amélioration
-  - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : l'état que lui a donné un résultat produit — marche 8a de
+  - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : la trace de l'état que lui a donné un résultat produit — marche 8a
   - `class ProcessRun(models.Model)` — La LIGNE D'EXÉCUTION d'un process : « tel process, pour telle card, dans tel état » —
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
@@ -5039,13 +5050,16 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `charger_competence(user, domaine: str, question: str='') -> dict` — Load a specialised competence (role skill) and the matching laboratory context.
   - `ask_claude_code(user, task: str, write: bool=False, timeout: int=300, model: str='') -> dict` — Delegate a DEVELOPMENT task to Claude Code, running on the owner's subscription.
   - `list_my_items(user, app: str='', limite: int=25, statut: str='all', q: str='') -> dict` — List what the user has produced across ALL apps — one vocabulary instead of ten.
-  - `get_item_detail(user, app: str, pk: int) -> dict` — Everything known about ONE item, in the canonical schema — exactly what the user sees in
-  - `get_item_preview(user, app: str, pk: int, side: str='input', variant: str='', look: bool=False, question: str='') -> dict` — Look at what an item actually holds — the SAME faces the user sees on the card, in the
+  - `get_item_detail(user, app: str, pk: int, version: int=0) -> dict` — Everything known about ONE item, in the canonical schema — exactly what the user sees in
+  - `get_item_preview(user, app: str, pk: int, side: str='input', variant: str='', look: bool=False, question: str='', version: int=0) -> dict` — Look at what an item actually holds — the SAME faces the user sees on the card, in the
   - `place_outputs_in_folder(user, folder: str, enabled: bool=True) -> dict` — Turn on (or off) the COPY of results beside the input files of a connected folder: every card
   - `get_item_result(user, app: str, pk: int, output_format: str='') -> dict` — Read the RESULT of a finished item — the extracted text of an OCR, a transcript, a
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
+  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
+  - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
   - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.

@@ -383,15 +383,28 @@
       if (infoHost) infoHost.innerHTML = '';
       if (infoSection) infoSection.style.display = 'none';
     }
-    function fillDetail(card) {
+    // `version` (2026-12-03) : la card telle qu'elle était à cette version gardée ('' : telle qu'elle est).
+    function fillDetail(card, version) {
       if (!infoHost || !card) { hideDetail(); return; }
       var link = (card.matches && card.matches('[data-preview-url]')) ? card : card.querySelector('[data-preview-url]');
       var purl = link && link.getAttribute('data-preview-url');
       if (!purl) { hideDetail(); return; }
       var durl = purl.replace('/preview/', '/detail/');
+      var V = global.WamaCardVersions;
+      if (V) durl = V.address(durl, version);
       fetch(durl).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d || d.error) { hideDetail(); return; }
         infoHost.innerHTML = renderDetailChips(d);
+        // Les VERSIONS gardées de la card, sous ses infos — rien pour une card qui n'en a pas.
+        if (V && d.versions) {
+          infoHost.insertAdjacentHTML('beforeend', _section('Versions', V.render(d.versions)));
+          V.bind(infoHost, d.versions, {
+            show: function (number) { showVersion(card, number); },
+            changed: function (number) {
+              showVersion(card, String(version || '') === String(number) ? '' : version);
+            },
+          });
+        }
         if (infoSection) infoSection.style.display = '';
         // Identité + désélection remontées ici → le bandeau Paramètres (#N redondant) est masqué.
         // (Apps portées au détail : le bandeau est RETIRÉ du template — §21.3.6 ; on ne proxifie
@@ -449,7 +462,12 @@
       if (previewHost) previewHost.innerHTML = previewPlaceholder;
       _setPreviewTitle(null);
     }
-    function fillPreview(card, title) {
+    // Regarder une version : l'aperçu et les infos de la MÊME card, relus à cette version.
+    function showVersion(card, version) {
+      fillPreview(card, version ? 'Aperçu — version ' + version : 'Aperçu', version);
+      fillDetail(card, version);
+    }
+    function fillPreview(card, title, version) {
       _stopViewer();
       var P = _P();
       if (!previewHost || !card || !P.faceViewer) return;
@@ -458,6 +476,7 @@
       if (!url) { restorePreview(); return; }
       // L'adresse de l'ÉLÉMENT, sans la face que porte le lien (`?side=input` du nom d'entrée).
       if (P.itemAddress) url = P.itemAddress(url);
+      if (version && global.WamaCardVersions) url = WamaCardVersions.address(url, version);
       // Défaut INTELLIGENT (2026-07-12) : item terminé → la SORTIE (le serveur replie sur
       // l'entrée si l'app n'a pas de result_file), sinon l'entrée ; en cours, la face PENDANT
       // suivie (auto-arrêt si l'app ne publie rien) — la règle de l'afficheur commun.
@@ -465,7 +484,8 @@
       var viewer = P.faceViewer(previewHost, url, {
         compact: true,
         card: card,
-        status: function () { return (card.dataset && card.dataset.status) || ''; },
+        // Une version est un résultat fini, quoi que fasse la card depuis.
+        status: function () { return version ? 'SUCCESS' : (card.dataset && card.dataset.status) || ''; },
         autoplay: (cfg.autoplay != null) ? cfg.autoplay : global.WAMA_INSPECTOR_AUTOPLAY,
         onShown: function (d) {
           _openViewer = viewer.open;
@@ -791,6 +811,14 @@
     });
     const db = $(ids.deselect);
     if (db) db.addEventListener('click', deselect);
+    // Une version vient d'être gardée (menu, modale) : la card inspectée la montre aussitôt.
+    document.addEventListener('wama:card-versions', function (e) {
+      const card = itemId != null && Array.prototype.filter.call(
+        qc.querySelectorAll(CARD_SEL + '[data-id="' + itemId + '"]'),
+        function (c) { return c.classList.contains(HL); })[0];
+      const at = card && global.WamaShare && WamaShare.coordonnees(card);
+      if (at && at.surface === e.detail.surface && at.pk === e.detail.pk) fillDetail(card);
+    });
 
     // La visionneuse refermée sur une AUTRE card que celle d'où on l'a ouverte la désigne
     // (`media-preview.js`, `wama:preview-card`) : le volet la sélectionne — une seule sélection,

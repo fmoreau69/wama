@@ -9,7 +9,7 @@ import tempfile
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from wama.common.services import revisions
 
@@ -220,3 +220,43 @@ class PublicationTest(_Base):
         revisions.unpublish('converter', self.item, 1)
         self.assertIsNone(revisions.published_revision('converter', self.item))
         self.assertEqual(2, revisions.revisions_of('converter', self.item).count())
+
+
+class VersionsInThePanelTest(SimpleTestCase):
+    """What `wama-card-versions.js` writes in the right panel (2026-12-03), run in V8."""
+
+    def setUp(self):
+        import importlib.util
+        if importlib.util.find_spec('py_mini_racer') is None:
+            self.skipTest('py_mini_racer absent de ce venv')
+        from pathlib import Path
+
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval('var window = {};')
+        self.v8.eval((Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-card-versions.js')
+                     .read_text(encoding='utf-8'))
+
+    def _render(self, versions):
+        import json
+        return self.v8.eval(f'window.WamaCardVersions.render({json.dumps(versions)})')
+
+    def test_a_card_without_a_version_shows_nothing(self):
+        self.assertEqual(['', '', ''], [self._render(v) for v in (None, {}, {'rows': []})])
+
+    def test_the_list_offers_the_present_result_and_each_version_marking_the_shown_one(self):
+        rows = [{'number': 3, 'created_at': '2026-12-03T10:00:00+00:00', 'origin': 'process', 'models': ['<b>M</b>'],
+                 'user': 'A'}]
+        html = self._render({'rows': rows, 'editable': True, 'shown': '3'})
+        self.assertIn('Résultat présent', html)
+        self.assertIn('&lt;b&gt;M', html)
+        self.assertEqual(1, html.count('is-shown'))
+        self.assertLess(html.index('Résultat présent'), html.index('is-shown'))
+        self.assertEqual(1, html.count('wama-version-delete'))
+        self.assertNotIn('wama-version-delete', self._render({'rows': rows, 'editable': False}))
+
+    def test_the_address_of_a_version_keeps_what_the_address_already_carries(self):
+        address = lambda url, n: self.v8.eval(f"window.WamaCardVersions.address('{url}', '{n}')")
+        self.assertEqual(['/p/1/', '/p/1/?version=3', '/p/1/?side=output&version=3'],
+                         [address('/p/1/', ''), address('/p/1/', '3'), address('/p/1/?side=output', '3')])

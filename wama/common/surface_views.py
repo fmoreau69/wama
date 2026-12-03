@@ -452,6 +452,12 @@ def surface_revisions(request, app: str, key: str, pk: int):
         return JsonResponse({'error': str(error)}, status=400)
     out = []
     for revision in revisions_of(app, item).select_related('user')[:200]:
+        # Un fichier édité garde sa COPIE ; un champ de donnée, sa valeur dans la révision.
+        kept = (bool(kept_file(app, item, revision.number, edited)) if found.text_value
+                else keeps_value(revision, edited))
+        # Un passage ne garde rien de lui-même (2026-12-03) : sans contenu, ce n'est pas une version.
+        if not kept and revision.origin == ItemRevision.ORIGIN_PROCESS and not revision.published_at:
+            continue
         user = revision.user
         out.append({
             'number': revision.number,
@@ -461,9 +467,7 @@ def surface_revisions(request, app: str, key: str, pk: int):
             'user': (user.get_full_name() or user.username) if user else '',
             'models': revision.model_keys or [],
             'published': revision.published_at is not None,
-            # Un fichier édité garde sa COPIE ; un champ de donnée, sa valeur dans la révision.
-            'kept': (bool(kept_file(app, item, revision.number, edited)) if found.text_value
-                     else keeps_value(revision, edited)),
+            'kept': kept,
         })
     return JsonResponse({'revisions': out, 'keeps': True})
 
