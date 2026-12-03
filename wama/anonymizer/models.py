@@ -4,7 +4,7 @@ from django.contrib.auth.models import User
 from django.template.defaulttags import register
 
 from wama.settings import BASE_DIR, AI_MODELS_DIR
-from wama.common.models import (JOB_STATUS_CHOICES, NativeOutputsMixin, ProcessingTimeMixin,
+from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, NativeOutputsMixin, ProcessingTimeMixin,
                                 ScopedManager, ScopedVisibility)
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
 from wama.common.utils.detections import DETECTION_FLOOR, render_mode_choices
@@ -33,7 +33,7 @@ from wama.common.utils.app_metadata import default_prompt  # noqa: E402
 DEFAULT_DESCRIPTION = default_prompt('anonymizer', 'sam3_prompt')
 
 
-class Media(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
+class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     # Partage F7 (PROFILES_PERMISSIONS §7.4bis) : lectures via visible_to()/visible_or_404,
     # mutations inchangées (filtrées par user) → lecture seule par construction.
     objects = ScopedManager()

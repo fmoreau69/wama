@@ -4,7 +4,8 @@ AI-powered content description and summarization
 """
 
 from django.db import models
-from wama.common.models import ProcessingTimeMixin, ScopedVisibility, ScopedManager, JOB_STATUS_CHOICES
+from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, ProcessingTimeMixin, ScopedManager,
+                                ScopedVisibility)
 from django.contrib.auth import get_user_model
 from django.core.validators import FileExtensionValidator
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
@@ -12,7 +13,7 @@ from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_o
 User = get_user_model()
 
 
-class Description(ProcessingTimeMixin, ScopedVisibility):
+class Description(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # Partage F7 : lectures via visible_to()/visible_or_404, mutations par user.
     objects = ScopedManager()
 

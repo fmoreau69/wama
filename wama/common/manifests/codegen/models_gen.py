@@ -490,10 +490,9 @@ def render_models(manifest: dict) -> tuple:
     statuses = proc.get('statuses') or list(status_labels)
     ordering = item.get('ordering') or ['-created_at']
     nom_item = item['name']
-    # Fichiers de RÉVISION gardés (`processing.revisions`, 2026-10-13) : le champ commun
-    # `kept_outputs` vient de son mixin, jamais d'une colonne écrite ici.
-    keeps = proc.get('revisions') is not None      # `{}` : toutes les versions (2026-12-02)
-    bases = ('KeptOutputsMixin, ' if keeps else '') + 'ProcessingTimeMixin, ScopedVisibility'
+    # Les fichiers des VERSIONS (`kept_outputs`) viennent de leur mixin, jamais d'une colonne écrite ici —
+    # pour TOUTE app depuis le 2026-12-03 : garder une version est un geste commun.
+    bases = 'KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility'
 
     l = [
         '"""',
@@ -508,12 +507,8 @@ def render_models(manifest: dict) -> tuple:
         'from django.contrib.auth.models import User',
         'from django.db import models',
         '',
-        ('from wama.common.models import (BatchMixin, KeptOutputsMixin, ProcessingTimeMixin,'
-         if keeps else
-         'from wama.common.models import (BatchMixin, ProcessingTimeMixin, QueueOrderMixin,'),
-        ('                                QueueOrderMixin, ScopedManager, ScopedVisibility)'
-         if keeps else
-         '                                ScopedManager, ScopedVisibility)'),
+        'from wama.common.models import (BatchMixin, KeptOutputsMixin, ProcessingTimeMixin,',
+        '                                QueueOrderMixin, ScopedManager, ScopedVisibility)',
         ('from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output'
          if any(k == 'file' for _n, k in results) or _declares_step_outputs(app_id)
          else 'from wama.common.utils.media_paths import upload_to_user_input'),

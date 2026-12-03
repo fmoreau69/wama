@@ -218,17 +218,17 @@ class NativeOutputsMixin(models.Model):
 
 
 class KeptOutputsMixin(models.Model):
-    """Les fichiers de RÉVISION gardés d'une card — ses sorties telles que chaque révision les a
-    laissées, pour qu'une révision désigne un fichier qui ne s'écrase plus (`WAMA_COLLABORATION
-    §7.2`, marche 8a reste 2 ; décision de Fabien du 2026-10-13 : le Writer d'abord, les 20
-    dernières révisions + les publiées).
+    """Les fichiers des VERSIONS d'une card — ses sorties telles qu'une version les a gardées, pour
+    qu'elle désigne un fichier qui ne s'écrase plus (`WAMA_COLLABORATION §7.2`). Hérité par TOUTE card
+    de file (2026-12-03) : garder une version est un geste commun, pas la spécificité d'une app. Le
+    champ reste vide tant que personne ne le demande.
 
-    Entrées `{path, field, revision, sha256}` (chemin relatif à MEDIA_ROOT), écrites par
-    `revisions.record_revision` quand l'app GARDE ses sorties (`revisions.keep_outputs`). Même
-    forme et même déclaration que `NativeOutputsMixin` : une app qui hérite ce champ le DÉCLARE à
-    la rétention (`path_lists`), et c'est par là que le retrait d'une card, la purge, l'index des
-    références et le déplacement d'un fichier le voient — sans qu'aucun d'eux n'apprenne les
-    révisions. Nullable, pour la même raison que `native_outputs`."""
+    Entrées `{path, field, revision, sha256}` (chemin relatif à MEDIA_ROOT), plus `source` et
+    `working` (`revisions._copy_outputs`), écrites par `revisions.keep_version` et `keep_files`. Même
+    forme que `NativeOutputsMixin` ; hériter ce mixin le déclare (`file_references.path_list_fields`),
+    et c'est par là que le retrait d'une card, la purge, l'index des références et le déplacement
+    d'un fichier le voient — sans qu'aucun d'eux n'apprenne les versions. Nullable, pour la même
+    raison que `native_outputs`."""
 
     kept_outputs = models.JSONField(null=True, blank=True, default=list)
 
@@ -1414,8 +1414,8 @@ class RunOutcome(models.Model):
 
 class ItemRevision(models.Model):
     """
-    Une RÉVISION d'un élément : l'état que lui a donné un résultat produit — marche 8a de
-    `WAMA_COLLABORATION.md §7.1` (décision de Fabien, 2026-09-30).
+    Une RÉVISION d'un élément : la trace de l'état que lui a donné un résultat produit — marche 8a
+    de `WAMA_COLLABORATION.md §7.1`.
 
     LE TROU. Dans un assistant conversationnel, on demande un document puis des modifications,
     et le document porte des numéros de version. Dans WAMA, le seul geste était ⧉, une copie
@@ -1428,9 +1428,10 @@ class ItemRevision(models.Model):
     réglages, les sorties et leur empreinte, l'instruction, la publication. Deux journaux
     auraient été le doublon que `WAMA_COLLABORATION §7.1` écarte.
 
-    ⚠ AUTOMATIQUE, JAMAIS UN GESTE AJOUTÉ. On ne « sauve » pas une révision : chaque résultat
-    produit en crée une (même règle de capture implicite que `RunOutcome`). Une VERSION est une
-    révision que l'on PUBLIE (`published_at`) — c'est elle qu'un hébergement montrera.
+    ⚠ LA TRACE EST AUTOMATIQUE, GARDER LE CONTENU EST UN CHOIX (règle ferme de Fabien, 2026-12-03).
+    Chaque résultat produit laisse une révision (même capture implicite que `RunOutcome`), sans
+    contenu. Elle devient une VERSION quand l'utilisateur la GARDE (`revisions.keep_version`, ou un
+    enregistrement à la main) ; une version se PUBLIE ensuite (`published_at`) pour un hébergement.
 
     Adressage : la convention de `RunOutcome` (`app` + nom du modèle + pk), sans FK générique,
     pour la même raison écrite là-bas. Le numéro est propre à chaque élément et ne se réutilise

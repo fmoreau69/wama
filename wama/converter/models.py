@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
-from wama.common.models import QueueOrderMixin, BatchMixin, ProcessingTimeMixin, ScopedManager, ScopedVisibility, JOB_STATUS_CHOICES
+from wama.common.models import (JOB_STATUS_CHOICES, BatchMixin, KeptOutputsMixin, ProcessingTimeMixin,
+                                QueueOrderMixin, ScopedManager, ScopedVisibility)
 from wama.common.utils.media_paths import UploadToUserPath
 from wama.common.utils.auto_model import AUTO
 from wama.common.utils.output_formats import ORIGINAL
@@ -58,7 +59,7 @@ class ConversionBatch(BatchMixin, QueueOrderMixin, ScopedVisibility):
         return f"ConversionBatch #{self.id} — {self.media_type} ({self.total})"
 
 
-class ConversionJob(ProcessingTimeMixin, ScopedVisibility):
+class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     """Card de conversion — partageable en lecture seule (PROFILES_PERMISSIONS §7)."""
 
     objects = ScopedManager()

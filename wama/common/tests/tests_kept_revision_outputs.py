@@ -151,7 +151,8 @@ class KeptRevisionOutputsTest(TestCase):
                 self.assertEqual(text, self._read(paths[-1]))
             self.assertEqual([paths[0], paths[0], paths[0]], [paths[0], paths[1], paths[3]])
             folder = os.path.join(self.root, os.path.dirname(paths[0]))
-            self.assertEqual(2, len(os.listdir(folder)), 'two contents, two files')
+            self.assertEqual(2, len([n for n in os.listdir(folder) if n.startswith(f'kept_{item.pk}.')]),
+                             'two contents, two files')
             kept = [path for name, path in listed_paths(item) if name == 'kept_outputs']
             self.assertEqual(sorted({paths[0], paths[2]}), sorted(kept), 'each file counted once')
 
@@ -180,10 +181,10 @@ class KeptRevisionOutputsTest(TestCase):
                 self.root, rel.rsplit('/', 1)[0], 'revisions', f'kept_{item.pk}.r{r2.number}.md')))
 
     def test_a_version_that_did_not_rewrite_a_file_is_made_of_the_one_before(self):
-        """The composer: a score corrected by hand, then renders only. Under a limit of 2, the copy of
-        the score must stay: the kept renders were made from it."""
+        """The composer: a score corrected by hand, then renders only. Under a limit of 1, the copy of
+        the score must stay: renders keep nothing, they are not versions and do not count (2026-12-03)."""
         from wama.common.services.revisions import keep_outputs, kept_file, record_revision
-        self._limit(2)
+        self._limit(1)
         for model in self.models:
             app = model._meta.app_label
             keep_outputs(app)
@@ -219,6 +220,40 @@ class KeptRevisionOutputsTest(TestCase):
             record_revision(app, item, output_fields=[field])
             item.refresh_from_db()
             self.assertEqual([], list(item.kept_outputs or []))
+
+    def test_a_pass_only_leaves_a_working_copy_the_next_one_replaces(self):
+        """2026-12-03: an app that declares it keeps the copy of its LAST produced state (the Writer adjusts
+        its layout from it); passes do not pile up copies, and that copy is not a version."""
+        from wama.common.services.revisions import keep_outputs, record_revision, versions_of
+        for model in self.models:
+            app = model._meta.app_label
+            keep_outputs(app)
+            item, field, rel = self._card(model)
+            for n in range(4):
+                self._write(rel, f'pass {n}')
+                record_revision(app, item, output_fields=[field], working=True)
+            item.refresh_from_db()
+            self.assertEqual(['pass 3'], [self._read(e['path']) for e in item.kept_outputs])
+            folder = os.path.join(self.root, os.path.dirname(item.kept_outputs[0]['path']))
+            self.assertEqual(1, len([n for n in os.listdir(folder) if n.startswith(f'kept_{item.pk}.')]))
+            self.assertEqual([], versions_of(app, item))
+
+    def test_a_version_kept_on_demand_keeps_the_file_without_any_declaration(self):
+        from wama.common.services import revisions
+        for model in self.models:
+            app = model._meta.app_label
+            revisions._KEEPING.pop(app, None)
+            item, field, rel = self._card(model)
+            revisions.record_revision(app, item, output_fields=[field], working=True)
+            kept = revisions.keep_version(app, item, user=self.user)
+            self._write(rel, 'version 2')
+            revisions.record_revision(app, item, output_fields=[field], working=True)
+            item.refresh_from_db()
+            path = getattr(revisions.item_at(app, item, kept.number), field).name
+            self.assertEqual('version 1', self._read(path))
+            revisions.delete_version(app, item, kept.number)
+            self.assertFalse(os.path.exists(os.path.join(self.root, path)))
+            self.assertEqual('version 2', self._read(rel), 'the live result is untouched')
 
     def test_the_card_carries_its_kept_files_and_a_copy_of_the_card_does_not(self):
         from wama.common.services.revisions import keep_outputs, record_revision

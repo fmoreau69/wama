@@ -382,18 +382,18 @@ def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
     L'élément est RELU : les champs de résultat viennent d'être écrits par `update()` — ou par la
     glu elle-même —, que l'instance chargée au départ ne voit pas."""
     try:
-        from wama.common.services.revisions import record_revision, result_fields, result_values
+        from wama.common.services.revisions import record_revision, result_fields
         fresh = model.objects.filter(pk=item_id).first()
         if fresh is not None:
             # Les sorties = le RÉSULTAT (reste 1, 2026-12-01) : ce que l'app déclare comme tel et
             # ce que la glu a écrit qui porte un contenu — jamais une date (`finished_at`) ni une
-            # entrée ; plus l'empreinte que chaque process a déclarée de sa sortie. Un résultat
-            # qui n'est pas un fichier y garde sa VALEUR (2026-12-02) : la passe d'avant se relit.
+            # entrée ; plus l'empreinte que chaque process a déclarée de sa sortie. Une TRACE : le
+            # contenu ne se garde que si l'utilisateur le demande (`keep_version`, 2026-12-03).
             outputs = result_fields(app_id, fresh, res.get('fields'))
             record_revision(app_id, fresh, outcome=outcome, model_keys=res.get('models'),
                             instruction=res.get('instruction') or '',
-                            output_fields=outputs, values=result_values(fresh, outputs),
-                            fingerprints=res.get('fingerprints'))
+                            output_fields=outputs, fingerprints=res.get('fingerprints'),
+                            working=True)
     except Exception:
         pass
 
@@ -1132,9 +1132,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             # Ce que le lancement a déjà rendu lors d'une livraison précédente : sa part de barre
             # et ses secondes restent comptées (`_launch_done`).
             done_share, done_seconds, used = _launch_done(pipeline, item, task_ref, steps)
-            if not done_share:            # 1ʳᵉ livraison : le résultat d'avant est encore là
-                from wama.common.services.revisions import keep_current_result
-                keep_current_result(app_id, item)
             total_share = (done_share
                            + sum(spec.share if spec is not None else 1 for *_x, spec in steps)) or 1
             written, carried_label = {}, None

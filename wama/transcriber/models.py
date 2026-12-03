@@ -3,13 +3,14 @@ from functools import cached_property
 from django.db import models
 from django.contrib.auth.models import User
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
-from wama.common.models import ProcessingTimeMixin, ScopedManager, ScopedVisibility, JOB_STATUS_CHOICES
+from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, ProcessingTimeMixin, ScopedManager,
+                                ScopedVisibility)
 from wama.common.backends.pyannote_diarizer import (
     DEFAULT_MODEL as DEFAULT_DIARIZATION_MODEL, pipeline_choices,
 )
 
 
-class Transcript(ProcessingTimeMixin, ScopedVisibility):
+class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # Ingest média déclaratif commun (common/utils/source_ingest.ensure_local_input) :
     # une URL/chemin dans source_url est téléchargée vers audio. mode 'audio' =
     # plateformes média → extraction audio (yt-dlp) / sinon → download direct.

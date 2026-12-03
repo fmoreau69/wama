@@ -1,20 +1,25 @@
 """
-Révisions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
+Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
 
-CE QU'ELLE FAIT : garde, DANS la card, l'historique des états qu'un élément a reçus. Chaque
-résultat produit donne une révision numérotée (réglages, sorties et leur empreinte,
-instruction) ; une révision que l'on PUBLIE devient une version.
-CE QU'ELLE NE FAIT PAS (encore — marches suivantes, §7.1) : restaurer un état d'un geste,
-afficher l'historique au volet droit.
-GARDER LES FICHIERS (2026-10-13, reste 2 de §7.2) — pour une app qui le DÉCLARE
-(`keep_outputs`, le Writer d'abord) : chaque révision garde ses fichiers de sortie dans la liste
-de la card (`KeptOutputsMixin`). Une relance réécrit toujours au même chemin : c'est la COPIE qui
-ne s'écrase plus. Un contenu INCHANGÉ ne se recopie pas (Fabien, 2026-12-02 : « on ne recopie pas
-un fichier inchangé, […] on pointe simplement vers le fichier inchangé ») : la version pointe la
-copie — ou la valeur — que la card garde déjà sous la même empreinte.
+UNE RÉVISION ET UNE VERSION ne sont pas la même chose (règle ferme de Fabien, 2026-12-03) :
+  - une RÉVISION est la TRACE d'un passage : réglages, modèles, empreinte des sorties. Automatique
+    et légère, elle ne garde aucun contenu ; une relance remplace le résultat, comme toujours ;
+  - une VERSION est une révision dont le CONTENU est gardé. « Créer une nouvelle version à la relance
+    est un choix explicite de l'utilisateur. On ne le fait pas par défaut, ça évite d'empiler des
+    couches de fichiers pour rien. » Ce choix est `keep_version` ; un enregistrement à la main dans une
+    page d'édition en est un aussi (2026-11-16). Une card sans version ne voit rien de tout cela.
+CE QU'UNE VERSION GARDE : tout le résultat de la card — ses valeurs dans la révision (`keep_values`),
+ses fichiers, sorties intermédiaires des process comprises, en copie (`KeptOutputsMixin`). Un contenu
+INCHANGÉ ne se recopie pas (Fabien, 2026-12-02 : « on pointe simplement vers le fichier inchangé ») : la
+version pointe la copie — ou la valeur — que la card garde déjà sous la même empreinte.
+VOIR une version, c'est voir la card telle qu'elle était : `item_at` rend l'élément portant le contenu et
+les réglages de cette version, que l'aperçu et le détail communs lisent sans rien savoir d'elle.
+LA COPIE DE TRAVAIL : une app qui le DÉCLARE (`keep_outputs` : le Writer ajuste sa mise en forme à partir
+de la précédente) garde la copie du DERNIER état produit, marquée `working`. Le passage suivant la
+remplace ; ce n'est pas une version.
 COMBIEN EN GARDER — toutes, sauf si le compte a une limite (`accounts.limits`, `kept_versions`, 0
-par défaut) : au-delà le contenu part, la révision reste et le dit (`purged`). Une card supprimée
-emporte ses versions (`forget`).
+par défaut) : au-delà le contenu part, la révision reste et le dit (`purged`). Une version se supprime
+aussi à la main (`delete_version`). Une card supprimée emporte ses versions (`forget`).
 
 AUCUNE APP N'ÉCRIT SA RÈGLE ICI. Ce qu'on garde d'un élément se DÉRIVE :
   - ses réglages, de son schéma de paramètres (`schema_for_app`, params de contexte `item`) —
@@ -225,13 +230,14 @@ def _alone(item):
 
 def record_revision(app_id: str, item, *, origin: str = 'process', user=None, outcome=None,
                     model_keys=None, instruction: str = '', output_fields=None, values=None,
-                    fingerprints=None, settings=None):
+                    fingerprints=None, settings=None, working=False):
     """Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
     être écrit (best-effort : ne lève jamais). `output_fields` : cf. `output_references`.
     `values` : `{champ: valeur}` des sorties de DONNÉE dont la valeur se GARDE dans la révision
     (`keep_values`) — une correction à la main d'un champ qui n'est pas un fichier.
     `fingerprints` : `{process: empreinte}` déclarées par les process (`fingerprint_references`).
-    `settings` : les réglages de cet état quand ce ne sont pas ceux d'à présent."""
+    `settings` : les réglages de cet état quand ce ne sont pas ceux d'à présent.
+    `working` : la trace d'un PASSAGE — ses fichiers ne se gardent qu'en copie de travail (`keep_files`)."""
     try:
         from django.db import IntegrityError, transaction
         from django.db.models import Max
@@ -263,7 +269,7 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
                 except IntegrityError:
                     continue
             if revision is not None:
-                keep_files(app_id, item, revision)
+                keep_files(app_id, item, revision, working=working)
         if revision is None:
             logger.warning("[revisions] numéro introuvable pour %s", target)
             return None
@@ -274,34 +280,84 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
         return None
 
 
-def keep_current_result(app_id: str, item) -> int:
-    """Garde le résultat PRÉSENT d'une card qu'une relance va remplacer, s'il n'est dans aucune
-    version — il date d'avant que les versions ne gardent les valeurs (2026-12-02) : sans ce geste, la
-    première relance d'une ancienne transcription effaçait son texte sans retour. Il rejoint la
-    dernière révision produite par un traitement, dont c'est le résultat (ses réglages et ses modèles
-    sont les bons) ; une card sans révision en reçoit une, aux réglages inconnus. Rend le nombre de
-    champs gardés. Best-effort."""
-    try:
-        values = result_values(item, result_fields(app_id, item))
-        known = {ref.get('field') for revision in revisions_of(app_id, item)
-                 for ref in revision.outputs or [] if VALUE_KEY in ref}
-        values = {name: value for name, value in values.items() if name not in known}
-        if not values:
-            return 0
-        last = revisions_of(app_id, item).filter(origin='process').first()
-        if last is None:
-            return len(values) if record_revision(app_id, item, output_fields=list(values),
-                                                  values=values, settings={}) else 0
-        with _alone(item):
-            last.refresh_from_db()
-            last.outputs = ([ref for ref in last.outputs or [] if ref.get('field') not in values]
-                            + keep_values(output_references(item, list(values)), values))
-            last.save(update_fields=['outputs'])
-        return len(values)
-    except Exception as exc:
-        logger.warning("[revisions] résultat présent de %s non gardé (%s: %s)", _target(app_id, item),
-                       type(exc).__name__, exc)
-        return 0
+def _noted_fields(app_id: str, item) -> list:
+    """Les champs que les révisions de `item` ont notés comme résultats : ce que ses passages ont écrit,
+    sorties intermédiaires comprises."""
+    names = []
+    for outputs in revisions_of(app_id, item).values_list('outputs', flat=True):
+        for ref in outputs or []:
+            if ref.get('field') and ref['field'] not in names:
+                names.append(ref['field'])
+    return names
+
+
+def _result_revision(app_id: str, item, references: list):
+    """La révision dont le résultat PRÉSENT de `item` est l'état : la dernière, quand rien n'a changé
+    depuis ce qu'elle et les précédentes ont noté ; None quand il a été retouché sans trace (une page à
+    enregistrement automatique pas encore « Terminée »). Une empreinte absente ne contredit rien."""
+    noted = {}
+    for outputs in revisions_of(app_id, item).values_list('outputs', flat=True):
+        for ref in outputs or []:
+            if ref.get('field'):
+                noted.setdefault(ref['field'], ref.get('sha256') or '')
+    for ref in references:
+        known = noted.get(ref['field'])
+        if known and ref.get('sha256') and known != ref['sha256']:
+            return None
+    return current_revision(app_id, item)
+
+
+def _facts(item, settings) -> dict:
+    """Les FAITS de la card qu'un passage écrit à côté de son résultat (moteur employé, durées, tailles,
+    dates) : ses colonnes scalaires, ni réglages ni contenus. Une version les garde pour se relire telle
+    qu'elle était (`item_at`)."""
+    return {f.name: json_safe(getattr(item, f.name)) for f in type(item)._meta.concrete_fields
+            if not f.is_relation and not f.primary_key and not _is_content_field(f)
+            and f.name not in (settings or {})}
+
+
+def keep_version(app_id: str, item, *, user=None):
+    """GARDE l'état présent de `item` comme une VERSION — le choix explicite de l'utilisateur, avant une
+    relance ou à tout moment (Fabien, 2026-12-03). Le contenu rejoint la révision qui l'a produit : ses
+    réglages et ses modèles sont ceux de cet état, même si l'utilisateur vient de les changer pour la
+    relance. Un état retouché depuis sans trace reçoit la sienne. Rend la révision.
+
+    Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface."""
+    from wama.common.utils.file_references import relocated_list
+    fields = result_fields(app_id, item, _noted_fields(app_id, item))
+    if not fields:
+        raise ValueError("Cette card n'a pas encore de résultat à garder.")
+    files = [name for name in fields if _carries_files(item, name)]
+    if files and not hasattr(item, KEPT_FIELD):
+        raise ValueError("Cette application ne garde pas encore les fichiers de ses versions.")
+    references = [dict(ref, sha256=ref['sha256'] or _whole_sha(ref['path']))
+                  for ref in output_references(item, fields)]
+    with _alone(item):
+        revision = _result_revision(app_id, item, references)
+        if revision is None:
+            last = current_revision(app_id, item)
+            # L'état d'une card sans trace (d'avant les révisions) : ses réglages sont inconnus.
+            revision = record_revision(app_id, item, user=user, output_fields=fields,
+                                       origin='process' if last is None else 'manual',
+                                       settings={} if last is None else last.settings)
+            if revision is None:
+                raise ValueError("La version n'a pas pu être enregistrée.")
+        copies = _copy_outputs(item, revision, [ref for ref in references if ref['field'] in files])
+        values = {}
+        for name, value in result_values(item, fields).items():
+            moved = {entry['source']: entry['path'] for entry in copies
+                     if entry['field'] == name and entry.get('source')}
+            values[name] = relocated_list(json_safe(value), moved) if moved else value
+        noted = share_values(app_id, item, keep_values(references, values, limit=None),
+                             before=revision.number)
+        held = {ref.get('field') for ref in revision.outputs or [] if _holds_value(ref)}
+        revision.outputs = ([ref for ref in revision.outputs or [] if FACTS_KEY not in ref
+                             and (ref.get('field') in held or ref.get('field') not in fields)]
+                            + [ref for ref in noted if ref['field'] not in held]
+                            + [{FACTS_KEY: _facts(item, revision.settings)}])
+        revision.save(update_fields=['outputs'])
+    apply_limit(app_id, item)
+    return revision
 
 
 # ── Valeurs gardées : la version d'un champ de DONNÉE (2026-11-16) ──────────────────────
@@ -319,11 +375,14 @@ VALUE_KEY = 'value'
 #: Le numéro de la révision qui PORTE la valeur, quand elle n'a pas changé depuis : la donnée n'est
 #: écrite qu'une fois. Il désigne toujours le porteur, jamais un autre renvoi.
 VALUE_FROM = 'value_from'
+#: La référence d'une VERSION qui porte les faits de la card à ce moment-là (`_facts`) : ni champ ni chemin.
+FACTS_KEY = 'facts'
 
 
-def keep_values(references: list, values) -> list:
+def keep_values(references: list, values, limit=MAX_KEPT_VALUE_CHARS) -> list:
     """Les références de sortie, celles des champs de `values` portant leur VALEUR (`VALUE_KEY`).
-    Une valeur trop lourde ou qui ne se sérialise pas n'est pas gardée — la référence le reste."""
+    Une valeur trop lourde (`limit` ; None : une version que l'utilisateur a demandée se garde entière)
+    ou qui ne se sérialise pas n'est pas gardée — la référence le reste."""
     if not values:
         return references
     out = []
@@ -332,7 +391,7 @@ def keep_values(references: list, values) -> list:
         if name in values and not ref.get('path'):
             safe = json_safe(values[name])
             try:
-                if len(json.dumps(safe)) <= MAX_KEPT_VALUE_CHARS:
+                if limit is None or len(json.dumps(safe)) <= limit:
                     ref = dict(ref, **{VALUE_KEY: safe})
             except (TypeError, ValueError):
                 pass
@@ -340,17 +399,19 @@ def keep_values(references: list, values) -> list:
     return out
 
 
-def share_values(app_id: str, item, references: list) -> list:
+def share_values(app_id: str, item, references: list, before=None) -> list:
     """Les références, une valeur INCHANGÉE remplacée par un renvoi (`VALUE_FROM`) à la révision qui
-    la porte : même champ, même empreinte que la dernière révision qui a noté ce champ."""
+    la porte : même champ, même empreinte que la dernière révision qui GARDE ce champ. `before` : seules
+    les révisions d'avant celle-ci comptent (garder une version rejoint une révision existante)."""
     wanted = {ref['field'] for ref in references if VALUE_KEY in ref}
     if not wanted:
         return references
-    last = {}
-    for number, outputs in (revisions_of(app_id, item).values_list('number', 'outputs')
-                            .iterator(chunk_size=1)):
+    last, earlier = {}, revisions_of(app_id, item)
+    if before is not None:
+        earlier = earlier.filter(number__lt=before)
+    for number, outputs in earlier.values_list('number', 'outputs').iterator(chunk_size=1):
         for ref in outputs or []:
-            if ref.get('field') in wanted and ref['field'] not in last:
+            if ref.get('field') in wanted and ref['field'] not in last and _holds_value(ref):
                 holder = number if VALUE_KEY in ref else ref.get(VALUE_FROM)
                 last[ref['field']] = (ref.get('sha256'), holder)
         if wanted <= set(last):
@@ -393,24 +454,30 @@ def keeps_value(revision, field: str) -> bool:
                for ref in revision.outputs or [])
 
 
-def _within(app_id: str, item, keep: int, held) -> set:
-    """Parmi `held` (`(numéro, champ)` dont la card garde le contenu), ceux qui restent sous une limite
-    de `keep` versions : pour chaque version gardée — les `keep` dernières et les publiées —, l'état de
-    CHAQUE champ à ce moment-là, c'est-à-dire son contenu le plus récent à cette version. Une version
-    qui n'a pas réécrit la partition est faite de la partition d'avant : la lui retirer la rendrait
-    fausse, et le contenu courant d'un champ ne part donc jamais."""
-    revisions = revisions_of(app_id, item)
-    kept = set(revisions.values_list('number', flat=True)[:keep])
-    kept |= set(revisions.filter(published_at__isnull=False).values_list('number', flat=True))
+def _state_at(held, versions) -> set:
+    """Parmi `held` (`(numéro, champ)` dont la card garde le contenu), ce dont sont FAITES les versions
+    `versions` : pour chacune, le contenu le plus récent de CHAQUE champ à ce moment-là. Une version qui
+    n'a pas réécrit la partition est faite de la partition d'avant : la lui retirer la rendrait fausse."""
     stay = set()
     for field in {field for _number, field in held}:
         numbers = sorted(number for number, name in held if name == field)
-        stay.add((numbers[-1], field))
-        for version in kept:
+        for version in versions:
             before = [number for number in numbers if number <= version]
             if before:
                 stay.add((before[-1], field))
     return stay
+
+
+def _within(app_id: str, item, keep: int, held) -> set:
+    """Parmi `held`, ce qui reste sous une limite de `keep` VERSIONS : l'état des `keep` dernières et des
+    publiées (`_state_at`), et le contenu courant de chaque champ, qui ne part jamais."""
+    kept = set(sorted(version_numbers(app_id, item), reverse=True)[:keep])
+    kept |= set(revisions_of(app_id, item).filter(published_at__isnull=False)
+                .values_list('number', flat=True))
+    last = {}
+    for number, field in held:
+        last[field] = max(number, last.get(field, 0))
+    return _state_at(held, kept) | {(number, field) for field, number in last.items()}
 
 
 def _holds_value(ref) -> bool:
@@ -424,13 +491,24 @@ def prune_values(app_id: str, item, keep: int = 0) -> int:
     que son porteur ne s'allège. Rend le nombre de révisions allégées."""
     if not keep:
         return 0
+    held = _held_values(app_id, item)
+    return _drop_values(app_id, item, held - _within(app_id, item, keep, held))
+
+
+def _held_values(app_id: str, item) -> set:
+    """`{(numéro, champ)}` des valeurs que les révisions gardent, chez elles ou par renvoi."""
+    return {(number, ref.get('field'))
+            for number, outputs in revisions_of(app_id, item).values_list('number', 'outputs')
+            for ref in outputs or [] if _holds_value(ref)}
+
+
+def _drop_values(app_id: str, item, gone: set) -> int:
+    """Retire les valeurs `gone` ; une valeur qu'une version GARDÉE désigne passe d'abord chez elle.
+    Rend le nombre de révisions allégées."""
+    if not gone:
+        return 0
     with _alone(item):
         revisions = list(revisions_of(app_id, item).order_by('number'))
-        held = {(r.number, ref.get('field')) for r in revisions for ref in r.outputs or []
-                if _holds_value(ref)}
-        gone = held - _within(app_id, item, keep, held)
-        if not gone:
-            return 0
         moving = {(r.number, ref.get('field')): ref[VALUE_KEY] for r in revisions
                   for ref in r.outputs or [] if VALUE_KEY in ref and (r.number, ref.get('field')) in gone}
         heirs, lightened = {}, 0
@@ -497,12 +575,13 @@ _KEEPING = {}
 
 
 def keep_outputs(app_id: str, fields=None, *, keep=None) -> None:
-    """Déclare que `app_id` GARDE les fichiers de ses révisions. Son modèle d'élément hérite
-    `KeptOutputsMixin` et déclare `kept_outputs` à la rétention.
+    """Déclare que `app_id` garde la copie de ses sorties SANS QU'ON LE DEMANDE : celle du dernier état
+    produit (`working`, `keep_files`) et celle de chaque correction à la main de sa page d'édition. Les
+    versions que l'utilisateur garde, elles, n'ont besoin d'aucune déclaration (`keep_version`).
 
-    `fields` (2026-10-15, le composer) : les seules sorties dont la copie se garde. Une révision du
-    rendu copierait sinon l'audio entier (≈ 100 Mo) à chaque passe, quand seule la partition
-    s'édite. Sans `fields`, toutes — la règle du Writer, dont les sorties sont des textes.
+    `fields` (2026-10-15, le composer) : les seules sorties concernées, celles qui s'éditent. Une trace du
+    rendu copierait sinon l'audio entier (≈ 100 Mo) à chaque passe. Sans `fields`, toutes — la règle du
+    Writer, dont les sorties sont des textes.
 
     `keep` est SANS EFFET : une jumelle générée avant le 2026-12-02 (ou ramenée en arrière) le
     passe encore, et une copie figée ne doit pas empêcher WAMA de démarrer."""
@@ -548,44 +627,101 @@ def _kept_entries(item) -> list:
     return list(value or [])
 
 
-def keep_files(app_id: str, item, revision) -> list:
-    """Garde les fichiers de sortie de `revision` dans la liste de `item`. Un contenu que la card
-    garde DÉJÀ (même champ, même empreinte) n'est pas recopié : l'entrée pointe cette copie. Rend
-    les entrées ajoutées. Rien pour une app qui ne garde pas, une sortie texte (sa valeur est en
-    base, pas dans un fichier) ou un fichier absent. Best-effort : ne lève jamais — une copie
-    manquée laisse la révision désigner le fichier vivant, comme avant."""
-    if not keeps_outputs(app_id) or not hasattr(item, KEPT_FIELD):
-        return []
-    try:
-        import os
-        import shutil
+def _carries_files(item, name: str) -> bool:
+    """Le champ `name` de `item` désigne-t-il des fichiers : un champ fichier, ou une liste de chemins
+    DÉCLARÉE (`file_references.path_list_fields` — les images d'une génération) ?"""
+    from django.db.models import FileField
 
-        from django.conf import settings
-        entries = _kept_entries(item)
-        added = []
-        for ref in revision.outputs or []:
-            field, path = ref.get('field') or '', ref.get('path') or ''
-            if not keeps_field(app_id, field):
+    from wama.common.utils.file_references import path_list_fields
+    return (isinstance(type(item)._meta.get_field(name), FileField)
+            or any(isinstance(item, model) and field == name for model, field in path_list_fields()))
+
+
+def _field_paths(item, name: str, path: str = '') -> list:
+    """Les chemins (relatifs à MEDIA_ROOT) des fichiers du champ `name` ; `path` : celui que la référence
+    d'un champ fichier porte déjà, sinon ceux de sa liste déclarée."""
+    from wama.common.utils.file_references import listed_paths
+    return [path] if path else [rel for field, rel in listed_paths(item) if field == name]
+
+
+def _whole_sha(path: str) -> str:
+    """L'empreinte d'un fichier de MEDIA, quel que soit son poids : une version d'une longue vidéo inchangée
+    se reconnaît elle aussi (`sha256_of` s'arrête à 512 Mo, pour ne pas ralentir chaque passage)."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.utils.provenance import sha256_of
+    return sha256_of(os.path.join(settings.MEDIA_ROOT, path), limite=float('inf')) if path else ''
+
+
+def _copy_outputs(item, revision, references: list, *, working=False) -> list:
+    """Garde dans la liste de `item` les fichiers que nomment `references`, pour `revision`. Un contenu que
+    la card garde DÉJÀ (même champ, même empreinte) n'est pas recopié : l'entrée pointe cette copie. Une
+    entrée : `{path, field, revision, sha256}`, plus `source` (le chemin d'origine, pour un fichier d'une
+    liste) et `working` (copie de travail, pas une version). Rend les entrées ajoutées."""
+    import os
+    import shutil
+
+    from django.conf import settings
+    entries = _kept_entries(item)
+    added = []
+    for ref in references:
+        field, path = ref.get('field') or '', ref.get('path') or ''
+        for rel_source in _field_paths(item, field, path):
+            source = os.path.join(settings.MEDIA_ROOT, rel_source)
+            if not os.path.isfile(source):
                 continue
-            source = os.path.join(settings.MEDIA_ROOT, path) if path else ''
-            if not source or not os.path.isfile(source):
-                continue
-            sha = ref.get('sha256') or ''
+            sha = ref.get('sha256') or '' if path else _whole_sha(rel_source)
             rel = next((e['path'] for e in reversed(entries + added)
                         if sha and e.get('field') == field and e.get('sha256') == sha and e.get('path')
                         and os.path.isfile(os.path.join(settings.MEDIA_ROOT, e['path']))), '')
             if not rel:
-                rel = kept_path(path, revision.number)
+                rel = kept_path(rel_source, revision.number)
                 target = os.path.join(settings.MEDIA_ROOT, rel)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 partial = target + '.part'
                 shutil.copyfile(source, partial)
                 os.replace(partial, target)
-            added.append({'path': rel, 'field': field, 'revision': revision.number, 'sha256': sha})
-        if added:
-            entries = entries + added
-            type(item).objects.filter(pk=item.pk).update(**{KEPT_FIELD: entries})
-            setattr(item, KEPT_FIELD, entries)
+            entry = {'path': rel, 'field': field, 'revision': revision.number, 'sha256': sha}
+            if not path:
+                entry['source'] = rel_source
+            if working:
+                entry['working'] = True
+            added.append(entry)
+    if added:
+        # Une même révision ne garde un champ qu'une fois : sa copie de travail devient la version.
+        fields = {entry['field'] for entry in added}
+        entries = [e for e in entries
+                   if e.get('revision') != revision.number or e.get('field') not in fields] + added
+        _write_entries(item, entries)
+    return added
+
+
+def _write_entries(item, entries: list) -> None:
+    type(item).objects.filter(pk=item.pk).update(**{KEPT_FIELD: entries})
+    setattr(item, KEPT_FIELD, entries)
+
+
+def keep_files(app_id: str, item, revision, *, working=False) -> list:
+    """Garde les fichiers de sortie de `revision` que l'app DÉCLARE (`keep_outputs`) : une correction à la
+    main est une version ; un passage (`working`) ne garde que sa COPIE DE TRAVAIL, qui remplace celle du
+    passage d'avant. Rend les entrées ajoutées. Rien pour une app qui ne déclare rien ou un fichier absent.
+    Best-effort : ne lève jamais — une copie manquée laisse la révision désigner le fichier vivant."""
+    if not keeps_outputs(app_id) or not hasattr(item, KEPT_FIELD):
+        return []
+    try:
+        added = _copy_outputs(item, revision, [ref for ref in revision.outputs or [] if ref.get('path')
+                                               and keeps_field(app_id, ref.get('field') or '')],
+                              working=working)
+        if working and added:
+            held = {(e.get('revision'), e.get('field')) for e in _kept_entries(item)}
+            last = {}
+            for number, field in held:
+                last[field] = max(number, last.get(field, 0))
+            stay = _state_at(held, set(last.values()))
+            _drop_files(app_id, item, {(e.get('revision'), e.get('field')) for e in _kept_entries(item)
+                                       if e.get('working')} - stay, say=False)
         return added
     except Exception as exc:
         logger.warning("[revisions] fichiers de la révision %s non gardés (%s: %s)",
@@ -601,6 +737,17 @@ def prune_kept(app_id: str, item, keep: int = 0) -> list:
     retirés."""
     if not keep or not hasattr(item, KEPT_FIELD):
         return []
+    held = {(e.get('revision'), e.get('field')) for e in _kept_entries(item)}
+    working = {(e.get('revision'), e.get('field')) for e in _kept_entries(item) if e.get('working')}
+    return _drop_files(app_id, item, held - _within(app_id, item, keep, held) - working)
+
+
+def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
+    """Retire de la liste les copies `dropped` (`{(numéro, champ)}`) et efface celles que plus rien ne
+    pointe ; `say` : la révision dit que son contenu est parti (pas pour une copie de travail remplacée,
+    que personne n'avait gardée). Rend les chemins effacés."""
+    if not dropped:
+        return []
     import os
 
     from django.conf import settings
@@ -608,17 +755,14 @@ def prune_kept(app_id: str, item, keep: int = 0) -> list:
     from wama.common.utils.file_references import is_referenced_elsewhere
     from wama.common.utils.queue_duplication import owns_file
     with _alone(item):
-        entries = _kept_entries(item)
-        within = _within(app_id, item, keep, {(e.get('revision'), e.get('field')) for e in entries})
         stay, gone = [], []
-        for entry in entries:
-            (stay if (entry.get('revision'), entry.get('field')) in within else gone).append(entry)
+        for entry in _kept_entries(item):
+            (gone if (entry.get('revision'), entry.get('field')) in dropped else stay).append(entry)
         if not gone:
             return []
-        type(item).objects.filter(pk=item.pk).update(**{KEPT_FIELD: stay})
-        setattr(item, KEPT_FIELD, stay)
+        _write_entries(item, stay)
         by_number = {}
-        for entry in gone:
+        for entry in gone if say else ():
             by_number.setdefault(entry.get('revision'), set()).add(entry.get('field'))
         for revision in revisions_of(app_id, item).filter(number__in=list(by_number)):
             fields = by_number[revision.number]
@@ -670,7 +814,13 @@ def ensure_kept(app_id: str, item, field: str):
         if not getattr(value, 'name', ''):
             return None
         current = sha256_of(value.path)
-        if any(e.get('field') == field and e.get('sha256') == current for e in _kept_entries(item)):
+        entries = _kept_entries(item)
+        same = [e for e in entries if e.get('field') == field and e.get('sha256') == current]
+        if same:
+            # L'état produit que la main va réécrire : sa copie de travail devient une version.
+            if all(e.get('working') for e in same):
+                same[-1].pop('working')
+                _write_entries(item, entries)
             return None
         return record_revision(app_id, item, origin=_unkept_state_origin(item, field),
                                output_fields=[field])
@@ -706,6 +856,94 @@ def published_revision(app_id: str, item):
     """La dernière révision PUBLIÉE — la version qu'un hébergement montre. None si aucune."""
     return (revisions_of(app_id, item).filter(published_at__isnull=False)
             .order_by('-published_at', '-number').first())
+
+
+def _kept_contents(app_id: str, item) -> set:
+    """`{(numéro, champ)}` de tout contenu qu'une VERSION garde : valeurs et fichiers, copies de travail
+    exclues."""
+    entries = _kept_entries(item) if hasattr(item, KEPT_FIELD) else []
+    return _held_values(app_id, item) | {
+        (e.get('revision'), e.get('field')) for e in entries if not e.get('working')}
+
+
+def version_numbers(app_id: str, item) -> set:
+    """Les numéros des révisions de `item` qui sont des VERSIONS : leur contenu est gardé."""
+    return {number for number, _field in _kept_contents(app_id, item)}
+
+
+def versions_of(app_id: str, item) -> list:
+    """Les versions de `item`, la plus récente d'abord. Vide pour une card qui n'en a pas."""
+    return list(revisions_of(app_id, item).filter(number__in=version_numbers(app_id, item))
+                .select_related('user'))
+
+
+def shown_version(app_id: str, item, number: int):
+    """Le numéro de la version à qui appartient le résultat PRÉSENT de la card, s'il est gardé : c'est la
+    dernière révision, et elle est une version."""
+    last = current_revision(app_id, item)
+    return last is not None and last.number == number and number in version_numbers(app_id, item)
+
+
+def item_at(app_id: str, item, number: int):
+    """`item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
+    contenu et les réglages de cette version. L'aperçu, le détail et la mesure communs le lisent comme ils
+    lisent la card — une version n'a pas de rendu à elle. Lève `LookupError` pour ce qui n'en est pas une.
+
+    Chaque champ de résultat vaut ce qu'il valait alors : le contenu gardé par cette version ou, si elle ne
+    l'a pas réécrit, par la précédente qui l'a fait (`_state_at`) ; un champ que seul un passage plus récent
+    a écrit est vide. Un contenu qui n'est plus gardé l'est aussi — jamais celui d'un autre passage."""
+    import copy
+
+    from django.db.models import FileField
+    contents = _kept_contents(app_id, item)
+    if number not in {n for n, _field in contents}:
+        raise LookupError(f"La card n'a pas de version {number}.")
+    revision = get_revision(app_id, item, number)
+    shown = copy.copy(item)
+    shown._state = copy.copy(item._state)
+    shown.save = shown.delete = _read_only
+    columns = {f.name: f for f in type(item)._meta.concrete_fields}
+    for name, value in (revision.settings or {}).items():
+        if name in columns and not columns[name].is_relation and not isinstance(columns[name], FileField):
+            setattr(shown, name, value)
+    facts = next((ref[FACTS_KEY] for ref in revision.outputs or [] if FACTS_KEY in ref), {})
+    for name, value in facts.items():
+        if name in columns:
+            setattr(shown, name, columns[name].to_python(value))
+    if 'status' in columns:          # une version est l'état d'un succès, quoi que fasse la card depuis
+        shown.status = 'SUCCESS'
+    then = {field: n for n, field in _state_at(contents, {number})}
+    for name in result_fields(app_id, item, _noted_fields(app_id, item)) + list(then):
+        if name not in columns:
+            continue
+        holder = then.get(name)
+        if isinstance(columns[name], FileField):
+            setattr(shown, name, kept_file(app_id, item, holder, name) if holder else '')
+        else:
+            kept, value = kept_value(app_id, item, holder, name) if holder else (False, None)
+            setattr(shown, name, value if kept else columns[name].get_default())
+    return shown
+
+
+def _read_only(*_args, **_kwargs):
+    raise RuntimeError("Une version se regarde : elle ne s'enregistre pas et ne s'efface pas comme une card.")
+
+
+def delete_version(app_id: str, item, number: int) -> None:
+    """Supprime la VERSION `number` : son contenu part, sauf ce dont une version gardée est encore faite
+    (`_state_at`) ou pointe encore ; la trace du passage reste. Lève `LookupError` si ce n'en est pas une."""
+    contents = _kept_contents(app_id, item)
+    numbers = {n for n, _field in contents}
+    if number not in numbers:
+        raise LookupError(f"La card n'a pas de version {number}.")
+    needed = _state_at(contents, numbers - {number})
+    gone = {(n, field) for n, field in contents if n == number} - needed
+    _drop_values(app_id, item, gone)
+    if hasattr(item, KEPT_FIELD):
+        _drop_files(app_id, item, gone)
+    revision = get_revision(app_id, item, number)
+    revision.outputs = [ref for ref in revision.outputs or [] if FACTS_KEY not in ref]
+    revision.save(update_fields=['outputs'])
 
 
 def get_revision(app_id: str, item, number: int):

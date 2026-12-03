@@ -7,7 +7,8 @@ Pipeline : MuseTalk (lip sync) + CodeFormer (amélioration faciale optionnelle)
 from django.db import models
 from django.contrib.auth import get_user_model
 from django.core.validators import FileExtensionValidator
-from wama.common.models import (QueueOrderMixin, BatchMixin, NativeOutputsMixin, ProcessingTimeMixin,
+from wama.common.models import (QueueOrderMixin, BatchMixin, KeptOutputsMixin, NativeOutputsMixin,
+                                ProcessingTimeMixin,
                                 ScopedManager, ScopedVisibility, JOB_STATUS_CHOICES)
 from wama.common.utils.media_paths import UploadToUserPath
 from wama.common.tts.constants import (
@@ -58,7 +59,7 @@ def set_avatar(job, received):
     store_by_nature(job, AVATAR_PORTS, received)
 
 
-class AvatarJob(ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
+class AvatarJob(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVisibility):
     """Représente une tâche de génération d'avatar animé (pipeline MuseTalk)."""
 
     WAMA_INGEST = {

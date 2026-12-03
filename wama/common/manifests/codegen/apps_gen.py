@@ -191,17 +191,16 @@ def render_apps(manifest: dict) -> tuple:
     item_model = proc.get('item_model')
     revisions = proc.get('revisions')
     if revisions is not None:
-        # Fichiers de RÉVISION gardés (`processing.revisions`, 2026-10-13, `WAMA_COLLABORATION
-        # §7.2`) : la brique les copie, la rétention les voit par la liste déclarée. Combien
-        # de versions se gardent est une limite du COMPTE (2026-12-02), pas de l'app.
-        # `fields` (le composer, 2026-11-01) : les seules sorties dont la copie se garde.
+        # Sorties dont la copie se garde SANS QU'ON LE DEMANDE (`processing.revisions`) : l'état de
+        # travail d'une app qui ajuste son dernier rendu (le Writer) ou qui s'édite à la main. Les
+        # versions que l'utilisateur garde ne se déclarent pas. `fields` : ces seules sorties.
         fields = (revisions.get('fields') if isinstance(revisions, dict) else None) or ()
         kept_args = f', fields={tuple(fields)!r}' if fields else ''
         lignes += [
-            '        from wama.common.services.revisions import KEPT_FIELD, keep_outputs',
+            '        from wama.common.services.revisions import keep_outputs',
             f"        keep_outputs('{app_id}'{kept_args})",
             '        from wama.common.services.retention import register_retention_model',
-            f"        register_retention_model({item_model}._meta.label, path_lists=(KEPT_FIELD,))",
+            f'        register_retention_model({item_model}._meta.label)',
         ]
     lignes.append('')
     return '\n'.join(lignes), None

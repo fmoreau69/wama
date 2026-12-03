@@ -179,88 +179,69 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                                                     object_id=item.pk)
                 self.assertNotIn(dates[0], [r.get('field') for r in revision.outputs])
 
-    def test_a_text_result_keeps_its_value_so_the_previous_pass_can_be_read_again(self):
-        """2026-12-02 (« on conserve tout ») : a rerun of the Transcriber overwrote the previous
-        pass. A result that is not a file keeps its VALUE in the revision, like a hand correction."""
-        from wama.common.models import ItemRevision
-        from wama.common.services.revisions import VALUE_KEY
-        from wama.common.utils.detail_registry import DetailRegistry
-        checked = 0
+    def _named_results(self):
+        """`(app, model, {field: value})` of every adopter whose detail spec names a text or data result."""
+        from django.db.models import FileField, IntegerField, JSONField
+        from wama.common.services.revisions import _named_result_fields
         for app, model in _adopters():
-            field = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_text')
-            if not isinstance(field, str) or field not in {f.name for f in model._meta.concrete_fields}:
-                continue
-            checked += 1
+            columns = {f.name: f for f in model._meta.concrete_fields}
+            names = [n for n in _named_result_fields(app, model()) if n in columns
+                     and not isinstance(columns[n], FileField)]
+            if names:
+                yield app, model, {n: ([{'text': n}] if isinstance(columns[n], JSONField)
+                                       else 7 if isinstance(columns[n], IntegerField) else n) for n in names}
 
-            def glue(item, ctx, model=model, field=field):
-                model.objects.filter(pk=item.pk).update(**{field: 'première passe'})
-                return {}
+    def test_a_pass_keeps_no_content_by_itself(self):
+        """Firm rule of 2026-12-03: « a new version at a relaunch is an explicit choice of the user, not
+        the default ». A pass leaves its trace; a card without a version sees nothing of it."""
+        from wama.common.services.revisions import revisions_of, versions_of
+        checked = 0
+        for app, model, values in self._named_results():
+            checked += 1
             with self.subTest(app=app):
-                item = self._run(app, model, glue)
-                revision = ItemRevision.objects.get(app=app, object_type=model.__name__,
-                                                    object_id=item.pk)
-                kept = [r.get(VALUE_KEY) for r in revision.outputs if r.get('field') == field]
-                self.assertEqual(['première passe'], kept)
+                item = self._run(app, model, lambda item, ctx, m=model, v=values: (
+                    m.objects.filter(pk=item.pk).update(**v) and {}) or {})
+                self.assertEqual(1, revisions_of(app, item).count())
+                self.assertEqual([], versions_of(app, item))
         self.assertGreater(checked, 0, 'no adopter names a text result')
 
-    def test_the_first_rerun_of_a_former_card_keeps_what_it_replaces(self):
-        """A card done before the versions kept their values holds its result nowhere else: the rerun
-        overwrote it. It joins the revision that produced it, whose settings and models are right."""
-        from django.contrib.auth import get_user_model
-        from wama.common.models import ItemRevision
-        from wama.common.services.revisions import kept_value
-        from wama.common.utils.detail_registry import DetailRegistry
+    def test_a_version_the_user_keeps_is_read_again_after_a_relaunch(self):
+        """`keep_version` before a relaunch: the whole result of the former pass, its data included, is
+        shown by `item_at` — with the settings of THAT pass —, and deleting it leaves the card as it was."""
+        from wama.common.services.revisions import delete_version, item_at, keep_version, versions_of
         from wama.common.utils.task_skeleton import run_item_task
         checked = 0
-        for app, model in _adopters():
-            field = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_text')
-            if not isinstance(field, str) or field not in {f.name for f in model._meta.concrete_fields}:
-                continue
+        for app, model, values in self._named_results():
             checked += 1
-            user = get_user_model().objects.create_user(f'former_{app}', password='x')
-            item = _instance(model, user)
-            model.objects.filter(pk=item.pk).update(**{field: 'résultat d’avant', 'status': 'RUNNING'})
-            former = ItemRevision.objects.create(app=app, object_type=model.__name__, object_id=item.pk,
-                                                 number=1, settings={'model': 'former'}, outputs=[])
 
-            def glue(item, ctx, model=model, field=field):
-                model.objects.filter(pk=item.pk).update(**{field: 'nouveau'})
+            def write(item, ctx, m=model, v=values):
+                m.objects.filter(pk=item.pk).update(**v)
                 return {}
-            with self.subTest(app=app), \
-                    mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
-                run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=glue)
-                self.assertEqual(['résultat d’avant', 'nouveau'],
-                                 [kept_value(app, item, n, field)[1] for n in (1, 2)])
-                former.refresh_from_db()
-                self.assertEqual({'model': 'former'}, former.settings)
-        self.assertGreater(checked, 0, 'no adopter names a text result')
 
-    def test_the_data_of_a_result_is_kept_with_it(self):
-        """`result_data` of the detail spec: the timed segments of a transcript, its summary… Written
-        by the glue itself, they were in no version (claimed on 2026-12-02, measured false)."""
-        from django.db.models import IntegerField, JSONField
-        from wama.common.models import ItemRevision
-        from wama.common.services.revisions import kept_value
-        from wama.common.utils.detail_registry import DetailRegistry
-        checked = 0
-        for app, model in _adopters():
-            names = ((DetailRegistry.get(app) or {}).get('spec') or {}).get('result_data') or []
-            if not names:
-                continue
-            checked += 1
-            values = {n: ([{'text': n}] if isinstance(model._meta.get_field(n), JSONField)
-                          else 7 if isinstance(model._meta.get_field(n), IntegerField) else n)
-                      for n in names}
-
-            def glue(item, ctx, model=model, values=values):
-                model.objects.filter(pk=item.pk).update(**values)
+            def wipe(item, ctx, m=model, v=values):
+                m.objects.filter(pk=item.pk).update(
+                    **{n: [{'text': 'new'}] if isinstance(x, list) else 1 if isinstance(x, int) else 'new'
+                       for n, x in v.items()})
                 return {}
             with self.subTest(app=app):
-                item = self._run(app, model, glue)
-                number = ItemRevision.objects.get(app=app, object_type=model.__name__,
-                                                  object_id=item.pk).number
-                self.assertEqual(values, {n: kept_value(app, item, number, n)[1] for n in names})
-        self.assertGreater(checked, 0, 'no adopter names the data of its result')
+                item = self._run(app, model, write)
+                item = model.objects.get(pk=item.pk)
+                kept = keep_version(app, item, user=item.user)
+                model.objects.filter(pk=item.pk).update(status='RUNNING')
+                with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+                    run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=wipe)
+                live = model.objects.get(pk=item.pk)
+                self.assertEqual([kept.number], [r.number for r in versions_of(app, live)])
+                shown = item_at(app, live, kept.number)
+                self.assertEqual(values, {n: getattr(shown, n) for n in values})
+                self.assertNotEqual(values, {n: getattr(live, n) for n in values})
+                with self.assertRaises(RuntimeError):
+                    shown.save()
+                delete_version(app, live, kept.number)
+                self.assertEqual([], versions_of(app, live))
+                with self.assertRaises(LookupError):
+                    item_at(app, live, kept.number)
+        self.assertGreater(checked, 0, 'no adopter names a text result')
 
     def test_the_fingerprint_a_process_gives_of_its_output_is_kept_in_the_revision(self):
         """A result that is not one field (a transcript's text AND its speaker turns) is known by

@@ -8,7 +8,7 @@ from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator, FileExtensionValidator
 from wama.common.models import (
     JOB_STATUS_CHOICES,
-    BatchMixin, NativeOutputsMixin, ProcessingTimeMixin, PromptScoped, QueueOrderMixin,
+    BatchMixin, KeptOutputsMixin, NativeOutputsMixin, ProcessingTimeMixin, PromptScoped, QueueOrderMixin,
     ScopedManager,
     ScopedVisibility,
 )
@@ -57,7 +57,7 @@ def get_recommended_resolutions(model_key: str, reference_size=None) -> list:
     return recommended_sizes(_catalog_caps(model_key), reference_size)
 
 
-class ImageGeneration(ProcessingTimeMixin, NativeOutputsMixin, PromptScoped, ScopedVisibility):
+class ImageGeneration(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, PromptScoped, ScopedVisibility):
     """Model for an image generation task.
 
     `ScopedVisibility` (brique COMMUNE) : la card est privée par défaut et peut être partagée à

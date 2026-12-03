@@ -61,7 +61,7 @@ def file_field_models():
 def path_list_fields():
     """(modèle, champ) portant une LISTE de chemins (JSON) hors `FileField` — lus dans la
     déclaration que la rétention tient DÉJÀ (`retention.RETENTION_MODELS[…]['path_lists']`),
-    jamais une 2ᵉ liste. Lecteurs : la purge de rétention, le retrait d'une card
+    jamais une 2ᵉ liste, et au mixin des versions gardées (`KeptOutputsMixin`). Lecteurs : la purge de rétention, le retrait d'une card
     (`queue_duplication.release_card_files`), l'aperçu de ce qu'un retrait libère
     (`released_files.freed_by`), le réalignement de `migrate_media_to_user_home`, et l'index de ce
     module (`_rows_listing`).
@@ -79,13 +79,22 @@ def path_list_fields():
     disparaître de sa card.
     """
     from django.apps import apps as django_apps
+    from wama.common.models import KeptOutputsMixin
     from wama.common.services.retention import RETENTION_MODELS
+    seen = set()
     for entry in RETENTION_MODELS:
         for name in entry.get('path_lists') or ():
             try:
-                yield django_apps.get_model(entry['model']), name
+                model = django_apps.get_model(entry['model'])
             except LookupError:
                 continue
+            seen.add((model, name))
+            yield model, name
+    # Les fichiers des VERSIONS d'une card (2026-12-03) : le mixin vaut déclaration. Toute app en hérite ;
+    # une ligne oubliée à la rétention laissait les copies sans propriétaire au retrait de la card.
+    for model in django_apps.get_models():
+        if issubclass(model, KeptOutputsMixin) and (model, 'kept_outputs') not in seen:
+            yield model, 'kept_outputs'
 
 
 def relative_to_media(path) -> str:

@@ -416,7 +416,8 @@ class DeclaredRevisionKeepingIsGeneratedTest(SimpleTestCase):
 
     def test_an_app_that_does_not_declare_it_gets_nothing(self):
         models_src, apps_src = self._render(False)
-        self.assertNotIn('KeptOutputsMixin', models_src)
+        # The list of kept versions is every card's (2026-12-03) ; only the automatic copy is declared.
+        self.assertIn('KeptOutputsMixin', models_src)
         self.assertNotIn('keep_outputs', apps_src)
         self.assertNotIn('register_retention_model', apps_src)
 
