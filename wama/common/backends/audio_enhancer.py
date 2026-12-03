@@ -525,11 +525,14 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         gc.collect()
 
 
-# ── TRANSITION jusqu'à la relance de WAMA (2026-12-02) ───────────────────────────────────────────
-# Le code EN SERVICE (workers démarrés avant ce portage) appelle encore ces deux noms et importe ce
-# module à la demande, donc LE FICHIER DE L'ARBRE : sans eux, une restauration audio lancée avant la
-# relance échouerait (le précédent du matin même, `card_activity.forget`). Ils passent par la porte
-# de la tâche. À RETIRER après la relance : aucun appelant dans le code de l'arbre.
+# ── TRANSITION jusqu'à la régénération des jumelles (2026-12-03) ─────────────────────────────
+# WAMA est relancé : plus rien du code réel n'appelle ces deux noms. Les jumelles `enhancer_01`
+# et `converter_01` (glu COPIÉE à leur naissance) les appellent encore — ils délèguent à la porte
+# par le modèle (`restore_audio`), donc aucun moteur n'y est choisi en dur.
+# ⚠ Le commentaire du 2026-12-02 disait « à retirer après la relance : aucun appelant dans le code
+# de l'arbre » — faux pour les jumelles (mesuré : `enhancer_01/backends/audio_backend.py`,
+# `enhancer_01/nightly_scenarios.py`, `converter_01/utils/cross_app.py`). À RETIRER quand elles
+# sont régénérées depuis la glu portée.
 
 def get_deepfilternet_backend():
     """Transition : l'instance partagée de DeepFilterNet — celle de la porte commune (une par

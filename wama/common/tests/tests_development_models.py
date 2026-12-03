@@ -357,6 +357,31 @@ class RoleModelDrawnForTheAccountTest(TestCase):
             UserApiKey.objects.create(user=self.user, source='albert', api_key='k',
                                       open_models=['albert:gpt-oss-120b'])
 
+    def test_a_role_on_a_model_receives_its_exact_key_or_is_not_launched(self):
+        """2026-12-02 (Voice Isolator, from the assistant) : a role launched on a key written
+        loosely started as a background job and failed on its first read, one turn later. The key
+        is resolved when ONE installed line matches, the launch says so and carries what is left
+        of the route ; otherwise nothing starts and the candidates are named."""
+        from wama.common.services import dev_tools
+        AIModel.objects.create(model_key='huggingface:Probe/voice-probe', name='voice-probe',
+                               model_type='speech', source='huggingface', is_downloaded=True)
+        plan = {'remaining': ['backend du moteur validé', 'essai du backend']}
+        with mock.patch.object(dev_tools, 'start_job', side_effect=lambda *a, **k: {
+                'job_id': 'J', 'status': 'running'}) as start, \
+                mock.patch('wama.tool_api.plan_model_integration', return_value=plan):
+            job = dev_tools.dev_run_role(self.user, 'backend', {'catalog': 'Probe/voice-probe'})
+            exact = dev_tools.dev_run_role(self.user, 'backend',
+                                           {'catalog': 'huggingface:Probe/voice-probe'})
+            refused = dev_tools.dev_run_role(self.user, 'backend', {'catalog': 'Probe/nothing'})
+        argv = start.call_args_list[0].args[2]
+        self.assertEqual('huggingface:Probe/voice-probe', argv[argv.index('--catalog') + 1])
+        self.assertEqual('huggingface:Probe/voice-probe', job['catalog'])
+        self.assertIn('Probe/voice-probe', job['catalog_note'])
+        self.assertEqual(plan['remaining'], job['route_remaining'])
+        self.assertNotIn('catalog_note', exact)
+        self.assertEqual(2, start.call_count, 'an unknown key launches nothing')
+        self.assertEqual('unknown_model', refused['error'])
+
     def test_the_role_receives_the_model_drawn_for_the_account_and_the_account_follows(self):
         from wama.common.services.development_models import ROLE_USER_ENV
         job, start = self._launch()

@@ -19,10 +19,14 @@ Method, in this order:
 7. Install only what the user chose: `install_model` (it is a background job; its end is
    announced). A proprietary model served only by an API (Midjourney, Ideogram…) is not
    installed: say which remote provider WAMA declares for it, if any.
+8. Installing brings the WEIGHTS, not a usable model. Before and after an install, read
+   `plan_model_integration(model)`: its `remaining` lists every step still due (manifest, library
+   of the engine, backend, trial, app) and `next_step` the one to do now. Tell the user the whole
+   list BEFORE they install, so that « installed » is never taken for « usable ».
 
 When a model is installed but `not_runnable`, making it run is DEVELOPMENT: load the `dev`
-competence, which holds WAMA's integration chain (manifest, validation, backend). Do not improvise
-it with a free-form request to Claude Code.
+competence, which holds WAMA's integration route (manifest, library, backend, each validated).
+Do not improvise it with a free-form request to Claude Code.
 
 Hard rules:
 - Every model name, key, size, score or date you state comes from a tool result of this

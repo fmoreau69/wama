@@ -553,6 +553,14 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     d'un modèle LOCAL en jetons (16 384 ou 32 768 selon le rôle ; coûte de la VRAM). Rend job_id et le
     modèle retenu — la fin de la tâche est annoncée ; dev_read_output lit la proposition.
     """
+    resolved = None
+    if role in CATALOG_ROLES and (args or {}).get('catalog'):
+        # La clé du catalogue, exacte : un rôle lancé sur une clé écrite à peu près partait en
+        # tâche de fond et échouait à sa première lecture, un tour plus tard (2026-12-02).
+        resolved = catalog_argument(args['catalog'])
+        if resolved.get('error'):
+            return resolved
+        args = {**args, 'catalog': resolved['key']}
     role_command(role, args)          # les arguments d'abord : on ne tire pas pour une commande refusée
     target = (args or {}).get('app') if role == 'codegen' else ''
     if target and (refused := _sandbox_development_refusal(user, target)):
@@ -568,7 +576,51 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     job['model'] = chosen['key']
     if chosen['note']:
         job['model_note'] = chosen['note']
+    if resolved:
+        job['catalog'] = resolved['key']
+        if resolved.get('note'):
+            job['catalog_note'] = resolved['note']
+        # Ce qui reste de la route de CE modèle, rendu avec le lancement : l'état de la chaîne se
+        # lit, il ne se récite pas d'un tour à l'autre (`tool_api.plan_model_integration`).
+        if resolved.get('remaining'):
+            job['route_remaining'] = resolved['remaining']
     return job
+
+
+#: Les rôles lancés sur UN modèle du catalogue (`args.catalog`).
+CATALOG_ROLES = ('model', 'backend')
+
+
+def catalog_argument(value: str) -> dict:
+    """La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
+    `{error, detail, candidates}`. Une clé écrite à peu près (le dépôt sans sa source, un nom) se
+    résout quand UNE seule ligne installée lui correspond (`similar_model_keys`, la lecture de
+    « clé introuvable » de l'installeur) ; sinon le refus nomme les candidates — jamais un choix
+    fait à la place du demandeur. `remaining` : ce qui reste de la route du modèle."""
+    from wama.model_manager.models import AIModel
+    from wama.model_manager.services.model_installer import similar_model_keys
+    value = (value or '').strip()
+    out = {'key': value}
+    if not AIModel.objects.filter(model_key=value).exists():
+        near = similar_model_keys(value, limit=6)
+        installed = list(AIModel.objects.filter(model_key__in=near, is_proposed=False)
+                         .values_list('model_key', flat=True))
+        if len(installed) != 1:
+            return {'error': 'unknown_model',
+                    'detail': f"« {value} » n'est pas une clé du catalogue"
+                              + (" : plusieurs lignes lui ressemblent" if len(installed) > 1 else
+                                 " : aucune ligne installée ne lui ressemble"),
+                    'candidates': installed or near,
+                    'hint': "list_ai_models (ou plan_model_integration) rend la clé exacte ; une "
+                            "PROPOSITION de la prospection s'installe d'abord (install_model)"}
+        out = {'key': installed[0],
+               'note': f"« {value} » lu comme la clé du catalogue « {installed[0]} »"}
+    try:
+        from wama.tool_api import plan_model_integration
+        out['remaining'] = plan_model_integration(None, out['key']).get('remaining') or []
+    except Exception:
+        logger.debug("route de %s illisible au lancement d'un rôle", out['key'], exc_info=True)
+    return out
 
 
 def _sandbox_development_refusal(user, app: str):

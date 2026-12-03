@@ -5613,7 +5613,7 @@ code a établi, et ce qui a été comblé DANS la route :
 
 | moment | fait | trace |
 |---|---|---|
-| clic « Installer » | les poids se téléchargent, le candidat `proposed:hf:…` devient `huggingface:…` ; rien n'est dit AVANT le clic de ce qui restera (manifeste, backend, librairie, glu) | `views.py:1830-1888`, `model_installer.py:2008`, `:2251-2259` |
+| clic « Installer » | les poids se téléchargent, le candidat `proposed:hf:…` devient `huggingface:…` ; rien n'est dit AVANT le clic de ce qui restera (manifeste, backend, librairie, glu) | `wama/model_manager/views.py:1830-1888`, `model_installer.py:2008`, `:2251-2259` |
 | fin d'installation | l'étape suivante est dite (`integration_steps`), UNE étape, en toast si la page suivait l'installation, au vocabulaire de l'assistant, sans bouton | `model_installer.py:2952-2977`, `install_history.py:64-70`, `index.html:1413-1421` |
 | rôle `backend` lancé avec `proposed:hf:…` | « absent du catalogue » : la clé candidate n'existe plus après l'installation, et l'entrée d'un rôle ne résout aucune clé | `run_backend.py:370-372`, `dev_tools.py:552` |
 | rôle `backend` avant `model` | refusé APRÈS lancement ; l'outil qui dit l'étape existe (`plan_model_integration`) mais aucune consigne de l'assistant ne le nomme | `run_backend.py:376-380`, `tool_api.py:2832`, `prompt_skills/assistant-dev.md:45-52` |
@@ -5832,4 +5832,13 @@ librairie de son dépôt. L'essai du backend validé est une étape : validé sa
    n'est jouée que par l'essai audio.
 5. Le contrat `audio-enhance` liant, après mesure ; `upscale_image_file` ; jumelle `enhancer_01`
    et manifeste d'app à régénérer ; critère `backend_routes` aveugle à un moteur en dur.
-6. Consignes de l'assistant, puis le skill de la route.
+6. ~~Consignes de l'assistant, puis le skill de la route.~~ ✅ le même jour : les consignes
+   `assistant-dev` et `assistant-models` font LIRE la route (`plan_model_integration`, toute la
+   liste `remaining` dite à l'utilisateur, `install_library` simulé d'abord, la proposition et
+   son essai lus par `dev_read_output`) ; un rôle lancé sur un modèle reçoit sa clé EXACTE ou
+   n'est pas lancé (`dev_tools.catalog_argument`, candidates nommées) et rend ce qui reste de la
+   route ; skill `/route-modele` (candidat), avec son script rejouable.
+7. Les noms de transition d'`audio_enhancer.py` ne se retirent pas à la relance, contrairement à
+   ce qu'écrivait la section du soir : les jumelles `enhancer_01` et `converter_01` (glu copiée à
+   leur naissance) les appellent encore — à retirer quand elles sont régénérées. La tolérance de
+   l'option `engine` dans la route audio de l'Enhancer, elle, est retirée (WAMA relancé à 01:01).

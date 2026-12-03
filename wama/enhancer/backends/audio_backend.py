@@ -19,14 +19,6 @@ def enhance_audio(input_path: str, output_path: str, output_format=None, options
     from wama.common.utils.auto_model import is_auto
     settings = {name: value for name, value in dict(options or {}).items() if value is not None}
     model = str(settings.pop('model', '') or '')
-    # TRANSITION jusqu'à la relance de WAMA (2026-12-02) : la glu EN SERVICE (workers démarrés
-    # avant ce portage) passe encore l'identifiant du moteur sous `engine`, et importe cette route
-    # à la demande, donc le fichier de l'arbre. Il se lit dans l'espace de l'enhancer, comme la
-    # colonne d'un élément d'avant la route F4b. À RETIRER après la relance.
-    legacy = str(settings.pop('engine', '') or '')
-    if not model and legacy and not is_auto(legacy):
-        from wama.common.utils.model_keys import catalog_key
-        model = catalog_key(legacy, 'enhancer')
     if not model or is_auto(model):
         raise ValueError("Aucun modèle audio dans les options (`model`) — la glu résout "
                          "« auto » AVANT d'appeler la route.")

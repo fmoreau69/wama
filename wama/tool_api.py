@@ -2833,8 +2833,12 @@ def plan_model_integration(user, model: str) -> dict:
     """
     PLAN for integrating an AI model — read-only, executes nothing.
 
-    Reports where the model stands on the route (catalogued → weights → declared engine →
-    served backend → runtime libraries) and what the next human gesture is.
+    Reports where the model stands on the WHOLE route and what the next human gesture is:
+    `route` lists every step with its state (weights, manifest — engine and components —,
+    library of the engine, backend, trial of the backend, app that offers it; `done` true,
+    false, or null when it cannot be measured yet), `remaining` the steps still due,
+    `next_step` / `human_gesture` the one to do now. Installed is not usable: read it before
+    and after an install, and after each validation.
 
     Args:
         model: catalogue key ('huggingface:org/name', 'synthesizer:kokoro') or a Hub repository

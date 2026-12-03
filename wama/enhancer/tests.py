@@ -541,7 +541,11 @@ class RoutesContractTest(SimpleTestCase):
         from wama.enhancer.backends.audio_backend import enhance_audio
         from wama.enhancer.backends.media_backend import enhance_image
         with self.assertRaises(ValueError):
-            enhance_audio('in.wav', 'out.wav', None, options={'engine': 'auto'})
+            enhance_audio('in.wav', 'out.wav', None, options={'model': 'auto'})
+        # The engine name the glue passed before the route went through the model (transition
+        # removed on 2026-12-03, WAMA relaunched) is no longer read: a model key, or a refusal.
+        with self.assertRaises(ValueError):
+            enhance_audio('in.wav', 'out.wav', None, options={'engine': 'deepfilternet'})
         with self.assertRaises(ValueError):
             enhance_image('in.png', 'out.png', None, options={})
 
