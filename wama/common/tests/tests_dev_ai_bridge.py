@@ -1706,12 +1706,31 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertEqual('second', written['code'].strip())
         self.assertTrue(written['smoke']['ok'])
 
-    def test_a_reprise_whose_trial_still_fails_keeps_the_first_module_and_its_trial(self):
-        calls, written = self._run(['first', 'second'], {'first': [], 'second': []}, smokes={
+    def test_reprises_whose_trials_all_fail_keep_the_first_module_and_its_trial(self):
+        calls, written = self._run(['first', 'second', 'third'],
+                                   {'first': [], 'second': [], 'third': []}, smokes={
             'first': {'ran': True, 'ok': False, 'error': self.TRIAL},
-            'second': {'ran': True, 'ok': False, 'error': 'another'}})
+            'second': {'ran': True, 'ok': False, 'error': 'another'},
+            'third': {'ran': True, 'ok': False, 'error': 'a third'}})
+        self.assertEqual(1 + self.role.TRIAL_REPRISES, len(calls), 'the budget of reprises, no more')
         self.assertEqual('first', written['code'].strip())
         self.assertEqual(self.TRIAL, written['smoke']['error'])
+
+    def test_a_reprise_that_fails_further_is_taken_up_from_its_own_module_and_error(self):
+        """2026-12-03 (Voice Isolator) : the first module did not import (a missing name), its
+        reprise fixed that and failed at LOADING — and was thrown away, the module that did not
+        even import being proposed. The next reprise starts from the LAST module and ITS error."""
+        calls, written = self._run(['first', 'second', 'third'],
+                                   {'first': [], 'second': [], 'third': []}, smokes={
+            'first': {'ran': True, 'ok': False, 'error': 'NameError: Callable'},
+            'second': {'ran': True, 'ok': False, 'error': 'ComponentsUnavailable: absent'},
+            'third': {'ran': True, 'ok': True}})
+        self.assertEqual(3, len(calls))
+        self.assertIn('ComponentsUnavailable: absent', calls[2])
+        self.assertIn('second', calls[2].split('TON MODULE')[-1], 'from the last module')
+        self.assertNotIn('NameError: Callable', calls[2].split('TON MODULE')[-1])
+        self.assertEqual('third', written['code'].strip())
+        self.assertTrue(written['smoke']['ok'])
 
     def test_a_trial_that_could_not_run_is_no_verdict_to_hand_back(self):
         calls, written = self._run(['first'], {'first': []}, smokes={

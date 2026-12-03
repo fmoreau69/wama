@@ -5869,3 +5869,17 @@ moteur est installée avant de dire laquelle des deux étapes reste.
    Une sortie que sa commande refuserait n'est plus montrée. Mesuré : les trois lignes en attente
    étaient inapplicables (deux glus d'août écrites pour des apps réelles, une pour un trou de
    `translator_01` déjà rempli).
+9. ✅ Trois passages du rôle en échec à l'essai, le 2026-12-03 vers midi, sur les MÊMES erreurs
+   d'un passage à l'autre — retirées à la source plutôt que retentées :
+   - `component_paths(model)` (l'identifiant passé pour la clé de catalogue) est refusé AU CONTRÔLE,
+     sans rien exécuter (`backend_proposals.identifier_given_to_component_paths`) ;
+   - le contrat audio fournit la lecture de l'entrée, coupe ou non, en un geste
+     (`AudioEnhancementBackend.read_input` : mono, à la fréquence du moteur, tableau numpy) — le
+     rôle appelait la brique de coupe sans coupe, ou prenait un tableau pour un tenseur ;
+   - l'essai pose la clé sur l'instance avant de charger, comme la porte commune ;
+   - le rôle reprend l'essai jusqu'à DEUX fois (`run_backend.TRIAL_REPRISES`), chaque reprise
+     partant du dernier module et de SON erreur : une reprise qui échouait plus loin était jetée
+     au profit d'un premier module qui ne s'importait même pas.
+   Le passage suivant a réussi du premier coup, sans reprise
+   (`backend_huggingface__inworld~voice-isolator_2026-12-03_12-17.json` : 6,0 s pour 6,0 s,
+   3,0 s sous la coupe). C'est la seule proposition montrée ; elle attend « Valider ».

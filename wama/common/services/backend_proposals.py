@@ -338,6 +338,11 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
     if NETWORK_FETCH.search(code):
         errors.append('téléchargement au chargement (snapshot_download/hf_hub_download) : les '
                       'poids sont installés, ils se lisent par component_paths')
+    if given := identifier_given_to_component_paths(cls):
+        errors.append(f"load() passe son argument `{given}` à component_paths : `load()` reçoit "
+                      f"l'IDENTIFIANT du modèle (« {model_id} »), pas sa clé de catalogue — "
+                      f"« absent du catalogue » au premier chargement. Écrire "
+                      f"component_paths(SUPPORTED_MODELS[{given}]['model_key'])")
     if _is_vendored_engine(engine):
         # Le code d'un moteur vendorisé n'est PAS dans le venv (2026-10-01 : le backend de YuE2
         # proposé importait `yue2` à nu — ImportError au premier chargement, invisible ici).
@@ -375,6 +380,30 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
     if 'NotImplementedError' in code:
         warnings.append('trou DÉCLARÉ (NotImplementedError) — à lire avant de valider')
     return {'ok': not errors, 'errors': errors, 'warnings': warnings, 'class_name': cls.name}
+
+
+def identifier_given_to_component_paths(cls) -> str:
+    """Le nom de l'argument de `load()` que la classe passe TEL QUEL à `component_paths`, ou ''.
+
+    `load(model)` reçoit l'identifiant que `SUPPORTED_MODELS` déclare ; `component_paths` veut la
+    clé de catalogue. L'erreur se lit sans rien exécuter, et le rôle la refaisait d'un passage à
+    l'autre (2026-12-03, Voice Isolator : trois propositions sur sept) malgré la consigne — elle
+    ne tombait qu'à l'essai, une reprise plus tard. Un argument RÉAFFECTÉ dans `load()` (remplacé
+    par la clé) n'est pas relevé."""
+    load = next((s for s in cls.body if isinstance(s, ast.FunctionDef) and s.name == 'load'), None)
+    params = [a.arg for a in load.args.args if a.arg != 'self'] if load is not None else []
+    if not params:
+        return ''
+    given = params[0]
+    names = [n for n in ast.walk(load) if isinstance(n, ast.Name) and n.id == given]
+    if any(isinstance(n.ctx, ast.Store) for n in names):
+        return ''
+    for node in ast.walk(load):
+        if (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == given
+                and getattr(node.func, 'id', getattr(node.func, 'attr', '')) == 'component_paths'):
+            return given
+    return ''
 
 
 def simulate_resolution(code: str, *, module: str, engine: str, model_id: str,
@@ -446,6 +475,9 @@ def _load_refusal(backend, model_key: str):
     (`BaseModelBackend.load -> bool`) veut True : le message dit ce que `load()` a VRAIMENT rendu —
     « a rendu False » se lisait pour un `None`, celui d'un `load(...) -> None` qui avait pourtant
     tout chargé (ACE-Step, 2026-11-10, trois passages), et le rôle ne pouvait pas s'en corriger."""
+    # La clé posée sur l'instance, comme la porte commune le fait avant tout chargement
+    # (`manager.backend_instance`) : l'essai charge dans les conditions du service.
+    backend.catalogue_key = model_key
     loaded = backend.load(model_id_of(model_key))
     if loaded:
         return None

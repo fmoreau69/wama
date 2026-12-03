@@ -137,6 +137,9 @@ def neighbours(engine: str, contract: tuple, task: str = '', limit: int = 2) -> 
 
 #: Budget de la matière lue dans le code VENDORISÉ du moteur.
 VENDOR_CHARS = 14000
+#: Reprises accordées au rôle sur le verdict de l'essai réel (chacune : un appel au modèle et un
+#: essai sur CPU). Aucune n'est gardée si son essai échoue : le premier module reste proposé.
+TRIAL_REPRISES = 2
 #: Le README du clone est-il servi ? (le profil compact s'en passe : l'usage est dans la doc
 #: d'inférence et l'entrée documentée)
 VENDOR_README = True
@@ -578,7 +581,8 @@ def main():
         f"CLÉ CATALOGUE : {args.catalog}\nIDENTIFIANT DU MODÈLE (clé de SUPPORTED_MODELS) : "
         f"{model_id}\n⚠ `load(model)` REÇOIT CET IDENTIFIANT (`{model_id}`), jamais la clé "
         f"catalogue : les poids se lisent par `component_paths('{args.catalog}')` — la clé "
-        f"catalogue écrite en clair, ou `SUPPORTED_MODELS[model]['model_key']` —, et un "
+        f"catalogue écrite en clair, ou `SUPPORTED_MODELS[model]['model_key']` —, JAMAIS par "
+        f"`component_paths(model)` (refusé au contrôle), et un "
         f"composant est un FICHIER (`paths['<rôle>']` est le chemin du fichier de poids).\n"
         f"MOTEUR (ENGINE) : {engine}\nCONTRAT : {contract[1]} "
         f"(from .{contract[0]} import {contract[1]})\nMÉTHODES À IMPLÉMENTER : "
@@ -648,14 +652,22 @@ def main():
     smoke = None
     if checks['ok'] and not args.no_smoke:
         smoke = run_smoke(code)
-        # Et UNE reprise sur le verdict de l'ESSAI RÉEL (2026-11-10, ACE-Step) : le module passait
+        # Et des reprises sur le verdict de l'ESSAI RÉEL (2026-11-10, ACE-Step) : le module passait
         # les contrôles, chargeait le modèle, puis la génération échouait sur une erreur que l'essai
         # nomme exactement (un rappel de progression à un argument, le moteur en passe deux) —
         # le rôle ne la recevait jamais. Gardée seulement si son essai réussit.
-        if smoke.get('ran') and not smoke.get('ok'):
-            print(f"[backend] l'essai échoue : {smoke.get('error')} — une reprise")
-            second = reprise(code, "L'ESSAI RÉEL de WAMA (chargement, puis une exécution sur CPU) "
-                                   "ÉCHOUE :", [smoke.get('error') or '?'])
+        # `TRIAL_REPRISES` (2026-12-03) : chaque reprise part du DERNIER module et de son erreur.
+        # Une seule reprise jetait un module qui avait corrigé l'erreur dite et échouait PLUS LOIN
+        # (Voice Isolator : un import manquant corrigé, puis le chargement) — et le rôle rendait le
+        # premier, celui qui ne s'importait même pas.
+        attempt, attempt_smoke = code, smoke
+        for turn in range(TRIAL_REPRISES):
+            if not attempt_smoke.get('ran') or attempt_smoke.get('ok'):
+                break
+            print(f"[backend] l'essai échoue : {attempt_smoke.get('error')} — "
+                  f"reprise {turn + 1}/{TRIAL_REPRISES}")
+            second = reprise(attempt, "L'ESSAI RÉEL de WAMA (chargement, puis une exécution sur "
+                                      "CPU) ÉCHOUE :", [attempt_smoke.get('error') or '?'])
             second_checks = check(second) if second else None
             second_smoke = run_smoke(second) if second_checks and second_checks['ok'] else None
             kept = bool(second_smoke and second_smoke.get('ok'))
@@ -664,6 +676,9 @@ def main():
                      else 'sans réponse') + (' — gardée' if kept else ' — écartée'))
             if kept:
                 code, checks, smoke = second, second_checks, second_smoke
+            if kept or not second_smoke:
+                break                # réussie ; ou rien d'exécuté à reprendre
+            attempt, attempt_smoke = second, second_smoke
     resolution = (bp.simulate_resolution(code, module=module, engine=engine, model_id=model_id,
                                          task=task)
                   if checks['ok'] else None)

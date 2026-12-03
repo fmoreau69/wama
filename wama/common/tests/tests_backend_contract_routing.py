@@ -192,6 +192,25 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
             with self.assertRaisesRegex(RuntimeError, r'load\(\) a rendu None'):
                 base.restore_audio('source:Org/Some-Model', 'in.wav', 'out.wav')
 
+    def test_the_contract_reads_the_input_the_card_uses_cut_or_not(self):
+        """One gesture for both cases, by the common bricks : the role wrote, run after run, the
+        cut brick called without a cut and an array taken for a tensor (2026-12-03)."""
+        from unittest import mock
+
+        import numpy as np
+
+        from wama.common.backends.audio_enhancement_base import AudioEnhancementBackend
+        whole, cut = np.zeros(8, dtype='float32'), np.ones((1, 3), dtype='float32')
+        with mock.patch('wama.common.utils.audio_decode.decode_audio_at',
+                        return_value=(whole, 48000)) as at, \
+                mock.patch('wama.common.utils.audio_decode.decode_kept', return_value=cut) as kept:
+            self.assertIs(whole, AudioEnhancementBackend.read_input('in.wav', 48000))
+            self.assertIs(whole, AudioEnhancementBackend.read_input('in.wav', 48000, []))
+            under_cut = AudioEnhancementBackend.read_input('in.wav', 48000, [[1.0, 2.0]])
+        self.assertEqual((3,), under_cut.shape, 'mono, one dimension, in both cases')
+        self.assertEqual(2, at.call_count)
+        kept.assert_called_once_with('in.wav', 48000, [[1.0, 2.0]], channels=1)
+
     def test_the_door_reaches_the_engine_by_the_key_and_hands_it_only_what_it_names(self):
         from unittest import mock
 

@@ -635,6 +635,44 @@ class VendoredEngineCheckTest(SimpleTestCase):
         self.assertFalse([e for e in res['errors'] if 'VENDORISÉ' in e or 'VRAM' in e], res['errors'])
 
 
+class IdentifierIsNotTheCatalogueKeyTest(SimpleTestCase):
+    """2026-12-03 (Voice Isolator) : three proposals out of seven passed the argument of `load()`
+    — the identifier `SUPPORTED_MODELS` declares — to `component_paths`, which wants the catalogue
+    key. It only fell at the trial, one reprise later ; it reads without running anything."""
+
+    def _given(self, body: str) -> str:
+        import ast
+        cls = ast.parse('class B:\n' + ''.join(f'    {line}\n' for line in body.splitlines())).body[0]
+        return bp.identifier_given_to_component_paths(cls)
+
+    def test_the_argument_of_load_handed_as_it_is_is_named(self):
+        self.assertEqual('model', self._given(
+            'def load(self, model=None):\n    paths = component_paths(model)\n    return True'))
+        self.assertEqual('name', self._given(
+            'def load(self, name):\n    return mc.component_paths(name, with_backbone=True)'))
+
+    def test_the_key_read_from_the_declaration_or_written_out_is_not(self):
+        for body in (
+                "def load(self, model=None):\n    return component_paths(SUPPORTED_MODELS[model]['model_key'])",
+                "def load(self, model=None):\n    return component_paths('huggingface:Org/X')",
+                "def load(self, model=None):\n    model = SUPPORTED_MODELS[model]['model_key']\n"
+                "    return component_paths(model)",
+                "def load(self):\n    return component_paths(self.catalogue_key)",
+                "def enhance(self, model):\n    return component_paths(model)"):
+            with self.subTest(body=body):
+                self.assertEqual('', self._given(body))
+
+    def test_the_check_refuses_it_with_the_remedy(self):
+        bad = GOOD.replace('component_paths("huggingface:Org/Img-ONNX")',
+                           'component_paths(model_name)')
+        self.assertNotEqual(GOOD, bad)
+        res = bp.check_source(bad, engine='onnxruntime', model_id='Org/Img-ONNX', contract=IMAGE)
+        self.assertTrue([e for e in res['errors']
+                         if "SUPPORTED_MODELS[model_name]['model_key']" in e], res['errors'])
+        good = bp.check_source(GOOD, engine='onnxruntime', model_id='Org/Img-ONNX', contract=IMAGE)
+        self.assertFalse([e for e in good['errors'] if 'component_paths' in e], good['errors'])
+
+
 class SimulatedResolutionTest(SimpleTestCase):
 
     def test_the_proposed_backend_wins_its_model_over_the_upscaler_of_the_same_engine(self):

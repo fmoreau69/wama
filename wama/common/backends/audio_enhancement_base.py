@@ -38,6 +38,22 @@ class AudioEnhancementBackend(BaseModelBackend):
         """Point d'entrée générique (contrat commun) → délègue à `enhance()`."""
         return self.enhance(**kwargs)
 
+    @staticmethod
+    def read_input(work_audio: str, rate: int, kept=None):
+        """Le son que la card EMPLOIE, MONO à `rate` Hz : tableau numpy float32 à UNE dimension
+        (`torch.from_numpy(...)` pour un moteur torch). Sous une coupe (`kept`), les plages gardées
+        bout à bout ; sans coupe, le fichier entier. UN geste pour les deux cas, par les briques
+        communes (`audio_decode.decode_kept`, `decode_audio_at`) — pour un moteur qui travaille en
+        mono à une fréquence fixe ; un moteur qui garde la fréquence et les canaux d'origine lit
+        lui-même (`native_audio`).
+
+        Écrit le 2026-12-03 : le rôle `backend` refaisait d'un passage à l'autre la même paire
+        d'erreurs — la brique de coupe appelée sans coupe, un tableau pris pour un tenseur."""
+        from wama.common.utils.audio_decode import decode_audio_at, decode_kept
+        if kept:
+            return decode_kept(work_audio, rate, kept, channels=1)[0]
+        return decode_audio_at(work_audio, rate)[0]
+
     @abstractmethod
     def enhance(
         self,
@@ -54,16 +70,12 @@ class AudioEnhancementBackend(BaseModelBackend):
         `output_path`       : chemin absolu du fichier WAV à écrire (son dossier existe) ;
         `progress_callback` : reçoit un pourcentage (0-100) ;
         `kept`              : les plages gardées de la card (sa coupe, `media_cut`) — seules elles
-                              sont traitées, bout à bout ; None ou [] : le fichier entier. Le
-                              signal gardé se lit par la brique commune, sans fichier —
-                              signature exacte `decode_kept(path, target_sr, kept, channels=1)`
-                              (`wama.common.utils.audio_decode`), soit
-                              `decode_kept(work_audio, 48000, kept, channels=1)` pour un moteur à
-                              48 kHz → tableau numpy float32 `(canaux, temps)` DÉJÀ à `target_sr`
-                              (`torch.from_numpy(...)` pour un moteur torch). ⚠ SEULEMENT quand
-                              `kept` nomme des plages (`if kept:`) : sans coupe, lire le fichier
-                              entier par le lecteur du moteur — `decode_kept` REFUSE une coupe
-                              absente ou vide.
+                              sont traitées, bout à bout ; None ou [] : le fichier entier.
+                              ⚠ LIRE L'ENTRÉE PAR `self.read_input(work_audio, <fréquence du
+                              moteur>, kept)` : tableau numpy float32 MONO à une dimension, déjà
+                              à cette fréquence, coupe comprise — ne pas appeler soi-même
+                              `decode_kept` (elle REFUSE une coupe absente) ni le lecteur du
+                              moteur (il ignore la coupe).
 
         Un backend qui a d'autres réglages les ajoute en arguments nommés (défaut obligatoire).
         Un son illisible, ou des poids absents, LÈVENT en le disant — jamais un fichier vide, jamais
