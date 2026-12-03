@@ -174,10 +174,12 @@ class CatalogueKeysTest(TestCase):
         with mock.patch('wama.common.backends.manager.backend_for_key',
                         side_effect=lambda key: FakeUpscaler if key in (
                             'enhancer:IRCNN_Mx1', SWIN2SR_KEY) else None) as resolve:
-            media_backend._upscaler_for(SWIN2SR_KEY)
-            media_backend._upscaler_for('IRCNN_Mx1')         # denoise pass of upscale_image_file
+            from wama.common.backends.ai_upscaler import DENOISER_KEY, upscaler_for_key
+            upscaler_for_key(SWIN2SR_KEY)
+            upscaler_for_key('IRCNN_Mx1')                    # a bare id of before the keys
             with self.assertRaises(RuntimeError):
-                media_backend._upscaler_for('enhancer:unknown')
+                upscaler_for_key('enhancer:unknown')
+            self.assertEqual('enhancer:IRCNN_Mx1', DENOISER_KEY, 'the denoise pass, declared once')
         self.assertEqual([SWIN2SR_KEY, 'enhancer:IRCNN_Mx1', 'enhancer:unknown'],
                          [c.args[0] for c in resolve.call_args_list])
         self.assertEqual(['onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX',
@@ -472,7 +474,8 @@ class VideoRouteKeepsItsSoundTest(SimpleTestCase):
                 _Doubling.closed = True
 
         previews = []
-        with mock.patch.object(media_backend, '_upscaler_for', return_value=_Doubling()):
+        with mock.patch('wama.common.backends.ai_upscaler.upscaler_for_key',
+                        return_value=_Doubling()):
             produced = media_backend.enhance_video(
                 source, os.path.join(self.folder, 'out', name),
                 options={'ai_model': 'enhancer:RealESRGANx2'},

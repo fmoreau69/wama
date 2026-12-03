@@ -439,6 +439,37 @@ class AIUpscaler(BaseModelBackend):
             self.session = None
 
 
+#: Le débruiteur de la passe « débruitage » d'une image (avant un agrandissement, ou seule) — une
+#: CLÉ de catalogue, déclarée UNE fois. Elle était écrite deux fois en identifiant nu
+#: (`upscale_image_file`, le converter). ⏳ Décision ouverte (2026-12-03) : la TIRER du catalogue
+#: par sa tâche (`denoise`) comme l'agrandisseur de sortie l'est par son facteur — mesuré, le
+#: sélecteur tirerait un autre modèle que celui-ci à tout curseur, sans qu'aucun des trois
+#: candidats ne porte de mesure de qualité : ce changement de résultat ne se fait pas en silence.
+DENOISER_KEY = 'enhancer:IRCNN_Mx1'
+
+
+def upscaler_for_key(model: str, tile_size: int = 0):
+    """L'upscaler prêt du modèle `model`, sa CLASSE résolue par le CATALOGUE (`backend_for_key` :
+    le modèle porte son moteur, la classe s'en dérive) — aucune classe nommée par l'appelant.
+    `model` est une clé de catalogue ; un identifiant nu (une ligne d'avant la route F4b) se lit
+    dans l'espace de l'enhancer. Le backend reçoit l'identifiant de SON vocabulaire
+    (`backend_model_id` : une version GitHub les sépare). Une clé absente ou sans moteur déclaré
+    est une erreur DITE, pas un repli.
+
+    Remontée de l'enhancer (`media_backend._upscaler_for`, 2ᵉ adoptant de `backend_for_key` le
+    2026-09-07) au commun le 2026-12-03 : le converter et `upscale_image_file` sans fabrique
+    construisaient `AIUpscaler` en direct."""
+    from wama.common.backends.manager import backend_for_key
+    from wama.common.utils.model_keys import backend_model_id, catalog_key
+    key = catalog_key(model, 'enhancer')
+    backend_class = backend_for_key(key)
+    if backend_class is None:
+        raise RuntimeError(
+            f"Modèle « {model} » : aucun backend résolu depuis le catalogue "
+            f"({key} absent, ou sans moteur déclaré)")
+    return backend_class(model_name=backend_model_id(key), tile_size=tile_size)
+
+
 def upscale_image_file(
     input_path: str,
     output_path: str,
@@ -458,14 +489,14 @@ def upscale_image_file(
         denoise: Apply denoising before upscaling
         blend_factor: Blend factor with original
         progress_callback: Optional callback(progress_percent)
-        factory: callable(model_name) -> upscaler (2026-09-21) — l'app enhancer passe la
-                 classe RÉSOLUE PAR LE CATALOGUE (`backend_for_key`), comme sa voie vidéo ;
-                 sans lui, `AIUpscaler` direct (convention d'appel inline du converter).
+        factory: callable(model_name) -> upscaler, pour un appelant qui a DÉJÀ résolu la
+                 classe (le post-traitement de sortie) ; sans lui, la classe vient du catalogue
+                 (`upscaler_for_key`) — plus jamais `AIUpscaler` nommé en direct (2026-12-03).
 
     Returns:
         Tuple of (output_width, output_height)
     """
-    make = factory or (lambda name: AIUpscaler(model_name=name))
+    make = factory or upscaler_for_key
     if progress_callback:
         progress_callback(10)
 
@@ -480,7 +511,7 @@ def upscale_image_file(
     # Apply denoising if requested
     if denoise:
         logger.info("Applying denoising")
-        denoiser = make('IRCNN_Mx1')
+        denoiser = upscaler_for_key(DENOISER_KEY)
         image = denoiser.upscale_image(image)
         denoiser.close()
 

@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 # `output_formats.upscale_output_image` (tâche `upscale`, capacité `scale` = facteur, curseur
 # qualité du job) — la même que l'imager. La table `{'x2': 'BSRGANx2', 'x4': 'RealESRGANx4'}`
 # qui vivait ici figeait deux modèles ; un upscaler installé depuis le model manager y entre.
-_DENOISE_MODEL = 'IRCNN_Mx1'   # débruitage pur ×1 (quand denoise coché SANS upscale)
 
 
 def apply_cross_app_options(job, output_path: str, console, progress, ensure_model=None) -> None:
@@ -66,7 +65,7 @@ def _ensure_denoiser(ensure_model) -> None:
 def _enhance_image(xa, output_path, console, progress, job=None):
     """Upscale et/ou débruitage IA (ONNX) : l'agrandissement par la brique COMMUNE de sortie
     (upscaler tiré du catalogue), le débruitage seul par l'IRCNN."""
-    from wama.common.backends.ai_upscaler import upscale_image_file
+    from wama.common.backends.ai_upscaler import DENOISER_KEY, upscale_image_file
     from wama.common.utils.output_formats import upscale_factor, upscale_output_image
 
     factor = xa.get('upscale') or ''
@@ -80,7 +79,7 @@ def _enhance_image(xa, output_path, console, progress, job=None):
         return
     if not xa.get('denoise'):
         return
-    model = _DENOISE_MODEL
+    model = DENOISER_KEY           # débruitage pur ×1 (débruitage coché SANS agrandissement)
     denoise = False                # le modèle choisi EST le débruiteur
     console(f"Post-traitement IA : débruitage ({model})…")
 

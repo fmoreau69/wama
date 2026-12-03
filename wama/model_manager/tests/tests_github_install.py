@@ -625,11 +625,11 @@ class TheBackendReceivesItsOwnIdentifierTest(SimpleTestCase):
         return built.get('model_name')
 
     def test_the_enhancer_builds_the_upscaler_with_the_tag(self):
-        from wama.enhancer.backends import media_backend
+        from wama.common.backends.ai_upscaler import upscaler_for_key
         self.assertEqual('4xNomosUni_span_multijpg',
-                         self._built_with(lambda: media_backend._upscaler_for(self.RELEASE_KEY)))
+                         self._built_with(lambda: upscaler_for_key(self.RELEASE_KEY)))
         self.assertEqual('BSRGANx4',
-                         self._built_with(lambda: media_backend._upscaler_for('BSRGANx4')))
+                         self._built_with(lambda: upscaler_for_key('BSRGANx4')))
 
     def test_the_output_upscale_builds_it_with_the_tag(self):
         from wama.common.utils import output_formats

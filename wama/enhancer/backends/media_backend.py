@@ -16,25 +16,6 @@ import time
 logger = logging.getLogger(__name__)
 
 
-def _upscaler_for(model_name: str, tile_size: int = 0):
-    """La classe résolue par le CATALOGUE pour ce modèle (2ᵉ adoptant de `backend_for_key`,
-    2026-09-07). `model_name` est une CLÉ de catalogue depuis la route F4b ⑤ (2026-10-06) — un
-    identifiant nu (le débruitage `IRCNN_Mx1` d'`upscale_image_file`, une ligne d'avant la
-    migration) est lu dans l'espace de l'enhancer. Le backend reçoit l'identifiant qu'il connaît
-    (`model_id`). Une clé absente ou sans moteur déclaré est une erreur DITE, pas un repli."""
-    from wama.common.backends.manager import backend_for_key
-    from wama.common.utils.model_keys import backend_model_id, catalog_key
-    key = catalog_key(model_name, 'enhancer')
-    classe = backend_for_key(key)
-    if classe is None:
-        raise RuntimeError(
-            f"Modèle « {model_name} » : aucun backend résolu depuis le catalogue "
-            f"({key} absent, ou sans moteur déclaré)")
-    # L'identifiant de SON vocabulaire (`SUPPORTED_MODELS`), celui que la résolution vient de
-    # comparer — pas l'espace de clés de l'app (une version GitHub les sépare, 2026-10-07).
-    return classe(model_name=backend_model_id(key), tile_size=tile_size)
-
-
 def _model_of(options: dict) -> str:
     model = (options or {}).get('ai_model')
     if not model:
@@ -50,6 +31,7 @@ def enhance_image(input_path: str, output_path: str, output_format=None, options
     Écrit `output_path` (même format que l'entrée) ; rend {'width', 'height'}."""
     from wama.common.backends.ai_upscaler import upscale_image_file
     opts = dict(options or {})
+    # La classe vient du catalogue (`ai_upscaler.upscaler_for_key`, le défaut de la brique).
     width, height = upscale_image_file(
         input_path=input_path,
         output_path=output_path,
@@ -57,7 +39,6 @@ def enhance_image(input_path: str, output_path: str, output_format=None, options
         denoise=bool(opts.get('denoise')),
         blend_factor=float(opts.get('blend_factor') or 0.0),
         progress_callback=progress_callback,
-        factory=_upscaler_for,
     )
     if not os.path.exists(output_path):
         raise FileNotFoundError(f"Upscaler did not create output file at {output_path}")
@@ -80,6 +61,7 @@ def enhance_video(input_path: str, output_path: str, output_format=None, options
     seules elles sont agrandies et rendues, bout à bout, leur son avec elles. Rend {'width',
     'height', 'frames', 'path'} — `path` est le fichier RÉELLEMENT écrit : un conteneur hors de la
     table des rendus sort en `.mp4`."""
+    from wama.common.backends.ai_upscaler import upscaler_for_key
     from wama.common.utils.video_render import render_video
 
     opts = dict(options or {})
@@ -90,7 +72,7 @@ def enhance_video(input_path: str, output_path: str, output_format=None, options
     size = {}
     last_emit = [0.0]
 
-    upscaler = _upscaler_for(model_name, tile_size=tile if tile > 0 else 512)
+    upscaler = upscaler_for_key(model_name, tile_size=tile if tile > 0 else 512)
 
     def paint(index, image):
         enhanced = upscaler.upscale_image(image, blend_factor=blend)
