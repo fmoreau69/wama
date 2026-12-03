@@ -1215,7 +1215,7 @@ class QualificationTest(SimpleTestCase):
             near = dets.detection(box=[0, 0, 50, 50], label='face', track=1)
             far = dets.detection(box=[100, 0, 150, 50], label='face', track=2)
             near['attrs'] = {'depth': 2.0, 'color': 'red', 'color_sure': True}
-            far['attrs'] = {'depth': 5.0, 'color': 'red' if index == 4 else 'blue', 'color_sure': True}
+            far['attrs'] = {'depth': 5.0, 'color': 'red' if index in (0, 5) else 'blue', 'color_sure': True}
             dets.add(doc, index, [near, far] if index < 4 else [far])
         spare = lambda **asked: {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', **asked}  # noqa: E731
         self.assertEqual([0] * 4, self._spared_boxes(doc, [FACES, spare(rank='nearest')]))

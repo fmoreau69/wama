@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-03
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **Borne de ZoeDepth corrigée, 10 → 80 m — résultats INCHANGÉS** — `depth_engine.DEPTH_MODELS['zoedepth-kitti']['max_depth']`, posée au chargement ; chaque carte `.npz` dit désormais sa borne et `_load_depth_map` ramène une carte plus ancienne à celle d'aujourd'hui ; `results_summary['depth_max_m']` = l'unité des `depth_distance_m` ; seuils du plan de sol portés à la même échelle (`PLANE_LIMITS`) | Le dépôt publie la borne du modèle d'intérieur : ses « mètres » étaient 8 fois trop courts (décision de Fabien, `ROADMAP §17quater`). L'ancrage sur la hauteur de caméra le masquait ici (facteur ×3,91 → ×0,49) | Session de référence, caméra avant, lecture seule, processeur : carte 80 m / carte 10 m = 7,992 à 8,000 sur trois images ; plan **identique** (13,05°, 84 906 points), distances **identiques** (désaccord pinhole 1,7 m, homographie 5,38 m, 48 objets). ⚠ La borne corrigée SANS les seuils aurait déplacé le plan (13,27°, 29 623 points, distances −1 %). Seul écart d'une analyse à VENIR : la borne basse du point de contact (0,3 dans l'unité de la carte) vaut 15 cm réels au lieu de 1,2 m. Cartes existantes non réécrites. Garde `StoredMapUnitTest` (avant, après, analyse interrompue). Annulation : `git revert` — refaire alors la passe `depth` des sessions analysées entre-temps |
+
 ## 2026-10-29
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

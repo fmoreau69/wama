@@ -60,6 +60,79 @@ class DepthModelChoiceTest(SimpleTestCase):
             SimpleNamespace(results_summary={'depth_model': 'zoedepth-kitti'})), 'zoedepth-kitti')
 
 
+class StoredMapUnitTest(SimpleTestCase):
+    """2026-12-03 — the engine corrects ZoeDepth's bound (10 → 80 m) : its maps are eight times larger. A
+    session analysed before, after, or INTERRUPTED in between must give the same road and the same metres."""
+
+    W, H, FOV_H, FOV_V, PITCH = 192, 124, 73.7, 51.7, 12.0
+
+    def setUp(self):
+        import tempfile
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def _session(self, bounds):
+        """A road seen from 2.4 m, its map 0.5x too long under the corrected bound ; one map per bound
+        (None : written before the maps said theirs), contacts in the unit of the LAST analysis."""
+        import math
+        import os
+
+        import numpy as np
+        from wama.common.backends.depth_engine import DEPTH_MODELS
+        fy = self.H / (2 * math.tan(math.radians(self.FOV_V) / 2))
+        rows = np.arange(self.H)[:, None] - self.H / 2
+        angle = np.arctan(rows / fy) + math.radians(self.PITCH)
+        z = np.where(angle > 0.12, 2.4 / np.sin(np.maximum(angle, 0.12)) * np.cos(np.arctan(rows / fy)), 60.0)
+        corrected = np.repeat(z / 0.5, self.W, axis=1)
+        road = [{'type': 'road_mask', 'polygon': [[0, 80], [self.W, 80], [self.W, self.H], [0, self.H]]}]
+        frames = []
+        for n, bound in enumerate(bounds):
+            path = os.path.join(self.folder.name, f'{n}.npz')
+            unit = (bound or 10.0) / DEPTH_MODELS['zoedepth-kitti']['max_depth']
+            extra = {} if bound is None else {'max_depth': np.float32(bound)}
+            np.savez_compressed(path, depth=(corrected * unit).astype(np.float16), **extra)
+            frames.append(SimpleNamespace(frame_number=n, depth_path=path, focal_px=None))
+        contact = {'bbox': [1, 1, 2, 2], 'distance_m': 10.0, 'depth_distance_m': 20.0 * (bounds[-1] or 10.0) / 80.0}
+
+        class Rows(list):
+            filter = order_by = lambda self, *a, **k: self
+            values_list = lambda self, *a, **k: list(self)                                  # noqa: E731
+
+        cam = SimpleNamespace(
+            position='front', width=self.W, height=self.H, depth_frames=Rows(frames),
+            detections=Rows([(f.frame_number, road + [contact]) for f in frames]))
+        summary = {'depth_model': 'zoedepth-kitti'}
+        if bounds[-1]:
+            summary['depth_max_m'] = bounds[-1]
+        return SimpleNamespace(
+            config={'camera_fov': {'front': {'h': self.FOV_H, 'v': self.FOV_V}}}, results_summary=summary,
+            cameras=SimpleNamespace(all=lambda: [cam], filter=lambda **k: SimpleNamespace(first=lambda: cam)))
+
+    def test_the_road_and_the_distances_do_not_depend_on_the_age_of_the_maps(self):
+        seen = {}
+        for name, bounds in {'before': [None] * 4, 'after': [80.0] * 4,
+                             'interrupted': [80.0, None, 80.0, None]}.items():
+            session = self._session(bounds)
+            plane = depth_estimator.ground_plane_from_stored_depth(session, 'front')
+            self.assertNotIn('skipped', plane, name)
+            report = depth_estimator.depth_distance_report(session, scales={'front': plane['scale']})
+            seen[name] = plane
+            with self.subTest(name=name):
+                self.assertAlmostEqual(self.PITCH, plane['pitch_deg'], delta=0.3)
+                self.assertAlmostEqual(0.5, plane['scale'], delta=0.02)
+                self.assertLess(report['disagree_pinhole_m'], 0.4, 'the contact, anchored : 10 m')
+        self.assertEqual(seen['before']['n_inliers'], seen['after']['n_inliers'])
+
+    def test_a_map_says_the_bound_it_was_written_under(self):
+        import numpy as np
+        from unittest import mock
+        with mock.patch('wama_lab.cam_analyzer.models.depth_output_dir', return_value=self.folder.name):
+            path = depth_estimator._save_depth_map(None, 3, np.full((4, 4), 16.0), 100.0, 80.0)
+            read = lambda bound: float(depth_estimator._load_depth_map(                     # noqa: E731
+                SimpleNamespace(depth_path=path), bound)[0, 0])
+            self.assertEqual([16.0, 16.0, 8.0], [read(None), read(80.0), read(40.0)])
+
+
 class WindowSamplingTest(SimpleTestCase):
     """Profondeur à ~N images/s DANS les fenêtres d'intersection (2026-09-28)."""
 

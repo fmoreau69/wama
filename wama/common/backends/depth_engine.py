@@ -40,17 +40,26 @@ DEPTH_MODEL_DIR = (settings.MODEL_PATHS.get('vision', {}).get('depth')
 #     le véhicule ;
 #   • `estimates_focal` : le post-traitement rend-il une focale ;
 #   • `source_sizes` : ZoeDepth pad l'entrée, son post-traitement a besoin de la taille source ;
-#   • `fp16_on_cuda` : demi-précision sur GPU (Depth Pro : oui ; ZoeDepth, 345 M : inutile).
+#   • `fp16_on_cuda` : demi-précision sur GPU (Depth Pro : oui ; ZoeDepth, 345 M : inutile) ;
+#   • `max_depth` : la BORNE de profondeur à poser au chargement, quand celle que le dépôt publie est
+#     fausse (None : celle du dépôt). `Intel/zoedepth-kitti` publie `{name: nyu, max_depth: 10}`, la
+#     borne du modèle d'INTÉRIEUR ; ses auteurs entraînent et évaluent KITTI à 80 m. La carte entière y
+#     est proportionnelle : ×8, rien d'autre (mesuré sur trois images ENA, 7,992 à 8,000). Corrigé le
+#     2026-12-03 (décision de Fabien) ; avant, « mètres » faux partout (δ1 0,00 sur KITTI, DIODE, DDAD).
+#     Corrigée, elle mesure en conduite pour une caméra avant (0,89 sur KITTI, 0,73 sur DDAD, jamais vu)
+#     et PAS en intérieur (0,04) ni sur d'autres focales : `metric_scale` reste faux.
 DEPTH_MODELS = {
     'depthpro': {
         'platform_ref': hf_platform_ref(DEPTH_MODEL_ID), 'dir': DEPTH_MODEL_DIR, 'label': 'Apple Depth Pro',
         'metric_scale': True, 'estimates_focal': True, 'source_sizes': False, 'fp16_on_cuda': True,
+        'max_depth': None,
     },
     'zoedepth-kitti': {
         'platform_ref': 'huggingface:Intel/zoedepth-kitti', 'label': 'ZoeDepth (KITTI)',
         'dir': (settings.MODEL_PATHS.get('vision', {}).get('zoedepth')
                 or settings.AI_MODELS_DIR / "models" / "vision" / "zoedepth"),
         'metric_scale': False, 'estimates_focal': False, 'source_sizes': True, 'fp16_on_cuda': False,
+        'max_depth': 80.0,
     },
 }
 #   Revérifié pour l'anonymizer le 2026-11-25 (qualification : plan et rang, un CLASSEMENT) sur
@@ -147,8 +156,15 @@ def load(device: str = 'cuda', model_key=None):
     from transformers import AutoModelForDepthEstimation, AutoImageProcessor
     dtype = torch.float16 if (device == 'cuda' and spec['fp16_on_cuda']) else torch.float32
     processor = AutoImageProcessor.from_pretrained(repo_id, cache_dir=cache)
+    options = {}
+    if spec['max_depth']:
+        from transformers import AutoConfig
+        config = AutoConfig.from_pretrained(repo_id, cache_dir=cache)
+        config.bin_configurations = [{**bins, 'max_depth': spec['max_depth']}
+                                     for bins in config.bin_configurations]
+        options['config'] = config
     model = AutoModelForDepthEstimation.from_pretrained(
-        repo_id, cache_dir=cache, torch_dtype=dtype,
+        repo_id, cache_dir=cache, torch_dtype=dtype, **options,
     ).to(device).eval()
     _MODEL_CACHE[_key] = (processor, model)
     logger.info(f"[profondeur] Chargé (cache) : {repo_id} sur {device}")

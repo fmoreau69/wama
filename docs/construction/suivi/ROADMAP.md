@@ -5123,16 +5123,16 @@ sont souvent les mêmes »*) ; puis B.
       (0,94), son échelle par image est l'erreur. « À 10 m » en extérieur est une indication ;
     - ⚠ ne pas mesurer Metric3D v2 sur DDAD (il l'a vu) ; **nuScenes mini** (4 Go, conditions à accepter sur
       le site) est le seul jeu de conduite relevé qu'aucun des cinq modèles comparés n'a vu.
-    ⏳ **Décision de Fabien — corriger la borne au moteur** (`depth_engine.DEPTH_MODELS`, un `max_depth`
-    déclaré, passé à la configuration au chargement). Non fait d'office : c'est le modèle par défaut du
-    **Cam Analyzer**, qui ancre son échelle sur la hauteur de caméra (facteur ×3,19 relevé le 28/09, qui
-    deviendrait ≈ ×0,40) et garde des cartes BRUTES — celles déjà stockées sont à l'ancienne échelle.
-    Lu le 2026-12-03 (module ZoeDepth de `transformers`, centres `(max − min) × c + min`) : la carte est
-    multipliée par 8, rien d'autre ; l'ancrage la compense, les distances finales du Cam Analyzer ne
-    changeraient donc pas — à ses seuils en mètres près (`deproject_depth` `z_min=0.5, z_max=60`,
-    tolérance du plan), qui s'appliquent avant l'ancrage : à mesurer dans le même geste.
-    Deux gestes liés : le déclarer ou non métrique (`metric_scale`) — vrai en conduite, faux en
-    intérieur : l'anonymizer, qui exige des mètres partout, garderait Depth Pro.
+    ✅ **La borne est corrigée au moteur (2026-12-03, GO de Fabien)** — `max_depth: 80` déclaré dans
+    `depth_engine.DEPTH_MODELS`, posé dans la configuration au chargement. La carte est multipliée par 8, rien
+    d'autre (7,992 à 8,000 sur trois images ENA).
+    - **Cam Analyzer, comparé avant et après** (session de référence, lecture seule) : plan de sol identique
+      (13,05°, 84 906 points), distances identiques. Corriger la borne SEULE l'aurait déplacé (13,27°, distances
+      −1 %) : ses seuils s'appliquent avant l'ancrage, ils ont suivi l'échelle (`depth_estimator.PLANE_LIMITS`).
+      Les cartes déjà stockées ne sont pas réécrites : chacune dit sa borne, la lecture la ramène à celle du
+      jour. Détail : `CAM_ANALYZER_CHANGELOG` ;
+    - **Anonymizer inchangé** : `metric_scale` reste faux (juste en conduite, faux en intérieur) — les mètres y
+      restent à Depth Pro, ZoeDepth garde ses positions de 0 à 100.
     ⚠ **KITTI n'est PAS rangé** (`--record`) : une mesure rangée est une ligne par modèle et par
     métrique, KITTI aurait effacé DIODE — celle que le tirage lit — et fait décider un jeu de conduite
     pour des photos de personnes. Le banc le REFUSE désormais (`bench.keep_other_set`, les quatre bancs

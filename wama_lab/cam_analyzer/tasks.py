@@ -1861,6 +1861,7 @@ def compute_depth_task(self, session_id: str):
         session.refresh_from_db(fields=['results_summary'])
         rs = session.results_summary or {}
         rs['depth_model'] = rep.get('model')
+        rs['depth_max_m'] = rep.get('max_depth_m')     # l'unité des `depth_distance_m` (2026-12-03)
         session.results_summary = rs
         session.save(update_fields=['results_summary'])
         mark_completed(session, 'depth', output_summary=rep)

@@ -101,25 +101,39 @@ def _has_bbox_obj(d) -> bool:
     return True
 
 
-def _save_depth_map(camera, frame_number, depth_small, focal_scaled) -> str:
-    """Persiste une carte de profondeur (déjà sous-échantillonnée) en .npz float16. Chemin RELATIF."""
+#: La borne sous laquelle ont été écrites les cartes ZoeDepth qui ne disent pas la leur : celle que le
+#: dépôt publie, corrigée au moteur le 2026-12-03 (`depth_engine.DEPTH_MODELS`, `max_depth`).
+UNSAID_MAX_DEPTH_M = 10.0
+
+
+def _save_depth_map(camera, frame_number, depth_small, focal_scaled, max_depth=None) -> str:
+    """Persiste une carte de profondeur (déjà sous-échantillonnée) en .npz float16, avec la BORNE du
+    modèle qui l'a produite (`max_depth`, 0 = aucune) : sa carte y est proportionnelle. Chemin RELATIF."""
     import os
     from ..models import depth_output_dir
     rel_dir = depth_output_dir(camera)
     rel_path = os.path.join(rel_dir, f"{int(frame_number):08d}.npz")
     abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
     np.savez_compressed(abs_path, depth=depth_small.astype(np.float16),
-                        focal=np.float32(focal_scaled or 0.0))
+                        focal=np.float32(focal_scaled or 0.0), max_depth=np.float32(max_depth or 0.0))
     return rel_path
 
 
-def _load_depth_map(depth_frame):
-    """Relit une carte stockée (float16 → float32 HxW mètres), ou None si illisible."""
+def _load_depth_map(depth_frame, max_depth=None):
+    """Relit une carte stockée (float16 → float32 HxW), ou None si illisible.
+
+    `max_depth` : la borne que le moteur déclare AUJOURD'HUI pour le modèle de la carte. Une carte écrite
+    sous une autre est ramenée à elle — carte par carte : une analyse interrompue laisse côte à côte des
+    cartes des deux âges, qu'un plan de sol ne doit pas mêler."""
     import os
     abs_path = os.path.join(settings.MEDIA_ROOT, depth_frame.depth_path)
     try:
         with np.load(abs_path) as z:
-            return z['depth'].astype(np.float32)
+            depth = z['depth'].astype(np.float32)
+            if max_depth:
+                written = float(z['max_depth']) if 'max_depth' in z.files else 0.0
+                depth *= float(max_depth) / (written or UNSAID_MAX_DEPTH_M)
+            return depth
     except Exception:
         logger.warning('[profondeur] carte de profondeur illisible : %s', abs_path, exc_info=True)
         return None
@@ -179,7 +193,8 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
     plus, dans les fenêtres d'intersection, `depth_window_fps` images/s portant au moins un objet.
     Toutes voient leur carte stockée (~84 Ko l'une : ~0,6 Go pour les 7 143 images de la session
     de référence à 2 images/s) — la donnée brute une fois, les calculs la relisent sans GPU.
-    Retourne {'maps', 'contacts', 'cameras', 'model', 'window_frames', 'window_fps'}, ou None.
+    Retourne {'maps', 'contacts', 'cameras', 'model', 'max_depth_m', 'window_frames', 'window_fps'}, ou None
+    (`max_depth_m` : la borne du modèle, l'unité des profondeurs de contact).
 
     ⚠ SEUL point d'inférence GPU de la chaîne profondeur (interdit sous WSL2 ici → runtime/R760xa).
     """
@@ -191,7 +206,9 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
         import cv2
     except Exception:
         return None
+    from wama.common.backends.depth_engine import depth_model_spec
     from ..models import DepthFrame
+    max_depth = depth_model_spec(model_key)['max_depth']
 
     cams = [c for c in session.cameras.all()
             if getattr(c, 'video_file', None) and c.detections.exists()]
@@ -285,7 +302,7 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
                 sh, sw = small.shape[:2]
                 # Focale mise à l'échelle de la carte stockée : déprojection cohérente sans w d'origine.
                 focal_scaled = (focal_px or 0.8 * w) * (sw / float(w))
-                rel_path = _save_depth_map(cam, fn, small, focal_scaled)
+                rel_path = _save_depth_map(cam, fn, small, focal_scaled, max_depth)
                 _dmin = float(np.nanmin(small)) if small.size else None
                 _dmax = float(np.nanmax(small)) if small.size else None
                 DepthFrame.objects.update_or_create(
@@ -306,6 +323,7 @@ def run_depth_analysis(session, *, max_frames_per_cam: int = 24,
                     '%d contacts', cam.position, model_key, n_maps, n_window, n_contacts)
 
     return {'maps': n_maps, 'contacts': n_contacts, 'cameras': cams_done, 'model': model_key,
+            'max_depth_m': max_depth,
             'window_frames': n_window, 'window_fps': fps_win}
 
 
@@ -324,6 +342,13 @@ def stored_depth_model(session) -> str:
 
 
 PLANE_MAX_FRAMES = 60
+#: Plage utile des profondeurs et tolérance du plan de sol, dans l'UNITÉ DE LA CARTE — elles s'appliquent
+#: avant l'ancrage. Modèle métrique : des mètres. Modèle à ancrer (ZoeDepth) : les mêmes réglages que le
+#: 2026-09-28, portés ×8 avec la borne (2026-12-03) — session de référence, caméra avant : le plan est
+#: identique au point près (13,05°, 84 906 points), là où la borne corrigée SEULE le déplaçait (13,27°,
+#: 29 623 points). Sur le rig, un facteur ≈ 0,49 : de 2 m à 39 cm près.
+PLANE_LIMITS = {True: {'z_min': 0.5, 'z_max': 60.0, 'thresh': 0.10},
+                False: {'z_min': 4.0, 'z_max': 480.0, 'thresh': 0.80}}
 
 
 def _has_road_mask(detections) -> bool:
@@ -378,9 +403,11 @@ def ground_plane_from_stored_depth(session, position):
         usable = [usable[int(i * step)] for i in range(PLANE_MAX_FRAMES)]
     all_pts = []
     frames_used = 0
+    spec = depth_model_spec(stored_depth_model(session))
+    limits = PLANE_LIMITS[spec['metric_scale']]
     for df in usable:
         dets = det_by_fn.get(df.frame_number)
-        depth = _load_depth_map(df)
+        depth = _load_depth_map(df, spec['max_depth'])
         if depth is None:
             continue
         h, w = depth.shape[:2]
@@ -393,7 +420,7 @@ def ground_plane_from_stored_depth(session, position):
         # Masque roulable à l'échelle de la carte : polygones en px d'origine → (sx, sy).
         drivable = _rasterize_drivable(dets, h, w, sx=w / float(ow), sy=h / float(oh))
         pts = deproject_depth(depth, focal_px, mask=drivable, focal_y_px=focal_y_px,
-                              z_min=0.5, z_max=60.0, max_points=4000)
+                              z_min=limits['z_min'], z_max=limits['z_max'], max_points=4000)
         if len(pts) < 50:
             continue
         all_pts.append(pts)
@@ -401,13 +428,12 @@ def ground_plane_from_stored_depth(session, position):
 
     if frames_used < 2 or not all_pts:
         return {'skipped': 'moins de 2 cartes avec un masque de route', 'frames': frames_used}
-    fit = fit_plane_ransac(np.concatenate(all_pts, axis=0), min_inliers=300)
+    fit = fit_plane_ransac(np.concatenate(all_pts, axis=0), thresh=limits['thresh'], min_inliers=300)
     if fit is None:
         return {'skipped': 'aucun plan (RANSAC)', 'frames': frames_used}
     normal, offset, n_inl, _rms = fit
     pitch_deg, height_fit = plane_pitch_height(normal, offset)   # brique pure
 
-    spec = depth_model_spec(stored_depth_model(session))
     if spec['metric_scale']:
         scale, height_m, anchored = 1.0, height_fit, False
         plausible = 1.0 <= height_m <= 4.0
@@ -474,7 +500,14 @@ def depth_distance_report(session, max_frames=12, scales=None):
     """
     from wama.common.backends.depth_engine import depth_model_spec
     model_key = stored_depth_model(session)
-    metric = depth_model_spec(model_key)['metric_scale']
+    spec = depth_model_spec(model_key)
+    metric = spec['metric_scale']
+    # Les profondeurs de contact sont dans l'unité de la borne sous laquelle la session a été analysée ;
+    # le facteur ancré vaut pour la borne d'aujourd'hui (`_load_depth_map`).
+    unit = 1.0
+    if spec['max_depth']:
+        written = (getattr(session, 'results_summary', None) or {}).get('depth_max_m')
+        unit = spec['max_depth'] / float(written or UNSAID_MAX_DEPTH_M)
     scales = dict(scales or {})
     diffs_pin, diffs_hom = [], []          # usage 3 : |profondeur − pinhole| / − homographie
     art_pin, clean_pin = [], []            # usage 1 : |profondeur − pinhole| reflets vs propres
@@ -499,7 +532,7 @@ def depth_distance_report(session, max_frames=12, scales=None):
                     continue
                 hit = True
                 n_obj += 1
-                dd = float(dd) * k
+                dd = float(dd) * unit * k
                 pin = d.get('distance_m')
                 if pin:
                     e = abs(dd - float(pin))

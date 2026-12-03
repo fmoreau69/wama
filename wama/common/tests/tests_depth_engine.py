@@ -13,7 +13,8 @@ from django.test import SimpleTestCase
 from wama.common.backends import depth_engine
 from wama.common.backends.depth_backend import DepthProBackend, ZoeDepthBackend
 
-KEYS = ('platform_ref', 'dir', 'label', 'metric_scale', 'estimates_focal', 'source_sizes', 'fp16_on_cuda')
+KEYS = ('platform_ref', 'dir', 'label', 'metric_scale', 'estimates_focal', 'source_sizes', 'fp16_on_cuda',
+        'max_depth')
 
 
 class DepthModelDeclarationTest(SimpleTestCase):
@@ -60,6 +61,8 @@ class DepthModelLoadingTest(SimpleTestCase):
         model.to.return_value.eval.return_value = model
         with patch('transformers.AutoImageProcessor.from_pretrained') as p, \
              patch('transformers.AutoModelForDepthEstimation.from_pretrained', return_value=model) as m, \
+             patch('transformers.AutoConfig.from_pretrained', return_value=MagicMock(
+                 bin_configurations=[{'name': 'nyu', 'min_depth': 0.001, 'max_depth': 10}])), \
              patch('torch.cuda.is_available', return_value=False):
             depth_engine.load('cpu', model_key=key)
         return p, m
@@ -70,6 +73,15 @@ class DepthModelLoadingTest(SimpleTestCase):
             self.assertEqual(p.call_args.args[0], spec['platform_ref'].partition(':')[2])
             self.assertEqual(p.call_args.kwargs['cache_dir'], str(spec['dir']))
             self.assertEqual(m.call_args.kwargs['cache_dir'], str(spec['dir']))
+
+    def test_a_declared_bound_replaces_the_published_one_and_nothing_else(self):
+        """2026-12-03 — ZoeDepth KITTI is published with the bound of the INDOOR model : its whole map is
+        proportional to it, so its « metres » were eight times too short."""
+        _p, m = self._load('zoedepth-kitti')
+        self.assertEqual([{'name': 'nyu', 'min_depth': 0.001, 'max_depth': 80.0}],
+                         m.call_args.kwargs['config'].bin_configurations)
+        _p, m = self._load('depthpro')
+        self.assertNotIn('config', m.call_args.kwargs, 'no declared bound : the repository is followed')
 
     def test_zoedepth_post_processing_receives_the_source_size(self):
         import numpy as np

@@ -613,6 +613,11 @@ section qui la concerne et dans le CHANGELOG.
 > ×3,19 ; arbitrage G354 : ZoeDepth ancré ≈ projection sol, le pinhole surestime ×1,5-2,5 au-delà
 > de 15 m. ⚠ Seule la caméra AVANT porte un masque de route (YOLOPv2 1 vue) : les 3 autres n'ont
 > ni plan ni facteur tant que `yolopv2_all_views` n'est pas activé au profil.
+>
+> 🔧 **Borne corrigée le 2026-12-03** : les facteurs ci-dessus (×3,19 ; ×0,33) sont ceux de la borne que
+> le dépôt publie, 10 m au lieu de 80 — le « facteur d'échelle constant » avait donc une cause. Les cartes
+> sont 8 fois plus grandes, le facteur ancré 8 fois plus petit (×0,49 sur la session de référence), les
+> distances inchangées ; une carte écrite avant est ramenée à la borne du jour à la lecture (CHANGELOG).
 
 > 🧱 **DÉCOUPLAGE EN 3 ÉTAGES (2026-08-05, recadrage Fabien « analyse d'abord, calculs ensuite »).**
 > La profondeur n'est plus un bloc monolithique greffé dans `global_tracking` (invisible) mais une

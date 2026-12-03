@@ -427,12 +427,13 @@ class DepthFrame(models.Model):
     # Focale estimée par le modèle (px) — repli ~0,8·W s'il n'en rend pas. La déprojection du
     # plan de sol prend depuis le 2026-09-28 les focales fx/fy du RIG, pas celle-ci.
     focal_px = models.FloatField(null=True, blank=True)
-    # Chemin RELATIF à MEDIA_ROOT du .npz (clé 'depth' = carte float16 HxW en
-    # mètres). Sur disque, jamais en blob Postgres (cf. MEDIA_STORAGE_TIERING).
+    # Chemin RELATIF à MEDIA_ROOT du .npz (clé 'depth' = carte float16 HxW, 'max_depth' = la borne sous
+    # laquelle elle est écrite, absente avant le 2026-12-03 ; relue par `depth_estimator._load_depth_map`).
+    # Sur disque, jamais en blob Postgres (cf. MEDIA_STORAGE_TIERING).
     depth_path = models.CharField(max_length=512)
     width = models.IntegerField(null=True, blank=True)
     height = models.IntegerField(null=True, blank=True)
-    # Plage métrique (m) pour normaliser l'overlay sans relire le raster.
+    # Plage de la carte, dans SON unité, pour normaliser l'overlay sans relire le raster.
     d_min = models.FloatField(null=True, blank=True)
     d_max = models.FloatField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
