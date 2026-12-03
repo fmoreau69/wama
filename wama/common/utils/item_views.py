@@ -631,7 +631,7 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             if not received and received.refusal:
                 return JsonResponse({'error': received.refusal}, status=400)
         before = columns_snapshot(item)               # en cours compris : seules les colonnes changées
-        data = read_settings_payload(request, schema, names, found['list_settings'])
+        data = read_settings_payload(request, schema, names)
         data.pop(settings_file, None)                 # le fichier passe par `received_inputs` seul
         try:
             (item_settings or found['write'])(item, data)

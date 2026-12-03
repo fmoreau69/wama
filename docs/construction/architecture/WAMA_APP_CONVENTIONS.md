@@ -431,7 +431,7 @@ Une app ne déclare que ce qu'elle a de PROPRE, et jamais une vue de plus :
 | `item_settings` | la ⚙ d'une card pose PLUS que celle du lot | transcriber : titre, date, intervenants |
 | ~~`item_empty_is_value`~~ | ~~`''` est une valeur sur la card, pas au lot~~ — **retiré le 2026-11-25** (`R248`) : le vide qui est une valeur se lit du TYPE du réglage (`param_schema.emptied_values` : un texte vidé est vidé, un nombre sans défaut n'est plus réglé), et un choix qui ne change rien a sa vraie valeur (`none` / `original` / `auto`, `param_schema.neutral_choices` — le format « Automatique » du converter vaut `auto`). Mot-clé retiré de la signature le 2026-11-29, les dernières jumelles recréées (plus aucun appelant, témoins compris) | — |
 | `settings_file` | un fichier arrive avec les réglages | synthesizer : la voix de référence (refusée : rien n'est écrit) |
-| à `make_batch_views` : `list_settings` | un réglage est une LISTE, lue entière par la card ET le lot | anonymizer : les classes à flouter |
+| ~~à `make_batch_views` : `list_settings`~~ | ~~un réglage est une LISTE~~ — **retiré le 2026-12-03** (`R277`) : une liste se dit par le TYPE du réglage (`multiselect`), lu par la card, le lot, le volet et la naissance | — |
 
 Une adresse propre à l'app (le `cancel` du converter, qui retire d'abord une conversion rapide)
 DÉLÈGUE au geste (`return _iv['stop'](request, pk)`) — le critère la reconnaît comme telle.

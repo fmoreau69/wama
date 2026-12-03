@@ -126,6 +126,20 @@ class BatchModalTest(SimpleTestCase):
                  "WamaParams.fillFromBatch(host, GROUP, SCHEMA);")
         self.assertEqual('60', str(self._read(ctx).get('duration')))
 
+    def test_a_list_the_daughters_do_not_share_starts_empty(self):
+        """2026-12-03 : a list is COMPLETED by one tag. Starting from another card's (or from the lot
+        opened before), one addition would have set on every card what nobody chose."""
+        ctx = _v8(self)
+        ctx.eval("""fields.classes = field('classes', 'hidden', '["plate"]');
+                    fields.kept = field('kept', 'hidden', '["plate"]');
+                    SCHEMA.push({name: 'classes', type: 'multiselect', contexts: ['batch']},
+                                {name: 'kept', type: 'multiselect', contexts: ['batch']});
+                    sharedByDaughters.kept = '["face"]';
+                    WamaParams.fillFromBatch(host, GROUP, SCHEMA);""")
+        self.assertEqual('[]', ctx.eval('fields.classes.value'))
+        self.assertNotIn('classes', self._read(ctx), 'held : nothing leaves without a gesture')
+        self.assertEqual('["face"]', self._read(ctx)['kept'], 'what they share is shown and leaves')
+
     def test_a_port_holding_a_lot_survives_the_release_of_the_batch_holds(self):
         """Deux raisons, deux vies : inspecter un lot n'efface pas ce que le port a décidé."""
         ctx = _v8(self)

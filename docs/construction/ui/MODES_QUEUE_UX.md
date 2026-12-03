@@ -550,9 +550,8 @@ l'avatarizer) — toujours pas un domaine ni un mode.
   naissance). Les six listes sont retirées (`R248`) : la jumelle n'a plus rien à porter. Un vide
   qui n'est pas une valeur reste « ne pas toucher » (un choix dynamique, la ⚙ d'un lot). Gardes :
   `tests_item_settings_contract.EmptyAndNeutralSettingsTest`, `tests_batch_views.SettingsPayloadTest`.
-  `list_settings`, lui, se dérive déjà du type `multiselect`
-  (`read_settings_payload`) : il disparaît quand les classes à flouter, aujourd'hui HORS schéma
-  (`anonymizer/params.py:295`), y entrent — le type est né le 2026-11-19 pour elles. La règle de nature, au commun, vaut déjà pour les jumelles. La liste, qui ne peut que baisser (vide depuis), est
+  `list_settings`, lui, est retiré le 2026-12-03 (`R277`) : les classes à flouter sont au schéma, leur
+  type `multiselect` le dit (`read_settings_payload`). La règle de nature, au commun, vaut déjà pour les jumelles. La liste, qui ne peut que baisser (vide depuis), est
   `tests_cap_from_js.OWN_PANEL_SAVE` ; une jumelle de bac à sable n'y est pas jugée (copie figée,
   hors dépôt, régénérée à part — `app_sandbox substitute`). Gardes : `tests_cap_from_js.InspectorSavesThroughTheCommonPathTest` (V8),
   `…EveryPanelSavesThroughTheCommonPathTest`,

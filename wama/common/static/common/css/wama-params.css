@@ -159,6 +159,7 @@ details.wama-param-group[open] > summary.wama-param-group-title::after { transfo
     border: 1px solid rgba(var(--wama-overlay-rgb), .15); background: var(--wama-param-field);
 }
 .wama-multi-list .form-check-label { font-weight: 400; margin-bottom: 0; }
+.wama-multi-list .is-next .form-check-label { font-weight: 700; text-decoration: underline; }   /* ce qu'Entrée cochera */
 .wama-multi-group-title { font-size: .72rem; font-weight: 700; color: var(--wama-param-note); margin: .2rem 0; }
 .wama-multi-group-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); column-gap: .75rem; }
 

@@ -883,6 +883,12 @@
   // (`param_schema._coerce_list`). `stores_unchecked` : la valeur liste les options DÉCOCHÉES —
   // une exclusion : une option qui apparaît plus tard part cochée. Sans aucune option, le champ dit
   // `empty_label` au lieu d'une liste vide muette ; la valeur reçue est gardée telle quelle.
+  /** La valeur telle qu'un champ la PORTE : une liste ou une table en JSON (`String(['a','b'])` ferait
+   *  « a,b », relu comme un seul choix). Pour qui pose une valeur : `apply`, l'inspecteur. */
+  function fieldText(v) {
+    return (v && typeof v === 'object') ? JSON.stringify(v) : v;
+  }
+
   function _listValue(v) {
     if (typeof v === 'string') { try { v = JSON.parse(v || '[]'); } catch (e) { v = [v]; } }
     return Array.isArray(v) ? v.map(String) : [];
@@ -915,6 +921,16 @@
     });
   }
 
+  // `invertible` (2026-11-28, « l'inversion par catégorie de réglage ») : un geste échange les cases
+  // cochées et décochées — la valeur dit le résultat, aucun état de plus. Dans les deux formes.
+  function _invertHtml(p, opts) {
+    return (p.invertible && opts.length > 1)
+      ? '<button type="button" class="btn btn-link btn-sm p-0 align-baseline wama-param-invert"' +
+        ' data-multiselect-invert title="Échanger ce qui est coché et ce qui ne l’est pas">' +
+        '<i class="fas fa-right-left"></i> Inverser</button>'
+      : '';
+  }
+
   function _checkHtml(id, n, o, checked, inline) {
     var rid = id + '-' + n;
     return '<div class="form-check' + (inline ? ' form-check-inline' : '') + '">' +
@@ -926,12 +942,17 @@
   /** La liste dépliable d'une sélection compacte : un bloc par groupe. Une valeur gardée que les
    *  options ne portent pas (un modèle retiré, une classe écrite par un outil) a sa case elle aussi —
    *  la perdre au premier geste changerait le réglage sans le dire. */
+  function _ownGroupHtml(id, values) {
+    if (!values.length) return '';
+    return '<div class="wama-multi-group" data-own-values="1"><div class="wama-multi-group-body">' +
+      values.map(function (x, k) { return _checkHtml(id, 'own-' + k, { value: x, label: x }, true, false); })
+        .join('') + '</div></div>';
+  }
+
   function _pickListHtml(id, groups, v) {
     var known = {}, n = 0;
     groups.forEach(function (g) { g.options.forEach(function (o) { known[String(o.value)] = true; }); });
-    var own = v.filter(function (x) { return !known[x]; })
-      .map(function (x) { return { value: x, label: x }; });
-    return (own.length ? [{ group: '', options: own }] : []).concat(groups).map(function (g) {
+    return _ownGroupHtml(id, v.filter(function (x) { return !known[x]; })) + groups.map(function (g) {
       return '<div class="wama-multi-group">' +
         (g.group ? '<div class="wama-multi-group-title">' + esc(g.group) + '</div>' : '') +
         '<div class="wama-multi-group-body">' + g.options.map(function (o) {
@@ -957,7 +978,8 @@
         ' placeholder="Ajouter…" aria-label="Chercher un choix à ajouter">' +
         '<button type="button" class="btn btn-outline-secondary" data-multiselect-all' +
         ' aria-expanded="false" title="Voir tous les choix"><i class="fas fa-chevron-down"></i></button></div>' +
-        '<div class="wama-multi-list" hidden>' + _pickListHtml(api.id, groups, v) + '</div></div>' + hidden;
+        '<div class="wama-multi-list" hidden>' + _pickListHtml(api.id, groups, v) + '</div>' +
+        _invertHtml(p, opts) + '</div>' + hidden;
     }
     if (!opts.length) {
       return '<div class="small text-muted">' + esc(p.empty_label || 'Aucun choix pour l’instant') +
@@ -967,15 +989,9 @@
       var listed = v.indexOf(String(o.value)) >= 0;
       return _checkHtml(api.id, i, o, p.stores_unchecked ? !listed : listed, true);
     }).join('');
-    // `invertible` (2026-11-28, « l'inversion par catégorie de réglage ») : un geste échange les
-    // cases cochées et décochées — la valeur dit le résultat, aucun état de plus.
-    var invert = (p.invertible && opts.length > 1)
-      ? '<button type="button" class="btn btn-link btn-sm p-0 align-baseline wama-param-invert"' +
-        ' data-multiselect-invert title="Échanger ce qui est coché et ce qui ne l’est pas">' +
-        '<i class="fas fa-right-left"></i> Inverser</button>'
-      : '';
     return '<div class="wama-param-multiselect" data-multiselect-for="' + api.id + '"' +
-      (p.stores_unchecked ? ' data-stores-unchecked="1"' : '') + '>' + boxes + invert + '</div>' + hidden;
+      (p.stores_unchecked ? ' data-stores-unchecked="1"' : '') + '>' + boxes + _invertHtml(p, opts) +
+      '</div>' + hidden;
   }, { labelIsBlock: true, optionSources: true });
 
   /** Sans accents ni casse : « velo » trouve « Vélo ». */
@@ -983,10 +999,18 @@
     return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
-  /** Le TEXTE sous lequel une case se cherche : son libellé et sa valeur (« car » trouve « Voiture »). */
-  function _checkText(inp) {
-    var label = inp.closest('.form-check');
-    return _plain((label ? label.textContent : '') + ' ' + inp.getAttribute('data-multiselect-value'));
+  /** À quel point `asked` désigne ce choix, par son libellé ou sa valeur : 0 le nom même, 1 son début,
+   *  2 le début d'un de ses mots, 3 un morceau, null rien. « car » désigne « Voiture » (la valeur `Car`)
+   *  avant « Carotte », « table » la table avant l'ordinateur portable. Pure. */
+  function choiceRank(asked, label, value) {
+    var best = null;
+    [_plain(label), _plain(value)].forEach(function (name) {
+      var at = name.indexOf(asked);
+      if (at < 0) return;
+      var rank = name === asked ? 0 : at === 0 ? 1 : (' ' + name).indexOf(' ' + asked) >= 0 ? 2 : 3;
+      if (best === null || rank < best) best = rank;
+    });
+    return best;
   }
 
   /** Les ÉTIQUETTES d'une sélection compacte, redites depuis ses cases. Une case grisée (le modèle
@@ -1018,22 +1042,30 @@
     });
   }
 
-  /** La liste dépliée d'une sélection compacte : tout (« ▾ »), ou ce qui ressemble à la recherche. */
+  /** La liste dépliée d'une sélection compacte : tout (« ▾ »), ou ce qui ressemble à la recherche. Rend
+   *  la case qu'Entrée cochera (la mieux désignée, pas encore choisie), marquée dans la liste. */
   function _filterPickList(box) {
     var list = box.querySelector('.wama-multi-list');
     var search = box.querySelector('[data-multiselect-search]');
     var all = box.querySelector('[data-multiselect-all]');
     var asked = _plain(search.value), open = all.getAttribute('aria-expanded') === 'true';
+    var next = null, nextRank = 9;
     list.hidden = !asked && !open;
     list.querySelectorAll('.wama-multi-group').forEach(function (group) {
       var shown = 0;
       group.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
-        var fits = !asked || _checkText(inp).indexOf(asked) >= 0;
-        inp.closest('.form-check').hidden = !fits;
-        if (fits) shown += 1;
+        var row = inp.closest('.form-check');
+        var rank = asked ? choiceRank(asked, row.textContent, inp.getAttribute('data-multiselect-value')) : 9;
+        row.hidden = rank === null;
+        row.classList.remove('is-next');
+        if (rank === null) return;
+        shown += 1;
+        if (rank < nextRank && !inp.checked && !inp.disabled) { next = inp; nextRank = rank; }
       });
       group.hidden = !shown;
     });
+    if (next) next.closest('.form-check').classList.add('is-next');
+    return next;
   }
 
   function _bindCompact(box) {
@@ -1048,13 +1080,9 @@
     search.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();           // jamais la soumission du formulaire qui porte le champ
-        if (!_plain(search.value)) return;
-        var first = Array.prototype.filter.call(
-          box.querySelectorAll('.wama-multi-list input[data-multiselect-value]'), function (inp) {
-            return !inp.checked && !inp.disabled && !inp.closest('.form-check').hidden;
-          })[0];
-        if (!first) return;
-        first.click();
+        var next = _filterPickList(box);
+        if (!next) return;
+        next.click();
         search.value = '';
         _filterPickList(box);
       } else if (e.key === 'Escape' && search.value) {
@@ -1104,11 +1132,18 @@
       box._wpFollow = function () {
         var v = _listValue(hidden.value);
         var list = box.querySelector('.wama-multi-list');
-        // Une valeur que la liste n'a pas (la card inspectée en porte une à elle) y prend sa case.
-        if (list && v.some(function (x) {
-          return !Array.prototype.some.call(list.querySelectorAll('input[data-multiselect-value]'),
-            function (inp) { return inp.getAttribute('data-multiselect-value') === x; });
-        })) list.innerHTML = _pickListHtml(hidden.id, box._wpGroups || [], v);
+        // Une valeur que la liste n'a pas (la card inspectée en porte une à elle) y prend sa case, à la
+        // place de celles de la card d'avant ; les options, elles, ne se reconstruisent jamais ici.
+        if (list) {
+          var own = list.querySelector('[data-own-values]');
+          if (own) own.remove();
+          var offered = {};
+          list.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
+            offered[inp.getAttribute('data-multiselect-value')] = true;
+          });
+          list.insertAdjacentHTML('afterbegin',
+            _ownGroupHtml(hidden.id, v.filter(function (x) { return !offered[x]; })));
+        }
         box.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
           inp.checked = (v.indexOf(inp.getAttribute('data-multiselect-value')) >= 0) !== unchecked;
         });
@@ -1710,11 +1745,11 @@
     if (!box || box._wpOptionsBound) return;
     box._wpOptionsBound = true;
     var use = function (d) {
-      box._wpGroups = _choiceGroups({ options_source: 'fetched' },
-                                    { resolver: function () { return (d || {}).groups || []; } });
       var list = box.querySelector('.wama-multi-list');
       if (!list) return;
-      list.innerHTML = _pickListHtml(hidden.id, box._wpGroups, _listValue(hidden.value));
+      var groups = _choiceGroups({ options_source: 'fetched' },
+                                 { resolver: function () { return (d || {}).groups || []; } });
+      list.innerHTML = _pickListHtml(hidden.id, groups, _listValue(hidden.value));
       _filterPickList(box);
       _paintPicked(box);
       box.dispatchEvent(new CustomEvent('wama:options-filled', { bubbles: true }));
@@ -2221,7 +2256,15 @@
       ? WamaInspector.sharedGearValues(group, settable.map(function (p) { return p.name; })) : {};
     settable.forEach(function (p) {
       if (shared[p.name] === '') delete shared[p.name];     // rien de commun à montrer
-      if (!(p.name in shared)) holdField(fieldOf(p), 'batch', BATCH_DIVERGENT_NOTE);
+      if (p.name in shared) return;
+      const el = fieldOf(p);
+      // Une liste qu'on COMPLÈTE d'une étiquette : partir de celle d'une autre card (ou du lot ouvert
+      // avant) poserait sur toutes ce que personne n'a choisi. Elle part vide, et dit ce qui sera posé.
+      if (el && p.type === 'multiselect' && !p.stores_unchecked) {
+        el.value = '[]';
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      holdField(el, 'batch', BATCH_DIVERGENT_NOTE);
     });
     return shared;
   }
@@ -3273,7 +3316,7 @@
         else el.checked = on;
       }
       else if (el.type === 'radio') el.checked = (String(el.value) === String(v));
-      else el.value = v;
+      else el.value = fieldText(v);
     });
     // Re-sync l'affichage des sliders (range) : un set programmatique ne déclenche pas l'oninput.
     container.querySelectorAll('.wama-range').forEach(function (r) {
@@ -3634,6 +3677,8 @@
                         // Un `change` est-il une DÉCISION de l'utilisateur (geste, choix dans
                         // la médiathèque) ou un remplissage du moteur ? Pour qui enregistre.
                         isGesture: isGesture,
+                        fieldText: fieldText,
+                        choiceRank: choiceRank,
                         // Sources d'options adossées à une donnée de page (cf. PAGE_OPTION_SOURCES) —
                         // exposé pour qu'un optionsResolver (d'app ou GÉNÉRÉ) délègue au registre
                         // commun au lieu de réécrire la même résolution.

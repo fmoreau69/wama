@@ -322,6 +322,31 @@ class WamaParamsFieldsTest(SimpleTestCase):
         kept = self._render(self._many(stores_unchecked=True), {'classes': []})
         self.assertNotIn('is-compact', kept, 'everything is ticked there : no tag list')
 
+    def test_the_search_designates_the_best_named_choice(self):
+        """2026-12-03 (fresh reviewer) : « car » + Enter ticked « Carotte » before « Voiture », « table »
+        the laptop before the table — the first of the alphabet that held the letters."""
+        rank = lambda asked, label, value: self.ctx.eval(  # noqa: E731
+            'WamaParams.choiceRank(%s, %s, %s)' % tuple(json.dumps(x) for x in (asked, label, value)))
+        self.assertLess(rank('car', 'Voiture', 'Car'), rank('car', 'Carotte', 'Carrot'))
+        self.assertLess(rank('table', 'Table', 'Dining table'),
+                        rank('table', 'Ordinateur portable', 'Laptop'))
+        self.assertLess(rank('dos', 'Sac à dos', 'Backpack'), rank('dos', 'Endossé', 'x'),
+                        'the start of a word before the middle of one')
+        self.assertEqual(0, rank('velo', 'Vélo', 'Bicycle'), 'without accents')
+        self.assertIsNone(rank('zzz', 'Vélo', 'Bicycle'))
+
+    def test_a_composed_value_is_written_in_its_field_as_json(self):
+        """`String(['a', 'b'])` is « a,b », read back as ONE choice : a reset, a profile, an inspected
+        card set the list through this one writer."""
+        self.assertEqual('["face","plate"]', self.ctx.eval("WamaParams.fieldText(['face', 'plate'])"))
+        self.assertEqual('{"a":1}', self.ctx.eval('WamaParams.fieldText({a: 1})'))
+        self.assertEqual(['text', True], json.loads(self.ctx.eval(
+            "JSON.stringify([WamaParams.fieldText('text'), WamaParams.fieldText(null) === null])")))
+
+    def test_a_long_invertible_list_keeps_its_gesture(self):
+        self.assertIn('data-multiselect-invert', self._render(self._many(invertible=True)))
+        self.assertNotIn('data-multiselect-invert', self._render(self._many()))
+
     def test_a_value_the_options_do_not_carry_keeps_its_box(self):
         """A class written by a tool, a model since removed : losing it at the first gesture would
         change the setting without a word."""

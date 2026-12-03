@@ -1936,8 +1936,10 @@ classes et les descriptions (SAM3, LocateAnything).
 - **Une LONGUE liste se montre COMPACTE (2026-12-03, décision de Fabien sur les 82 classes de
   l'anonymizer)** : au-delà de 12 options, ou quand elles viennent d'un endpoint, le même type
   `multiselect` montre ce qui est choisi en ÉTIQUETTES (× pour retirer), une recherche sans accents
-  ni casse (nom affiché ou valeur : « car » trouve « Voiture », Entrée coche le premier), et « ▾ » qui
-  déplie tout sur place, groupé. Déduit, jamais déclaré ; une sélection qui garde ses décochés
+  ni casse (nom affiché ou valeur ; Entrée coche le choix le MIEUX désigné, marqué dans la liste :
+  « car » désigne « Voiture » avant « Carotte », `WamaParams.choiceRank`), et « ▾ » qui
+  déplie tout sur place, groupé. Sur un lot dont les cards diffèrent, elle part VIDE : compléter la liste
+  d'une autre card poserait sur toutes ce que personne n'a choisi. Déduit, jamais déclaré ; une sélection qui garde ses décochés
   (`stores_unchecked`) reste en cases. Les cases sont les MÊMES dans les deux formes
   (`data-multiselect-value`) : grisage par capacité (`WamaModelCaps`, l'étiquette d'un choix que le
   modèle ne sert pas est marquée et reste à retirer), inversion, scénarios n'ont rien à savoir. Une
@@ -1952,9 +1954,13 @@ classes et les descriptions (SAM3, LocateAnything).
   ✅ Trouvé en l'éprouvant au navigateur, corrigé : la page grisait les classes d'après une clé de
   modèle préfixée deux fois — plus rien n'était grisé depuis que le menu porte des clés de catalogue
   entières (2026-10-07) ; l'appariement entrée ↔ modèle avait le même défaut. Et une valeur en liste
-  partait de la card en écriture Python, illisible du volet (`card_gear._flat` : JSON).
+  partait de la card en écriture Python, illisible du volet (`card_gear._flat` : JSON). Par le relecteur
+  neuf : un réglage COMPOSÉ donné à un outil n'arrivait pas entier (« visage et plaque » : la plaque
+  seule) — posté en JSON (`tool_api._deposit_on_card`), une liste répétée par un formulaire lue entière
+  (`coerce_schema_values`), une liste posée par programme écrite en JSON (`WamaParams.fieldText`).
   Tenu par `tests_wama_params_fields` (V8), `tests_codegen_templates` (valeur composée du ⚙),
-  `tests_intent_vision` (clés du menu), `anonymizer.tests_model_keys`, et au navigateur par
+  `tests_intent_vision` (clés du menu), `tests_birth_settings` (tout réglage composé de toute app, par son
+  outil), `tests_batch_modal_divergence`, `anonymizer.tests_model_keys`, et au navigateur par
   `<app>.panel_reflect` (les étiquettes disent ce que le champ porte).
 - **Une VALEUR par choix — `mapping` à `numeric_values` (2026-11-25, `ROADMAP §17quater` étape 2a ;
   Fabien : « un seuil par classe, à côté de ce qu'on floute »)** : les clés lues sur la sortie comme

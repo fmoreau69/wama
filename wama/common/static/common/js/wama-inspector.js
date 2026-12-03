@@ -1009,7 +1009,7 @@
           }
           const el = fieldEl(key);
           if (!el) return;
-          const val = vals[p.name];
+          const val = (WP && WP.fieldText) ? WP.fieldText(vals[p.name]) : vals[p.name];
           if (el.type === 'checkbox') {
             // val vient d'un data-* (string) → "false"/"0" doivent décocher (!!"false" valait true).
             el.checked = (val === true || val === 'true' || val === 1 || val === '1');

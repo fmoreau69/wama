@@ -441,6 +441,20 @@ def detection_floor(media) -> float:
     return round(floor, 3)
 
 
+def _refuse_blind_model(model_key, classes):
+    """Refuse un modèle DÉSIGNÉ dont les classes du catalogue ne portent aucun des objets demandés.
+    Un modèle sans classes déclarées, ou qui lit une description, n'est pas jugé ici."""
+    from wama.common.services.model_coverage import class_label, classes_couvertes, reads_prompt
+    from wama.model_manager.models import AIModel
+    row = AIModel.objects.filter(model_key=model_key).first()
+    if row is None or not (row.capabilities or {}).get('classes') or reads_prompt(row):
+        return
+    if not classes_couvertes(row, set(classes)):
+        raise ValueError(f"{row.name} ne détecte aucun des objets choisis "
+                         f"({', '.join(class_label(c) for c in classes)}) : choisissez « auto », un "
+                         "autre modèle ou d'autres objets.")
+
+
 def _detection_kwargs(media, user, ensure_model=None):
     """Ce que le détecteur reçoit, et les modèles qu'il emploiera (clés de catalogue) : choix du
     ou des modèles par la couverture des classes demandées, ou SAM3 pour une description.
@@ -455,6 +469,12 @@ def _detection_kwargs(media, user, ensure_model=None):
     # des détecteurs (`detection_ensemble`, son backend tiré du catalogue) — plus bas.
     use_sam3 = media.target_mode == 'description'
     sam3_prompt = media.sam3_prompt
+    # Rien de choisi en mode Classes : REFUSÉ ici, quel que soit le modèle (2026-12-03, relecteur neuf).
+    # Le refus ne jouait que sous « auto » : un détecteur YOLO désigné passait, ne cherchait rien, et la
+    # card finissait « réussie » sur un fichier où rien n'était flouté.
+    if not use_sam3 and not sane_classes(media.classes2blur):
+        raise ValueError("Aucune classe à flouter : choisissez au moins un objet dans les réglages "
+                         "de l'élément.")
 
     # SAM3 = concepts EN → pipeline commune (§16.6) ; KIND déclaré dans app_metadata.
     # Bug d'origine : « Floute les visages » (FR) → 0 masque. process_prompt_for est fail-safe.
@@ -638,6 +658,10 @@ def _detection_kwargs(media, user, ensure_model=None):
         # 2026-10-12 (`REMOVAL_LEDGER R117`, décision de Fabien) : rien ne couvre → on s'arrête
         # en nommant ce qui manque, jamais un autre modèle que celui qui convient.
         if user_specified_model:
+            # …et un modèle désigné qui ne détecte AUCUN des objets choisis (la page les marque) est
+            # refusé de même : il rendrait un fichier intact, dit « flouté ».
+            if not use_sam3:
+                _refuse_blind_model(user_specified_key, kwargs['classes2blur'])
             kwargs['model_path'] = model_path_for(user_specified_model)
             kwargs['model_key'] = user_specified_key
             _console(user.id, f"Using media-specific model: {user_specified_model}")
@@ -656,9 +680,6 @@ def _detection_kwargs(media, user, ensure_model=None):
                                     for m in chosen]
             elif not use_sam3:
                 missing = cover.get('unsupported_classes') or kwargs['classes2blur']
-                if not missing:
-                    raise ValueError("Aucune classe à flouter : choisissez au moins une classe "
-                                     "dans les réglages de l'élément.")
                 raise ValueError(f"Aucun modèle installé ne détecte : {', '.join(missing)} — "
                                  "installez un détecteur qui les porte, ou retirez-les des "
                                  "classes à flouter.")

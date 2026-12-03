@@ -767,7 +767,7 @@ MECHANISMS = (
               "une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, "
               "`dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par "
               "construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre "
-              "une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI) — "
+              "une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD) — "
               "rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage",
               'wama/model_manager/services/bench.py', 'docs/construction/suivi/ROADMAP.md §16.2',
               # Ses tests sont SON corps, pas des consommateurs (2026-10-12 : deux fichiers de

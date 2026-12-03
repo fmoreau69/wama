@@ -577,6 +577,51 @@ class ToolsAreBornLikeACardDepositTest(TestCase):
                                  f'{tool} : the element does not carry what its birth returned')
 
 
+class AComposedSettingIsBornWholeTest(TestCase):
+    """2026-12-03 (fresh reviewer) : `add_to_anonymizer(classes2blur=['face', 'plate'])` created a media
+    that blurred the plates only — a form repeats a list, and the birth read its last value ; a table
+    lost its values. Every composed setting (list, table of numbers, span) of every app a tool creates."""
+
+    setUp = ToolsAreBornLikeACardDepositTest.setUp
+    tearDown = ToolsAreBornLikeACardDepositTest.tearDown
+    _call = ToolsAreBornLikeACardDepositTest._call
+
+    def test_a_tool_gives_every_composed_setting_whole(self):
+        from django.apps import apps as django_apps
+
+        from wama import tool_api as T
+        from wama.common.tests.tests_item_settings_contract import _writable_fields
+        from wama.common.utils.param_schema import schema_for_app
+        measured = []
+        for app, tool, kwargs, _birth, model_name, *_ in TOOL_BIRTHS:
+            model = django_apps.get_model(app, model_name)
+            schema = [p if isinstance(p, dict) else p.to_dict() for p in schema_for_app(app)]
+            composed = {name: values[-1] for name, values in _writable_fields(model, schema)
+                        if isinstance(values[-1], (list, dict))}
+            if not composed:
+                continue
+            with self.subTest(app=app), \
+                    mock.patch('celery.app.task.Task.apply_async', return_value=mock.Mock(id='no-task')):
+                out = T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool), **composed)
+                self.assertNotIn('error', out, out)
+                element = model.objects.get(pk=out['item_id'])
+                self.assertEqual(composed, {name: getattr(element, name) for name in composed})
+                measured += composed
+        self.assertIn('classes2blur', measured)
+
+    def test_a_form_that_repeats_a_list_is_read_whole(self):
+        from django.http import QueryDict
+
+        from wama.common.utils.param_schema import coerce_schema_values
+        schema = [{'name': 'classes', 'type': 'multiselect'}]
+        read = lambda query: coerce_schema_values(schema, QueryDict(query)).get('classes')  # noqa: E731
+        self.assertEqual(['face', 'plate'], read('classes=face&classes=plate'))
+        self.assertEqual(['face', 'plate'], read('classes=%5B%22face%22%2C%22plate%22%5D'),
+                         'the JSON of the hidden field')
+        self.assertEqual([], read('classes=%5B%5D'))
+        self.assertIsNone(read('other=1'), 'absent is not empty')
+
+
 class AToolCallLeavesTheAuthorsPanelTest(TestCase):
     """The tool REPLAYS the card's deposit (`_card_creator`, 2026-11-26), whose view keeps what it
     receives as the author's panel (`save_panel_settings`). What a call gave is not what the author

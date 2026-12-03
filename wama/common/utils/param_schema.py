@@ -1586,7 +1586,8 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
                                         if _pget(p, 'numeric_values') else None)
             continue
         if ptype == 'multiselect' and raw is not None:
-            out[name] = _coerce_list(raw)
+            # Un formulaire (`QueryDict`) répète le champ : `get` n'en rend que la DERNIÈRE valeur.
+            out[name] = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else raw)
             continue
         if ptype == 'interval' and raw is not None:
             out[name] = _coerce_interval(raw, (_pget(p, 'min'), _pget(p, 'max')),

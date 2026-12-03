@@ -174,6 +174,17 @@ class DesignatedModelAgainstCoverageTest(TestCase):
         self.assertEqual(['anonymizer:yolo:a-face.pt', 'anonymizer:yolo:b-face.pt'],
                          [m['model_key'] for m in kwargs.get('models') or []])
 
+    def test_a_designated_model_that_can_find_nothing_asked_is_refused(self):
+        """2026-12-03 (fresh reviewer) : the card ended SUCCESSFUL on a file where nothing was blurred —
+        an emptied list, or objects the designated model does not know. The refusal of an empty list
+        only lived under « auto »."""
+        with self.assertRaisesRegex(ValueError, 'Aucune classe à flouter'):
+            self._kwargs(['Face'], wanted=[])
+        with self.assertRaisesRegex(ValueError, 'aucun des objets choisis.*Voiture'):
+            self._kwargs(['Face'], wanted=['Car'])
+        kwargs, _coverage = self._kwargs(['Face', 'car'], wanted=['Car', 'Dog'])
+        self.assertEqual('/weights/chosen.pt', kwargs.get('model_path'), 'one of them is enough')
+
     def test_a_designated_plate_detector_runs_alone_under_its_own_class_name(self):
         """2026-11-07 : the plate box is `plate`, the plate detectors declare `license_plate` —
         and EgoBlur or RT-DETR do not open by YOLO, which the former reading used. Every designated

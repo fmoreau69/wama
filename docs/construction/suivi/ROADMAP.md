@@ -5106,10 +5106,31 @@ sont souvent les mêmes »*) ; puis B.
       **inutilisable en intérieur** (0,04 contre 0,68) — un modèle de conduite ;
     - ⚠ KITTI est son jeu d'ENTRAÎNEMENT : 206 des 1 000 images viennent de séquences des listes
       Eigen d'entraînement ou de validation (forme 0,99), 774 de séquences de test (0,95).
+    ✅ **Un jeu de conduite qu'AUCUN des deux n'a vu (2026-12-03 ; Fabien : « trouver d'autres datasets
+    pour ne pas tester que sur un dataset sur lequel le modèle est entraîné »)** — **DDAD** (Toyota,
+    lidar longue portée ; jeu de TEST des deux articles), par le recueil d'évaluation de MoGe : 0,6 Go,
+    sans compte, empreinte publiée vérifiée, CC BY-NC-SA 4.0 ; `sources/ddad_monocular_geometry/v1`,
+    référence `benchmarks/depth_ddad_val_v1`, lecteur `dataset_formats.read_monocular_geometry` (la même
+    forme sert ETH3D, iBims-1, Sintel). Vérité coupée à 80 m, rien de rangé :
+    | DDAD, δ1 en mètres (forme) | Depth Pro | … à la vraie focale | ZoeDepth publié | ZoeDepth 80 m |
+    |---|---|---|---|---|
+    | caméra AVANT, 217 images | 0,33 (0,94) | 0,54 | — | **0,73** (0,81) |
+    | 250 images, quatre caméras | **0,41** (0,85) | 0,36 | 0,00 (0,75) | 0,30 (0,75) |
+    - ZoeDepth corrigé mesure en conduite pour une caméra AVANT comme celle de KITTI, vue ou non à
+      l'entraînement (les auteurs publient 0,84 sur tout le jeu de validation, autre cadrage) ; sur les
+      caméras latérales, à une autre focale, il se trompe d'un facteur. Il ne lit pas la focale ;
+    - Depth Pro : **0,80 sur KITTI ne se généralise pas** (0,33 à 0,41 ici) — sa FORME reste la meilleure
+      (0,94), son échelle par image est l'erreur. « À 10 m » en extérieur est une indication ;
+    - ⚠ ne pas mesurer Metric3D v2 sur DDAD (il l'a vu) ; **nuScenes mini** (4 Go, conditions à accepter sur
+      le site) est le seul jeu de conduite relevé qu'aucun des cinq modèles comparés n'a vu.
     ⏳ **Décision de Fabien — corriger la borne au moteur** (`depth_engine.DEPTH_MODELS`, un `max_depth`
     déclaré, passé à la configuration au chargement). Non fait d'office : c'est le modèle par défaut du
     **Cam Analyzer**, qui ancre son échelle sur la hauteur de caméra (facteur ×3,19 relevé le 28/09, qui
     deviendrait ≈ ×0,40) et garde des cartes BRUTES — celles déjà stockées sont à l'ancienne échelle.
+    Lu le 2026-12-03 (module ZoeDepth de `transformers`, centres `(max − min) × c + min`) : la carte est
+    multipliée par 8, rien d'autre ; l'ancrage la compense, les distances finales du Cam Analyzer ne
+    changeraient donc pas — à ses seuils en mètres près (`deproject_depth` `z_min=0.5, z_max=60`,
+    tolérance du plan), qui s'appliquent avant l'ancrage : à mesurer dans le même geste.
     Deux gestes liés : le déclarer ou non métrique (`metric_scale`) — vrai en conduite, faux en
     intérieur : l'anonymizer, qui exige des mètres partout, garderait Depth Pro.
     ⚠ **KITTI n'est PAS rangé** (`--record`) : une mesure rangée est une ligne par modèle et par
@@ -5155,7 +5176,11 @@ sont souvent les mêmes »*) ; puis B.
     - ⏳ **l'EXCEPTION** — « tous les visages sauf celui du premier plan » donne « human face, human
       face not in the foreground » : TOUT est flouté. Aucun pas du plan ne sait soustraire
       (`route_concepts` / `within_request`) ; l'utilisateur y arrive par les réglages (« Inverser »,
-      plage de profondeur). Décision de Fabien : un pas « sauf » dans le plan ?
+      plage de profondeur). ⏳ Proposé à Fabien le 2026-12-03, à confirmer : un pas ÉPARGNÉ dans le plan
+      (« les voitures sauf la rouge » = `car`, sauf `red car`) — n'épargner que sur une PREUVE (attribut,
+      plan ou rang réellement mesuré), dans le doute on floute ; dit sur la card avant le lancement ; une
+      consigne sans « sauf » suit le chemin d'aujourd'hui, et la consigne système n'est adoptée que si
+      aucune phrase rejouée ne recule ;
     - ⏳ **la couleur d'un objet posé sur un autre** — « le logo bleu sur le camion » : « logo on blue
       truck » ou « blue logo on white truck » (0/4), alors que « la plaque blanche de la voiture
       noire » est juste 4/4 ; et « les plaques du fond » devient « backplate » ou « name badge » (0/4) :
@@ -5166,6 +5191,11 @@ sont souvent les mêmes »*) ; puis B.
       visage de la personne la plus proche » 2/4). La variation vient aussi de la température (0,3,
       `STEADY_TEMPERATURE`). ⏳ À reprendre avec un jeu de phrases plus large (`WAMA_QUALITE`, levier
       « skills ») — pas à l'œil.
+    ✅ **Les objets à flouter du mode Classes entrent au schéma (2026-12-03, décision de Fabien)** — un
+    champ compact, le même au volet, dans la ⚙ d'une card ou d'un lot et au Studio : détail à
+    `INPUT_MODEL_MATCHING §7ter`, retraits `R277`. 🔴 Trouvé par le relecteur neuf : une liste vide, ou des
+    objets que le modèle DÉSIGNÉ ne connaît pas, finissait en card « réussie » sur un fichier intact ; le
+    lancement le refuse désormais, en le disant (`tasks._refuse_blind_model`).
     ✅ Trouvé en le mesurant, corrigé : la clé de cache de l'enrichissement portait le NOM du skill,
     pas son texte — un skill corrigé, ou celui qu'un compte édite, servait l'ancienne réponse sept
     jours (`prompt_enrichment.enrich_generative`, garde `tests_skill_provenance`).

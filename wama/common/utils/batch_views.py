@@ -62,10 +62,8 @@ def default_reset(progress_field: str = 'progress') -> dict:
 def read_settings_payload(request, schema=None, schema_names=(), list_names=()):
     """Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
 
-    `list_names` : les réglages qui sont une LISTE (anonymizer : les classes à flouter, cases à
-    cocher) — gardés entiers, une valeur par case postée ; les autres n'en gardent que la première.
-    Jusqu'au 2026-11-02 seule la route d'élément de l'anonymizer les relisait à la main : la ⚙ de
-    lot n'en recevait que la première.
+    `list_names` : les champs HORS schéma qui sont une liste (`replace_own`) — gardés entiers ; un
+    réglage en liste se dit par son type (`multiselect`), les autres n'en gardent que la première.
 
     ⚠ `request.body` n'est lu QUE sur un POST JSON : sur un `FormData`, le middleware CSRF a déjà
     consommé le flux et `request.body` lève `RawPostDataException` (leçon de `ids_from_request`).
@@ -672,7 +670,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                      task_for=None, start_only_pending=False,
                      after_update=None, item_extra=None, read_lookup=None,
                      output_name=None, start_reset_for=None, startable=None, output_text=None,
-                     apply_settings=None, promote_payload=None, list_settings=()):
+                     apply_settings=None, promote_payload=None):
     """Retourne les huit vues de lot : {'batch_start', 'batch_update', 'batch_delete',
     'batch_duplicate', 'batch_download', 'batch_status', 'batch_promote', 'batch_realign'}
     (vues Django, `pk` = id du lot).
@@ -761,8 +759,6 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                           texte (`RESULT = {'kind': 'text', 'field': …}`, describer généré) —
                           une entrée `.txt` par élément, nommée par `compose_output_name` ;
                           prime sur `output_field`.
-        list_settings   : réglages qui sont une LISTE (anonymizer : `classes2blur`), lus entiers
-                          par la ⚙ de lot et par celle d'un élément (`read_settings_payload`).
         promote_payload : callable(élément)->dict — CE QU'UNE FILLE PROMEUT. Défaut : ses
                           réglages lus du SCHÉMA de l'app (`revisions.settings_snapshot`, la
                           règle de la révision — jamais une liste de champs écrite ici), bornés
@@ -879,7 +875,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         item_schema = _schema_of(item)
         names = tuple(p.get('name') for p in (item_schema or [])
                       if isinstance(p, dict) and p.get('name'))
-        return read_settings_payload(request, item_schema, names, list_settings)
+        return read_settings_payload(request, item_schema, names)
 
     def _write_one(item, data):
         """Pose `data` sur UN élément, sans sauver — LA règle de réglage de l'app : sa fonction
@@ -917,7 +913,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             'reset_on_duplicate': dup_reset, 'output_fields': tuple(output_fields),
             'on_delete': on_delete, 'zip': zip_declaration,
             'schema': schema,
-            'list_settings': tuple(list_settings or ()), 'write': _write_one}
+            'write': _write_one}
 
     def _apply_to_elements(request, b, data_for, *, skip=(), scope=batch_settings.KEEP_OWN,
                            replace=()):
@@ -1027,7 +1023,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
     def batch_update(request, pk):
         b = _batch_edit(request, pk, trace='regle')
         shared = (None if callable(schema)
-                  else read_settings_payload(request, schema, schema_names, list_settings))
+                  else read_settings_payload(request, schema, schema_names))
         scope, replace = _gesture(request, batch_settings.KEEP_OWN)
         written, refusal = _apply_to_elements(
             request, b, lambda item: _settings_only(

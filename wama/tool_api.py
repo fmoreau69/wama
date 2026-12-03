@@ -7739,7 +7739,11 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     settings, refused = _domain_settings(app, domain, kwargs)
     if refused:
         return {'error': refused}
-    posted.update({k: v for k, v in settings.items() if v is not None})
+    # Un réglage COMPOSÉ (liste, table, plage) part en JSON, comme le champ caché de la card : une requête
+    # de formulaire répète une liste et ne garde que les clés d'une table (2026-12-03 — « visage et
+    # plaque » demandés, seule la plaque restait).
+    posted.update({k: json.dumps(v) if isinstance(v, (list, tuple, dict)) else v
+                   for k, v in settings.items() if v is not None})
     birth = app_modes.domain_birth_field(app, domain) if domain else None
     if birth and birth[0] not in posted:
         posted[birth[0]] = birth[1]

@@ -68,10 +68,11 @@ ABOUT: dict = {
             # verified: wama/anonymizer/tasks.py:537 (publish detection + blur) ; wama/anonymizer/tasks.py:503
         ],
         'help': [
-            {'title': "Choisir les classes",
-             'text': "Dans le volet, « Sélectionner les classes » ouvre la liste : visages et "
-                     "plaques en tête, puis les objets courants."},
-            # verified: wama/anonymizer/templates/anonymizer/index.html:35 ; wama/anonymizer/templates/anonymizer/index.html:440
+            {'title': "Choisir les objets à flouter",
+             'text': "En mode Classes, « Objets à flouter » montre ce qui est choisi ; tapez un nom "
+                     "pour en ajouter un, × pour le retirer, la flèche pour voir toute la liste : "
+                     "visages et plaques en tête, puis les objets courants."},
+            # verified: wama/anonymizer/params.py:98 (classes2blur) ; wama/common/static/common/js/wama-params.js (multiselect, forme compacte)
             {'title': "Décrire ce qu'il faut flouter",
              'text': "En mode Description, écrivez votre consigne dans le volet ; le bouton "
                      "« Exemples de descriptions » vous donne des modèles de formulation."},

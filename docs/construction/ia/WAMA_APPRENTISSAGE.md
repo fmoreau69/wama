@@ -565,7 +565,9 @@ entré : **DIODE v1 val** (profondeur laser, MIT ; `benchmarks/depth_diode_val_v
 validation de la profondeur, CC BY-NC-SA 3.0, usage académique seulement, derrière un compte) : déposé
 par Fabien le 2026-12-02 sous `archives/kitti_depth_selection/v1/`, sa seule partie à vérité extraite
 sous `sources/kitti_depth_selection/v1/`, banc `benchmarks/depth_kitti_val_v1` (résultats :
-`ROADMAP §17quater`). ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
+`ROADMAP §17quater`). ✅ **DDAD** (conduite, lidar longue portée, CC BY-NC-SA 4.0 ; recueil d'évaluation de
+MoGe, 0,6 Go, sans compte, empreinte publiée vérifiée) : `archives/` et `sources/ddad_monocular_geometry/v1/`,
+banc `benchmarks/depth_ddad_val_v1` (2026-12-03). ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
 chantier (le type de source « dossier du partage » manque toujours à `DATASET_SOURCES`).
 
 **Décisions de Fabien** :
