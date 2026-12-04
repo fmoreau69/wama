@@ -1350,8 +1350,13 @@ class ScoreRulesTest(SimpleTestCase):
             P.engrave(paper(1100, 0), 'X:1', {});
             var fits = calls.slice(); calls.length = 0;
             P.engrave(paper(700, 1000), 'X:1', {});
-            return JSON.stringify({fits: fits.map(function (o) { return [o.staffwidth, !!o.wrap, o.responsive]; }),
-                                   wider: calls.map(function (o) { return o.staffwidth; }),
+            var wider = calls.slice(); calls.length = 0;
+            document = { body: { appendChild: function () {} }, createElement: function () {
+              return { style: {}, innerHTML: '<svg/>', remove: function () {} }; } };
+            P.printable('X:1');
+            return JSON.stringify({printed: calls.map(function (o) { return o.wrap === P.WRAP && o.oneSvgPerLine; }),
+                                   fits: fits.map(function (o) { return [o.staffwidth, !!o.wrap, o.responsive]; }),
+                                   wider: wider.map(function (o) { return o.staffwidth; }),
                                    narrow: P.staffWidth(300), zero: P.staffWidth(0)});
         })()'''))
         self.assertEqual([[1070, True, 'resize']], out['fits'], 'one engraving, at the width of its zone')
@@ -1359,7 +1364,8 @@ class ScoreRulesTest(SimpleTestCase):
         self.assertEqual(740, out['narrow'], 'a narrow zone : the score is scaled down, not cut')
         self.assertEqual(740, out['zero'])
         brick = _js('common/js/surfaces/brick-score-view.js')
-        self.assertIn('wrap: global.WamaScorePlayer.WRAP', brick, 'the export is laid out the same')
+        self.assertEqual([True], out['printed'], 'the export is laid out the same, one image per line')
+        self.assertIn('global.WamaScorePlayer.printable(abc)', brick)
         self.assertIn('new global.ResizeObserver', brick, 'a resized zone is laid out again')
 
     def test_one_note_of_a_chord_is_picked_and_moved_alone(self):
