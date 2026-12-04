@@ -42,7 +42,7 @@ class _Cards(TestCase):
                                           original_filename=name, **fields)
 
     # ── stand-ins ──────────────────────────────────────────────────────────────────────────
-    def _engine(self, key, user=None):
+    def _engine(self, key, user=None, task=''):
         self.engine_runs += 1
         return _FakeOCR()
 
@@ -109,7 +109,7 @@ class ReadingRunTest(_Cards):
         SERVED page, and a later clean reading takes the badge away."""
         cut = _FakeOCR()
         cut.cut_pages = [2]
-        self._engine = lambda key, user=None: cut
+        self._engine = lambda key, user=None, task='': cut
         card = self._run(self._card())
         notices = process_runs.line(card, 'read').output_summary.get('notices')
         self.assertEqual(['ocr_loop_cut'], [n['key'] for n in notices])
@@ -127,7 +127,7 @@ class ReadingRunTest(_Cards):
         self.assertIn('wama-chip--warning', page)
         self.assertIn('Lecture coupée', page)
 
-        self._engine = lambda key, user=None: _FakeOCR()
+        self._engine = lambda key, user=None, task='': _FakeOCR()
         card = self._run(card)
         self.assertEqual([], process_runs.line(card, 'read').output_summary.get('notices'))
         self.assertNotIn('Lecture coupée', client.get(reverse('reader:index')).content.decode())
@@ -140,7 +140,7 @@ class ReadingRunTest(_Cards):
         class Broken(_FakeOCR):
             def run(self, work_file, **kwargs):
                 raise RuntimeError('token repeat limit')
-        self._engine = lambda key, user=None: Broken() if key == 'ollama:first:1b' else _FakeOCR()
+        self._engine = lambda key, user=None, task='': Broken() if key == 'ollama:first:1b' else _FakeOCR()
         asked = []
 
         def draw(item=None, failed=()):
@@ -163,7 +163,7 @@ class ReadingRunTest(_Cards):
 
             def run(self, work_file, **kwargs):
                 return 'le ~~lundi~~ mardi'
-        self._engine = lambda key, user=None: Structured()
+        self._engine = lambda key, user=None, task='': Structured()
         with mock.patch('wama.common.backends.manager.backend_for_key', return_value=Structured):
             card = self._run(self._card())
         self.assertEqual(('le ~~lundi~~ mardi', []), (card.result_text, self.formats))
@@ -195,6 +195,76 @@ class ReadingRunTest(_Cards):
         card = self._run(card, process='analyze')
         self.assertEqual((1, 1, 2), (self.engine_runs, len(self.formats), len(self.analyses)))
         self.assertEqual('# Extracted', card.result_text)
+
+
+class SecondReadingTest(_Cards):
+    """2026-12-04: correcting a reading with a model changes nothing (it keeps the text it is shown) ;
+    two INDEPENDENT readings show where to look. The second one never writes the text of the card."""
+
+    FIRST = 'La réunion du lundi porte sur le budget du laboratoire et les prochains essais.'
+
+    def setUp(self):
+        super().setUp()
+        self.second = self.FIRST.replace('lundi', 'mardi')
+        self.keys = []
+
+        def engine(key, user=None, task=''):
+            self.keys.append((key, task))
+            texts = {'reader:doctr': self.FIRST}
+
+            class Reader(_FakeOCR):
+                def run(inner, work_file, **kwargs):
+                    return texts.get(key, self.second)
+            return Reader()
+        self._engine = engine
+
+    def _read(self, **fields):
+        return self._run(self._card(format_markdown=False, second_reading=True, **fields))
+
+    def test_what_the_two_readings_read_otherwise_becomes_proposals_and_the_text_stays(self):
+        from wama.common.services import text_proposals
+        card = self._read(second_model='ollama:seer:4b')
+        self.assertEqual([('reader:doctr', ''), ('ollama:seer:4b', 'ocr')], self.keys,
+                         'a language model that sees is asked to READ')
+        self.assertEqual((self.FIRST, self.second), (card.result_text, card.second_text))
+        rows = text_proposals.rows(card)
+        self.assertEqual(['second_reading'], [r['source'] for r in rows])
+        self.assertEqual(self.second, text_proposals.applied(self.FIRST, rows))
+        self.assertEqual(JOB_SUCCESS, self._states(card)['second_read'])
+
+    def test_auto_never_gives_the_second_reading_to_the_first_reader(self):
+        asked = []
+
+        def draw(requested, *, spec=None, exclude=None, **kwargs):
+            asked.append((spec['task'], list(exclude)))
+            return 'ollama:seer:4b' if spec['task'] == 'ocr' else ''
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw):
+            self._read()
+        self.assertEqual([('text-generation', ['reader:doctr']), ('ocr', ['reader:doctr'])], asked,
+                         'a model of another nature first, then another OCR')
+        self.assertEqual('ollama:seer:4b', self.keys[-1][0])
+
+    def test_two_readings_with_nothing_in_common_propose_nothing_and_say_so(self):
+        from wama.common.services import text_proposals
+        self.second = 'Completely unrelated words that were never written on that page at all, sorry.'
+        card = self._read(second_model='ollama:seer:4b')
+        self.assertEqual([], text_proposals.rows(card))
+        notices = process_runs.line(card, 'second_read').output_summary.get('notices')
+        self.assertEqual(['readings_apart'], [n['key'] for n in notices])
+
+    def test_a_native_pdf_is_not_read_again_and_a_failed_second_reading_keeps_the_first(self):
+        card = self._run(self._card('doc.pdf', second_reading=True), native='Native text.')
+        self.assertEqual([], self.keys)
+        self.assertEqual('Native text.', card.result_text)
+
+        def broken(key, user=None, task=''):
+            if task:
+                raise RuntimeError('out of memory')
+            return _FakeOCR()
+        self._engine = broken
+        card = self._read(second_model='ollama:seer:4b')
+        self.assertEqual(('SUCCESS', 'extracted text'), (card.status, card.result_text))
+        self.assertEqual(JOB_FAILURE, self._states(card)['second_read'])
 
 
 class ViewsTest(_Cards):

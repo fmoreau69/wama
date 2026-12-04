@@ -976,7 +976,7 @@ def install_options(cand, with_family: bool = True) -> dict:
     plate, prête pour l'UI.
     """
     prospect = dict((cand.extra_info or {}).get('prospect') or {})
-    if (prospect.get('spec') or {}).get('kind') != 'hf':
+    if hub_spec(prospect).get('kind') != 'hf':
         return {'choice': False, 'options': [], 'recommended': None}
 
     by_ollama = _ollama_runs_task(_candidate_task(cand))
@@ -1351,6 +1351,13 @@ def _gguf_option(repo: str, f: dict, by_ollama: bool, downloads) -> dict:
     }
 
 
+def hub_spec(prospect: dict) -> dict:
+    """Le descripteur du Hub d'AVANT tout choix de variante. Un choix remplace `spec` (la tâche
+    d'installation le relit) : sans l'original, on ne pouvait plus ni refaire la demande, ni changer
+    de variante après un échec, ni revenir aux poids pleins (2026-12-04, LightOnOCR-3-4B)."""
+    return prospect.get('hub_spec') or prospect.get('spec') or {}
+
+
 def spec_for_choice(cand, variant_ref: str, variant_file: str | None) -> dict | None:
     """
     Le SPEC d'installation qui respecte le choix validé par l'utilisateur, ou None si le choix
@@ -1361,7 +1368,7 @@ def spec_for_choice(cand, variant_ref: str, variant_file: str | None) -> dict | 
     poids pleins qu'ils remplacent, désinstallables l'un comme l'autre.
     """
     prospect = (cand.extra_info or {}).get('prospect') or {}
-    base = prospect.get('spec') or {}
+    base = hub_spec(prospect)
     if base.get('kind') != 'hf' or not variant_ref:
         return None
     own_gguf = {f['file'] for f in (prospect.get('own_gguf') or [])}

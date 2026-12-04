@@ -520,6 +520,13 @@ def format_eta(item):
     return 'reader:format', max(int(item.page_count or 0), 1), 'page', None, 0.0
 
 
+def second_read_eta(item):
+    """Par page, sous la clé du second modèle demandé (« auto » est sa propre famille)."""
+    from wama.common.utils.model_keys import model_id
+    return (f"reader:second:{model_id(item.second_model or 'auto')}",
+            max(int(item.page_count or 0), 1), 'page')
+
+
 def analyze_eta(item):
     return 'reader:analyze', 1.0, 'item', None, 0.0
 
@@ -558,6 +565,73 @@ def _renders_structure(key: str) -> bool:
         return False
 
 
+#: Au-delà de cette part de mots différents, deux lectures ne parlent plus du même texte : l'une a
+#: dérivé, et ses « désaccords » seraient la page entière à relire.
+MAX_READINGS_GAP = 0.85
+
+
+def _draw_second_reader(item, failed=()) -> str:
+    """La clé du second lecteur sous « auto » : un modèle de langage qui VOIT, sinon un autre OCR —
+    jamais le premier lecteur (`model_config.VISION_SPEC` dit pourquoi)."""
+    from wama.common.utils.auto_model import AUTO, resolve_model_choice
+    from wama.reader.utils.model_config import OCR_SPEC, VISION_SPEC
+    for spec in (VISION_SPEC, OCR_SPEC):
+        key = resolve_model_choice(AUTO, spec=spec, fallback='', item=item, downloaded_only=True,
+                                   exclude=[item.used_backend, *failed])
+        if key:
+            return key
+    return ''
+
+
+def _second_read(item, ctx):
+    """Process `second_read` (optionnel) : la page relue par un AUTRE modèle, sans lui montrer la
+    première lecture (il la garderait : réviser un texte ne corrige rien, mesuré le 2026-12-04) ; les
+    désaccords deviennent des propositions sur le texte de la card, qui n'est pas touché."""
+    from wama.common.backends.manager import backend_instance_for_key, run_contract
+    from wama.common.backends.ocr_base import reading_notices
+    from wama.common.services import text_proposals
+    from wama.common.services.text_metrics import word_error_rate
+    from wama.common.utils.auto_model import is_auto, play_drawn_model
+    if item.used_backend == 'fitz_direct':
+        text_proposals.replace(item, 'second_reading', [])
+        return {'fields': {'second_text': ''}, 'label': 'texte natif, rien à relire'}
+    first = item.result_text or ''
+    if not first.strip():
+        return {'label': 'rien à comparer'}
+
+    def _play(key):
+        ctx.progress(5, f"Second lecteur : {key}")
+        ctx.ensure_model(key)
+        engine = backend_instance_for_key(key, user=item.user, task='ocr')
+        return key, engine, run_contract(
+            engine, work_file=item.input_file.path, mode=item.mode, language=item.language,
+            progress_callback=ctx.progress)
+
+    if not item.second_model or is_auto(item.second_model):
+        key, engine, raw = play_drawn_model(lambda failed: _draw_second_reader(item, failed), _play,
+                                            console=ctx.console)
+    else:
+        key, engine, raw = _play(item.second_model)
+    second = _extract_natural_text(raw)
+    notices = reading_notices(engine)
+    gap = word_error_rate(first, second).rate
+    if gap is not None and gap > MAX_READINGS_GAP:
+        found = []
+        notices = [*notices, {
+            'key': 'readings_apart', 'label': 'Lectures sans rapport', 'icon': 'fa-not-equal',
+            'title': f"La seconde lecture diffère de la première sur {round(100 * min(gap, 1))} % des "
+                     "mots : l'une des deux n'a pas lu la page. Aucune proposition n'en est tirée — "
+                     "comparer les deux textes dans l'aperçu, ou choisir un autre modèle."}]
+    else:
+        found = text_proposals.changes(first, second, reason='Lu autrement par le second modèle')
+    kept = text_proposals.replace(item, 'second_reading', found, model_key=key)
+    return {'fields': {'second_text': second}, 'models': [key], 'notices': notices,
+            'label': f"{kept} passage(s) lu(s) autrement",
+            'output_fingerprint': _fingerprint(second), 'eta': second_read_eta(item),
+            'console_success': f"[Reader] ✓ Seconde lecture : {item.filename} — "
+                               f"{kept} passage(s) à trancher dans « Corriger le texte »"}
+
+
 def _analyze(item, ctx):
     """Process `analyze` (optionnel) : résumé, points clés et actions du texte — mis en forme
     s'il l'a été."""
@@ -583,7 +657,8 @@ def _analyze(item, ctx):
 
 
 #: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
-PROCESSES = {'read': _read, 'format': _format, 'analyze': _analyze, 'read_score': _read_score}
+PROCESSES = {'read': _read, 'format': _format, 'second_read': _second_read, 'analyze': _analyze,
+             'read_score': _read_score}
 
 
 @shared_task(bind=True, name='wama.reader.tasks.analyze_document_task')

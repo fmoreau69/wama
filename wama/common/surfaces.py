@@ -1200,6 +1200,15 @@ register_brick(UIBrick(
     consumes=('document',)))
 
 register_brick(UIBrick(
+    key='source_view', name='Document source',
+    description="Le fichier d'où vient ce que la page édite (option `role`, « source » par défaut), en "
+                "LECTURE : une image se grossit (boutons, Ctrl + molette) et se déplace à la souris, "
+                "un PDF s'ouvre dans la visionneuse du navigateur. Pour corriger un texte lu, ou "
+                "trancher entre deux lectures, en regardant la page.",
+    script='common/js/surfaces/brick-source-view.js',
+    consumes=('image', 'document')))
+
+register_brick(UIBrick(
     key='revision_history', name='Versions',
     description="Les révisions de l'élément dont le fichier édité a été GARDÉ (`revisions."
                 "keep_outputs`, `WAMA_COLLABORATION §7.2`), la plus récente d'abord : qui, quand, "

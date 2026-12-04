@@ -250,7 +250,7 @@
                 const panel = document.getElementById('readerPanelParams');
                 const vals = (window.WamaParams && panel) ? WamaParams.read(panel) : {};
                 ['llm_model', 'llm_temperature', 'llm_seed', 'llm_top_p', 'format_markdown',
-                 'generate_analysis'].forEach(function (name) {
+                 'second_reading', 'second_model', 'generate_analysis'].forEach(function (name) {
                     if (name in vals) fd.append(name, vals[name]);
                 });
             },

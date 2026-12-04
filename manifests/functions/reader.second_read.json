@@ -1,0 +1,76 @@
+{
+  "body": {
+    "app": "reader",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "reader.tasks:read_document_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "Le document à relire (PDF…).",
+        "group": "travail",
+        "key": "work_document",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": []
+      },
+      {
+        "cardinality": "one",
+        "data_type": "image",
+        "description": "L'image à relire.",
+        "group": "travail",
+        "key": "work_image",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": []
+      },
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "Le texte de la première lecture.",
+        "group": "travail",
+        "key": "text",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "reader.second_read",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "Le texte de la seconde lecture.",
+        "key": "second_text",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "ocr",
+      "document",
+      "gpu",
+      "quality"
+    ]
+  },
+  "description": "Relit la page avec un second modèle, qui ne voit pas la première lecture ; là où les deux diffèrent, propose l'autre version, passage par passage.",
+  "key": "reader.second_read",
+  "manifest_kind": "function",
+  "name": "Reader — relire",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:reader.second_read",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

@@ -17,7 +17,7 @@ from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import (derive_from_model, schema_to_dicts, seed_param,
                                             temperature_param, top_p_param)
 from wama.reader.models import ReadingItem
-from wama.reader.utils.model_config import OCR_SPEC, SCORE_READING_TASK
+from wama.reader.utils.model_config import OCR_SPEC, SCORE_READING_TASK, SECOND_READER_SPEC
 
 #: Les réglages de la lecture du TEXTE ne valent que la case « partition » décochée (2026-11-08) :
 #: la page cochée est lue par le process `read_score`, qui a son propre modèle.
@@ -36,7 +36,7 @@ PARAMS = derive_from_model(
     # `auto_model.quality_intent_of(item, 'reader')` quand le moteur est sur « auto ».
     include=["read_as_score", "backend", "score_model", "quality_intent", "mode", "language",
              "llm_model", "llm_temperature", "llm_seed", "llm_top_p", "format_markdown",
-             "generate_analysis"],
+             "second_reading", "second_model", "generate_analysis"],
     overrides={
         # LIRE UNE PARTITION (2026-11-08, demande de Fabien : « une détection automatique avec switch
         # automatique, mais qui peut rester un choix de l'utilisateur ») : la case du process
@@ -98,6 +98,7 @@ PARAMS = derive_from_model(
             options_query={"task": SCORE_READING_TASK},
             options_auto=True,
             help_source="reader",
+            help="",
             help_fallback={"auto": "Choisi au lancement : le meilleur modèle de lecture de "
                                    "partition installé tenant dans la mémoire GPU libre."},
             show_if=READS_SCORE,
@@ -184,6 +185,30 @@ PARAMS = derive_from_model(
             help="Une étape : un modèle de langage restructure le texte lu (titres, listes, "
                  "tableaux) sans rien en retrancher. Le format du fichier se choisit au "
                  "téléchargement. Le texte natif d'un PDF reste tel quel.",
+        ),
+        # La SECONDE LECTURE (2026-12-04) : l'interrupteur du process `second_read` et son modèle.
+        "second_reading": dict(
+            type="toggle", label="Relire avec un second modèle", icon="fa-glasses",
+            dom_id={"panel": "secondReadingToggle", "batch": "batchSettingsSecondReading",
+                    "item": "rSettings_second_reading"},
+            show_if=READS_TEXT,
+            help="Pour une page difficile, un manuscrit surtout : un autre modèle relit l'image sans "
+                 "voir la première lecture. Là où ils diffèrent, « Corriger le texte » propose les "
+                 "deux versions : à vous de choisir. Double le temps de lecture.",
+        ),
+        "second_model": dict(
+            type="select", label="Second modèle", icon="fa-glasses", chip=True,
+            options_source="catalog",
+            options_query=SECOND_READER_SPEC,
+            options_auto="silent",
+            help_source="reader",
+            help="",
+            help_fallback={"auto": "Choisi au lancement : un modèle de langage qui voit les images, "
+                                   "sinon un autre moteur OCR — jamais celui de la première lecture."},
+            dom_id={"panel": "secondModelSelect", "batch": "batchSettingsSecondModel",
+                    "item": "rSettings_second_model"},
+            show_if={"all": [READS_TEXT, "second_reading"]},
+            stales=("second_read",),
         ),
         "generate_analysis": dict(
             type="toggle", label="Analyser (résumé, points clés)", icon="fa-magnifying-glass-chart",

@@ -183,6 +183,11 @@ class OllamaServesSeveralTasksTest(TestCase):
         cls = manager.backend_for_key(key)
         return getattr(cls, '__name__', None)
 
+    def test_a_language_model_that_sees_reads_a_page_when_asked_to(self):
+        """2026-12-04, second reading of the Reader: same engine, contract of the task ASKED."""
+        cls = manager.backend_for_key('ollama:chat-model:8b', task='ocr')
+        self.assertEqual('GlmOcrBackend', getattr(cls, '__name__', None))
+
     def test_the_ocr_model_is_served_and_the_chat_model_is_not(self):
         self.assertEqual('GlmOcrBackend', self._resolved('ollama:glm-ocr:latest'))
         self.assertIsNone(self._resolved('ollama:chat-model:8b'))

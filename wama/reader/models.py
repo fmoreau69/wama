@@ -98,6 +98,16 @@ class ReadingItem(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     llm_top_p = models.FloatField(null=True, blank=True,
                                   help_text="Top P du modèle de langage ; vide = celui du modèle.")
 
+    # LA SECONDE LECTURE (2026-12-04) : la page relue par un autre modèle, qui ne voit pas la première ;
+    # leurs désaccords deviennent des propositions sur le texte (process `second_read`). Son texte est
+    # gardé à côté, jamais à la place. `db_default` : le code en service insère sans ces colonnes.
+    second_reading = models.BooleanField(default=False, db_default=False,
+                                         help_text='Relire la page avec un second modèle')
+    second_model  = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                     help_text='Clé de catalogue du second lecteur, ou « auto ».')
+    second_text   = models.TextField(blank=True, default='', db_default='',
+                                     help_text='Texte de la seconde lecture')
+
     # LA PARTITION (2026-11-08, demande de Fabien : « l'utilisateur scanne une partition, la
     # partition est rendue typographiée et éditable »). La case ACTIVE le process optionnel
     # `read_score` à la place de la lecture du texte ; le fichier la PROPOSE (`Param.default_from`,

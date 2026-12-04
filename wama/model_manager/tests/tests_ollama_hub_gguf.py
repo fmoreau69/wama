@@ -373,6 +373,36 @@ class InstallWithoutVariantTest(TestCase):
         self.assertEqual('hf.co/mradermacher/PaddleOCR-VL-1.6-GGUF:Q8_0',
                          cand.extra_info['prospect']['spec']['ref'])
 
+    def test_a_choice_can_be_asked_again_changed_or_given_up(self):
+        """2026-12-04: the choice replaced the descriptor the choices are made FROM — the same request
+        answered « unknown choice », and a failed download could never be taken again."""
+        from wama.model_manager.services import model_installer as mi
+        cand = _candidate('ocr')
+        chosen = dict(variant_ref='Mungert/PaddleOCR-VL-1.6-GGUF',
+                      variant_file='PaddleOCR-VL-1.6-q4_k_m.gguf')
+
+        def kinds(**choice):
+            with patch.object(mi, 'dispatch_install', return_value=SimpleNamespace(id='t')), \
+                    patch.object(mi, 'disk_space_guard', return_value=None):
+                out = mi.request_install(cand.model_key, **choice)
+            cand.refresh_from_db()
+            return out.get('started'), cand.extra_info['prospect']['spec']['kind']
+        self.assertEqual((True, 'ollama'), kinds(**chosen))
+        self.assertEqual((True, 'ollama'), kinds(**chosen), 'the same request again')
+        self.assertEqual((True, 'ollama'), kinds(), 'without a variant: the choice already made')
+        self.assertEqual(['full', 'variant_file'], [o['kind'] for o in p.install_options(cand)['options']])
+        self.assertEqual((True, 'hf'), kinds(variant_ref=cand.hf_repo), 'back to the full weights')
+        self.assertEqual('PaddlePaddle/PaddleOCR-VL-1.6', cand.extra_info['prospect']['spec']['ref'])
+
+    def test_a_repeated_request_joins_the_installation_and_leaves_its_choice(self):
+        from wama.model_manager.services import model_installer as mi
+        cand = _candidate('ocr')
+        with patch('wama.common.utils.task_progress.progression_en_cours', return_value={'pct': 40}):
+            out = mi.request_install(cand.model_key, variant_ref='nobody/else')
+        self.assertEqual((True, {'pct': 40}), (out.get('already_running'), out.get('progress')))
+        cand.refresh_from_db()
+        self.assertNotIn('chosen_variant', cand.extra_info['prospect'])
+
     def test_full_weights_next_to_ollama_files_are_not_taken_silently(self):
         # Thread n° 42: « installe PaddleOCR-VL-1.6 » without a variant pulled 1.8 GB of full
         # weights our transformers cannot read, while the official GGUF by Ollama was offered.

@@ -202,8 +202,11 @@ def engine_classes(task: str) -> dict:
     return out
 
 
-def backend_for_model(model, entries=None):
+def backend_for_model(model, entries=None, task: str = ''):
     """Classe de backend qui sait exécuter `model`, ou None.
+
+    `task` : la tâche DEMANDÉE quand ce n'est pas celle du modèle (2026-12-04) — un modèle de langage
+    qui voit LIT une page quand on l'en charge : même moteur, contrat de l'OCR.
 
     C'est le point d'entrée que les apps doivent employer : elles connaissent leur MODÈLE
     (catalogue), pas le module qui l'exécute. Le chemin passe par la déclaration
@@ -226,12 +229,12 @@ def backend_for_model(model, entries=None):
     cle = getattr(model, 'model_key', '') or ''
     # La TÂCHE voyage (2026-09-29) : un moteur partagé entre tâches ne suffit pas à choisir —
     # cf. `backend_inventory.TASK_CONTRACTS`.
-    task = (getattr(model, 'capabilities', None) or {}).get('task') or ''
+    task = task or (getattr(model, 'capabilities', None) or {}).get('task') or ''
     from wama.common.utils.model_keys import backend_model_id
     return backend_for_engine(engine, backend_model_id(cle), entries, task=task)
 
 
-def backend_for_key(model_key: str, entries=None):
+def backend_for_key(model_key: str, entries=None, task: str = ''):
     """La MÊME porte que `backend_for_model`, adressée par la CLÉ de catalogue (`<source>:<id>`).
 
     Pourquoi elle existe (1ᵉʳ adoptant, 2026-09-07 — composer, puis enhancer) : une app ne tient
@@ -256,7 +259,7 @@ def backend_for_key(model_key: str, entries=None):
     except Exception as e:                       # hors Django, base absente : pas de verdict
         logger.warning('[backends] catalogue illisible pour %s : %s', model_key, e)
         return None
-    return backend_for_model(ligne, entries) if ligne is not None else None
+    return backend_for_model(ligne, entries, task) if ligne is not None else None
 
 
 def engine_of(model_key: str) -> str:
@@ -327,7 +330,7 @@ def backend_instance(cls, model_key: str = '', user=None):
     return instance
 
 
-def backend_instance_for_key(model_key: str, user=None):
+def backend_instance_for_key(model_key: str, user=None, task: str = ''):
     """L'INSTANCE prête du backend qui sert `model_key` — LA porte de lancement d'un modèle
     choisi, pour TOUTE app (2026-10-07, décision de Fabien : « que le code l'accepte déjà »).
 
@@ -342,9 +345,11 @@ def backend_instance_for_key(model_key: str, user=None):
     Un modèle distant arrive donc dans n'importe quelle app sans une ligne d'app : il ne lui
     faut qu'un backend au contrat de sa tâche (glu du rôle `backend`, validée par un humain).
 
+    `task` : la tâche demandée, quand ce n'est pas celle du modèle (`backend_for_model`).
+
     LÈVE `ModelNotServed` si rien ne sert la clé, `CloudAccessRefused` si la garde refuse.
     """
-    cls = backend_for_key(model_key)
+    cls = backend_for_key(model_key, task=task)
     if cls is None:
         raise ModelNotServed(f"« {model_key} » : aucun backend ne sert ce modèle (absent du "
                              "catalogue, moteur non déclaré, ou aucun backend du contrat de sa "

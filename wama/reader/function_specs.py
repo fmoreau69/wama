@@ -18,6 +18,11 @@ pipeline ». TROIS process :
     interrupteur `generate_analysis`.
 Les deux derniers emploient le modèle de langage de la card (`llm_model`, « auto » = leur
 comportement d'avant).
+  • `second_read` (2026-12-04) — la même page RELUE par un autre modèle, qui ne voit pas la première
+    lecture ; leurs désaccords deviennent des propositions sur le texte (`text_proposals`, source
+    `second_reading`), à trancher dans « Corriger le texte ». OPTIONNEL, interrupteur
+    `second_reading`. Il n'écrit jamais `result_text` : deux systèmes indépendants montrent OÙ
+    regarder, pas qui a raison (`TRANSCRIBER_CORRECTION §8.3`).
 
 Ce que la séparation apporte : changer de modèle de langage ne relit plus le document (olmOCR,
 ~10 min de chargement) ; une mise en forme en échec se VOIT sur sa ligne, le texte lu reste.
@@ -92,6 +97,12 @@ def formatted_text(item):
     return (getattr(item, 'result_text', '') or '').strip() or None
 
 
+def second_text(item):
+    if not getattr(item, 'second_reading', False):
+        return None
+    return (getattr(item, 'second_text', '') or '').strip() or None
+
+
 def analysis_text(item):
     if not getattr(item, 'generate_analysis', False):
         return None
@@ -133,6 +144,19 @@ register(FunctionSpec(
     outputs=[PortSpec('markdown', 'document', description="Le texte en Markdown.")]))
 
 register(FunctionSpec(
+    key='reader.second_read', name='Reader — relire',
+    description="Relit la page avec un second modèle, qui ne voit pas la première lecture ; là où les "
+                "deux diffèrent, propose l'autre version, passage par passage.",
+    category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['ocr', 'document', 'gpu', 'quality'],
+    inputs=[PortSpec('work_document', 'document', optional=True, group='travail',
+                     description="Le document à relire (PDF…)."),
+            PortSpec('work_image', 'image', optional=True, group='travail',
+                     description="L'image à relire."),
+            PortSpec('text', 'document', description="Le texte de la première lecture.")],
+    outputs=[PortSpec('second_text', 'document', description="Le texte de la seconde lecture.")]))
+
+register(FunctionSpec(
     key='reader.analyze', name='Reader — analyser',
     description="Résume le texte lu, en relève les points clés et les actions (LLM).",
     category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
@@ -151,6 +175,12 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('format', label='Mise en forme', depends_on=('read',), degree=OPTIONAL,
                 toggle='format_markdown', gpu=True, share=1, applies=reads_text,
                 eta='reader.tasks:format_eta', result=f'{_SELF}:formatted_text'),
+    # Le texte corrigé ne périme pas la seconde lecture : elle lit l'image, et ses propositions se
+    # retrouvent par leur passage (`text_proposals`).
+    ProcessSpec('second_read', label='Seconde lecture', depends_on=('read', 'format'),
+                degree=OPTIONAL, toggle='second_reading', watched=('input_file',), gpu=True, share=8,
+                applies=reads_text, eta='reader.tasks:second_read_eta',
+                result=f'{_SELF}:second_text'),
     # `watched` (2026-11-08) : le texte CORRIGÉ à la main (page « Corriger le texte ») périme
     # l'analyse qui le lit.
     ProcessSpec('analyze', label='Analyse', depends_on=('read', 'format'), degree=OPTIONAL,
@@ -162,6 +192,6 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('read_score', label='Partition', watched=('input_file',), degree=OPTIONAL,
                 toggle='read_as_score', gpu=True, share=8, available=_score_reading_available,
                 outputs=('score_file', 'score_musicxml'), eta='reader.tasks:read_score_eta'),
-), label='Reader — lecture, mise en forme, analyse, partition',
+), label='Reader — lecture, mise en forme, seconde lecture, analyse, partition',
    source_ref='reader.function_specs:PIPELINE',
    model_of=reading_model)

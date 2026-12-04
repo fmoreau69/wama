@@ -1922,13 +1922,14 @@ def _persist_variant_choice(cand, variant_ref: str, variant_file: str):
     la faisabilité VRAM sur les variantes quantisées, mais l'installation tirait TOUJOURS les
     poids pleins du dépôt canonique ; vécu MiniMax-Music3, 54 Go inexploitables sur 24 Go).
     """
-    from .prospector import spec_for_choice
+    from .prospector import hub_spec, spec_for_choice
 
     spec = spec_for_choice(cand, variant_ref, variant_file)
     if spec is None:
         return False
     info = dict(cand.extra_info or {})
     prospect = dict(info.get('prospect') or {})
+    prospect['hub_spec'] = hub_spec(prospect)
     prospect['spec'] = spec
     prospect['chosen_variant'] = {'ref': variant_ref, 'file': variant_file}
     info['prospect'] = prospect
@@ -2051,8 +2052,17 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
                 'error': f"Ni candidat de prospection ni modèle de catalogue : « {key} »." + hint,
                 **({'similar_keys': near} if near else {})}
 
+    # Avant tout choix : une demande répétée rejoint l'installation en cours, elle n'en change pas la
+    # variante sous la tâche.
+    en_cours = progression_en_cours(INSTALL_CACHE_PREFIX + key)
+    if en_cours:
+        return {'ok': True, 'already_running': True, 'model_key': key, 'progress': en_cours}
+
     replaces, reclaim_gb = None, 0.0
     if cand is not None:
+        if not variant_ref:                   # refaire la demande reprend le choix déjà fait
+            chosen = ((cand.extra_info or {}).get('prospect') or {}).get('chosen_variant') or {}
+            variant_ref, variant_file = chosen.get('ref') or '', chosen.get('file') or variant_file
         cand_spec = ((cand.extra_info or {}).get('prospect') or {}).get('spec')
         if cand.source != 'ollama' and not cand_spec:
             return {'ok': False, 'reason': 'not_installable',
@@ -2162,11 +2172,7 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
     # Un pull de 18 Go dans la requête dépassait le timeout du proxy Apache : le navigateur
     # recevait une page HTML d'erreur pendant que le worker continuait en aveugle, et un
     # re-clic ouvrait une requête CONCURRENTE. Désormais : réponse immédiate + avancement
-    # pollable ; un re-clic REJOINT l'installation en cours (motif de `_mirror_job_start`).
-    en_cours = progression_en_cours(INSTALL_CACHE_PREFIX + target.model_key)
-    if en_cours:
-        return {'ok': True, 'already_running': True, 'model_key': target.model_key,
-                'progress': en_cours}
+    # pollable ; un re-clic REJOINT l'installation en cours (en tête de cette fonction).
     if cand is None:
         # Réinstaller une ligne RETIRÉE DES CHOIX par sa désinstallation la leur rend : c'est le
         # geste explicite que l'exclusion attend (2026-10-29). Pas quand la route la réinstalle

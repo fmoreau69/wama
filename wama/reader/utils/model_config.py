@@ -58,6 +58,13 @@ READER_MODELS = {
 #: (ou chez un fournisseur) y entre sans une ligne du reader.
 OCR_SPEC = {'task': 'ocr'}
 
+#: La SECONDE lecture (process `second_read`, 2026-12-04) : le select propose les OCR et les modèles
+#: de langage qui voient ; « auto » tire parmi ces derniers d'abord. Deux systèmes de natures
+#: différentes se trompent rarement au même endroit — mesuré sur deux pages manuscrites : avec
+#: Chandra, un modèle de langage laisse 28 à 35 % d'erreurs à qui choisit, un autre OCR 38 à 40 %.
+VISION_SPEC = {'task': 'text-generation', 'modality': 'image'}
+SECOND_READER_SPEC = {'task': 'ocr,text-generation', 'modality': 'image'}
+
 #: La tâche du modèle qui lit une PARTITION imprimée (process `read_score`, 2026-11-08) — le
 #: select `score_model` et le tirage de la glu la lisent ; un modèle de cette tâche installé demain
 #: y entre sans une ligne du reader.
