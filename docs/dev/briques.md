@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**264 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**265 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1630,11 +1630,11 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 ### Révisions d'un élément (historique DANS la card)
 
-Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. ⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du volet, absente quand la card n'en a pas (`version_views.py`). Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la copie de travail de son DERNIER état. Les versions vivent autant que leur card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé. La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). ⏳ Remettre une version en résultat présent, la télécharger, le geste de lot
+Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une VERSION est une révision dont le contenu est gardé. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. ⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du volet, absente quand la card n'en a pas (`version_views.py`). Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la copie de travail de son DERNIER état. Les versions vivent autant que leur card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé. La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). 2026-12-04 : une version se REPREND en résultat présent (`restore_version`), se télécharge (`?version=N` de la route ⬇), se garde pour chaque card d'un lot (`keep_versions`) ; elle POINTE les fichiers que sa sortie désigne sans les posséder (`link_files` : les pistes séparées) ; chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion d'un modèle sur la ligne du lot
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
-- **API publique** (38) :
+- **API publique** (47) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
   - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de son app. `{}` sans schéma.
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
@@ -1643,36 +1643,45 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `result_values(item, fields) -> dict` — `{champ: valeur}` des résultats de `fields` qui ne sont PAS des fichiers — ce que la révision
   - `fingerprint_references(fingerprints) -> list` — `[{process, path: '', sha256}]` des empreintes `{clé du process: empreinte}` que les process
   - `record_revision(app_id: str, item, *, origin: str='process', user=None, outcome=None, model_keys=None, instruction: str='', output_fields=None, values=None, fi…` — Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
+  - `note_measures(app_id: str, item, measures) -> None` — Pose `measures` (`result_evaluation.measured`) sur le passage dont le résultat PRÉSENT est l'état : une
+  - `linked_rows(model) -> list` — Les relations dont les LIGNES font partie du résultat d'une card : celles qui n'existent que pour elle, en nombre, et partent avec elle (les tours de parole
   - `keep_version(app_id: str, item, *, user=None)` — GARDE l'état présent de `item` comme une VERSION — le choix explicite de l'utilisateur, avant une
+  - `keep_versions(app_id: str, items, *, user=None) -> dict` — `keep_version` pour chacune de `items` (les cards d'un lot) : `{kept: {pk: numéro}, left: {pk: raison}}`.
   - `keep_values(references: list, values, limit=MAX_KEPT_VALUE_CHARS) -> list` — Les références de sortie, celles des champs de `values` portant leur VALEUR (`VALUE_KEY`).
   - `share_values(app_id: str, item, references: list, before=None) -> list` — Les références, une valeur INCHANGÉE remplacée par un renvoi (`VALUE_FROM`) à la révision qui
   - `kept_value(app_id: str, item, number: int, field: str) -> tuple` — `(gardée, valeur)` du champ de donnée `field` à la révision `number` — `(False, None)`
   - `last_kept_value(app_id: str, item, field: str) -> tuple` — `(gardée, valeur)` de la DERNIÈRE révision qui garde la valeur de `field` — ce à quoi un
   - `keeps_value(revision, field: str) -> bool` — La révision garde-t-elle la valeur du champ de donnée `field` (chez elle, ou par renvoi) ?
-  - `prune_values(app_id: str, item, keep: int=0) -> int` — Ne garde que les VALEURS des `keep` dernières versions et des publiées (`_within`) ; au-delà la
+  - `prune_values(app_id: str, item, keep: int=0) -> int` — Ne garde que les VALEURS que la limite compte (`_counted`) ; au-delà la valeur part, la révision
   - `apply_limit(app_id: str, item) -> None` — Applique à `item` la limite de versions de son PROPRIÉTAIRE (`accounts.limits`) — son choix
   - `forget(item) -> int` — Une card supprimée emporte ses VERSIONS (2026-12-02) : elles portent le contenu de ses
   - `keep_outputs(app_id: str, fields=None, *, keep=None) -> None` — Déclare que `app_id` garde la copie de ses sorties SANS QU'ON LE DEMANDE : celle du dernier état
   - `keeps_outputs(app_id: str) -> bool` — `app_id` garde-t-il les fichiers de ses révisions ?
   - `kept_declaration(app_id: str)` — La déclaration de `app_id` telle que le manifeste la porte (`processing.revisions`) : `{}`
   - `keeps_field(app_id: str, field: str) -> bool` — La copie de la sortie `field` se garde-t-elle pour `app_id` ?
+  - `link_files(app_id: str, field: str, *, files: str, restored: str='') -> None` — Déclare que la sortie `field` de `app_id` nomme des fichiers qui vivent AILLEURS que dans son résultat :
+  - `linked_declaration(app_id: str) -> dict` — Les sorties qui en désignent d'autres, telles que le manifeste les porte (`processing.linked_files`).
+  - `points_at(item, rel: str) -> bool` — Une version de `item` désigne-t-elle le fichier `rel` lui-même, et non une copie ?
   - `kept_path(path: str, number: int) -> str` — Où vit la copie de `path` pour la révision `number` : à côté de lui, dans `revisions/`,
+  - `original_path(kept: str) -> str` — Le chemin dont `kept_path` a fait la copie : `…/drafts/revisions/7_draft.r3.md` → `…/drafts/7_draft.md`.
   - `keep_files(app_id: str, item, revision, *, working=False) -> list` — Garde les fichiers de sortie de `revision` que l'app DÉCLARE (`keep_outputs`) : une correction à la
-  - `prune_kept(app_id: str, item, keep: int=0) -> list` — Ne garde que les fichiers des `keep` dernières versions et des PUBLIÉES (`_within` ; 0 : tous).
+  - `prune_kept(app_id: str, item, keep: int=0) -> list` — Ne garde que les fichiers que la limite compte (`_counted` ; 0 : tous).
   - `ensure_kept(app_id: str, item, field: str)` — Garde l'état PRÉSENT du fichier `field` avant qu'une correction à la main ne le réécrive
   - `kept_file(app_id: str, item, number: int, field: str) -> str` — Le fichier GARDÉ du champ `field` à la révision `number` (chemin relatif à MEDIA_ROOT), ''
   - `revisions_of(app_id: str, item)` — Toutes les révisions de `item`, la plus récente d'abord.
   - `current_revision(app_id: str, item)` — La dernière révision de `item`, ou None s'il n'a encore rien produit.
-  - `published_revision(app_id: str, item)` — La dernière révision PUBLIÉE — la version qu'un hébergement montre. None si aucune.
-  - `version_numbers(app_id: str, item) -> set` — Les numéros des révisions de `item` qui sont des VERSIONS : leur contenu est gardé.
+  - `published_revision(app_id: str, item)` — La dernière révision PUBLIÉE — celle qu'un hébergement montre. None si aucune.
+  - `version_numbers(app_id: str, item) -> set` — Les numéros des VERSIONS de `item` : les révisions que l'utilisateur a gardées.
   - `versions_of(app_id: str, item) -> list` — Les versions de `item`, la plus récente d'abord. Vide pour une card qui n'en a pas.
   - `item_at(app_id: str, item, number: int)` — `item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
-  - `version_rows(app_id: str, item) -> list` — Les versions de `item` telles qu'on les LISTE — le volet, l'assistant : numéro, date, origine,
-  - `delete_version(app_id: str, item, number: int) -> None` — Supprime la VERSION `number` : son contenu part, sauf ce dont une version gardée est encore faite
+  - `revision_rows(revisions) -> list` — Des révisions telles qu'on les LISTE — le volet d'une card, la page d'édition, l'assistant : numéro,
+  - `version_rows(app_id: str, item) -> list` — Les versions de `item` (`revision_rows`), chacune disant si le résultat présent de la card est le
+  - `delete_version(app_id: str, item, number: int) -> None` — Supprime la VERSION `number` : ce qu'elle gardait part, sauf ce qu'une autre pointe encore ; la trace
+  - `restore_version(app_id: str, item, number: int, *, user=None, keep_present: bool=False)` — REPREND la version `number` : son contenu, ses réglages et sa consigne redeviennent ceux de la card,
   - `get_revision(app_id: str, item, number: int)` — La révision `number` de `item`. Lève `LookupError` si elle n'existe pas.
   - `outputs_changed_since(revision, item=None) -> list` — Les champs dont le fichier a changé (ou disparu) depuis `revision` — ce qui rend
-  - `publish(app_id: str, item, number: int, *, user, note: str='')` — Publie la révision `number` : elle devient une VERSION. Republier la même révision
-  - `unpublish(app_id: str, item, number: int)` — Retire la révision `number` des versions publiées (elle reste dans l'historique).
+  - `publish(app_id: str, item, number: int, *, user, note: str='')` — Publie la révision `number` : c'est elle qu'un hébergement montre. Republier la même révision
+  - `unpublish(app_id: str, item, number: int)` — Retire la révision `number` des publiées (elle reste dans l'historique).
 
 ### Serveur MCP (adaptateur mince sur tool_api)
 
@@ -1767,7 +1776,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (22) :
+- **API publique** (23) :
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
   - `evaluation_spec(surface: str) -> Optional[EvaluationSpec]`
@@ -1775,6 +1784,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `evaluable_surface_of(element_model) -> Optional[str]` — La surface ÉVALUABLE dont `element_model` est le modèle d'élément, None sinon.
   - `clear(surface: str, item) -> None` — Retire la mesure d'un élément (référence retirée, résultat disparu).
   - `evaluate(surface: str, item) -> List` — Mesure le résultat COURANT de `item` contre sa référence ; rend les lignes écrites.
+  - `measured(rows) -> dict` — Les lignes qu'`evaluate` vient d'écrire, sous la forme que garde le PASSAGE (`ItemRevision.measures`) :
   - `version_evaluation(surface: str, version) -> Optional[dict]` — La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
   - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
   - `item_evaluation(surface: str, item) -> Optional[dict]` — La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
@@ -2204,11 +2214,12 @@ Le sens ENTRANT du corpus : `manifest_export` écrit les manifestes DEPUIS les r
 
 ### Audit des licences
 
-Vue dérivée : licences+auteurs des 4 registres, traversée par app. Un modèle SERVI relève des conditions d'usage de son service, une ligne par service (`external_sources.terms_url` ; la licence de ses poids n'y est qu'une information, 2026-11-15/16) ; les dépendances que le registre `Library` ne porte pas sont LUES dans l'environnement, exceptions seules, chacune avec la librairie qui la tire (`transitives`, sur `library_index.installed_distributions`, lecture que partage `check_dep_vulns`). Ne voit PAS le code vendorisé (`static/vendors/`, codeformer) — inventorié à la main dans LICENSING.md §3
+Vue dérivée : licences+auteurs des registres (modèles, services, librairies, jeux de données, médias), traversée par app. Un modèle SERVI relève des conditions d'usage de son service, une ligne par service (`external_sources.terms_url` ; la licence de ses poids n'y est qu'une information, 2026-11-15/16) ; les dépendances que le registre `Library` ne porte pas sont LUES dans l'environnement, exceptions seules, chacune avec la librairie qui la tire (`transitives`, sur `library_index.installed_distributions`, lecture que partage `check_dep_vulns`). Ne voit PAS le code vendorisé (`static/vendors/`, codeformer) — inventorié à la main dans LICENSING.md §3
 
 - **Domicile** : `wama/common/services/license_audit.py` · **doc** : [docs/construction/exploitation/LICENSING.md](../construction/exploitation/LICENSING.md)
 - **Module** : Audit des licences — VUE DÉRIVÉE sur les registres, jamais un registre de plus.
-- **API publique** (11) :
+- **API publique** (12) :
+  - `registry_noun(registry: str) -> str` — Le nom d'UN élément d'un registre : « modèle » pour `model`, « jeu de données » pour `dataset`
   - `normaliser_licence(brut) -> str` — Texte libre → identifiant canonique. `''` si rien d'exploitable.
   - `license_terms(expression) -> tuple[str, list]` — `(opérateur, [identifiants normalisés])` d'une expression SPDX à un niveau (2026-11-05).
   - `qualifier(licence: str) -> dict` — `{id, famille, rang, libelle, attribution}` — `rang` croît avec la contrainte.
@@ -2421,7 +2432,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (187) :
+- **API publique** (190) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2513,8 +2524,10 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
-  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
+  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
+  - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
   - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
   - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
@@ -2563,6 +2576,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
+  - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
@@ -2730,6 +2744,25 @@ Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoi
   - `plan(obj) -> dict` — Ce que `apply()` FERAIT — sans rien écrire. `write_back` est le dry-run du kind.
   - `apply(obj, user=None) -> dict` — Applique une proposition : superposition, write-back RÉEL, promotion, export au corpus.
   - `reject(obj) -> bool` — Close une demande de promotion. N'appelle PAS `un_ingest` (cf. docstring du module).
+
+### Registre des jeux de données
+
+Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes `dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, licences, banc et outil `list_datasets` lisent ce module
+
+- **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
+- **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
+- **API publique** (11) :
+  - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
+  - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
+  - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
+  - `unresolved_links(corpus: dict=None) -> list` — `[(jeu, source citée)]` pour chaque dérivation vers un jeu absent du corpus, ou vers soi.
+  - `seen_in_training(benchmark: str, corpus: dict=None) -> dict` — `{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
+  - `share_root() -> str` — La racine des jeux sur le partage — la résolution du banc (`bench.benchmark_reference`).
+  - `measure_presence(root=None, corpus: dict=None) -> dict` — Compare le partage et le corpus, en LECTURE SEULE et sans ouvrir un jeu : chaque jeu désigné
+  - `write_report(measure: dict) -> Path`
+  - `read_report() -> dict` — Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié ».
+  - `listing_fingerprint(folder) -> dict` — `{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
+  - `cards(report: dict=None) -> list` — Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
 
 ### Rendu vidéo image par image, à horodatages d'origine
 
@@ -4987,7 +5020,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (187) :
+- **API publique** (190) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5079,8 +5112,10 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_item_marks(user, app: str, pk: int, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT,…` — Read the time marks an item carries on its timeline — the speaker turns, sentences and words
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
-  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
+  - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
+  - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
   - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
   - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
@@ -5129,6 +5164,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
+  - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.

@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**24 registres**, par ordre alphabétique de libellé.
+**25 registres**, par ordre alphabétique de libellé.
 
 ### Applications
 
@@ -140,7 +140,6 @@ Recharge les modules qui déclarent des `FunctionSpec`. Rend visibles les foncti
 - **Source** : `wama_data/sources/` — un lecteur par format, inscrit à l'import
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
 - **Doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9quinquies](../construction/mondes/WAMA_DATA_WORLD.md)
-- **Kind de manifeste** : `dataset`
 
 Recharge les lecteurs de sources. Ajouter un format d'import ou de connexion = déposer un lecteur, jamais éditer le moteur — l'Importer et le Connector partagent ce registre.
 
@@ -163,6 +162,18 @@ Formats que l'Exporter sait NOMMER, et parmi eux ceux qu'il sait ÉCRIRE — l'�
 - **Citable dans une doc** : `WAMA:FAIT(media_formats/<clé>/<champ>)`
 
 Ce que WAMA sait RECONNAÎTRE, en entrée comme en sortie — la distinction n'aurait pas de sens : un fichier a la même nature des deux côtés. La page dérive du code à chaque affichage, donc elle ne peut pas être périmée ; elle rend CONSULTABLE un vocabulaire qui reste une taxonomie, sans changer son domicile.
+
+### Jeux de données
+
+- **Clé** : `datasets` — Dérivé à chaque affichage — toujours à jour
+- **Source** : `manifests/datasets/` — un manifeste `dataset` par jeu, écrit à la main ; les jeux eux-mêmes restent où ils sont (partage du labo, dépôts publics)
+- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/datasets/`
+- **Doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater](../construction/ia/WAMA_APPRENTISSAGE.md)
+- **Kind de manifeste** : `dataset`
+- **Citable dans une doc** : `WAMA:FAIT(datasets/<clé>/<champ>)`
+
+Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Un jeu s'ajoute en déposant son manifeste ; WAMA n'en stocke aucune donnée.
 
 ### Librairies externes
 
@@ -323,7 +334,7 @@ Les thèmes que WAMA sait poser sur une page. Un thème est un jeu de TOKENS (un
 | kind | description | écrit dans les registres |
 |---|---|---|
 | `app` | Application généraliste WAMA (8 facettes). Extract complet ; PROJECTION partielle (PROJECTED_FACETS) : `access`→AppAccessPolicy (DB) + `identity`→APP_CATALOG (code, blocs marqués réversibles), le reste = code-gen. | oui (`write_back`) |
-| `dataset` | Jeu de données brut typé (généralisation d'un modèle tiers) : source-agnostique + signals typés sur data_types + reference_tables (enums) + records + AXES (plan d'expérience : observation/factor/attribute, contains/crosses, manipulated — WAMA_DATA_WORLD §13). `signals` et `axes` sont l'un OU l'autre obligatoires, pas les deux : un corpus de questionnaires n'a aucun flux temporel. Validate+store : un dataset est un ACCÈS (source.ref = arborescence serveur), pas un objet à instancier — aucun registre où écrire. Chantier ultérieur = un reader source-agnostique. | non — stocké et diffable |
+| `dataset` | Jeu de données brut typé (généralisation d'un modèle tiers) : source-agnostique + signals typés sur data_types + reference_tables (enums) + records + AXES (plan d'expérience : observation/factor/attribute, contains/crosses, manipulated — WAMA_DATA_WORLD §13). L'un des trois suffit, `signals`, `axes` ou `subjects` : un corpus de questionnaires n'a aucun flux temporel, un jeu d'images n'a pas de plan. FICHE du jeu (2026-12-04) : licence obligatoire ('' = non établie), découpages et leur rôle, tâches, sujets, classes, dérivation, modèles qui l'ont vu, limites — lue par le registre des jeux et par la page des licences. Validate+store : un dataset est un ACCÈS (source.ref = arborescence serveur), pas un objet à instancier — aucun registre où écrire. Chantier ultérieur = un reader source-agnostique. | non — stocké et diffable |
 | `function` | Fonction-carte WAMA Data (extrait de FUNCTION_CATALOG ou UserFunction) : E/S typées sur data_types + params + binding (pure\|app\|user). PROJECTION binding=user → UserFunction (tag _manifest-gen, réversible) ; pure/app = catalogue code (code-gen). | oui (`write_back`) |
 | `library` | Brique logicielle externe (dépôt/licence/version/install/entry points). Extraite des métadonnées du paquet installé ; les contraintes fines relèvent du rôle wama-dev-ai (SPEC §7.4-4). PROJECTION → registre `Library` (hors allowlist `is_allowed` et hors état runtime, volontairement). | oui (`write_back`) |
 | `model` | Modèle IA (extrait d'AIModel) : identité/besoins/formats/capacités déclaratifs. Exclut l'état runtime (loaded/available/downloaded/local_path/timestamps). | oui (`write_back`) |

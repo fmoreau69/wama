@@ -3014,9 +3014,9 @@ le passé.*
   **Surface outils courante** (couche factuelle auto-générée, ROADMAP §16.9 ①) :
 
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
-- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **173** — transverses : 100 · surfaces hors catalogue : 37 · apps de WAMA : 36
-- Outils décrits (`tool_descriptions()`, dérivé) : **173/173**
-- Arguments documentés (types/choix/bornes/défauts) : **576**
+- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **176** — transverses : 103 · surfaces hors catalogue : 37 · apps de WAMA : 36
+- Outils décrits (`tool_descriptions()`, dérivé) : **176/176**
+- Arguments documentés (types/choix/bornes/défauts) : **584**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
@@ -3526,6 +3526,7 @@ outillé avant d'ouvrir cette marche.
   > | Card générée lisant `elem.input_filename` sur un modèle généré qui ne l'a pas (describer_01 20/10) | deux @property du modèle réel (`input_filename`, `output_filename` d'un résultat texte) | `_decorer` les pose comme `gear_data` : le nom d'entrée par la règle COMMUNE du nom lisible d'un élément (`batch_views.element_label`, le fichier en repli — revérification du même jour : la 1ʳᵉ version ignorait la colonne `filename` du describer), une sortie sans nom pour un résultat texte — `TheGeneratedCardReadsWhatTheViewsSetTest` (10 apps) |
   > | `models` généré en `check` KO (anonymizer_01 20/10) : import circulaire | un `default` CALLABLE du module même, sérialisé `wama.<app>.models.<fn>` : le modèle généré s'importait lui-même, et la fonction que les migrations désignent n'existait nulle part | réémis sous son nom ; sa fonction rend la valeur que la source rend (littéral, règle de `params_gen._literal`), sinon un trou de glu — `GeneratedModelsNeverImportThemselvesTest` (10 apps). Et la chaîne rejoue `models` après une union qui a tenu (il n'était bloqué que par le `params` copié) |
   > | Schéma, urls, vues et gabarits revenus ENSEMBLE à la copie (composer_01 recréée le 2026-11-29 ; ils étaient générés depuis le 26/11) | le `models.py` COPIÉ déclare `WAMA_INGEST['derive']` dans les VUES de l'app (`wama.composer.views._ingested_name`, 2026-11-07), que les vues générées ne portaient pas ; l'ancienne jumelle ne tenait que parce que sa copie du modèle, du 06/11, était antérieure à cette déclaration | `render_views` pose le **trou de glu** de toute fonction qu'une déclaration nomme dans les vues (`declared_glue_holes(modules={'views'})`, le geste des tâches, de `function_specs` et des surfaces ; ce que le module expose déjà se lit par `sandbox.exposed_names`, la lecture du juge) — garde générique sur les quatre modules générés, `tests_codegen_agreement.WhatAStringNamesIsDefinedByItsGeneratedModuleTest` (rouge avant : `composer.views`) |
+  > | `/anonymizer_01/` en 500 EN SERVICE pendant que la substitution « tient » (04/12) ; `/imager_01/` de même après un essai REVENU | `models` crée sa migration et la joue sur la base vivante : un champ que la source n'a plus part en `RemoveField`, et les processus déjà lancés le nomment encore dans chaque requête ; à l'inverse, un ouvrier de gunicorn recyclé PENDANT l'essai garde en mémoire le modèle généré | ⏳ pas de contrôle dans l'outil. Avant `substitute … models`, comparer les colonnes de la jumelle et de la source : s'il y en a à RETIRER, écrire la migration en deux temps (`SeparateDatabaseAndState` + `db_default`, `anonymizer/0050`, repris par `anonymizer_01/0003`) ; après, relire la page plusieurs fois (quatre ouvriers) |
   >
   > **Ordre de substitution recommandé** (recalé le 2026-10-07) : `params` → `apps` →
   > `urls+views+templates` → `tasks` → `models`. Les vues en COUPLE avec leurs gabarits, et avec
