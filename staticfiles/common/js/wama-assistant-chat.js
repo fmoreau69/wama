@@ -90,6 +90,7 @@
       chatUrl: root.dataset.chatUrl,
       streamUrl: root.dataset.streamUrl || '',
       threadUrl: root.dataset.threadUrl || '',
+      threadsUrl: root.dataset.threadsUrl || '',
       threadEl: root.dataset.threadEl || '',
       clearUrl: root.dataset.clearUrl || '',
       followUpsUrl: root.dataset.followUpsUrl || '',
@@ -110,6 +111,8 @@
     this.waitTimer = null;
     this.deposits = [];               // fichiers GLISSÉS sur le chat, en attente d'envoi
     this.turn = Promise.resolve();    // le dernier tour lancé : le suivant l'attend (`send`)
+    this.threadKey = root.dataset.threadKey || '';        // la discussion affichée ('' = la première)
+    this.threadTitle = root.dataset.threadTitle || '';
     this.bind();
     this.loadThread();
   }
@@ -130,7 +133,213 @@
     var gear = this.root.querySelector('[data-assistant-settings]');
     if (gear) gear.addEventListener('click', function () { self.openSettings(); });
     this.bindDeposit();
+    this.buildThreadMenu();
     this.autoGrow();
+  };
+
+  // ── DISCUSSIONS (2026-12-04, `ROADMAP §19.5` marche 1) ────────────────────────
+  // Fabien : « un menu déroulant avec toutes les discussions d'un utilisateur et la possibilité
+  // d'entamer de nouvelles discussions ». Une barre au-dessus du fil, dans les deux densités : le
+  // titre de la discussion affichée ouvre la liste (revenir, renommer, supprimer), « + » en ouvre
+  // une vierge — l'ancienne est gardée, quand « Effacer » supprime celle-ci. Construite ici : un
+  // gabarit ne déclare que `data-threads-url`, et sans elle le chat reste à un seul fil.
+  // Chaque message dit la discussion où il est écrit (`thread`) : deux onglets peuvent en montrer
+  // deux. Le compte retient la dernière ouverte (`conversation_store.open_key`).
+  Chat.prototype.buildThreadMenu = function () {
+    if (!this.cfg.threadsUrl) return;
+    var self = this;
+    var bar = document.createElement('div');
+    bar.className = 'wama-assistant-threads';
+    bar.innerHTML = '<div class="dropdown">'
+      + '<button type="button" class="btn btn-sm btn-outline-emphasis dropdown-toggle" '
+      + 'data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" '
+      + 'title="Vos discussions avec l’assistant" data-thread-menu>'
+      + '<i class="fas fa-comments me-1" aria-hidden="true"></i><span data-thread-title></span></button>'
+      + '<ul class="dropdown-menu wama-assistant-thread-list" data-thread-list></ul></div>'
+      + '<button type="button" class="btn btn-sm btn-outline-emphasis" data-thread-new '
+      + 'title="Nouvelle discussion — celle-ci est gardée" aria-label="Nouvelle discussion">'
+      + '<i class="fas fa-plus" aria-hidden="true"></i></button>';
+    this.root.insertBefore(bar, this.root.firstChild);
+    this.threadBar = bar;
+    bar.querySelector('[data-thread-new]').addEventListener('click', function () {
+      self.threadAction({ action: 'new' });
+    });
+    // Le menu déborde du volet (étroit, qui défile) : il se place par rapport à la fenêtre.
+    var toggle = bar.querySelector('[data-thread-menu]');
+    if (global.bootstrap && global.bootstrap.Dropdown) {
+      global.bootstrap.Dropdown.getOrCreateInstance(toggle, { popperConfig: { strategy: 'fixed' } });
+    }
+    toggle.addEventListener('show.bs.dropdown', function () { self.listThreads(); });
+    this.paintThread();
+  };
+
+  Chat.prototype.paintThread = function () {
+    var label = this.threadBar && this.threadBar.querySelector('[data-thread-title]');
+    if (label) label.textContent = this.threadTitle || 'Nouvelle discussion';
+  };
+
+  Chat.prototype.listThreads = function () {
+    var self = this;
+    return fetch(this.cfg.threadsUrl, { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { self.renderThreads(d.threads || []); })
+      .catch(function () { self.renderThreads([]); });
+  };
+
+  Chat.prototype.renderThreads = function (threads) {
+    var self = this;
+    var list = this.threadBar.querySelector('[data-thread-list]');
+    list.innerHTML = '';
+    if (!threads.length) {
+      var none = document.createElement('li');
+      none.className = 'dropdown-item-text small';
+      none.textContent = 'Aucune discussion enregistrée.';
+      list.appendChild(none);
+    }
+    threads.forEach(function (thread) {
+      if (thread.key === self.threadKey && !self.threadTitle) {      // nommée par le serveur depuis
+        self.threadTitle = thread.title;
+        self.paintThread();
+      }
+      var row = document.createElement('li');
+      row.className = 'wama-assistant-thread' + (thread.key === self.threadKey ? ' is-open' : '');
+      var open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'dropdown-item';
+      open.title = thread.title;
+      var name = document.createElement('span');
+      name.className = 'wama-assistant-thread-name';
+      name.textContent = thread.title;
+      var when = document.createElement('small');
+      when.textContent = global.WamaApp.relativeTime(thread.updated_at);
+      open.appendChild(name);
+      open.appendChild(when);
+      open.addEventListener('click', function () {
+        self.threadAction({ action: 'open', thread: thread.key });
+      });
+      row.appendChild(open);
+      [['fa-pen', 'Renommer', function () { self.renameThread(thread); }],
+       ['fa-trash', 'Supprimer', function () { self.deleteThread(thread); }]].forEach(function (act) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm btn-link';
+        btn.title = act[1];
+        btn.setAttribute('aria-label', act[1] + ' « ' + thread.title + ' »');
+        btn.innerHTML = '<i class="fas ' + act[0] + '" aria-hidden="true"></i>';
+        btn.addEventListener('click', act[2]);
+        row.appendChild(btn);
+      });
+      list.appendChild(row);
+    });
+  };
+
+  Chat.prototype.closeThreadMenu = function () {
+    var toggle = this.threadBar && this.threadBar.querySelector('[data-thread-menu]');
+    if (toggle && global.bootstrap && global.bootstrap.Dropdown) {
+      global.bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+    }
+  };
+
+  Chat.prototype.renameThread = function (thread) {
+    var self = this;
+    this.closeThreadMenu();
+    return global.WamaApp.ask({ text: 'Renommer la discussion', okLabel: 'Renommer', danger: false,
+                                input: { label: 'Titre', value: thread.title } })
+      .then(function (answer) {
+        if (!answer.ok || !answer.value) return null;
+        return self.threadAction({ action: 'rename', thread: thread.key, title: answer.value });
+      });
+  };
+
+  Chat.prototype.deleteThread = function (thread) {
+    var self = this;
+    this.closeThreadMenu();
+    return global.WamaApp.ask({ text: 'Supprimer la discussion « ' + thread.title + ' » ?\n'
+                                + 'Ses messages sont perdus ; les fichiers et les cards restent.',
+                                okLabel: 'Supprimer' })
+      .then(function (answer) {
+        return answer.ok ? self.threadAction({ action: 'delete', thread: thread.key }) : null;
+      });
+  };
+
+  /** Un geste sur les discussions, joué par le serveur. Ce que la page montre ne change que si le
+   *  geste la concerne : renommer ou supprimer une AUTRE discussion laisse celle-ci en place. */
+  Chat.prototype.threadAction = function (body) {
+    var self = this;
+    var here = body.action === 'new' || body.action === 'open'
+      || (body.action === 'delete' && body.thread === this.threadKey);
+    return fetch(this.cfg.threadsUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return (global.WamaApp && global.WamaApp.jsonOrExplain) ? global.WamaApp.jsonOrExplain(r) : r.json();
+    }).then(function (data) {
+      if (data.error) throw new Error(data.error);
+      if (body.action === 'rename' && body.thread === self.threadKey) {
+        self.threadTitle = body.title;
+        self.paintThread();
+      }
+      if (!here) return null;
+      self.closeThreadMenu();
+      // Le geste a pu viser une autre discussion que celle que le COMPTE tient pour ouverte (deux
+      // onglets) : supprimer celle qu'on affiche montre celle que le serveur a rendue.
+      return self.showThread(data);
+    }).catch(function (e) {
+      if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(e.message, 'error');
+    });
+  };
+
+  /** Montre une discussion. Un tour EN COURS dans celle qu'on quitte n'est pas perdu : on cesse de
+   *  l'écouter, le serveur le finit et l'écrit là où la question a été posée (`followRunning`). */
+  Chat.prototype.showThread = function (data) {
+    var self = this;
+    if (this.isBusy()) this.abort();
+    if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
+    return Promise.resolve(this.turn).then(function () {
+      self.takeThread(data);
+      self.setStatus('');
+      self.render(data.entries || []);
+      self.input.focus();
+    });
+  };
+
+  Chat.prototype.takeThread = function (data) {
+    this.threadKey = data.thread || '';
+    this.threadTitle = data.title || '';
+    this.paintThread();
+  };
+
+  /** Un tour COURT ENCORE dans cette discussion (quittée en pleine réponse, ou page rechargée) : sa
+   *  question et l'attente s'y remontrent, jusqu'à ce que le serveur ait écrit la réponse. */
+  var RUNNING_POLL_MS = 4000;
+  Chat.prototype.followRunning = function (running) {
+    if (!this.cfg.threadUrl) return;
+    var self = this, key = this.threadKey;
+    var watch = this.running = {};
+    this.feed.appendChild(this.bubble(running.content, 'user'));
+    this.startWaiting();
+    function again() {
+      if (self.running !== watch) return;
+      fetch(self.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
+            { headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (self.running !== watch) return;
+          var still = (d.entries || []).some(function (e) { return e.type === 'running'; });
+          if (still) { setTimeout(again, RUNNING_POLL_MS); return; }
+          self.takeThread(d);
+          self.render(d.entries || []);
+        })
+        .catch(function () { setTimeout(again, RUNNING_POLL_MS); });
+    }
+    setTimeout(again, RUNNING_POLL_MS);
+  };
+
+  /** On reprend la parole, ou l'on change de discussion : plus rien à attendre ici. */
+  Chat.prototype.stopRunning = function () {
+    if (!this.running) return;
+    this.running = null;
+    this.stopWaiting();
   };
 
   // ── Réglages : la modale ⚙ COMMUNE des apps (2026-10-18) ──────────────────────
@@ -797,7 +1006,8 @@
     var self = this;
     this.stopAllJobs();
     this.feed.innerHTML = '';
-    var lastModel = null;
+    this.stopRunning();
+    var lastModel = null, running = null;
     (entries || []).forEach(function (entry) {
       if (entry.type === 'tool_steps') self.feed.appendChild(self.toolSteps(entry.steps));
       else if (entry.type === 'user') self.feed.appendChild(self.bubble(entry.content, 'user'));
@@ -813,9 +1023,11 @@
       } else if (entry.type === 'error') self.feed.appendChild(self.bubble(entry.content, 'error'));
       // Une demande d'accord encore valable retrouve ses boutons au rechargement de la page.
       else if (entry.type === 'approval') self.offerApproval(entry);
+      else if (entry.type === 'running') running = entry;
     });
     if (!entries || !entries.length) this.showGreeting();
     if (lastModel) this.setStatus(lastModel);
+    if (running) this.followRunning(running);
     this.scrollToEnd();
   };
 
@@ -830,7 +1042,7 @@
     if (!this.cfg.threadUrl) { this.render([]); return; }
     fetch(this.cfg.threadUrl, { headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); })
-      .then(function (d) { self.render(d.entries || []); })
+      .then(function (d) { self.takeThread(d); self.render(d.entries || []); })
       .catch(function () { self.render([]); });
   };
 
@@ -838,6 +1050,7 @@
   Chat.prototype.resetFeed = function () {
     this.stopAllJobs();
     this.feed.innerHTML = ''; this.showGreeting(); this.setStatus('');
+    this.threadTitle = ''; this.paintThread();
   };
 
   /** Ce qu'une COMMANDE de l'assistant (`assistant_commands`, 2026-11-06) demande à l'écran,
@@ -853,7 +1066,10 @@
     var self = this;
     var done = function () { self.resetFeed(); };
     if (!this.cfg.clearUrl) { done(); return Promise.resolve(); }
-    return fetch(this.cfg.clearUrl, { method: 'POST', headers: { 'X-CSRFToken': csrfToken() } })
+    return fetch(this.cfg.clearUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+      body: JSON.stringify({ thread: this.threadKey }),
+    })
       .catch(function () {})          // l'écran se vide quand même ; le fil revient au rechargement
       .then(done);
   };
@@ -923,6 +1139,7 @@
     // parle le REPREND — le tour en cours s'interrompt et celui-ci le remplace, la règle de la
     // conversation vocale. Le nouveau tour attend que l'ancien se soit dénoué.
     if (this.isBusy()) this.abort();
+    this.stopRunning();
     this.closeApproval();
     this.dropGreeting();
     var names = relay ? files.map(function (p) { return p.split('/').pop(); })
@@ -959,9 +1176,33 @@
       self.busy(false);
       self.scrollToEnd();
       self.input.focus();
+      self.nameThread(shown);
+      self.followPendingThread();
       return true;
     });
     return this.turn;
+  };
+
+  /** Le titre d'une discussion neuve : son premier message, comme le serveur le pose
+   *  (`Conversation.titre_auto`). Une commande qui répond seule n'ouvre pas de discussion. */
+  Chat.prototype.nameThread = function (message) {
+    if (!this.threadBar || this.threadTitle || /^[\/!]\w/.test(message)) return;
+    this.threadTitle = message.replace(/\s+/g, ' ').trim().slice(0, 80);
+    this.paintThread();
+  };
+
+  /** La discussion que l'assistant a ouverte (`manage_my_discussion`), une fois sa réponse écrite :
+   *  elle s'écrit là où la demande a été faite. */
+  Chat.prototype.followPendingThread = function () {
+    var key = this.pendingThread;
+    this.pendingThread = null;
+    if (key == null || !this.cfg.threadUrl) return null;
+    var self = this;
+    return fetch(this.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
+                 { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { return self.showThread(d); })
+      .catch(function () {});
   };
 
   /** Interrompt le tour EN COURS (requête et lecture du flux) — l'utilisateur reprend la
@@ -996,6 +1237,7 @@
       if (r.action === 'panels' && global.WamaPanels) global.WamaPanels.setAll(!!r.folded);
       if (r.action === 'navigate' && isLocalPath(r.url)) self.pendingPage = r.url;
       if (r.action === 'hands') wishHands(!!r.on);
+      if (r.action === 'discussion') self.pendingThread = r.thread;
     });
   };
 
@@ -1068,8 +1310,9 @@
    *  page où se trouve l'utilisateur — l'assistant s'en sert pour préciser sa réponse, jamais
    *  pour la restreindre (`assistant_engine._page_line`, le serveur n'en lit que la page
    *  déclarée qu'elle désigne). */
-  function turnBody(message, model, files, approval) {
+  function turnBody(message, model, files, approval, thread) {
     var body = { message: message };
+    if (thread != null) body.thread = thread;           // la discussion où il est écrit
     var here = global.location;
     if (here && here.pathname) body.page = here.pathname + (here.search || '');
     if (model) body.model = model;
@@ -1083,7 +1326,7 @@
     return fetch(this.cfg.chatUrl, {
       method: 'POST', signal: this.signal(),
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-      body: turnBody(message, model, this.lastFiles, this.lastApproval),
+      body: turnBody(message, model, this.lastFiles, this.lastApproval, this.threadKey),
     }).then(function (r) {
       // ⚠ Brique commune : un 502/504 rend du HTML, et `response.json()` seul faisait lire
       // « Unexpected token '<' » à l'utilisateur au lieu de la raison (mesuré le 23/09).
@@ -1141,7 +1384,7 @@
     return fetch(this.cfg.streamUrl, {
       method: 'POST', signal: this.signal(),
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-      body: turnBody(message, model, this.lastFiles, this.lastApproval),
+      body: turnBody(message, model, this.lastFiles, this.lastApproval, this.threadKey),
     }).then(function (resp) {
       var type = resp.headers.get('Content-Type') || '';
       // Le serveur n'a pas ouvert de flux (garde GPU, erreur, route absente) : on retombe sur
@@ -1259,13 +1502,17 @@
       if (item && JOB_NOTICE_KINDS.indexOf(item.kind) !== -1) ids.push(item.id);
     });
     if (!ids.length) return;
+    var thread = chat.threadKey || '';
     fetch(chat.cfg.followUpsUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-      body: JSON.stringify({ ids: ids }),
+      body: JSON.stringify({ ids: ids, thread: thread }),
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
       ((data && data.follow_ups) || []).forEach(function (followUp) {
-        instances.forEach(function (c) { c.tellFollowUp(followUp, c === chat); });
+        instances.forEach(function (c) {
+          // La discussion a pu changer pendant la relève : la fin de tâche est au fil, elle s'y relira.
+          if ((c.threadKey || '') === thread) c.tellFollowUp(followUp, c === chat);
+        });
       });
     }).catch(function () { /* hors ligne : le fil serveur l'a gardé, il se relira */ });
   }

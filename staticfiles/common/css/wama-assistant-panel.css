@@ -6,6 +6,22 @@
 
 [data-wama-chat] { margin-top: 6px; }
 
+/* Les DISCUSSIONS (2026-12-04) : le titre de celle qu'on lit ouvre la liste, « + » en ouvre une. */
+[data-wama-chat] .wama-assistant-threads { display: flex; gap: 4px; margin-bottom: 6px; }
+[data-wama-chat] .wama-assistant-threads > .dropdown { flex: 1 1 auto; min-width: 0; }
+[data-wama-chat] [data-thread-menu] { display: flex; align-items: center; width: 100%; text-align: left; }
+[data-wama-chat] [data-thread-title] {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-wama-chat] .wama-assistant-thread-list {
+  width: min(360px, 92vw); max-height: 50vh; overflow-y: auto; }
+[data-wama-chat] .wama-assistant-thread { display: flex; align-items: center; padding-right: 4px; }
+[data-wama-chat] .wama-assistant-thread.is-open { background: var(--wama-chat-bubble); }
+[data-wama-chat] .wama-assistant-thread .dropdown-item {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+[data-wama-chat] .wama-assistant-thread-name { overflow: hidden; text-overflow: ellipsis; }
+[data-wama-chat] .wama-assistant-thread small { color: var(--wama-text-label); }
+[data-wama-chat] .wama-assistant-thread .btn-link { color: var(--wama-text-label); padding: 2px 6px; }
+
 [data-wama-chat] .wama-assistant-feed {
   background: var(--wama-chat-bg); border-radius: 8px; padding: 8px; overflow-y: auto; }
 [data-wama-chat][data-density="compact"] .wama-assistant-feed { max-height: 180px; font-size: .82rem; }

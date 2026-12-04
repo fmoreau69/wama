@@ -77,6 +77,174 @@ class HistoriqueWebTest(TestCase):
         self.assertTrue(Conversation.objects.filter(user=autre, surface='web').exists())
 
 
+class DiscussionsTest(TestCase):
+    """PLUSIEURS DISCUSSIONS au web (2026-12-04, `ROADMAP §19.5` marche 1 ; Fabien : « un menu
+    déroulant avec toutes les discussions […] et la possibilité d'entamer de nouvelles ») : chaque
+    message va dans celle que la page affiche, le compte retient la dernière ouverte, le menu et
+    l'outil de l'assistant jouent la même fonction, et rien ne touche celles d'autrui."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.user = get_user_model().objects.create_user('discussions', password='x')
+        self.client.force_login(self.user)
+
+    def _post(self, name, **body):
+        return self.client.post(reverse(name), data=json.dumps(body), content_type='application/json')
+
+    def _say(self, message, **body):
+        with mock.patch(MOTEUR, return_value=_reponse(f'à {message}')) as engine:
+            self._post('ai_chat', message=message, **body)
+        return engine
+
+    def _menu(self):
+        return self.client.get(reverse('ai_chat_threads')).json()
+
+    def _shown(self, **query):
+        data = self.client.get(reverse('ai_chat_thread'), query).json()
+        return data['thread'], data['title'], [e['content'] for e in data['entries']]
+
+    def test_a_new_discussion_starts_blank_keeps_the_old_one_and_is_not_listed_before_a_word(self):
+        self._say('premier sujet')
+        new = self._post('ai_chat_threads', action='new').json()
+        self.assertTrue(new['thread'])
+        self.assertEqual([], new['entries'])
+        self.assertEqual(['premier sujet'], [t['title'] for t in self._menu()['threads']])
+        self.assertEqual(new['thread'], self._menu()['open'])
+        # Sans rien dire de plus (ancien script), le message va dans la discussion OUVERTE.
+        engine = self._say('second sujet')
+        self.assertEqual([], engine.call_args.kwargs['history'], "l'autre sujet n'est pas relu")
+        self.assertEqual(['second sujet', 'premier sujet'],
+                         [t['title'] for t in self._menu()['threads']])
+        self.assertEqual((new['thread'], 'second sujet', ['second sujet', 'à second sujet']), self._shown())
+        back = self._post('ai_chat_threads', action='open', thread='').json()
+        self.assertEqual(['premier sujet', 'à premier sujet'], [e['content'] for e in back['entries']])
+        self.assertEqual('', self._shown()[0], 'retenue pour les autres pages et appareils')
+
+    def test_a_message_goes_to_the_discussion_its_page_shows_on_both_transports(self):
+        """Deux onglets montrent deux discussions : la dernière ouverte ne détourne pas l'autre."""
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('deux', thread=key)
+        self._say('suite de un', thread='')
+        self.assertEqual('', self._menu()['open'], 'celle où l’on vient d’écrire est la courante')
+        # Le flux tourne dans un AUTRE fil d'exécution, qui ne voit pas la transaction du test : on lit
+        # la discussion que la vue lui donne.
+        with mock.patch('wama.common.services.assistant_engine.conversation_turn',
+                        return_value=_reponse()) as turn:
+            b''.join(self._post('ai_chat_stream', message='suite', thread=key).streaming_content)
+        self.assertEqual(key, turn.call_args.kwargs['thread_key'])
+        self.assertEqual(key, self._menu()['open'])
+        self.assertEqual(['un', 'suite de un'], self._shown(thread='')[2][::2])
+        self.assertEqual(['deux'], self._shown(thread=key)[2][::2])
+
+    def test_rename_and_delete_touch_that_one_only(self):
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('deux', thread=key)
+        before = self._menu()['threads']
+        self._post('ai_chat_threads', action='rename', thread='', title='  Mon   sujet ')
+        self.assertEqual(['deux', 'Mon sujet'], [t['title'] for t in self._menu()['threads']],
+                         'renommer ne la fait pas passer pour la plus récente')
+        self.assertEqual(before[1]['updated_at'], self._menu()['threads'][1]['updated_at'])
+        self.assertEqual(400, self._post('ai_chat_threads', action='rename', thread='', title=' ').status_code)
+        shown = self._post('ai_chat_threads', action='delete', thread='').json()
+        self.assertEqual(key, shown['thread'], "supprimer l'autre laisse celle-ci ouverte")
+        self.assertEqual(['deux'], [t['title'] for t in self._menu()['threads']])
+        shown = self._post('ai_chat_threads', action='delete', thread=key).json()
+        self.assertEqual((key, '', []), (shown['thread'], shown['title'], shown['entries']))
+
+    def test_clear_removes_the_one_shown_and_keeps_the_others(self):
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('deux', thread=key)
+        self.assertTrue(self._post('ai_chat_clear', thread='').json()['cleared'])
+        self.assertEqual(['deux'], [t['title'] for t in self._menu()['threads']])
+
+    def test_a_discussion_of_someone_else_or_of_a_channel_is_neither_listed_nor_touched(self):
+        other = get_user_model().objects.create_user('discussions_autre', password='x')
+        Conversation.objects.create(user=other, surface='web', thread_key='k', title='privé')
+        mine = Conversation.objects.create(user=self.user, surface='discord', thread_key='salon', title='Discord')
+        Conversation.objects.create(user=self.user, surface='web', thread_key='jamais-dit')
+        self.assertEqual([], self._menu()['threads'], 'ni celle où rien n’a été dit')
+        for action in ('open', 'rename', 'delete'):
+            for key in ('k', 'salon'):
+                with self.subTest(action=action, key=key):
+                    r = self._post('ai_chat_threads', action=action, thread=key, title='pris')
+                    self.assertEqual(400, r.status_code)
+        self.assertEqual({'privé', 'Discord', ''}, set(Conversation.objects.values_list('title', flat=True)))
+        self.assertTrue(Conversation.objects.filter(pk=mine.pk).exists())
+        self.assertEqual(400, self._post('ai_chat_threads', action='vider').status_code)
+        self.client.logout()
+        self.assertEqual(401, self.client.get(reverse('ai_chat_threads')).status_code)
+
+    def test_a_turn_still_running_is_shown_in_its_discussion_until_it_is_written(self):
+        """Le fil n'est écrit qu'à la fin du tour : quittée ou rechargée en pleine réponse, la page
+        ne montrait plus la question."""
+        seen = {}
+
+        def engine(*args, **kwargs):
+            seen['here'] = self._raw('')
+            seen['elsewhere'] = self._raw('autre')
+            seen['menu'] = [t['title'] for t in self._menu()['threads']]
+            return _reponse()
+        with mock.patch(MOTEUR, side_effect=engine):
+            self._post('ai_chat', message='longue question', thread='')
+        self.assertEqual([{'type': 'running', 'content': 'longue question'}], seen['here'])
+        self.assertEqual([], seen['elsewhere'])
+        self.assertEqual(['longue question'], seen['menu'], 'listée dès la question')
+        self.assertNotIn('running', [e['type'] for e in self._raw('')])
+        with mock.patch(MOTEUR, side_effect=RuntimeError('panne')):
+            self._post('ai_chat', message='encore', thread='')
+        self.assertNotIn('running', [e['type'] for e in self._raw('')], 'un tour en panne ne court plus')
+
+    def _raw(self, key):
+        return self.client.get(reverse('ai_chat_thread'), {'thread': key}).json()['entries']
+
+    def test_a_request_for_approval_shows_in_its_discussion_only(self):
+        from wama.common.services import pending_actions
+        from wama.views import _chat_thread
+        with mock.patch.object(pending_actions, 'waiting',
+                               side_effect=lambda user, thread: {'token': 't', 'actions': []}
+                               if thread == 'web:k' else None):
+            self.assertEqual('approval', _chat_thread(self.user, 'k')[-1]['type'])
+            self.assertEqual([], _chat_thread(self.user, ''))
+
+    def test_home_and_the_panel_declare_the_menu_on_the_open_discussion(self):
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('<b>deux</b>', thread=key)
+        home = self.client.get(reverse('home')).content.decode()
+        panel = self.client.get(reverse('accounts:profile')).content.decode()
+        for html in (home, panel):
+            self.assertIn(f'data-threads-url="{reverse("ai_chat_threads")}"', html)
+        self.assertIn(f'data-thread-key="{key}"', home)
+        self.assertIn('data-thread-title="&lt;b&gt;deux&lt;/b&gt;"', home)
+
+    def test_the_assistant_lists_opens_renames_and_deletes_them_like_the_menu(self):
+        from wama import tool_api
+        self._say('un')
+        key = self._post('ai_chat_threads', action='new').json()['thread']
+        self._say('deux', thread=key)
+        rows = tool_api.list_my_discussions(self.user)['discussions']
+        self.assertEqual([('deux', True), ('un', False)], [(r['title'], r['open']) for r in rows])
+        two, one = rows
+        self.assertIn('error', tool_api.manage_my_discussion(self.user, 'delete', two['id']),
+                      'celle où ce tour s’écrit ne s’efface pas sous lui')
+        opened = tool_api.manage_my_discussion(self.user, 'open', one['id'])
+        self.assertEqual(('discussion', ''), (opened['action'], opened['thread']))
+        self.assertEqual('', self._menu()['open'])
+        tool_api.manage_my_discussion(self.user, 'rename', one['id'], 'renommée')
+        self.assertTrue(tool_api.manage_my_discussion(self.user, 'delete', two['id'])['done'])
+        self.assertEqual(['renommée'], [t['title'] for t in self._menu()['threads']])
+        other = get_user_model().objects.create_user('discussions_tiers', password='x')
+        self.assertIn('error', tool_api.manage_my_discussion(other, 'delete', one['id']))
+        self.assertIn('error', tool_api.manage_my_discussion(self.user, 'vider', one['id']))
+        self.assertEqual([True, False, False], [
+            tool_api.needs_approval('manage_my_discussion', {'action': a}, self.user)
+            for a in ('delete', 'open', 'new')])
+
+
 class HistoriqueApiTest(TestCase):
     URL = '/api/v1/assistant/chat/'
 

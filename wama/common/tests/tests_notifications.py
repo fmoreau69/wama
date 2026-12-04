@@ -572,7 +572,7 @@ class BellPanelRenderingTest(SimpleTestCase):
         now = 'Date.parse("2026-10-13T12:00:00Z")'
         said = self.v8.eval('JSON.stringify(["2026-10-13T11:59:40Z", "2026-10-13T11:55:00Z", '
                             '"2026-10-13T10:00:00Z", "2026-10-12T11:00:00Z", "2026-10-10T12:00:00Z"]'
-                            f'.map(function (t) {{ return window.WamaNotifications._relativeTime(t, {now}); }}))')
+                            f'.map(function (t) {{ return window.WamaApp.relativeTime(t, {now}); }}))')
         import json
         self.assertEqual(['à l’instant', 'il y a 5 min', 'il y a 2 h', 'hier', 'il y a 3 j'],
                          json.loads(said))

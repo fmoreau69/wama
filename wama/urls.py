@@ -41,6 +41,7 @@ urlpatterns = [
     path('api/ai-chat/follow-ups/', views.ai_chat_follow_ups, name='ai_chat_follow_ups'),
     path('api/ai-chat/jobs/', views.ai_chat_jobs, name='ai_chat_jobs'),
     path('api/ai-chat/thread/', views.ai_chat_thread, name='ai_chat_thread'),
+    path('api/ai-chat/threads/', views.ai_chat_threads, name='ai_chat_threads'),
     path('api/ai-chat/stream/', views.ai_chat_stream, name='ai_chat_stream'),
     # Ce que la page a vu d'erreurs, pour l'assistant (T4, 2026-12-01) — `get_my_page_errors`.
     path('api/ai-chat/page-errors/', views.ai_chat_page_errors, name='ai_chat_page_errors'),

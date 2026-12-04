@@ -684,6 +684,84 @@ class ApprovalButtonsTest(SimpleTestCase):
         self.assertEqual(0, ctx.eval('boxes().length'))
 
 
+class DiscussionMenuTest(SimpleTestCase):
+    """Le menu des discussions (2026-12-04), à l'écran : un message dit où il est écrit, la page ne
+    change que pour un geste qui la concerne, et un tour qui court encore se remontre. V8, fichier
+    SERVI."""
+
+    def _chat(self):
+        ctx = ModelLabelTest._chat(self, 'compact')
+        ctx.eval("chat.cfg.threadsUrl = '/threads/'; chat.cfg.threadUrl = '/thread/';"
+                 "chat.threadKey = 'k1'; chat.threadTitle = 'Un'; chat.turn = Promise.resolve();"
+                 "chat.input = { focus: function () {}, value: '' }; chat.stopAllJobs = function () {};"
+                 "chat.showGreeting = function () {}; chat.dropGreeting = function () {};"
+                 "Object.defineProperty(chat.feed, 'innerHTML', { set: function () { chat.feed.children.length = 0; } });"
+                 "var aborted = 0, timers = [], asked = [], answer = {};"
+                 "chat.abort = function () { aborted++; };"
+                 "chat.startWaiting = function () { chat.waitingEl = 1; };"
+                 "chat.stopWaiting = function () { chat.waitingEl = null; };"
+                 "setTimeout = function (fn) { timers.push(fn); };"
+                 "fetch = function (url, o) { asked.push([url, o && o.body ? JSON.parse(o.body) : null]);"
+                 "  return Promise.resolve({ ok: true, json: function () { return Promise.resolve(answer); } }); };"
+                 "var said = function () { return chat.feed.children.map(function (c) {"
+                 "  return c.children[0] && (c.children[0].textContent || c.children[0].innerHTML); }).join('|'); };")
+        return ctx
+
+    def _read(self, ctx, expression):
+        return json.loads(ctx.eval(f'JSON.stringify({expression})'))
+
+    def test_every_message_names_the_discussion_it_is_written_in(self):
+        for transport in ('sendBlocking', 'sendStreaming'):
+            ctx = self._chat()
+            ctx.eval(f"fetch = function (u, o) {{ asked.push(JSON.parse(o.body)); return new Promise(function () {{}}); }};"
+                     f"chat.{transport}('x', null);")
+            self.assertEqual('k1', ctx.eval('asked[0].thread'), transport)
+
+    def test_only_a_gesture_on_the_page_s_discussion_changes_the_page(self):
+        ctx = self._chat()
+        ctx.eval("answer = {thread: 'k2', title: 'Deux', entries: [{type: 'user', content: 'bonjour'}]};"
+                 "chat.threadAction({action: 'delete', thread: 'k9'});"
+                 "chat.threadAction({action: 'rename', thread: 'k9', title: 'Neuf'});")
+        self.assertEqual(['k1', 'Un', ''], self._read(ctx, '[chat.threadKey, chat.threadTitle, said()]'))
+        ctx.eval("chat.threadAction({action: 'rename', thread: 'k1', title: 'Premier'});")
+        self.assertEqual(['k1', 'Premier', ''], self._read(ctx, '[chat.threadKey, chat.threadTitle, said()]'))
+        ctx.eval("chat.threadAction({action: 'open', thread: 'k2'});")
+        self.assertEqual(['k2', 'Deux', 'bonjour'], self._read(ctx, '[chat.threadKey, chat.threadTitle, said()]'))
+        self.assertEqual(0, ctx.eval('aborted'))
+
+    def test_leaving_in_the_middle_of_a_reply_stops_listening_without_losing_it(self):
+        ctx = self._chat()
+        ctx.eval("chat.isBusy = function () { return true; }; answer = {thread: 'k2', entries: []};"
+                 "chat.threadAction({action: 'new'});")
+        self.assertEqual([1, 'k2'], self._read(ctx, '[aborted, chat.threadKey]'))
+
+    def test_a_running_turn_shows_its_question_and_waits_for_the_answer(self):
+        ctx = self._chat()
+        ctx.eval("chat.render([{type: 'running', content: 'longue question'}]);")
+        self.assertEqual(['longue question', 1, 1], self._read(ctx, '[said(), chat.waitingEl, timers.length]'))
+        ctx.eval("answer = {thread: 'k1', title: 'Un', entries: [{type: 'running', content: 'longue question'}]};"
+                 "timers.shift()();")
+        self.assertEqual([1, 1], self._read(ctx, '[chat.waitingEl, timers.length]'), 'il court encore')
+        ctx.eval("answer = {thread: 'k1', title: 'Un', entries: [{type: 'user', content: 'longue question'},"
+                 " {type: 'assistant', content: 'voilà'}]}; timers.shift()();")
+        self.assertEqual(['longue question|voilà', None, 0],
+                         self._read(ctx, '[said(), chat.waitingEl, timers.length]'))
+
+    def test_taking_the_floor_back_stops_the_waiting(self):
+        ctx = self._chat()
+        ctx.eval("chat.render([{type: 'running', content: 'q'}]); chat.stopRunning(); timers.shift()();")
+        self.assertEqual([None, []], self._read(ctx, '[chat.waitingEl, asked]'))
+
+    def test_the_assistant_s_own_change_waits_for_its_answer(self):
+        ctx = self._chat()
+        ctx.eval("chat.applyActions([{tool: 'manage_my_discussion', result: {action: 'discussion', thread: 'k7'}}]);")
+        self.assertEqual(['k1', []], self._read(ctx, '[chat.threadKey, asked]'))
+        ctx.eval("answer = {thread: 'k7', title: 'Sept', entries: []}; chat.followPendingThread();")
+        self.assertEqual(['k7', '/thread/?thread=k7'], self._read(ctx, '[chat.threadKey, asked[0][0]]'))
+        ctx.eval("asked = []; chat.followPendingThread();")
+        self.assertEqual([], self._read(ctx, 'asked'), 'une seule fois')
+
+
 class ModelLabelTest(SimpleTestCase):
     """Le MODÈLE qui a répondu s'écrit au pied de CHAQUE réponse (2026-10-30, Fabien : « il faut
     toujours indiquer le modèle utilisé ») — dans les deux densités, que la réponse arrive d'un bloc

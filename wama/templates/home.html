@@ -188,7 +188,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             <button id="ai-settings-open" class="btn btn-outline-secondary btn-sm" title="Réglages de l'assistant (modèle, qualité, voix)">
               <i class="fas fa-gear"></i>
             </button>
-            <button id="ai-chat-clear" class="btn btn-outline-secondary btn-sm" title="Effacer la conversation">
+            <button id="ai-chat-clear" class="btn btn-outline-secondary btn-sm" title="Effacer cette discussion (« + » en ouvre une autre et la garde)">
               <i class="fas fa-trash-alt me-1"></i> Effacer
             </button>
           </div>
@@ -222,7 +222,12 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
               Le FLUX (`data-stream-url`) fait écrire la réponse au fur et à mesure et démarrer
               la voix à la première phrase ; sans lui la brique retombe d'elle-même sur le POST.
             {% endcomment %}
+            {% url 'ai_chat_threads' as chat_threads_url %}
             <div id="ai-chat" data-wama-chat data-density="full"
+                 data-threads-url="{{ chat_threads_url }}"
+                 data-thread-url="{% url 'ai_chat_thread' %}"
+                 data-thread-key="{{ chat_open.thread }}"
+                 data-thread-title="{{ chat_open.title }}"
                  data-chat-url="{% url 'ai_chat' %}"
                  data-stream-url="{% url 'ai_chat_stream' %}"
                  data-stt-url="{% url 'speech_to_text' %}"

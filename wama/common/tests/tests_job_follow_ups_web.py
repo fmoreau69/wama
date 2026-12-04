@@ -226,6 +226,17 @@ class WebThreadTellsTheEndOfItsTasksTest(TestCase):
         self.assertEqual('get_describer_status',
                          conversation.turns.order_by('-pk').first().tool_steps[0]['tool'])
 
+    def test_a_task_is_told_on_the_page_that_shows_its_discussion(self):
+        """Plusieurs discussions (2026-12-04) : la page poste celle qu'elle affiche."""
+        conversation = self.store.thread(self.user, surface='web', thread_key='k2')
+        self.store.record_exchange(conversation, 'décris', {
+            'response': 'Lancé.', 'tool_steps': [{'tool': 'add_to_describer', 'args': {},
+                                                  'result': {'item_id': self.card.pk}}]})
+        note = self._end()
+        (told,) = self.client.post(reverse('ai_chat_follow_ups'), content_type='application/json',
+                                   data=json.dumps({'ids': [note.pk], 'thread': 'k2'})).json()['follow_ups']
+        self.assertEqual(note.pk, told['notification_id'])
+
     def test_someone_else_s_notification_is_never_told(self):
         self._launched_from('web')
         note = self._end()
@@ -293,10 +304,16 @@ class ChatListensToTheBellTest(TestCase):
         ctx = self._ctx()
         self._ring(ctx, [{'id': 7, 'kind': 'job_done'}, {'id': 8, 'kind': 'share'},
                          {'id': 9, 'kind': 'job_failed'}])
-        self.assertEqual([{'url': '/api/ai-chat/follow-ups/', 'body': {'ids': [7, 9]}}],
+        self.assertEqual([{'url': '/api/ai-chat/follow-ups/', 'body': {'ids': [7, 9], 'thread': ''}}],
                          self._read(ctx, 'posted'))
         self.assertEqual([['accueil', '✅ fini', True], ['volet', '✅ fini', False]],
                          self._read(ctx, 'told'))
+
+    def test_an_end_is_told_only_by_a_chat_that_still_shows_its_discussion(self):
+        ctx = self._ctx()
+        ctx.eval("WamaAssistantChat.instances[1].threadKey = 'autre';")
+        self._ring(ctx, [{'id': 7, 'kind': 'job_done'}])
+        self.assertEqual([['accueil', '✅ fini', True]], self._read(ctx, 'told'))
 
     def test_the_ends_carried_by_a_reply_are_written_after_it_and_said_with_it(self):
         """Fin de tâche rendue avec la réponse du tour : écrite à sa suite, sans voix propre (elle
@@ -341,7 +358,7 @@ class ChatListensToTheBellTest(TestCase):
         self.assertEqual('job_done', items[0]['kind'])
         ctx = self._ctx()
         self._ring(ctx, items)
-        self.assertEqual([{'url': '/api/ai-chat/follow-ups/', 'body': {'ids': [items[0]['id']]}}],
+        self.assertEqual([{'url': '/api/ai-chat/follow-ups/', 'body': {'ids': [items[0]['id']], 'thread': ''}}],
                          self._read(ctx, 'posted'))
 
     def test_a_relay_without_any_end_of_task_asks_nothing(self):

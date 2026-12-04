@@ -24,6 +24,7 @@ sont trois fils distincts, sans que le moteur ait à en connaître l'existence.
 from __future__ import annotations
 
 import logging
+import uuid
 
 from django.db import transaction
 
@@ -164,9 +165,80 @@ def display_entries(conversation, limite: int = 60) -> list:
     return entries
 
 
-def conversations_of(user, limite: int = 50) -> list:
-    """Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI)."""
-    return list(Conversation.objects.filter(user=user)[:limite])
+def conversations_of(user, limite: int = 50, surface: str = '') -> list:
+    """Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
+    est nommée. Un fil sans titre n'a encore reçu aucun message : il ne se liste pas."""
+    threads = Conversation.objects.filter(user=user).exclude(title='')
+    return list((threads.filter(surface=surface) if surface else threads)[:limite])
+
+
+# ── PLUSIEURS DISCUSSIONS (2026-12-04, `ROADMAP §19.5`, marche 1 : au web) ────────────────────
+# Fabien : « un menu déroulant avec toutes les discussions d'un utilisateur et la possibilité
+# d'entamer de nouvelles discussions ». Le store les tenait déjà ; le web écrivait toujours dans le
+# fil à clé vide. Chaque LIEU retient le fil qui y est OUVERT, pour le compte : la même discussion
+# s'ouvre à l'accueil, au volet et sur un autre appareil. Une discussion neuve n'est qu'une clé tant
+# que rien n'y est dit : aucune ligne vide.
+
+#: Clé de fil la plus longue que porte le modèle.
+MAX_KEY = 255
+
+
+def _open_setting(surface: str) -> str:
+    return f'open_thread_{surface}'
+
+
+def open_key(user, surface: str = 'web') -> str:
+    """La clé du fil OUVERT de ce compte sur cette surface ('' = le fil d'origine)."""
+    from wama.common.utils.user_settings import get_user_app_setting
+    if not getattr(user, 'is_authenticated', False):
+        return ''
+    return str(get_user_app_setting(user, 'assistant', _open_setting(surface)) or '')[:MAX_KEY]
+
+
+def remember_open(user, thread_key: str, surface: str = 'web') -> str:
+    """Retient le fil ouvert — celui qu'on choisit, et celui où l'on vient d'écrire."""
+    from wama.common.utils.user_settings import save_user_app_settings
+    thread_key = (thread_key or '')[:MAX_KEY]
+    if thread_key != open_key(user, surface):
+        save_user_app_settings(user, 'assistant', {_open_setting(surface): thread_key})
+    return thread_key
+
+
+def title_of(user, thread_key: str = '', surface: str = 'web') -> str:
+    return (Conversation.objects.filter(user=user, surface=surface, thread_key=thread_key)
+            .values_list('title', flat=True).first() or '')
+
+
+#: Les gestes sur ses discussions : le menu du chat et l'outil de l'assistant, une seule fonction.
+THREAD_ACTIONS = ('new', 'open', 'rename', 'delete')
+
+
+def act_on_thread(user, action: str, thread_key: str = '', title: str = '',
+                  surface: str = 'web') -> str:
+    """Joue un geste sur une discussion de `user` et rend la clé du fil ensuite OUVERT.
+
+    `new` ouvre une discussion vierge (l'ancienne est gardée) ; `open` y revient ; `rename` et `delete`
+    ne changent pas le fil ouvert — supprimer celui-là le laisse ouvert et VIERGE, comme « Effacer ».
+    ValueError (phrase montrée) : geste inconnu, discussion qui n'est pas la sienne, titre vide."""
+    if action not in THREAD_ACTIONS:
+        raise ValueError(f"Geste inconnu : {action}")
+    if action == 'new':
+        return remember_open(user, uuid.uuid4().hex[:12], surface)
+    current = open_key(user, surface)
+    thread_key = (thread_key or '')[:MAX_KEY]
+    mine = Conversation.objects.filter(user=user, surface=surface, thread_key=thread_key)
+    if not mine.exists() and not (action == 'open' and thread_key in ('', current)):
+        raise ValueError("Cette discussion n'existe plus.")
+    if action == 'open':
+        return remember_open(user, thread_key, surface)
+    if action == 'rename':
+        title = ' '.join((title or '').split())[:200]
+        if not title:
+            raise ValueError("Un titre est nécessaire.")
+        mine.update(title=title)            # sans toucher `updated_at` : renommer n'est pas parler
+    else:
+        clear_thread(user, surface=surface, thread_key=thread_key)
+    return current
 
 
 def clear(user, conversation_id: int) -> bool:

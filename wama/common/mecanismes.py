@@ -1813,7 +1813,9 @@ MECHANISMS = (
               "redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : "
               "run_assistant_turn continue d'accepter un history explicite (moteur sans état, "
               "testable sans base). Consommé par la vue web ET la passerelle de canaux "
-              "(gateway/core, discord_bot) — cf. ROADMAP §19.5",
+              "(gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS "
+              "discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant "
+              "jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`)",
               'wama/common/services/conversation_store.py', 'docs/construction/suivi/ROADMAP.md §19.5',
               annexes=('wama/common/tests/tests_conversation.py',),
               # `symbole` : ses clients l'importent par `from wama.common.services import

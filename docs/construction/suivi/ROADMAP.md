@@ -6335,7 +6335,7 @@ initial.
 | `assistant_engine.conversation_turn()` — enveloppe ; le moteur reste **sans état** | ✅ |
 | La passerelle **adopte** le store — `_HISTORIQUES` (dict en mémoire) **supprimé** | ✅ |
 | 16 assertions vertes, dont **3 fils distincts** pour un même utilisateur | ✅ |
-| UI (liste des conversations dans le chat web) | ⏳ proposé le 2026-12-04, ci-dessous |
+| UI (menu des discussions, chat de l'accueil et du volet) | ✅ 2026-12-04 — marche 1, ci-dessous |
 
 **Un fil = `(user, surface, thread_key)`** — c'est ce qui fait qu'un DM Discord, un salon
 Matrix et un onglet de navigateur sont trois conversations distinctes sans que le moteur ait
@@ -6347,10 +6347,10 @@ rien ne le signale) ; `tool_steps` et modèle tracés (une conversation doit res
 **vérifiable** : qu'a-t-il lancé, avec quels arguments) ; **best-effort sur le stockage,
 jamais sur la réponse**.
 
-Reste : l'UI web (liste des fils) ~~et la **projection** vers la mémoire~~ (✅ 2026-12-01, les
-propositions de fin d'échange, `WAMA_MEMORY §6`).
+Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** vers la mémoire~~
+(✅ 2026-12-01, les propositions de fin d'échange, `WAMA_MEMORY §6`) ; la marche 2, ci-dessous.
 
-> 💡 **PLUSIEURS FILS, REPRIS PARTOUT — proposé le 2026-12-04, rien de construit** (Fabien : *« le fil
+> 🔄 **PLUSIEURS FILS, REPRIS PARTOUT — marche 1 (au web) ✅ 2026-12-04, marche 2 ⏳** (Fabien : *« le fil
 > n'est pas le même côté Discord et côté assistant. De plus, le fil est unique de chaque côté […]
 > J'imagine éventuellement un menu déroulant avec toutes les discussions d'un utilisateur et la
 > possibilité d'entamer de nouvelles discussions »*).
@@ -6358,8 +6358,7 @@ propositions de fin d'échange, `WAMA_MEMORY §6`).
 > **Ce qui existe déjà** : le magasin tient plusieurs fils par compte, leur donne un titre (tiré du
 > premier message), sait les lister (`conversations_of`) et en effacer un (`clear`) ; c'est l'intention
 > du premier jour (*« reprendre une conversation ailleurs, en tenir plusieurs de front »*, en-tête de
-> `conversation_store.py`). Ce qui manque : le web écrit toujours dans le fil à clé VIDE (`wama/views.py`,
-> `thread_key=''`), donc un seul.
+> `conversation_store.py`). Ce qui manquait : le web écrivait toujours dans le fil à clé VIDE, donc un seul.
 > **Mesuré** (04/12, base réelle) : 31 fils (25 web, 5 API, 1 Discord). Un fil web de 452 messages en
 > ~28 séances, un fil Discord de 206 messages en 15 : des sujets sans rapport s'y suivent, et le modèle
 > n'en relit que les 20 derniers messages — changer de sujet perd l'ancien, y revenir aussi.
@@ -6369,16 +6368,30 @@ propositions de fin d'échange, `WAMA_MEMORY §6`).
 > surface, et l'accord en attente est rangé par `surface:clé` (`pending_actions.thread_of`).
 > **Forme proposée** : un fil appartient au COMPTE ; chaque lieu (le web, le message privé Discord,
 > l'API) retient quel fil y est OUVERT. L'adresse du canal reste au canal.
-> - **Marche 1 — plusieurs fils au web** : dans la brique de chat commune (accueil et volet), un menu
->   des discussions (titre, date, lieu d'origine), « Nouvelle discussion », renommer, supprimer.
->   « Effacer » garde son sens (ce fil-ci) ; « Nouvelle discussion » conserve l'ancien.
+> - **Marche 1 — plusieurs fils au web ✅ 2026-12-04** : dans la brique de chat commune (accueil et
+>   volet, `data-threads-url`), le titre de la discussion affichée ouvre la liste (revenir, renommer,
+>   supprimer) et « + » en ouvre une vierge — l'ancienne est gardée, quand « Effacer » supprime celle-ci.
+>   - Une seule fonction, `conversation_store.act_on_thread`, pour le menu (`ai_chat_threads`) et pour
+>     l'assistant (`list_my_discussions`, `manage_my_discussion` — supprimer attend l'accord).
+>   - Le compte retient la discussion OUVERTE (`open_key`, réglage `assistant.open_thread_web`) : la même
+>     à l'accueil, au volet, sur un autre appareil. Chaque message dit pourtant la sienne (`thread`) :
+>     deux onglets peuvent en montrer deux.
+>   - Une discussion neuve n'est qu'une clé tant que rien n'y est dit ; son titre vient de la première
+>     QUESTION, posé avant la réponse.
+>   - Un tour qui court encore est DIT par le serveur (entrée `running`) : quittée ou rechargée en pleine
+>     réponse, la page remontre la question et l'attente. Jusque-là, la question disparaissait jusqu'à
+>     la réponse.
+>   - Fins de tâche et accord en attente : dans la discussion d'où ils viennent, elle seule.
+>   - Vu au navigateur (serveur à part, moteur remplacé) : les gestes à l'accueil et au volet, le menu
+>     sur un téléphone.
 > - **Marche 2 — le même fil partout** : le menu montre aussi les fils nés sur Discord, et le message
 >   privé Discord peut reprendre un fil du web, par des commandes déclarées une fois
 >   (`assistant_commands.COMMANDS` : lister, nouveau, reprendre). Les fins de tâche et l'accord en
 >   attente suivent le FIL, plus la surface.
 > - Dans les deux, l'outil d'assistant qui va avec (`/api-outils`).
 >
-> 🔴 **À trancher par Fabien** : (a) par défaut, web et message privé Discord ouvrent-ils le MÊME fil, ou
+> ✅ **Tranché par Fabien le 2026-12-04** (« Ok pour 1 à 4. Au web uniquement ») — chaque recommandation
+> est retenue : (a) par défaut, web et message privé Discord ouvrent-ils le MÊME fil, ou
 > chacun le sien avec reprise à la demande (recommandé : chacun le sien — deux sujets en cours ne se
 > mélangent pas) ? (b) un SALON Discord partagé ne reprend jamais un fil privé (recommandé : ses autres
 > membres le liraient) ; (c) la durée de garde des vieux fils (recommandé : aucune limite d'abord, puis

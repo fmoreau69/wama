@@ -2561,6 +2561,7 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     historique = []
     try:
         fil = conversation_store.thread(user, surface=surface, thread_key=thread_key)
+        fil.titre_auto(typed)       # dès la question : une discussion quittée avant la réponse se retrouve
         historique = conversation_store.history(fil)
         # Le fil SE SOUVIENT d'un domaine de DÉVELOPPEMENT chargé (bridage, 22/09) : la surface
         # n'a rien à redire, et le tour suivant reste au niveau dev. Les autres domaines ne

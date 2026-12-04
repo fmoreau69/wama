@@ -8,6 +8,9 @@ import logging
 import os
 import re
 import threading
+import uuid
+from contextlib import contextmanager
+
 from django.shortcuts import render
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
@@ -27,13 +30,34 @@ logger = logging.getLogger(__name__)
 from wama.common.services.assistant_engine import run_assistant_turn  # noqa: E402
 
 
-def _chat_thread(user) -> list:
-    """Entrées d'affichage du fil `web` de `user` (vide sans compte ou sans fil)."""
+#: Au-delà, un tour resté marqué « en cours » n'est plus attendu (serveur relancé en pleine réponse).
+RUNNING_TTL_S = 15 * 60
+
+
+def _thread_key(user, data) -> str:
+    """La discussion que la page AFFICHE (`thread`, postée par le chat) : deux onglets peuvent en
+    montrer deux. Un chat qui ne la dit pas (ancien script en cache) parle dans la discussion ouverte."""
+    from wama.common.services import conversation_store
+    posted = data.get('thread')
+    if posted is None:
+        return conversation_store.open_key(user)
+    return str(posted)[:conversation_store.MAX_KEY]
+
+
+def _chat_state(user, thread_key: str) -> dict:
+    """Une discussion telle que le chat la montre : sa clé, son titre, ses entrées."""
+    from wama.common.services import conversation_store
+    return {'thread': thread_key, 'title': conversation_store.title_of(user, thread_key),
+            'entries': _chat_thread(user, thread_key)}
+
+
+def _chat_thread(user, thread_key: str = '') -> list:
+    """Entrées d'affichage d'une discussion web de `user` (vide sans compte ou sans fil)."""
     if not getattr(user, 'is_authenticated', False):
         return []
     from wama.common.models import Conversation
     from wama.common.services import conversation_store
-    fil = Conversation.objects.filter(user=user, surface='web', thread_key='').first()
+    fil = Conversation.objects.filter(user=user, surface='web', thread_key=thread_key).first()
     entries = conversation_store.display_entries(fil)
     # Un traitement lancé depuis le fil survit à la page : à son rechargement, la réponse qui
     # l'a lancé retrouve sa ligne (`jobs`) — sa barre tant qu'il tourne (2026-10-20), ses faces
@@ -51,10 +75,35 @@ def _chat_thread(user) -> list:
             entries[i + 1]['jobs'] = jobs
     # Une demande d'accord survit à la page aussi : ses boutons reviennent tant qu'elle vaut.
     from wama.common.services import pending_actions
-    waiting = pending_actions.public(pending_actions.waiting(user, pending_actions.thread_of('web')))
+    waiting = pending_actions.public(
+        pending_actions.waiting(user, pending_actions.thread_of('web', thread_key)))
     if waiting:
         entries.append({'type': 'approval', **waiting})
+    from django.core.cache import cache
+    running = cache.get(_running_key(user, thread_key))
+    if running:
+        entries.append({'type': 'running', 'content': running['message']})
     return entries
+
+
+def _running_key(user, thread_key: str) -> str:
+    return f'assistant_running:{user.pk}:{thread_key}'
+
+
+@contextmanager
+def _turn_running(user, thread_key: str, message: str):
+    """Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
+    réponse, la page y remontre la question et l'attente — le fil n'est écrit qu'à la fin du tour. Un
+    tour qui en remplace un autre garde sa marque ; un serveur relancé la laisse expirer."""
+    from django.core.cache import cache
+    key = _running_key(user, thread_key)
+    mark = {'message': message, 'turn': uuid.uuid4().hex}
+    cache.set(key, mark, RUNNING_TTL_S)
+    try:
+        yield
+    finally:
+        if (cache.get(key) or {}).get('turn') == mark['turn']:
+            cache.delete(key)
 
 
 def home(request):
@@ -93,6 +142,9 @@ def home(request):
     from wama.assistant.params import GROUPS_JSON as CHAT_GROUPS
     from wama.assistant.params import PARAMS_JSON as CHAT_PARAMS
     from wama.common.services.assistant_engine import assistant_settings
+    from wama.common.services.conversation_store import open_key
+    chat = (_chat_state(request.user, open_key(request.user)) if request.user.is_authenticated
+            else {'thread': '', 'title': '', 'entries': []})
     context = {
         # `is_admin` VOLONTAIREMENT ABSENT : il vient du context processor (cf. plus haut).
         'accueil_assistant': greeting(request.user),
@@ -102,9 +154,10 @@ def home(request):
         'chat_params': CHAT_PARAMS,
         'chat_groups': CHAT_GROUPS,
         'chat_values': assistant_settings(request.user),
-        # Fil `web` de l'utilisateur, relu du store SERVEUR (plus du localStorage) : la même
-        # conversation se retrouve sur tout appareil.
-        'chat_thread': _chat_thread(request.user),
+        # La discussion OUVERTE de l'utilisateur, relue du store SERVEUR (plus du localStorage) : la
+        # même se retrouve sur tout appareil, et au volet des autres pages.
+        'chat_thread': chat['entries'],
+        'chat_open': chat,
         # Volet = l'AVATAR SEUL, en bloc de tête (`right_panel_top`, home.html). Les trois
         # sections restaient rendues SOUS lui — « Sélectionnez un fichier pour l'aperçu » sur
         # l'accueil — parce que `base.html` les servait à toute page (WAMA_VOLETS §5).
@@ -356,12 +409,15 @@ def ai_chat(request):
         # Moteur commun (assistant_engine) : cette vue n'est plus qu'une surface
         # cliente parmi N — même boucle à outils pour local ET cloud, même store.
         from wama.common.services.assistant_engine import conversation_turn
+        from wama.common.services.conversation_store import remember_open
+        thread_key = remember_open(request.user, _thread_key(request.user, data))
         # La page où se trouve l'utilisateur (le chat la poste, 2026-11-28) : le tour s'en sert
         # pour préciser, jamais pour restreindre (`assistant_engine._page_line`).
-        result = conversation_turn(request.user, message, surface='web', provider=provider,
-                                   model=model, domain=domain, page=data.get('page'),
-                                   approval=data.get('approval') or None)
-        _turn_follow_ups(request, result)
+        with _turn_running(request.user, thread_key, message):
+            result = conversation_turn(request.user, message, surface='web', thread_key=thread_key,
+                                       provider=provider, model=model, domain=domain,
+                                       page=data.get('page'), approval=data.get('approval') or None)
+        _turn_follow_ups(request, result, thread_key)
 
         # Check for errors
         if 'error' in result:
@@ -377,7 +433,7 @@ def ai_chat(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-def _turn_follow_ups(request, result) -> None:
+def _turn_follow_ups(request, result, thread_key: str = '') -> None:
     """Les fins de tâche ARRIVÉES pendant ce tour (`job_notices`, `conversation_turn`) racontées
     comme une relève de la cloche (`web_follow_ups`) et rendues avec la réponse (`follow_ups`) : la
     cloche a pu passer avant que le tour soit au fil — une tâche plus rapide que la réponse qui
@@ -385,7 +441,7 @@ def _turn_follow_ups(request, result) -> None:
     notices = result.pop('job_notices', None)
     if notices:
         from wama.common.services.job_follow_ups import web_follow_ups
-        result['follow_ups'] = web_follow_ups(request.user, notices,
+        result['follow_ups'] = web_follow_ups(request.user, notices, thread_key=thread_key,
                                               absolute=request.build_absolute_uri)
     # Les éléments que le tour a lancés : la réponse les porte, le chat en suit la progression sous
     # elle (2026-10-20, `ai_chat_jobs`) — l'utilisateur n'a plus à redemander où en est un
@@ -443,6 +499,7 @@ def ai_chat_follow_ups(request):
         return JsonResponse({'error': 'JSON invalide'}, status=400)
     from wama.common.services.job_follow_ups import web_follow_ups
     return JsonResponse({'follow_ups': web_follow_ups(request.user, data.get('ids') or [],
+                                                      thread_key=_thread_key(request.user, data),
                                                       absolute=request.build_absolute_uri)})
 
 
@@ -615,15 +672,18 @@ def ai_chat_stream(request):
     model = data.get('model') or None
     page = data.get('page')       # où se trouve l'utilisateur — même paramètre que le tour synchrone
     approval = data.get('approval') or None       # le bouton d'une demande d'accord (son jeton)
+    from wama.common.services.conversation_store import remember_open
+    thread_key = remember_open(user, _thread_key(user, data))      # la discussion que la page affiche
     events: 'queue.Queue' = queue.Queue()
 
     def engine():
         from wama.common.services.assistant_engine import conversation_turn
         try:
-            result = conversation_turn(user, message, surface='web', domain=domain,
-                                       model=model, on_event=events.put, page=page,
-                                       approval=approval)
-            _turn_follow_ups(request, result)
+            with _turn_running(user, thread_key, message):
+                result = conversation_turn(user, message, surface='web', thread_key=thread_key,
+                                           domain=domain, model=model, on_event=events.put,
+                                           page=page, approval=approval)
+            _turn_follow_ups(request, result, thread_key)
             events.put({'type': 'done', 'result': result})
         except Exception as e:                      # jamais de trace nue vers le navigateur
             logger.exception('ai_chat_stream')
@@ -655,22 +715,58 @@ def ai_chat_stream(request):
 
 @require_http_methods(["GET"])
 def ai_chat_thread(request):
-    """Le fil `web` de l'utilisateur, au format d'affichage — pour le mini-chat du volet droit
-    (toutes les pages, 2026-09-22) : MÊME fil que l'accueil, chargé à la demande plutôt que rendu
-    dans chaque page."""
+    """La discussion OUVERTE de l'utilisateur, au format d'affichage — pour le mini-chat du volet
+    droit (toutes les pages, 2026-09-22) : la MÊME que l'accueil, chargée à la demande plutôt que
+    rendue dans chaque page. `?thread=<clé>` : celle-là (le chat relit la sienne)."""
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'Authentification requise'}, status=401)
-    return JsonResponse({'entries': _chat_thread(request.user)})
+    return JsonResponse(_chat_state(request.user, _thread_key(request.user, request.GET)))
+
+
+@require_http_methods(["GET", "POST"])
+@csrf_protect
+def ai_chat_threads(request):
+    """Les DISCUSSIONS de l'utilisateur au web (2026-12-04, `ROADMAP §19.5` marche 1) — le menu du
+    chat commun, accueil et volet.
+
+    GET : `{threads: [{key, title, updated_at}], open}`, la plus récente d'abord. POST
+    `{action: new|open|rename|delete, thread, title}` : le geste (`conversation_store.act_on_thread`,
+    que l'outil `manage_my_discussion` appelle aussi), puis la discussion ensuite ouverte, au format
+    de `ai_chat_thread`."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Authentification requise'}, status=401)
+    from wama.common.services import conversation_store
+    if request.method == 'GET':
+        return JsonResponse({
+            'open': conversation_store.open_key(request.user),
+            'threads': [{'key': c.thread_key, 'title': c.title, 'updated_at': c.updated_at.isoformat()}
+                        for c in conversation_store.conversations_of(request.user, surface='web')]})
+    try:
+        data = json.loads(request.body or '{}')
+        opened = conversation_store.act_on_thread(
+            request.user, str(data.get('action') or ''), str(data.get('thread') or ''),
+            str(data.get('title') or ''))
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return JsonResponse(_chat_state(request.user, opened))
 
 
 @require_http_methods(["POST"])
 @csrf_protect
 def ai_chat_clear(request):
-    """« Effacer » du chat web : supprime le fil `web` de l'utilisateur (store commun)."""
+    """« Effacer » du chat web : supprime la discussion que la page affiche (store commun) — les
+    autres restent."""
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'Authentification requise'}, status=401)
     from wama.common.services import conversation_store
-    cleared = conversation_store.clear_thread(request.user, surface='web', thread_key='')
+    try:
+        data = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        data = {}
+    cleared = conversation_store.clear_thread(request.user, surface='web',
+                                              thread_key=_thread_key(request.user, data))
     return JsonResponse({'success': True, 'cleared': cleared})
 
 

@@ -1433,7 +1433,8 @@ seule surface qui a un texte à dire (l'accueil) : ailleurs il est présent et s
 ✅ **Le soir même (22/09, demande de Fabien) : l'assistant SE PARLE depuis toute page.**
 L'accordéon « Assistant » (le chevron replie **tout** d'un coup — préférence `avatar_collapsed`)
 contient l'avatar et, hors accueil, un **mini-chat** (`wama-assistant-chat.js`) : même fil `web`
-que l'accueil (`views.ai_chat_thread`, chargé à la demande), champ d'une ligne qui grandit
+que l'accueil (`views.ai_chat_thread`, chargé à la demande ; depuis le 2026-12-04, la discussion que le
+compte tient ouverte, et son menu au-dessus du fil — `ROADMAP §19.5`), champ d'une ligne qui grandit
 jusqu'à quatre puis défile, fil borné à 180 px, et un **bouton voix unique** 🔊/🔇/⏹ (brique
 commune `wama-assistant-voice.js`, aussi câblé sur l'accueil) : pendant une lecture il
 l'**arrête**, sinon il coupe/rétablit la voix — préférence durable `voice`. **Aucun réglage

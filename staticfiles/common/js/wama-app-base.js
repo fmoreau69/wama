@@ -1814,6 +1814,24 @@
     return window.WamaDurations.duration(value, from) || '—';
   }
 
+  /** ANCIENNETÉ d'une date ISO, comme on la dit : « à l'instant », « il y a 5 min », « il y a 2 h »,
+   *  « hier », « il y a 3 j », puis la date. Née au panneau de la cloche, ramenée ici le 2026-12-04
+   *  quand le menu des discussions de l'assistant l'a demandée. */
+  function relativeTime(iso, now) {
+    const t = Date.parse(iso || '');
+    if (!isFinite(t)) return '';
+    const s = Math.max(0, Math.round(((now || Date.now()) - t) / 1000));
+    if (s < 45) return 'à l’instant';
+    if (s < 3600) return 'il y a ' + Math.max(1, Math.round(s / 60)) + ' min';
+    if (s < 86400) return 'il y a ' + Math.round(s / 3600) + ' h';
+    const days = Math.floor(s / 86400);
+    if (days === 1) return 'hier';
+    if (days < 7) return 'il y a ' + days + ' j';
+    const d = new Date(t);
+    const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+
   /** DURÉE (secondes) du fichier d'un input — Promise<number|null>. Téléversé : lue par le
    *  navigateur (métadonnées audio/vidéo, rien n'est envoyé) ; DÉSIGNÉ (`designateInto`) : sonde
    *  serveur `common:api_media_probe` (la garde de la désignation). null si illisible. */
@@ -2038,6 +2056,7 @@
     themeColor: themeColor,
     formatSize: formatSize,
     formatDuration: formatDuration,
+    relativeTime: relativeTime,
     mediaDuration: mediaDuration,
     inputProposals: inputProposals,
     updateProcessRows: updateProcessRows,

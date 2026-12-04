@@ -417,10 +417,11 @@ def _tell_batch(conversation, note, batch, turn):
     return conversation, response, step
 
 
-def web_follow_ups(user, notification_ids, absolute=lambda url: url) -> list:
-    """Les fins de tâche à raconter dans le fil WEB de `user`, pour les notifications que sa cloche
-    vient de relever ou que son tour vient de voir finir (`notices_of_turn`) — chacune enregistrée
-    au fil (une seule fois) et rendue sous la forme d'un tour de l'assistant :
+def web_follow_ups(user, notification_ids, absolute=lambda url: url, thread_key: str = '') -> list:
+    """Les fins de tâche à raconter dans les fils WEB de `user`, pour les notifications que sa cloche
+    vient de relever ou que son tour vient de voir finir (`notices_of_turn`) — chacune enregistrée au
+    fil d'où la tâche a été demandée (une seule fois) ; celles de la discussion AFFICHÉE
+    (`thread_key`) sont rendues sous la forme d'un tour de l'assistant :
     `[{notification_id, response, tool_steps, model}]`.
 
     Une tâche qui n'a pas été lancée par l'assistant n'a pas de fil d'origine : rien (la cloche la
@@ -445,10 +446,9 @@ def web_follow_ups(user, notification_ids, absolute=lambda url: url) -> list:
             if outcome is None:
                 continue
             conversation, response, step = outcome
-            # Le chat montre LE fil web (clé vide, `views._chat_thread`). Une tâche lancée d'un
-            # AUTRE fil web (fil de vérification ouvert par l'API) y est racontée — elle n'apparaît
-            # pas dans une conversation où elle n'a jamais été demandée.
-            if not conversation.thread_key:
+            # Une tâche lancée d'une AUTRE discussion y est racontée — elle n'apparaît pas dans
+            # celle que la page montre, où elle n'a jamais été demandée.
+            if conversation.thread_key == thread_key:
                 from wama.common.services import conversation_store
                 told.append({'notification_id': note.pk, 'response': response,
                              'tool_steps': [step], 'model': conversation_store.NOTICE_SOURCE})

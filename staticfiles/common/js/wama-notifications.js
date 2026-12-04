@@ -37,20 +37,7 @@
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
-  // « à l'instant », « il y a 5 min », « il y a 2 h », « hier », « il y a 3 j », puis la date.
-  function relativeTime(iso, now) {
-    const t = Date.parse(iso || '');
-    if (!isFinite(t)) return '';
-    const s = Math.max(0, Math.round(((now || Date.now()) - t) / 1000));
-    if (s < 45) return 'à l’instant';
-    if (s < 3600) return 'il y a ' + Math.max(1, Math.round(s / 60)) + ' min';
-    if (s < 86400) return 'il y a ' + Math.round(s / 3600) + ' h';
-    const days = Math.floor(s / 86400);
-    if (days === 1) return 'hier';
-    if (days < 7) return 'il y a ' + days + ' j';
-    const d = new Date(t);
-    return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
-  }
+  const relativeTime = global.WamaApp && global.WamaApp.relativeTime;   // l'ancienneté commune
 
   function absoluteTime(iso) {
     const t = Date.parse(iso || '');
@@ -534,7 +521,6 @@
     // Pour les tests (rendu pur) :
     _renderPanel: renderPanel,
     _noteText: noteText,
-    _relativeTime: relativeTime,
   };
 
   if (typeof document === 'undefined' || !document.addEventListener) {

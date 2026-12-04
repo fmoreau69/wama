@@ -467,7 +467,8 @@ Discord/Matrix — ROADMAP §19) passent par ce même pivot : ajouter un outil I
 
 **Surface VOLET DROIT (22/09)** : le mini-chat de l'accordéon « Assistant » (`base.html` →
 `common/_assistant_avatar.html`, `wama-assistant-chat.js`) est une 4ᵉ surface CLIENTE du même
-moteur — même vue `ai_chat`, même fil `web` (`ai_chat_thread` le sert), mêmes réglages durables ;
+moteur — même vue `ai_chat`, même discussion ouverte que l'accueil (`ai_chat_thread` la sert ; plusieurs
+discussions depuis le 2026-12-04, menu du chat, `ROADMAP §19.5`), mêmes réglages durables ;
 la voix est la brique commune `wama-assistant-voice.js` (l'accueil l'utilise aussi). Détail et
 état : `WAMA_VOLETS §5`.
 

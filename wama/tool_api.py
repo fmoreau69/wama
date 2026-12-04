@@ -6621,6 +6621,74 @@ def list_my_memories(user, kind: str = '', limite: int = 25) -> dict:
             'pending_review': review_queue(user).count(), 'review_url': reverse('common:memories')}
 
 
+# ── Les DISCUSSIONS avec l'assistant (2026-12-04, `ROADMAP §19.5` marche 1) ──────────────────
+
+@tool_effect(READ)
+def list_my_discussions(user, limit: int = 25) -> dict:
+    """
+    List the user's discussions with you in the browser, most recent first — the menu above the
+    chat. Use it for "what were we saying about X?" or before opening, renaming or deleting one.
+
+    Args:
+        limit: how many (1-50, default 25).
+
+    Returns:
+        {"discussions": [{"id", "title", "updated_at", "open"}]} — `open`: the one the browser shows.
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.services import conversation_store
+    try:
+        limit = max(1, min(int(limit or 25), 50))
+    except (TypeError, ValueError):
+        limit = 25
+    current = conversation_store.open_key(user)
+    return {'discussions': [
+        {'id': c.pk, 'title': c.title, 'updated_at': c.updated_at.isoformat(),
+         'open': c.thread_key == current}
+        for c in conversation_store.conversations_of(user, limit, surface='web')]}
+
+
+@tool_effect(WRITE, approval='Supprimer la discussion',
+             when=lambda args, user: args.get('action') == 'delete')
+def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str = '') -> dict:
+    """
+    Start, open, rename or delete one of the user's browser discussions with you. A new one starts
+    blank and the present one is kept. The browser switches once your answer is written: say so.
+
+    Args:
+        action:        'new', 'open', 'rename' or 'delete'.
+        discussion_id: the `id` from list_my_discussions (every action but 'new').
+        title:         the new title ('rename').
+
+    Returns:
+        {"done": true, "action", ...} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Action"):
+        return refusal
+    from wama.common.models import Conversation
+    from wama.common.services import conversation_store
+    key, name = '', ''
+    if action != 'new':
+        row = Conversation.objects.filter(
+            user=user, surface='web', pk=discussion_id if str(discussion_id).isdigit() else 0).first()
+        if row is None:
+            return {'error': f"Aucune discussion {discussion_id} : list_my_discussions les liste."}
+        key, name = row.thread_key, row.title
+        if action == 'delete' and key == conversation_store.open_key(user):
+            # Ce tour s'y écrit : l'effacer sous lui perdrait la réponse qui l'annonce.
+            return {'error': f"« {name} » est la discussion ouverte dans le navigateur : elle s'efface "
+                             "par le bouton « Effacer » ou la commande /oublier."}
+    try:
+        opened = conversation_store.act_on_thread(user, action, key, title)
+    except ValueError as exc:
+        return {'error': str(exc)}
+    done = {'done': True, 'title': title if action == 'rename' else name}
+    # `action: discussion` : le chat web suit, sa réponse écrite (`applyActions`).
+    return ({**done, 'action': 'discussion', 'thread': opened} if action in ('new', 'open')
+            else {**done, 'action': action})
+
+
 # ── Les pages du COMPTE, lues (2026-10-14, demande de Fabien) ──────────────────────────────
 # Chaque outil lit la BRIQUE de sa page, jamais une requête recopiée : ce que l'assistant dit est
 # ce que la page montre. Tous transverses (`TOOL_APP_OVERRIDE` : aucune app ne les garde),
@@ -7134,6 +7202,8 @@ TOOL_REGISTRY = {
     # `get_my_access` n'ÉLARGIT aucun droit : il DIT la décision que `accessible()` prend déjà.
     'get_my_access':    get_my_access,
     'list_my_memories': list_my_memories,
+    'list_my_discussions': list_my_discussions,
+    'manage_my_discussion': manage_my_discussion,
     # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
     'get_my_page_errors': get_my_page_errors,
     # …et les autres pages du compte, chacune par la brique de sa page (2026-10-14).
@@ -7339,6 +7409,8 @@ TOOL_APP_OVERRIDE = {
     # Les pages du COMPTE, lues (2026-10-14) : sur le compte de l'appelant, comme leurs pages —
     # qui ne relèvent d'aucune app (`login_required` seul). Refus des non-identifiés dans les corps.
     'get_my_calendar':       None,
+    'list_my_discussions':   None,
+    'manage_my_discussion':  None,
     'list_my_notifications': None,
     'list_my_shares':        None,
     # La SUPERVISION (2026-12-02) : transverse — ce qui attend le compte, tous domaines ; chaque
@@ -9292,6 +9364,8 @@ ROUTE_TOOLS = {
     'common:api_operations_run': 'dev_run_operation',
     'common:api_supervision_decide': 'decide_pending',
     'common:api_operations_jobs': 'dev_list_jobs',
+    # The browser's discussions (2026-12-04) : both sides call `conversation_store.act_on_thread`.
+    'ai_chat_threads': 'manage_my_discussion',
     # The domain of an app page (2026-11-12) : `open_page(page, domain=…)` keeps it for the account.
     'common:api_page_domain': 'open_page',
     # A step of the origin card from a selection of its derived cards (2026-11-16) : the tool posts
