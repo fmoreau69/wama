@@ -3041,7 +3041,7 @@ def pip_spec_error(spec: str):
 #
 # POURQUOI (2026-09-15, installation du SDK `mcp`) : la simulation de `mcp==1.30.0` voulait
 # monter `starlette` 0.46.2 → 1.6.0 (via `sse-starlette`), alors que `fastapi` 0.115 exige
-# `starlette<0.47` — et `fastapi` porte `gradio`, `vibevoice`, `inference`, `imaginAIry`.
+# `starlette<0.47` — et `fastapi` porte `gradio`, `vibevoice`, `inference`.
 # Épingler `starlette==0.46.2` suffit : pip retient alors `sse-starlette` 3.0.3, sans autre
 # effet. Mais ce pin n'avait AUCUN chemin : la route n'acceptait qu'UN spécificateur, et le
 # champ `constraints` du manifeste — projeté au registre — n'était lu par personne.

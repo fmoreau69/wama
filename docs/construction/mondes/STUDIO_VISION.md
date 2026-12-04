@@ -59,6 +59,7 @@ comme depuis n'importe quelle file.
 Conséquences :
 - L'app **« Monteur »** est **automatiquement un nœud du studio** (via `APP_CATALOG`/`studio-nodes`)
   **et** utilisable **standalone** (sa page). File/batch/inspecteur/card = offerts par la coque commune.
+- ⏳ Il vient APRÈS l'app Editor, dont il hérite (décision du 2026-12-01) : dossier au `ROADMAP §34`.
 - **Un seul Monteur, avec des MODES** (pas deux apps d'emblée) :
   - mode **clip musical** (piloté rythme : BPM + dynamique, moteur de `MusicVideoGenerator`) ;
   - mode **narratif** (court-métrage / documentaire scientifique : scénario, storyboard, voix off, B-roll).

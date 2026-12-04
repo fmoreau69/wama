@@ -47,7 +47,7 @@ def _image_backend_for(model_key: str, user=None):
     porte commune (`backend_instance_for_key`, une par classe, gardée d'une tâche à l'autre, sa clé
     de catalogue posée). Jusqu'au 2026-12-03 l'imager gardait son propre registre de backends, qui
     nommait quatre classes et ne servait plus qu'à partager l'instance de `DiffusersBackend` ; son
-    repli (imaginairy) est déprécié et n'est plus importable. Rien de résolu : l'arrêt est DIT,
+    repli (imaginairy) est retiré (R287). Rien de résolu : l'arrêt est DIT,
     quelle que soit la source du modèle — jamais un backend « par défaut ». `user` : sa clé d'accès,
     pour un modèle servi par un fournisseur."""
     from wama.common.backends.manager import (ModelNotServed, backend_for_key,

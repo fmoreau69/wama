@@ -385,16 +385,8 @@ WAN_MODELS = {
 STABLE_DIFFUSION_MODELS = {
     'stable-diffusion-v1-5': {
         'model_id': 'stable-diffusion-v1-5',
-        # Le CHEMIN RÉEL, et non « un des deux » (question Fabien, 2026-09-06). Deux backends
-        # déclarent servir ce modèle — `DiffusersBackend` (moteur `diffusers`) et
-        # `ImaginAiryBackend` (moteur `imaginairy`, déprécié et plus importable) : c'est le moteur
-        # DÉCLARÉ ci-dessous qui tranche, comme pour tout modèle (le registre d'app et son ordre
-        # de repli ont disparu le 2026-12-03).
-        #
-        # ⚠ Sur ses 4 modèles déclarés, imaginairy n'en sert plus qu'UN au catalogue :
-        # `openjourney-v4`, `dreamlike-art-2` et `stable-diffusion-2-1` ont été retirés comme
-        # obsolètes (cf. AGENTS.md §Supprimés). Sa liste `SUPPORTED_MODELS` est donc périmée
-        # aux trois quarts — signalé, pas corrigé : retirer un backend est une décision.
+        # Le moteur DÉCLARÉ tranche, comme pour tout modèle (le registre d'app et son ordre de repli
+        # ont disparu le 2026-12-03, le second backend qui disait servir ce modèle, imaginairy, le 04/12).
         'engine': 'diffusers',
         'platform_ref': 'huggingface:stable-diffusion-v1-5/stable-diffusion-v1-5',
         'type': 'image',

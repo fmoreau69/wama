@@ -81,9 +81,6 @@ FLUX_GGUF_PRECISION = LoadPrecision('Q8_0', quantized=('transformer',), library=
 class DiffusersBackend(ImageGenerationBackend):
     """
     Image generation backend using Hugging Face Diffusers.
-
-    This is the recommended backend for Python 3.12+ as it doesn't
-    have the compatibility issues that ImaginAiry has.
     """
 
     # Dépendances DÉCLARATIVES (contrat commun). bitsandbytes n'y est PAS : import

@@ -168,7 +168,7 @@ class ImageGenerationBackend(BaseModelBackend):
     SUPPORTED_MODELS: dict = {}
 
     #: Tous les moteurs d'image et de vidéo LISENT la graine (`GenerationParams.seed`, mesuré le
-    #: 2026-10-22 sur les dix classes : diffusers, flux2-klein, qwen-image, imaginairy, supra2,
+    #: 2026-10-22 sur chaque classe : diffusers, flux2-klein, qwen-image, supra2,
     #: cogvideox, ltx, mochi, wan, hunyuan) : la fiche le dit (`params` ∋ `seed`).
     reads_seed = True
 

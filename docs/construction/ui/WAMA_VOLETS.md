@@ -136,6 +136,8 @@ utilisateurs · matrice d'accès · connexion (×2) · validation d'inscription 
 > ⏳ La page des APPS attend le point 3 : aucun rôle n'y DÉPOSE de proposition (le rôle `app`
 > écrit un fichier, d'où l'app naît au bac à sable), et « Valider » tel quel projetterait au
 > catalogue une app sans code — le geste est à définir avec son cycle de vie.
+> ⏳ *Relevé du 2026-12-04* : PROMOUVOIR une app n'est toujours pas construit — ce qui existe, ce qui manque et
+> l'ordre : `ROADMAP §29`, étape 5.
 > ⏳ La FICHE schéma-driven du volet (l'autre moitié du point 1) vient avec le point 2 : c'est la
 > fiche des librairies, avec leurs actions, qui la demande.
 > ⏳ L'assistant n'a pas d'outil pour lire ou trancher la file (`tool_api`) — manque antérieur.

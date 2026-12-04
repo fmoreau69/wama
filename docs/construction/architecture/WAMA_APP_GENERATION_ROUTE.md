@@ -9015,7 +9015,8 @@ de mots et une piste d'oculométrie).
 >   2026-11-07 (interrupteur `generate_audio`, activé par défaut) ; activé, son échec fait l'échec de
 >   la card (décision du même jour).
 >
-> **Suite, le même soir** (réponse de Fabien) — décidé, rien de construit :
+> **Suite, le même soir** (réponse de Fabien) — décidé, rien de construit (tout ce qu'il faut reprendre à la
+> création de l'app Editor est rassemblé au `ROADMAP §34`) :
 > - *Deux apps* : l'Editor (média seul : image, vidéo, son ; ses calques, ses effets, sa coupe, un
 >   montage rapide) puis le Monteur / Movie Maker, qui en hérite (« si on veut les réunir
 >   ultérieurement, on pourra toujours le faire, le code est principalement commun »). Le document

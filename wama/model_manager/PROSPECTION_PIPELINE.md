@@ -6022,8 +6022,7 @@ pour la seule clé `enhancer:resemble` et « Rapide » pour tout le reste, Voice
 (`_audio_card.html:43`) — à remplacer par une règle commune des puces : masquer un réglage que le
 moteur ne lit pas (`cap_from` « reads », déjà déclaré au schéma).
 
-**⏳ Décision de Fabien** : retirer `imaginairy_backend.py` — plus aucun appelant, sa librairie ne
-s'importe plus.
+✅ `imaginairy_backend.py`, sans appelant, est retiré avec sa librairie (2026-12-04, `REMOVAL_LEDGER R287`).
 
 ### Session du 2026-12-04 — LightOnOCR-3-4B installé par la route, les OCR remesurés sur du manuscrit
 
@@ -6035,6 +6034,11 @@ Parti de deux pages manuscrites de Fabien que « auto » faisait lire par glm-oc
   servir : il avait reçu la consigne commune, la famille LightOnOCR exige une consigne vide.
 - **Installé** : `lightonai/LightOnOCR-3-4B` par Ollama, depuis `richardyoung/LightOnOCR-3-4B-GGUF`
   (`Q8_0`, projecteur `mmproj` au dépôt ; 5,2 Go). `plan_model_integration` : rien ne reste dû.
+  *Pourquoi pas le dépôt officiel* (question de Fabien) : `lightonai/LightOnOCR-3-4B` ne publie que ses poids
+  d'origine (`safetensors`, 9,1 Go), qu'Ollama ne lit pas, et nos OCR de ce type passent par Ollama
+  (`glm_ocr_backend`). Ce sont donc les poids de l'éditeur, convertis par un tiers et réduits à 8 bits.
+  ⏳ Prendre l'officiel demande un backend `transformers`, par la route ; à mesurer contre celui-ci, sur
+  les mêmes pages, avant de choisir.
 - **Défaut de la route trouvé en l'installant** : le choix d'une variante remplaçait `prospect.spec`, le
   descripteur dont les choix se tirent. La même demande répondait « choix inconnu » au lieu de « déjà en
   cours », un téléchargement raté ne se reprenait plus, et l'on ne revenait plus aux poids pleins.
@@ -6158,9 +6162,11 @@ Tenu par `tests_install_history.TheAppWalkerTakesTheRouteTest`.
 **imaginairy, regardée avant d'y toucher** (Fabien : « vérifie ce qu'elle apporte à WAMA »). Version 15.0.0,
 MIT. L'appel de notre backend (`from imaginairy import imagine`) ne s'importe plus, la colorisation et la
 description d'image non plus ; le backend est `DEPRECATED`, sans appelant. Seule à exiger
-`click-help-colors`, `click-shell`, `jaxtyping`, `kornia`, `open-clip-torch`, `optimum-quanto`, `spandrel` et
-`torchdiffeq`, qu'aucun code de WAMA n'importe.
+`click-help-colors`, `click-shell`, `jaxtyping`, `kornia`, `open-clip-torch`, `optimum-quanto` et `spandrel`,
+qu'aucun code de WAMA n'importe (`torchdiffeq`, cité ici d'abord, sert à SAM-Audio, qui le déclare).
 Ce qu'elle fait et que WAMA fait déjà avec des modèles plus récents : image depuis un texte ou une image,
 agrandissement, visages, description, masques par texte, profondeur, vidéo. Ce que WAMA n'a pas : la liste est
-au `ROADMAP §7b`, à reprendre par Diffusers (déjà installé, ses pipelines de retouche et de ControlNet
-compris), pas par elle. ⏳ **Retrait du backend et de la librairie : décision de Fabien.**
+au `ROADMAP §34.2` (app Editor), à reprendre par Diffusers (déjà installé, ses pipelines de retouche et de
+ControlNet compris), pas par elle. ✅ **Retirée le même jour, accord de Fabien** (`REMOVAL_LEDGER R287`) : le
+backend, la librairie des deux environnements par `uninstall_library`, sa ligne au registre, son manifeste.
+Les sept paquets qu'elle seule exigeait restent installés : la route ne retire que le paquet nommé.

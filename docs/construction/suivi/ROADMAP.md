@@ -1635,14 +1635,8 @@ quand l'app Converter sera reprise.
 - ProPainter : référence open source pour l'outpainting vidéo
 - Paramètres : direction d'extension (gauche/droite/haut/bas), ratio, prompt optionnel
 
-⏳ **Capacités d'image encore absentes de WAMA** (relevées le 2026-12-04 en regardant ce qu'apportait la
-librairie imaginairy — intentions, à reprendre par Diffusers, déjà installé) :
-- retoucher une ZONE d'une image (le masque vient déjà de SAM3 ou d'un texte) ;
-- guider une image par une pose, des contours ou une profondeur (ControlNet ; la profondeur est déjà
-  calculée par l'anonymizer) ;
-- coloriser une photo en noir et blanc ;
-- panoramas et motifs qui se répètent sans raccord.
-L'interpolation d'images (ralenti) est déjà prévue plus haut (phase 10, RIFE).
+⏳ **Autres capacités d'image encore absentes de WAMA** (retouche d'une zone, ControlNet, colorisation,
+panoramas) : la liste vit au §34.2, avec le dossier de l'app Editor.
 
 ---
 
@@ -9383,6 +9377,29 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      `tests_pronunciations`, `media_library/tests/tests_prompt_keywords`.
 5. ⏳ *(2026-11-10 : `apps` et `ui_bricks` toujours au budget `TO_CARRY`)* Les briques UI d'utilisateur et les jumelles : la provenance déclarée, et la promotion par
    déplacement vers `common/`.
+   **Relevé du 2026-12-04 (question de Fabien : « je croyais qu'on avait géré la promotion d'une app du
+   bac à sable au commun ») : DÉCIDÉE, pas construite.** Ce qui existe et qui y ressemble : la promotion des
+   lignes d'auteur (étapes 4 et 6a : skills, thèmes, modèles, prononciations, mots-clés, manifestes) et
+   l'ouverture d'une app du bac à sable à d'autres développeurs (`accounts.AccessGrant`,
+   `request_app_access` / `grant_app_access`). Pour une app, rien : `app_sandbox` n'a pas d'action de
+   promotion, `access_requests.promotion_family` n'admet que des lignes de catalogue, `apps` est au budget
+   `TO_CARRY` (`tests_registry_provenance`). Le parcours voulu est celui du 2026-11-07 (`WAMA_VOLETS.md`,
+   « Décisions de Fabien », point 3) : valider au volet → installer au bac à sable → PROMOUVOIR, en
+   choisissant les rôles qui y accèdent.
+   *Déjà là, à ne pas réécrire* : `write_back_app` projette les facettes d'un manifeste dans les registres
+   du code et ses rôles dans `AppAccessPolicy` ; `app_sandbox._rename_text` renomme un paquet ; la demande, la
+   réponse et la supervision d'une promotion (`access_requests`, `pending_kinds`).
+   *Ce qui manque*, dans l'ordre où on le rencontre :
+   1. le GESTE (page des applications, administrateur) et sa demande par un développeur ;
+   2. le paquet définitif : `writer_01` → `writer` (nom, tables, routes, gabarits, statiques, dossier des
+      médias), ses entrées aux registres, sa glu — aujourd'hui hors de git (`.gitignore`, `wama/*_NN/`) — versionnée ;
+   3. les cards déjà faites dans l'app d'essai : les emporter ou non (⏳ décision de Fabien) ;
+   4. l'accès par rôle à la place du droit propre au bac à sable ; la provenance « Système », l'auteur gardé ;
+   5. le retrait de l'app d'essai, la relance, et les contrôles d'une app réelle (grille, tests génériques,
+      outils de l'assistant, nœud du Studio).
+   Du code entre dans le dépôt : le geste PRÉPARE et contrôle, le commit reste humain.
+   *Premiers cas* : `translator_01` et `writer_01`, les deux apps nées d'un manifeste. Les dix autres `_NN` sont
+   des jumelles : les promouvoir voudrait dire REMPLACER l'app d'origine, un autre geste, non décidé.
 6. 🔄 La pastille et la facette. *(2026-11-10 : la pastille existe sur les lignes d'auteur, `ownership.provenance_of` ; ⏳ sur chaque card du catalogue, et la facette « mes / système / partagés ».)*
    - **6a. ✅ « Demander la promotion » (2026-10-20, demande de Fabien), avancé avant la
      pastille.** L'état est celui de `Manifest.promotion_requested_at` (étape 2 : *privé est une
@@ -10320,3 +10337,72 @@ conditions d'Europe PMC ; jeton d'ISTEX ; API actuelle de scanR ; ~~budget d'Ope
 « articles » de Hugging Face ; lequel des modèles de
 vecteurs classe le mieux un corpus scientifique français + anglais (aucune comparaison publiée
 trouvée : mesure locale).
+
+---
+
+## 34. App **Editor** (média : image, vidéo, son) — dossier de création (ouvert le 2026-12-04, demande de Fabien) 💡
+
+> Fabien : « on a le projet d'ajouter des plugins et librairies d'effets qui combleront les manques via
+> l'app Editor. Je veux bien que tu consignes tout ça pour ne rien oublier à la création de l'app Editor. »
+>
+> **Rien n'est construit.** Ce dossier RASSEMBLE : une décision vit là où elle a été prise, et ce dossier y
+> renvoie. À lire en entier avant d'écrire le manifeste de l'app. ⚠ L'« Editor » d'octobre (documents) est
+> devenu le **Writer** (§21) : ici, il ne s'agit que de médias.
+
+### 34.1 Ce qui est décidé (domicile : `WAMA_APP_GENERATION_ROUTE.md` §10.7.6, 2026-12-01)
+
+- Deux apps : l'Editor (calques, effets, coupe, montage rapide), puis le Monteur / Movie Maker, qui en hérite
+  (`STUDIO_VISION`). Le document reste au Writer.
+- Un **effet** est une FONCTION du catalogue, déclarée une fois. Une card d'effet, sans fichier, s'ajoute dans
+  n'importe quelle app ; ses ports disent ce qu'elle traite (image, vidéo, son) ; elle agit sur une card, ou sur
+  tout ce qui est sous elle dans un lot.
+- Une **librairie** d'effets s'installe par la route (`library`) et offre des fonctions. Un **plugin** est un fichier
+  ajouté par l'utilisateur (VST3, LV2, LUT…), chargé par une librairie hôte : kind `plugin`,
+  `WAMA_MANIFEST_SPEC` §6bis. L'environnement qu'il lui faut (Linux, Windows) se déclare.
+- Le résultat se voit EN DIRECT pendant le réglage, quitte à baisser la qualité le temps du traitement.
+- Réglage automatique d'abord, à la main ensuite — la règle de tout WAMA.
+- Ordre : désactiver une card (✅ cards dérivées), extraire une séquence en card, synchroniser, puis les effets.
+
+### 34.2 Les manques à combler
+
+| manque | piste | déjà noté |
+|---|---|---|
+| retoucher une ZONE d'une image (le masque vient de SAM3 ou d'un texte) | Diffusers, déjà installé | §17bis le met aussi au Detector |
+| élargir le cadre | Diffusers ; LaMa pour un fond simple | §7b |
+| guider une image par une pose, des contours, une profondeur | ControlNet par Diffusers ; la profondeur est déjà calculée par l'anonymizer | — |
+| coloriser une photo en noir et blanc | modèle à chercher (rôle `scout`) | — |
+| panoramas, motifs qui se répètent sans raccord | Diffusers | — |
+| ralenti, accéléré | RIFE ; à défaut le filtre `minterpolate` de ffmpeg | §7 (phase 10) |
+| stabiliser une vidéo | filtres `vidstab` de ffmpeg | `ROUTE` §10.7.6 |
+| couleurs : réglages, LUT | filtres `lut3d`, `colorbalance` de ffmpeg | `ROUTE` §10.7.6 |
+| transitions, fond vert, incrustation | filtres `xfade`, `chromakey` de ffmpeg | `STUDIO_VISION` |
+| sous-titres incrustés ou en piste | ffmpeg | §8 |
+| retoucher une vidéo par une consigne | LiveEdit et ses concurrents, à comparer | « LiveEdit — retouche VIDÉO par instruction » |
+| synchroniser deux sons | brique commune, par corrélation | `ROUTE` §10.7.6 |
+
+Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
+pas par elle qu'on les reprendra.
+
+### 34.3 Ce que WAMA a déjà — à employer, pas à réécrire
+
+- La coupe virtuelle d'une entrée et son graphe ffmpeg en un seul encodage (`common/utils/media_cut.py::cut_graph`),
+  le process de sortie commun (`services/output_process.py`), la désactivation d'une card
+  (`services/card_activity.py`), le mixage en direct (`wama-stem-mix.js`), l'axe comme seule horloge et les pages
+  d'édition déclarées (`surfaces.py`), le registre des fonctions (`common/catalog/function_catalog.py`).
+- **Mesuré le 2026-12-04 sur la machine** : le ffmpeg de WSL porte déjà les filtres du tableau, et trois
+  HÔTES de plugins : `lv2` et `ladspa` (son), `frei0r` (image). Une première série d'effets ne demande donc
+  aucune librairie nouvelle. Il n'a pas d'hôte VST : celui-là est à choisir.
+- `kornia` (filtres d'image sur la carte graphique) est resté dans l'environnement après imaginairy, sans être au
+  registre : si un effet s'en sert, l'y inscrire par la route, sinon elle partira au prochain ménage.
+
+### 34.4 À décider ou à chercher avant de commencer (Fabien)
+
+1. Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des
+   participants (modification tracée). Une même fonction peut servir les trois.
+2. La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (`ROUTE` §10.7.6).
+3. Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
+   vérifiée d'abord.
+4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).
+5. Le relevé des traitements communs à inscrire au registre des fonctions, demandé le 2026-12-01.
+6. L'app naîtra au bac à sable par la route d'une app de zéro (`ROUTE` §10.5) : sa mise en service demande la
+   promotion d'une app, qui n'existe pas encore (§29, étape 5).

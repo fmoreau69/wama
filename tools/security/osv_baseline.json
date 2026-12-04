@@ -178,10 +178,6 @@
     "GHSA-65pc-fj4g-8rjx",
     "PYSEC-2026-215"
    ],
-   "imaginairy==15.0.0": [
-    "GHSA-x5xw-28w4-53j5",
-    "PYSEC-2026-1458"
-   ],
    "json_repair==0.57.1": [
     "GHSA-xf7x-x43h-rpqh"
    ],
@@ -610,10 +606,6 @@
    "idna==3.11": [
     "GHSA-65pc-fj4g-8rjx",
     "PYSEC-2026-215"
-   ],
-   "imaginairy==15.0.0": [
-    "GHSA-x5xw-28w4-53j5",
-    "PYSEC-2026-1458"
    ],
    "json_repair==0.57.1": [
     "GHSA-xf7x-x43h-rpqh"

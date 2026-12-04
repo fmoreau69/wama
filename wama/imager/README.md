@@ -5,7 +5,7 @@ avec fichiers de référence, mots-clés imposés, enrichissement de prompt ✨ 
 
 > ⚠ Réécrit le 2026-08-27 — l'ancien README décrivait l'ère imaginAIry (2025) : « Imager utilise
 > imaginAIry », modèles OpenJourney/Dreamlike/SD 1.5-2.1, cache `~/.cache/imaginairy/`. Tout cela
-> est périmé : imaginAIry n'est plus qu'un backend parmi d'autres, ces modèles ont été retirés, et
+> est périmé : imaginAIry est retirée (2026-12-04, `REMOVAL_LEDGER R287`), ces modèles aussi, et
 > les poids vivent sous `AI-models/` (`MODEL_PATHS` de `settings.py`).
 
 ## Architecture réelle : des backends interchangeables
@@ -25,7 +25,6 @@ un modèle que rien ne sert arrête la card en le disant. *(2026-12-03 : le regi
 | `qwen_image_backend`, `flux2_klein_backend` | images spécialisées (édition, logos) |
 | `wan_video_backend`, `ltx_video_backend`, `cogvideox_backend`, `mochi_backend` | **vidéo** (t2v, i2v) |
 | `hunyuan_video_backend` | vidéo — **déclaré `DEPRECATED`** (aucun modèle HunyuanVideo au catalogue, conservé comme exemple : `hunyuan_video_backend.py:132`) |
-| `imaginairy_backend` | **déclaré `DEPRECATED`** — plus aucun appelant, librairie non importable |
 
 **Sources vivantes — ne pas recopier de listes de modèles ici** (elles dérivent, c'est ce qui a
 tué l'ancien README) :

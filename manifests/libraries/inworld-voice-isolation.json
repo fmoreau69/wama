@@ -19,6 +19,7 @@
       "author": "Inworld AI",
       "license": "Apache-2.0",
       "repository": "https://github.com/inworld-ai/voice-isolator",
+      "role": "engine",
       "summary": "Inworld Voice Isolator: 48 kHz full-band voice isolation, offline or streaming, that preserves speaker timbre.",
       "version": "1.0.0"
     },
