@@ -114,7 +114,7 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
 
     def test_a_reads_binding_reads_a_list_of_settings_or_a_boolean(self):
         """« reads » greys a setting the chosen model does not read: the capability must be the
-        list of settings an engine reads (`params`) or a boolean `supports_*` — a numeric limit
+        list of settings an engine reads (`params`) or a boolean of the vocabulary — a numeric limit
         would grey nothing, or everything, without a word."""
         reads = [(app, p) for app, _attr, _schema, p in _declared_bindings()
                  if p['cap_from'].get('mode') == 'reads']
@@ -122,8 +122,8 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
         for app, p in reads:
             with self.subTest(app=app, param=p['name']):
                 capability = p['cap_from']['capability']
-                self.assertTrue(capability == 'params' or capability.startswith('supports_'),
-                                capability)
+                self.assertTrue(capability == 'params'
+                                or CANONICAL_CAPABILITIES[capability].startswith('bool'), capability)
 
 
 class TheSizesRouteServesTheModelsSizesTest(TestCase):

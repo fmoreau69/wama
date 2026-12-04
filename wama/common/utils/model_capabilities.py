@@ -143,6 +143,8 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     #: (une phrase rendue en un fichier) — déclaré par la classe avec sa date (`first_audio_s`).
     "first_audio_s":       "float — délai mesuré avant le premier son (TTS, service vocal)",
     "supports_vad_filter":  "bool — filtre de parole (VAD) avant de transcrire, réglage `vad_mode` (ASR)",
+    "supports_clean_mode": "bool — le moteur rend, sur demande (`clean_mode`), un texte ÉDITÉ plutôt que verbatim (ASR)",
+    "stems_by_query":       "bool — le séparateur rend les pistes qu'on lui NOMME, et non une liste fixe (pistes séparées)",
     "supports_score_planning": "bool — le moteur écrit une partition AVANT de la jouer (`plan_score`), en un process séparé du rendu (musique)",
     "supports_text_positions": "bool — l'OCR rend la boîte de chaque ligne et de chaque mot (`read_lines`), pas seulement le texte (OCR)",
     #: Fait du MODÈLE (pas du moteur : un même moteur peut servir un modèle qui chante et un qui
