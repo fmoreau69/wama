@@ -411,6 +411,8 @@ def _job_summary(state: dict) -> str:
         for key, step in integration_step(state['outputs']).items():
             lines.append(f"Route d'intégration de {key} — étape suivante : {step['next_step']} "
                          f"→ {step['human_gesture']}")
+            if step.get('followed'):
+                lines.append("WAMA mène cette route : la décision prise, l'étape d'après part seule.")
     if state['status'] != 'done' or not lines:
         tail = [line for line in (state.get('log_tail') or '').splitlines()
                 if line.strip() and 'Warning' not in line and 'warn(' not in line][-6:]
@@ -512,16 +514,21 @@ def notify_finished_jobs() -> int:
 def start_job_watcher() -> None:
     """Le veilleur des fins de tâche, dans le process du serveur de développement — celui qui
     POSSÈDE les tâches (`run_mcp_server --surface dev`). Un fil démon ; une erreur n'arrête pas
-    la ronde suivante."""
+    la ronde suivante. La même ronde fait avancer les routes de modèles menées (`dev_routes`)."""
     import threading
     import time
+
+    from wama.common.services.dev_routes import advance_model_routes
 
     def watch():
         while True:
             try:
-                notify_finished_jobs()
-            except Exception:
-                logger.exception("[dev_tools] ronde du veilleur en échec")
+                for gesture in (notify_finished_jobs, advance_model_routes):
+                    try:
+                        gesture()
+                    except Exception:
+                        logger.exception("[dev_tools] ronde du veilleur en échec (%s)",
+                                         gesture.__name__)
             finally:
                 from django.db import connection
                 connection.close()
@@ -912,7 +919,10 @@ def integration_step(outputs) -> dict:
                 logger.debug('[dev_tools] étape de la route illisible pour %s', key, exc_info=True)
                 continue
             steps[key] = {'next_step': plan.get('next_step'),
-                          'human_gesture': plan.get('human_gesture')}
+                          'human_gesture': plan.get('human_gesture'),
+                          # Menée par WAMA : l'étape suivante n'est pas à lancer (2026-12-04).
+                          **({'followed': True}
+                             if (plan.get('followed') or {}).get('status') == 'active' else {})}
     return steps
 
 

@@ -23,6 +23,8 @@ Method, in this order:
    `plan_model_integration(model)`: its `remaining` lists every step still due (manifest, library
    of the engine, backend, trial, app) and `next_step` the one to do now. Tell the user the whole
    list BEFORE they install, so that « installed » is never taken for « usable ».
+   When they want it USABLE, `follow_model_route(model_key)` makes WAMA run those steps one after
+   the other: only the administrator's « Valider » remains, and each one starts the next step.
 
 When a model is installed but `not_runnable`, making it run is DEVELOPMENT: load the `dev`
 competence, which holds WAMA's integration route (manifest, library, backend, each validated).

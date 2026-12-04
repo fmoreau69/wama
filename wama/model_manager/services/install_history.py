@@ -38,6 +38,7 @@ VIA_LABELS = {
     'app_requirements': 'prérequis d’une app',
     'cli': 'ligne de commande',
     'backbone': 'dorsale d’un autre modèle',
+    'route': 'route d’un modèle menée par WAMA',
 }
 
 #: Contre quoi un pilote a vérifié ce qu'il a posé — le vocabulaire de `detail['verified']`

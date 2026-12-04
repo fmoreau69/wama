@@ -1554,3 +1554,46 @@ class InstallEvent(models.Model):
         et son motif à écrire, et il ne s'écrit que par le journal (`install_history`)."""
         from .services.install_history import close_interrupted
         close_interrupted(self.pk, message)
+
+
+class ModelRouteRun(models.Model):
+    """
+    La ROUTE d'un modèle que WAMA mène lui-même, étape après étape (2026-12-04, décision de Fabien :
+    « une route d'installation complète par trigger qui enchaîne les étapes »).
+
+    Ce que la ligne garde est la DEMANDE (qui, quand) et ce qui a déjà été joué ; l'état du modèle,
+    lui, ne s'y recopie pas : il se lit à chaque ronde (`tool_api.plan_model_integration`). C'est ce
+    qui fait repartir la route après un « Valider », d'où qu'il vienne. Une ligne par modèle : une
+    nouvelle demande reprend la même. Écrite par `services/route_run.py`, jamais ailleurs.
+    """
+
+    STATUS_ACTIVE = 'active'
+    STATUS_DONE = 'done'
+    STATUS_STOPPED = 'stopped'
+    STATUS_CHOICES = [(STATUS_ACTIVE, 'Menée'), (STATUS_DONE, 'Terminée'),
+                      (STATUS_STOPPED, 'Arrêtée')]
+
+    #: La clé demandée (`proposed:*` pour un candidat qui s'installe), remplacée par celle du
+    #: catalogue une fois le modèle installé.
+    model_key = models.CharField(max_length=255, unique=True)
+    requested_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                     blank=True, related_name='model_route_runs')
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_ACTIVE,
+                              db_index=True)
+    #: Où en est la route, en clair : ce qu'elle joue, ce qu'elle attend, pourquoi elle s'est arrêtée.
+    step = models.TextField(blank=True, default='')
+    #: L'étape machine EN COURS ({do, role, job_id | library, at}), {} sinon.
+    current = models.JSONField(default=dict, blank=True)
+    #: Les étapes déjà jouées, avec leur issue — ce qui empêche d'en rejouer une sans geste humain.
+    history = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField()
+    #: Dernière ronde du serveur de développement ; vide = il n'a pas encore pris la demande.
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Route de modèle menée"
+        verbose_name_plural = "Routes de modèles menées"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.model_key} : {self.get_status_display()}"

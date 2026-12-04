@@ -913,6 +913,17 @@ MECHANISMS = (
                        # `request_library_action` → tâche → les pilotes de la ligne de commande.
                        'wama/model_manager/static/model_manager/js/library-catalog.js',
                        'wama/model_manager/tests/tests_library_actions.py')),
+    Mechanism('model_route_run', "Route d'un modèle menée de bout en bout",
+              "Une demande, et WAMA enchaîne les étapes machine de la route d'un modèle (rôle "
+              "`model`, librairie du moteur, rôle `backend`) jusqu'à ce qu'il serve ; un « Valider », "
+              "d'où qu'il vienne, fait partir la suivante (2026-12-04). Le plan rend le geste en "
+              "donnée (`plan_model_integration` → `action`), ce module garde la demande et décide "
+              "(`next_move` : lancer, attendre, s'arrêter, finir), la ronde du serveur de "
+              "développement exécute (`dev_routes.advance_model_routes`). Jamais une validation, "
+              "jamais une étape rejouée sans effet, une étape à la fois",
+              'wama/model_manager/services/route_run.py', 'wama/model_manager/PROSPECTION_PIPELINE.md',
+              annexes=('wama/common/services/dev_routes.py',
+                          'wama/model_manager/tests/tests_route_run.py')),
     Mechanism('install_history', 'Journal des installations',
               "Date chaque installation et désinstallation (modèle, librairie) avec son issue et "
               "sa VOIE (model manager, assistant, marcheur d'app, ligne de commande), aux points "

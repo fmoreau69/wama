@@ -21,6 +21,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from wama.common.services import dev_tools
 
@@ -313,7 +314,9 @@ class IntegrationStepTravelsWithTheOutputTest(TestCase):
         AIModel.objects.create(model_key=self.KEY, name='Unserved', model_type='music',
                                source='huggingface', is_downloaded=True, is_available=True,
                                capabilities={'task': 'text-to-music'},
-                               composition={'runtime': {'engine': 'no_such_engine_2026'},
+                               # `graphlib` : sa librairie est là, aucun backend ne le porte —
+                               # l'étape due est le backend (une librairie absente passe avant).
+                               composition={'runtime': {'engine': 'graphlib'},
                                             'components': [{'role': 'model', 'pattern': '*.pt'}]})
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(__import__('shutil').rmtree, self.root, True)
@@ -335,6 +338,11 @@ class IntegrationStepTravelsWithTheOutputTest(TestCase):
                                      'human_gesture': plan['human_gesture']}}, step)
         self.assertIn('backend', plan['human_gesture'])
         self.assertEqual(step, read['integration_route'])
+        # Menée par WAMA (2026-12-04), l'étape suivante part seule : la sortie le dit.
+        from wama.model_manager.models import ModelRouteRun
+        ModelRouteRun.objects.create(model_key=self.KEY, created_at=timezone.now())
+        with mock.patch.object(dev_tools, 'base_dir', return_value=self.root):
+            self.assertTrue(dev_tools.integration_step([relative])[self.KEY]['followed'])
 
     def test_an_output_about_no_model_carries_no_route(self):
         """Contre-épreuve : une glu, un manifeste de librairie — pas de route de modèle."""

@@ -365,7 +365,7 @@ class ThePagePreselectsTheServerRecommendationTest(SimpleTestCase):
     def test_the_page_reads_recommended_and_no_longer_its_own_threshold(self):
         page = (Path(__file__).resolve().parents[1] / 'templates' / 'model_manager'
                 / 'index.html').read_text(encoding='utf-8')
-        self.assertIn('mmVariantDialog(id, opts.options, opts.recommended, opts.after_install)', page)
+        self.assertIn('mmVariantDialog(id, opts.options, opts.recommended, opts.after_install, opts.can_follow)', page)
         # What the download does NOT do is said before the click (2026-12-03): the server's steps.
         self.assertIn('afterInstall.map(WamaApp.escapeHtml)', page)
         self.assertNotIn('o.disk_gb <= 20', page)

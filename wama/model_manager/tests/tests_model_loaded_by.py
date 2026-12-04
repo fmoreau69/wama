@@ -159,10 +159,38 @@ class LoadedByTest(TestCase):
         """2026-11-07 (ACE-Step) : le geste disait « écrire le backend » — l'assistant aurait écrit
         à la main ce que le rôle `backend` écrit et propose à la validation."""
         from wama.tool_api import plan_model_integration
+        # `graphlib` : un moteur dont la librairie est là, et qu'aucun backend ne porte.
+        self._row('unservedprobe:m', {'engine': 'graphlib'}, source='unservedprobe')
+        plan = plan_model_integration(None, 'unservedprobe:m')
+        self.assertIn('rôle `backend`', plan['human_gesture'])
+        self.assertIn('--catalog unservedprobe:m', plan['human_gesture'])
+        self.assertEqual(('role', 'backend'), (plan['action']['do'], plan['action']['role']))
+
+    def test_the_library_of_an_engine_without_backend_comes_before_its_backend(self):
+        """2026-12-04 : the plan sent to the `backend` role while the library of the engine was not
+        there — the role writes on the code of that library and plays its trial with it. Unknown : the
+        role that proposes it ; known : its install ; proposed : the administrator's decision."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.models import Library
+        from wama.tool_api import MODEL_ROUTE, plan_model_integration
+        labels = dict(MODEL_ROUTE)
         self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
-        gesture = plan_model_integration(None, 'unservedprobe:m')['human_gesture']
-        self.assertIn('rôle `backend`', gesture)
-        self.assertIn('--catalog unservedprobe:m', gesture)
+
+        def action():
+            plan = plan_model_integration(None, 'unservedprobe:m')
+            self.assertEqual(labels['library'], plan['remaining'][0], 'the step shown left has its gesture')
+            return plan['action']
+        self.assertEqual({'do': 'role', 'role': 'librarian',
+                          'args': {'dist': 'unserved_probe_engine'}, 'retry': False}, action())
+        waiting = SimpleNamespace(key='unserved-probe-engine')
+        for errors, expected in (([], 'decide'), (['sans version'], 'role')):
+            with mock.patch('wama.common.manifests.proposals.pending', return_value=[waiting]),                     mock.patch('wama.common.manifests.proposals.plan', return_value={'errors': errors}):
+                self.assertEqual(expected, action()['do'])
+        library = Library.objects.create(key='unserved-probe-engine')
+        self.assertEqual({'do': 'install_library', 'library': 'unserved-probe-engine'}, action())
+        Library.objects.filter(pk=library.pk).update(is_installed=True)
+        self.assertEqual('backend', plan_model_integration(None, 'unservedprobe:m')['action']['role'])
 
     def test_an_engine_whose_backend_does_not_name_the_model_joins_that_backend(self):
         """2026-11-17 (Fluid Speech) : sous le moteur `nemo`, la transcription a UN backend, qui ne
@@ -246,7 +274,7 @@ class LoadedByTest(TestCase):
         from django.contrib.auth import get_user_model
         from django.urls import reverse
         from wama.accounts.permissions import set_account_tier
-        self._row('unservedprobe:card', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
+        self._row('unservedprobe:card', {'engine': 'graphlib'}, source='unservedprobe')
         admin = get_user_model().objects.create_user('route_card_admin', password='x')
         set_account_tier(admin, 'admin')
         plain = get_user_model().objects.create_user('route_card_plain', password='x')

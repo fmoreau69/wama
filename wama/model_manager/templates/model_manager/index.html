@@ -1487,6 +1487,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!opts || !opts.success || !opts.choice || !(opts.options || []).length) {
             // Ce que le téléchargement ne fait PAS, dit avant le clic : la suite de la route.
             const after = (opts && opts.after_install) || [];
+            if (opts && opts.can_follow) {
+                mmVariantDialog(id, [], null, after, true);
+                return;
+            }
             if (!confirm('Installer ce modèle proposé ? Le téléchargement se fait en tâche de fond.'
                     + (after.length ? '\n\nIl apporte les POIDS. Pour que le modèle serve dans une app, '
                         + 'la route demande ensuite : ' + after.join(' ; ') + '. La fin de l’installation '
@@ -1494,10 +1498,12 @@ document.addEventListener('DOMContentLoaded', function() {
             mmProspectInstallPost(id, {});
             return;
         }
-        mmVariantDialog(id, opts.options, opts.recommended, opts.after_install);
+        mmVariantDialog(id, opts.options, opts.recommended, opts.after_install, opts.can_follow);
     }
 
-    function mmVariantDialog(id, options, recommended, afterInstall) {
+    // Sans poids à choisir (`options` vide), le même dialogue confirme l'installation. `canFollow` :
+    // ce serveur sait MENER la route (2026-12-04), la case la demande avec l'installation.
+    function mmVariantDialog(id, options, recommended, afterInstall, canFollow) {
         const old = document.getElementById('mmVariantModal');
         if (old) old.remove();
         // Présélection : l'option que le SERVEUR recommande (`prospector.recommended_option`, la
@@ -1534,26 +1540,32 @@ document.addEventListener('DOMContentLoaded', function() {
             <div class="modal-dialog modal-lg modal-dialog-scrollable">
               <div class="modal-content bg-body text-body-emphasis">
                 <div class="modal-header">
-                  <h5 class="modal-title"><i class="fas fa-scale-balanced me-2"></i>Quels poids installer ?</h5>
+                  <h5 class="modal-title"><i class="fas fa-scale-balanced me-2"></i>${options.length ? 'Quels poids installer ?' : 'Installer ce modèle ?'}</h5>
                   <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                  <p class="small text-muted mb-2">WAMA recommande l'option la plus précise qui tourne
+                  <p class="small text-body-secondary mb-2">${!options.length ? 'Le téléchargement se fait en tâche de fond.' : `WAMA recommande l'option la plus précise qui tourne
                   sur cette machine et tient sur la carte graphique ; une option grisée ne tournerait
                   pas ici (raison indiquée). Le téléchargement se fait en tâche de fond, dans le
                   dossier canonique du modèle. Une option « famille » est un AUTRE modèle que
                   l'auteur relie à celui-ci : le poids ne dit pas lequel est meilleur, sa fiche
-                  le dit — jamais recommandée d'office.</p>
+                  le dit — jamais recommandée d'office.`}</p>
                   ${(afterInstall || []).length ? `<p class="small mb-2">Le téléchargement apporte les
                   POIDS. Pour que le modèle serve dans une app, la route demande ensuite :
                   ${afterInstall.map(WamaApp.escapeHtml).join(' ; ')}. La fin de l'installation dit
                   l'étape suivante.</p>` : ''}
                   <div class="list-group">${rows}</div>
+                  ${canFollow && (afterInstall || []).length ? `<div class="form-check mt-3">
+                    <input class="form-check-input" type="checkbox" id="mmFollowRoute" checked>
+                    <label class="form-check-label" for="mmFollowRoute">Mener le modèle jusqu'à l'usage</label>
+                    <div class="small text-body-secondary">WAMA enchaîne les étapes suivantes. Il s'arrête
+                    pour ce qu'un administrateur doit Valider, et repart dès que c'est fait.</div>
+                  </div>` : ''}
                 </div>
                 <div class="modal-footer">
                   <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
                   <button type="button" class="btn btn-primary" id="mmVariantGo">
-                    <i class="fas fa-download me-1"></i>Installer la sélection</button>
+                    <i class="fas fa-download me-1"></i>${options.length ? 'Installer la sélection' : 'Installer'}</button>
                 </div>
               </div>
             </div>`;
@@ -1561,9 +1573,11 @@ document.addEventListener('DOMContentLoaded', function() {
         const modal = new bootstrap.Modal(el);
         el.querySelector('#mmVariantGo').addEventListener('click', function () {
             const checked = el.querySelector('input[name="mmVariantChoice"]:checked');
-            const o = options[parseInt((checked || {}).value || '0', 10)] || options[0];
+            const o = options[parseInt((checked || {}).value || '0', 10)] || options[0] || {};
+            const follow = el.querySelector('#mmFollowRoute');
             modal.hide();
-            mmProspectInstallPost(id, { variant_ref: o.ref, variant_file: o.file || undefined });
+            mmProspectInstallPost(id, { variant_ref: o.ref, variant_file: o.file || undefined,
+                                        follow: !!(follow && follow.checked) || undefined });
         });
         el.addEventListener('hidden.bs.modal', function () { el.remove(); });
         modal.show();
@@ -2283,6 +2297,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // (`api_model_route` → `plan_model_integration`, la lecture de la fin d'une installation et
     // d'un « Valider »). Lue à l'ouverture de la fiche d'un modèle local installé ; un compte qui
     // ne lit pas la file des propositions reçoit un refus, et la fiche reste telle qu'elle est.
+    const MM_ROUTE_URL = '{% url "model_manager:api_model_route" %}';
+
     async function mmShowRoute(host, m) {
         if (!m || m.is_proposed || m.execution === 'cloud' || !m.is_downloaded) return;
         const block = document.createElement('div');
@@ -2290,12 +2306,7 @@ document.addEventListener('DOMContentLoaded', function() {
         host.appendChild(block);
         let plan = null;
         try {
-            // ⚠ Adresse DÉRIVÉE d'une route que le serveur en service connaît déjà : ce gabarit est
-            // lu à chaud, et un `url` d'une route NEUVE rendrait la page en erreur jusqu'à la
-            // relance (leçon du 2026-11 : « gabarit lu à chaud en prod »).
-            const routeUrl = '{% url "model_manager:api_prospect_install_options" %}'
-                .replace('prospect/install/options/', 'model/route/');
-            const r = await fetch(routeUrl + '?model_id=' + encodeURIComponent(m.model_key));
+            const r = await fetch(MM_ROUTE_URL + '?model_id=' + encodeURIComponent(m.model_key));
             if (!r.ok) { block.remove(); return; }
             plan = await r.json();
         } catch (err) { block.remove(); return; }
@@ -2316,6 +2327,51 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? '<div class="mt-1"><span class="fw-semibold">Étape suivante :</span> '
                   + esc(plan.next_step || '') + ' — ' + esc(plan.human_gesture) + '</div>'
                 : '<div class="mt-1 text-body-secondary">Rien ne reste à faire.</div>');
+        mmRouteFollow(block, m, plan);
+    }
+
+    // MENER la route (2026-12-04) : WAMA joue les étapes machine l'une après l'autre ; un « Valider »
+    // fait partir la suivante. La page enregistre la demande, le serveur de développement la joue.
+    function mmRouteFollow(block, m, plan) {
+        const followed = plan.followed;
+        const led = !!(followed && followed.status === 'active');
+        if (!followed && !plan.action) return;
+        const line = document.createElement('div');
+        line.className = 'mt-2';
+        if (followed) {
+            const played = (followed.played || []).filter(Boolean);
+            line.innerHTML = '<div><span class="fw-semibold">' + (led ? 'WAMA mène cette route'
+                    : 'Route ' + WamaApp.escapeHtml((followed.status_label || '').toLowerCase()))
+                + ' :</span> ' + WamaApp.escapeHtml(followed.step || '') + '</div>'
+                + (played.length ? '<div class="text-body-secondary">Déjà joué : '
+                    + played.map(WamaApp.escapeHtml).join(' ; ') + '</div>' : '');
+        }
+        if (led || plan.action) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm mt-1 ' + (led ? 'btn-outline-secondary' : 'btn-outline-primary');
+            btn.innerHTML = led ? '<i class="fas fa-stop me-1"></i>Ne plus mener'
+                                : '<i class="fas fa-forward me-1"></i>Mener jusqu\'à l\'usage';
+            btn.title = led ? 'Le rôle déjà lancé finit ; plus rien ne part ensuite.'
+                            : 'WAMA enchaîne les étapes ; « Valider » reste à un administrateur.';
+            btn.addEventListener('click', async function () {
+                btn.disabled = true;
+                try {
+                    const r = await fetch(MM_ROUTE_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                        body: JSON.stringify({ model_id: m.model_key, follow: !led }),
+                    });
+                    const data = await r.json();
+                    if (!data.success) { WamaApp.toast(data.error || 'Refusé.', 'danger'); btn.disabled = false; return; }
+                } catch (err) { WamaApp.toast('Erreur : ' + err.message, 'danger'); btn.disabled = false; return; }
+                const host = block.parentNode;
+                block.remove();
+                if (host && String(mmCurrentId) === String(m.id)) mmShowRoute(host, m);
+            });
+            line.appendChild(btn);
+        }
+        block.appendChild(line);
     }
 
     function renderModelInspector(host, card) {

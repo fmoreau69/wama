@@ -5927,9 +5927,8 @@ téléchargeur retiré de l'Enhancer ; le code vendorisé d'un moteur tiers sort
 appelant (`ai_upscaler.upscaler_for_key`, remontée de l'enhancer au commun) : le converter et
 `upscale_image_file` sans fabrique construisaient `AIUpscaler` en direct. Le débruiteur de la passe
 « débruitage » se déclare UNE fois, par sa clé (`ai_upscaler.DENOISER_KEY`). Même modèle qu'avant :
-aucun résultat ne change. ⏳ Décision de Fabien : tirer ce débruiteur par sa tâche (`denoise`) —
-mesuré, le sélecteur tirerait `github:Phhofm/models:1xgaterv3_r_restore` à tout curseur, alors
-qu'aucun des trois candidats ne porte de mesure de qualité.
+aucun résultat ne change. ~~⏳ Décision de Fabien : tirer ce débruiteur par sa tâche (`denoise`)~~
+✅ décidé et fait le 2026-12-04 (« Session du 2026-12-04 » plus bas).
 
 **✅ Garde générique : aucun moteur nommé dans un aiguillage**
 (`tests_backend_contract_routing.NoEngineNamedInADispatchTest`, AST des trois mondes). Le critère
@@ -5956,11 +5955,9 @@ de la durée de l'entrée, l'ensemble pas silencieux. Éprouvé sur le backend D
 CPU : six pistes, 43,5 s.
 
 **Non fait, et pourquoi.**
-- **Chaîne « modèle » en une tâche** : elle ne peut pas franchir les deux validations humaines
-  (manifeste, puis backend) ; la route est déjà dite à chaque étape et sur la fiche. Ce qui
-  manquerait est un bouton « lancer l'étape suivante » sur la fiche : lancer un rôle depuis une
-  page n'existe nulle part aujourd'hui (les opérations de la page Exploitation sont des commandes
-  déclarées, pas des rôles) — ⏳ décision de Fabien, pas une dérive.
+- ~~**Chaîne « modèle » en une tâche**~~ : ✅ faite le 2026-12-04 sous une autre forme — pas une
+  tâche unique, qui ne pouvait pas franchir les deux validations humaines, mais une route MENÉE que
+  chaque validation fait repartir (« Session du 2026-12-04 » plus bas).
 - **Essais encore absents** : synthèse vocale (`TTSBackend`), OCR, `detect`, `audio-to-midi`,
   `image-to-score`. Un backend proposé pour ces tâches se valide sans exécution, et la page le dit.
 
@@ -6023,3 +6020,56 @@ moteur ne lit pas (`cap_from` « reads », déjà déclaré au schéma).
 
 **⏳ Décision de Fabien** : retirer `imaginairy_backend.py` — plus aucun appelant, sa librairie ne
 s'importe plus.
+
+### Session du 2026-12-04 — la route MENÉE de bout en bout, le débruiteur d'image tiré par sa tâche
+
+> Fabien : « ne peut-on pas avoir une route d'installation complète par trigger qui enchaîne les
+> étapes ? Une validation lance l'étape suivante ? »
+
+**La route menée.** Une demande (« Mener le modèle jusqu'à l'usage ») et WAMA joue chaque étape
+machine : rôle `model`, librairie du moteur, rôle `backend`. Il s'arrête pour ce qu'un administrateur
+doit Valider, et repart dès que c'est fait.
+
+| où | ce qui s'y fait |
+|---|---|
+| `tool_api.plan_model_integration` | la seule lecture de la route ; elle rend maintenant `action`, le geste en DONNÉE à côté de la phrase : un rôle à lancer, une librairie à installer, une décision humaine, une modification de code, ou rien |
+| `model_manager/services/route_run.py` | la DEMANDE (`follow`, `stop`, table `ModelRouteRun`) et la DÉCISION (`next_move` : lancer, attendre, s'arrêter, finir) |
+| `common/services/dev_routes.py` | l'EXÉCUTION, dans la ronde du veilleur du serveur de développement — seul processus qui lance des rôles (`ROADMAP §16`) |
+
+- **Il n'y a pas de déclencheur à poser.** La ronde relit le plan : une validation au model manager, en
+  supervision ou par l'assistant, une installation finie, une librairie installée à la main font
+  toutes repartir la route.
+- **Ce qu'elle ne fait jamais** : valider, modifier du code, installer une librairie pour un compte qui
+  n'est pas administrateur.
+- **Elle ne tourne pas en rond** : une étape jouée qui n'a rien fait avancer n'est pas rejouée. Seule
+  exception, un rôle que la route demande elle-même de relancer (« Valider » refuserait sa
+  proposition) : une fois de plus. Redemander la route est le geste humain qui autorise à rejouer.
+- **Une étape à la fois**, toutes routes confondues, et jamais pendant qu'un rôle lancé par quelqu'un
+  d'autre tourne.
+- **La fin est dite** à qui a demandé : elle sert (et il faut relancer les workers), ou elle s'est
+  arrêtée, et pourquoi.
+- **Où la demander** : la case du dialogue « Installer », le bouton de la fiche du modèle (et « Ne plus
+  mener »), l'outil `follow_model_route` de l'assistant.
+
+Défaut d'ordre trouvé en l'écrivant : pour un moteur qu'aucun backend ne porte, le plan renvoyait au rôle
+`backend` même quand la librairie du moteur n'était pas installée. Elle passe avant
+(`_engine_library_due`), dans le geste comme dans l'étape affichée.
+
+Tenu par `model_manager/tests/tests_route_run.py` (la décision, la ronde entière avec ses attentes, les
+trois surfaces) et `tests_model_loaded_by.py` (l'ordre librairie → backend). ⏳ Pas encore vu sur un vrai
+modèle : il faut une relance complète (table `model_manager/0035`) et un modèle neuf à mener.
+
+**Le débruiteur d'image est tiré par sa tâche** (`ai_upscaler.image_denoiser`), au curseur de la card,
+par l'Enhancer et par le Converter ; l'ancien modèle écrit en dur n'est plus que le repli. Aucun des
+trois n'avait de note : le banc a gagné la tâche (`bench --task denoise --benchmark
+upscale_div2k_val_v1 --record`, bruit gaussien σ = 25 ajouté à une image nette, LPIPS contre l'original).
+
+| modèle | LPIPS (100 images, plus bas = mieux) | par image | tiré au curseur |
+|---|---|---|---|
+| GaterV3 restore | 0,112 | 5,3 s | 75 et au-delà |
+| IRCNN moyen | 0,215 | 0,23 s | 25 à 50, et par défaut |
+| IRCNN fort | 0,279 | 0,25 s | 0 |
+
+⚠ Un bruit gaussien d'intensité connue n'est pas une photo bruitée réelle : la mesure classe, elle ne
+prédit pas le rendu d'une photo de nuit. Et la bascule « Débruitage » de l'Enhancer est sans effet sur
+une VIDÉO : la route vidéo n'a pas cette passe — à cacher ou à écrire.

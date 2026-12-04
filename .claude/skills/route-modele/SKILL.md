@@ -27,6 +27,12 @@ POURQUOI, on corrige la ROUTE (la matière du rôle, le contrat, l'essai, le con
 Jamais un backend écrit ou retouché à la main, jamais un `pip install`, jamais un téléchargement
 hors de l'installeur.
 
+**Mener la route entière plutôt que chaque étape** (2026-12-04) : l'outil `follow_model_route(clé)`, le
+bouton « Mener jusqu'à l'usage » de la fiche du modèle, ou la case du dialogue « Installer ». WAMA joue
+les étapes machine et attend les « Valider », qui font partir la suivante (`route_run.py` décide,
+`dev_routes.py` exécute). Pendant qu'elle est menée (`followed` du plan), ne lancer aucun rôle à la main
+sur ce modèle. Elle s'arrête en disant pourquoi : c'est là que commencent les §2 et §3 ci-dessous.
+
 ## 1. Les étapes, et qui fait quoi
 
 | étape (`MODEL_ROUTE`) | par quoi | qui décide |

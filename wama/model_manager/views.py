@@ -6,7 +6,7 @@ import json
 import logging
 from django.shortcuts import render
 from django.http import JsonResponse
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.contrib.auth.decorators import login_required, user_passes_test
 
 from .services.model_registry import ModelRegistry, ModelType
@@ -1882,6 +1882,9 @@ def api_prospect_install(request):
             # Ses poids étaient là : il est seulement rendu aux choix (`AIModel.is_restorable`).
             return JsonResponse({'success': True, 'model_id': res['model_key'], 'restored': True,
                                  'note': res.get('note', '')})
+        if data.get('follow'):        # « mener jusqu'à l'usage » : la route part des poids posés
+            from .services import route_run
+            route_run.follow(res['model_key'], request.user, via='model_manager')
         return JsonResponse({'success': True, 'model_id': res['model_key'],
                              **({'already_running': True, 'progress': res['progress']}
                                 if res.get('already_running')
@@ -1909,7 +1912,7 @@ def api_prospect_install_options(request):
         # Ce que le téléchargement NE fait pas, dit AVANT le clic (2026-12-02) : les étapes de la
         # route après les poids (`tool_api.MODEL_ROUTE`, la table que le plan mesure ensuite).
         from wama.tool_api import MODEL_ROUTE
-        return JsonResponse({'success': True, **install_options(cand),
+        return JsonResponse({'success': True, **install_options(cand), 'can_follow': True,
                              'after_install': [label for key, label in MODEL_ROUTE
                                                if key != 'weights']})
     except Exception as e:
@@ -1919,16 +1922,31 @@ def api_prospect_install_options(request):
 
 @login_required
 @user_passes_test(is_admin_or_dev)
-@require_GET
+@require_http_methods(['GET', 'POST'])
 def api_model_route(request):
     """La ROUTE d'un modèle du catalogue — chaque étape et son état, ce qui reste, le geste suivant
     (`tool_api.plan_model_integration`, la seule lecture) : `?model_id=<model_key>`. Lue par la
     fiche du modèle quand on l'ouvre (2026-12-03) : ce qui restait à faire n'était dit qu'à la fin
-    d'une installation et après un « Valider », puis disparaissait de l'écran."""
+    d'une installation et après un « Valider », puis disparaissait de l'écran.
+
+    POST (`{"model_id", "follow": true|false}`, 2026-12-04) : WAMA MÈNE la route jusqu'à ce que le
+    modèle serve, ou cesse de la mener (`services/route_run`). La page n'enregistre que la demande ;
+    le serveur de développement la joue."""
+    if request.method == 'POST':
+        from .services import route_run
+        try:
+            data = json.loads(request.body or '{}')
+        except ValueError:
+            return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
+        key = data.get('model_id') or ''
+        res = (route_run.follow(key, request.user, via='model_manager') if data.get('follow')
+               else route_run.stop(key, request.user))
+        return JsonResponse({'success': res.pop('ok'), **res},
+                            status=200 if res.get('followed') else 400)
     from wama.tool_api import plan_model_integration
     plan = plan_model_integration(request.user, request.GET.get('model_id') or '')
     return JsonResponse({'success': True, **{k: plan.get(k) for k in (
-        'model', 'route', 'remaining', 'next_step', 'human_gesture')}})
+        'model', 'route', 'remaining', 'next_step', 'human_gesture', 'action', 'followed')}})
 
 
 @login_required

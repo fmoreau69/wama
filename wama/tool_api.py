@@ -2886,8 +2886,10 @@ def plan_model_integration(user, model: str) -> dict:
     `route` lists every step with its state (weights, manifest — engine and components —,
     library of the engine, backend, trial of the backend, app that offers it; `done` true,
     false, or null when it cannot be measured yet), `remaining` the steps still due,
-    `next_step` / `human_gesture` the one to do now. Installed is not usable: read it before
-    and after an install, and after each validation.
+    `next_step` / `human_gesture` the one to do now, `action` the same gesture as data (what
+    follow_model_route runs by itself, or the human decision it waits for), `followed` where a
+    route being followed stands. Installed is not usable: read it before and after an install, and
+    after each validation.
 
     Args:
         model: catalogue key ('huggingface:org/name', 'synthesizer:kokoro') or a Hub repository
@@ -2901,7 +2903,7 @@ def plan_model_integration(user, model: str) -> dict:
     row = (AIModel.objects.filter(model_key=model).first()
            or AIModel.objects.filter(platform_ref=hf_platform_ref(model)).first())
     if row is None:
-        return {'model': model, 'state': {'catalogued': False},
+        return {'model': model, 'state': {'catalogued': False}, 'action': None,
                 'next_step': "modèle inconnu du catalogue : un modèle se DÉCOUVRE (des poids "
                              "sur le disque), il ne se crée pas depuis un manifeste",
                 'human_gesture': "prospection (scout/integrator) puis installation, "
@@ -2935,8 +2937,22 @@ def plan_model_integration(user, model: str) -> dict:
             'loaded_by': loader, 'backend_missing': sans_backend, 'requires_libraries': libs,
             'awaiting_decision': waiting}
 
+    # Le geste en DONNÉE, à côté de la phrase (2026-12-04) : ce que l'enchaînement de la route lance
+    # seul (`model_manager.services.route_run`), la décision humaine qu'il attend, ou la raison de
+    # s'arrêter. `retry` : la route elle-même demande de RELANCER ce rôle, sur le verdict rendu.
+    def role(name, retry=False, **args):
+        return {'do': 'role', 'role': name, 'args': args or {'catalog': row.model_key},
+                'retry': retry}
+
+    # La librairie d'un moteur qu'aucun backend ne porte encore : due tant qu'elle n'est pas là —
+    # sous le nom du moteur, ou sous ceux que le manifeste du modèle exige.
+    required = bool(libs) and all(lg['installed_version'] for lg in libs)
+    library_due = (_engine_library_due(moteur) if sans_backend and moteur and not loader
+                   and not engine_packages and not required else None)
+
     if not row.is_downloaded:
         etape, geste = ("poids absents du disque", f"installation depuis le catalogue ({row.model_key})")
+        action = {'do': 'weights'}
     elif 'manifest' in waiting:
         refused = waiting['manifest']['refused']
         if refused:
@@ -2944,28 +2960,33 @@ def plan_model_integration(user, model: str) -> dict:
                      + ' ; '.join(refused))
             geste = (f"relancer le rôle `model` (dev_run_role, catalog={row.model_key}) — sa "
                      "reprise lit ce verdict —, ou rejeter la proposition au model manager")
+            action = role('model', retry=True)
         else:
             etape = "un manifeste proposé attend, et « Valider » l'accepterait"
             geste = ("un administrateur le relit puis Valide au model manager, section "
                      "« Propositions » — une décision humaine")
+            action = {'do': 'decide', 'what': 'manifest'}
     elif sans_backend and 'backend' in waiting:
         accepted = [f for f, refused in waiting['backend'].items() if not refused]
         if accepted:
             etape = f"{sans_backend} ; un backend proposé attend ({', '.join(accepted)})"
             geste = ("un administrateur relit son code puis Valide au model manager, section "
                      "« Propositions » — une décision humaine")
+            action = {'do': 'decide', 'what': 'backend'}
         else:
             refused = next(iter(waiting['backend'].values()))
             etape = (f"{sans_backend} ; le backend proposé, « Valider » le REFUSERAIT : "
                      + ' ; '.join(refused))
             geste = (f"relancer le rôle `backend` (dev_run_role, catalog={row.model_key}) — sa "
                      "reprise lit ce verdict —, ou rejeter la proposition au model manager")
+            action = role('backend', retry=True)
     elif not moteur and not loader:
         etape = ("aucun moteur DÉCLARÉ : le modèle ne peut pas être routé vers un backend, "
                  "et le grisage automatique n'a pas de verdict à rendre")
         geste = (f"rôle `model` (dev_run_role, ou python wama-dev-ai/run_model_manifest.py "
                  f"--catalog {row.model_key}) — la proposition arrive au model manager, "
                  "section « Propositions » : relire le plan, puis un administrateur Valide")
+        action = role('model')
     elif sans_backend and engine_packages and engine_library:
         # La librairie du moteur EST installée : c'est le backend en place qui nomme mal ses
         # paquets (un nom de distribution). Le geste est le rôle, dont la proposition le remplace —
@@ -2974,9 +2995,11 @@ def plan_model_integration(user, model: str) -> dict:
                  f"({engine_library}) : le backend en place nomme mal ses paquets")
         geste = (f"rôle `backend` (dev_run_role, args={{catalog: \"{row.model_key}\"}}) — sa "
                  "proposition REMPLACE le backend en place une fois validée par un administrateur")
+        action = role('backend')
     elif sans_backend and engine_packages:
         etape = f"{sans_backend}"
         geste = _engine_library_gesture(user, moteur, engine_packages)
+        action = _engine_library_due(moteur) or {'do': 'code'}
     elif sans_backend and (serving := _engine_already_served(moteur, row)):
         # Le moteur a DÉJÀ son backend pour cette tâche, qui ne nomme pas ce modèle (2026-11-17,
         # Fluid Speech sous `nemo`) : le rôle `backend` aurait écrit un SECOND module du même
@@ -2986,6 +3009,14 @@ def plan_model_integration(user, model: str) -> dict:
         geste = (f"ajouter {row.model_key} au SUPPORTED_MODELS de {serving[0]} — avec son "
                  "chargement s'il diffère de ses voisins —, une modification de code "
                  "(dev_claude_code), puis l'éprouver ; pas le rôle `backend`, qui écrit un module neuf")
+        action = {'do': 'code'}
+    elif sans_backend and library_due:
+        # Le moteur n'a pas encore de backend ET sa librairie n'est pas là (2026-12-04) : elle vient
+        # AVANT, l'ordre même de `MODEL_ROUTE` — le rôle `backend` écrit sur le code de la librairie
+        # installée et joue son essai avec elle. Le plan sautait cette étape.
+        etape = f"{sans_backend}, et la librairie du moteur « {moteur} » n'est pas installée"
+        geste = _engine_library_gesture(user, moteur, [moteur])
+        action = library_due
     elif sans_backend:
         etape = f"{sans_backend} : le modèle est proposé GRISÉ et refusé au lancement"
         # Le rôle qui l'écrit, pas « l'écrire » (2026-11-07) : ce geste renvoyait l'assistant à une
@@ -2995,6 +3026,7 @@ def plan_model_integration(user, model: str) -> dict:
                  f"{row.model_key}) — il écrit le backend du moteur « {moteur} » sur le contrat "
                  "commun et le PROPOSE au model manager, section « Propositions » : relire le "
                  "code, puis un administrateur Valide ; le grisage se lève SEUL")
+        action = role('backend')
     elif any(not lg['installed_version'] for lg in libs):
         manquantes = [lg['dist'] for lg in libs if not lg['installed_version']]
         etape = f"runtime absent : {', '.join(manquantes)}"
@@ -3003,7 +3035,9 @@ def plan_model_integration(user, model: str) -> dict:
         # Le geste de chaque librairie (`plan_library_integration`) : la route `library`, pour
         # un modèle à backend comme pour un modèle chargé par une brique (`loaded_by`).
         geste = '   ;   '.join(plan_library_integration(user, d)['human_gesture'] for d in manquantes)
+        action = _engine_library_due(manquantes[0]) or {'do': 'code'}
     else:
+        action = None
         etape, geste = ("rien à faire : catalogué, poids présents, "
                         + (f"chargé par {loader}" if loader else "moteur servi"), None)
     # LA ROUTE ENTIÈRE (2026-12-02) : chaque étape avec son état, pas seulement la prochaine —
@@ -3011,7 +3045,7 @@ def plan_model_integration(user, model: str) -> dict:
     # backend et l'app, et chaque étape franchie n'annonçait que la suivante.
     route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
                         engine_packages=engine_packages, engine_library=engine_library,
-                        libraries=libs, waiting=waiting)
+                        libraries=libs, waiting=waiting, library_due=library_due)
     # UTILISABLE : aucun geste n'est dû pour qu'il serve. Un essai à rejouer est dû, mais le
     # modèle sert — ses lecteurs ne le disent plus « pas encore utilisable ».
     usable = geste is None
@@ -3022,7 +3056,10 @@ def plan_model_integration(user, model: str) -> dict:
         etape = f"moteur servi, mais l'essai de son backend reste dû : {trial['detail']}"
         geste = (f"rôle `backend` (dev_run_role, args={{catalog: \"{row.model_key}\"}}) — sa "
                  "proposition REMPLACE le backend en place une fois validée par un administrateur")
+        action = role('backend')
+    from wama.model_manager.services.route_run import state_of
     return {'model': row.model_key, 'state': etat, 'next_step': etape, 'human_gesture': geste,
+            'action': action, 'followed': state_of(row.model_key),
             'usable': usable, 'route': route,
             'remaining': [step['label'] for step in route if step['done'] is False]}
 
@@ -3041,7 +3078,7 @@ MODEL_ROUTE = (
 
 
 def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting,
-                engine_library=None) -> list:
+                engine_library=None, library_due=None) -> list:
     """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
     None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
     nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
@@ -3075,12 +3112,13 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
             steps['library'].update(done=not engine_packages,
                                     detail=', '.join(map(str, engine_packages)))
         else:
+            # Mesurée comme le geste (`_engine_library_due`), pour que l'étape ✗ ait toujours le sien.
             state = _etat_librairie(engine)
+            known = state['in_registry'] or state['seeded_in_corpus']
             steps['library'].update(
-                done=(bool(state['installed_version']) if state['in_registry']
-                      or state['seeded_in_corpus'] else None),
-                detail=(f"{engine} {state['installed_version'] or 'non installée'}"
-                        if state['in_registry'] or state['seeded_in_corpus']
+                done=not library_due,
+                detail=(f"{engine} {state['installed_version'] or 'présente'}" if not library_due
+                        else f'{engine} non installée' if known
                         else 'aucune librairie connue sous le nom du moteur'))
         awaited = 'une proposition de backend attend « Valider »' if 'backend' in waiting else ''
         steps['backend'].update(
@@ -3182,6 +3220,63 @@ def _engine_library_gesture(user, engine: str, packages) -> str:
                         "arrive au model manager, section « Propositions » ; un administrateur "
                         "Valide, puis installe la librairie (install_library, simulate d'abord)")
     return '   ;   '.join(g for g in gestures if g)
+
+
+@tool_effect(WRITE, approval='Mener la route du modèle')
+def follow_model_route(user, model_key: str, stop: bool = False) -> dict:
+    """
+    LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its
+    route by itself, one after the other (manifest role, library, backend role), and an
+    administrator's « Valider » makes the next one start. Use it when the user wants a model USABLE,
+    not only installed — right after install_model too: the route starts when the weights are there.
+
+    It never validates anything, never edits code, and stops saying why when a step changed nothing.
+    The end (it serves, or it stopped) is notified to the user who asked; read where it stands with
+    plan_model_integration (`followed`). Developers and administrators only; a library of the engine
+    is installed only for an administrator.
+
+    Args:
+        model_key: catalogue key, or the key of a candidate being installed ('proposed:hf:org/name').
+        stop: true to stop leading it. A role already running ends; its proposal stays to decide.
+
+    Returns:
+        {"followed": {"status", "step", "running", "played", "by", "since"}} | {"error", "reason"}
+    """
+    from wama.model_manager.services import route_run
+    res = (route_run.stop(model_key, user) if _truthy(stop)
+           else route_run.follow(model_key, user, via='assistant'))
+    res.pop('ok', None)
+    return res
+
+
+def _engine_library_due(engine: str):
+    """Ce qui rend la librairie du moteur PRÉSENTE, en donnée (l'`action` de
+    `plan_model_integration`), ou None quand elle l'est déjà — installée par pip sous ce nom,
+    vendorisée (`Library.is_installed`) ou importable. Dans l'ordre de la route `library` : la
+    proposition qui attend, l'installation de celle que WAMA connaît, sinon le rôle qui la propose."""
+    import importlib.util
+
+    from wama.common.manifests import proposals
+    from wama.common.models import Library
+    from wama.common.services.backend_proposals import import_name
+    from wama.common.services.library_index import _normalise
+    name = _normalise(engine)
+    rows = {_normalise(lib.key): lib for lib in Library.objects.all()}
+    known, state = rows.get(name), _etat_librairie(engine)
+    try:
+        importable = import_name(engine) and importlib.util.find_spec(engine) is not None
+    except (ImportError, ValueError):
+        importable = False
+    if state['installed_version'] or importable or (known and known.is_installed):
+        return None
+    waiting = next((o for o in proposals.pending('library') if _normalise(o.key) == name), None)
+    if waiting is not None:
+        if not proposals.plan(waiting)['errors']:
+            return {'do': 'decide', 'what': 'library'}
+        return {'do': 'role', 'role': 'librarian', 'args': {'dist': engine}, 'retry': True}
+    if known or state['seeded_in_corpus']:
+        return {'do': 'install_library', 'library': known.key if known else engine}
+    return {'do': 'role', 'role': 'librarian', 'args': {'dist': engine}, 'retry': False}
 
 
 def _engine_already_served(engine: str, row) -> list:
@@ -7002,6 +7097,7 @@ TOOL_REGISTRY = {
     'set_model_task_limit':          set_model_task_limit,
     'decide_model_proposal':         decide_model_proposal,
     'plan_model_integration':   plan_model_integration,
+    'follow_model_route':       follow_model_route,
     'plan_app_integration':     plan_app_integration,
     # Claude Code sur l'ABONNEMENT du titulaire (ROADMAP §19.3) — surface DÉVELOPPEUR.
     # ⚠ Sa garde n'est PAS le gating d'app (un outil sans app est autorisé à tous) : elle
@@ -7171,6 +7267,7 @@ TOOL_APP_OVERRIDE = {
     'uninstall_model':               'registries',
     'set_model_task_limit':          'registries',
     'decide_model_proposal':         'registries',
+    'follow_model_route':            'registries',
     # Ouverts à tout compte identifié, comme leurs routes (`login_required` seul) : la liste d'un
     # sélecteur de modèle (refus des non-identifiés au corps), et l'accord de libérer la carte pour
     # SON élément (garde d'app au corps, `_refus_app` ; la vue refait l'appartenance).
@@ -9112,7 +9209,7 @@ ROUTE_TOOLS = {
     'model_manager:api_prospect_install': 'install_model',
     'model_manager:api_prospect_install_progress': 'install_model',
     'model_manager:api_prospect_install_options': 'get_install_options',
-    'model_manager:api_model_route': 'plan_model_integration',
+    'model_manager:api_model_route': 'follow_model_route',
     'model_manager:api_library_action': 'install_library',
     'model_manager:api_library_action_state': 'get_library_action',
     'model_manager:api_format_stats': 'get_model_formats',
