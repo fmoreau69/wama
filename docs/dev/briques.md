@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**265 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**266 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1315,6 +1315,27 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
   - `call_dev_tool(user, name: str, arguments) -> dict` — Relaie UN appel d'outil de dev à la surface, et rend son résultat comme `execute_tool`
   - `surface_tool_names(user, surface: str) -> list` — Les noms des outils qu'une surface du serveur ANNONCE à `user`, lus par le protocole MCP
 
+### L'entrée d'une card déposée, relue dans le dossier connecté
+
+Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée (2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement (squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers (`common/utils/media_storage.py`) ; rien n'est déclaré par app
+
+- **Domicile** : `wama/common/services/light_inputs.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
+- **Module** : Une card déposée ne garde pas de seconde copie de son ENTRÉE (2026-12-04, décision de Fabien).
+- **API publique** (13) :
+  - `class InputUnreachable(RuntimeError)` — L'entrée d'une card allégée ne peut pas être relue ; le message est pour l'utilisateur.
+  - `name_taken(rel: str) -> bool` — Ce chemin (relatif à MEDIA_ROOT) est-il celui d'une entrée allégée ? Il n'est pas libre, même si
+  - `in_folder_only(rel: str) -> bool` — Une card désigne-t-elle encore cette entrée allégée ? Ses fichiers dérivés (copie de lecture, onde)
+  - `lightened_paths(folder: str='') -> set` — Les entrées qui ne sont que dans un dossier connecté (sous `folder` s'il est dit) — pour l'audit des
+  - `follow(old: str, new: str, *, folder: bool=False) -> None` — Le dossier (ou le nom) a changé dans WAMA : l'adresse suit, avec celle des cards
+  - `forget(rel: str) -> None` — Plus aucune card ne désigne cette entrée : son adresse redevient libre.
+  - `only_in_folder(card) -> bool` — La card a-t-elle une entrée que WAMA ne garde plus ?
+  - `read_path(rel: str) -> str` — Le fichier disque à LIRE pour un chemin relatif à MEDIA_ROOT : celui de WAMA, sinon celui du
+  - `unreadable(rel: str) -> str` — Pourquoi l'entrée allégée `rel` ne se lit pas, en une phrase ; '' quand elle se lit, ou quand ce
+  - `require_readable(card) -> None` — Lève `InputUnreachable` si une entrée allégée de `card` ne se lit pas.
+  - `designation(rel: str, user) -> str` — L'adresse `mounts/…` d'une entrée allégée pour SON propriétaire : ce qu'il désigne en la renvoyant
+  - `lighten(card) -> list` — Efface la copie de travail des entrées de `card`, dont les résultats viennent d'être déposés, et de
+  - `restore(card) -> list` — Remet dans WAMA les entrées allégées que `card` va lire — avant un traitement, un transfert — et
+
 ### Langue des identifiants (budget)
 
 Relève par AST les identifiants de code FRANÇAIS (classes, fonctions, arguments, variables, alias d'import ; accents = signal certain) et les borne par un BUDGET QUI NE PEUT QUE DESCENDRE : aucun chantier de renommage exigé, mais l'AJOUT devient impossible. Les méthodes `test_*` sont la seule exemption de doctrine ; les noms de classes de test le sont par défaut (zone grise, `--strict-classes` en donne le chiffre). Le test refuse aussi un budget qui garde de la MARGE — une marge est une autorisation d'en ajouter
@@ -1342,7 +1363,7 @@ Une card née d'un fichier d'un dossier CONNECTÉ laisse une copie de ses résul
   - `place(item) -> dict | None` — Dépose les sorties de la card auprès de sa source : les résultats à côté d'elle, les fichiers des
   - `without_placed(paths: list, user) -> list` — Les fichiers d'un dossier connecté RENVOYÉ en entier, sans les résultats que WAMA y a déposés :
   - `request_placement(item) -> bool` — Demande le dépôt des sorties d'une card qui vient d'aboutir — appelé par le squelette commun.
-  - `placed_by(item) -> dict | None` — Le dernier dépôt de la card (`{'folder', 'files', 'error'}`), ou None — ce que dit l'assistant.
+  - `placed_by(item) -> dict | None` — Le dernier dépôt de la card (`{'folder', 'files', 'error'}`), ou None — ce que dit l'assistant ;
   - `set_placement(user, folder: str, enabled: bool)` — Pose l'option sur un dossier connecté de `user`, désigné par `mounts/<id>` (ou un chemin dedans)
 
 ### Marquage des sections de doc
@@ -1548,8 +1569,9 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
 
 - **Domicile** : `wama/common/utils/provenance.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : PROVENANCE D'UNE ENTRÉE — d'où vient le fichier qu'une card consomme.
-- **API publique** (11) :
+- **API publique** (12) :
   - `sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS)` — Empreinte d'un fichier, ou `''` s'il est trop gros / illisible. Ne lève jamais. Un
+  - `fresh_sha256(path) -> str` — Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
   - `record_provenance(instance, field, *, kind, ref='', original_name='', source_path=None, user=None)` — Enregistre d'où vient `instance.<field>`. Remplace la trace existante, ne l'empile pas.
   - `ref_for(source_path)` — Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
@@ -2751,10 +2773,11 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (11) :
+- **API publique** (12) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
+  - `authors(key: str, corpus: dict) -> str` — Qui citer pour un jeu : son auteur, puis ceux des jeux dont il est fait — un dérivé du labo porte
   - `unresolved_links(corpus: dict=None) -> list` — `[(jeu, source citée)]` pour chaque dérivation vers un jeu absent du corpus, ou vers soi.
   - `seen_in_training(benchmark: str, corpus: dict=None) -> dict` — `{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
   - `share_root() -> str` — La racine des jeux sur le partage — la résolution du banc (`bench.benchmark_reference`).
@@ -3057,7 +3080,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (53) :
+- **API publique** (54) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3083,6 +3106,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
   - `class ReleasedFile(models.Model)` — Un fichier que plus aucune card n'appelle — GARDÉ, l'utilisateur prévenu (2026-09-30).
+  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
   - `class PromptScoped(models.Model)` — Modèle portant un prompt utilisateur TRAITÉ par la PromptPipeline (enrichissement).
   - `class ScopedQuerySet(models.QuerySet)` — QuerySet des modèles `ScopedVisibility` : expose `visible_to(user)`.
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
@@ -3952,10 +3976,12 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 - **Domicile** : `wama/common/utils/media_paths.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : WAMA Common - Media Path Utilities
-- **API publique** (36) :
+- **API publique** (38) :
   - `get_app_media_path(app_name: str, user_id: Union[int, str], subfolder: str='input') -> Path` — Get the absolute path for an app's user-specific media folder.
   - `class OutsideMediaRoot(ValueError)` — Le chemin demandé sort de MEDIA_ROOT (traversée `..`, dossier frère, absolu étranger).
   - `resolve_under_media_root(candidate, *, must_exist: bool=True)` — Résout un chemin — absolu, ou RELATIF à MEDIA_ROOT — et GARANTIT qu'il y reste.
+  - `resolve_media_file(candidate)` — Le fichier à LIRE pour un chemin de média reçu : `(chemin disque, chemin relatif)`, sous la garde
+  - `name_in_use(path: Path) -> bool` — Ce nom est-il pris : par un fichier, ou par l'entrée d'une card qui n'est plus que dans un dossier
   - `get_app_media_url(app_name: str, user_id: Union[int, str], subfolder: str='input') -> str` — Get the URL path for an app's user-specific media folder.
   - `ensure_app_media_dirs(app_name: str, user_id: Union[int, str]) -> dict` — Ensure input and output directories exist for an app/user.
   - `get_unique_filename(folder: Union[str, Path], filename: str) -> str` — Generate a unique filename in a folder.
@@ -4881,7 +4907,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (53) :
+- **API publique** (54) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -4907,6 +4933,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
   - `class ReleasedFile(models.Model)` — Un fichier que plus aucune card n'appelle — GARDÉ, l'utilisateur prévenu (2026-09-30).
+  - `class LightenedInput(models.Model)` — Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
   - `class PromptScoped(models.Model)` — Modèle portant un prompt utilisateur TRAITÉ par la PromptPipeline (enrichissement).
   - `class ScopedQuerySet(models.QuerySet)` — QuerySet des modèles `ScopedVisibility` : expose `visible_to(user)`.
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
