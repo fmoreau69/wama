@@ -1494,10 +1494,10 @@ document.addEventListener('DOMContentLoaded', function() {
             mmProspectInstallPost(id, {});
             return;
         }
-        mmVariantDialog(id, opts.options, opts.recommended);
+        mmVariantDialog(id, opts.options, opts.recommended, opts.after_install);
     }
 
-    function mmVariantDialog(id, options, recommended) {
+    function mmVariantDialog(id, options, recommended, afterInstall) {
         const old = document.getElementById('mmVariantModal');
         if (old) old.remove();
         // Présélection : l'option que le SERVEUR recommande (`prospector.recommended_option`, la
@@ -1544,6 +1544,10 @@ document.addEventListener('DOMContentLoaded', function() {
                   dossier canonique du modèle. Une option « famille » est un AUTRE modèle que
                   l'auteur relie à celui-ci : le poids ne dit pas lequel est meilleur, sa fiche
                   le dit — jamais recommandée d'office.</p>
+                  ${(afterInstall || []).length ? `<p class="small mb-2">Le téléchargement apporte les
+                  POIDS. Pour que le modèle serve dans une app, la route demande ensuite :
+                  ${afterInstall.map(WamaApp.escapeHtml).join(' ; ')}. La fin de l'installation dit
+                  l'étape suivante.</p>` : ''}
                   <div class="list-group">${rows}</div>
                 </div>
                 <div class="modal-footer">

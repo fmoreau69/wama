@@ -6448,7 +6448,7 @@ panneau parle `JOB_*`).
 >
 >   Vérifié SANS écart : l'adressage de `ProcessRun` suit la convention de `RunOutcome` et
 >   d'`InputProvenance` (`app` + `object_type` + `object_id`) ; le drapeau de moteur se lit sur
->   la CLASSE comme `supports_vad_filter` (`transcriber/backends/manager.py:465`) ; relâcher le
+>   la CLASSE comme `supports_vad_filter` (`transcriber/backends/manager.py::filters_speech`) ; relâcher le
 >   moteur passe par `unload()`, que l'enveloppe du contrat commun relie au gouverneur
 >   (`backends/base.py`, registre `_LIVE_BACKENDS`) — le dictionnaire `_OPEN_BACKENDS` du
 >   composer ne le double pas, il garde l'instance le temps de la tâche pour pouvoir la rendre ;
