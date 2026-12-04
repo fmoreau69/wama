@@ -332,55 +332,16 @@ document.addEventListener('DOMContentLoaded', function () {
   // ======================================================================
   // Settings modal
   // ======================================================================
-  // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune (queue-actions.js), portage 2026-08-23.
-  WamaQueueActions.onBatchSettings(function (id, btn) { openBatchSettingsModal(btn); });
-
-  function openBatchSettingsModal(btn) {
-    // Modale de BATCH dédiée (champs générés du schéma, context 'batch') — le
-    // détournement de la modale item (titre échangé + _settingsBatchId) est mort.
-    const modal = document.getElementById('batchSettingsModal');
-    if (!modal) return;
-    modal.dataset.batchId = btn.dataset.batchId;
-    const idBadge = document.getElementById('batchSettingsBatchId');
-    if (idBadge) idBadge.textContent = '#' + btn.dataset.batchId;
-    // The batch modal's model select is filled by WamaParams from the catalogue (its own source
-    // binding) — no more copying the panel's options.
-    // Ouverte jusqu'ici sur les défauts du schéma, qu'elle postait sur toutes les filles.
-    if (window.WamaParams) {
-      WamaParams.fillFromBatch(document.getElementById('transcriberBatchParams'), btn.closest('.batch-group'),
-                               window.WAMA_TRANSCRIBER_SCHEMA);
-    }
-    new bootstrap.Modal(modal).show();
-  }
-
-  function saveBatchSettings(andStart) {
-    const modal = document.getElementById('batchSettingsModal');
-    const bid = modal && modal.dataset.batchId;
-    if (!bid || !window.WamaParams) return;
-    const payload = WamaParams.read(document.getElementById('transcriberBatchParams'));
-    payload.temperature = 0;      // réglages retirés de l'UI (ASR = reproductibilité)
-    payload.max_tokens = 32768;
-    fetch(getUrl(config.batchUpdateUrlTemplate, bid), {
-      method: 'POST',
-      headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(payload),
-    })
-      .then(r => r.json())
-      .then(() => {
-        const m = bootstrap.Modal.getInstance(modal);
-        if (m) m.hide();
-        if (andStart) {
-          fetch(getUrl(config.batchStartUrlTemplate, bid), { method: 'POST', headers: csrfHeaders() })
-            .finally(() => location.reload());
-        } else {
-          location.reload();
-        }
-      })
-      .catch(() => showToast('Erreur lors de la mise à jour du batch', 'danger'));
-  }
-  document.addEventListener('click', function (e) {
-    if (e.target.closest('#saveBatchSettingsBtn')) saveBatchSettings(false);
-    if (e.target.closest('#saveBatchSettingsAndStartBtn')) saveBatchSettings(true);
+  // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune ; le cycle est `WamaParams.batchSettingsModal`.
+  WamaQueueActions.onBatchSettings(function (batchId) {
+    WamaParams.batchSettingsModal({
+      batchId: batchId,
+      schema: window.WAMA_TRANSCRIBER_SCHEMA,
+      saveUrl: getUrl(config.batchUpdateUrlTemplate, batchId),
+      startUrl: getUrl(config.batchStartUrlTemplate, batchId),
+      csrf: csrfToken,
+      footerTplId: 'batchSettingsFooterTpl',
+    });
   });
 
   // ⚙ item — ouvreur DÉCLARÉ à la brique commune (queue-actions.js) : une délégation unique,

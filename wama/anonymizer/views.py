@@ -782,17 +782,22 @@ def _request_user(request):
 _BIRTH = {'PARAMS_JSON': _PARAMS, 'DOCUMENT_PARAMS_JSON': _DOCUMENT_PARAMS}
 
 
+def birth_schema(nature, item_model=None):
+    """Le schéma d'un média NAISSANT de cette nature — celui du domaine où elle le range."""
+    from wama.common.utils.app_modes import element_schema_name
+    name = element_schema_name((item_model or Media)(media_type=nature)) if nature else ''
+    return _BIRTH.get(name, _BIRTH['PARAMS_JSON'])
+
+
 def new_media_settings(user, model=None, app='anonymizer', post=None, inputs=None, nature=None):
     """Les colonnes de réglage d'un média NAISSANT (brique commune : défauts ← réglages de
     l'auteur ← ce que le dépôt poste). `model`/`app` : une jumelle de bac à sable passe les
     siens (import du gestionnaire de fichiers). `nature` : celle du fichier reçu — le schéma est
     celui du domaine où elle range le média (`app_modes.element_domain`, sur le média pas encore
     sauvé, la règle de l'imager) ; inconnue, celui de l'image / vidéo."""
-    from wama.common.utils.app_modes import element_schema_name
     item_model = model or Media
-    name = element_schema_name(item_model(media_type=nature)) if nature else ''
-    params = _BIRTH.get(name, _BIRTH['PARAMS_JSON'])
-    values = new_element_settings(user, app, params, item_model, post=post, inputs=inputs)
+    values = new_element_settings(user, app, birth_schema(nature, item_model), item_model, post=post,
+                                  inputs=inputs)
     if values.get('classes2blur'):
         from wama.anonymizer.params import clean_classes
         values['classes2blur'] = clean_classes(values['classes2blur'])   # sous les noms de la liste
@@ -1081,7 +1086,8 @@ def batch_create(request):
     Parse batch file (URLs/paths), create BatchAnonymizer + Media entries.
     Files are not downloaded yet — download happens when the task starts.
     """
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.app_modes import surface_source_nature
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
 
@@ -1092,6 +1098,13 @@ def batch_create(request):
 
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+    # Le schéma d'une ligne est celui du domaine où sa source la range, comme ses réglages de naissance.
+    lines = born_lines(
+        items, request.POST,
+        lambda line: birth_schema(surface_source_nature('anonymizer', 'anonymizer', line['path'])),
+        lambda post, line: _born_from_source(user, line['path'], post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).
@@ -1100,12 +1113,12 @@ def batch_create(request):
         batch_file.seek(0)
     batch = BatchAnonymizer.objects.create(
         user=user,
-        total=len(items),
+        total=len(lines),
         batch_file=batch_file,
     )
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, born) in enumerate(lines):
         url_or_path = item['path']
         filename = url_or_path.split('/')[-1].split('\\')[-1] or f'item_{i+1}'
         m = Media.objects.create(
@@ -1114,7 +1127,7 @@ def batch_create(request):
             source_url=url_or_path,
             file='',
             file_ext='',
-            **_born_from_source(user, url_or_path),
+            **born,
         )
         BatchAnonymizerItem.objects.create(batch=batch, media=m, row_index=i)
         created_ids.append(m.id)
@@ -1122,7 +1135,7 @@ def batch_create(request):
     return JsonResponse({
         'batch_id': batch.id,
         'media_ids': created_ids,
-        'total': len(items),
+        'total': len(lines),
         'warnings': warnings,
     })
 

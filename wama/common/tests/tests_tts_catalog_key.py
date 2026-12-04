@@ -36,11 +36,11 @@ class TtsCatalogKeyTest(SimpleTestCase):
     def test_an_avatarizer_batch_line_stores_the_catalog_key(self):
         from wama.avatarizer.views import _unified_item_to_avatar_row as row
         line = {'reference': 'a.png', 'prompt': 'Bonjour'}
-        self.assertEqual(row({**line, 'options': {'tts': 'coqui-xtts'}})['tts_model'],
+        self.assertEqual(row({**line, 'options': {'tts': 'coqui-xtts'}})['given']['tts_model'],
                          'synthesizer:coqui-xtts')
         # A line that names no engine says nothing: the job is born by the common cascade (the
         # author's remembered engine, then the schema default) — `tests_birth_settings`.
-        self.assertNotIn('tts_model', row({**line, 'options': {}}))
+        self.assertEqual({}, row({**line, 'options': {}})['given'])
 
 
 class AssistantToolStoresTheCatalogKeyTest(TestCase):

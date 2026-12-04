@@ -373,13 +373,6 @@ class FrontReadsThePanelBySchemaTest(TestCase):
         self.assertEqual([], re.findall(r"getElementById\('" + names + r"'\)\.value", js),
                          'un réglage du volet relu par son id')
 
-    def test_the_lot_settings_use_the_common_cycle_on_what_the_children_share(self):
-        template, js = self._sources()
-        self.assertNotIn('id="batchSettingsModal"', template, 'modale de lot écrite dans le gabarit')
-        self.assertIn('WamaInspector.sharedGearValues(', js)
-        self.assertIn("context: 'batch'", js)
-        self.assertIn('WamaQueueActions.onBatchSettings(', js)
-
 
 class ListenSharesTheSynthesisChainTest(TestCase):
     """« Écouter » (2026-12-01, `CARD_DESIGN §11.8` exigence 6) : la route `instant` dit le texte

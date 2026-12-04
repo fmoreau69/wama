@@ -343,13 +343,7 @@ def _parse_composer_lines(
     tasks: List[Dict] = []
     warnings: List[str] = []
 
-    # Bornes de durée : DÉCLARÉES au schéma, pas recopiées ici. La version précédente clampait
-    # à 1–30 s alors que le schéma dit 10–600 s : un import batch à 120 s (valeur pourtant
-    # réglable dans l'UI) était silencieusement ramené à 30 s, avec un avertissement faux.
-    from wama.common.utils.param_schema import schema_for_app
-    _dur = next((p for p in schema_for_app('composer') if p['name'] == 'duration'), {}) or {}
-    dur_min = float(_dur.get('min') if _dur.get('min') is not None else 1.0)
-    dur_max = float(_dur.get('max') if _dur.get('max') is not None else 600.0)
+    from wama.composer.params import PARAMS_JSON
 
     for line_num, line in enumerate(text.splitlines(), start=1):
         line = line.strip()
@@ -378,33 +372,18 @@ def _parse_composer_lines(
             warnings.append(f"Ligne {line_num} : prompt vide, ignorée")
             continue
 
-        # Column 3: model (optional)
-        model = normalize(default_model)
-        if len(parts) > 2 and parts[2]:
-            m = parts[2]
-            if is_valid(m):
-                model = normalize(m)
-            else:
-                warnings.append(
-                    f"Ligne {line_num} : modèle '{m}' inconnu, utilisation de '{default_model}'"
-                )
-
-        # Column 4: duration in seconds (optional)
-        duration = default_duration
-        if len(parts) > 3 and parts[3]:
-            try:
-                duration = float(parts[3])
-                if not (dur_min <= duration <= dur_max):
-                    warnings.append(
-                        f"Ligne {line_num} : durée {duration}s hors limites "
-                        f"({dur_min:g}–{dur_max:g}s), ajustée"
-                    )
-                    duration = max(dur_min, min(dur_max, duration))
-            except ValueError:
-                warnings.append(
-                    f"Ligne {line_num} : durée invalide '{parts[3]}', "
-                    f"utilisation de {default_duration}s"
-                )
+        # Columns 3 and 4 (model, duration) : the SETTINGS of the line, read and judged like any other's.
+        try:
+            given = judged_line_settings(
+                {'line_num': line_num, 'options': dict(zip(('model', 'duration'), parts[2:4]))},
+                PARAMS_JSON, warnings)
+            if given.get('model') and not is_valid(given['model']):
+                raise ValueError(f"modèle inconnu « {given['model']} »")
+        except ValueError as refusal:
+            warnings.append(f"Ligne {line_num} : {refusal} — ignorée")
+            continue
+        model = normalize(given.get('model') or default_model)
+        duration = float(given.get('duration') or default_duration)
 
         generation_type = _generation_type(model)
 
@@ -414,6 +393,7 @@ def _parse_composer_lines(
             'model': model,
             'duration': duration,
             'generation_type': generation_type,
+            'given': given,
             'line_num': line_num,
         })
 
@@ -726,6 +706,89 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
                              f"où entrer ({', '.join(ids) or 'aucun port'}).")
         out.setdefault(targets[role], value)
     return out, settings
+
+
+def line_settings(line, schema, warnings=None, aliases=None) -> Dict:
+    """Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
+    vide quand elle n'en dit aucun. Écrit le 2026-12-04 : six apps et le générateur les lisaient puis les
+    perdaient (la ligne `-i a.mp3 --clean_mode …` naissait avec les réglages du volet, sans un mot).
+
+    Un nom se lit sans casse ni accents, par les alias communs (`_OPTION_HEADER_ALIASES`) puis ceux que
+    l'app passe (`aliases`, une graphie de ses fichiers d'avant). Un nom inconnu du schéma se dit une fois
+    dans `warnings`, un nombre hors de ses bornes aussi (la cascade l'y ramène) ; la programmation d'une
+    ligne (`--when`, `--at`) est lue ailleurs (`services/scheduled_actions`)."""
+    from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
+    from wama.common.utils.param_schema import _pget
+
+    def plain(name):
+        return _normalize_header(str(name)).replace('-', '_').replace(' ', '_')
+    known = {plain(_pget(p, 'name')): p for p in schema or () if _pget(p, 'type') != 'hidden'}
+    out = {}
+    for option, value in (line.get('options') or {}).items():
+        if value is None or value == '':
+            continue                                  # « non donné », comme une cellule vide
+        key = plain(option)
+        said = [key, _OPTION_HEADER_ALIASES.get(key, key)]
+        said += [(aliases or {}).get(k, '') for k in said]
+        param = next((known[k] for k in said if k in known), None)
+        if param is not None:
+            out[_pget(param, 'name')] = value
+            note = _bounds_note(param, value)
+            note = note and f"Ligne {line.get('line_num') or '?'} : {note}"
+        else:
+            note = '' if key in (FIELD_WHEN, FIELD_AT) else \
+                f"Réglage « {option} » inconnu de cette app : laissé de côté"
+        if note and warnings is not None and note not in warnings:
+            warnings.append(note)
+    return out
+
+
+def _bounds_note(param, value) -> str:
+    """Ce qu'il faut dire d'un nombre LISIBLE que le schéma ramène à sa borne ('' : rien)."""
+    from wama.common.utils.param_schema import NUMERIC_TYPES, _pget, coerce_params
+    if _pget(param, 'type') not in NUMERIC_TYPES:
+        return ''
+    try:
+        given = float(value)
+    except (TypeError, ValueError):
+        return ''                                     # illisible : la porte refuse, en le nommant
+    name, low, high = _pget(param, 'name'), _pget(param, 'min'), _pget(param, 'max')
+    if (low is None or given >= low) and (high is None or given <= high):
+        return ''
+    return f"{_pget(param, 'label') or name} {value} hors limites, ramené à {coerce_params([param], {name: value})[name]:g}"
+
+
+def judged_line_settings(line, schema, warnings=None, aliases=None) -> Dict:
+    """`line_settings`, jugés par la porte commune : lève `SettingsRefused` — ce qu'un APERÇU de lot dit
+    avant toute création."""
+    from wama.common.utils.param_schema import refuse_unreadable
+    settings = line_settings(line, schema, warnings, aliases)
+    refuse_unreadable(schema, settings)
+    return settings
+
+
+def line_post(post, line, schema, warnings=None, aliases=None) -> Dict:
+    """Ce qu'une ligne POSTE pour l'élément qu'elle crée : les réglages du lot, et par-dessus les siens
+    (`line_settings`) — la forme que lit toute naissance (`user_settings.new_element_settings`)."""
+    if hasattr(post, 'getlist'):
+        post = {name: (values[0] if len(values) == 1 else values)
+                for name in post if (values := post.getlist(name))}
+    return {**(post or {}), **line_settings(line, schema, warnings, aliases)}
+
+
+def born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[Dict, Dict]]:
+    """`[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
+    ligne)` rend les colonnes de l'élément : la cascade de naissance de l'app. `schema` : celui de l'app,
+    ou une fonction de la ligne quand sa source en décide (le domaine de l'anonymizer). Une ligne dont un
+    réglage ne s'applique pas (`SettingsRefused`) est écartée avec son motif ; les autres naissent."""
+    out = []
+    for line in lines:
+        params = schema(line) if callable(schema) else schema
+        try:
+            out.append((line, born(line_post(post, line, params, warnings, aliases), line)))
+        except ValueError as refusal:
+            warnings.append(f"Ligne {line.get('line_num') or '?'} : {refusal} — ignorée")
+    return out
 
 
 def line_file_ports(app_id, line) -> Dict[str, str]:

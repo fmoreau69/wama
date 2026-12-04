@@ -179,31 +179,10 @@ so no id would survive).{% endcomment %}
     </div>
 </div>
 
-<!-- Modal réglages batch (format + qualité communs) -->
-<div class="modal fade" id="batchSettingsModal" tabindex="-1">
-    {% comment %}modal-lg depuis le 02/09 (constat Fabien : « extrêmement fine, paramètres
-    tassés, texte à la ligne à chaque mot ») — la coquille modal-sm datait des 2 selects
-    d'origine ; la modale porte maintenant les réglages de la nature en 2 colonnes.{% endcomment %}
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-body text-body-emphasis border-secondary">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title"><i class="fas fa-layer-group" style="color:var(--bs-teal);"></i>
-                    Réglages du batch</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                {% comment %} Champs générés du SCHÉMA (context:'batch' — output_format +
-                quality_preset, params.py) ; options de format résolues par nature du lot
-                (optionsResolver, converter.js). Remplace les selects hand-built. {% endcomment %}
-                <div id="converterBatchParams"></div>
-                <div id="batchSettingsError" class="text-danger small mt-2" style="display:none;"></div>
-            </div>
-            {# Pied de modale COMMUN — ids conservés pour converter.js #}
-            {# ↺ modèle événementiel (02/09) : remplit le formulaire des défauts, Appliquer écrase les filles #}
-            {% include 'common/_settings_modal_footer.html' with save_id='batchSettingsApplyBtn' save_start_id='batchSettingsApplyStartBtn' save_start_label='Appliquer & démarrer' left_html='<button type="button" class="btn btn-sm btn-outline-secondary" id="batchSettingsResetBtn" title="Remet le formulaire aux défauts — Appliquer écrit sur toutes les cards filles"><i class="fas fa-undo"></i> Par défaut</button>' %}
-        </div>
-    </div>
-</div>
+{% comment %}⚙ de LOT : générée par `WamaParams.batchSettingsModal` ; ne reste que son pied.{% endcomment %}
+<template id="batchSettingsFooterTpl">
+    {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Appliquer' save_start_class='save-and-restart-btn' save_start_label='Appliquer et lancer' left_html='<button type="button" class="btn btn-sm btn-outline-secondary converter-reset-btn" title="Remet le formulaire aux défauts — Appliquer écrit sur toutes les cards filles"><i class="fas fa-undo"></i> Par défaut</button>' %}
+</template>
 {% endblock %}
 
 {# ── JS config ────────────────────────────────────────────────────────────── #}

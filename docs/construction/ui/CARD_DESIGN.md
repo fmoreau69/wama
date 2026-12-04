@@ -1572,7 +1572,7 @@ prometteuse » ; les cards de FILE restent v1/v2/v3 — v4 ne nomme que la card 
 > consommateur (`filemanager.js:1945-1958`). 🔄 **2** — la brique a gagné son déclencheur
 > (option `trigger: true`, 2026-10-04, `wama-prompt-enrich.js:22,106-108`), adoptée par le composer
 > (`composer/js/index.js:102`) et l'imager (`input_card.js:103`, `settings_modal.js:63`) ; ⚠
-> **l'anonymizer attache encore sans `trigger`** (`anonymizer/js/queue.js:278`,
+> **l'anonymizer attache encore sans `trigger`** (`anonymizer/js/queue.js`, `initInspector`,
 > `settings_modal.js:108`) et aucun gabarit de l'anonymizer ne porte de ✨ — reste vrai pour lui.
 > ✅ **3** soldé le 2026-09-08 — `idBase` (`batch-import.js:52-57`), cf. ligne 8 du tableau §11.8.
 

@@ -144,18 +144,15 @@
 
 
     // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune (queue-actions.js).
-    WamaQueueActions.onBatchSettings(function (bid, btn) {
-        const group = btn.closest('.batch-group');
-        document.getElementById('batchSettingsBatchId').value = bid;
-        const lbl = document.getElementById('batchSettingsBatchLabel');
-        if (lbl) lbl.textContent = '#' + bid;
-        // Ce que les filles partagent est affiché ; le reste n'est pas posté tant qu'on n'y touche
-        // pas (`fillFromBatch`). Lire la 1re fille écrasait la durée de toutes (2026-11-03).
-        if (window.WamaParams) {
-            WamaParams.fillFromBatch(document.getElementById('composerBatchParams'), group,
-                                     window.COMPOSER_PARAMS_SCHEMA);
-        }
-        new bootstrap.Modal(document.getElementById('batchSettingsModal')).show();
+    WamaQueueActions.onBatchSettings(function (bid) {
+        WamaParams.batchSettingsModal({
+            batchId: bid,
+            schema: window.COMPOSER_PARAMS_SCHEMA,
+            saveUrl: WamaApp.getUrl(APP.batchUpdateUrlTemplate, bid),
+            startUrl: WamaApp.getUrl(APP.batchStartUrlTemplate, bid),
+            csrf: CSRF,
+            footerTplId: 'batchSettingsFooterTpl',
+        });
     });
 
     // ▶ de LOT — suite DÉCLARÉE : composer insère les cards démarrées et lance leur
@@ -313,29 +310,6 @@
     //     (demande de Fabien). Le geste est celui du menu « … » / clic droit, commun aux 10 apps
     //     (`wama-card-menu.js` → route commune `media_library:api_export_item`), avec l'état
     //     persisté (coche) et le retrait. Ce handler ne savait ni l'un ni l'autre.
-
-    // Settings save — pied CONFORME : « Enregistrer » (sans relance) / « Enregistrer et relancer ».
-    // Sauvegarde BATCH (modale dédiée) : champs lus GÉNÉRIQUEMENT (WamaParams.read) — un param
-    // ajouté au schéma en contexte batch est posté automatiquement (batch_update les accepte).
-    const batchSaveBtn = document.getElementById('batchSettingsSaveBtn');
-    if (batchSaveBtn) batchSaveBtn.addEventListener('click', () => {
-        const bid = document.getElementById('batchSettingsBatchId').value;
-        const host = document.getElementById('composerBatchParams');
-        const vals = (window.WamaParams && host) ? WamaParams.read(host) : {};
-        const fd = new FormData();
-        fd.append('csrfmiddlewaretoken', CSRF);
-        Object.keys(vals).forEach((k) => fd.append(k, vals[k]));
-        fetch(WamaApp.getUrl(APP.batchUpdateUrlTemplate, bid), { method: 'POST', body: fd })
-            .then(r => r.json().then(data => ({ ok: r.ok, data })))
-            .then(({ ok, data }) => {
-                // Un réglage REFUSÉ (400) ne ferme plus la modale en silence : aucune fille
-                // n'a été écrite, on le dit.
-                if (!ok || data.error) { WamaApp.toast(data.error || 'Erreur', 'error'); return; }
-                bootstrap.Modal.getInstance(document.getElementById('batchSettingsModal'))?.hide();
-                location.reload();
-            })
-            .catch(() => WamaApp.toast('Erreur réseau', 'error'));
-    });
 
     // ---------------------------------------------------------------------------
     // Polling

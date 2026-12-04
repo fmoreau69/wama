@@ -871,8 +871,16 @@ def _deposit_settings(user, nature, post, inputs=None):
     # Le volet de la card qui a posté le lot (`formDataBuilder` du gabarit généré) : ses réglages et
     # le DOMAINE où naît l'élément (`_birth_domain` le lit du POST), comme pour un dépôt. Sans le POST,
     # un lot posé sur la card vidéo d'`imager_01` naissait image (2026-11-19).
+    # Et ceux de SA LIGNE par-dessus (`line_post`, 2026-12-04) : ils étaient lus puis perdus.
+    line_schema = (f"domain_schema('{app}', _birth_domain({arg_nature}, request.POST))" if multi else '_SCHEMA')
     bc_reglages = '' if not _noms_schema else f'''
-                kwargs.update(_element_settings(user, {arg_nature}, request.POST))'''
+                kwargs.update(_element_settings(user, {arg_nature}, line_post(
+                    request.POST, ligne, {line_schema}, avertissements)))'''
+    bc_domain_import = ('' if not (multi and _noms_schema) else
+                        '\n    from wama.common.utils.app_modes import domain_schema')
+    bc_judged = '' if not _noms_schema else '''
+    _element_settings(user, post=request.POST)      # les réglages du LOT, jugés une fois : 400, rien n'est créé
+'''
 
     # ── Corps conventionnels (idiomes MESURÉS, paramétrés) ─────────────────────
     vues = {}
@@ -1230,10 +1238,9 @@ def {_nom_bc}(request):
     """Crée N éléments depuis un fichier de lot, puis les regroupe — briques communes."""
     from pathlib import Path as _Path
     from django.conf import settings as _settings
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import line_post, parse_batch_file_from_request
     from wama.common.utils.media_paths import InputRefused, copy_into_app_input, designated_source
-    from wama.common.utils.param_schema import SettingsRefused
-    from wama.common.utils.source_ingest import is_remote
+    from wama.common.utils.source_ingest import is_remote{bc_domain_import}
 
     user = _user(request)
     try:
@@ -1242,7 +1249,7 @@ def {_nom_bc}(request):
         return JsonResponse({{'error': str(e)}}, status=400)
     if not lignes:
         return JsonResponse({{'error': 'Aucun élément valide trouvé dans le fichier'}}, status=400)
-
+{bc_judged}
     # Clé 'source' (défaut 'source_url') — c'est celle que lit `ensure_local_input`
     # (source_ingest.py:77) et celle que porte le manifeste (`processing.ingest`).
     # On vérifie AUSSI que le champ existe : un modèle généré avant le 2026-08-22 peut
@@ -1287,11 +1294,7 @@ def {_nom_bc}(request):
                 from wama.common.utils.provenance import kind_of, record_origin
                 record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src, source_path=str(absolu))
             crees.append(obj)
-        except SettingsRefused as refusal:     # les réglages du lot : dits une fois, rien n'est créé
-            if not crees:
-                return JsonResponse({{'error': str(refusal)}}, status=400)
-            avertissements.append(src + ' : ' + str(refusal))
-        except Exception as e:
+        except Exception as e:                 # un réglage de la ligne refusé compris : elle est écartée
             avertissements.append(src + ' : ' + str(e))
 
     # La NATURE de l'entrée est renseignée plus haut, dans LES DEUX branches (URL et fichier),

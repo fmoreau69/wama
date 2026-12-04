@@ -2048,7 +2048,7 @@ def _during_preview(f: _AppFiles):
 
 
 def _params_modal_batch(f: _AppFiles):
-    ev = f.find(TEMPLATES + JS, r"context\s*:\s*['\"]batch['\"]|renderBatchParams")
+    ev = f.find(TEMPLATES + JS, r"batchSettingsModal\(|context\s*:\s*['\"]batch['\"]|renderBatchParams")
     if ev:
         return True, ev
     return False, "modale batch hand-built (WamaParams jamais rendu en contexte batch)"

@@ -297,8 +297,11 @@ def _queue_panel(request, user):
     référence téléversée ou DÉSIGNÉE (médiathèque, arbre), POINTÉE par toutes les synthèses au lieu
     d'une copie par ligne. Une voix refusée lève : rien n'est lancé."""
     from wama.common.utils.batch_views import read_settings_payload
+    from wama.common.utils.user_settings import remembered_values
     names = [p['name'] for p in _SYNTH_PARAMS_JSON]
-    data = read_settings_payload(request, _SYNTH_PARAMS_JSON, names)
+    # Ce que l'auteur avait déjà retenu n'est pas rejugé, comme au ⚙ d'un élément.
+    data = read_settings_payload(request, _SYNTH_PARAMS_JSON, names,
+                                 held=remembered_values(user, 'synthesizer', _SYNTH_PARAMS_JSON))
     voice = received_inputs(request, user, 'synthesizer', field='voice_reference')
     if not voice and voice.refusal:
         raise ValueError(voice.refusal)
@@ -600,8 +603,10 @@ def batch_create(request):
                                                      'line_num': task.get('line_num')})
                      if task.get('voice_reference') else {})
             # Le champ de chaque port : le lecteur commun (`register_port_fields`, apps.py).
-            lines.append((task, *line_file_inputs(user, 'synthesizer', files,
-                                                  model=VoiceSynthesis)))
+            received = line_file_inputs(user, 'synthesizer', files, model=VoiceSynthesis)
+            # La ligne POSTE ses réglages par-dessus ceux du lot : la cascade commune fait le reste.
+            params = synthesis_params(user, {**request.POST.dict(), **task['given']})
+            lines.append((task, params, *received))
         except ValueError as exc:        # `InputRefused` compris : une désignation refusée
             warnings.append(f"Ligne {task.get('line_num') or '?'} : {exc} — ignorée")
     if not lines:
@@ -618,13 +623,13 @@ def batch_create(request):
     )
 
     # Chaque LIGNE est une synthèse créée par le chemin unique de l'app (`services.create_synthesis`)
-    # — ses réglages sont ceux du volet, surchargés par la ligne (voix, vitesse).
+    # — ses réglages sont ceux du lot, surchargés par ceux de la ligne.
     from .services import create_synthesis
     created_ids = []
-    for i, (task, received, remote) in enumerate(lines):
+    for i, (task, params, received, remote) in enumerate(lines):
         synthesis = create_synthesis(
             user, prompt=task['text'], title=os.path.splitext(task['output_filename'])[0],
-            params={**base_params, 'voice_preset': task['voice'], 'speed': task['speed']},
+            params=params,
             reference_voice=received.get('voice_reference'), wrap=False)
         attach_line_inputs(synthesis, {}, remote)
         BatchSynthesisItem.objects.create(

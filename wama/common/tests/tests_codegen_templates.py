@@ -694,7 +694,7 @@ class VoletParametresGenereTest(SimpleTestCase):
         # « la modale du batch ne s'affiche pas » (constat Fabien 31/08). Contexte 'batch' :
         # seuls les params le déclarant se rendent (préréglage qualité, format).
         self.assertIn('WamaQueueActions.onBatchSettings(function (bid)', self.src)
-        self.assertIn("context: 'batch',", self.src)
+        self.assertIn('WamaParams.batchSettingsModal({', self.src)
         self.assertIn('urlFor(U.batch_update, bid)', self.src)
         self.assertIn("batch_update:", self.src, 'la route de lot doit entrer dans U')
 

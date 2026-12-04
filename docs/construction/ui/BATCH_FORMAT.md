@@ -143,7 +143,7 @@ le lot ou la file entière. La destination sert à **redispatcher**, pas à stoc
 ```text
 # Transcriber / Describer / Enhancer / Converter / Reader / Anonymizer (apps média)
 -i "https://example.com/clip.mp4" -o "resume_1.txt"
--i ./media/photo.jpg --output_format concise --language fr
+-i ./media/photo.jpg --output_style concise --output_language fr
 
 # Composer (génération) — référence audio = le morceau à reprendre (cover)
 -p "upbeat jazz piano with soft drums" --duration 30 -o "intro.wav"
@@ -262,16 +262,39 @@ Il existe sous **deux** formes qu'il ne faut pas confondre :
 > fichier **auto-descriptif** et donc portable entre apps — à privilégier pour tout
 > nouveau fichier, quel que soit le séparateur (`,` `;` `|` tabulation).
 
+## Les réglages d'une ligne (`--clé valeur`) — une lecture, dix apps (2026-12-04)
+
+Mesuré à la revérification du refus des valeurs illisibles : anonymizer, converter, describer, enhancer
+(deux domaines), reader, transcriber et les apps générées TRANSPORTAIENT les options d'une ligne puis les
+perdaient ; le composer n'en lisait que deux, le synthesizer deux, l'avatarizer six, l'imager huit avec
+ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, sans un mot.
+
+- **`batch_parsers.line_settings(ligne, schéma)`** : l'option porte le NOM DU RÉGLAGE au schéma de l'app
+  (celui de `get_item_detail`), sans casse ni accents, tiret ou souligné ; les en-têtes français restent
+  compris (`_OPTION_HEADER_ALIASES`), une app ajoute les mots de ses fichiers d'avant (`--voice`,
+  `--tts`, `--cfg`…).
+- La ligne POSTE ses réglages par-dessus ceux du lot (`line_post`), et l'élément naît par la cascade
+  commune : ce qu'elle tait vient du lot, puis des réglages de l'auteur.
+- **Ce qui ne s'applique pas se dit** : une valeur illisible ou un choix inconnu écarte la ligne en
+  nommant le réglage, les autres naissent (`born_lines`, porte commune `refuse_unreadable`) ; un nombre
+  hors bornes est ramené à la borne et annoncé ; un nom inconnu de l'app est laissé de côté et annoncé
+  une fois. Le message survit au rechargement de la page (`batch-import.js`).
+- Un modèle inconnu écarte aussi sa ligne (le composer prenait celui du lot à la place).
+- Garde, sur toutes les surfaces qui offrent un lot :
+  `tests_batch_line_files.test_a_line_gives_its_settings_to_its_element_in_every_app`.
+
 ## Matrice des champs par application
+
+> Les options ci-dessous sont des EXEMPLES : tout réglage du schéma de l'app passe (section précédente).
 
 | App | `-i` input | `-p` prompt | `-r` reference | `-o` output | options usuelles |
 |-----|:--:|:--:|:--:|:--:|---|
 | anonymizer | **requis** | — | — | opt | (réglages de floutage) |
 | converter | **requis** | — | — | opt | `--format`, `--quality` |
-| describer | **requis** | opt (guidage) | — | opt | `--output_format`, `--language`, `--max_length` |
+| describer | **requis** | opt (guidage) | — | opt | `--output_style`, `--output_language`, `--max_length` |
 | enhancer | **requis** | — | — | opt | `--ai_model`, `--denoise`, `--blend_factor` |
 | reader | **requis** | — | — | opt | `--backend` |
-| transcriber | **requis** | — | — | opt | `--backend`, `--language`, `--hotwords` |
+| transcriber | **requis** | — | — | opt | `--backend`, `--language_mode`, `--hotwords` |
 | synthesizer | — | **requis** (texte) | opt (voix clonage) | opt | `--voice`, `--speed`, `--pitch` |
 | composer | — | **requis** (prompt) | opt (mélodie) | opt | `--model`, `--duration` |
 | imager | — | **requis** (prompt) | opt (image réf) | opt | `--model` |
@@ -361,7 +384,7 @@ else:
 >   balises et mappe `-i`→`path` (+ `-o`/`-p`/`--option` transportés). Aucune app
 >   à modifier individuellement (règle « zéro duplication »).
 > - **imager** : `parse_text_prompts()` balise-aware (`-p`→prompt, `--steps/--cfg/
->   --model/--np`… via `_IMAGER_OPTION_ALIASES`, `-o`→`output_filename`, `-r`→ l'image qui guide,
+>   --model/--np`… via `prompt_parser.LINE_ALIASES`, `-o`→`output_filename`, `-r`→ l'image qui guide,
 >   JOINTE depuis le 2026-11-06 — `line_file_inputs`).
 > - **synthesizer** : `parse_batch_file()` balise-aware (`-p`→texte, `--voice/--speed`,
 >   `-r`→ la voix à cloner, JOINTE depuis le 2026-11-06 — `line_file_inputs`, `--language`).

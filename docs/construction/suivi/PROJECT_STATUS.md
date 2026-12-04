@@ -5248,7 +5248,7 @@ trancher sur un cas réel vaut mieux que sur une spéc abstraite.
 > statut SUCCESS (un résidu de run précédent faisait passer un succès pour un problème).
 > ② « Paramètres de conversion invisibles au volet » : la section PARAMÈTRES du volet =
 > zone de composition POUR LES PROCHAINS UPLOADS (choix daté, commentaire
-> converter/index.html:345) ; les params de la CARD cliquée arrivent en INFOS via le fix
+> converter/index.html) ; les params de la CARD cliquée arrivent en INFOS via le fix
 > `detail_from_spec` de la nuit — TOUT est en attente du RESTART gunicorn (le screenshot
 > montre le code d'avant). ③ **Card v3 portée au converter** : `_job_card.html` réécrit
 > sur le formalisme wcv3 (5 pistes + barre pleine largeur en ligne 2 — plus jamais dans
@@ -32178,7 +32178,7 @@ sous-imbrication (film, séquences, plans).
 11 apps), 3 rouges d'autres sessions (WriteModesTest ×2 du transcriber, code vendorisé d'ACE-Step) ;
 la vraie page /composer/ rendue sur la base réelle dans une transaction annulée (les six pistes de
 #1859 sous elle, nommées par instrument). `check_docs` : 0 cassée, 1 périmée qui n'est pas de ce
-palier (`ROUTE:741` cite `converter/index.html:374`, le gabarit n'a plus que 361 lignes).
+palier (`ROUTE:741` citait la ligne 374 de `converter/index.html`, le gabarit n'a plus que 361 lignes).
 
 **Restes, nommés** :
 - 🔴 relancer gunicorn ET les workers (le suivi `derived`, la règle de rangement) ;

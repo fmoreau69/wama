@@ -100,31 +100,10 @@ est dérivé du modèle). Ne reste que le pied COMMUN qu'il greffe, avec les cla
     {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_start_class='save-and-restart-btn' save_start_label='Enregistrer et relancer' save_start_icon='fa-rotate-right' %}
 </template>
 
-{% comment %}── Modal paramètres BATCH — DÉDIÉE (contrat reader, 17/08), remplace le détournement
-de la modale item (_composerBatchSettingsId). Champs GÉNÉRÉS du MÊME schéma (context 'batch' =
-ce que la modale de lot poste : modèle/durée/format/qualité — le prompt reste per-item).{% endcomment %}
-<div class="modal fade" id="batchSettingsModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content bg-body text-body-emphasis border-secondary">
-            <div class="modal-header border-secondary py-2">
-                <h6 class="modal-title">
-                    <i class="fas fa-layer-group me-2" style="color:var(--wama-batch-icon-alt);"></i>
-                    Paramètres — Batch <span id="batchSettingsBatchLabel"></span>
-                </h6>
-                <button type="button" class="btn-close btn-sm" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="alert alert-secondary py-2 small mb-3">
-                    <i class="fas fa-info-circle"></i>
-                    S'applique à tous les éléments non-en-cours du batch.
-                </div>
-                <input type="hidden" id="batchSettingsBatchId">
-                <div class="wama-params" id="composerBatchParams"></div>
-            </div>
-            {% include 'common/_settings_modal_footer.html' with save_id='batchSettingsSaveBtn' save_label='Appliquer' %}
-        </div>
-    </div>
-</div>
+{% comment %}⚙ de LOT : générée par `WamaParams.batchSettingsModal` ; ne reste que son pied.{% endcomment %}
+<template id="batchSettingsFooterTpl">
+    {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Appliquer' save_start_class='save-and-restart-btn' save_start_label='Appliquer et lancer' %}
+</template>
 {% endblock %}
 
 {% block app_scripts %}
@@ -251,9 +230,6 @@ window.COMPOSER_PARAMS_SCHEMA = {{ params_json|script_json }};
 (function () {
     if (!window.WamaParams) { console.warn('[composer] WamaParams absent — surfaces non générées'); return; }
     var schema = window.COMPOSER_PARAMS_SCHEMA;
-    // Modale BATCH dédiée : mêmes params, contexte 'batch' (ids legacy batchSettings* via dom_id).
-    var hostBatch = document.getElementById('composerBatchParams');
-    if (hostBatch) WamaParams.render(hostBatch, schema, { context: 'batch' });
     // VOLET : les champs du contexte `panel`, dans l'ordre du schéma, en UN rendu — le show_if
     // du curseur de qualité et la borne de la Durée (`cap_from`) lisent le select de modèle du
     // même conteneur, sans une ligne de JS d'app.

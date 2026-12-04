@@ -739,7 +739,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       file, la card d'entrée, l'inspecteur, la visionneuse. ⚠ **La FILE n'est pas encore un tout
       dans le code** : chaque app écrit la même composition à la main (barre de file, conteneur,
       boucle `_queue_entry`, état vide) *(constat corrigé le 2026-11-19 : la file est une pièce
-      commune depuis le 2026-10-20 — `common/_queue.html`, incluse `converter/index.html:358` ; la
+      commune depuis le 2026-10-20 — `common/_queue.html`, incluse par `converter/index.html` ; la
       citation `:385-424` était devenue hors du fichier)* ; la card d'entrée, le
       volet et la visionneuse sont, eux, déjà des pièces uniques.
       ✅ **Décidé le même jour (Fabien)** : (1) une brique de PAGE déclare le GABARIT qui la monte
@@ -4633,7 +4633,9 @@ sur la jumelle — batterie 11/11 sans skip) :**
 - **Resolver d'options PARTAGÉ** (`resolveOptions`) entre hôte du volet, modale d'élément et
   modale de lot — deux resolvers émis séparément avaient déjà divergé. `formats` sans
   `media_type` → UNION des familles (registre commun `wama-params.js`).
-- **Ouvreur de modale de LOT** : `WamaQueueActions.onBatchSettings` → `settingsModal`
+- **Ouvreur de modale de LOT** (✅ 2026-12-04 : l'ouvreur appelle `WamaParams.batchSettingsModal`, une
+  brique — valeurs partagées, enregistrement, lancement — dans les dix apps réelles et au générateur ;
+  garde `tests_item_settings_contract.test_every_batch_modal_is_the_common_cycle`) : `WamaQueueActions.onBatchSettings` → `settingsModal`
   contexte `'batch'` (la brique accepte `context` depuis le 31/08), gaté par la route
   `batch_update` ET la présence de params de contexte batch. Valeurs vides à l'ouverture :
   un lot APPLIQUE ses réglages, il ne les stocke pas.
@@ -5850,7 +5852,15 @@ aligné sur le fonctionnement de WAMA, universel, commun et portable à tous les
   - ⚙ d'un élément et d'un lot, « lancer avec ces réglages », écrivain hors requête
     (`batch_views.settings_from_values`) ; volet retenu et NAISSANCE (`user_settings.check_posted`, lue
     par `save_panel_settings` et `new_element_settings`) ; réglages de l'assistant ;
-  - une LIGNE de lot refusée est écartée avec son motif, les autres naissent ;
+  - une LIGNE de lot refusée est écartée avec son motif, les autres naissent — et ses réglages sont LUS :
+    la revérification du même jour a mesuré que six apps et le générateur les perdaient (`BATCH_FORMAT
+    §Les réglages d'une ligne`, `batch_parsers.born_lines`) ;
+  - ⚙ de LOT : un refus se dit et laisse la modale ouverte (`WamaParams.batchSettingsModal`) — enhancer,
+    transcriber, describer l'avalaient dans leur propre enregistrement puis lançaient le lot avec les
+    anciens réglages ; celui de l'avatarizer postait à une adresse qui n'existait pas ;
+  - un choix GROUPÉ (`option_groups`, les formats de sortie) est jugé comme une liste plate
+    (`offered_values`) ; un réglage composé (plage, table) passe par les outils de l'assistant en JSON,
+    comme le champ caché de la card (`tool_api._form_settings`) ;
   - une vue n'écrit rien pour le dire : `SettingsRefusedMiddleware` rend 400 `{error}` pour toute vue
     qui laisse monter le refus — app réelle, jumelle, app à venir. Une vue appelée par un outil n'a pas
     de middleware : `tool_api._call_view` fait de même.
@@ -7438,7 +7448,10 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   `WamaApp.isCardOpen` / `isOpenStatus` / `setCardStatus` (état de l'ÉLÉMENT) — plusieurs pages
 >   cessaient de suivre une card dès qu'elle attendait sa VRAM ; les cinq vues `batch_list`, qui
 >   l'ignoraient aussi et que rien ne lisait, sont retirées (`REMOVAL_LEDGER` R279). Garde :
->   `tests_status_ui.test_no_app_script_decides_alone_what_is_in_flight`. ⏳ Reste : la PLACE DU
+>   `tests_status_ui.test_no_app_script_decides_alone_what_is_in_flight`. ✅ **2026-12-04, côté serveur** :
+>   la progression d'une file, « tout lancer » / « tout effacer », le Studio, le contexte de l'assistant,
+>   le transfert d'une card, composer et reader lisent `OPEN_STATES` (une card en attente de VRAM était
+>   comptée « en attente », et le Studio la relançait). ⏳ Reste : la PLACE DU
 >   MODÈLE à côté de chaque étape — Fabien, 03/12 : « je verrai à l'usage et je te redis », à lui
 >   rappeler en fin de session. ✅ **2026-12-04** (Fabien : « on aligne partout ») : une valeur
 >   ILLISIBLE est refusée par toute voie d'un réglage — §10.6 3.3bis, règle 4, « Étendue ».
@@ -7597,6 +7610,11 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >      `function_specs_gen`. Gardes : `tests_process_pipeline` (`…imposes_only_what_it_reads_and_starves_with_it`,
 >      `…switch_toward_steps_the_card_excludes_leaves_it_too`, `…renders_many_is_never_read_as_one_file`,
 >      `…switched_types_need_a_read_switch`), `composer.tests_parts…test_the_cover_takes_the_input_audio_or_the_remix`.
+>      ✅ **2026-12-04** : la PAGE suit (b) elle aussi. Elle recevait l'étape qui impose, pas l'interrupteur
+>      par lequel elle lit : « Refusion des pistes » se montrait cochée et verrouillée sur TOUTE card du
+>      composer, alors que le serveur ne l'impose que si le cover reprend la refusion.
+>      `AppPipeline.reading_switches` → `required_by_steps[].reads` → `_bindProcessNeeds`. Garde :
+>      `tests_cap_from_js.test_a_step_locks_only_what_it_reads`.
 > - ✅ **5.2 Gabarit GÉNÉRÉ (même jour)** : la card émise par `templates_gen` inclut la bande
 >   (`_card_processes.html`, vide sous deux process) et lit `elem.shown_state|default:
 >   elem.status` ; `views_gen._decorer` appelle `process_pipeline.decorate(item)` — le point

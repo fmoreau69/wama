@@ -340,7 +340,8 @@ def lot_progress(run):
         node_states[node['id']] = {'status': overall, 'done': counts['success'],
                                    'total': len(elements)}
     counts, _overall = lot_overview([e.status for e in elements])
-    current = next((i for i, e in enumerate(elements, start=1) if e.status == 'RUNNING'), None)
+    from wama.common.services.process_runs import OPEN_STATES
+    current = next((i for i, e in enumerate(elements, start=1) if e.status in OPEN_STATES), None)
     return {'node_states': node_states,
             'lot': {'total': len(elements), 'done': counts['success'],
                     'failed': counts['failure'], 'current': current}}

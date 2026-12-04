@@ -361,70 +361,28 @@ document.addEventListener('DOMContentLoaded', function () {
   // Duplication d'item : gérée par la brique commune queue-actions.js (chargée
   // globalement par base.html) — le handler local dupliquait la requête.
 
-  // ── ⚙ Batch settings : modale BATCH commune (WamaParams context:'batch') ──
-  // Pour les DEUX files (2026-10-28) : le ⚙ de la card mère AUDIO était rendu sans que rien ne
-  // l'écoute. La modale rend le schéma du domaine de la card cliquée et poste vers SA route de lot.
-  // Le CLIC est tenu par la brique commune (`WamaQueueActions.onBatchSettings`, un ouvreur par
-  // DOMAINE déclaré, comme l'anonymizer) ; elle choisit l'ouvreur par le `data-domain` du volet de
-  // la card mère. Un écouteur d'app le doublait, et la brique signalait « aucun ouvreur déclaré ».
+  // ── ⚙ de LOT : le cycle commun `WamaParams.batchSettingsModal`, un ouvreur par DOMAINE déclaré
+  // (la brique choisit par le `data-domain` du volet de la card mère).
   const BATCH_DOMAINS = {
-    image_video: { schema: () => window.ENHANCER_MEDIA_SCHEMA,
-                   update: () => config.batchUpdateUrlTemplate,
-                   start: () => config.batchStartUrlTemplate },
-    audio:       { schema: () => window.ENHANCER_AUDIO_SCHEMA,
-                   update: () => (window.AUDIO_ENHANCER_APP || {}).audioBatchUpdateUrlTemplate,
-                   start: () => (window.AUDIO_ENHANCER_APP || {}).audioBatchStartUrlTemplate },
+    image_video: { schema: () => window.ENHANCER_MEDIA_SCHEMA, app: () => config,
+                   update: 'batchUpdateUrlTemplate', start: 'batchStartUrlTemplate' },
+    audio:       { schema: () => window.ENHANCER_AUDIO_SCHEMA, app: () => window.AUDIO_ENHANCER_APP || {},
+                   update: 'audioBatchUpdateUrlTemplate', start: 'audioBatchStartUrlTemplate' },
   };
-  let _batchParamsRenderedFor = '';
-  function openBatchSettings(domain, batchId, bs) {
-    const modal = document.getElementById('batchSettingsModal');
-    if (!modal || !window.WamaParams) return;
-    if (_batchParamsRenderedFor !== domain) {
-      WamaParams.render(document.getElementById('enhancerBatchParams'),
-                        BATCH_DOMAINS[domain].schema() || [], { context: 'batch', values: {} });
-      _batchParamsRenderedFor = domain;
-    }
-    // Ouverte jusqu'ici sur les défauts du schéma, qu'elle postait sur toutes les filles.
-    WamaParams.fillFromBatch(document.getElementById('enhancerBatchParams'), bs.closest('.batch-group'),
-                             BATCH_DOMAINS[domain].schema() || []);
-    modal.dataset.domain = domain;
-    modal.dataset.batchId = batchId;
-    const idBadge = document.getElementById('batchSettingsBatchId');
-    if (idBadge) idBadge.textContent = '#' + batchId;
-    new bootstrap.Modal(modal).show();
-  }
   if (window.WamaQueueActions) {
     Object.keys(BATCH_DOMAINS).forEach(function (domain) {
-      WamaQueueActions.onBatchSettings(function (batchId, bs) { openBatchSettings(domain, batchId, bs); },
-                                       { domain: domain });
+      const d = BATCH_DOMAINS[domain];
+      WamaQueueActions.onBatchSettings(function (batchId) {
+        WamaParams.batchSettingsModal({
+          batchId: batchId,
+          schema: d.schema(),
+          saveUrl: getUrl(d.app()[d.update], batchId),
+          startUrl: getUrl(d.app()[d.start], batchId),
+          csrf: csrfToken,
+          footerTplId: 'batchSettingsFooterTpl',
+        });
+      }, { domain: domain });
     });
   }
-
-  async function saveBatchSettings(andStart) {
-    const modal = document.getElementById('batchSettingsModal');
-    const bid = modal && modal.dataset.batchId;
-    if (!bid) return;
-    const vals = WamaParams.read(document.getElementById('enhancerBatchParams'));
-    const fd = new FormData();
-    Object.keys(vals).forEach(k => fd.append(k, vals[k]));
-    const domain = BATCH_DOMAINS[modal.dataset.domain] || BATCH_DOMAINS.image_video;
-    try {
-      await fetch(getUrl(domain.update(), bid), {
-        method: 'POST', headers: csrfHeaders(), body: fd,
-      });
-      if (andStart) {
-        await fetch(getUrl(domain.start(), bid), {
-          method: 'POST', headers: csrfHeaders(),
-        });
-      }
-    } catch (err) { /* réseau */ }
-    const inst = bootstrap.Modal.getInstance(modal);
-    if (inst) inst.hide();
-    location.reload();
-  }
-  document.addEventListener('click', function(e) {
-    if (e.target.closest('#saveBatchSettingsBtn')) saveBatchSettings(false);
-    if (e.target.closest('#saveBatchSettingsAndStartBtn')) saveBatchSettings(true);
-  });
 
 });

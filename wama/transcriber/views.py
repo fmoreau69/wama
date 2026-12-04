@@ -1030,13 +1030,14 @@ def batch_create(request):
     Files are not downloaded in the request — the common receiver downloads each URL right
     after creation, outside the request (`source_ingest`).
     """
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     # Chaque fille naît par la cascade COMMUNE, comme un fichier déposé (`_deposit_settings`,
     # 2026-10-18) : elle lisait trois réglages dans le POST, avec leur défaut écrit ici, et prenait
-    # pour tous les autres le défaut du modèle au lieu de la préférence de l'auteur.
-    settings_values = _deposit_settings(user, request.POST)
+    # pour tous les autres le défaut du modèle au lieu de la préférence de l'auteur. Sa ligne pose
+    # les siens par-dessus ceux du lot (`born_lines`).
+    _deposit_settings(user, request.POST)
 
     try:
         items, warnings = parse_batch_file_from_request(request)
@@ -1045,6 +1046,10 @@ def batch_create(request):
 
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+    lines = born_lines(items, request.POST, _SCHEMA,
+                       lambda post, _line: new_transcript_settings(user, post=post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).
@@ -1053,12 +1058,12 @@ def batch_create(request):
         batch_file.seek(0)
     batch = BatchTranscript.objects.create(
         user=user,
-        total=len(items),
+        total=len(lines),
         batch_file=batch_file,
     )
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, settings_values) in enumerate(lines):
         url_or_path = item['path']
         # Create a Transcript with source_url, no audio file yet
         t = Transcript.objects.create(
@@ -1073,7 +1078,7 @@ def batch_create(request):
     return JsonResponse({
         'batch_id': batch.id,
         'transcript_ids': created_ids,
-        'total': len(items),
+        'total': len(lines),
         'warnings': warnings,
     })
 

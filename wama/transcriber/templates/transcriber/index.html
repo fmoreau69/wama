@@ -120,11 +120,6 @@ par fillDetail.{% endcomment %}
     {% comment %}Modale ⚙ d'ÉLÉMENT : plus rendue ici — GÉNÉRÉE à chaque ouverture par le cycle
     commun `WamaParams.settingsModal` (index.js, portage 2026-09-25), depuis ce même schéma.{% endcomment %}
 
-    {% comment %} Modale de BATCH dédiée (contrat reader) — même schéma, context 'batch'.
-    Remplace le détournement de la modale item (titre échangé + _settingsBatchId). {% endcomment %}
-    var batchHost = document.getElementById('transcriberBatchParams');
-    if (batchHost) WamaParams.render(batchHost, schema, { context: 'batch', values: {} });
-
     {% comment %}Select « Modèle de transcription » : options du CATALOGUE (route F4b ⑦, 2026-09-30)
     par la source `catalog` de WamaParams — valeur restaurée, « auto » + prévision, descriptif sous
     le select (help_source). L'ancien remplissage (`loadBackendsAsync`, `#backendHelp`, pont
@@ -225,26 +220,10 @@ with the classes the cycle delegates (`save-settings-btn` / `save-and-restart-bt
     {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_start_class='save-and-restart-btn' save_start_label='Enregistrer et démarrer' %}
 </template>
 
-{% comment %} Modale paramètres de BATCH — champs générés du schéma (context:'batch'),
-appliqués à tous les items non-RUNNING (batch_update_settings). {% endcomment %}
-<div class="modal fade" id="batchSettingsModal" tabindex="-1" aria-labelledby="batchSettingsLabel">
-    <div class="modal-dialog">
-        <div class="modal-content bg-body text-body-emphasis">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="batchSettingsLabel">
-                    <i class="fas fa-layer-group me-2"></i>Paramètres du batch
-                    <span class="badge bg-secondary ms-1" id="batchSettingsBatchId"></span>
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <p class="small text-body-secondary mb-2">Appliqués à tous les éléments du batch (sauf ceux en cours).</p>
-                <div id="transcriberBatchParams"></div>
-            </div>
-            {% include 'common/_settings_modal_footer.html' with save_id='saveBatchSettingsBtn' save_label='Appliquer' save_start_id='saveBatchSettingsAndStartBtn' save_start_label='Appliquer et démarrer' %}
-        </div>
-    </div>
-</div>
+{% comment %}⚙ de LOT : générée par `WamaParams.batchSettingsModal` (index.js) ; ne reste que son pied.{% endcomment %}
+<template id="batchSettingsFooterTpl">
+    {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Appliquer' save_start_class='save-and-restart-btn' save_start_label='Appliquer et démarrer' %}
+</template>
 
 <!-- Info Prétraitement Modal -->
 <div class="modal fade" id="preprocessingModal" tabindex="-1">

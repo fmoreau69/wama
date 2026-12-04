@@ -3866,6 +3866,47 @@ def _modal_behaviour(page, gear_selector):
             + (f", {', '.join(effects)}" if effects else '') + other), None
 
 
+#: Change ONE setting of the open modal, then read it back by its name — the ⚙ of an element and of a lot.
+CHANGE_A_SETTING_JS = """() => {
+    const m = [...document.querySelectorAll('.modal.show')].pop();
+    if (!m) return { ok: false, pourquoi: 'modale fermée' };
+    // Un SELECT à ≥2 options est le contrôle le plus sûr à modifier : pas de
+    // validation de format, pas de borne, et la valeur se relit telle quelle.
+    for (const s of m.querySelectorAll('select')) {
+        const opts = [...s.options].filter(o => !o.disabled && o.value !== '');
+        if (opts.length < 2 || s.offsetParent === null) continue;
+        const avant = s.value;
+        // Une valeur PRÉCISE d'abord : « auto » délègue, et un réglage peut la RÉSOUDRE à
+        // l'enregistrement (format du converter, `format_router.output_format_for`) — la
+        // relire concrète n'est pas une perte (faux rouge du 26/11 au 04/12).
+        const cible = opts.find(o => o.value !== avant && o.value !== 'auto')
+            || opts.find(o => o.value !== avant);
+        if (!cible) continue;
+        s.value = cible.value;
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, nom: s.name || s.id, avant, apres: cible.value,
+                 genre: 'select' };
+    }
+    for (const c of m.querySelectorAll('input[type=checkbox]')) {
+        if (c.offsetParent === null || c.disabled) continue;
+        const avant = c.checked;
+        c.checked = !avant;
+        c.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, nom: c.name || c.id, avant: String(avant),
+                 apres: String(!avant), genre: 'case à cocher' };
+    }
+    return { ok: false, pourquoi: 'aucun contrôle modifiable sans risque '
+                                  + '(ni select à 2 options, ni case à cocher)' };
+}"""
+READ_A_SETTING_JS = """(nom) => {
+    const m = [...document.querySelectorAll('.modal.show')].pop();
+    if (!m) return null;
+    const e = m.querySelector('[name="' + nom + '"], #' + CSS.escape(nom));
+    if (!e) return null;
+    return e.type === 'checkbox' ? String(e.checked) : e.value;
+}"""
+
+
 def check_app_settings(app: str, url_path: str):
     """Le ⚙ d'un élément ouvre-t-il une modale de paramètres utilisable ? (ok, detail)."""
     from wama.common.services.nightly_tests import SkipScenario
@@ -4044,43 +4085,8 @@ def check_app_settings(app: str, url_path: str):
                 #
                 # On ne clique donc JAMAIS `.btn-success`, et on le vérifie plutôt que de s'y
                 # fier : le statut de la card ne doit pas passer à RUNNING.
-                MODIF = """() => {
-                    const m = [...document.querySelectorAll('.modal.show')].pop();
-                    if (!m) return { ok: false, pourquoi: 'modale fermée' };
-                    // Un SELECT à ≥2 options est le contrôle le plus sûr à modifier : pas de
-                    // validation de format, pas de borne, et la valeur se relit telle quelle.
-                    for (const s of m.querySelectorAll('select')) {
-                        const opts = [...s.options].filter(o => !o.disabled && o.value !== '');
-                        if (opts.length < 2 || s.offsetParent === null) continue;
-                        const avant = s.value;
-                        const cible = opts.find(o => o.value !== avant);
-                        if (!cible) continue;
-                        s.value = cible.value;
-                        s.dispatchEvent(new Event('change', { bubbles: true }));
-                        return { ok: true, nom: s.name || s.id, avant, apres: cible.value,
-                                 genre: 'select' };
-                    }
-                    for (const c of m.querySelectorAll('input[type=checkbox]')) {
-                        if (c.offsetParent === null || c.disabled) continue;
-                        const avant = c.checked;
-                        c.checked = !avant;
-                        c.dispatchEvent(new Event('change', { bubbles: true }));
-                        return { ok: true, nom: c.name || c.id, avant: String(avant),
-                                 apres: String(!avant), genre: 'case à cocher' };
-                    }
-                    return { ok: false, pourquoi: 'aucun contrôle modifiable sans risque '
-                                                  + '(ni select à 2 options, ni case à cocher)' };
-                }"""
-                LIRE = """(nom) => {
-                    const m = [...document.querySelectorAll('.modal.show')].pop();
-                    if (!m) return null;
-                    const e = m.querySelector('[name="' + nom + '"], #' + CSS.escape(nom));
-                    if (!e) return null;
-                    return e.type === 'checkbox' ? String(e.checked) : e.value;
-                }"""
-
                 demi = ''
-                modif = page.evaluate(MODIF)
+                modif = page.evaluate(CHANGE_A_SETTING_JS)
                 if not modif.get('ok'):
                     demi = f" ; ⚠ MOITIÉ — {modif.get('pourquoi')}"
                 else:
@@ -4120,7 +4126,7 @@ def check_app_settings(app: str, url_path: str):
                         page.locator(f'{SEL_GEAR}:visible').first.click(timeout=15000)
                         page.wait_for_selector('.modal.show', timeout=8000)
                         page.wait_for_timeout(500)
-                        relu = page.evaluate(LIRE, modif['nom'])
+                        relu = page.evaluate(READ_A_SETTING_JS, modif['nom'])
                         if relu is None:
                             demi = (f" ; ⚠ MOITIÉ — `{modif['nom']}` introuvable après "
                                     "rechargement (champ conditionnel ?)")
@@ -4649,6 +4655,52 @@ def _garde_de_montage(app: str, etiquette: str, model=None):
                 print(f"[{etiquette}] nettoyage {app} impossible : {type(_exc).__name__}")
 
 
+def _batch_settings_round_trip(page, batch_id, failures) -> tuple:
+    """(what is said, what is broken) : the ⚙ of this lot changes a setting, saves it, and shows it after a
+    reload. Never « save and start ». A lot without a ⚙, or without a setting to change, is said."""
+    gear = f'.batch-settings-btn[data-batch-id="{batch_id}"]:visible'
+    if not page.locator(gear).count():
+        return ' ; pas de ⚙ de lot', ''
+
+    def opened():
+        page.locator(gear).first.click(timeout=15000)
+        try:
+            page.wait_for_selector('.modal.show', timeout=8000)
+        except Exception:
+            return False
+        page.wait_for_timeout(600)
+        return True
+    if not opened():
+        return '', f'⚙ du lot #{batch_id} cliqué : aucune modale ne s’ouvre'
+    changed = page.evaluate(CHANGE_A_SETTING_JS)
+    if not changed.get('ok'):
+        page.reload(wait_until='networkidle')
+        return f" ; ⚠ ⚙ de lot ouvert, rien de modifié ({changed.get('pourquoi')})", ''
+    save = page.locator('.modal.show .modal-footer .btn-primary')
+    if not save.count():
+        return '', f'⚙ du lot #{batch_id} : la modale n’a pas de bouton « Enregistrer »'
+    before = len(failures)
+    try:
+        with page.expect_navigation(wait_until='load', timeout=12000):
+            save.first.click(timeout=8000)
+    except Exception:
+        pass                                     # no reload of its own : the one below reads the server
+    page.wait_for_timeout(600)
+    if len(failures) > before:
+        return '', f'⚙ du lot #{batch_id} : enregistrement refusé ({failures[before]})'
+    page.reload(wait_until='networkidle')
+    page.wait_for_timeout(1200)
+    if not opened():
+        return '', f'⚙ du lot #{batch_id} : ne se rouvre pas après l’enregistrement'
+    found = page.evaluate(READ_A_SETTING_JS, changed['nom'])
+    page.reload(wait_until='networkidle')
+    page.wait_for_timeout(1200)
+    if str(found) != str(changed['apres']):
+        return '', (f"⚙ du lot #{batch_id} : `{changed['nom']}` vaut « {found} » après rechargement au lieu de "
+                    f"« {changed['apres']} » — rien n’a été enregistré")
+    return f" ; ⚙ de lot : `{changed['nom']}` {changed['avant'] or '—'} → {changed['apres']}, relu", ''
+
+
 def check_app_batch_actions(app: str, url_path: str):
     """Les actions de LOT (⧉ puis 🗑) agissent-elles vraiment ? (ok, detail).
 
@@ -4662,7 +4714,9 @@ def check_app_batch_actions(app: str, url_path: str):
       1. le partial ÉMET-il les URLs de lot (`actions_communes`) ? sinon l'app n'est pas portée
          et le scénario le DIT, sans prétendre mesurer un geste qui n'existe pas encore ;
       2. ⧉ ajoute-t-il un lot ?
-      3. 🗑 retire-t-il celui qu'on vient d'ajouter ?
+      3. ⚙ de ce doublon : modifier, enregistrer, recharger, relire (2026-12-04 — celle de l'avatarizer
+         postait à une adresse inexistante, et aucun geste n'enregistrait la ⚙ d'un lot) ;
+      4. 🗑 retire-t-il celui qu'on vient d'ajouter ?
 
     Non destructif par construction : on ne supprime QUE le lot que l'on vient de créer,
     identifié par différence d'ids — jamais un lot préexistant de l'utilisateur.
@@ -4747,8 +4801,13 @@ def check_app_batch_actions(app: str, url_path: str):
             if not nouveaux:
                 return False, "la file a grandi mais aucun id NOUVEAU — doublon non identifiable"
 
-            # 3. 🗑 de LOT, sur le doublon SEULEMENT
+            # 3. ⚙ de LOT, sur le doublon
             cible = nouveaux[0]
+            said, broken = _batch_settings_round_trip(page, cible, echecs)
+            if broken:
+                return False, broken
+
+            # 4. 🗑 de LOT, sur le doublon SEULEMENT
             # Le 🗑 porte lui-même l'id : on vise le BOUTON, pas la mère (qui ne l'a pas).
             btn_del = page.locator(f'.batch-delete-btn[data-batch-id="{cible}"]:visible').first
             if not btn_del.count():
@@ -4761,7 +4820,7 @@ def check_app_batch_actions(app: str, url_path: str):
                                + (f" — POST en echec : {echecs}" if echecs else ""))
 
             detail = (f"⧉ puis 🗑 de LOT exercés : {len(lots0)} → {len(lots1)} → "
-                      f"{len(lots2)} lot(s) ; doublon #{cible} créé puis retiré")
+                      f"{len(lots2)} lot(s) ; doublon #{cible} créé puis retiré{said}")
         finally:
             navigateur.close()
     if _nettoyes:

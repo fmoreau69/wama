@@ -356,8 +356,9 @@ class PlanThenRenderTest(TestCase):
         self.assertEqual('SUCCESS', gen.status, gen.error_message)
         self.assertEqual(AUTO, gen.model)
         gen.draw.assert_called_once()
-        self.assertEqual({SCORE_MODEL},
-                         {row.model_key for row in process_runs.lines(gen)})
+        # A line names the model ITS step employs (2026-12-02) : the output step employs none.
+        self.assertEqual({'plan': SCORE_MODEL, 'render': SCORE_MODEL, 'output': ''},
+                         {row.node_id: row.model_key for row in process_runs.lines(gen)})
 
     def test_a_render_replayed_alone_uses_the_model_that_wrote_the_score(self):
         """Under « auto » a relaunch draws again — except when it resumes from a score: another

@@ -96,21 +96,69 @@ class ABatchLineGivesItsFilesTest(TestCase):
         self.assertTrue(any(w.startswith('Ligne 1') for w in out['warnings']), out['warnings'])
         self.assertFalse(VoiceSynthesis.objects.filter(voice_reference__contains='999999').exists())
 
-    def test_a_line_whose_setting_cannot_be_read_is_dropped_and_says_why(self):
-        """2026-12-04 (Fabien) : the lot's own value took its place, with or without a word. One rule
-        for every app whose lot lines carry settings ; the other lines are created."""
+    #: One address of each nature, for an app whose line is a file.
+    SOURCES = {'audio': 'a.mp3', 'image': 'a.png', 'video': 'a.mp4', 'document': 'a.pdf'}
+
+    def _lots(self):
+        """(surface, route, model, schema, the head of a line) of every lot an app offers."""
         from wama.accounts.permissions import DEFAULT_APP_ACCESS, GROUP_PREFIX
-        for app, route, option, created in (
-                ('imager', 'import_batch', '--steps', 'children_ids'),
-                ('synthesizer', 'batch_create', '--speed', 'synthesis_ids'),
-                ('composer', 'import_batch', '--duration', 'created')):
+        from wama.common.app_registry import APP_CATALOG, studio_node_ports
+        from wama.common.manifests.codegen.urls_gen import served_route
+        from wama.common.utils.app_modes import element_schema, surface_routes
+        from wama.common.utils.detail_registry import DetailRegistry
+        for surface in DetailRegistry.registered_apps():
+            app, prefix = surface_routes(surface)
+            if app not in APP_CATALOG or APP_CATALOG[app].get('sandbox'):      # twins are regenerated
+                continue
+            route = served_route(app, 'batch_create', None, prefix=prefix)
+            if not route:
+                continue
             for role in (DEFAULT_APP_ACCESS.get(app) or {}).get('roles', []):
                 self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0])
-            with self.subTest(app=app):
-                out = self._post(f'{app}:{route}', f'-p "first" {option} beaucoup\n-p "second"\n')
-                self.assertEqual(1, len(out.get(created) or ()), out)
-                said = [w for w in out['warnings'] if w.startswith('Ligne 1')]
-                self.assertTrue(said and 'beaucoup' in said[0], out['warnings'])
+            model = DetailRegistry.get(surface)['model']
+            ports = (studio_node_ports(app) or {}).get('inputs') or []
+            natures = [t for p in ports if p.get('group') == 'travail' for t in p.get('types') or []]
+            nature = 'audio' if prefix else next((n for n in natures if n in self.SOURCES), '')
+            probe = model()
+            if any(p.get('group') == 'prompt' for p in ports) or not nature or surface == 'synthesizer':
+                head = '-p "words"'
+            else:
+                head = f'-i "https://example.org/{self.SOURCES[nature]}"'
+                if hasattr(probe, 'media_type'):
+                    probe.media_type = nature
+            if any('3d' in (p.get('types') or []) for p in ports):        # a talking head : its line names a face
+                head = '-p "words" -r "face.png"'
+            yield surface, f'{app}:{route}', model, element_schema(probe), head
+
+    def test_a_line_gives_its_settings_to_its_element_in_every_app(self):
+        """2026-12-04 : six apps and the generator read the options of a line, then lost them ; a value
+        that cannot be read was replaced by the lot's, with or without a word. One reader for all
+        (`batch_parsers.line_settings`) : the line decides its element, an unreadable value drops it and
+        says why, an unknown name is told, the other lines are created."""
+        from wama.common.utils.param_schema import NUMERIC_TYPES, _pget
+        seen = []
+        for surface, route, model, schema, head in self._lots():
+            columns = {f.name for f in model._meta.concrete_fields}
+            numbers = [p for p in schema if _pget(p, 'type') in NUMERIC_TYPES and _pget(p, 'name') in columns]
+            setting = next((p for p in numbers if _pget(p, 'min') is not None and not _pget(p, 'show_if')
+                            and _pget(p, 'type') != 'intent'),
+                           next(p for p in schema if _pget(p, 'type') in NUMERIC_TYPES))
+            name = _pget(setting, 'name')
+            value = (_pget(setting, 'min') or 0) + (_pget(setting, 'step') or 1)
+            with self.subTest(surface=surface, setting=name):
+                before = set(model.objects.values_list('pk', flat=True))
+                out = self._post(route, '\n'.join((f'{head} --{name} {value}', f'{head} --{name} beaucoup',
+                                                   f'{head} --no_such_setting 3')))
+                made = model.objects.exclude(pk__in=before).order_by('pk')
+                self.assertEqual(2, len(made), out)
+                if name in columns:
+                    self.assertEqual([True, False], [getattr(m, name) == value for m in made],
+                                     'the line decides its element, and only its own')
+                said = ' '.join(out['warnings'])
+                self.assertIn('beaucoup', said)
+                self.assertIn('no_such_setting', said)
+            seen.append(surface)
+        self.assertGreater(len(seen), 9, seen)
 
     def test_the_avatarizer_line_reads_only_an_audio_its_author_can_read(self):
         """Its batch checked the confinement only : the audio of another account passed. It is now

@@ -323,10 +323,11 @@ class IndexView(View):
         # queue_count = TOTAL d'items (badge d'onglet commun, sémantique transcriber) ;
         # active_count = en attente/en cours (amorçage de la barre globale côté JS).
         queue_count = sum(len(b['items']) for b in batches_list)
+        from wama.common.utils.progress_views import ESTIMATED
         active_count = sum(
             1 for b in batches_list
             for item in b['items']
-            if item.generation and item.generation.status in ('PENDING', 'RUNNING')
+            if item.generation and item.generation.status in ESTIMATED
         )
 
         import json
@@ -533,7 +534,7 @@ def batch_preview(request):
 
 def _batch_line(user, post, task_data, default_model, default_duration, warnings):
     """UNE ligne de lot → `(ligne, réglages, fichiers reçus, adresses)`, ou None (raison ajoutée à
-    `warnings`). La ligne POSTE ses réglages comme un dépôt (`given` : son modèle, sa durée), sur
+    `warnings`). La ligne POSTE ses réglages comme un dépôt (`given` : ceux qu'elle dit), sur
     ceux du lot ; la cascade commune et les règles du composer font le reste, comme `generate`.
 
     Son MORCEAU À REPRENDRE (`-r`, 2026-11-06) se reçoit comme sur la card, par la brique commune
@@ -548,9 +549,7 @@ def _batch_line(user, post, task_data, default_model, default_duration, warnings
     from wama.common.utils.model_keys import AUTO_TASK_PREFIX
     from wama.common.utils.user_settings import inputs_by_port
     from .utils.model_choice import task_of
-    given = task_data.get('given')
-    if given is None:      # format positionnel `nom|prompt|modèle|durée` : tout y est donné
-        given = {'model': task_data['model'], 'duration': task_data['duration']}
+    given = task_data['given']
     line_post = {name: post.get(name) for name in post}
     line_post.update({'model': default_model, 'duration': default_duration, **given})
     model = normalize(line_post['model'])

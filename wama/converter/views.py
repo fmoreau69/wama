@@ -461,12 +461,24 @@ def _changes(job, name: str, raw) -> bool:
         return True
 
 
+def _refuse_unknown_preset(values: dict) -> None:
+    """Une clé de qualité inconnue se refuse en nommant les bonnes : la conversion partait aux défauts.
+    La clé n'est plus un champ du schéma (une donnée des appels d'avant) : la porte ne la voit pas."""
+    from wama.common.utils.param_schema import SettingsRefused
+    from .utils.quality_presets import PRESET_CHOICES
+    preset = (values.get('quality_preset') or '').strip().lower()
+    if preset and preset not in PRESET_CHOICES:
+        raise SettingsRefused({'quality_preset': f"{preset!r} n'est pas un choix proposé "
+                                                 f"(choix : {', '.join(c for c in PRESET_CHOICES if c)})"})
+
+
 def _apply_quality_gesture(job, values: dict) -> list:
     """Pose les TRACES du geste de qualité sur `job` — `quality_intent` (curseur commun) et
     `quality_preset` (clé la plus proche) — et rend les champs touchés. Le curseur prime sur une
     clé de preset envoyée en même temps ; une clé seule pose aussi la position du curseur."""
     from wama.common.utils.auto_model import read_quality_intent
     from .utils.quality_presets import (PRESET_CHOICES, intent_for_preset, preset_for_intent)
+    _refuse_unknown_preset(values)
     touched = []
     raw = values.get('quality_intent')
     preset = (values.get('quality_preset') or '').strip().lower()
@@ -566,7 +578,7 @@ def batch_create(request):
     (`format_router.output_format_for`) — il naissait sans format, à régler ensuite par lot.
     Consolidation par nature. Les lignes en échec sont ignorées et reportées dans `warnings`.
     """
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import line_post, line_settings, parse_batch_file_from_request
     from wama.common.utils.media_paths import reference_or_copy
 
     user = request.user
@@ -589,6 +601,11 @@ def batch_create(request):
         if not src:
             continue
         try:
+            # Les réglages de SA ligne par-dessus ceux du lot, jugés avant que rien ne soit créé ; son
+            # format se range avec la nature (`output_format_for`), comme celui d'un dépôt.
+            posted = line_post(request.POST, item, _SCH, warnings)
+            check_posted(user, 'converter', _SCH, posted)
+            asked = requested_format(line_settings(item, _SCH).get('output_format'))
             from wama.common.utils.source_ingest import is_remote
             if is_remote(src):
                 # Nature connue AVANT le téléchargement (extension, plateforme : la table commune
@@ -607,12 +624,12 @@ def batch_create(request):
                 job = ConversionJob.objects.create(
                     user=user, input_filename='', media_type=media_type or '',
                     source_url=src, status='PENDING',
-                    output_format=output_format_for(user, media_type) if media_type else '',
+                    output_format=output_format_for(user, media_type, asked) if media_type else asked,
                 )
                 # Né complet par la cascade commune, comme un fichier déposé (2026-10-18 : les
                 # filles de lot naissaient sans réglages). Nature encore inconnue : seuls les
                 # réglages qui n'en dépendent pas s'appliquent ; la tâche lit les autres.
-                touched = apply_birth_settings(job, media_type or '', request.POST)
+                touched = apply_birth_settings(job, media_type or '', posted)
                 if touched:
                     job.save(update_fields=touched)
                 job_ids.append(job.id)
@@ -640,10 +657,10 @@ def batch_create(request):
 
             job = ConversionJob.objects.create(
                 user=user, input_filename=fname, media_type=media_type,
-                output_format=output_format_for(user, media_type), status='PENDING',
+                output_format=output_format_for(user, media_type, asked), status='PENDING',
             )
             job.input_file.name = rel
-            job.save(update_fields=['input_file', *apply_birth_settings(job, media_type, request.POST)])
+            job.save(update_fields=['input_file', *apply_birth_settings(job, media_type, posted)])
             job_ids.append(job.id)
             # Provenance : la copie se souvient de sa ligne de lot (brique commune).
             from wama.common.utils.provenance import record_origin
@@ -745,7 +762,9 @@ def profile_save(request):
         return JsonResponse({'error': 'Nom du profil requis'}, status=400)
     if media_type not in SUPPORTED_CONVERSIONS:
         return JsonResponse({'error': f"Type de média invalide : {media_type}"}, status=400)
-    if output_format not in get_output_formats(media_type):
+    # « Automatique » est un choix du champ : un profil le garde (il était refusé alors que la page l'offre).
+    if not output_format or (requested_format(output_format)
+                             and output_format not in get_output_formats(media_type)):
         return JsonResponse({'error': f"Format de sortie invalide : {output_format}"}, status=400)
 
     try:
@@ -888,12 +907,12 @@ def quick_convert(request):
         output_fmt = output_format_for(request.user, media_type, chosen)
     except ValueError as refusal:
         return JsonResponse({'error': str(refusal)}, status=400)
-    if chosen:
-        remember_output_format(request.user, media_type, output_fmt)
-
     from wama.common.utils.param_schema import refuse_unreadable
     from wama.converter.params import PARAMS_JSON as _SCH
-    refuse_unreadable(_SCH, gesture)          # avant de créer (2026-12-04)
+    refuse_unreadable(_SCH, gesture)          # avant de retenir et de créer quoi que ce soit (2026-12-04)
+    _refuse_unknown_preset(gesture)
+    if chosen:
+        remember_output_format(request.user, media_type, output_fmt)
 
     # ── Quick convert : ephemeral + in-place ──────────────────────────────────
     dest_dir = str(rel_path.parent).replace('\\', '/')  # source folder, relative to MEDIA_ROOT

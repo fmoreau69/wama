@@ -171,6 +171,18 @@ function WamaBatchImport(cfg) {
 
   // ── Create ─────────────────────────────────────────────────────────────────
 
+  // Ce qu'un lot vient de dire (lignes écartées, réglages laissés de côté), redit après le rechargement.
+  const NOTE_KEY = 'wama-batch-note';
+  function showKeptNote() {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(NOTE_KEY) || 'null');
+      sessionStorage.removeItem(NOTE_KEY);
+      if (kept && Date.now() - kept.at < 30000 && window.WamaApp) WamaApp.toast(kept.msg, 'warning');
+    } catch (_) { /* stockage indisponible */ }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showKeptNote);
+  else showKeptNote();
+
   async function doCreate(autoStart) {
     if (!_file) return;
 
@@ -229,7 +241,11 @@ function WamaBatchImport(cfg) {
       return;  // on LAISSE la barre ouverte : l'utilisateur corrige son fichier et rejoue.
     }
     if (motifs) {
-      const msg = 'Créés : ' + data.count + ' — lignes écartées : ' + motifs;
+      // Le compte porte trois noms selon l'app ; le message survit au rechargement qui suit (il
+      // disparaissait avec la page : une ligne écartée ne se lisait jamais, 2026-12-04).
+      const made = [data.count, data.total, data.jobs].find(function (n) { return typeof n === 'number'; });
+      const msg = (made === undefined ? '' : 'Créés : ' + made + ' — ') + motifs;
+      try { sessionStorage.setItem(NOTE_KEY, JSON.stringify({ msg: msg, at: Date.now() })); } catch (_) { /* affiché ici */ }
       if (window.WamaApp && WamaApp.toast) WamaApp.toast(msg, 'warning'); else alert(msg);
     }
 

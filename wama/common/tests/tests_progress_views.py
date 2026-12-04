@@ -26,6 +26,13 @@ class QueueFormulaTest(SimpleTestCase):
                                            out['running'], out['pending']))
         self.assertEqual(int((100 + 0 + 50 + 0) / 4), out['overall_progress'])
 
+    def test_what_waits_for_its_resources_is_in_flight(self):
+        """2026-12-04 : counted « pending », it was offered to « relaunch » while its task was alive —
+        the set of the server (`process_runs.OPEN_STATES`), not a list of its own."""
+        out = queue_progress([('AWAITING_RESOURCES', 30), ('PENDING', 0)])
+        self.assertEqual((1, 1, 1, 15), (out['running'], out['pending'], out['relaunchable'],
+                                         out['overall_progress']))
+
     def test_a_queue_with_only_failures_does_not_reach_100(self):
         self.assertEqual(0, queue_progress([('FAILURE', 0), ('FAILURE', 0)])['overall_progress'])
 

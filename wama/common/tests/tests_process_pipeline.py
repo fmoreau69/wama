@@ -1277,6 +1277,9 @@ class WhatTheCardShowsTest(TestCase):
         self.assertEqual(('score',), pipeline.read_upstreams(render, item),
                          'the input audio : the score is still read')
         self.assertIsNone(pipeline.imposing_step(mix, item), 'the input audio imposes nothing')
+        self.assertEqual(('from_mix',), pipeline.reading_switches(render, 'mix'),
+                         'what the page must see checked before it locks the remix')
+        self.assertEqual((), pipeline.reading_switches(render, 'score'), 'always read')
         item.from_mix = True
         self.assertEqual(('mix', 'score'), pipeline.read_upstreams(render, item))
         self.assertEqual('render', pipeline.imposing_step(mix, item).key)

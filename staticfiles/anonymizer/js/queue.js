@@ -3,7 +3,7 @@
  *
  * Briques communes consommées (jamais re-implémentées) :
  *   WamaCycleButton (▶/⏹/↻, délégué UNE fois sur le conteneur) · WamaEta (ETA seedée)
- *   WamaParams (modale batch, context:'batch') · WamaInspector.initFromSchema (volet droit)
+ *   WamaParams (⚙ de lot, `batchSettingsModal`) · WamaInspector.initFromSchema (volet droit)
  *   queue-actions.js (brique GLOBALE de duplication — ne pas re-binder ici)
  *
  * Card = partial serveur UNIQUE (_media_card.html) rendu par l'endpoint card_html :
@@ -135,79 +135,27 @@
     if (badge) badge.textContent = Math.max(0, parseInt(badge.textContent || '1', 10) - 1);
   });
 
-  // ── Batch : lancer / paramètres (modale commune context:'batch') ────────
-  // Le schéma est celui du DOMAINE du lot (2026-11-02) : un ouvreur par domaine, que la brique
-  // choisit par le `data-domain` du bouton (`onBatchSettings(fn, {domain})`, plus bas).
-  let batchParamsDomain = null;
-
+  // ── ⚙ de LOT : le cycle commun `WamaParams.batchSettingsModal`, au schéma du DOMAINE du lot (un
+  // ouvreur par domaine, que la brique choisit par le `data-domain` du bouton) ────────
   function openBatchModal(batchId, domain) {
-    const modal = document.getElementById('batchSettingsModal');
-    if (!modal || !window.WamaParams) return;
-    if (batchParamsDomain !== domain) {
-      const host = document.getElementById('anonBatchParams');
-      host.innerHTML = '';
-      const doc = domain === 'document';
-      WamaParams.render(host,
-                        (doc ? window.WAMA_ANONYMIZER_DOCUMENT_SCHEMA : window.WAMA_ANONYMIZER_SCHEMA) || [],
-                        // mêmes sections que la modale item (groupes déclarés dans params.py)
-                        { context: 'batch', values: {}, groups: doc ? [] : (window.WAMA_ANONYMIZER_GROUPS || []) });
-      batchParamsDomain = domain;
-    }
-    // Ouverte jusqu'ici sur les défauts du schéma, qu'elle postait sur toutes les filles.
-    WamaParams.fillFromBatch(document.getElementById('anonBatchParams'),
-                             document.querySelector('.batch-group[data-batch-id="' + batchId + '"]'),
-                             (domain === 'document' ? window.WAMA_ANONYMIZER_DOCUMENT_SCHEMA
-                                                    : window.WAMA_ANONYMIZER_SCHEMA) || []);
-    modal.dataset.batchId = batchId;
-    const idBadge = document.getElementById('batchSettingsBatchId');
-    if (idBadge) idBadge.textContent = '#' + batchId;
-    new bootstrap.Modal(modal).show();
-  }
-
-  async function saveBatchSettings(andStart) {
-    const modal = document.getElementById('batchSettingsModal');
-    const batchId = modal && modal.dataset.batchId;
-    if (!batchId) return;
-    const vals = WamaParams.read(document.getElementById('anonBatchParams'));
-    try {
-      const d = await (await fetch(getUrl(cfg.batchUpdateUrlTemplate, batchId), {
-        method: 'POST',
-        headers: Object.assign({ 'Content-Type': 'application/json' }, csrfHeaders()),
-        body: JSON.stringify(vals),
-      })).json();
-      if (!d.success) {
-        if (window.WamaApp) WamaApp.toast(d.error || 'Application impossible', 'error');
-        return;
-      }
-    } catch (e) {
-      return;
-    }
-    const inst = bootstrap.Modal.getInstance(modal);
-    if (inst) inst.hide();
-    if (andStart) {
-      await startBatch(batchId);
-    }
-    location.reload(); // chips/cards re-rendues avec les nouveaux réglages
+    const doc = domain === 'document';
+    WamaParams.batchSettingsModal({
+      batchId: batchId,
+      schema: (doc ? window.WAMA_ANONYMIZER_DOCUMENT_SCHEMA : window.WAMA_ANONYMIZER_SCHEMA) || [],
+      groups: doc ? [] : (window.WAMA_ANONYMIZER_GROUPS || []),     // les sections de la modale d'élément
+      saveUrl: getUrl(cfg.batchUpdateUrlTemplate, batchId),
+      startUrl: getUrl(cfg.batchStartUrlTemplate, batchId),
+      csrf: cfg.csrfToken,
+      footerTplId: 'batchSettingsFooterTpl',
+    });
   }
 
   // Suite d'un lancement de LOT : insérer les cards démarrées et suivre en direct.
-  // Extraite parce qu'elle a DEUX appelants — le hook de la brique (clic sur ▶ du lot) et
-  // « enregistrer et lancer » (qui poste lui-même). Le POST n'est PAS ici : chaque appelant
-  // fait le sien, cette fonction ne traite que la réponse.
   function appliquerDemarrageLot(d) {
     ((d && d.started) || []).forEach(id => {
       if (window.WamaEta) WamaEta.reset(id);
       refreshCard(id).then(() => startPolling(id));
     });
-  }
-
-  async function startBatch(batchId) {
-    try {
-      const d = await (await fetch(getUrl(cfg.batchStartUrlTemplate, batchId), {
-        method: 'POST', headers: csrfHeaders(),
-      })).json();
-      appliquerDemarrageLot(d);
-    } catch (e) { /* réseau */ }
   }
 
   // ▶ et ⚙ de LOT : la brique commune (`queue-actions.js`, montée dans base.html) tient le
@@ -223,11 +171,6 @@
                                    { domain: 'image_video' });
   WamaQueueActions.onBatchSettings(function (batchId) { openBatchModal(batchId, 'document'); },
                                    { domain: 'document' });
-
-  document.addEventListener('click', function (e) {
-    if (e.target.closest('#saveBatchSettingsBtn')) saveBatchSettings(false);
-    if (e.target.closest('#saveBatchSettingsAndStartBtn')) saveBatchSettings(true);
-  });
 
   // ── Toolbar commune ─────────────────────────────────────────────────────
   // ▶ Tout lancer et 🗑 Tout effacer : brique `queue-actions.js` ; ⬇ Tout télécharger : lien de

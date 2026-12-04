@@ -996,6 +996,31 @@ class SettingsFollowWhatTheModelServesTest(SimpleTestCase):
             " JSON.stringify([box.checked, box.disabled, sw.title])"))
         self.assertEqual([False, False, ''], freed, 'the imposing step off : the user value is back')
 
+    def test_a_step_locks_only_what_it_reads(self):
+        """`reads` (2026-12-04) : the composer's render is always on, and locked « Refusion » on every
+        card, cover or not ; it imposes it only while its read switch is checked — the server's rule."""
+        out = json.loads(self.v8.eval("""(function () {
+            var heard = [], listen = function (t, f) { heard.push(f); };
+            var box = {checked: false, disabled: false, dispatchEvent: function () {}};
+            var inputs = {wants_render: {checked: true, addEventListener: listen},
+                          from_mix: {checked: false, addEventListener: listen}};
+            var sw = {querySelector: function () { return box; },
+                      getAttribute: function (a) {
+                        return a === 'data-imposed-by-steps' ? JSON.stringify(
+                          [{toggle: 'wants_render', label: 'Rendu', reads: ['from_mix']}]) : null; }};
+            var host = {querySelector: function (sel) {
+                          var name = Object.keys(inputs).filter(function (n) { return sel.indexOf(n) !== -1; })[0];
+                          return name ? inputs[name] : null; },
+                        querySelectorAll: function (sel) { return sel === '[data-group]' ? [] : [sw]; }};
+            window.WamaParams.bindProcessNeeds(host, [], 'panel');
+            var seen = [[box.checked, box.disabled]];
+            [true, false].forEach(function (on) {
+              inputs.from_mix.checked = on; heard.forEach(function (f) { f(); });
+              seen.push([box.checked, box.disabled]);
+            });
+            return JSON.stringify(seen); })()"""))
+        self.assertEqual([[False, False], [True, True], [False, False]], out)
+
     def test_the_rendered_switch_carries_the_steps_that_impose_it(self):
         schema = [{'name': 'wants_prepare', 'type': 'toggle'}, {'name': 'wants_clean', 'type': 'toggle'}]
         processes = [{'key': 'prepare', 'label': 'Préparation', 'toggle': 'wants_prepare', 'optional': True,
@@ -1562,8 +1587,12 @@ class ProcessesOfThePageTest(SimpleTestCase):
         with mock.patch.dict(pp.APP_PIPELINES, {'composer': declared}, clear=True), \
                 mock.patch.object(pp, '_load_declarations'):
             processes = {p['key']: p for p in self._processes('/composer/')}
+            with mock.patch.object(pp.AppPipeline, 'reading_switches', return_value=('from_mix',)):
+                switched = {p['key']: p for p in self._processes('/composer/')}
         self.assertEqual([{'toggle': 'wants_clean', 'label': 'Nettoyage'}],
                          processes['prepare']['required_by_steps'])
+        self.assertEqual(['from_mix'], switched['prepare']['required_by_steps'][0]['reads'],
+                         'a step imposes only what it reads : the page is told by which switch')
         self.assertNotIn('required_by_steps', processes['clean'], 'nothing imposes it : nothing said')
 
 

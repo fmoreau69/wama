@@ -442,8 +442,9 @@ def _build_wama_context(user) -> str:
                 model = DetailRegistry.get(surface)['model']
                 if not {'user', 'status'} <= {f.name for f in model._meta.fields}:
                     continue
+                from wama.common.services.process_runs import OPEN_STATES
                 pending = model.objects.filter(user=user, status='PENDING').count()
-                running = model.objects.filter(user=user, status__in=['RUNNING', 'processing']).count()
+                running = model.objects.filter(user=user, status__in=[*OPEN_STATES, 'processing']).count()
                 # `ERROR`/`error` retirés le 2026-09-18 : mesuré à zéro ligne sur les 18 modèles
                 # portant un `status`. `failed` reste — c'est le vocabulaire vivant du Lab.
                 failed  = model.objects.filter(user=user, status__in=['FAILURE', 'failed']).count()

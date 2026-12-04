@@ -425,6 +425,25 @@ class StopAndSettingsToolsTest(TestCase):
         self.mine.refresh_from_db()
         self.assertEqual((12, ['steps']), (self.mine.steps, out['updated']))
 
+    def test_a_composed_setting_arrives_whole(self):
+        """2026-12-04 : a list became a repeated field of the form — « face and plate » asked, only the
+        last one was left — and a table kept its keys. Every value is ONE field."""
+        import json
+
+        from django.http import QueryDict
+
+        from wama.anonymizer.models import Media
+        media = Media.objects.create(user=self.me, file='users/1/x.jpg', classes2blur=['person'])
+        asked = ['face', 'plate']
+        out = T.update_item_settings(self.me, 'anonymizer', media.pk, settings={'classes2blur': asked})
+        self.assertNotIn('error', out, out)
+        media.refresh_from_db()
+        self.assertEqual(asked, media.classes2blur)
+        form = QueryDict(mutable=True)
+        form.update(T._form_settings({'table': {'a': 1}, 'plain': 3, 'absent': None}))
+        self.assertEqual(({'a': 1}, '3', False),
+                         (json.loads(form['table']), str(form['plain']), 'absent' in form))
+
     def test_a_json_text_is_read_as_the_settings_object(self):
         out = T.update_item_settings(self.me, 'imager', self.mine.pk, settings='{"steps": 9}')
         self.assertNotIn('error', out, out)

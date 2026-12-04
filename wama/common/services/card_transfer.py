@@ -248,7 +248,8 @@ def _check_transferable(user, objects):
             raise RefusDePartage("cet élément n'est pas transférable (pas de propriétaire direct)")
         if obj.user_id != getattr(user, 'pk', None):
             raise RefusDePartage("seul le propriétaire peut transférer")
-        if getattr(obj, 'status', '') == 'RUNNING':
+        from wama.common.services.process_runs import OPEN_STATES
+        if getattr(obj, 'status', '') in OPEN_STATES:
             raise RefusDePartage("traitement en cours : transférez une fois terminé")
 
 

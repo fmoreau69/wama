@@ -2553,7 +2553,9 @@ MECHANISMS = (
               "file listée par `listable_by`. Depuis le 2026-11-06 : les FICHIERS d'une ligne "
               "(`-r`) reçus comme sur la card — `line_file_ports` (le port de leur nature), "
               "`line_file_inputs` (désignés, ou adresse vers la source `WAMA_INGEST`), "
-              "`attach_line_inputs` ; imager, synthesizer, composer, avatarizer",
+              "`attach_line_inputs` ; imager, synthesizer, composer, avatarizer. Depuis le "
+              "2026-12-04 : les RÉGLAGES d'une ligne (`line_settings`, `line_post`, `born_lines`), au "
+              "schéma de l'app — six apps et le générateur les perdaient",
               'wama/common/utils/batch_parsers.py', 'docs/construction/ui/BATCH_FORMAT.md',
               annexes=('wama/common/utils/batch_common.py',
                        'wama/common/utils/batch_sync.py',
@@ -2809,8 +2811,9 @@ MECHANISMS = (
               "`options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un "
               "`multiselect` échangées, « hors de la plage » pour un `interval`). Une LONGUE "
               "multi-sélection se montre compacte (étiquettes, recherche, liste groupée dépliable, "
-              "2026-12-03 — les classes à flouter de l'anonymizer) — "
-              "`INPUT_MODEL_MATCHING §7ter`",
+              "2026-12-03 — les classes à flouter de l'anonymizer). La ⚙ de LOT en une brique "
+              "(`WamaParams.batchSettingsModal`, 2026-12-04 : valeurs partagées, refus dit, lancement "
+              "seulement si l'enregistrement a tenu) — `INPUT_MODEL_MATCHING §7ter`",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
                        'wama/common/templates/common/_settings_modal_footer.html',

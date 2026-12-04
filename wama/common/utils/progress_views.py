@@ -30,8 +30,11 @@ Usage (views.py de l'app) :
 from django.core.cache import cache
 from django.http import JsonResponse
 
-#: Ce qui reçoit une estimation de durée (un élément terminé n'a plus rien à estimer).
-IN_FLIGHT = ('PENDING', 'RUNNING')
+from wama.common.services.process_runs import OPEN_STATES
+
+#: Ce qui reçoit une estimation de durée (un élément terminé n'a plus rien à estimer) : en attente, ou
+#: EN VOL — l'ensemble du serveur (`OPEN_STATES`), attente de ressources comprise.
+ESTIMATED = ('PENDING', *OPEN_STATES)
 
 
 def _bounded(value) -> int:
@@ -62,7 +65,7 @@ def queue_progress(rows) -> dict:
             acc += 100
         elif status == 'FAILURE':
             failure += 1
-        elif status == 'RUNNING':
+        elif status in OPEN_STATES:
             running += 1
             acc += live
         else:
@@ -231,7 +234,7 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
         if pipeline_of(item) is not None:
             preload([item])
         try:
-            if item.status in IN_FLIGHT:
+            if item.status in ESTIMATED:
                 seconds = _estimate(item)
                 if seconds is not None:
                     data['estimated_seconds'] = seconds
@@ -279,7 +282,7 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
                  if app_pipeline(work_model._meta.app_label) is not None else set())
         return queue_progress(
             (SHOWN_STALE if status == 'SUCCESS' and str(pk) in stale else status,
-             _live(_Row(pk, stored, progress_field)) if status == 'RUNNING' else 0)
+             _live(_Row(pk, stored, progress_field)) if status in OPEN_STATES else 0)
             for pk, status, stored in rows)
 
     def global_progress(request):

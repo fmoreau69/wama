@@ -142,7 +142,9 @@ window.AVATARIZER_CONFIG = {
         batchTemplate: "{% url 'avatarizer:batch_template' %}",
         batchPreview:  "{% url 'avatarizer:batch_preview' %}",
         batchCreate:   "{% url 'avatarizer:batch_create' %}",
-        {% comment %}batchStart / batchDuplicate / batchDelete RETIRÉS le 2026-08-27 : c'étaient
+        batchUpdate:   "{% url 'avatarizer:batch_update' 0 %}",
+        batchStart:    "{% url 'avatarizer:batch_start' 0 %}",
+        {% comment %}▶ ⧉ 🗑 d'un lot : RETIRÉS d'ici le 2026-08-27, c'étaient
         des chemins LITTÉRAUX ("/avatarizer/batch/") recollés côté JS. La card mère de lot porte
         désormais ses URLs résolues côté gabarit (`actions_communes=True`) et la brique commune
         `queue-actions.js` les lit — plus aucun chemin d'avatarizer écrit à la main.{% endcomment %}
@@ -158,27 +160,6 @@ window.AVATARIZER_CONFIG = {
   `if (window.WamaModelCaps)`, était MORT depuis son écriture (28/08, puis 12/09) — voix clonées
   jamais masquées, langues jamais restreintes, aucun moteur grisé, et rien ne le signalait.
 {% endcomment %}
-<!-- Batch Settings Modal (brique WamaParams context='batch' -> batch_update, miroir reader) -->
-<div class="modal fade" id="batchSettingsModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content bg-body text-body-emphasis border-secondary">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title"><i class="fas fa-cog me-2"></i>Paramètres du lot</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body py-2">
-                <input type="hidden" id="batchSettingsBatchId">
-                <div id="avatarizerBatchParams"></div>
-            </div>
-            <div class="modal-footer border-secondary">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
-                <button type="button" class="btn btn-primary" id="saveBatchSettingsBtn">
-                    <i class="fas fa-save me-1"></i>Appliquer au lot</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 <script>
 // Données lues par index.js : le SCHÉMA (modale ⚙ générée à l'ouverture par le cycle commun
 // `WamaParams.settingsModal`, portage 2026-09-24), les VOIX per-user (brique commune
@@ -193,15 +174,12 @@ window.AVATARIZER_MATCH = {
     labels: {{ input_labels|default:"{}"|script_json }},
 };
 (function () {
-    if (!window.WamaParams) { console.warn('[avatarizer] WamaParams absent — volet et modale de lot non générés'); return; }
+    if (!window.WamaParams) { console.warn('[avatarizer] WamaParams absent — volet non généré'); return; }
     // VOLET (context 'panel') : rendu AVANT index.js, qui lit ses champs au dépôt. Valeurs = les
     // réglages mémorisés de l'utilisateur (`read_panel_settings`, la cascade que le dépôt applique).
     var phost = document.getElementById('avatarPanelParams');
     if (phost) WamaParams.render(phost, window.AVATARIZER_PARAMS_SCHEMA,
                                  { context: 'panel', values: {{ panel_values_json|default:"{}"|script_json }} });
-    // Modale de LOT (context 'batch') : rendue ici, inchangée.
-    var bhost = document.getElementById('avatarizerBatchParams');
-    if (bhost) WamaParams.render(bhost, window.AVATARIZER_PARAMS_SCHEMA, { context: 'batch', values: {} });
     // ⚠ WamaModelHelp n'est câblé NULLE PART à la main : `WamaParams._bindModelHelp` le fait
     // seul, dans la modale générée, à partir de `help_source="synthesizer"` déclaré au schéma.
 })();

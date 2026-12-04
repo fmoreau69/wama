@@ -558,10 +558,11 @@ def batch_create(request):
     Parse batch file (URLs/paths), create BatchDescription + Description entries.
     Returns batch_id and list of description IDs.
     """
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
+    from wama.describer.params import PARAMS_JSON
 
     user = get_user(request)
-    settings_values = _deposit_settings(user, request.POST)
+    _deposit_settings(user, request.POST)          # jugés, et retenus au volet ; une ligne pose les siens
 
     try:
         items, warnings = parse_batch_file_from_request(request)
@@ -570,6 +571,10 @@ def batch_create(request):
 
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+    lines = born_lines(items, request.POST, PARAMS_JSON,
+                       lambda post, _line: new_description_settings(user, post=post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).
@@ -578,12 +583,12 @@ def batch_create(request):
         batch_file.seek(0)
     batch = BatchDescription.objects.create(
         user=user,
-        total=len(items),
+        total=len(lines),
         batch_file=batch_file,
     )
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, settings_values) in enumerate(lines):
         url_or_path = item['path']
         fname = url_or_path.split('/')[-1].split('\\')[-1] or url_or_path
         detected_type = _source_nature(url_or_path, fname)
@@ -601,7 +606,7 @@ def batch_create(request):
     return JsonResponse({
         'batch_id': batch.id,
         'description_ids': created_ids,
-        'total': len(items),
+        'total': len(lines),
         'warnings': warnings,
     })
 

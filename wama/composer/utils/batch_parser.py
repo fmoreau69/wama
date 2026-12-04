@@ -36,14 +36,15 @@ def parse_batch_file(
         (tasks, warnings)
         Each task dict has keys:
             output_filename, prompt, model, duration, generation_type, reference, given, line_num
-        `given` : les réglages que la LIGNE porte elle-même (`--model`, `--duration`), sous leur
-        nom de schéma — la création les POSTE comme un dépôt, la cascade commune fait le reste.
+        `given` : les réglages que la LIGNE porte elle-même (`--model`, `--duration`, tout réglage du
+        schéma), sous leur nom de schéma — la création les POSTE comme un dépôt, la cascade commune fait le reste.
         `reference` (`-r`) : le morceau à reprendre (cover), un chemin désigné ou une URL.
     """
     import os
     from wama.common.utils.batch_parsers import (
-        extract_batch_file_text, is_structured_batch_text, parse_unified_batch,
+        extract_batch_file_text, is_structured_batch_text, judged_line_settings, parse_unified_batch,
     )
+    from wama.composer.params import PARAMS_JSON
     from wama.composer.utils.model_choice import generation_type, is_valid, normalize
     from wama.composer.utils.model_config import clamp_duration
 
@@ -59,25 +60,20 @@ def parse_batch_file(
         if not prompt:
             warnings.append(f"Ligne {it['line_num']} : prompt (-p) requis, ignorée")
             continue
-        given = {}
-        model = it['options'].get('model')
-        if model and is_valid(model):
-            given['model'] = normalize(model)
-        elif model:
-            warnings.append(f"Ligne {it['line_num']} : modèle inconnu « {model} », celui du lot")
-        model = given.get('model') or normalize(default_model)
+        # Les RÉGLAGES de la ligne, tous ceux du schéma (2026-12-04 : le modèle et la durée seulement),
+        # jugés dès l'aperçu : une ligne dont l'un ne s'applique pas est écartée en le nommant.
+        try:
+            given = judged_line_settings(it, PARAMS_JSON, warnings)
+            if given.get('model') and not is_valid(given['model']):
+                raise ValueError(f"modèle inconnu « {given['model']} »")
+        except ValueError as refusal:
+            warnings.append(f"Ligne {it['line_num']} : {refusal} — ignorée")
+            continue
         # Une référence (-r) ne choisit plus de modèle ici : « basculer sur MusicGen Melody » était
         # un nom de modèle en dur (retiré le 2026-11-06). Le modèle qui la reprend se juge à la
         # création, sur ce que le catalogue déclare (`views.import_batch`, `accepts_input`).
-        duration = default_duration
-        if it['options'].get('duration') not in (None, ''):
-            # Illisible, elle était remplacée par celle du lot sans un mot : la ligne le dit désormais,
-            # dès l'aperçu. Lisible, la porte commune la juge à la création.
-            try:
-                given['duration'] = duration = float(it['options']['duration'])
-            except (ValueError, TypeError):
-                warnings.append(f"Ligne {it['line_num']} : durée illisible « {it['options']['duration']} », ignorée")
-                continue
+        model = normalize(given.get('model') or default_model)
+        duration = float(given.get('duration') or default_duration)
         duration = clamp_duration(duration)
         # Nom de sortie : explicite (-o / colonne output) sinon laissé vide —
         # apply_indexed_output_names() le remplit via <fichier_batch>_NN.wav.

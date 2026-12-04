@@ -191,47 +191,19 @@ document.addEventListener('DOMContentLoaded', function() {
     // `WamaParams.settingsModal` (openSettingsModal ci-dessus).
     WamaQueueActions.onSettings(function (id, settingsBtn) { openSettingsModal(id, settingsBtn); });
 
-    // ⚙ de LOT — le MÊME cycle commun (2026-10-18), pré-rempli par les valeurs que les filles
-    // PARTAGENT (`WamaInspector.sharedGearValues`, sur les data-* que `card_gear` dérive du
-    // schéma), comme les apps générées. Jusque-là : une modale écrite dans le gabarit, ouverte
-    // sur les SIX réglages de la 1ʳᵉ fille relus à la main (avec leurs défauts en dur), et un
-    // second résolveur d'options recopié de `_panelOptionsResolver`.
-    function openBatchSettingsModal(id) {
-        const schema = window.SYNTH_PARAMS_SCHEMA || [];
-        const group = document.querySelector('.batch-group[data-batch-id="' + id + '"]');
-        const values = (group && WamaInspector.sharedGearValues)
-            ? WamaInspector.sharedGearValues(group, schema.map(function (p) { return p.name; })) : {};
-        return WamaParams.settingsModal({
-            id: 'Batch' + id,
-            title: 'Paramètres — Batch #' + id,
-            titleIcon: 'fa-layer-group',
-            schema: schema,
-            context: 'batch',
-            values: values,
-            footerTplId: 'synthBatchFooterTpl',
+    // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune ; le cycle est `WamaParams.batchSettingsModal`
+    // (né ici le 2026-10-18, commun depuis le 2026-12-04).
+    WamaQueueActions.onBatchSettings(function (id) {
+        WamaParams.batchSettingsModal({
+            batchId: id,
+            schema: window.SYNTH_PARAMS_SCHEMA || [],
             saveUrl: URLS.batchSettings + id + '/update/',
+            startUrl: URLS.batchStart + id + '/start/',
             csrf: csrfToken,
+            footerTplId: 'synthBatchFooterTpl',
             optionsResolver: _panelOptionsResolver,
-            decorate: function (host) {
-                const note = document.createElement('div');
-                note.className = 'alert alert-secondary py-2 small mb-3';
-                note.innerHTML = '<i class="fas fa-info-circle"></i> '
-                    + "S'applique à tous les éléments non-en-cours du batch.";
-                host.prepend(note);
-                WamaParams.fillFromBatch(host, group, schema);
-            },
-            onSaved: async function (sid, restart) {
-                if (restart) {
-                    try {
-                        await fetch(URLS.batchStart + id + '/start/',
-                                    { method: 'POST', headers: { 'X-CSRFToken': csrfToken } });
-                    } catch (error) { WamaApp.toast('Erreur: ' + error.message, 'error'); }
-                }
-                location.reload();
-            },
         });
-    }
-    WamaQueueActions.onBatchSettings(function (id) { openBatchSettingsModal(id); });
+    });
 
     // Bulk actions — ▶ Démarrer tout et 🗑 Tout effacer : brique `queue-actions.js` (2026-10-17,
     // URLs passées au partial). « Démarrer tout » vaut ici « appliquer à tout » : le CORPS porte

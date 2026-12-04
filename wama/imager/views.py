@@ -368,7 +368,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     """
     from django.apps import apps as django_apps
 
-    from .utils.prompt_parser import parse_prompt_file, validate_prompt_config
+    from .utils.prompt_parser import LINE_ALIASES, parse_prompt_file, prompt_line
     from wama.common.utils.batch_common import consolidate_into_batch
 
     ImageGeneration = django_apps.get_model(app_label, 'ImageGeneration')
@@ -384,19 +384,8 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     # Le WORKFLOW d'une ligne sans image : celui que le domaine pose à la naissance (la déclaration,
     # `_domain_birth_mode`).
     mode = _domain_birth_mode(app_label, domain)
-    # Chaque génération du lot naît par la cascade COMMUNE (`new_generation_settings`) ; une ligne
-    # surcharge ce qu'elle précise. Les colonnes que le modèle de l'app (ou d'une jumelle) n'a pas
-    # sont écartées par la brique — la garde `_has_intent` écrite ici n'a plus d'objet.
-    bases = {}
-
-    def base_for(line_mode):
-        """Les réglages de naissance d'une ligne, au schéma de SON mode (une image guidée lit sa
-        force) — calculés une fois par mode."""
-        if line_mode not in bases:
-            bases[line_mode] = new_generation_settings(user, line_mode, post=r,
-                                                       model=ImageGeneration, app=app_label)
-        return bases[line_mode]
-
+    # Chaque génération du lot naît par la cascade COMMUNE (`new_generation_settings`), au schéma de SON
+    # mode (une image guidée lit sa force) ; sa ligne pose ses réglages par-dessus ceux du lot.
     prompts = parse_prompt_file(str(chemin))
     if not prompts:
         return None, []
@@ -407,35 +396,35 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     # image refusée écarte sa ligne, avec son motif. Une ligne qui porte une image suit le mode de
     # la card quand une image et une consigne sont données (`_derived_mode`).
     from wama.common.utils.batch_parsers import (attach_line_inputs, line_file_inputs,
-                                                 line_file_ports)
-    from wama.common.utils.param_schema import refuse_unreadable
+                                                 line_file_ports, line_post)
     guided = 'img2vid' if domain == 'video' else 'img2img'
     lines = []
     for n, p in enumerate(prompts, start=1):
+        line = prompt_line(p, n)
         try:
-            files = (line_file_ports(app_label, {'reference': p['reference'], 'line_num': n})
-                     if p.get('reference') else {})
+            files = (line_file_ports(app_label, {'reference': line['reference'], 'line_num': n})
+                     if line['reference'] else {})
             # Le champ de chaque port : le lecteur commun (`register_port_fields`, apps.py ; le
             # port `reference_image` garde son champ homonyme).
             received, remote = line_file_inputs(user, app_label, files, model=ImageGeneration)
-            refuse_unreadable(_born_schema(guided if files else mode), p)      # la porte commune
-            values = validate_prompt_config(p)
+            line_mode = guided if files else mode
+            values = new_generation_settings(
+                user, line_mode, model=ImageGeneration, app=app_label,
+                post=line_post(r, line, _born_schema(line_mode), warnings, LINE_ALIASES))
         except ValueError as exc:        # une désignation (`InputRefused`) ou un réglage refusé
             warnings.append(f"Ligne {n} : {exc} — ignorée")
             continue
-        lines.append((values, received, remote, guided if files else mode))
+        lines.append((values, line['prompt'], received, remote, line_mode))
     if not lines:
         return None, []
 
-    columns = {f.name for f in ImageGeneration._meta.concrete_fields}
     generations = []
-    for v, received, remote, line_mode in lines:
+    for values, prompt, received, remote, line_mode in lines:
         generation = ImageGeneration.objects.create(
-            **{**base_for(line_mode),
-               **{k: val for k, val in v.items() if k in columns and k != 'prompt'}},
+            **values,
             user=user,
             generation_mode=line_mode,
-            prompt=v.get('prompt', ''),
+            prompt=prompt,
             status='PENDING',
         )
         attach_line_inputs(generation, received, remote)
@@ -773,7 +762,7 @@ def batch_preview(request):
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
 
-    from .utils.prompt_parser import parse_prompt_file, validate_prompt_config
+    from .utils.prompt_parser import LINE_ALIASES, parse_prompt_file, prompt_line
 
     import tempfile
     suffix = Path(batch_file.name).suffix or '.txt'
@@ -791,13 +780,24 @@ def batch_preview(request):
         except OSError:
             pass
 
+    from wama.common.utils.batch_parsers import judged_line_settings
+    from wama.common.utils.app_modes import get_domains
+    domains = [d['id'] for d in get_domains('imager')]
+    domain = request.POST.get('domain')
+    mode = _domain_birth_mode('imager', domain if domain in domains else domains[0])
     stem = Path(batch_file.name).stem
     items, warnings = [], []
     for i, p in enumerate(prompts, 1):
-        v = validate_prompt_config(p)
-        texte = (v.get('prompt') or '').strip()
+        line = prompt_line(p, i)
+        texte = line['prompt']
         if not texte:
             warnings.append(f"Ligne {i} : prompt vide, ignorée.")
+            continue
+        # Un réglage illisible se dit dès l'aperçu (il le faisait tomber en erreur 500).
+        try:
+            judged_line_settings(line, _born_schema(mode), warnings, LINE_ALIASES)
+        except ValueError as refusal:
+            warnings.append(f"Ligne {i} : {refusal} — ignorée")
             continue
         # Noms de sortie indexés sur le nom du FICHIER batch (décision projet, cf.
         # batch_parsers.apply_indexed_output_names) — cohérent avec les autres apps.

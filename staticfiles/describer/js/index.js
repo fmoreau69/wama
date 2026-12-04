@@ -171,54 +171,21 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Modale BATCH DÉDIÉE générée du schéma (context 'batch', contrat reader — remplace le
-    // détournement de la modale item par _settingsBatchId + titre échangé, 17/08).
-    // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune (queue-actions.js), portage 2026-08-23.
-    WamaQueueActions.onBatchSettings(function (bid, btn) { openBatchSettings(btn); });
+    // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune ; le cycle est `WamaParams.batchSettingsModal`.
+    WamaQueueActions.onBatchSettings(function (bid) {
+        WamaParams.batchSettingsModal({
+            batchId: bid,
+            schema: window.WAMA_DESCRIBER_SCHEMA,
+            saveUrl: config.urls.batchUpdate.replace('/0/', `/${bid}/`),
+            startUrl: config.urls.batchStart.replace('/0/', `/${bid}/`),
+            csrf: config.csrfToken,
+            footerTplId: 'batchSettingsFooterTpl',
+        });
+    });
 
     // Duplication : gérée par la brique commune queue-actions.js (base.html) via
     // le bouton [data-duplicate-url] — pas de handler local (un doublon ici
     // provoquait DEUX copies par clic).
-
-    function openBatchSettings(btn) {
-        const bid = btn.dataset.batchId;
-        const modalEl = document.getElementById('batchSettingsModal');
-        if (!modalEl) return;
-        document.getElementById('batchSettingsBatchId').value = bid;
-        const lbl = document.getElementById('batchSettingsBatchLabel');
-        if (lbl) lbl.textContent = '#' + bid;
-        // Ce que les filles partagent est affiché, le reste n'est pas posté (`fillFromBatch`).
-        if (window.WamaParams) {
-            WamaParams.fillFromBatch(document.getElementById('describerBatchParams'),
-                                     btn.closest('.batch-group'), window.WAMA_DESCRIBER_SCHEMA);
-        }
-        new bootstrap.Modal(modalEl).show();
-    }
-
-    async function saveBatchSettings(startAfterSave) {
-        const bid = document.getElementById('batchSettingsBatchId').value;
-        // Lecture GÉNÉRIQUE (WamaParams.read) : un param ajouté au schéma en contexte batch est
-        // posté sans toucher ce code (_apply_description_options coerce int/bool côté serveur).
-        const host = document.getElementById('describerBatchParams');
-        const payload = (window.WamaParams && host) ? WamaParams.read(host) : {};
-        try {
-            await fetch(config.urls.batchUpdate.replace('/0/', `/${bid}/`), {
-                method: 'POST',
-                headers: { 'X-CSRFToken': config.csrfToken, 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            if (startAfterSave) {
-                await fetch(config.urls.batchStart.replace('/0/', `/${bid}/`), {
-                    method: 'POST', headers: { 'X-CSRFToken': config.csrfToken },
-                });
-            }
-        } catch (e) { /* ignore */ }
-        window.location.reload();
-    }
-    document.getElementById('batchSaveSettingsBtn')
-        ?.addEventListener('click', () => saveBatchSettings(false));
-    document.getElementById('batchSaveStartBtn')
-        ?.addEventListener('click', () => saveBatchSettings(true));
 
     // ⚙ item — ouvreur DÉCLARÉ à la brique commune (queue-actions.js). Une seule délégation pour
     // toute la file, y compris les cards rendues APRÈS le chargement : le bind par card de

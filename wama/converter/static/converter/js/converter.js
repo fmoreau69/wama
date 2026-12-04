@@ -373,68 +373,24 @@
         openBatchSettingsModal(batchId, mt);
     });
 
-    let _currentBatchId = null;
     function openBatchSettingsModal(batchId, mediaType) {
-        _currentBatchId = batchId;
-        const errEl = document.getElementById('batchSettingsError');
-        if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-        // Champs générés du SCHÉMA (context:'batch') — re-rendus à chaque ouverture : les
-        // options de format dépendent de la NATURE du lot, passée par `values`. Le resolver
-        // maison a été RETIRÉ le 2026-09-01 (convergence P1) : `WamaParams` interroge seul le
-        // registre commun `PAGE_OPTION_SOURCES.formats`, adossé à la MÊME table
-        // (`CONVERTER_OUTPUT_FORMATS`, projection de `SUPPORTED_CONVERSIONS`).
-        const host = document.getElementById('converterBatchParams');
-        if (host && window.WamaParams && APP.schema) {
-            // Pré-remplissage = les valeurs PARTAGÉES des filles (2026-09-02, constat
-            // Fabien : la modale s'ouvrait toujours sur « — inchangé — », comme si les
-            // réglages sauvés étaient perdus — or un lot ne stocke rien, il APPLIQUE :
-            // le juste est la sémantique de la carte mère, « valeur si partagée par
-            // toutes les filles », lue du MÊME lecteur de gear que la modale d'item).
-            // « inchangé » ne reste que là où les filles DIVERGENT réellement.
-            const groupe = document.querySelector('.batch-group[data-batch-id="' + batchId + '"]');
-            const partagees = (groupe && window.WamaInspector && WamaInspector.sharedGearValues)
-                ? WamaInspector.sharedGearValues(groupe, APP.schema.map(p => p.name)) : {};
-            WamaParams.render(host, APP.schema, {
-                context: 'batch',
-                values: Object.assign(partagees, { media_type: mediaType || '' }),
-                groups: APP.groups,
-            });
-            WamaParams.fillFromBatch(host, groupe, APP.schema);
-        }
-        new bootstrap.Modal(document.getElementById('batchSettingsModal')).show();
-    }
-
-    async function applyBatchSettings(thenStart) {
-        const vals = window.WamaParams
-            ? WamaParams.read(document.getElementById('converterBatchParams')) : {};
-        const errEl = document.getElementById('batchSettingsError');
-        // TOUT le formulaire du lot part au serveur — plus la paire figée format/qualité
-        // (02/09, demande Fabien : le lot est homogène par nature, ses réglages auxiliaires
-        // s'appliquent en masse). Seul le POSÉ est envoyé : un champ vide/décoché veut dire
-        // « ne pas toucher les filles », jamais « effacer » — c'est la sémantique du lot.
-        const fd = new FormData();
-        Object.entries(vals).forEach(([k, v]) => {
-            if (v === '' || v == null || v === false) return;
-            fd.append(k, v);
+        WamaParams.batchSettingsModal({
+            batchId: batchId,
+            schema: APP.schema,
+            groups: APP.groups,
+            values: { media_type: mediaType || '' },      // les formats proposés dépendent de la NATURE du lot
+            saveUrl: urlFor(APP.urls.batchUpdate, batchId),
+            startUrl: urlFor(APP.urls.batchStart, batchId),
+            csrf: APP.csrfToken,
+            footerTplId: 'batchSettingsFooterTpl',
+            // « ↺ Par défaut » remplit le formulaire ; c'est Appliquer qui écrit sur les filles.
+            decorate: function (host, _data, res) {
+                res.modal.querySelector('.converter-reset-btn')?.addEventListener('click', function () {
+                    WamaParams.applyDefaults(host, APP.schema, 'batch');
+                });
+            },
         });
-        try {
-            const resp = await csrfPost(urlFor(APP.urls.batchUpdate, _currentBatchId), fd);
-            const data = await resp.json();
-            if (!resp.ok || data.error) {
-                if (errEl) { errEl.textContent = data.error || 'Erreur'; errEl.style.display = ''; }
-                return;
-            }
-            const modal = bootstrap.Modal.getInstance(document.getElementById('batchSettingsModal'));
-            if (modal) modal.hide();
-            if (thenStart) { await csrfPost(urlFor(APP.urls.batchStart, _currentBatchId)); }
-            location.reload();
-        } catch (err) {
-            if (errEl) { errEl.textContent = 'Erreur réseau : ' + err.message; errEl.style.display = ''; }
-        }
     }
-
-    document.getElementById('batchSettingsApplyBtn')?.addEventListener('click', () => applyBatchSettings(false));
-    document.getElementById('batchSettingsApplyStartBtn')?.addEventListener('click', () => applyBatchSettings(true));
 
     // ── Global buttons ────────────────────────────────────────────────────────
 
@@ -620,15 +576,6 @@
         document.getElementById('saveProfileName').value = '';
         document.getElementById('saveProfileDesc').value = '';
         new bootstrap.Modal(document.getElementById('saveProfileModal')).show();
-    });
-
-    // « ↺ Par défaut » (brique commune applyDefaults — modèle événementiel 02/09) :
-    // remplit le FORMULAIRE des défauts du schéma ; c'est Enregistrer/Appliquer qui écrit
-    // (l'utilisateur VOIT l'effet réel avant d'écraser — l'item, OU toutes les filles du lot).
-    // « ↺ Par défaut » of the BATCH modal (the item modal's lives in its `decorate`).
-    document.getElementById('batchSettingsResetBtn')?.addEventListener('click', () => {
-        const host = document.getElementById('converterBatchParams');
-        if (host && window.WamaParams) WamaParams.applyDefaults(host, APP.schema, 'batch');
     });
 
     document.getElementById('saveProfileConfirmBtn')?.addEventListener('click', async () => {

@@ -436,26 +436,10 @@ Délégation par CLASSE (save_class/save_start_class) — la modale est génér�
     {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_start_class='save-and-restart-btn' save_label='Enregistrer' save_start_label='Enregistrer & relancer' %}
 </template>
 
-{% comment %} Modale paramètres de BATCH (contrat reader) : champs générés par
-WamaParams.render(context:'batch') dans #anonBatchParams, appliqués à tous les items. {% endcomment %}
-<div class="modal fade" id="batchSettingsModal" tabindex="-1" aria-labelledby="batchSettingsLabel">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-body text-body-emphasis">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="batchSettingsLabel">
-                    <i class="fas fa-layer-group me-2"></i>Paramètres du batch
-                    <span class="badge bg-secondary ms-1" id="batchSettingsBatchId"></span>
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body" style="max-height: 65vh; overflow-y: auto;">
-                <p class="small text-body-secondary mb-2">Appliqués à tous les éléments du batch (sauf ceux en cours).</p>
-                <div id="anonBatchParams"></div>
-            </div>
-            {% include 'common/_settings_modal_footer.html' with save_id='saveBatchSettingsBtn' save_start_id='saveBatchSettingsAndStartBtn' save_label='Appliquer' save_start_label='Appliquer & lancer' %}
-        </div>
-    </div>
-</div>
+{% comment %}⚙ de LOT : générée par `WamaParams.batchSettingsModal` ; ne reste que son pied.{% endcomment %}
+<template id="batchSettingsFooterTpl">
+    {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Appliquer' save_start_class='save-and-restart-btn' save_start_label='Appliquer et lancer' %}
+</template>
 
 {# La modale de progression `#modal-progress` est RETIRÉE (2026-09-08) : progression d'envoi = barre commune de WamaImport, import par URL = formalisme de lot commun. #}
 

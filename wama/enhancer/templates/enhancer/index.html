@@ -249,27 +249,10 @@ délègue (`save-settings-btn` / `save-and-restart-btn`) : les classes audio mai
     {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Sauvegarder' save_start_class='save-and-restart-btn' save_start_label='Sauvegarder et lancer' %}
 </template>
 
-{% comment %} Modale paramètres de BATCH (média) — contrat reader : champs générés par
-WamaParams.render(context:'batch') dans #enhancerBatchParams, appliqués aux items non-RUNNING
-(batch_update). Remplace le détournement de la modale item du 1er élément. {% endcomment %}
-<div class="modal fade" id="batchSettingsModal" tabindex="-1" aria-labelledby="batchSettingsLabel">
-    <div class="modal-dialog">
-        <div class="modal-content bg-body text-body-emphasis">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="batchSettingsLabel">
-                    <i class="fas fa-layer-group me-2"></i>Paramètres du batch
-                    <span class="badge bg-secondary ms-1" id="batchSettingsBatchId"></span>
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <p class="small text-body-secondary mb-2">Appliqués à tous les éléments du batch (sauf ceux en cours).</p>
-                <div id="enhancerBatchParams"></div>
-            </div>
-            {% include 'common/_settings_modal_footer.html' with save_id='saveBatchSettingsBtn' save_label='Appliquer' save_start_id='saveBatchSettingsAndStartBtn' save_start_label='Appliquer & lancer' %}
-        </div>
-    </div>
-</div>
+{% comment %}⚙ de LOT : générée par `WamaParams.batchSettingsModal` (index.js) ; ne reste que son pied.{% endcomment %}
+<template id="batchSettingsFooterTpl">
+    {% include 'common/_settings_modal_footer.html' with save_class='save-settings-btn' save_label='Appliquer' save_start_class='save-and-restart-btn' save_start_label='Appliquer & lancer' %}
+</template>
 {% comment %}Le descriptif moteur sous les selects du volet n'est plus câblé ici (2026-10-11) : les
 champs GÉNÉRÉS le portent (`help_source` + `help_fallback` de params.py, `WamaParams._bindModelHelp`),
 comme la modale — l'initialisation manuelle l'aurait affiché deux fois.{% endcomment %}

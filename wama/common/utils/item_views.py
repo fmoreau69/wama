@@ -36,8 +36,8 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-from wama.common.models import (JOB_AWAITING_RESOURCES, JOB_FAILURE, JOB_PENDING, JOB_RUNNING,
-                                JOB_SUCCESS)
+from wama.common.models import JOB_FAILURE, JOB_PENDING, JOB_RUNNING, JOB_SUCCESS
+from wama.common.services.process_runs import OPEN_STATES
 from wama.common.utils.progress_views import request_user
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ DEFAULT_PENDING = {'status': JOB_PENDING}
 
 #: Les éléments EN VOL : en cours, ou déjà partis attendre leurs ressources. « Tout lancer » ne
 #: les relance pas, « tout effacer » ne les retire pas (on ne retire pas sous une tâche qui écrit).
-IN_FLIGHT = (JOB_RUNNING, JOB_AWAITING_RESOURCES)
+IN_FLIGHT = tuple(sorted(OPEN_STATES))
 
 #: Les PÉRIMÈTRES que l'utilisateur choisit au menu ▾ de « tout lancer » (Fabien, 2026-10-29 :
 #: « un menu déroulant pour que l'utilisateur précise son choix »). Le clic principal garde la

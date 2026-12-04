@@ -1274,8 +1274,8 @@ def choice_values(p) -> List[str]:
 
 def offered_values(p) -> List[str]:
     """Les valeurs qu'un select PROPOSE : ses `choices`, sinon celles de ses `option_groups`
-    (`[(groupe, [(valeur, libellé)…])…]`), sans doublon — ce qu'un lecteur doit pouvoir dire, quand
-    `choice_values` ne lit que la liste qui fait refuser."""
+    (`[(groupe, [(valeur, libellé)…])…]`), sans doublon — ce qu'un lecteur doit pouvoir dire, et la
+    liste qui fait REFUSER (`invalid_choice_values`) ; `choice_values` reste ce qu'un outil annonce en enum."""
     values = choice_values(p)
     for _group, options in _pget(p, 'option_groups') or []:
         values += [str(o[0]) if isinstance(o, (list, tuple)) else str(o) for o in options]
@@ -1385,7 +1385,7 @@ def catalog_choice_keys(app_id: str, domain: str = None) -> List[Tuple[dict, Lis
 
 def invalid_choice_values(schema, data) -> dict:
     """{nom: (valeurs_refusées, choices_valides_triés)} pour chaque valeur PRÉSENTE hors
-    des valeurs valides du schéma (`choice_values` : choix déclarés + domaine déclaré).
+    des valeurs que le réglage propose (`offered_values` : choix déclarés, GROUPÉS compris).
 
     Pendant de `coerce_params` pour les selects : la coercition borne les nombres, ceci
     borne les énumérations — au point d'exécution unique (`execute_tool`), pour que les
@@ -1396,7 +1396,7 @@ def invalid_choice_values(schema, data) -> dict:
         name = _pget(p, 'name')
         if name not in data:
             continue
-        valides = set(choice_values(p))
+        valides = set(offered_values(p))      # les choix GROUPÉS compris (formats de sortie, 2026-12-04)
         if not valides:
             continue
         v = data[name]

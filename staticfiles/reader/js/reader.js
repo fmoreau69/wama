@@ -326,65 +326,16 @@
         }
     }
 
-    // « Enregistrer et lancer » de la modale de lot : le seul lancement de lot que l'app POSTe
-    // elle-même — celui du bouton ▶ appartient à la brique commune (`bindBatchGroupActions`).
-    async function startBatch(batchId) {
-        try {
-            const r = await csrfFetch(urlForBatch('batchStart', batchId), { method: 'POST' });
-            followBatchStart(await r.json(), batchId);
-        } catch (e) {
-            console.error('[Reader] batch start error:', e);
-        }
-    }
-
-    // ─── Batch settings modal ─────────────────────────────────────────────────
-
-    let _batchSettingsModal = null;
-
-    function initBatchSettingsModal() {
-        const el = document.getElementById('batchSettingsModal');
-        if (!el) return;
-        _batchSettingsModal = new bootstrap.Modal(el);
-
-        const saveBtn = document.getElementById('saveBatchSettingsBtn');
-        if (saveBtn) saveBtn.addEventListener('click', () => saveBatchSettings(false));
-        const saveStartBtn = document.getElementById('saveBatchSettingsAndStartBtn');
-        if (saveStartBtn) saveStartBtn.addEventListener('click', () => saveBatchSettings(true));
-    }
-
-    function openBatchSettingsModal(btn) {
-        if (!_batchSettingsModal) return;
-        const id = btn.dataset.batchId;
-        document.getElementById('batchSettingsBatchLabel').textContent = '#' + id;
-        document.getElementById('batchSettingsBatchId').value = id;
-        // Ce que les filles partagent est affiché, le reste n'est pas posté (`fillFromBatch`).
-        if (window.WamaParams) {
-            WamaParams.fillFromBatch(document.getElementById('readerBatchParams'),
-                                     btn.closest('.batch-group'), window.WAMA_READER_SCHEMA);
-        }
-        _batchSettingsModal.show();
-    }
-
-    async function saveBatchSettings(andStart) {
-        const batchId = document.getElementById('batchSettingsBatchId').value;
-        // Les valeurs de la modale, lues par la brique sur le schéma rendu (`WamaParams.read`).
-        const host = document.getElementById('readerBatchParams');
-        const payload = (window.WamaParams && host) ? WamaParams.read(host) : {};
-        try {
-            const r = await csrfFetch(urlForBatch('batchUpdate', batchId), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            const data = await r.json();
-            if (!r.ok || !data.success) { WamaApp.toast(data.error || 'Erreur sauvegarde', 'error'); return; }
-            _batchSettingsModal.hide();
-            if (andStart) {
-                await startBatch(batchId);
-            } else {
-                window.location.reload();
-            }
-        } catch { WamaApp.toast('Erreur réseau', 'error'); }
+    // ⚙ de LOT : le cycle commun.
+    function openBatchSettingsModal(batchId) {
+        WamaParams.batchSettingsModal({
+            batchId: batchId,
+            schema: window.WAMA_READER_SCHEMA,
+            saveUrl: urlForBatch('batchUpdate', batchId),
+            startUrl: urlForBatch('batchStart', batchId),
+            csrf: csrf,
+            footerTplId: 'batchSettingsFooterTpl',
+        });
     }
 
     // ▶ ⧉ 🗑 ⚙ de LOT : la brique commune (`queue-actions.js`) tient le clic, la confirmation, le
@@ -395,7 +346,7 @@
     function bindBatchGroupActions() {
         if (!window.WamaQueueActions) return;
         WamaQueueActions.onBatchStarted(followBatchStart);
-        WamaQueueActions.onBatchSettings((id, btn) => openBatchSettingsModal(btn));
+        WamaQueueActions.onBatchSettings(openBatchSettingsModal);
     }
 
     // ─── Init ─────────────────────────────────────────────────────────────────
@@ -444,7 +395,6 @@
     function init() {
         initImport();
         initGlobalButtons();
-        initBatchSettingsModal();
         initInspector();
         initCycleButton();
         bindBatchGroupActions();

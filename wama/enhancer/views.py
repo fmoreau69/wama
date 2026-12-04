@@ -396,13 +396,23 @@ def _analyze_media(enhancement: Enhancement):
         logger.error(f"[_analyze_media] FAILED for {file_path}: {e}", exc_info=True)
 
 
-def _queue_panel(request, _user):
-    """Le volet que « tout lancer » POSTE (JSON, ou formulaire) — « démarrer tout vaut appliquer
-    à tout » ; rien de posté = chaque élément garde ses réglages."""
+def _posted_panel(request, user, schema):
+    """Le volet POSTÉ par un lancement de file ou de lot, lu au schéma de SON domaine (la file audio se
+    lisait au schéma image / vidéo) ; ce que l'auteur avait déjà retenu n'est pas rejugé."""
     from wama.common.utils.batch_views import read_settings_payload
-    from wama.enhancer.params import MEDIA_PARAMS_JSON
-    return read_settings_payload(request, MEDIA_PARAMS_JSON,
-                                 [p['name'] for p in MEDIA_PARAMS_JSON]) or None
+    from wama.common.utils.user_settings import remembered_values
+    return read_settings_payload(request, schema, [p['name'] for p in schema],
+                                 held=remembered_values(user, 'enhancer', schema))
+
+
+def _queue_panel(request, user):
+    """Ce que « tout lancer » applique à toute la file image / vidéo — rien de posté = chaque élément
+    garde ses réglages."""
+    return _posted_panel(request, user, _MEDIA_SCHEMA) or None
+
+
+def _audio_queue_panel(request, user):
+    return _posted_panel(request, user, _AUDIO_SCHEMA) or None
 
 
 # ▶ de la card, ▶ et 🗑 de la file — DEUX files, deux déclarations : fabrique COMMUNE
@@ -435,7 +445,7 @@ AUDIO_SURFACE = domain_surface('enhancer', 'audio')
 _aiv = make_item_views(work_model=AudioEnhancement, app_id=AUDIO_SURFACE,
                        task_for=lambda a: _audio_task(a),
                        reset_on_start={'progress': 0, 'error_message': ''}, pending={},
-                       queue_settings=_queue_panel,
+                       queue_settings=_audio_queue_panel,
                        apply_settings=lambda a, data: _apply_audio_settings(a, data),
                        batch_model=BatchAudioEnhancement)
 audio_start = _aiv['start']
@@ -511,12 +521,13 @@ def batch_preview(request):
 def batch_create(request):
     """Parse batch file (URLs/paths), create BatchEnhancement + Enhancement entries."""
     from wama.common.utils.app_modes import surface_source_nature
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
 
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     # Chaque fille naît par la cascade COMMUNE d'un dépôt (2026-10-18) : elle lisait quatre
-    # réglages dans le POST, avec leur défaut écrit ici, et le format de sortie jamais.
-    settings_values = _deposit_settings(user, request.POST)
+    # réglages dans le POST, avec leur défaut écrit ici, et le format de sortie jamais. Sa ligne pose
+    # les siens par-dessus ceux du lot (`born_lines`).
+    _deposit_settings(user, request.POST)
 
     try:
         items, warnings = parse_batch_file_from_request(request)
@@ -525,6 +536,10 @@ def batch_create(request):
 
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+    lines = born_lines(items, request.POST, _MEDIA_SCHEMA,
+                       lambda post, _line: new_enhancement_settings(user, post=post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).
@@ -533,12 +548,12 @@ def batch_create(request):
         batch_file.seek(0)
     batch = BatchEnhancement.objects.create(
         user=user,
-        total=len(items),
+        total=len(lines),
         batch_file=batch_file,
     )
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, settings_values) in enumerate(lines):
         url_or_path = item['path']
         # La lecture d'une source (`surface_source_nature` : la porte du dépôt pour un fichier
         # nommé, sans sa requête ; une plateforme média est une vidéo) ; une ligne sans nature
@@ -557,7 +572,7 @@ def batch_create(request):
     return JsonResponse({
         'batch_id': batch.id,
         'enhancement_ids': created_ids,
-        'total': len(items),
+        'total': len(lines),
         'warnings': warnings,
     })
 
@@ -782,7 +797,7 @@ def audio_batch_preview(request):
 def audio_batch_create(request):
     """Parse batch file, create BatchAudioEnhancement + AudioEnhancement entries — the batch file
     is read by the COMMON helper, as the image/video batch does (2026-10-28)."""
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
     try:
         items, warnings = parse_batch_file_from_request(request)
@@ -795,21 +810,25 @@ def audio_batch_create(request):
     # Chaque fille naît par la cascade COMMUNE d'un dépôt (2026-10-28) : elle naissait sur les
     # défauts du modèle, et le ▶ du lot devait lui reposter le volet. Lue AVANT de créer le lot :
     # un réglage refusé n'en laisse pas un vide.
-    settings_values = _audio_deposit_settings(user, request.POST)
+    _audio_deposit_settings(user, request.POST)
+    lines = born_lines(items, request.POST, _AUDIO_SCHEMA,
+                       lambda post, _line: new_audio_settings(user, post=post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     batch_file = request.FILES.get('batch_file')  # re-lu après parsing (NameError avant 2026-08-03)
     if batch_file:
         batch_file.seek(0)
-    batch = BatchAudioEnhancement.objects.create(user=user, total=len(items), batch_file=batch_file)
+    batch = BatchAudioEnhancement.objects.create(user=user, total=len(lines), batch_file=batch_file)
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, settings_values) in enumerate(lines):
         url_or_path = item['path']
         ae = AudioEnhancement.objects.create(**settings_values, user=user, source_url=url_or_path)
         BatchAudioEnhancementItem.objects.create(batch=batch, audio_enhancement=ae, row_index=i)
         created_ids.append(ae.id)
 
-    return JsonResponse({'batch_id': batch.id, 'audio_ids': created_ids, 'total': len(items), 'warnings': warnings})
+    return JsonResponse({'batch_id': batch.id, 'audio_ids': created_ids, 'total': len(lines), 'warnings': warnings})
 
 
 # ── Vues de lot AUDIO : la seconde fabrique de l'enhancer (mêmes briques, autre file).
@@ -827,8 +846,7 @@ audio_start_process = make_process_start_view(
 
 
 def _audio_reset_for(request):
-    from wama.common.utils.batch_views import read_settings_payload
-    data = read_settings_payload(request, _AUDIO_SCHEMA, [p['name'] for p in _AUDIO_SCHEMA])
+    data = _posted_panel(request, _get_user(request), _AUDIO_SCHEMA)
 
     def _reset(ae):
         ae.progress = 0

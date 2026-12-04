@@ -13,6 +13,7 @@ stub `batch_preview`. Trois fois le même motif — d'où un test qui vise l'ASS
 seule présence du nom.
 """
 import ast
+import re
 
 from django.apps import apps as django_apps
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -258,8 +259,9 @@ class CheminDeLotTest(SimpleTestCase):
         bc = _fonction(self.src, 'batch_create')
         # … avec le VOLET de la card qui a posté le lot (2026-11-19, `formDataBuilder` du gabarit) :
         # ses réglages et le domaine où naît l'élément.
-        self.assertEqual(bc.count("kwargs.update(_element_settings(user, kwargs.get('media_type', ''), "
-                                  "request.POST))"), 2,
+        # … et les réglages de SA LIGNE par-dessus (2026-12-04, `batch_parsers.line_post`).
+        self.assertEqual(len(re.findall(r"kwargs\.update\(_element_settings\(user, kwargs\.get\('media_type', ''\), "
+                                        r"line_post\(\s*request\.POST, ligne, _SCHEMA, avertissements\)\)\)", bc)), 2,
                          'les DEUX branches de batch_create (URL, fichier) doivent dérouler '
                          'la cascade, volet posté compris — les filles de lot naissaient sans valeurs')
 

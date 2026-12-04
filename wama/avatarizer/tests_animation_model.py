@@ -148,14 +148,18 @@ class AnimationModelDeclarationTest(TestCase):
         from wama.common.utils.auto_model import catalog_domain
         self.assertEqual({'task': 'text-to-speech'}, catalog_domain('avatarizer'))
 
-    def test_creation_keeps_a_catalog_model_and_turns_anything_else_into_auto(self):
-        from wama.avatarizer.views import _animation_model_or_auto
+    def test_creation_keeps_a_catalog_model_and_stops_on_an_unknown_one(self):
+        from wama.avatarizer.views import _animation_model
+        from wama.common.utils.param_schema import SettingsRefused
         # The key the select posts, and the bare id an older surface (assistant, batch) still sends.
-        self.assertEqual(workers.TALKINGHEAD_KEY, _animation_model_or_auto(workers.TALKINGHEAD_KEY))
-        self.assertEqual(workers.TALKINGHEAD_KEY, _animation_model_or_auto('talkinghead'))
-        self.assertEqual(MUSETALK, _animation_model_or_auto(' musetalk-v1.5 '))
-        for value in ('', None, 'auto', 'ghost-model', 'codeformer', 'synthesizer:kokoro'):
-            self.assertEqual('auto', _animation_model_or_auto(value), repr(value))
+        self.assertEqual(workers.TALKINGHEAD_KEY, _animation_model(workers.TALKINGHEAD_KEY))
+        self.assertEqual(workers.TALKINGHEAD_KEY, _animation_model('talkinghead'))
+        self.assertEqual(MUSETALK, _animation_model(' musetalk-v1.5 '))
+        for value in ('', None, 'auto'):
+            self.assertEqual('auto', _animation_model(value), repr(value))
+        for value in ('ghost-model', 'codeformer', 'synthesizer:kokoro'):
+            with self.subTest(value=value), self.assertRaisesMessage(SettingsRefused, value):
+                _animation_model(value)
 
     def test_the_item_settings_route_saves_the_choice(self):
         from django.contrib.auth.models import Group

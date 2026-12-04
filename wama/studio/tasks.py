@@ -247,7 +247,8 @@ def _run_app_process(pipeline, process, spec, params: dict, user, save_state, de
     except Http404:
         raise ValueError(f"{spec.key} : élément n° {item_id} introuvable, ou non modifiable par ce "
                          f"compte.")
-    if getattr(item, 'status', '') == 'RUNNING':
+    from wama.common.services.process_runs import OPEN_STATES
+    if getattr(item, 'status', '') in OPEN_STATES:
         raise ValueError(f"{spec.key} : l'élément n° {item_id} est déjà en cours.")
     # Les réglages de la ⚙ de l'étape passent par l'ÉCRIVAIN de réglages de l'app — celui que sa
     # route d'élément et son lot partagent (`batch_views.write_element_settings`), avec ses règles

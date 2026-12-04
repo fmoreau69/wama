@@ -1014,13 +1014,18 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
     def test_a_prompt_file_may_leave_an_option_empty(self):
         """`"steps": null` (the very value of the column since 2026-12-03) made the WHOLE file fail ;
         empty is « not given », like the empty cell of a CSV."""
-        from wama.imager.utils.prompt_parser import validate_prompt_config
+        from wama.common.utils.batch_parsers import judged_line_settings
+        from wama.imager.params import IMAGE_PARAMS_JSON
+        from wama.imager.utils.prompt_parser import LINE_ALIASES, prompt_line
+
+        def read(config):
+            return judged_line_settings(prompt_line(config, 1), IMAGE_PARAMS_JSON, [], LINE_ALIASES)
         for empty in (None, ''):
             with self.subTest(empty=empty):
-                self.assertEqual({'prompt': 'a', 'num_images': 2}, validate_prompt_config(
+                self.assertEqual({'num_images': 2}, read(
                     {'prompt': 'a', 'steps': empty, 'guidance_scale': empty, 'width': empty,
                      'seed': empty, 'model': empty, 'num_images': 2}))
-        self.assertEqual(40, validate_prompt_config({'prompt': 'a', 'steps': '40'})['steps'])
+        self.assertEqual({'steps': '40', 'guidance_scale': 4}, read({'prompt': 'a', 'steps': '40', 'cfg': 4}))
 
     def test_the_estimate_counts_the_steps_of_the_model_when_they_are_left_to_it(self):
         from wama.imager.models import ImageGeneration

@@ -3031,17 +3031,26 @@
       // (`AppPipeline.switched_on`). Le débruitage coché coche et verrouille le nivellement.
       var rawSteps = group.getAttribute('data-imposed-by-steps');
       if (rawSteps) {
+        var switchOf = function (name) {
+          return container.querySelector(
+            '[name="' + CSS.escape(name) + '"],[data-param="' + CSS.escape(name) + '"]');
+        };
+        // `reads` : l'imposante n'impose que ce qu'elle LIT (`AppPipeline.reading_switches`) — le rendu
+        // n'impose la refusion que si le cover la reprend. Un interrupteur absent d'ici n'impose rien.
         var imposers = JSON.parse(rawSteps).map(function (step) {
-          return { label: step.label, input: container.querySelector(
-            '[name="' + CSS.escape(step.toggle) + '"],[data-param="' + CSS.escape(step.toggle) + '"]') };
-        }).filter(function (step) { return step.input; });
+          return { label: step.label, inputs: [step.toggle].concat(step.reads || []).map(switchOf) };
+        }).filter(function (step) { return step.inputs.every(Boolean); });
         var applySteps = function () {
-          var on = imposers.filter(function (step) { return step.input.checked; })[0];
+          var on = imposers.filter(function (step) {
+            return step.inputs.every(function (input) { return input.checked; });
+          })[0];
           group._wpImposedStep = on ? on.label : '';
           _settleImposed(group, box);
           groups();
         };
-        imposers.forEach(function (step) { step.input.addEventListener('change', applySteps); });
+        imposers.forEach(function (step) {
+          step.inputs.forEach(function (input) { input.addEventListener('change', applySteps); });
+        });
         (container._wpCapApply = container._wpCapApply || []).push(applySteps);
         applySteps();
       }
@@ -3675,9 +3684,14 @@
         : fetch(cfg.saveUrl, { method: 'POST', body: fd });
 
       return send
-        .then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (resp) {
+            // Un refus sans motif lisible (page d'erreur) reste un refus : il s'annonçait « enregistré ».
+            return (r.ok || (resp && resp.error)) ? resp : { error: 'Enregistrement refusé (' + r.status + ')' };
+          });
+        })
         .then(function (resp) {
-          const err = (typeof cfg.errorOf === 'function') ? cfg.errorOf(resp) : resp.error;
+          const err = resp.error || (typeof cfg.errorOf === 'function' ? cfg.errorOf(resp) : '');
           if (err) { toast(err, 'error'); return; }
           const inst = bootstrap.Modal.getInstance(modal);
           if (inst) inst.hide();
@@ -3695,6 +3709,51 @@
       })
       .then(build)
       .catch(function () { toast('Impossible de charger les paramètres', 'error'); });
+  }
+
+  // ── ⚙ de LOT — le même cycle, une fois pour toutes les apps (2026-12-04) ─────────────────────
+  // Pré-remplie par ce que les filles PARTAGENT, elle ne poste que ce qu'on y change (`fillFromBatch`).
+  // Un refus du serveur se dit et laisse la modale ouverte : quatre apps l'avalaient dans leur propre
+  // enregistrement, puis lançaient le lot avec les anciens réglages.
+  // cfg : { batchId, schema, groups, values, saveUrl, startUrl, csrf, footerTplId, optionsResolver, decorate } —
+  // `values` : ce que la card mère dit du lot (sa nature), par-dessus ce que ses filles partagent.
+  function batchSettingsModal(cfg) {
+    const schema = cfg.schema || [];
+    const group = document.querySelector('.batch-group[data-batch-id="' + cfg.batchId + '"]');
+    const names = schema.map(function (p) { return p.name; });
+    return settingsModal({
+      id: 'Batch' + cfg.batchId,
+      title: 'Paramètres du lot #' + cfg.batchId,
+      titleIcon: 'fa-layer-group',
+      schema: schema,
+      groups: cfg.groups,
+      context: 'batch',
+      values: Object.assign((group && global.WamaInspector) ? WamaInspector.sharedGearValues(group, names) : {},
+                            cfg.values || {}),
+      footerTplId: cfg.footerTplId,
+      saveUrl: cfg.saveUrl,
+      csrf: cfg.csrf,
+      optionsResolver: cfg.optionsResolver,
+      decorate: function (host, data, res) {
+        const note = document.createElement('p');
+        note.className = 'small text-body-secondary mb-2';
+        note.textContent = "Appliqués à tous les éléments du lot, sauf ceux en cours.";
+        host.prepend(note);
+        fillFromBatch(host, group, schema);
+        if (typeof cfg.decorate === 'function') cfg.decorate(host, data, res);
+      },
+      onSaved: function (_id, restart) {
+        if (!restart || !cfg.startUrl) { location.reload(); return; }
+        fetch(cfg.startUrl, { method: 'POST', headers: { 'X-CSRFToken': cfg.csrf } })
+          .then(function (r) {
+            if (r.ok) { location.reload(); return; }
+            return r.json().catch(function () { return {}; }).then(function (d) {
+              global.WamaApp.toast('Réglages enregistrés, lot non lancé : ' + (d.error || r.status), 'error');
+            });
+          })
+          .catch(function () { global.WamaApp.toast('Réglages enregistrés, lot non lancé (réseau)', 'error'); });
+      },
+    });
   }
 
   // ── « ↺ Par défaut » : remet le FORMULAIRE aux défauts du schéma — la moitié CLIENTE
@@ -3747,7 +3806,7 @@
                         bindDefaultFrom: _bindDefaultFrom,
                         applyProposal: _applyProposal,
                         renderSettingsModal: renderSettingsModal,
-                        settingsModal: settingsModal,
+                        settingsModal: settingsModal, batchSettingsModal: batchSettingsModal,
                         // Portée d'une modale au ⚙ d'un process (P5) : posée par la brique des
                         // actions, consommée par le prochain `settingsModal` ; `scopedSchema`
                         // est la règle pure, exposée pour sa garde V8.

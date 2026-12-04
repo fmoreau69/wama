@@ -77,7 +77,8 @@ def _item_to_dict(item: ReadingItem) -> dict:
     duplication et les réglages viennent de la fabrique commune (`_iv`, 2026-11-01). L'ETA est celle du LANCEMENT :
     la somme des process qu'il jouerait (`process_runs.launch_eta`, 2026-10-13)."""
     eta = 0.0
-    if item.status in ('PENDING', 'RUNNING'):
+    from wama.common.utils.progress_views import ESTIMATED
+    if item.status in ESTIMATED:
         try:
             from wama.common.services.process_runs import launch_eta
             eta = launch_eta(item) or 0.0
@@ -578,12 +579,14 @@ def batch_create(request):
     Parse batch file (URLs/paths), create BatchReadingItem + ReadingItem entries.
     Files are not downloaded yet — download happens when each task starts.
     """
-    from wama.common.utils.batch_parsers import parse_batch_file_from_request
+    from wama.common.utils.batch_parsers import born_lines, parse_batch_file_from_request
+    from wama.reader.params import PARAMS_JSON
 
     user = _get_user(request)
     # Chaque fille naît par la cascade COMMUNE, comme un fichier déposé (2026-10-18) : elle lisait
-    # quatre réglages dans le POST, avec leur défaut écrit ici, et pas ceux du pipeline.
-    reading_settings = _deposit_settings(user, request.POST)
+    # quatre réglages dans le POST, avec leur défaut écrit ici, et pas ceux du pipeline. Sa ligne pose
+    # les siens par-dessus ceux du lot (`born_lines`).
+    _deposit_settings(user, request.POST)
 
     try:
         items, warnings = parse_batch_file_from_request(request)
@@ -592,16 +595,20 @@ def batch_create(request):
 
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+    lines = born_lines(items, request.POST, PARAMS_JSON,
+                       lambda post, _line: new_reading_settings(user, post=post), warnings)
+    if not lines:
+        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     batch_file = request.FILES.get('batch_file')
     batch = BatchReadingItem.objects.create(
         user=user,
-        total=len(items),
+        total=len(lines),
         batch_file=batch_file,
     )
 
     created_ids = []
-    for i, item in enumerate(items):
+    for i, (item, reading_settings) in enumerate(lines):
         url_or_path = item['path']
         fname = url_or_path.split('/')[-1].split('\\')[-1] or url_or_path
 
@@ -618,7 +625,7 @@ def batch_create(request):
     return JsonResponse({
         'batch_id': batch.id,
         'reading_ids': created_ids,
-        'total': len(items),
+        'total': len(lines),
         'warnings': warnings,
     })
 

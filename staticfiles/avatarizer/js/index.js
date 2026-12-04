@@ -617,48 +617,19 @@
      */
 
 
-    // ── Parametres de LOT : la ⚙ des cards batch communes ouvre la modale WamaParams
-    // (context='batch'), le save POST vers batch_update (applique a tous les jobs du lot).
-    let _batchSettingsModal = null;
-    function ensureBatchSettingsModal() {
-        if (_batchSettingsModal) return _batchSettingsModal;
-        const el = document.getElementById('batchSettingsModal');
-        if (!el || !window.bootstrap) return null;
-        _batchSettingsModal = new bootstrap.Modal(el);
-        const saveBtn = document.getElementById('saveBatchSettingsBtn');
-        if (saveBtn) saveBtn.addEventListener('click', saveBatchSettings);
-        return _batchSettingsModal;
-    }
-
-    async function saveBatchSettings() {
-        const batchId = (document.getElementById('batchSettingsBatchId') || {}).value;
-        const host = document.getElementById('avatarizerBatchParams');
-        if (!batchId || !host || !window.WamaParams) return;
-        const fd = new FormData();
-        Object.entries(WamaParams.read(host)).forEach(([k, v]) => fd.append(k, v));
-        try {
-            const r = await fetch(`${cfg.urls.batch}${batchId}/update/`, {
-                method: 'POST', headers: { 'X-CSRFToken': csrf }, body: fd,
-            });
-            if (!r.ok) throw new Error(`batch_update ${r.status}`);
-            _batchSettingsModal.hide();
-            WamaApp.toast('Paramètres appliqués au lot', 'success');
-            window.location.reload();
-        } catch (e) { WamaApp.toast(e.message || 'Erreur', 'error'); }
-    }
-
-    // ⚙ de LOT : le clic est tenu par la brique commune, qui appelle l'ouvreur DÉCLARÉ
-    // (`WamaQueueActions.onBatchSettings`) — un écouteur d'app le doublait (2026-11-17).
-    if (window.WamaQueueActions) WamaQueueActions.onBatchSettings(function (_batchId, b) {
-        const m = ensureBatchSettingsModal();
-        const idInput = document.getElementById('batchSettingsBatchId');
-        if (idInput) idInput.value = b.dataset.batchId || '';
-        // Ouverte jusqu'ici sur les défauts du schéma, qu'elle postait sur toutes les filles.
-        if (window.WamaParams) {
-            WamaParams.fillFromBatch(document.getElementById('avatarizerBatchParams'), b.closest('.batch-group'),
-                                     window.AVATARIZER_PARAMS_SCHEMA);
-        }
-        if (m) m.show();
+    // ⚙ de LOT — ouvreur DÉCLARÉ à la brique commune ; le cycle est `WamaParams.batchSettingsModal`.
+    if (window.WamaQueueActions) WamaQueueActions.onBatchSettings(function (batchId) {
+        WamaParams.batchSettingsModal({
+            batchId: batchId,
+            schema: window.AVATARIZER_PARAMS_SCHEMA || [],
+            saveUrl: cfg.urls.batchUpdate.replace('/0/', `/${batchId}/`),
+            startUrl: cfg.urls.batchStart.replace('/0/', `/${batchId}/`),
+            csrf: csrf,
+            footerTplId: 'avatarizerSettingsFooterTpl',
+            optionsResolver: function (p) {
+                return p.options_source === 'voices' ? (window.AVATARIZER_VOICE_GROUPS || []) : null;
+            },
+        });
     });
 
 })();

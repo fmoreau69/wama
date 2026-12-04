@@ -212,16 +212,22 @@ class ItemSettingsRouteContractTest(TestCase):
         """Every default and every choice of every declared schema, twins included : a form left as
         it opens is never turned down."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.utils.param_schema import _pget, choice_values, declared_param_schemas, schema_refusals
-        seen = 0
+        from wama.common.utils.param_schema import _pget, declared_param_schemas, offered_values, schema_refusals
+        seen, grouped = 0, 0
         for app in APP_CATALOG:
             for name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
                 for p in schema:
-                    for value in [_pget(p, 'default'), *choice_values(p)]:
+                    for value in [_pget(p, 'default'), *offered_values(p)]:
                         with self.subTest(app=app, schema=name, setting=_pget(p, 'name'), value=value):
                             self.assertEqual({}, schema_refusals([p], {_pget(p, 'name'): value}))
                         seen += 1
+                    # Counter-proof on the GROUPED choices (2026-12-04) : a format nobody offers was taken.
+                    if _pget(p, 'option_groups') and not _pget(p, 'choices'):
+                        with self.subTest(app=app, schema=name, setting=_pget(p, 'name')):
+                            self.assertIn(_pget(p, 'name'), schema_refusals([p], {_pget(p, 'name'): 'no_such_value'}))
+                        grouped += 1
         self.assertGreater(seen, 200)
+        self.assertGreater(grouped, 0, 'no grouped choice read')
 
 
 #: Texts an app refuses to empty — the INPUT of the work itself, kept when posted empty. The gap :
@@ -473,10 +479,12 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
             measured.append(app)
         self.assertGreaterEqual(len(measured), 5, measured)
 
-    def test_every_batch_modal_opens_from_what_its_daughters_share(self):
-        """`fillFromBatch` (MODES_QUEUE_UX §5ter, 2026-11-03) : une ⚙ de lot qui s'ouvre ailleurs —
-        sur les défauts du schéma, sur sa 1re fille — poste une valeur que personne n'a choisie et
-        l'écrase sur toutes. Lu dans les sources de l'app, jumelles exclues : elles se régénèrent."""
+    def test_every_batch_modal_is_the_common_cycle(self):
+        """`WamaParams.batchSettingsModal` (2026-12-04) : one ⚙ of a lot for all — it opens from what the
+        daughters share (`fillFromBatch`, MODES_QUEUE_UX §5ter), posts only what is changed, says a refusal
+        and starts nothing after it. Nine apps had their own, four swallowed the refusal, one posted to an
+        address that did not exist. Read in the sources of the app ; twins excluded, they are regenerated."""
+        import re
         from pathlib import Path
 
         from django.apps import apps as django_apps
@@ -487,9 +495,11 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
             if (APP_CATALOG.get(app) or {}).get('generated_from'):
                 continue
             folder = Path(django_apps.get_app_config(app).path)
-            sources = list(folder.rglob('*.js')) + list(folder.rglob('*.html'))
-            if not any('fillFromBatch' in s.read_text(encoding='utf-8', errors='replace') for s in sources):
-                missing.append(app)
+            source = '\n'.join(s.read_text(encoding='utf-8', errors='replace')
+                               for pattern in ('*.js', '*.html') for s in folder.rglob(pattern))
+            own = re.findall(r"""context:\s*'batch'|id="\w*[bB]atchSettingsModal"|fillFromBatch\(""", source)
+            if 'WamaParams.batchSettingsModal(' not in source or own:
+                missing.append((app, own))
         self.assertEqual([], missing)
 
     def test_no_app_keeps_a_batch_settings_view_of_its_own(self):

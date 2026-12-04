@@ -2437,7 +2437,8 @@ def get_converter_presets(user) -> dict:
     image, a video, an audio file and a document — the table the quick-convert window reads.
 
     Read from the converter's own route (`converter:api_presets`), for an account that may use the
-    converter. Pass the chosen preset as `quality_preset` to add_to_converter.
+    converter. A preset is a position of the quality slider: pass `quality_intent` (0-100) to
+    add_to_converter.
     """
     if refusal := _signed_in_refusal(user, 'Lecture'):
         return refusal
@@ -4880,7 +4881,7 @@ def update_item_settings(user, app: str, pk: int, settings: dict = None) -> dict
         return (_signed_in_refusal(user, "Écriture")
                 or {'error': "settings : indiquer {nom du réglage: valeur}."})
     failure, payload = _card_gesture(user, app, 'update', pk, 'Réglages', 'de réglages',
-                                     data=settings)
+                                     data=_form_settings(settings))
     return failure or {'updated': payload.get('updated') or [], 'app': app, 'id': pk,
                        'settings': {k: payload[k] for k in settings if k in payload}}
 
@@ -5174,7 +5175,7 @@ def update_batch_settings(user, app: str, batch_id: int, settings: dict = None,
         return (_signed_in_refusal(user, "Écriture")
                 or {'error': "indiquer UN geste : settings, promote_from ou realign=true."})
     mode = chosen[0]
-    gesture, data = {'settings': ('batch_update', dict(settings or {})),
+    gesture, data = {'settings': ('batch_update', _form_settings(settings or {})),
                      'promote': ('batch_promote', {'source': promote_from}),
                      'realign': ('batch_realign', {})}[mode]
     # La portée du geste et « remplacer aussi » : les champs que la ⚙ du lot poste à côté de ses
@@ -8170,6 +8171,15 @@ def _names_an_existing_file(value: str) -> bool:
         return False
 
 
+def _form_settings(settings: dict) -> dict:
+    """Des réglages en champs de FORMULAIRE, pour une vue rejouée (dépôt, ⚙ d'un élément, d'un lot). Un
+    réglage COMPOSÉ (liste, table, plage) part en JSON, comme le champ caché de la card : une requête de
+    formulaire répète une liste et ne garde que les clés d'une table (2026-12-03 — « visage et plaque »
+    demandés, seule la plaque restait). `None` n'est pas donné."""
+    return {name: json.dumps(value) if isinstance(value, (list, tuple, dict)) else value
+            for name, value in settings.items() if value is not None}
+
+
 def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     """Le corps du créateur dérivé (`_card_creator`) : le dépôt de la card de `app`, rejoué."""
     from wama.common.app_registry import (category_of_path, port_takes, ports_for_domain)
@@ -8261,11 +8271,7 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     settings, refused = _domain_settings(app, domain, kwargs)
     if refused:
         return {'error': refused}
-    # Un réglage COMPOSÉ (liste, table, plage) part en JSON, comme le champ caché de la card : une requête
-    # de formulaire répète une liste et ne garde que les clés d'une table (2026-12-03 — « visage et
-    # plaque » demandés, seule la plaque restait).
-    posted.update({k: json.dumps(v) if isinstance(v, (list, tuple, dict)) else v
-                   for k, v in settings.items() if v is not None})
+    posted.update(_form_settings(settings))
     birth = app_modes.domain_birth_field(app, domain) if domain else None
     if birth and birth[0] not in posted:
         posted[birth[0]] = birth[1]

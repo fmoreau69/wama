@@ -36,9 +36,11 @@ déduit à qui veut l'afficher, ce module ne l'écrit pas dans `status`.
 """
 from __future__ import annotations
 
+import itertools
 import os
 from functools import lru_cache
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Callable
 
 from wama.common.models import (JOB_AWAITING_RESOURCES, JOB_PENDING, JOB_RUNNING, JOB_STALE,
@@ -1052,6 +1054,19 @@ class AppPipeline:
                 seen.add(upstream)
                 pending.extend(self.read_upstreams(self._by_key[upstream], item))
         return seen
+
+    def reading_switches(self, spec: ProcessSpec, upstream: str) -> tuple:
+        """Les interrupteurs de lecture (`upstream_switch`) qui doivent être COCHÉS pour que le process
+        lise cet amont, de près ou de loin — () : il le lit toujours. Ce que la page doit savoir pour
+        verrouiller une étape comme `imposing_step` la juge (2026-12-04 : la refusion du composer se
+        montrait imposée par tout rendu, cover ou non). La règle reste `read_closure`, rejouée ici
+        sur les positions des interrupteurs ; la plus petite combinaison l'emporte."""
+        switches = sorted({s.upstream_switch for s in self.specs if s.upstream_switch})
+        for size in range(len(switches) + 1):
+            for on in itertools.combinations(switches, size):
+                if upstream in self.read_closure(spec, SimpleNamespace(**{s: s in on for s in switches})):
+                    return on
+        return tuple(switches)
 
     def switch_upstreams(self, spec: ProcessSpec) -> tuple:
         """Les amonts DIRECTS entre lesquels l'interrupteur de lecture du process aiguille — ceux qui

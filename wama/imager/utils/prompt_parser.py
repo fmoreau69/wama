@@ -87,8 +87,8 @@ def parse_text_prompts(file_path: str) -> List[Dict[str, Any]]:
     return prompts
 
 
-# Alias d'options → clés reconnues par validate_prompt_config()
-_IMAGER_OPTION_ALIASES = {
+#: Les mots de ses fichiers de prompts qui ne sont pas un nom de réglage.
+LINE_ALIASES = {
     'negative': 'negative_prompt', 'np': 'negative_prompt', 'neg': 'negative_prompt',
     'cfg': 'guidance_scale', 'guidance': 'guidance_scale',
     'w': 'width', 'h': 'height', 'n': 'num_images',
@@ -115,7 +115,7 @@ def _parse_unified_prompts(content: str) -> List[Dict[str, Any]]:
 
         cfg: Dict[str, Any] = {'prompt': parsed['prompt']}
         for key, val in (parsed.get('options') or {}).items():
-            cfg[_IMAGER_OPTION_ALIASES.get(key, key)] = val
+            cfg[key] = val
         if parsed.get('output'):
             cfg['output_filename'] = parsed['output']
         if parsed.get('reference'):
@@ -248,61 +248,12 @@ def parse_yaml_prompts(file_path: str) -> List[Dict[str, Any]]:
     return prompts
 
 
-def validate_prompt_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Validate and normalize a prompt configuration.
-
-    Args:
-        config: Raw prompt configuration dict
-
-    Returns:
-        Validated configuration with proper types
-    """
-    validated = {}
-
-    # Required: prompt
-    if 'prompt' not in config:
-        raise ValueError("Prompt configuration must have 'prompt' key")
-    validated['prompt'] = str(config['prompt']).strip()
-
-    # Une option laissée VIDE (`"steps": null` en JSON ou YAML) est une option non donnée, comme la
-    # cellule vide d'un CSV : celle de la card joue. `int(None)` faisait tomber tout le fichier.
-    config = {name: value for name, value in config.items() if value is not None and value != ''}
-
-    # Optional: negative_prompt
-    if 'negative_prompt' in config:
-        validated['negative_prompt'] = str(config['negative_prompt']).strip()
-
-    # Optional: numeric parameters
-    if 'steps' in config:
-        validated['steps'] = int(config['steps'])
-        if not 1 <= validated['steps'] <= 100:
-            validated['steps'] = max(1, min(100, validated['steps']))
-
-    if 'guidance_scale' in config:
-        validated['guidance_scale'] = float(config['guidance_scale'])
-        if not 1.0 <= validated['guidance_scale'] <= 20.0:
-            validated['guidance_scale'] = max(1.0, min(20.0, validated['guidance_scale']))
-
-    if 'width' in config:
-        validated['width'] = int(config['width'])
-        if not 64 <= validated['width'] <= 2048:
-            validated['width'] = max(64, min(2048, validated['width']))
-
-    if 'height' in config:
-        validated['height'] = int(config['height'])
-        if not 64 <= validated['height'] <= 2048:
-            validated['height'] = max(64, min(2048, validated['height']))
-
-    if 'seed' in config:
-        validated['seed'] = int(config['seed'])
-
-    if 'num_images' in config:
-        validated['num_images'] = int(config['num_images'])
-        if not 1 <= validated['num_images'] <= 4:
-            validated['num_images'] = max(1, min(4, validated['num_images']))
-
-    if 'model' in config:
-        validated['model'] = str(config['model']).strip()
-
-    return validated
+def prompt_line(config: Dict[str, Any], number: int) -> Dict[str, Any]:
+    """Un prompt lu (balises, CSV, JSON, YAML) sous la forme d'une LIGNE de lot : sa consigne, sa
+    référence, et ses options — que lit la brique commune (`batch_parsers.line_settings`, sur le schéma
+    du mode). Remplace `validate_prompt_config` (2026-12-04), une liste blanche de huit réglages avec
+    ses propres bornes, à côté du schéma : les autres se perdaient."""
+    own = ('prompt', 'output_filename', 'reference')
+    return {'line_num': number, 'prompt': str(config.get('prompt') or '').strip(),
+            'reference': config.get('reference'),
+            'options': {name: value for name, value in config.items() if name not in own}}

@@ -377,24 +377,13 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
         batch_js = f'''
     if (window.WamaQueueActions && window.WamaParams) {{
         WamaQueueActions.onBatchSettings(function (bid) {{
-            var groupe = document.querySelector('.batch-group[data-batch-id="' + bid + '"]');
-            var partagees = (groupe && window.WamaInspector && WamaInspector.sharedGearValues)
-                ? WamaInspector.sharedGearValues(groupe, ({{{{ {V_PARAMS}|script_json }}}}).map(function (p) {{ return p.name; }}))
-                : {{}};
-            WamaParams.settingsModal({{
-                id: 'Batch' + bid,
-                title: 'Paramètres du lot #' + bid,
-                titleIcon: 'fa-layer-group',
+            WamaParams.batchSettingsModal({{
+                batchId: bid,
                 schema: {{{{ {V_PARAMS}|script_json }}}},
-                context: 'batch',
-                values: partagees,
-                decorate: function (host) {{ WamaParams.fillFromBatch(host, groupe, {{{{ {V_PARAMS}|script_json }}}}); }},
                 saveUrl: urlFor(U.batch_update, bid),
+                startUrl: U.batch_start ? urlFor(U.batch_start, bid) : '',
                 csrf: CSRF,
                 footerTplId: '{app}BatchSettingsFooterTpl',
-                onSaved: function (sid, restart) {{
-                    if (restart && U.batch_start) {{ post(urlFor(U.batch_start, bid)); }} else {{ location.reload(); }}
-                }},
             }});
         }}{OPENER});
     }}

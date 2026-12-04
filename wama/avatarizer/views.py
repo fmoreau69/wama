@@ -21,8 +21,6 @@ import json
 from .models import AvatarJob, BatchAvatarJob, BatchAvatarJobItem
 from .params import PARAMS_JSON as _AVATAR_PARAMS_JSON, VOICE_SETTINGS
 
-#: Les noms de réglages DÉCLARÉS — lus au schéma, pour reconnaître ce qu'une ligne de lot poste.
-_SETTING_NAMES = {p['name'] for p in _AVATAR_PARAMS_JSON}
 from wama.accounts.views import get_or_create_anonymous_user
 from wama.common.tts.constants import tts_catalog_key
 from wama.common.utils.console_utils import get_console_lines
@@ -52,8 +50,9 @@ def _get_user(request):
     return get_or_create_anonymous_user()
 
 
-def _animation_model_or_auto(value) -> str:
-    """La CLÉ de `value` si elle nomme un modèle d'animation du catalogue, sinon « auto ». Le
+def _animation_model(value) -> str:
+    """La CLÉ de `value` si elle nomme un modèle d'animation du catalogue, « auto » si rien n'est demandé ;
+    un modèle inconnu est REFUSÉ en le nommant (il devenait « auto » sans le dire, 2026-12-04). Le
     domaine est celui que DÉCLARE le schéma (`params.py`) : un seul inventaire pour ce que le
     select propose et ce que la création accepte. Le select poste une clé entière depuis la route
     F4b ⑤ (2026-10-07) ; un identifiant nu d'avant (assistant, lot) est lu dans l'espace de
@@ -66,7 +65,11 @@ def _animation_model_or_auto(value) -> str:
     from wama.common.utils.param_schema import catalog_options
     field = next((p for p in _AVATAR_PARAMS_JSON if p['name'] == 'animation_model'), {})
     # LA lecture commune du domaine déclaré (2026-10-07) — elle vivait ici, recopiée.
-    return value if value in {v for v, _ in catalog_options(field)} else AUTO
+    if value not in {v for v, _ in catalog_options(field)}:
+        from wama.common.utils.param_schema import SettingsRefused
+        raise SettingsRefused({'animation_model': f"{value!r} n'est pas un modèle d'animation proposé"},
+                              _AVATAR_PARAMS_JSON)
+    return value
 
 
 def _gallery_images():
@@ -275,10 +278,10 @@ def create(request):
     job.avatar_source = 'upload'
 
     # --- Modèle d'animation (2026-10-03) : « auto » ou un modèle `lip-sync` de l'app ---
-    # Validé contre le CATALOGUE (la même liste que sert le select) ; une valeur inconnue vaut
-    # « auto » — jamais une valeur brute au worker. Pas mémorisé comme dernier réglage : un
+    # Validé contre le CATALOGUE (la même liste que sert le select) ; une valeur inconnue est refusée
+    # — jamais une valeur brute au worker. Pas mémorisé comme dernier réglage : un
     # modèle nommé ne convient qu'à UNE nature d'avatar, et le suivant peut en changer.
-    job.animation_model = _animation_model_or_auto(job.animation_model)
+    job.animation_model = _animation_model(job.animation_model)
 
     # quality_mode DÉRIVÉ (`_derive_quality_mode`). (`use_enhancer` et `bbox_shift` viennent de la
     # cascade, coercés et bornés par le schéma.)
@@ -576,9 +579,10 @@ def _parse_avatar_batch_file(path):
 
     rows, extra = [], []
     for it in items:
-        row = _unified_item_to_avatar_row(it)
-        if row.get('error'):
-            extra.append(f"Ligne {it.get('line_num')} : {row['error']}, ignorée")
+        try:
+            row = _unified_item_to_avatar_row(it, extra)
+        except ValueError as refusal:
+            extra.append(f"Ligne {it.get('line_num')} : {refusal} — ignorée")
             continue
         rows.append(row)
     if not rows:
@@ -586,12 +590,20 @@ def _parse_avatar_batch_file(path):
     return rows, warnings + extra
 
 
-def _unified_item_to_avatar_row(it: dict) -> dict:
-    """Mappe un item unifié → champs AvatarJob. {'error': msg} si invalide."""
+#: Les mots de ses fichiers de lot qui ne sont pas un nom de réglage.
+_LINE_ALIASES = {'tts': 'tts_model', 'model': 'tts_model', 'voice': 'voice_preset', 'bbox': 'bbox_shift',
+                 'enhancer': 'use_enhancer'}
+
+
+def _unified_item_to_avatar_row(it: dict, warnings=None) -> dict:
+    """Une ligne de lot → ce qu'il faut pour son AvatarJob ; `given`, ses réglages, sous leur nom de schéma
+    (toute la lecture commune `judged_line_settings` ; trois options seulement passaient avant le
+    2026-12-04). Lève `ValueError` : ligne incomplète, ou réglage refusé."""
+    from wama.common.utils.batch_parsers import judged_line_settings
     opts = it.get('options') or {}
     reference = it.get('reference')
     if not reference:
-        return {'error': 'avatar de référence (-r) manquant'}
+        raise ValueError('avatar de référence (-r) manquant')
 
     prompt = it.get('prompt')
     audio = it.get('input')
@@ -602,7 +614,7 @@ def _unified_item_to_avatar_row(it: dict) -> dict:
     elif prompt:
         mode = 'pipeline'
     else:
-        return {'error': 'ni texte (-p) ni audio (-i) fourni'}
+        raise ValueError('ni texte (-p) ni audio (-i) fourni')
 
     # Les RÉGLAGES que la ligne porte, sous leur nom de schéma — ceux qu'elle tait viennent de la
     # cascade commune à la création du job (`new_avatar_settings`), comme pour un dépôt. Les
@@ -617,14 +629,12 @@ def _unified_item_to_avatar_row(it: dict) -> dict:
         'output': it.get('output', ''),
         'line_num': it.get('line_num'),
     }
-    if opts.get('tts') or opts.get('model'):
-        row['tts_model'] = tts_catalog_key(opts.get('tts') or opts.get('model'))
-    for name, option in (('language', 'language'), ('voice_preset', 'voice'), ('bbox_shift', 'bbox')):
-        if opts.get(option) not in (None, ''):
-            row[name] = opts[option]
-    if 'enhancer' in opts or 'quality' in opts:
-        row['use_enhancer'] = (str(opts.get('enhancer', '')).lower() in ('1', 'true', 'yes')
-                               or opts.get('quality') == 'quality')
+    opts = dict(opts)
+    if 'quality' in opts:
+        opts.setdefault('enhancer', str(opts.pop('quality') == 'quality'))
+    row['given'] = judged_line_settings({**it, 'options': opts}, _AVATAR_PARAMS_JSON, warnings, _LINE_ALIASES)
+    if row['given'].get('tts_model'):
+        row['given']['tts_model'] = tts_catalog_key(row['given']['tts_model'])
     return row
 
 
@@ -640,7 +650,7 @@ def batch_preview(request):
             'mode': r['mode'],
             'avatar': r['avatar_gallery_name'],
             'text': (r['text_content'] or r['audio_path'])[:60],
-            'language': r.get('language', ''),
+            'language': r['given'].get('language', ''),
         }
         for r in rows
     ]
@@ -694,12 +704,11 @@ def batch_create(request):
             avatar = None
         # La ligne POSTE ses réglages comme un dépôt : la cascade commune fait le reste.
         try:
-            values = new_avatar_settings(user, post={k: v for k, v in row.items()
-                                                     if k in _SETTING_NAMES})
+            values = new_avatar_settings(user, post={**row['given'], 'text_content': row['text_content']})
+            values['animation_model'] = _animation_model(values.get('animation_model'))
         except ValueError as exc:        # un réglage de la ligne que le schéma ne peut pas appliquer
             warnings.append(f"Ligne {row.get('line_num') or '?'} : {exc} — ignorée")
             return None
-        values['animation_model'] = _animation_model_or_auto(values.get('animation_model'))
         job = AvatarJob(
             **values,
             user=user,

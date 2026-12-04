@@ -256,6 +256,8 @@ def user_role(request):
                 # l'étape (l'interrupteur se coche et se verrouille). `required_by_steps`
                 # (2026-11-18) : les étapes qui l'imposent quand elles sont activées, chacune par
                 # son interrupteur et son nom — la page coche et verrouille de même, en la nommant.
+                # `reads` : les interrupteurs de lecture sans lesquels l'imposante ne LIT pas cette
+                # étape, donc ne l'impose pas (`reading_switches`, la règle d'`imposing_step`).
                 from wama.common.utils.auto_model import catalog_field
                 model_field = (catalog_field(current_app) or {}).get('name') or ''
                 current_app_processes_json = _json.dumps([
@@ -268,8 +270,11 @@ def user_role(request):
                         if spec.required_by and model_field else {}),
                      **({'required_by_steps': [
                          {'toggle': pipeline.spec(key).toggle,
-                          'label': pipeline.spec(key).label or key}
-                         for key in spec.required_by_steps]} if spec.required_by_steps else {})}
+                          'label': pipeline.spec(key).label or key,
+                          **({'reads': list(reads)} if reads else {})}
+                         for key in spec.required_by_steps
+                         for reads in (pipeline.reading_switches(pipeline.spec(key), spec.key),)]}
+                        if spec.required_by_steps else {})}
                     for spec in pipeline.ordered()])
         except Exception:
             current_app_processes_json = '[]'
