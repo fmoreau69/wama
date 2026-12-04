@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**267 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**268 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1584,6 +1584,40 @@ RunOutcome → MemoryItem par OBJET (mécanique, sans modèle, idempotente)
 - **API publique** (1) :
   - `project_run_outcomes(*, depuis=None, limite=None, dry_run=False, user=None)` — Projette les gestes de `RunOutcome` en souvenirs épisodiques. Rend un résumé `{...}`.
 
+### Propositions sur un texte, passage par passage
+
+Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple signalement) et pourquoi (2026-12-04). Trois producteurs : le contrôle de cohérence (tout le texte, par tronçons), une seconde lecture indépendante (`changes`), une consigne donnée dans la page (« raccourcis cette section »). La brique `text_proposals` d'une page d'édition les montre à côté du texte : accepter est un geste d'édition — annulable, enregistré dans la version corrigée, jamais dans le texte d'origine. Retrouvée par son passage quand le texte bouge (jumelle JS tenue égale par les tests) ; texte simple ou segments datés. Trois outils pour l'assistant, par les routes de la page
+
+- **Domicile** : `wama/common/services/text_proposals.py` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.6](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
+- **Module** : PROPOSITIONS DE MODIFICATION d'un texte, passage par passage — la brique commune (2026-12-04).
+- **API publique** (26) :
+  - `find(text: str, passage: str, at: float=0)` — `(début, fin)` de l'occurrence de `passage` la plus proche de `at` ; None si elle n'y est pas.
+  - `locate(value, proposal: dict)` — Où se trouve une proposition dans la valeur éditée : `(None, début, fin)` d'un texte,
+  - `pending(value, proposal: dict)` — La place d'une proposition qui reste À DÉCIDER dans `value`, ou None : son passage n'y est plus,
+  - `widened(text: str, start: int, end: int, low: int=0, high=None) -> tuple` — `(début, fin)` élargi mot à mot, dans sa ligne, jusqu'à ce que le passage soit le seul de son
+  - `proposal(at, passage: str, replacement: str='', reason: str='', severity: str='warn') -> dict` — UNE proposition, sous la seule forme que lit le reste. Un remplacement identique au passage
+  - `from_remark(text: str, remark: dict, base: int=0, rewording: bool=True)` — La remarque d'un modèle `{passage, replacement, severity, reason}` sur `text`, devenue une
+  - `changes(first: str, second: str, *, reason: str='', join: int=2) -> list` — Les désaccords entre deux versions d'un même texte, en propositions sur la PREMIÈRE — ce que
+  - `applied(text: str, proposals) -> str` — Le texte avec toutes les propositions qui remplacent — de la fin vers le début, et jamais
+  - `segments_as_text(segments) -> tuple` — `(texte, débuts)` : les segments, un par ligne, et la place de chacun dans ce texte.
+  - `on_segments(proposals, segments, starts) -> list` — Les propositions faites sur `segments_as_text`, ramenées au TEMPS du segment qui les porte.
+  - `segment_marks(proposals, segments) -> dict` — `{rang: {'severity', 'note'}}` des segments que des propositions concernent — ce que la bande
+  - `replace(item, source: str, proposals, *, model_key: str='') -> int` — Les propositions de `source` pour cet élément : remplacent celles du même producteur encore
+  - `add(item, source: str, proposals, *, model_key: str='') -> int` — AJOUTE des propositions sans retirer les ouvertes : deux demandes faites sur deux sections se
+  - `rows(item) -> list` — Les propositions de l'élément telles que la page et l'assistant les lisent, dans l'ordre du
+  - `open_rows(item, value) -> list` — Celles qui restent à décider dans la valeur éditée `value`.
+  - `reject(item, ids, user=None) -> int` — ÉCARTE des propositions : elles ne se montrent plus, même après un nouveau contrôle.
+  - `reopen(item, ids) -> int` — Remet à décider des propositions écartées.
+  - `reconcile(item, value, user=None) -> int` — À l'enregistrement : une proposition ouverte dont le passage a laissé place à son remplacement
+  - `accept(item, value, ids)` — La valeur éditée avec les propositions `ids` appliquées, et les rangs de celles qui l'ont été
+  - `units_of(value, start=None, end=None) -> list` — `[(at, texte)]` des unités de la valeur éditée que couvre la plage `[start, end)` : les
+  - `propose(value, instruction: str, *, start=None, end=None, context: str='', on_part=None) -> list` — Les propositions qu'une CONSIGNE donne sur la valeur éditée — une par paragraphe ou segment
+  - `request_state(item) -> dict` — Où en est la dernière demande : `{}` (aucune), `{'state': 'running', 'done', 'total'}`, ou
+  - `note_request(item, **state) -> None`
+  - `ask(item, surface_id: str, field: str, instruction: str, *, start=None, end=None) -> dict` — Met une demande en file (`common.propose_text_edits`) et rend son état. UNE à la fois par
+  - `run_request(surface_id: str, pk, field: str, instruction: str, start=None, end=None) -> int` — Le corps de la tâche : lit la valeur éditée telle qu'ENREGISTRÉE, demande, range les
+  - `forget(item) -> int` — Une card supprimée emporte ses propositions : elles citent son contenu.
+
 ### Provenance d'une entrée (source ⟷ copie de travail)
 
 D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée par le code — la SOURCE de vérité (médiathèque, temp, montage, URL) reste où elle est, l'ENTRÉE d'une card est une copie de travail jetable — mais rien ne reliait les deux. Quatre gestes en dépendaient, tous demandés et tous impossibles : la DÉDUP par provenance (mesuré le 11/09 : chaîner describer → imager → enhancer par « Envoyer vers » produit TROIS copies des mêmes octets), le retour app → médiathèque sans re-copie, savoir qu'une source a BOUGÉ au lieu de le découvrir au lancement, et surtout l'INDEX INVERSE — « qui référence ce fichier ? », la question que le gestionnaire de fichiers doit poser AVANT de supprimer. C'est lui qui lève la seule objection restée debout contre le pointage : on ne bloque pas la suppression, on la rend INFORMÉE (la card survit, l'utilisateur sait que sa source a disparu). ⚠ PAS de `GenericForeignKey` malgré la lettre de la décision du 07/09 : `RunOutcome` avait déjà tranché l'inverse avec sa raison écrite, on suit SA convention (`app`+`object_type`+`object_id`, plus `field` — un élément peut avoir plusieurs entrées). ⚠ ÉCRITE PAR LES BRIQUES SEULES : `copy_into_app_input` enregistre quand on lui donne l'élément, `record_import` est sa moitié pour le motif « copier PUIS créer ». Aucune app n'écrit sa provenance. ⭐ CÂBLÉE le 2026-09-22 (elle ne l'était qu'à UN site sur onze) : le répartiteur « Envoyer vers » enregistre pour tous les importeurs et leurs jumelles (`record_origin`, qui retrouve les cards par le chemin de leur copie), `ensure_local_input` pour une URL, les deux lots `-i` qui copient une ligne serveur ; nouveau `kind` `app` — « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card
@@ -1852,7 +1886,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (25) :
+- **API publique** (26) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -1872,10 +1906,11 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `extract_json_from_llm(text: str) -> Optional[dict]` — Extract the first valid JSON object from an LLM response.
   - `with_context(messages: list, context: str) -> list` — Les `messages` d'un appel, avec le CONTEXTE de la card (`common/utils/card_context`,
   - `generate_meeting_summary(text: str, language: str='fr', speakers: Optional[list]=None, model: str='', provider: Optional[str]=None, temperature: Optional[float…` — Generate a structured meeting summary (compte-rendu de réunion).
-  - `verify_text_coherence(text: str, content_hint: str='transcription', language: str='fr', model: str='', provider: Optional[str]=None, temperature: Optional[floa…` — Verify text coherence and suggest corrections.
+  - `review_chunks(text: str, size: int=REVIEW_CHUNK) -> list` — `[(place, morceau)]` : le texte entier, coupé entre deux lignes — une ligne plus longue que
+  - `verify_text_coherence(text: str, content_hint: str='transcription', language: str='fr', model: str='', provider: Optional[str]=None, temperature: Optional[floa…` — Relit un texte ENTIER et propose des corrections PASSAGE PAR PASSAGE.
   - `build_coherence_report(score, notes, suggestion, original) -> Optional[dict]` — Le rapport de `verify_text_coherence` tel qu'un élément l'a GARDÉ, sous la forme que
   - `coherence_report_text(report: dict) -> str` — Le rapport en TEXTE — ce que Copier emporte et ce qui identifie la face.
-  - `analyze_segments_coherence(segments: list, language: str='fr', model: str='', provider: Optional[str]=None, temperature: Optional[float]=STEADY_TEMPERATURE, se…` — Analyse la cohérence PAR SEGMENT (1 seul appel LLM).
+  - `propose_edits(units: list, instruction: str, model: str='', provider: Optional[str]=None, temperature: Optional[float]=STEADY_TEMPERATURE, seed: Optional[int]=…` — Applique une CONSIGNE à un texte découpé en `units` (paragraphes ou segments), et ne rend que
   - `suggest_speaker_names(segments: list, language: str='fr', model: str='', provider: Optional[str]=None, temperature: Optional[float]=STEADY_TEMPERATURE, seed: O…` — Propose des noms d'intervenants à partir des présentations dans la transcription.
   - `generate_structured_summary(text: str, content_hint: str='transcription', language: str='fr', model: str='', provider: Optional[str]=None, temperature: Optiona…` — Generate a structured summary (summary, key_points, action_items).
 
@@ -1976,7 +2011,7 @@ La fin d'un traitement (notification `job_done`/`job_failed`, qui DÉSIGNE l'él
   - `turn_jobs(user, steps) -> list` — Les éléments qu'un tour a créés ou lancés, chacun dans l'état de sa card (`tool_api.
   - `notices_of_turn(user, steps, since) -> list` — Les fins de tâche ARRIVÉES PENDANT un tour, pour ce qu'il a désigné — ids de notification.
   - `tell(note, surface: str, compose)` — Raconte UNE fin de tâche dans son fil d'origine sur cette surface, une seule fois :
-  - `web_follow_ups(user, notification_ids, absolute=lambda url: url) -> list` — Les fins de tâche à raconter dans le fil WEB de `user`, pour les notifications que sa cloche
+  - `web_follow_ups(user, notification_ids, absolute=lambda url: url, thread_key: str='') -> list` — Les fins de tâche à raconter dans les fils WEB de `user`, pour les notifications que sa cloche
 
 ### Garde des URL sortantes
 
@@ -2002,17 +2037,21 @@ Encode un texte/URL en PNG/SVG (segno, déterministe) — QR d'appariement de la
 
 ### Historique de conversation (serveur)
 
-L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5
+L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`)
 
 - **Domicile** : `wama/common/services/conversation_store.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.5](../construction/suivi/ROADMAP.md)
 - **Module** : Store de conversation — l'historique de l'assistant, côté SERVEUR.
-- **API publique** (8) :
+- **API publique** (12) :
   - `thread(user, surface: str='web', thread_key: str='') -> Conversation` — Le fil de cet utilisateur pour cette surface — créé au besoin.
   - `history(conversation, limite: int=MAX_TOURS) -> list` — Les derniers tours du fil, au format attendu par `run_assistant_turn`.
   - `record_exchange(conversation, message: str, resultat: dict) -> None` — Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
   - `last_loaded_domain(conversation, limite: int=MAX_TOURS) -> str` — Domaine chargé au cours du fil (`charger_competence`, du plus récent au plus ancien), ou ''.
   - `display_entries(conversation, limite: int=60) -> list` — Les derniers tours du fil au format d'AFFICHAGE d'une surface : les étapes d'outils
-  - `conversations_of(user, limite: int=50) -> list` — Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI).
+  - `conversations_of(user, limite: int=50, surface: str='') -> list` — Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
+  - `open_key(user, surface: str='web') -> str` — La clé du fil OUVERT de ce compte sur cette surface ('' = le fil d'origine).
+  - `remember_open(user, thread_key: str, surface: str='web') -> str` — Retient le fil ouvert — celui qu'on choisit, et celui où l'on vient d'écrire.
+  - `title_of(user, thread_key: str='', surface: str='web') -> str`
+  - `act_on_thread(user, action: str, thread_key: str='', title: str='', surface: str='web') -> str` — Joue un geste sur une discussion de `user` et rend la clé du fil ensuite OUVERT.
   - `clear(user, conversation_id: int) -> bool` — Supprime UN fil — uniquement l'un des SIENS.
   - `clear_thread(user, surface: str='web', thread_key: str='') -> bool` — Supprime le fil NOMMÉ `(user, surface, thread_key)` — le geste « Effacer » du chat web et
 
@@ -2477,7 +2516,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (191) :
+- **API publique** (196) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2581,6 +2620,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
   - `start_process_on_items(user, app: str, process: str, item_ids=None) -> dict` — Run a step of the ORIGIN card from a SELECTION of the cards derived from it — the right-click
+  - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
+  - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
+  - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
@@ -2626,6 +2668,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
+  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you in the browser, most recent first — the menu above the
+  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's browser discussions with you. A new one starts
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
@@ -3104,7 +3148,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (54) :
+- **API publique** (55) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3147,6 +3191,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
   - `class ResultEvaluation(models.Model)` — La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière
+  - `class TextProposal(models.Model)` — Une PROPOSITION de modification d'un texte : un passage, ce qui le remplacerait, pourquoi — la
   - `class ScheduledAction(ScopedVisibility)` — Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan
   - `class CalendarFeed(models.Model)` — Jeton d'ABONNEMENT au calendrier `.ics` d'un utilisateur (`WAMA_MEMORY §9bis.1`).
   - `class Embedded(models.Model)` — Socle vectoriel commun au souvenir et au fragment. ABSTRAIT — aucune table.
@@ -4931,7 +4976,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (54) :
+- **API publique** (55) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -4974,6 +5019,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
   - `class ResultEvaluation(models.Model)` — La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière
+  - `class TextProposal(models.Model)` — Une PROPOSITION de modification d'un texte : un passage, ce qui le remplacerait, pourquoi — la
   - `class ScheduledAction(ScopedVisibility)` — Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan
   - `class CalendarFeed(models.Model)` — Jeton d'ABONNEMENT au calendrier `.ics` d'un utilisateur (`WAMA_MEMORY §9bis.1`).
   - `class Embedded(models.Model)` — Socle vectoriel commun au souvenir et au fragment. ABSTRAIT — aucune table.
@@ -5071,7 +5117,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (191) :
+- **API publique** (196) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5175,6 +5221,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
   - `start_process_on_items(user, app: str, process: str, item_ids=None) -> dict` — Run a step of the ORIGIN card from a SELECTION of the cards derived from it — the right-click
+  - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
+  - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
+  - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
@@ -5220,6 +5269,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
+  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you in the browser, most recent first — the menu above the
+  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's browser discussions with you. A new one starts
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
