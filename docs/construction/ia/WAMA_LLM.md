@@ -3623,6 +3623,11 @@ pas, une version corrigée tronquée que rien n'appliquait.
   routes de la page d'édition, donc la même garde, la même version gardée, le même verrou à plusieurs.
 - **Une réponse coupée se voit** : `llm_chat(outcome=…)` rend le texte déjà reçu quand Ollama s'arrête
   sur une erreur, et dit qu'il est partiel — le Reader le garde, « auto » passe au moteur suivant.
+- **Un modèle de langage qui voit peut LIRE une page** : seconde lecture du Reader (process
+  `second_read`), par le contrat de l'OCR et non par une conversation (`backend_for_key(task='ocr')`).
+  Il ne reçoit jamais la première lecture : un modèle à qui l'on montre un texte le garde.
+- **Un lot « lancé » qui ne l'était pas** : un outil d'ajout rend `not_launched` et nomme l'outil qui
+  lance ; l'assistant lit ce qu'il reste à faire au lieu d'annoncer un départ.
 
 ## Intake universel de fichiers par l'assistant — inventaire MESURÉ 2026-08-29, étapes 0-3 ✅ LIVRÉES 2026-08-29, étape 4 ⏳
 

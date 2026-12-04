@@ -437,7 +437,9 @@ MECHANISMS = (
               "domaine que le schéma déclare pour ses options (options_query), prévision "
               "affichée sous le select (options_auto) + curseur de QUALITÉ continu 0-100 "
               "(intent_param, poids dans le score de select_model) ; `candidates_with` = le "
-              "BESOIN qui filtre avant le classement (capacité = valeur, ex. `scale`=4)",
+              "BESOIN qui filtre avant le classement (capacité = valeur, ex. `scale`=4) ; "
+              "`play_drawn_model` = quand le modèle TIRÉ échoue, WAMA joue le suivant et le dit "
+              "(2026-12-04 ; jamais pour un modèle que l'utilisateur a choisi)",
               'wama/common/utils/auto_model.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md'),
     Mechanism('model_keys', 'Clé de catalogue ↔ identifiant',
               "UNE lecture de `<source>:<identifiant>` pour tout WAMA : seul le PREMIER segment "
@@ -2088,7 +2090,9 @@ MECHANISMS = (
               "(méthode de travail du contrat de tâche, réglages par leur nom de schéma, "
               "fichiers par le nom de leur PORT — la règle de `generic_runner.port_arguments` "
               "un cran plus bas) — une app ne connaît plus ses moteurs, et `tasks_gen` "
-              "compose sur elle le corps d'une app qui choisit son modèle par tâche (08/10)",
+              "compose sur elle le corps d'une app qui choisit son modèle par tâche (08/10). "
+              "`task=` (04/12) : la tâche DEMANDÉE quand ce n'est pas celle du modèle — un modèle "
+              "de langage qui voit lit une page par le contrat de l'OCR",
               'wama/common/backends/manager.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               symbol='backend_for_model',
               annexes=('wama/common/management/commands/check_backend_links.py',

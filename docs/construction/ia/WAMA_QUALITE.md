@@ -650,7 +650,10 @@ source (sans lequel elle mesure la fluidité et pas la fidélité, cf. `TRANSCRI
   segments en face, résultat identique attesté par `tests_divergence`) : 1 h d'audio en 0,03 s —
   la condition pour l'utiliser à l'affichage (M6).
 - **Extension due** : texte **non horodaté** (OCR par page ou par boîte ; description, résumé,
-  génération : alignement par document entier, similarité de séquence de mots). Pas écrite.
+  génération : alignement par document entier, similarité de séquence de mots). 🔄 Première moitié le
+  2026-12-04 : deux lectures d'une page se comparent mot à mot sur le document entier
+  (`text_proposals.changes`) et leurs désaccords se PROPOSENT à l'utilisateur (« Seconde lecture » du
+  Reader). Le score de désaccord par zone, lui, reste à écrire.
 
 ### M2 — Accord géométrique 🔄 (support par objet livré le 2026-10-16, `detections.support` ; F1 symétrique ⏳ — titre corrigé le 2026-10-31, il disait « ⏳ … jamais écrit »)
 - **Mesure** : pour des boîtes, masques, points-clés ou boîtes orientées produits par deux modèles

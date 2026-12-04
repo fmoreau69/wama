@@ -2852,6 +2852,8 @@ aveugles (ci-dessus) ; `lm-kit/lightonocr-3-1b-lmk` voit mais BOUCLE (« token r
 reached »). Les trois ont été **désinstallés** par le corps du bouton (`uninstall_model`, voie
 `claude-code` — l'assistant n'a pas d'outil de désinstallation) : 6 Go rendus, « auto » revenu à
 `glm-ocr`.
+→ *2026-12-04 : essai mené avec UNE consigne pour tous les OCR ; chacun reçoit depuis la sienne, et
+LightOnOCR-3-4B est installé avec son projecteur (« Session du 2026-12-04 — LightOnOCR-3-4B »).*
 
 ⚠ **La ligne `huggingface:Mungert/PaddleOCR-VL-1.6-GGUF`** (0,36 Go, 2026-10-10 20:51) n'a AUCUN
 événement d'installation (`InstallEvent`) : elle est arrivée HORS de la route (téléchargement à
@@ -6022,6 +6024,43 @@ moteur ne lit pas (`cap_from` « reads », déjà déclaré au schéma).
 
 **⏳ Décision de Fabien** : retirer `imaginairy_backend.py` — plus aucun appelant, sa librairie ne
 s'importe plus.
+
+### Session du 2026-12-04 — LightOnOCR-3-4B installé par la route, les OCR remesurés sur du manuscrit
+
+Parti de deux pages manuscrites de Fabien que « auto » faisait lire par glm-ocr, en échec.
+
+- **Chaque OCR reçoit la consigne de SA fiche** (`model_registry`, entrée `reading` de la famille) :
+  PaddleOCR-VL faisait 470 % de mots faux avec la consigne commune, 37 % avec la sienne (`OCR:`).
+  Le verdict « BOUCLE » posé sur `lm-kit/lightonocr-3-1b-lmk` (plus haut) est donc à REFAIRE avant de
+  servir : il avait reçu la consigne commune, la famille LightOnOCR exige une consigne vide.
+- **Installé** : `lightonai/LightOnOCR-3-4B` par Ollama, depuis `richardyoung/LightOnOCR-3-4B-GGUF`
+  (`Q8_0`, projecteur `mmproj` au dépôt ; 5,2 Go). `plan_model_integration` : rien ne reste dû.
+- **Défaut de la route trouvé en l'installant** : le choix d'une variante remplaçait `prospect.spec`, le
+  descripteur dont les choix se tirent. La même demande répondait « choix inconnu » au lieu de « déjà en
+  cours », un téléchargement raté ne se reprenait plus, et l'on ne revenait plus aux poids pleins.
+  L'original est gardé (`prospector.hub_spec`) ; une demande répétée rejoint l'installation en cours
+  avant de toucher au choix. Garde : `tests_ollama_hub_gguf`.
+
+**Mesure, par la porte commune** (`backend_instance_for_key` + `run_contract`), en local. ⚠ DEUX pages
+d'une seule écriture, comparées à une lecture faite par l'agent, que personne n'a validée : un ordre de
+grandeur, pas un classement. D'un tirage à l'autre, LightOnOCR va de 27 à 43 % sur la page 1.
+
+| lecteur | mots faux, page 1 / page 2 | temps par page, chargé |
+|---|---|---|
+| LightOnOCR-3-4B | 36 à 43 % / 41 à 53 % | 2 à 3 s |
+| chandra-ocr-2 | 46 % / 45 % | 3 à 4 s |
+| qwen3.5:4b | 52 % / 47 % | 3 s |
+| gemma4:12b | 65 % / 52 % | 3 s |
+| glm-ocr | 56 % / 72 % | variable (se bloque) |
+| qwen3.8 | délai dépassé / 59 % | plus de 200 s, carte partagée |
+
+**Deux lectures, si l'utilisateur choisit bien à chaque désaccord** (mots faux qui restent, nombre de
+choix sur les deux pages) : LightOnOCR + chandra **30 à 37 %** (25 à 27 choix) ; chandra + qwen3.5:4b
+39 % (23) ; LightOnOCR + qwen3.5:4b 41 % (21) ; avec gemma4:12b 42 % ; avec glm-ocr 44 %. D'où le
+tirage du second lecteur du Reader : un AUTRE OCR d'abord, un modèle de langage qui voit à défaut. (Un
+premier banc, hors de cette chaîne, donnait 28 % à chandra + qwen3.8 : non reproduit.)
+
+⏳ Un corpus de pages manuscrites validées manque : sans lui, aucun classement d'OCR sur le manuscrit.
 
 ### Session du 2026-12-04 — la route MENÉE de bout en bout, le débruiteur d'image tiré par sa tâche
 

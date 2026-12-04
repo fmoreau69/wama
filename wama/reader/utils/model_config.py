@@ -59,9 +59,9 @@ READER_MODELS = {
 OCR_SPEC = {'task': 'ocr'}
 
 #: La SECONDE lecture (process `second_read`, 2026-12-04) : le select propose les OCR et les modèles
-#: de langage qui voient ; « auto » tire parmi ces derniers d'abord. Deux systèmes de natures
-#: différentes se trompent rarement au même endroit — mesuré sur deux pages manuscrites : avec
-#: Chandra, un modèle de langage laisse 28 à 35 % d'erreurs à qui choisit, un autre OCR 38 à 40 %.
+#: de langage qui voient ; « auto » tire un AUTRE OCR d'abord, un modèle de langage à défaut. Mesuré
+#: par cette chaîne sur deux pages manuscrites (`PROSPECTION_PIPELINE`, session du 2026-12-04) : deux
+#: OCR laissent 30 à 37 % de mots faux à qui choisit bien, un OCR et un modèle de langage 39 à 42 %.
 VISION_SPEC = {'task': 'text-generation', 'modality': 'image'}
 SECOND_READER_SPEC = {'task': 'ocr,text-generation', 'modality': 'image'}
 

@@ -571,11 +571,11 @@ MAX_READINGS_GAP = 0.85
 
 
 def _draw_second_reader(item, failed=()) -> str:
-    """La clé du second lecteur sous « auto » : un modèle de langage qui VOIT, sinon un autre OCR —
-    jamais le premier lecteur (`model_config.VISION_SPEC` dit pourquoi)."""
+    """La clé du second lecteur sous « auto » : un AUTRE OCR, sinon un modèle de langage qui voit —
+    jamais le premier lecteur (`model_config.SECOND_READER_SPEC` dit pourquoi)."""
     from wama.common.utils.auto_model import AUTO, resolve_model_choice
     from wama.reader.utils.model_config import OCR_SPEC, VISION_SPEC
-    for spec in (VISION_SPEC, OCR_SPEC):
+    for spec in (OCR_SPEC, VISION_SPEC):
         key = resolve_model_choice(AUTO, spec=spec, fallback='', item=item, downloaded_only=True,
                                    exclude=[item.used_backend, *failed])
         if key:

@@ -49,6 +49,12 @@ MIN_KEPT_WORDS = 5
 PAGE_TOKENS = 4096
 
 
+#: Le plus long silence admis sur une page (secondes) : le CHARGEMENT du modèle par Ollama en fait
+#: partie. Mesuré le 2026-12-04, carte partagée : un modèle de 17 Go dépassait 180 s sur deux pages ;
+#: à 600 s il en lit une en 216 s, et dépasse encore sur celle qui le charge.
+PAGE_TIMEOUT = 600.0
+
+
 def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None,
                on_unfinished=None) -> str:
     """Le texte d'UNE image, par le modèle Ollama `model` — appel par le client COMMUN
@@ -76,7 +82,7 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
     text, error = llm_chat([{'role': 'user', 'content': reading.get('prompt', prompt),
                              'images': [_image_to_b64(image_path, reading.get('max_side') or 0)]}],
                            model=model, provider='ollama', num_predict=PAGE_TOKENS, think=False,
-                           timeout=180.0, temperature=reading.get('temperature', 0.0),
+                           timeout=PAGE_TIMEOUT, temperature=reading.get('temperature', 0.0),
                            top_p=reading.get('top_p'), outcome=outcome)
     # ⚠⚠ L'ÉCHEC N'EST PLUS AVALÉ (2026-10-12, card reader #1335). L'erreur était journalisée
     # puis la page rendait '' : un OCR EN ÉCHEC devenait un SUCCÈS à 0 caractère, et l'assistant,

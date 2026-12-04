@@ -203,8 +203,8 @@ PARAMS = derive_from_model(
             options_auto="silent",
             help_source="reader",
             help="",
-            help_fallback={"auto": "Choisi au lancement : un modèle de langage qui voit les images, "
-                                   "sinon un autre moteur OCR — jamais celui de la première lecture."},
+            help_fallback={"auto": "Choisi au lancement : un autre moteur OCR que celui de la première "
+                                   "lecture, sinon un modèle de langage qui voit les images."},
             dom_id={"panel": "secondModelSelect", "batch": "batchSettingsSecondModel",
                     "item": "rSettings_second_model"},
             show_if={"all": [READS_TEXT, "second_reading"]},

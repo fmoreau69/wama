@@ -237,11 +237,11 @@ class SecondReadingTest(_Cards):
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
             asked.append((spec['task'], list(exclude)))
-            return 'ollama:seer:4b' if spec['task'] == 'ocr' else ''
+            return 'ollama:seer:4b' if spec['task'] == 'text-generation' else ''
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw):
             self._read()
-        self.assertEqual([('text-generation', ['reader:doctr']), ('ocr', ['reader:doctr'])], asked,
-                         'a model of another nature first, then another OCR')
+        self.assertEqual([('ocr', ['reader:doctr']), ('text-generation', ['reader:doctr'])], asked,
+                         'another OCR first, a language model that sees when there is none')
         self.assertEqual('ollama:seer:4b', self.keys[-1][0])
 
     def test_two_readings_with_nothing_in_common_propose_nothing_and_say_so(self):

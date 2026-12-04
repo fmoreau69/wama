@@ -549,7 +549,9 @@ Essayé avec le modèle local sur deux transcriptions de 10 à 12 000 caractère
 propositions se retrouvent dans le texte, réparties du début à la fin ; avec reformulation 14 et 11
 (19 à 66 s), en verbatim 5 et 5 signalements sans remplacement (9 à 11 s). Leur JUSTESSE n'est pas
 mesurée. §8.2 tient : ce contrôle ne lit que le texte ; le signal ancré dans l'audio (§8.3) reste à
-brancher, et sa place est la même liste (source `second_reading`).
+brancher, et sa place est la même liste (source `second_reading`). Le Reader a ouvert cette voie le
+même jour : la page relue par un autre modèle, les désaccords proposés (process `second_read`). Pour
+la parole, il reste à jouer un second moteur et à ramener ses désaccords aux segments (`on_segments`).
 
 ### 8.5 Protocole de mesure (cas de test à 4 fichiers)
 
