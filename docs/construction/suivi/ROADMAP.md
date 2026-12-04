@@ -2493,7 +2493,7 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    `cloud_access`, point d'entrée de tout appel distant d'un compte, avec un lien vers le champ du
    profil (`#key-<source>`, posé par `WamaKeyField`) ; l'admission au tirage par
    `allowed_cloud_keys`.
-   ⏳ **Décisions de Fabien avant d'écrire une ligne** : ① la règle du 15/09 (« pas de repli ») est-
+   ⏳ **Chantier à part, Fabien y réfléchit (2026-12-04)** — à décider avant d'écrire une ligne : ① la règle du 15/09 (« pas de repli ») est-
    elle remplacée par l'essai ? ② la case « partager » du 07/10 reste-t-elle (clé ouverte SANS
    limite à tout le labo, ILaaS) ou disparaît-elle ? ③ les exceptions — l'abonnement Claude Code
    (jeton personnel : `claude_code.py:60-64` refuse qu'un compte prenne celui de la machine), le
