@@ -1,5 +1,6 @@
 """Ce qui attend une décision dans le domaine des COMPTES — déclaré au registre de la supervision
-(`wama.common.supervision`, 2026-12-02) : l'accès à une app du bac à sable, et un rôle métier.
+(`wama.common.supervision`, 2026-12-02) : l'accès à une app du bac à sable, un rôle métier, et un
+compte dont la titulaire est venue et attend d'entrer (2026-12-04).
 
 Le registre ne connaît pas ses producteurs (`AGENTS.md`, règle des mondes) : ce module POUSSE ses
 natures, depuis `AccountsConfig.ready()`. Chaque lecteur est celui de la page (`overview`), chaque
@@ -28,6 +29,38 @@ def pending_role_requests(user) -> list:
             for found in role_requests.overview(user)['to_answer']]
 
 
+def pending_accounts(user) -> list:
+    """Les comptes EN ATTENTE, pour un administrateur — l'état de la page des utilisateurs
+    (`moderation.waiting_accounts`). Un compte pré-inscrit n'y est pas : personne n'attend."""
+    from .permissions import is_admin_tier
+    if not is_admin_tier(user):
+        return []
+    from django.urls import reverse
+
+    from .moderation import waiting_accounts
+    page = reverse('accounts:user-management')
+    return [{'id': found.pk, 'inspect_url': page, 'detail': found.email or '',
+             'label': f"{found.get_full_name() or found.get_username()} attend l'ouverture de son "
+                      f"compte ({found.get_username()})"}
+            for found in waiting_accounts()]
+
+
+def decide_account(user, item_id, accept: bool) -> dict:
+    """Ouvre le compte par le geste « Activer » de la page (`moderation.activate_accounts`, message
+    de bienvenue compris). Le refus n'a aucun geste dans le domaine : il ne se déclare pas ici."""
+    from .moderation import activate_accounts, waiting_accounts
+    from .permissions import is_admin_tier
+    if not is_admin_tier(user):
+        return {'done': False, 'reason': 'réservé aux administrateurs'}
+    found = next((u for u in waiting_accounts() if str(u.pk) == str(item_id)), None)
+    if found is None:
+        return {'done': False, 'reason': "ce compte n'est pas en attente"}
+    if not accept:
+        return {'done': False, 'reason': 'un compte en attente ne se refuse pas : il reste en attente'}
+    report = activate_accounts([found], protected=[user])
+    return {'done': bool(report['activated']), **report}
+
+
 def _answer(module, kind, user, item_id, accept: bool) -> dict:
     from .models import AccessGrant
     grant = AccessGrant.objects.filter(pk=int(item_id), kind=kind).first()
@@ -53,7 +86,14 @@ def register_kinds() -> None:
     from wama.common.supervision import WORD, PendingKind, register
     register(PendingKind('app_access', "Accès à une app du bac à sable", 'fa-flask', WORD,
                          'wama.accounts.supervision:pending_app_access',
-                         'wama.accounts.supervision:decide_app_access'))
+                         'wama.accounts.supervision:decide_app_access',
+                         tool='answer_app_access'))
     register(PendingKind('role_request', 'Rôle métier demandé', 'fa-id-badge', WORD,
                          'wama.accounts.supervision:pending_role_requests',
-                         'wama.accounts.supervision:decide_role_request'))
+                         'wama.accounts.supervision:decide_role_request',
+                         tool='answer_role_request'))
+    register(PendingKind('account', 'Compte en attente', 'fa-user-clock', WORD,
+                         'wama.accounts.supervision:pending_accounts',
+                         'wama.accounts.supervision:decide_account',
+                         accept_label='Activer', refuse_label='', tool='activate_accounts',
+                         how="un compte qu'on n'active pas reste en attente (page des utilisateurs)"))

@@ -234,9 +234,8 @@ def role_output_view(request, name):
     from pathlib import Path
 
     from wama.common.services.backend_proposals import outputs_dir
-    from wama.common.services.dev_tools import OUTPUTS_PATH, ROLES
 
-    from .supervision import _resolve
+    from .supervision_builtin import role_output_reading
     if not (is_admin_tier(request.user) or is_developer(request.user)):
         raise Http404
     # Jamais un chemin hors d'outputs/ : le seul NOM du fichier (`Path(...).name`, la règle de
@@ -250,21 +249,13 @@ def role_output_view(request, name):
         raise Http404
     if not isinstance(data, dict):
         raise Http404
-    spec = ROLES.get(data.get('role')) or {}
-    plan = {}
-    if spec.get('explains'):
-        try:
-            plan = {k: v for k, v in (_resolve(spec['explains'])(data) or {}).items()
-                    if k in ('applicable', 'reason', 'app', 'title', 'summary')}
-        except Exception:
-            plan = {}
+    plan, command, shown_path = role_output_reading(data, path.name)
     checks = data.get('checks') or data.get('mechanical_checks') or {}
-    command = (spec.get('applies') or '').replace('<sortie>', f'{OUTPUTS_PATH}{path.name}')
     return render(request, 'common/role_output.html', {
-        'name': path.name, 'shown_path': f'{OUTPUTS_PATH}{path.name}',
+        'name': path.name, 'shown_path': shown_path,
         'role': data.get('role') or '', 'status': data.get('status') or '',
         'model': ' / '.join(filter(None, (data.get('provider'), data.get('model')))),
-        'plan': plan, 'command': command.replace('<app>', plan.get('app') or '<app>'),
+        'plan': plan, 'command': command,
         'errors': (checks.get('errors') if isinstance(checks, dict) else None) or [],
         'warnings': (checks.get('warnings') if isinstance(checks, dict) else None) or [],
         'body': data.get('code') or data.get('diff') or '',

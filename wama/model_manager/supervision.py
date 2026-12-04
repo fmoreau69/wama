@@ -1,11 +1,16 @@
 """Ce qui attend une décision à la gestion des modèles — poussé au registre de la supervision
 (`wama.common.supervision`, 2026-12-02) : les manifestes proposés (modèle, librairie, app… par un
-rôle, une mesure ou un auteur) et les backends proposés par le rôle `backend`.
+rôle, une mesure ou un auteur), les backends proposés par le rôle `backend`, et les candidats de
+la prospection (2026-12-04).
 
 UNE lecture : `waiting_proposals`, celle de la file « Propositions à valider » de chaque page de
 registre (`views.api_manifest_proposals` l'appelle). UN geste : l'outil de l'assistant
 (`tool_api.decide_model_proposal`), qui passe par la vue de décision — les mêmes contrôles refaits,
-la même suite annoncée. Ces deux natures s'INSPECTENT : chaque ligne porte son plan."""
+la même suite annoncée. Ces deux natures s'INSPECTENT : chaque ligne porte son plan.
+
+Les CANDIDATS, eux, tiennent en UNE ligne qui mène à leur page (la forme des souvenirs) : 223 en
+base le jour où ils y sont entrés, et en installer un demande souvent de choisir sa variante ou de
+lui faire de la place — des gestes de sa card, pas un « oui »."""
 
 
 def waiting_proposals(kind: str = None) -> tuple:
@@ -73,6 +78,24 @@ def pending_backends(user) -> list:
     return rows
 
 
+def pending_candidates(user) -> list:
+    """Les candidats de la prospection, pour les comptes qui les installent ou les écartent
+    (`views.api_prospect_install` / `api_prospect_reject` : administrateurs et développeurs)."""
+    if not _may_read(user):
+        return []
+    from django.urls import reverse
+
+    from .models import AIModel
+    kinds = list(AIModel.objects.filter(is_proposed=True).values_list('proposal_kind', flat=True))
+    if not kinds:
+        return []
+    updates = kinds.count('update')
+    return [{'id': 'candidates', 'can_decide': False, 'inspect_url': reverse('model_manager:index'),
+             'label': ('1 modèle candidat à examiner' if len(kinds) == 1
+                       else f'{len(kinds)} modèles candidats à examiner'),
+             'detail': f'{updates} mise(s) à jour, {len(kinds) - updates} nouveauté(s)'}]
+
+
 def _decide(user, accept: bool, **target) -> dict:
     from wama import tool_api
     report = tool_api.decide_model_proposal(user, 'apply' if accept else 'reject', confirm=True,
@@ -93,10 +116,15 @@ def decide_backend(user, item_id, accept: bool) -> dict:
 
 
 def register_kinds() -> None:
-    from wama.common.supervision import INSPECT, PendingKind, register
+    from wama.common.supervision import INSPECT, PAGE, PendingKind, register
     register(PendingKind('manifest', 'Manifeste proposé', 'fa-clipboard-check', INSPECT,
                          'wama.model_manager.supervision:pending_manifests',
-                         'wama.model_manager.supervision:decide_manifest'))
+                         'wama.model_manager.supervision:decide_manifest',
+                         tool='decide_model_proposal'))
     register(PendingKind('backend', 'Backend proposé', 'fa-code', INSPECT,
                          'wama.model_manager.supervision:pending_backends',
-                         'wama.model_manager.supervision:decide_backend'))
+                         'wama.model_manager.supervision:decide_backend',
+                         tool='decide_model_proposal'))
+    register(PendingKind('candidate', 'Modèles candidats', 'fa-wand-magic-sparkles', PAGE,
+                         'wama.model_manager.supervision:pending_candidates',
+                         how='la page des modèles, filtre « Proposés par IA » : installer ou écarter'))

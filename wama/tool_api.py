@@ -5768,8 +5768,9 @@ def list_pending_decisions(user) -> dict:
     """
     EVERYTHING that waits for the user's decision, whatever its domain — proposed manifests and
     backends (administrators), promotions, access requests on their cards, shares proposed to
-    them, sandbox-app and role requests, memories to validate, role outputs to apply. The same
-    list as the « Supervision » section of the Exploitation page (the declarative registry).
+    them, sandbox-app and role requests, accounts waiting to be opened, memories to validate, model
+    candidates to look at, role outputs to apply. The same list as the « Supervision » section of
+    the Exploitation page (the declarative registry).
 
     Each item says how it is decided (`speed`): 'word' — answer with decide_pending once the user
     says so; 'inspect' — show its `detail` (its plan) and its `inspect_url` FIRST, decide only on
@@ -5796,8 +5797,9 @@ def decide_pending(user, kind: str, item_id: str, accept: bool) -> dict:
     manifest, a backend) show its `detail` and its `inspect_url` first. An item of speed 'page' or
     'terminal' is refused here, with what to do instead. It reaches the SAME gesture as the
     tool of the item's own domain (decide_model_proposal, answer_share_offer, answer_app_access,
-    answer_role_request), which stay for a caller already in that domain — one registry, whatever
-    the domain ; it always waits for the user's « oui ».
+    answer_role_request, activate_accounts), which stay for a caller already in that domain — one
+    registry, whatever the domain ; it always waits for the user's « oui ». A waiting account can
+    only be opened: nothing refuses one.
 
     Args:
         kind:    the item's `kind` (list_pending_decisions).

@@ -36,9 +36,9 @@ LA VITESSE d'une décision (avis unanime du concile) — ce que le registre APPL
 qui les distingue est ce que la ligne DOIT porter (une nature INSPECT sans lien d'inspection est
 refusée à la lecture, `waiting`), pas un contrôle de plus : rien ne peut vérifier qu'un humain a lu.
 
-CE QUI N'Y EST PAS ENCORE (dit, pas tu) : le droit d'installer une librairie
-(`Library.is_allowed`), un candidat de prospection (`AIModel.is_proposed`) et un compte en attente
-de modération gardent leur seule page.
+CE QUI N'Y EST PAS, et pourquoi : le droit d'installer une librairie (`Library.is_allowed`) —
+personne n'y attend rien, c'est le bouton « Installer » d'un administrateur qui le pose ; une
+librairie PROPOSÉE est un manifeste, donc déjà ici (mesuré le 2026-12-04).
 """
 from __future__ import annotations
 
@@ -65,7 +65,11 @@ class PendingKind:
     domaine) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
     geste EXISTANT du domaine ; vide pour une vitesse qui ne se tranche pas ici ; `how` : ce qu'il
     faut faire alors (la commande, la page) ; `accept_label` : le mot du bouton qui accepte
-    (« Valider » ; « Appliquer » pour une glu)."""
+    (« Valider » ; « Appliquer » pour une glu) ; `refuse_label` : celui qui refuse, VIDE quand le
+    domaine n'a aucun geste de refus (un compte en attente) — pas de bouton, et `decide` le dit ;
+    `tool` : l'outil de l'assistant qui tranche CETTE nature dans son domaine, quand il existe —
+    il attend l'accord de l'utilisateur comme `decide_pending` (décision de Fabien, 2026-12-04 :
+    « l'accord partout » ; tenu par `tests_supervision`)."""
     key: str
     label: str
     icon: str
@@ -74,6 +78,8 @@ class PendingKind:
     decide: str = ''
     how: str = ''
     accept_label: str = 'Valider'
+    refuse_label: str = 'Refuser'
+    tool: str = ''
 
 
 KINDS: dict = {}
@@ -121,6 +127,7 @@ def waiting(user, kind: str = '') -> list:
                 'kind_label': found_kind.label, 'icon': found_kind.icon,
                 'speed': found_kind.speed, 'speed_label': SPEEDS[found_kind.speed],
                 'how': found_kind.how, 'accept_label': found_kind.accept_label,
+                'refuse_label': found_kind.refuse_label,
                 'decidable': (found_kind.speed in DECIDABLE and readable
                               and bool(row.get('can_decide', True)))})
     return rows
@@ -136,6 +143,9 @@ def decide(user, kind_key: str, item_id, accept: bool) -> dict:
         return {'done': False, 'reason': f"nature inconnue : {kind_key!r} ({', '.join(KINDS)})"}
     if kind.speed not in DECIDABLE:
         return {'done': False, 'reason': f"« {kind.label} » {SPEEDS[kind.speed]}"
+                                         + (f" : {kind.how}" if kind.how else '')}
+    if not accept and not kind.refuse_label:
+        return {'done': False, 'reason': f"« {kind.label} » ne se refuse pas d'ici"
                                          + (f" : {kind.how}" if kind.how else '')}
     row = next((r for r in waiting(user, kind_key) if r['id'] == str(item_id)), None)
     if row is None or not row['decidable']:

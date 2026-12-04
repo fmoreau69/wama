@@ -9389,31 +9389,39 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        désigne par nature + identifiant du domaine) ; chaque affichage relit chaque magasin, dont
        le plan de chaque manifeste ; les sorties de rôle restent des fichiers, sans « qui, quand »
        uniforme (D2 n'est donc PAS soldé : l'état « appliquée » reste écrit trois fois).
-     - ⏳ **Restent** : (a) ~~trois voies hors du registre~~ → **deux** (mesuré le 2026-12-04,
-       précisé plus bas) : un candidat de prospection (`AIModel.is_proposed`), un compte en attente de
-       modération ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
+     - ⏳ **Restent** : (a) ~~trois voies hors du registre~~ → ✅ soldé le 2026-12-04 (plus
+       bas) ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
        manifeste ou un backend (D1, sous-décisions 1a à 1d) ; (c) les outils propres à un domaine
        (`decide_model_proposal`, `answer_share_offer`, `answer_app_access`, `answer_role_request`)
        coexistent avec `decide_pending` — même geste au bout, mais `answer_share_offer` répond
-       sans accord quand `decide_pending` en demande un : à unifier ou à assumer ; (d) la section
+       sans accord quand `decide_pending` en demande un : ✅ unifié le
+       2026-12-04 ; (d) la section
        est réservée aux administrateurs (la page Exploitation) : un propriétaire non administrateur
        tranche ses demandes par « Mes partages » ou par l'assistant ; (e) l'état commun d'une
        sortie de rôle (D2).
      - **Point du 2026-12-04** — Fabien : *« Pour 2, oui l'accord partout, on aligne parfaitement.
        […] Pour 3, pareil, il faut aligner complètement […] Je pense qu'il faut attendre la fin du
-       travail de l'autre instance pour ne pas se marcher dessus. »* Rien n'est codé.
+       travail de l'autre instance pour ne pas se marcher dessus. »* ✅ **Livré le soir même**, la session de
+       l'assistant ayant rendu la main (elle porte `answer_share_offer`, celle-ci le registre).
        (c) **DÉCIDÉ : l'accord partout** — `answer_share_offer` attend l'accord comme `decide_pending`,
        et sort de `DIRECT_WRITES` (`tests_tool_effects`), où la session de l'assistant l'avait listé
-       exprès (« sa réponse à ce qu'on LUI offre ; elle se retire ») : demandé à cette session, qui
-       tient la porte d'accord (`pending_actions.gate`).
+       exprès (« sa réponse à ce qu'on LUI offre ; elle se retire »). Gardé par la DÉCLARATION : une
+       nature nomme l'outil de son domaine (`PendingKind.tool`), et `tests_supervision` exige que
+       chacun attende l'accord — une nature neuve y entre sans une ligne de test.
        (a) **Mesuré** : *librairie* — il n'y a RIEN qui attende, le constat du 02/12 était faux :
        `is_allowed=False` est l'état de 111 lignes sur 143, Django compris, et c'est le bouton
        « Installer » d'un administrateur qui le pose (`model_installer.request_library_action`) ; une
        librairie PROPOSÉE par un rôle, elle, est un manifeste, déjà au registre. *Candidats* — 223 en
        base : une ligne chacun noierait la section ; UNE ligne « N candidats », tranchée sur leur page
-       (la forme des souvenirs), parce qu'installer demande souvent un choix de variante ou de place.
+       (la forme des souvenirs), parce qu'installer demande souvent un choix de variante ou de place :
+       ✅ nature `candidate` (`model_manager/supervision.py`), vue des administrateurs et développeurs.
        *Compte en attente* — 0 ce jour ; accepter a son geste (`moderation.activate_accounts`), refuser
-       n'en a aucun : la nature n'offrira que « Valider », rien ne s'invente pour l'autre.
+       n'en a aucun : ✅ nature `account` (`accounts/supervision.py`), un seul bouton « Activer » — une
+       nature peut déclarer qu'elle ne se refuse pas (`refuse_label=''`), et `decide` le dit. Un compte
+       pré-inscrit n'y est pas : personne n'attend (`moderation.waiting_accounts`).
+       *Relevé au passage* : la page d'une sortie de rôle relisait la déclaration des rôles dans
+       `common/views.py` (garde `tests_operations` rouge depuis `e110aefe8`) — une seule lecture
+       désormais, `supervision_builtin.role_output_reading`.
        (d) **Proposé : laisser la section aux administrateurs** — mesuré, aucune ligne n'attend chez les
        15 comptes actifs non administrateurs, et ce qui les concerne (demande sur leur card, partage
        proposé) se tranche déjà à la cloche (`notification_panel.ACTIONS_BY_KIND`), sur « Mes

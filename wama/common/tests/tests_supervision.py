@@ -35,11 +35,24 @@ class EveryKindIsAnHonestStatementTest(TestCase):
                 else:
                     self.assertTrue(kind.how, 'what is not decided here says what to do instead')
 
+    def test_every_tool_that_decides_a_kind_waits_for_the_approval(self):
+        """2026-12-04, Fabien : « l'accord partout ». `decide_pending` waits for the user's « oui » ;
+        the tool of the item's own domain reaches the same gesture, so it waits for it too. Read at
+        the statement of each kind (`tool`) — and the share offer, which answered without, is one."""
+        from wama.tool_api import TOOL_REGISTRY, needs_approval
+        tools = {kind.tool for kind in KINDS.values() if kind.tool}
+        self.assertIn('answer_share_offer', tools)
+        for tool in sorted(tools):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, TOOL_REGISTRY)
+                self.assertTrue(needs_approval(tool))
+
     def test_the_gestures_the_doctrine_keeps_for_the_supervisor_are_never_decided_here(self):
         """Applying a role output writes into `wama/` : seen here, applied at the terminal ; a
         memory is validated on its page (a personal gesture, with its scope)."""
         self.assertEqual(TERMINAL, KINDS['role_output'].speed)
         self.assertEqual(PAGE, KINDS['memory'].speed)
+        self.assertEqual(PAGE, KINDS['candidate'].speed, 'a variant or room to choose : its card')
         # What writes for good — or cedes a card — is read before it is decided.
         self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request')})
 
@@ -141,6 +154,21 @@ class TheRegistryReadsAndDelegatesTest(TestCase):
                          supervision.decide(self.user, '_witness', 7, True))
         self.assertEqual('refused', supervision.decide(self.user, '_witness', '7', False)['state'])
 
+    def test_a_kind_without_a_gesture_to_say_no_offers_none_and_says_it(self):
+        one_way = PendingKind('_one_way', 'Sens unique', 'fa-x', WORD, f'{__name__}:_two',
+                              f'{__name__}:_answer', refuse_label='', how='laisser en attente')
+        with mock.patch.dict(KINDS, {'_one_way': one_way}, clear=True):
+            row = supervision.waiting(self.user)[0]
+            self.assertEqual((True, ''), (row['decidable'], row['refuse_label']))
+            no = supervision.decide(self.user, '_one_way', 7, False)
+            self.assertFalse(no['done'])
+            self.assertIn('laisser en attente', no['reason'])
+            self.assertTrue(supervision.decide(self.user, '_one_way', 7, True)['done'])
+            from django.template.loader import render_to_string
+            html = render_to_string('common/_supervision.html', {'waiting': [row]})
+        self.assertIn('data-supervision-accept="1"', html)
+        self.assertNotIn('data-supervision-accept="0"', html)
+
     def test_what_the_account_may_not_decide_is_turned_down_and_said(self):
         for kind, item in (('_witness', 8),          # read, but not for this account to decide
                            ('_witness', 99),         # not waiting at all
@@ -181,6 +209,40 @@ class WhatWaitsInTheSubstrateTest(TestCase):
         grant.refresh_from_db()
         self.assertEqual(ObjectGrant.STATE_REFUSED, grant.state)
         self.assertNotIn('promotion', self._kinds(self.admin))
+
+    def test_an_account_that_waits_is_opened_from_here_and_a_prepared_one_is_not_waiting(self):
+        from wama.accounts import moderation
+        User = get_user_model()
+        came = User.objects.create(username='sup_came', is_active=False)
+        prepared = User.objects.create(username='sup_prepared', is_active=False)
+        moderation.pending_login(came)                    # the identity was proven, the door closed
+        self.assertNotIn('account', self._kinds(self.author))
+        rows = [r for r in supervision.waiting(self.admin) if r['kind'] == 'account']
+        self.assertEqual([(str(came.pk), True, 'Activer', '')],
+                         [(r['id'], r['decidable'], r['accept_label'], r['refuse_label']) for r in rows])
+        self.assertFalse(supervision.decide(self.author, 'account', came.pk, True)['done'])
+        self.assertFalse(supervision.decide(self.admin, 'account', prepared.pk, True)['done'])
+        self.assertFalse(supervision.decide(self.admin, 'account', came.pk, False)['done'])
+        came.refresh_from_db()
+        self.assertFalse(came.is_active)
+        self.assertTrue(supervision.decide(self.admin, 'account', came.pk, True)['done'])
+        came.refresh_from_db()
+        prepared.refresh_from_db()
+        self.assertEqual((True, False), (came.is_active, prepared.is_active))
+        self.assertNotIn('account', self._kinds(self.admin))
+
+    def test_the_candidates_of_the_prospection_are_one_line_that_leads_to_their_page(self):
+        from wama.model_manager.models import AIModel
+        AIModel.objects.filter(is_proposed=True).delete()
+        self.assertNotIn('candidate', self._kinds(self.admin))
+        for key, said in (('proposed:a', 'new'), ('proposed:b', 'update'), ('proposed:c', 'new')):
+            AIModel.objects.create(model_key=key, name=key, is_proposed=True, proposal_kind=said)
+        AIModel.objects.create(model_key='sup:kept', name='kept')
+        row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'candidate']
+        self.assertEqual(('3 modèles candidats à examiner', '1 mise(s) à jour, 2 nouveauté(s)', False,
+                          reverse('model_manager:index')),
+                         (row['label'], row['detail'], row['decidable'], row['inspect_url']))
+        self.assertNotIn('candidate', self._kinds(self.author))
 
     def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
         from wama.common.models import MemoryItem

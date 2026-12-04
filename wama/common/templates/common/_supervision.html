@@ -3,7 +3,7 @@ Section « Supervision » — brique COMMUNE (`wama-supervision.js`, 2026-12-02)
 la décision du compte, lu au registre déclaratif (`common/supervision.py` → `supervision.waiting`).
 Aucune nature n'est nommée ici : chaque ligne dit la sienne, sa vitesse (d'un mot, après
 inspection, sur sa page, au terminal), son lien d'inspection et, quand elle se tranche ici, ses
-deux boutons — qui postent au registre (`common:api_supervision_decide`).
+boutons (celui du refus, si le domaine sait refuser) — qui postent au registre (`common:api_supervision_decide`).
 
 À côté de `_proposals_queue.html` (la file « Propositions à valider » de la page d'UN registre, avec
 le plan déplié) : celle-ci réunit TOUTES les natures, une ligne chacune, et y mène par « Inspecter ».
@@ -33,8 +33,10 @@ de la facette de la barre commune, facultatif).
       {% if row.decidable %}
       <button type="button" class="btn btn-outline-success btn-sm" data-supervision-accept="1">
         <i class="fas fa-check me-1" aria-hidden="true"></i>{{ row.accept_label|default:"Valider" }}</button>
+      {% if row.refuse_label|default_if_none:"Refuser" %}
       <button type="button" class="btn btn-outline-danger btn-sm" data-supervision-accept="0">
-        <i class="fas fa-times me-1" aria-hidden="true"></i>Refuser</button>
+        <i class="fas fa-times me-1" aria-hidden="true"></i>{{ row.refuse_label|default:"Refuser" }}</button>
+      {% endif %}
       {% endif %}
     </div>
   </div>

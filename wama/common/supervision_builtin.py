@@ -97,6 +97,26 @@ def pending_memories(user) -> list:
              'label': '1 souvenir à valider' if count == 1 else f'{count} souvenirs à valider'}]
 
 
+def role_output_reading(data: dict, name: str) -> tuple:
+    """`(ce que la sortie ferait, sa commande complète, son chemin)` — lus à la déclaration de son rôle
+    (`dev_tools.ROLES` : `explains`, `applies`). UNE lecture pour la ligne de la supervision et pour
+    sa page d'inspection : elle était écrite deux fois, la seconde dans `common/views.py`."""
+    from wama.common.services.dev_tools import OUTPUTS_PATH, ROLES
+
+    from .supervision import _resolve
+    spec, plan = ROLES.get(data.get('role')) or {}, {}
+    if spec.get('explains'):
+        try:
+            plan = _resolve(spec['explains'])(data) or {}
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning(
+                "sortie de rôle %s : lecture de ce qu'elle ferait impossible", name, exc_info=True)
+    shown = f'{OUTPUTS_PATH}{name}'
+    command = (spec.get('applies') or '').replace('<sortie>', shown)
+    return plan, (command.replace('<app>', plan['app']) if plan.get('app') else command), shown
+
+
 def _role_output_rows(user, decided_here: bool) -> list:
     """Les sorties de rôle en attente, d'une sorte : celles qu'un geste DÉCLARÉ tranche ici
     (`ROLES[…]['decides']`), ou celles qui ne s'appliquent qu'au terminal. Les rôles concernés, leur
@@ -119,13 +139,10 @@ def _role_output_rows(user, decided_here: bool) -> list:
 
     from wama.accounts.app_access import can_develop
     from wama.common.services.backend_proposals import outputs_dir, written_at
-    from wama.common.services.dev_tools import OUTPUTS_PATH, ROLES
-
-    from .supervision import _resolve
+    from wama.common.services.dev_tools import ROLES
     rows, subjects = [], set()
     for role, spec in ROLES.items():
-        command = spec.get('applies')
-        if not command or bool(spec.get('decides')) != decided_here:
+        if not spec.get('applies') or bool(spec.get('decides')) != decided_here:
             continue
         for path in sorted(outputs_dir().glob(f'{role}_*.json'), reverse=True):
             if path.name.endswith('.manifest.json'):
@@ -141,20 +158,9 @@ def _role_output_rows(user, decided_here: bool) -> list:
                 continue
             if data.get('status') != 'PENDING_HUMAN_VALIDATION' or data.get('mode') == 'read':
                 continue                         # une réponse en lecture seule ne s'applique pas
-            line = command.replace('<sortie>', f'{OUTPUTS_PATH}{path.name}')
-            plan = {}
-            if spec.get('explains'):
-                try:
-                    plan = _resolve(spec['explains'])(data) or {}
-                except Exception:
-                    import logging
-                    logging.getLogger(__name__).warning(
-                        "sortie de rôle %s : lecture de ce qu'elle ferait impossible",
-                        path.name, exc_info=True)
+            plan, line, _ = role_output_reading({**data, 'role': role}, path.name)
             if plan and not plan.get('applicable', True):
                 continue                         # sa commande la refuserait : plus rien à décider
-            if plan.get('app'):
-                line = line.replace('<app>', plan['app'])
             rows.append({'id': path.name,
                          # Qui tranche ICI : un administrateur, ou un développeur de l'app visée
                          # (la règle de `dev_sandbox`) ; le geste déclaré le revérifie.
@@ -208,7 +214,7 @@ register(PendingKind('access_request', "Demande d'accès", 'fa-user-lock', INSPE
                      'wama.common.supervision_builtin:decide_grant'))
 register(PendingKind('share_offer', 'Partage proposé', 'fa-share-nodes', WORD,
                      'wama.common.supervision_builtin:pending_share_offers',
-                     'wama.common.supervision_builtin:decide_grant'))
+                     'wama.common.supervision_builtin:decide_grant', tool='answer_share_offer'))
 register(PendingKind('memory', 'Souvenirs à valider', 'fa-brain', PAGE,
                      'wama.common.supervision_builtin:pending_memories',
                      how='la page « Mes souvenirs » (valider, rejeter, décider de la portée)'))

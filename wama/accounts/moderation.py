@@ -164,6 +164,16 @@ def account_state(user) -> str:
     return account_states([user])[user.pk]
 
 
+def waiting_accounts() -> list:
+    """Les comptes EN ATTENTE (`STATE_PENDING`) qu'« Activer » ouvrirait — un compte de service pour
+    visiteur ne se touche pas (`activate_accounts`), il n'attend donc personne."""
+    from .permissions import is_guest_account
+    closed = [u for u in User.objects.filter(is_active=False, last_login__isnull=True)
+              .order_by('username') if not is_guest_account(u)]
+    states = account_states(closed)
+    return [u for u in closed if states[u.pk] == STATE_PENDING]
+
+
 def activate_accounts(users, *, protected=()) -> dict:
     """Active chaque compte INACTIF de `users` — le geste « Activer » d'une ligne, pour une
     sélection. Rend `{'activated': […], 'skipped': […]}` (identifiants). Un compte de service
