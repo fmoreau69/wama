@@ -579,15 +579,16 @@ chantier (le type de source « dossier du partage » manque toujours à `DATASET
    ✅ WIDER-YOLO `_adapt`, 25 760 fichiers sur 25 760 identiques → SUPPRIMÉ (2,76 Go, ligne `MOVES.csv`
    avec l'empreinte de la liste) ; ⏳ `FACES_MERGED_OK - Copie` : 6 436 fichiers sur 6 437 identiques à
    `derived/faces_merged`, le dernier est un cache d'Ultralytics (`train/labels.cache`) qui se recalcule
-   — pas strictement conforme, donc laissé à son accord (0,41 Go). Les restes : `categories/` (relu le
+   — pas strictement conforme, donc laissé à son accord (0,41 Go) → ✅ supprimé par Fabien (2026-12-04,
+   `derived/faces_merged` intact). Les restes : `categories/` (relu le
    2026-12-01 : PAS vide — `categories.txt`, une `.ppt`, quatre sous-dossiers), le `.txt` SA-1B ;
-4. ⏳ les copies `_CarLP_` (0,05 Go) — mesuré le 2026-12-02 : images identiques à l'original, seules les
+4. ✅ supprimées par Fabien (2026-12-04) — les copies `_CarLP_` (0,05 Go) — mesuré le 2026-12-02 : images identiques à l'original, seules les
    étiquettes diffèrent, TOUTES les classes ramenées à « 1 ». La recette `recipes/yolo_class_map` les
    refait octet pour octet (1 565 étiquettes sur 1 566 ; la dernière est malformée dans l'original,
    deux objets sur une ligne, `carplate_xuk6s`, `Cars261`). ⚠ Celle de `license_plates_f8vsn` étiquette
    donc les VÉHICULES comme des plaques, et aucun `data.yaml` n'a suivi. Proposition : supprimer les
    quatre ; on refait au besoin le bon dérivé (`--map 0:0,1:-` écarte les véhicules) ;
-5. ⏳ les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
+5. 🔄 (licences relues à la source le 2026-12-04, §8quater) les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
    jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable —
    en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur fichier de provenance (README.wama.md
    du jeu, sur le partage).
@@ -628,6 +629,75 @@ premier entraînement qui en a besoin.
 `EMOTION_RECOGNITION/` — archives et extractions mêlées dans `ZIPS/` (`CK/`, `KDEF/`… extraits À
 CÔTÉ de leur `.zip`), `faces/` et `faces.tar`, `mooney-*`, `pain_crops` : la correspondance jeu par
 jeu s'établit avant de déplacer.
+
+### 8quater. Licences relues, pratiques recommandées, et le REGISTRE des jeux (2026-12-04) ⏳ *proposé, rien de codé*
+
+> Fabien, 2026-12-04 : *« faudrait[-il] ajouter les licences dans wama dans le registre des licences, ou
+> juste indiquer les infos de licence dans les manifestes de datasets ? […] chercher les meilleures
+> pratiques pour utiliser des datasets d'entraînement et d'évaluation/benchmark […] On ne range pas les
+> datasets dans des sous-dossiers par catégories ? […] on a les manifestes de datasets, mais on a pas de
+> page de gestion des datasets (registre) »*.
+
+**Licences relues à la source** (fiches README.wama.md du partage corrigées, aucune donnée touchée) :
+
+| jeu | licence lue | conséquence |
+|---|---|---|
+| WIDER FACE | CC BY-NC-ND (site des auteurs ; 4.0 sur le Hub) | non commercial ; une version modifiée ne se diffuse pas |
+| DigiFace-1M | R-UDA v1.0 (Microsoft) | recherche non commerciale, modèles entraînés compris |
+| VGGFace2-HQ | CC BY-NC 4.0 ; l'original n'est plus distribué par ses auteurs | non commercial, source retirée |
+| Kaggle plaques (433 images) | CC0 | libre |
+| Kaggle « Human Faces » | CC0 déclaré, origine des photos non dite | hors livrable |
+| KDEF, JAFFE | recherche non commerciale, redistribution interdite | à reporter quand `EMOTION_RECOGNITION` sera rangé |
+| BioID | « face detection research purposes » | idem |
+| FDDB ; « License Plate Annotated Image Dataset » | non lue (site en erreur 503) ; adresse inconnue | reste « à établir » |
+
+**Deux étiquettes étaient FAUSSES, et seul le recoupement l'a vu.** `faces_merged` et
+`faces_merged_rejected` étaient dits CC BY 4.0 (README d'un des jeux fusionnés) alors qu'ils contiennent
+WIDER FACE (12 880 images sur 19 033 pour le premier). `faces_zdvjg` est publié CC BY 4.0 sur Roboflow :
+ses 621 images portent TOUTES un nom d'image de WIDER FACE. Une licence de dérivé ne se LIT donc pas,
+elle se CALCULE de ses sources : la plus contraignante (`license_audit.qualifier` le fait déjà d'une
+expression `A AND B`).
+
+**Fuites entre entraînement et évaluation, mesurées par le NOM d'origine** (le contenu reste à comparer) :
+`violence_detection` 461 des 1 182 images de validation et de test sont aussi en entraînement ;
+`faces_plates_test_rejected` 66 sur 709 ; `license_plate_recognition_rxg4e` v11 62 sur 3 063 (c'est notre
+banc des plaques) ; `face_tracking` 2 sur 29. `face_recognition_dataset_kuixc` en montre 465 sur 533, mais
+ses noms sont effacés : rien à conclure. Les versions v18 et v21 de `face_detection_mik1i` portent les
+mêmes 1 364 images d'origine : les fusionner les compte deux fois.
+
+**Ce que disent les références**, et où en est WAMA :
+
+| pratique | source | WAMA |
+|---|---|---|
+| une fiche lisible par machine : licence, auteur, date, version, empreintes, splits, dérivation (`prov:wasDerivedFrom`) | Croissant 1.1 (MLCommons) | ⏳ le kind `dataset` ne porte ni licence obligatoire, ni splits, ni dérivation ; un EXPORT Croissant se dérivera du manifeste, jamais un second format saisi |
+| usage prévu, limites, biais, données personnelles, entretien | *Datasheets for Datasets* ; Croissant RAI (`dataUseCases`, `dataLimitations`, `dataBiases`, `personalSensitiveInformation`, `dataReleaseMaintenancePlan`) | ⏳ |
+| remonter à la licence D'ORIGINE, l'étiquette de la plateforme étant souvent fausse | Data Provenance Initiative | ✅ démontré ci-dessus ; ⏳ calculé |
+| séparer par SUJET ou par source, pas par image ; chercher les quasi-doublons avant de mesurer | Kapoor et Narayanan (fuites) ; FineVision (empreintes visuelles contre 66 jeux de test) | ⏳ ; §8 le dit pour l'unité d'indépendance |
+| ne pas mesurer un modèle sur ce qu'il a vu | idem | 🔄 fait à la main (DDAD, après KITTI) ; ⏳ lien modèle → jeux d'entraînement (`weights_metadata` lit déjà `train_data`) |
+| jeu de test figé, versionné, jamais utilisé pour régler ; ses étiquettes ont des erreurs (3,3 % en moyenne sur dix jeux connus) | Northcutt et al. | ✅ `benchmarks/<nom>_v1` ; ⏳ empreinte, relecture d'un échantillon |
+| un jeu retiré par ses auteurs survit par ses copies et ses dérivés | Peng et al., *Mitigating Dataset Harms* | ⏳ état « source retirée » |
+| réutiliser une base publique : sa description cite sa source ; ni délit ni condamnation manifestes ; conditions de collecte documentées ; pas de donnée sensible sans vérification de plus. Et base légale et information restent dues | CNIL, « Assurer que le traitement est licite — en cas de réutilisation des données » | ⏳ quatre réponses à porter par jeu ; visages → avis du DPO |
+
+**Les trois réponses proposées** :
+1. **La licence vit dans le MANIFESTE, et la page des licences la LIT.** `license_audit` est une vue
+   dérivée sans stockage : les jeux y deviennent un registre de plus (`REGISTRES['dataset']` et sa lecture),
+   comme les modèles et les librairies. Saisie une fois, affichée aux deux endroits.
+2. **Pas de sous-dossier par catégorie.** Un jeu en a plusieurs (WIDER FACE : visages, entraînement ET
+   évaluation ; une fusion : visages et plaques), et en changer casserait les chemins. Le dossier dit
+   l'identité (`sources/<jeu>/<version>`), la catégorie est un champ, la page filtre (§8ter). Le rôle
+   « entraînement / évaluation » n'est pas même un fait du jeu : c'est celui d'un SPLIT.
+3. **UN registre, une page, pour tous les jeux** : expérimentation, entraînement, évaluation. C'est la
+   première pièce de la DATATHÈQUE déjà décidée (`WAMA_DATA_WORLD` point G, 2026-10-10 : *« ça évite
+   d'ajouter encore une page »*), pas une page à côté. Nature `DERIVED`, `manifest_kind='dataset'` ; les
+   fiches des jeux publics vivent au corpus `manifests/datasets/`, celles des expérimentations en lignes
+   `common.Manifest`, qui portent DÉJÀ propriétaire et portée. ⚠ Le dépôt est PUBLIC : un corpus de
+   participants n'entre jamais dans `manifests/`. WAMA ne stocke aucune donnée, il désigne.
+
+**Ordre proposé** : (a) compléter le kind (emplacement sur le partage, licence obligatoire et son origine,
+dérivé de, tâche et classes, splits et leur rôle, données personnelles, état de la source, empreinte) ;
+(b) un manifeste par jeu rangé, tiré des fiches et de l'inventaire ; (c) le registre, la page et les
+licences dérivées ; (d) les contrôles : licence du dérivé, images communes entre splits et entre jeux,
+modèle mesuré sur un jeu qu'il a vu.
 
 ---
 
