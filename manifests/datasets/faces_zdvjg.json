@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_zdvjg",
+  "schema_version": "1.0",
+  "name": "Faces v3 (Roboflow)",
+  "description": "Photos de WIDER FACE republiées avec leurs visages encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/brackets/faces-zdvjg/dataset/3"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_zdvjg_v3_face_multi_px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "brackets",
+      "origin": "https://universe.roboflow.com/brackets/faces-zdvjg/dataset/3",
+      "version": "v3",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 573},
+        "valid": {"role": "validation", "count": 24},
+        "test": {"role": "test", "count": 24}
+      },
+      "fingerprint": {
+        "files": 1245,
+        "bytes": 147028251,
+        "listing_sha256": "6990708626c1971b9917745452f951c07b4baaafd19e85d9faf55d67c01d2282"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "derived_from": [{"dataset": "wider_face", "count": 621, "evidence": "names"}],
+    "issues": [
+      "L'éditeur annonce CC BY 4.0, mais les 621 images portent toutes un nom d'image de WIDER FACE (découpage de test) : c'est la licence de WIDER FACE qui vaut."
+    ]
+  }
+}

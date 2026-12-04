@@ -2,8 +2,8 @@
   "manifest_kind": "dataset",
   "key": "madison-simulateur",
   "schema_version": "1.0",
-  "name": "Madison - driving simulator study (sample passation)",
-  "description": "Driving simulator experiment on a DR2 simulator, with synchronised physiology (BIOPAC ECG/EDA), eye tracking (Pupil glasses), two IDSCAM cameras and vehicle dynamics. FIRST hand-written dataset manifest of the repository, transcribed field by field from a real .trip catalogue - deliberately poor vocabulary. See WAMA_DATA_WORLD.md 13.15.",
+  "name": "Madison, conduite en simulateur (passation exemple)",
+  "description": "Expérimentation en simulateur de conduite DR2, avec physiologie synchronisée (BIOPAC ECG/EDA), suivi du regard (lunettes Pupil), deux caméras IDSCAM et la dynamique du véhicule. Premier manifeste de jeu écrit à la main dans le dépôt, champ par champ depuis un vrai catalogue .trip ; vocabulaire volontairement pauvre. Voir WAMA_DATA_WORLD.md 13.15.",
   "world": "data",
   "visibility": "private",
   "projects": [],
@@ -14,8 +14,13 @@
   "body": {
     "source": {
       "type": "rtmaps",
-      "ref": "claude/WAMA-Data/Exemple_trip/"
+      "ref": "claude/WAMA-Data/Exemple_trip/",
+      "license": "",
+      "license_origin": "données d'expérimentation du labo, aucune licence de diffusion établie",
+      "splits": {"passation": {"role": "experiment", "count": 1}}
     },
+    "subjects": ["driving"],
+    "personal_data": "possible",
     "axes": [
       {
         "key": "passation",

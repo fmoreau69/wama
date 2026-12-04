@@ -1,0 +1,36 @@
+{
+  "manifest_kind": "dataset",
+  "key": "vggface2_hq",
+  "schema_version": "1.0",
+  "name": "VGGFace2-HQ",
+  "description": "Version en plus haute définition (512 px, restaurée par GFPGAN) de VGGFace2 : des visages réels rangés par personne, 8 631 personnes. Publiée pour la recherche sur la modification de visages.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://github.com/NNNNAI/VGGFace2-HQ"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/vggface2_hq/v1",
+      "license": "cc-by-nc-4.0",
+      "license_origin": "fichier LICENSE du dépôt, lu le 2026-12-04",
+      "license_url": "https://github.com/NNNNAI/VGGFace2-HQ/blob/main/LICENSE",
+      "author": "NNNNAI",
+      "origin": "https://github.com/NNNNAI/VGGFace2-HQ",
+      "archive": "archives/vggface2_hq/v1",
+      "state": "published",
+      "splits": {"images": {"role": "whole", "count": 1160250}},
+      "fingerprint": {
+        "files": 1160250,
+        "bytes": 95714995098,
+        "listing_sha256": "40a707bd01a801389068435bb4d3af2c2059a53458d3208adacc59585c76e95f"
+      }
+    },
+    "subjects": ["face"],
+    "personal_data": "identifiable",
+    "issues": ["Le jeu d'origine, VGGFace2, n'est plus distribué par ses auteurs, et leur page ne donne pas de licence."]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_detection1_zvr5m",
+  "schema_version": "1.0",
+  "name": "Face detection1 (Roboflow)",
+  "description": "Visages réels et faux visages, encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/tnau/face-detection1-zvr5m/dataset/1"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/face_detection1_zvr5m_v1_fakeface_640px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "tnau",
+      "origin": "https://universe.roboflow.com/tnau/face-detection1-zvr5m/dataset/1",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 1521},
+        "valid": {"role": "validation", "count": 145},
+        "test": {"role": "test", "count": 72}
+      },
+      "fingerprint": {
+        "files": 3479,
+        "bytes": 53303527,
+        "listing_sha256": "f1726c7860a2fc377c12cee7a62b403a2df478949527b585a6412ce696409d68"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face", "fake face"]},
+    "personal_data": "identifiable"
+  }
+}

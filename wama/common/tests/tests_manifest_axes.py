@@ -20,7 +20,7 @@ from wama.common.manifests.builtin.dataset import AXIS_ROLES, validate_dataset_b
 def _corpus(**extra) -> dict:
     """Un corps minimal VALIDE, que chaque test dégrade sur un seul point."""
     body = {
-        'source': {'type': 'rtmaps', 'ref': '/srv/corpus/ENA'},
+        'source': {'type': 'rtmaps', 'ref': '/srv/corpus/ENA', 'license': 'cc0-1.0'},
         'signals': [{'id': 'vitesse', 'data_type': 'timeseries'}],
     }
     body.update(extra)
@@ -167,7 +167,7 @@ class CorpusSansFluxTemporel(SimpleTestCase):
 
     def test_un_corpus_de_questionnaires_sans_signals_est_accepte(self):
         body = {
-            'source': {'type': 'csv', 'ref': '/srv/corpus/panel2026'},
+            'source': {'type': 'csv', 'ref': '/srv/corpus/panel2026', 'license': 'cc0-1.0'},
             'axes': [{'key': 'repondant', 'role': 'observation'},
                      {'key': 'vague', 'role': 'factor', 'crosses': 'repondant'},
                      {'key': 'score_nasa_tlx', 'role': 'attribute', 'attached_to': 'repondant'}],
@@ -175,7 +175,7 @@ class CorpusSansFluxTemporel(SimpleTestCase):
         self.assertEqual(validate_dataset_body(body), [])
 
     def test_un_dataset_sans_signals_NI_axes_reste_refuse(self):
-        body = {'source': {'type': 'csv', 'ref': '/srv/x'}}
+        body = {'source': {'type': 'csv', 'ref': '/srv/x', 'license': 'cc0-1.0'}}
         errs = validate_dataset_body(body)
         self.assertTrue(any('dataset vide' in e for e in errs), errs)
 

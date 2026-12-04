@@ -2,8 +2,8 @@
   "manifest_kind": "dataset",
   "key": "cfpp",
   "schema_version": "1.0",
-  "name": "CFPP2000 - French spoken in Paris, home interviews (ASR evaluation corpus)",
-  "description": "Non-directive interviews about Paris neighbourhoods (about one hour each, 2 to 4 speakers), recorded in ordinary conditions (homes, cafes) and transcribed verbatim, aligned by speech turn. Used by WAMA as a REAL medium-quality corpus, to check whether the controlled degradations of SUMM-RE (`audio_degradation.PROFILES`) predict the same preprocessing results (WAMA_QUALITE 9bis). Prepared on demand by `manage.py asr_eval_corpus cfpp`. The files carry the speakers' real names: WAMA relabels them `Locuteur N` and never copies a name. Citation required by the authors: the site http://cfpp2000.univ-paris3.fr/ and Branca-Rosoff S., Fleury S., Lefeuvre F., Pires M., 2012, Discours sur la ville. Presentation du Corpus de Francais Parle Parisien des annees 2000 (CFPP2000).",
+  "name": "CFPP2000, français parlé parisien",
+  "description": "Entretiens sur les quartiers de Paris, enregistrés chez les gens ou au café : environ une heure chacun, 2 à 4 locuteurs, transcrits mot à mot et alignés par tour de parole. WAMA s'en sert comme corpus RÉEL de qualité moyenne, pour vérifier que les dégradations fabriquées de SUMM-RE prédisent les mêmes effets du prétraitement (WAMA_QUALITE 9bis). Préparé à la demande par `manage.py asr_eval_corpus cfpp`. Les fichiers portent les vrais noms des locuteurs : WAMA les renomme `Locuteur N` et n'en recopie aucun. Citation demandée par les auteurs : le site http://cfpp2000.univ-paris3.fr/ et Branca-Rosoff S., Fleury S., Lefeuvre F., Pires M., 2012, Discours sur la ville. Présentation du Corpus de Français Parlé Parisien des années 2000 (CFPP2000).",
   "world": "data",
   "visibility": "private",
   "projects": [],
@@ -21,24 +21,34 @@
       "license": "CC-BY-NC-SA-3.0",
       "language": "fr",
       "origin": "https://doi.org/10.34847/cocoon.8bc96a4e-9899-30e4-99be-c72d216eb38b",
-      "splits": {"all": "42 recordings (mp3 + Transcriber .trs + Dublin Core metadata), about 50 h"}
+      "splits": {"all": {"role": "test", "count": 42, "description": "enregistrements mp3 et leur transcription, environ 50 h"}},
+      "author": "S. Branca-Rosoff, S. Fleury, F. Lefeuvre, M. Pires",
+      "version": "da51a762"
     },
-    "axes": [
-      {
-        "key": "recording",
-        "role": "observation",
-        "label": "Interview (one recording, all speakers)"
-      }
-    ],
+    "tasks": ["transcription"],
+    "subjects": ["speech"],
+    "personal_data": "identifiable",
+    "axes": [{"key": "recording", "role": "observation", "label": "Interview (one recording, all speakers)"}],
     "signals": [
-      {"id": "interview_audio", "data_type": "signal", "acquired": true,
-       "description": "Interview recording, MP3"},
-      {"id": "interview_turns", "data_type": "segments", "acquired": true,
-       "description": "Verbatim transcription in Transcriber format (.trs): turns timed by Sync marks, overlapping speech marked by Who"},
-      {"id": "interview_mix", "data_type": "signal", "acquired": false,
-       "description": "DERIVED: the recording decoded to 16 kHz mono (media library nature `speech`)"},
-      {"id": "interview_reference", "data_type": "segments", "acquired": false,
-       "description": "DERIVED: the turns as SRT with `[Locuteur N]` labels, noise and pause events dropped (media library nature `document`)"}
+      {"id": "interview_audio", "data_type": "signal", "acquired": true, "description": "Interview recording, MP3"},
+      {
+        "id": "interview_turns",
+        "data_type": "segments",
+        "acquired": true,
+        "description": "Verbatim transcription in Transcriber format (.trs): turns timed by Sync marks, overlapping speech marked by Who"
+      },
+      {
+        "id": "interview_mix",
+        "data_type": "signal",
+        "acquired": false,
+        "description": "DERIVED: the recording decoded to 16 kHz mono (media library nature `speech`)"
+      },
+      {
+        "id": "interview_reference",
+        "data_type": "segments",
+        "acquired": false,
+        "description": "DERIVED: the turns as SRT with `[Locuteur N]` labels, noise and pause events dropped (media library nature `document`)"
+      }
     ]
   }
 }

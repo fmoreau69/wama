@@ -2383,7 +2383,8 @@ MECHANISMS = (
               symbol='_card_creator',
               depends_on=('item_views', 'media_paths', 'user_settings')),
     Mechanism('license_audit', 'Audit des licences',
-              "Vue dérivée : licences+auteurs des 4 registres, traversée par app. "
+              "Vue dérivée : licences+auteurs des registres (modèles, services, librairies, jeux de "
+              "données, médias), traversée par app. "
               "Un modèle SERVI relève des conditions d'usage de son service, une ligne par "
               "service (`external_sources.terms_url` ; la licence de ses poids n'y est qu'une "
               "information, 2026-11-15/16) ; les dépendances que le registre `Library` ne porte "
@@ -2393,6 +2394,15 @@ MECHANISMS = (
               "Ne voit PAS le code vendorisé (`static/vendors/`, codeformer) — inventorié à "
               "la main dans LICENSING.md §3",
               'wama/common/services/license_audit.py', 'docs/construction/exploitation/LICENSING.md'),
+    Mechanism('datasets', 'Registre des jeux de données',
+              "Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes "
+              "`dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait "
+              "d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur "
+              "le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, "
+              "licences, banc et outil `list_datasets` lisent ce module",
+              'wama/common/services/datasets.py', 'docs/construction/ia/WAMA_APPRENTISSAGE.md',
+              annexes=('wama/common/management/commands/check_datasets.py',),
+              depends_on=('manifests', 'license_audit')),
     Mechanism('mechanisms_scan', 'Adoption des mécanismes',
               "Qui consomme quoi (imports + briques front), niveau APP vs infrastructure, et "
               "jonction registre↔grille : mécanisme adopté par des apps que rien ne vérifie",

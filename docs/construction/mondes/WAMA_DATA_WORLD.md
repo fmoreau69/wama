@@ -5222,4 +5222,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   personnels vivent dans la datathèque, comme « mes médias » dans la médiathèque. *« Ça évite
   d'ajouter encore une page pour gérer des ressources. »* Les BRIQUES UI, elles, n'y entrent pas :
   ce sont du code déclaré, consultable par un catalogue (registre `ui_bricks`, chantier SURFACES).
-  Rien n'est construit ; jeux d'entraînement du labo : `WAMA_APPRENTISSAGE.md §8bis`.
+  🔄 **Première pièce construite le 2026-12-04** : le registre `datasets` et sa page `/common/datasets/`, tous
+  les jeux que WAMA sait nommer (expérimentation, entraînement, évaluation), lus des manifestes
+  `manifests/datasets/` (`WAMA_APPRENTISSAGE.md §8quater`). ⏳ Restent la recherche de données ouvertes et
+  « mes données ».

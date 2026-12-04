@@ -121,10 +121,10 @@ class AccountMenuTest(TestCase):
         self.assertEqual('Mon espace', labels[0])
 
     def test_the_platform_section_keeps_its_pages(self):
-        """Onze depuis le 2026-12-02 : « Entrées des cards » (registre `input_ports`)."""
+        """Douze depuis le 2026-12-04 : « Jeux de données » (registre `datasets`)."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
-                          'Formats médias', 'Entrées des cards', 'Briques UI', 'Registres',
+                          'Formats médias', 'Entrées des cards', 'Jeux de données', 'Briques UI', 'Registres',
                           'Sources'],
                          [p['label'] for p in menu[2]['pages']])
 

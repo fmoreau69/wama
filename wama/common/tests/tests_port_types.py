@@ -109,14 +109,14 @@ class ConsommateursEnVocabulaireDONNEE_SEUL_Test(TestCase):
 
     def test_le_manifeste_dataset_accepte_un_type_de_donnee(self):
         from wama.common.manifests.builtin.dataset import validate_dataset_body
-        errs = validate_dataset_body({'source': {'ref': 'corpus/x'},
+        errs = validate_dataset_body({'source': {'ref': 'corpus/x', 'license': 'cc0-1.0'},
                                       'signals': [{'id': 's1', 'data_type': 'timeseries'}]})
         self.assertEqual([e for e in errs if 'taxonomie' in e], [])
 
     def test_le_manifeste_dataset_refuse_un_type_inconnu_ET_une_nature_media(self):
         from wama.common.manifests.builtin.dataset import validate_dataset_body
         for valeur in ('inexistant', 'image'):
-            errs = validate_dataset_body({'source': {'ref': 'corpus/x'},
+            errs = validate_dataset_body({'source': {'ref': 'corpus/x', 'license': 'cc0-1.0'},
                                           'signals': [{'id': 's1', 'data_type': valeur}]})
             self.assertTrue([e for e in errs if 'hors taxonomie' in e],
                             f"'{valeur}' devrait être refusé aux signaux d'un dataset")

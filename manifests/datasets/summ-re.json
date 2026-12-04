@@ -2,8 +2,8 @@
   "manifest_kind": "dataset",
   "key": "summ-re",
   "schema_version": "1.0",
-  "name": "SUMM-RE - French spontaneous meetings (ASR evaluation corpus)",
-  "description": "Recorded French meetings (3-4 speakers, 20 min each), one close-talk track per speaker with a manual verbatim transcription. Used by WAMA as an ASR evaluation corpus: each meeting is MIXED into one recording (the real use case: a room recording), its reference is the speakers' segments merged in time order. Prepared on demand by `manage.py asr_eval_corpus summ-re` (WAMA_QUALITE 9bis). Oral-corpus marks (`_` word links, `+` pauses, `*`, `@`) are neutralised by the measurement protocol `text_v2`, hesitations are kept (verbatim).",
+  "name": "SUMM-RE, réunions spontanées en français",
+  "description": "Réunions enregistrées (3 ou 4 locuteurs, 20 minutes chacune), une piste de micro proche par locuteur et sa transcription manuelle mot à mot. WAMA s'en sert pour évaluer la transcription : chaque réunion est MÉLANGÉE en un seul enregistrement (le cas réel, une salle), et sa référence est la suite des segments des locuteurs. Préparé à la demande par `manage.py asr_eval_corpus summ-re` (WAMA_QUALITE 9bis). Les marques de corpus oral (`_` liaisons, `+` pauses, `*`, `@`) sont neutralisées par le protocole `text_v2`, les hésitations sont gardées.",
   "world": "data",
   "visibility": "private",
   "projects": [],
@@ -19,14 +19,20 @@
       "revision": "47cb4ec3437ef5497b6092b8c6d1e0b5b1d86dc0",
       "license": "CC-BY-SA-4.0",
       "language": "fr",
-      "splits": {"example": "4 tracks, 1 meeting (5 min)", "test": "45 tracks", "dev": "50 tracks", "train": "45 tracks"}
-    },
-    "axes": [
-      {
-        "key": "meeting",
-        "role": "observation",
-        "label": "Meeting (one recording, all speakers mixed)"
+      "splits": {
+        "example": {"role": "sample", "count": 4, "description": "pistes, une réunion (5 min)"},
+        "test": {"role": "test", "count": 45, "description": "pistes"},
+        "dev": {"role": "validation", "count": 50, "description": "pistes"},
+        "train": {"role": "train", "count": 45, "description": "pistes"}
       },
+      "author": "LINAGORA",
+      "version": "47cb4ec3"
+    },
+    "tasks": ["transcription"],
+    "subjects": ["speech"],
+    "personal_data": "identifiable",
+    "axes": [
+      {"key": "meeting", "role": "observation", "label": "Meeting (one recording, all speakers mixed)"},
       {
         "key": "speaker",
         "role": "factor",
@@ -43,16 +49,36 @@
       }
     ],
     "signals": [
-      {"id": "track_audio", "data_type": "signal", "acquired": true,
-       "description": "One close-talk track per speaker, WAV 48 kHz mono 16 bit"},
-      {"id": "track_segments", "data_type": "segments", "acquired": true,
-       "description": "Manual verbatim transcription of a track, timed segments with word timings"},
-      {"id": "meeting_mix", "data_type": "signal", "acquired": false,
-       "description": "DERIVED: the tracks of a meeting resampled to 16 kHz, summed and peak-normalised (media library nature `speech`)"},
-      {"id": "meeting_reference", "data_type": "segments", "acquired": false,
-       "description": "DERIVED: the segments of all tracks merged by start time, SRT with `[Locuteur NNN]` labels (media library nature `document`)"},
-      {"id": "degraded_mix", "data_type": "signal", "acquired": false,
-       "description": "DERIVED: the meeting mix under a declared degradation profile (deterministic), same reference as the mix"}
+      {
+        "id": "track_audio",
+        "data_type": "signal",
+        "acquired": true,
+        "description": "One close-talk track per speaker, WAV 48 kHz mono 16 bit"
+      },
+      {
+        "id": "track_segments",
+        "data_type": "segments",
+        "acquired": true,
+        "description": "Manual verbatim transcription of a track, timed segments with word timings"
+      },
+      {
+        "id": "meeting_mix",
+        "data_type": "signal",
+        "acquired": false,
+        "description": "DERIVED: the tracks of a meeting resampled to 16 kHz, summed and peak-normalised (media library nature `speech`)"
+      },
+      {
+        "id": "meeting_reference",
+        "data_type": "segments",
+        "acquired": false,
+        "description": "DERIVED: the segments of all tracks merged by start time, SRT with `[Locuteur NNN]` labels (media library nature `document`)"
+      },
+      {
+        "id": "degraded_mix",
+        "data_type": "signal",
+        "acquired": false,
+        "description": "DERIVED: the meeting mix under a declared degradation profile (deterministic), same reference as the mix"
+      }
     ]
   }
 }

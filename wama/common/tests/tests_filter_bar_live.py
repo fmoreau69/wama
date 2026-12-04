@@ -111,6 +111,20 @@ class LiveTargetFilterTest(SimpleTestCase):
                          "parent.order = []; WamaFilterBar.refresh(bar);")
                 self.assertEqual(expected, json.loads(ctx.eval('JSON.stringify(parent.order)')))
 
+    def test_an_element_may_carry_several_values_of_a_facet(self):
+        """« Entraînement · Évaluation » (datasets, 2026-12-04): each value finds it, a part of one
+        does not, and an element with a single value is filtered as before."""
+        import json
+        for wanted, hidden in (('imager', [False, False, True]), ('describer', [False, True, False]),
+                               ('imag', [True, True, True]), ('all', [False, False, False])):
+            with self.subTest(wanted=wanted):
+                ctx = self._mount(live=True)
+                ctx.eval(f"select.value = '{wanted}'; listed = [event('imager · describer'),"
+                         "event('imager'), event('describer')]; WamaFilterBar.refresh(bar);")
+                self.assertEqual(hidden, json.loads(ctx.eval(
+                    "JSON.stringify(listed.map(function (e) {"
+                    " return e.classList.contains('wama-f-hors-filtre'); }))")))
+
     def test_the_served_copy_is_the_source(self):
         self.assertEqual(SERVED.read_text(encoding='utf-8'), SOURCE.read_text(encoding='utf-8'),
                          'staticfiles/ sert une autre version de la brique')

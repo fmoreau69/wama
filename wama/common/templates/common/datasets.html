@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load wama_static %}
+{% load wama_catalog %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% comment %}
+  Page du registre `datasets` (2026-12-04) — charte commune des catalogues (bandeau, encart, cartes
+  filtrables, détail au clic dans le volet). Aucune donnée propre : les fiches viennent des manifestes
+  (`services/datasets.cards`), la présence sur le partage du dernier contrôle nocturne.
+{% endcomment %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
+<style>
+  /* Squelette et couleurs des licences : `wama-catalog.css`. Restent les usages et les limites. */
+  .ds-use     { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
+  .ds-person  { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
+  .ds-splits  { font-size: .78rem; color: var(--wama-cat-open); }
+  .ds-path    { font-size: .74rem; color: var(--wama-cat-path); word-break: break-all; }
+  .ds-issue   { font-size: .76rem; color: var(--wama-cat-gold); }
+  .ds-missing { font-size: .76rem; color: var(--wama-cat-missing); }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+
+  {% include 'common/_catalog_header.html' with registre='datasets' %}
+
+  <div class="wama-cat-stats">
+    <span class="wama-cat-stat"><b>{{ stats.total }}</b> jeux</span>
+    <span class="wama-cat-stat"><b>{{ stats.on_share }}</b> sur le partage du labo</span>
+    <span class="wama-cat-stat"><b>{{ stats.personal }}</b> avec des personnes identifiables</span>
+    <span class="wama-cat-stat"><b>{{ stats.unlicensed }}</b> à licence non établie</span>
+    {% if stats.missing %}<span class="wama-cat-stat ds-missing"><b>{{ stats.missing }}</b> absents du partage</span>{% endif %}
+    {% if stats.unlisted %}<span class="wama-cat-stat ds-missing"><b>{{ stats.unlisted }}</b> dossiers rangés sans fiche</span>{% endif %}
+    <span class="wama-cat-stat">
+      {% if measured_at %}partage vérifié le {{ measured_at|date:'d/m/Y H:i' }}{% else %}partage pas encore vérifié{% endif %}
+    </span>
+  </div>
+
+  <div class="wama-cat-hero">
+    <h3>Les jeux de données que WAMA connaît</h3>
+    <p>Jeux d'expérimentation, d'entraînement et d'évaluation, au même endroit. WAMA les <b>désigne</b> et
+       n'en stocke rien : ils restent sur le partage du labo ou dans leur dépôt public.</p>
+    <p>La <b>licence</b> affichée est celle qui vaut. Un jeu fabriqué à partir d'autres hérite de la plus
+       contraignante de ses sources, même si l'étiquette qui l'accompagne en annonce une plus souple.</p>
+    <p>Un découpage d'<b>évaluation</b> ne sert jamais à entraîner. Quand un modèle a vu un jeu à
+       l'entraînement, son score sur ce jeu ne dit pas ce qu'il vaut sur des données nouvelles&nbsp;: la
+       fiche nomme ces modèles.</p>
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, sujet, classe, tâche…)' %}
+
+  {% comment %}`data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
+  Le volet les affiche telles quelles, avec le titre, la description et `.wama-cat-meta`.{% endcomment %}
+  <div class="wama-cat-grid" id="datasetsGrid" style="--cat-card-min: 340px;"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for d in cards %}
+    <div class="wama-cat-card" data-id="{{ d.key }}"
+         data-f-usage="{{ d.uses_label|join:' · ' }}" data-f-sujet="{{ d.subjects_label|join:' · ' }}"
+         data-f-licence="{{ d.q.famille }}" data-f-rangement="{{ d.area_label }}"
+         data-f-version="{{ d.version }}" data-f-auteur="{{ d.author }}"
+         data-f-source="{{ d.state_label }}" data-f-personnes="{{ d.personal_data_label }}">
+      <h4>{{ d.name }}
+        {% for use in d.uses_label %}<span class="wama-cat-badge ds-use">{{ use }}</span>{% endfor %}
+        <span class="wama-cat-badge li-r{{ d.q.rang }}" title="{{ d.license }}">{{ d.q.famille }}</span>
+        {% if d.personal_data == 'identifiable' %}<span class="wama-cat-badge ds-person">personnes identifiables</span>{% endif %}
+      </h4>
+      {% if d.description %}<div class="wama-cat-desc">{{ d.description }}</div>{% endif %}
+      {% if d.splits %}
+      <div class="ds-splits">
+        {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;: {{ s.count }}{% endif %}{% if s.description %} ({{ s.description }}){% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+      <div class="wama-cat-meta">
+        {% if d.license == 'unknown' %}licence non établie{% else %}licence <code>{{ d.license }}</code>{% endif %}{% if d.license_inherited %} (héritée de ses sources){% endif %}{% if d.license_origin %} — {{ d.license_origin }}{% endif %}
+        {% if d.tasks %}<br>tâches&nbsp;: {% for t in d.tasks %}{{ t.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% if d.classes %}<br>classes&nbsp;: {% for c in d.classes %}{{ c.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% if d.format %}<br>annotations&nbsp;: <code>{{ d.format }}</code>{% endif %}
+        {% if d.files %}<br>{{ d.files }} fichiers, {{ d.bytes|filesizeformat }}{% endif %}
+        {% if d.derived_from %}<br>fait de&nbsp;: {% for l in d.derived_from %}{{ l.name }}{% if l.evidence %} ({% if l.count %}{{ l.count }}, {% endif %}{{ l.evidence }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% if d.derivatives %}<br>repris dans&nbsp;: {% for l in d.derivatives %}{{ l.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% if d.benchmarks %}<br>bancs de mesure&nbsp;: {{ d.benchmarks|join:', ' }}{% endif %}
+        {% if d.trained_models %}<br>vu à l'entraînement par&nbsp;: {% for m in d.trained_models %}<span title="{{ m.evidence }}">{{ m.model }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+      </div>
+      {% for issue in d.issues %}<div class="ds-issue"><i class="fas fa-triangle-exclamation me-1"></i>{{ issue }}</div>{% endfor %}
+      {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle</div>{% endif %}
+      {% if d.location %}<div class="ds-path"><code>{{ d.location }}</code></div>{% endif %}
+      {% if d.origin %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a></div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

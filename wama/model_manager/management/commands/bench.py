@@ -200,6 +200,17 @@ class Command(BaseCommand):
                 self.stdout.write(f"      seuil {threshold}  rappel {row['recall']}  {quality}"
                                   f"  detections {row['detections']}")
 
+        # Le score d'un modèle sur un jeu qu'il a VU à l'entraînement ne dit pas ce qu'il vaut ailleurs.
+        # La mesure n'en est pas changée : c'est une réserve de lecture, dite par la fiche du jeu.
+        if options['benchmark']:
+            from wama.common.services.datasets import seen_in_training
+            seen = seen_in_training(options['benchmark'])
+            for m in measures:
+                if m['model'] in seen:
+                    self.stdout.write(self.style.WARNING(
+                        f"  ⚠ {m['model']} a ete entraine sur ce jeu ({seen[m['model']]}) : son score ici "
+                        f"le surestime peut-etre."))
+
         # Un banc jugé contre une VÉRITÉ (`GROUND_TRUTH`) dit une qualité ; le rappel ne vaut que
         # sans elle (revérification du 2026-12-02 : la condition lisait « sait ranger », et la
         # vitesse range sans vérité).

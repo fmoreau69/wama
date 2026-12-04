@@ -1,0 +1,32 @@
+{
+  "manifest_kind": "dataset",
+  "key": "celeba",
+  "schema_version": "1.0",
+  "name": "CelebA",
+  "description": "Visages de célébrités décrits par des attributs (lunettes, sourire, âge apparent…). Archives seules, rien d'extrait.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://personal.ie.cuhk.edu.hk/~lz013/projects/CelebA.html"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "archives/celeba/v1",
+      "license": "non-commercial",
+      "license_origin": "README du jeu : usage réservé à la recherche non commerciale et à l'enseignement, sans nom de licence ; les auteurs ne détiennent pas les droits des images",
+      "author": "Z. Liu, P. Luo, X. Wang, X. Tang (CUHK)",
+      "origin": "http://personal.ie.cuhk.edu.hk/~lz013/projects/CelebA.html",
+      "state": "published",
+      "fingerprint": {
+        "files": 38,
+        "bytes": 23285104612,
+        "listing_sha256": "bf89bad732235c812c0fce81b600b9eb6bd5fe784af24625a8a5fe4e1ba83231"
+      }
+    },
+    "subjects": ["face"],
+    "personal_data": "identifiable"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "manifest_kind": "dataset",
+  "key": "div2k",
+  "schema_version": "1.0",
+  "name": "DIV2K (validation)",
+  "description": "Cent photos nettes en 2K. Réduites ou abîmées puis restaurées, elles mesurent un agrandisseur ou un débruiteur.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://data.vision.ee.ethz.ch/cvl/DIV2K/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/div2k/v1",
+      "license": "",
+      "license_origin": "usage de recherche académique annoncé (NTIRE 2017), texte de licence non trouvé",
+      "author": "E. Agustsson, R. Timofte (ETH Zurich)",
+      "origin": "https://data.vision.ee.ethz.ch/cvl/DIV2K/",
+      "version": "validation",
+      "archive": "archives/DIV2K_valid_HR.zip",
+      "state": "published",
+      "splits": {"DIV2K_valid_HR": {"role": "test", "count": 100}},
+      "fingerprint": {
+        "files": 100,
+        "bytes": 449507452,
+        "listing_sha256": "5b7688dd460857e169aa1a3cc21232e21bb7a8801531e5df8a7c70f2e9d7fd5b"
+      }
+    },
+    "tasks": ["upscale"],
+    "subjects": ["everyday"],
+    "personal_data": "possible",
+    "benchmarks": ["upscale_div2k_val_v1"]
+  }
+}

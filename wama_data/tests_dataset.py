@@ -29,7 +29,7 @@ def _csv(dossier: Path, name: str, rows) -> Path:
 
 
 def _manifeste(ref: str, ids, type_source='csv'):
-    return {'source': {'type': type_source, 'ref': ref},
+    return {'source': {'type': type_source, 'ref': ref, 'license': 'cc0-1.0'},
             'signals': [{'id': i, 'data_type': 'timeseries'} for i in ids]}
 
 

@@ -1,10 +1,10 @@
 """
 Audit des licences — VUE DÉRIVÉE sur les registres, jamais un registre de plus.
 
-POURQUOI DÉRIVÉE. Les licences vivent déjà dans quatre registres (`AIModel`, `Library`,
-`UserAsset`, `SystemAsset`) et dans la couche manifeste. Un « catalogue des licences » qui
-STOCKERAIT sa propre copie deviendrait un cinquième registre à tenir à jour, qui divergerait des
-autres — la maladie que la règle « un domaine, une source » combat ailleurs dans WAMA. Ce module
+POURQUOI DÉRIVÉE. Les licences vivent déjà dans les registres (`AIModel`, `Library`, `UserAsset`,
+`SystemAsset`, et depuis le 2026-12-04 les jeux de données) et dans la couche manifeste. Un
+« catalogue des licences » qui STOCKERAIT sa propre copie deviendrait un registre de plus à tenir à
+jour, qui divergerait des autres — la maladie que la règle « un domaine, une source » combat ailleurs dans WAMA. Ce module
 ne fait donc que LIRE et RECOUPER ; il n'a aucune écriture.
 
 CE QU'IL RÉPOND, et qui n'était répondable nulle part avant le 2026-08-12 :
@@ -45,7 +45,15 @@ FAMILLES = {
 
 #: Les registres que l'audit recoupe, et leur nom — lu par la page des licences (sa facette) et
 #: par leur scène 3D (`license_scene`).
-REGISTRES = {'model': 'Modèles', 'library': 'Librairies', 'media': 'Médias', 'service': 'Services'}
+REGISTRES = {'model': 'Modèles', 'library': 'Librairies', 'media': 'Médias', 'service': 'Services',
+             'dataset': 'Jeux de données'}
+
+
+def registry_noun(registry: str) -> str:
+    """Le nom d'UN élément d'un registre : « modèle » pour `model`, « jeu de données » pour `dataset`
+    (dont le pluriel n'est pas qu'une lettre de plus)."""
+    return 'jeu de données' if registry == 'dataset' else REGISTRES[registry][:-1].lower()
+
 
 #: Ce qui tient lieu de licence pour un modèle SERVI par un service distant : les conditions
 #: d'usage de ce service (`external_sources.ExternalSource.terms_url`). Le service gère la
@@ -104,6 +112,11 @@ _CATALOGUE = {
     'lgpl':                   (COPYLEFT_FAIBLE, True), # LGPL sans version dite (même famille que 2.1 et 3.0)
     'mit-cmu':                (PERMISSIVE, True),      # MIT-CMU (SPDX)
     'psf-2.0':                (PERMISSIVE, True),      # Python Software Foundation License (« Python style »)
+    # ── Licences des JEUX DE DONNÉES (2026-12-04), lues à leur adresse ────────────────────────
+    'cc-by-nc-nd':            (NON_COMMERCIAL, True),  # WIDER FACE — version non dite par ses auteurs
+    'r-uda-1.0':              (NON_COMMERCIAL, True),  # Research Use of Data Agreement v1.0 (Microsoft, DigiFace-1M)
+    'non-commercial':         (NON_COMMERCIAL, True),  # usage non commercial écrit par les auteurs, sans nom de licence
+    'public-domain':          (PERMISSIVE, False),     # domaine public déclaré, sans acte CC0
     # Conditions d'usage d'un service distant : un texte maison, à lire service par service.
     SERVICE_TERMS:            (A_QUALIFIER, False),
 }
@@ -129,6 +142,8 @@ _ALIAS = {
     'apache license 2.0': 'apache-2.0', 'apache license version 2.0': 'apache-2.0',
     'creative commons attribution-noncommercial 4.0 international': 'cc-by-nc-4.0',
     'cc by 4.0': 'cc-by-4.0', 'cc by-nc 4.0': 'cc-by-nc-4.0',
+    'cc by-nc-sa 4.0': 'cc-by-nc-sa-4.0', 'cc by-nc-sa 3.0': 'cc-by-nc-sa-3.0',
+    'cc by-nc-nd': 'cc-by-nc-nd', 'cc by-nc-nd 4.0': 'cc-by-nc-nd-4.0', 'public domain': 'public-domain',
     'gnu general public license v3 or later': 'gpl-3.0', 'gplv3+': 'gpl-3.0',
     'lgpl-2.1-or-later': 'lgpl-2.1', 'lgpl-2.1-only': 'lgpl-2.1',
     'lgpl-3.0-only': 'lgpl-3.0', 'lgpl-3.0-or-later': 'lgpl-3.0',
@@ -330,10 +345,24 @@ def _lignes_medias(user=None):
                'url': a.source_url or None, 'detail': a.get_asset_type_display()}
 
 
+def _dataset_lines():
+    """Un jeu par ligne, sous la licence qui VAUT pour lui : celle qu'il porte, et pour un jeu dérivé
+    la plus contraignante de ses sources (`datasets.license_expression`)."""
+    from wama.common.services import datasets
+    corpus = datasets.manifests()
+    for key, manifest in sorted(corpus.items()):
+        source = (manifest.get('body') or {}).get('source') or {}
+        yield {'registre': 'dataset', 'cle': key, 'nom': manifest.get('name') or key,
+               'licence': datasets.license_expression(key, corpus),
+               'auteur': source.get('author') or '', 'url': source.get('license_url') or source.get('origin'),
+               'detail': source.get('version') or ''}
+
+
 def inventaire(user=None) -> list:
     """Toutes les lignes des registres, chacune qualifiée. Aucune écriture."""
     lignes = []
-    for source in (_lignes_modeles(), _service_lines(), _lignes_librairies(), _lignes_medias(user)):
+    for source in (_lignes_modeles(), _service_lines(), _lignes_librairies(), _dataset_lines(),
+                   _lignes_medias(user)):
         for ligne in source:
             ligne['q'] = qualifier(ligne['licence'])
             lignes.append(ligne)
@@ -486,7 +515,9 @@ def synthese(user=None) -> dict:
     )
 
     connues = [l for l in lignes if l['q']['id']]
-    pire = max((l['q'] for l in connues), key=lambda q: q['rang'], default=None)
+    # « Embarquée » : un jeu de données n'est pas dans WAMA, WAMA le désigne sur le partage.
+    pire = max((l['q'] for l in connues if l['registre'] != 'dataset'),
+               key=lambda q: q['rang'], default=None)
 
     # À citer = licence à attribution ET auteur connu. Le cas « attribution exigée mais auteur
     # inconnu » est compté à part : c'est une dette juridique, pas un détail d'affichage.

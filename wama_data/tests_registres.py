@@ -45,8 +45,10 @@ class DeclarationTest(unittest.TestCase):
         mondes = [m for m in importes if m.split('.')[0] in ('wama_data', 'wama_lab')]
         self.assertEqual(mondes, [], f"le substrat importe un monde : {mondes}")
 
-    def test_le_registre_des_lecteurs_pointe_le_kind_dataset(self):
-        self.assertEqual(REGISTRIES['data_readers'].manifest_kind, 'dataset')
+    def test_the_dataset_kind_belongs_to_the_registry_that_lists_datasets(self):
+        # Le registre d'un kind est celui qui en LISTE les éléments (2026-12-04) : un lecteur de
+        # source n'est pas un jeu, et la page des propositions d'un jeu mène au registre des jeux.
+        self.assertEqual(['datasets'], [k for k, r in REGISTRIES.items() if r.manifest_kind == 'dataset'])
 
     def test_les_formats_de_sortie_ne_pointent_AUCUN_kind(self):
         # Et c'est juste : 3 des 7 pages catalogue ne correspondent à aucun kind (relevé du

@@ -927,6 +927,56 @@ def input_ports_view(request):
     })
 
 
+def datasets_view(request):
+    """
+    Page du registre `datasets` — tous les jeux que WAMA sait nommer, d'expérimentation,
+    d'entraînement et d'évaluation (2026-12-04, décision de Fabien ; `WAMA_APPRENTISSAGE §8quater`).
+
+    Tout vient de `services/datasets.cards()` (les manifestes) ; la PRÉSENCE d'un jeu sur le partage
+    vient du dernier contrôle nocturne, daté à l'écran : un partage réseau muet ne doit pas bloquer
+    l'affichage d'une page. Les facettes ne proposent que ce que les fiches portent, sous les libellés
+    de leurs vocabulaires (`manifests/builtin/dataset.py`).
+    """
+    from django.utils.dateparse import parse_datetime
+
+    from .services.datasets import cards, read_report
+    report = read_report()
+    found = cards(report)
+
+    def options(values):
+        return {v: v for v in sorted({v for v in values if v}, key=str.lower)}
+
+    for card in found:
+        # Les valeurs d'une facette sont ses LIBELLÉS : le volet les affiche telles quelles, et « · »
+        # sépare les valeurs d'un jeu qui en porte plusieurs (`wama-filter-bar.js`, `facetHas`).
+        card['uses_label'] = list(dict.fromkeys(s['role_label'] for s in card['splits']))
+        card['subjects_label'] = [s['label'] for s in card['subjects']]
+    return render(request, 'common/datasets.html', {
+        'cards': found,
+        'measured_at': parse_datetime(report.get('measured_at') or ''),
+        'share_reachable': report.get('reachable'),
+        'stats': {
+            'total': len(found),
+            'on_share': sum(1 for c in found if c['on_share']),
+            'missing': sum(1 for c in found if c['present'] is False),
+            'unlicensed': sum(1 for c in found if not c['q']['id'] or c['q']['famille'] == 'Inconnue'),
+            'personal': sum(1 for c in found if c['personal_data'] == 'identifiable'),
+            'unlisted': len(report.get('unlisted') or []),
+        },
+        'facets': [
+            {'cle': 'usage', 'label': 'Usage', 'tous': 'Tous les usages',
+             'options': options(u for c in found for u in c['uses_label'])},
+            {'cle': 'sujet', 'label': 'Sujet', 'tous': 'Tous les sujets',
+             'options': options(s for c in found for s in c['subjects_label'])},
+            {'cle': 'licence', 'label': 'Licence', 'tous': 'Toutes les licences',
+             'options': options(c['q']['famille'] for c in found)},
+            {'cle': 'rangement', 'label': 'Rangement', 'tous': 'Tous les rangements',
+             'options': options(c['area_label'] for c in found)},
+        ],
+        'volet': volet(medias=False, actions=False),
+    })
+
+
 def ui_bricks_view(request):
     """
     Page du registre `ui_bricks` — les BRIQUES dont une page d'édition se compose (2026-10-16,

@@ -74,7 +74,7 @@ def by_licence(rank):
 
 def registries_of(items):
     count = Counter(line['registre'] for line in items)
-    return ', '.join(plural(n, REG[r][:-1].lower(), REG[r].lower()) for r, n in count.most_common())
+    return ', '.join(plural(n, audit.registry_noun(r), REG[r].lower()) for r, n in count.most_common())
 
 
 def family_chart():
@@ -317,7 +317,7 @@ contraintes d'un autre modèle de la même app.</p>
 <h2>L'état de l'inventaire</h2>
 <p>WAMA tient {nb(facts['total'])} éléments sous licence, dont {nb(facts['known'])} à la licence établie. Rien
 n'est saisi dans une table à part : la page des licences lit les registres des modèles, des librairies, des
-médias et des services distants à chaque affichage.</p>
+médias, des jeux de données et des services distants à chaque affichage.</p>
 <figure class="chart"><figcaption><strong>Éléments par famille de licence</strong>
 <span>De la plus permissive à l'interdite. En couleur : les familles qui restreignent l'usage ou demandent une
 lecture.</span></figcaption>{family_chart()}</figure>

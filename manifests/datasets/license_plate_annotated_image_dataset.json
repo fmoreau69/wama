@@ -1,0 +1,69 @@
+{
+  "manifest_kind": "dataset",
+  "key": "license_plate_annotated_image_dataset",
+  "schema_version": "1.0",
+  "name": "License Plate Annotated Image Dataset",
+  "description": "Gros plans de plaques belges dont chaque caractère est encadré et nommé : un jeu pour LIRE les plaques, pas pour les trouver.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/license_plate_annotated_image_dataset/v1",
+      "license": "",
+      "license_origin": "aucune dans le dossier (cherchée le 2026-11-28), adresse d'origine non conservée",
+      "state": "unknown",
+      "splits": {"images": {"role": "whole", "count": 397}},
+      "fingerprint": {
+        "files": 848,
+        "bytes": 21406536,
+        "listing_sha256": "24a0c6bd80373cb74f2eb323c48e3c235ee189368df43597938cbbcd3deb3d11"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate"],
+    "annotations": {
+      "format": "voc",
+      "classes": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
+        "M",
+        "N",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z"
+      ]
+    },
+    "personal_data": "possible",
+    "issues": ["Ne pas utiliser dans un livrable tant que la licence n'est pas établie."]
+  }
+}

@@ -31,7 +31,47 @@ from __future__ import annotations
 from ..kinds import ManifestKind, register_kind
 
 # Sources brutes reconnues (le reader WAMA sera source-AGNOSTIQUE — pas que rtMapsOutputName).
-DATASET_SOURCES = ('rtmaps', 'lsl', 'rosbag', 'csv', 'parquet', 'db', 'docs', 'other')
+# `share` (2026-12-04) : un dossier du partage des jeux du labo ; `source.ref` est alors RELATIF à sa
+# racine (`mirror_sync.resolve_remote_root('DATASETS')`), jamais un chemin de machine.
+DATASET_SOURCES = ('rtmaps', 'lsl', 'rosbag', 'csv', 'parquet', 'db', 'docs', 'share', 'other')
+
+# ── LA FICHE D'UN JEU (2026-12-04, `WAMA_APPRENTISSAGE §8quater`) ──────────────────────────────
+# Ce que le registre des jeux (`common/services/datasets.py`) et la page des licences LISENT. Les
+# champs sont facultatifs, sauf la licence ; leurs valeurs sont des vocabulaires FERMÉS avec leur
+# libellé, pour que la page filtre sur des mots connus. Une valeur neuve s'ajoute ici, avec le
+# premier jeu qui la porte. Trois vocabulaires existaient déjà et sont CITÉS, pas recopiés : les
+# tâches (`model_manager.models.ModelTask`), les formats d'annotation (`utils/dataset_formats`) et
+# les types de données (`catalog/data_types`).
+
+#: Les dossiers du partage où un jeu peut vivre (`WAMA_APPRENTISSAGE §8ter`, « Arborescence cible »).
+SHARE_AREAS = {'sources': 'Tel que publié', 'derived': 'Dérivé',
+               'archives': 'Archive non extraite'}
+
+#: À quoi SERT un découpage. Ce n'est pas un fait du jeu entier : WIDER FACE sert à entraîner ET à
+#: évaluer, par deux de ses découpages. La facette « Usage » de la page se dérive d'ici.
+SPLIT_ROLES = {'train': 'Entraînement', 'validation': 'Validation', 'test': 'Évaluation',
+               'sample': 'Échantillon', 'whole': 'Publié sans découpage',
+               'experiment': 'Expérimentation'}
+
+#: Ce que le jeu MONTRE ou fait entendre — sa catégorie, un champ et jamais un dossier.
+SUBJECTS = {'face': 'Visages', 'license plate': "Plaques d'immatriculation", 'vehicle': 'Véhicules',
+            'road': 'Scènes de conduite', 'scene': 'Intérieurs et extérieurs',
+            'everyday': 'Objets courants', 'violence': 'Scènes de violence',
+            'speech': 'Parole', 'driving': 'Conduite en simulateur'}
+
+#: Le jeu porte-t-il des données personnelles ? Absent = pas encore regardé. Ne dit RIEN de la base
+#: légale ni de l'information des personnes : cela relève du délégué à la protection des données.
+PERSONAL_DATA = {'none': 'Aucune', 'possible': 'Possibles, non vérifiées',
+                 'identifiable': 'Personnes identifiables'}
+
+#: L'état de la source PUBLIQUE, pas de notre copie. `withdrawn` : retirée par ses auteurs — elle
+#: survit par ses copies et ses dérivés, et ne se cite plus comme un jeu disponible.
+SOURCE_STATES = {'published': 'Publiée', 'withdrawn': 'Retirée par ses auteurs',
+                 'unknown': 'Adresse non retrouvée'}
+
+#: Ce qui FONDE un lien de dérivation : `files` = même nom ET même taille, fichier par fichier.
+EVIDENCE = {'recipe': 'recette du partage', 'files': 'mêmes fichiers',
+            'names': "mêmes noms d'images", 'statement': 'dit par la fiche du jeu'}
 
 #: Rôles d'un axe du PLAN D'EXPÉRIENCE (`WAMA_DATA_WORLD §13.3`). Vocabulaire **FERMÉ** ; les clés
 #: et libellés, eux, sont **ouverts** — c'est ce qui rend la taxonomie universelle (une passation de
@@ -177,6 +217,120 @@ def _validate_axes(axes, reference_tables: dict, errs: list) -> None:
             courant = suivant if isinstance(suivant, str) and suivant in cles else None
 
 
+def _known_tasks() -> set:
+    from wama.model_manager.models import ModelTask
+    return set(ModelTask.values)
+
+
+def _known_formats() -> set:
+    """Les formats d'annotation qu'un lecteur de WAMA sait ouvrir, plus ceux qu'un jeu porte sans
+    lecteur : `voc` (Pascal VOC, deux jeux de plaques) entre à `READERS` avec le premier banc."""
+    from wama.common.utils.dataset_formats import DEPTH_READERS, READERS
+    return set(READERS) | set(DEPTH_READERS) | {'voc'}
+
+
+def _relative_to_share(path) -> bool:
+    """Un chemin RELATIF à la racine du partage, sans remontée ni lecteur Windows."""
+    text = str(path or '')
+    return bool(text) and not text.startswith(('/', '\\')) and ':' not in text \
+        and '..' not in text.replace('\\', '/').split('/')
+
+
+def _validate_source_card(src: dict, errs: list) -> None:
+    """Ce que `source` dit de la provenance : licence (obligatoire), emplacement, découpages."""
+    # LICENCE — obligatoire, et « je ne sais pas » est une réponse ÉCRITE (`''`) qui dit ce qui a été
+    # cherché. Un champ absent se lirait comme un oubli ; la page des licences classe `''` « Inconnue »,
+    # la famille qui ne permet rien (`license_audit`).
+    if 'license' not in src:
+        errs.append("source.license manquant ('' = non établie, avec `license_origin` qui dit ce "
+                    "qui a été cherché)")
+    elif not isinstance(src['license'], str):
+        errs.append("source.license doit être une chaîne")
+    elif not src['license'] and not src.get('license_origin'):
+        errs.append("source.license vide sans `license_origin` : dire ce qui a été cherché")
+    if src.get('type') == 'share':
+        ref = src.get('ref')
+        if ref and (not _relative_to_share(ref) or str(ref).split('/')[0] not in SHARE_AREAS):
+            errs.append(f"source.ref '{ref}' : un jeu du partage se désigne relativement à sa racine, "
+                        f"sous {', '.join(SHARE_AREAS)}")
+    if src.get('archive') and src.get('type') == 'share' and not _relative_to_share(src['archive']):
+        errs.append("source.archive : chemin relatif à la racine du partage attendu")
+    if src.get('state') and src['state'] not in SOURCE_STATES:
+        errs.append(f"source.state '{src['state']}' inconnu (attendu: {', '.join(SOURCE_STATES)})")
+    splits = src.get('splits')
+    if splits is None:
+        return
+    if not isinstance(splits, dict):
+        errs.append("source.splits doit être un dict {nom: {role, count, description}}")
+        return
+    for name, split in splits.items():
+        if not isinstance(split, dict):
+            errs.append(f"source.splits['{name}'] doit être un dict {{role, count, description}}")
+            continue
+        if split.get('role') not in SPLIT_ROLES:
+            errs.append(f"source.splits['{name}'] : role '{split.get('role')}' inconnu "
+                        f"(attendu: {', '.join(SPLIT_ROLES)})")
+        if 'count' in split and (not isinstance(split['count'], int) or split['count'] < 0):
+            errs.append(f"source.splits['{name}'].count doit être un entier")
+
+
+def _validate_card(body: dict, errs: list) -> None:
+    """Les champs qui servent à CHOISIR un jeu et à en connaître les limites. Aucun n'est obligatoire :
+    un corpus d'expérimentation n'a ni tâche, ni classes."""
+    for field, known in (('tasks', _known_tasks), ('subjects', lambda: set(SUBJECTS))):
+        values = body.get(field)
+        if values is None:
+            continue
+        if not isinstance(values, list):
+            errs.append(f"{field} doit être une liste"); continue
+        vocabulary = known()
+        for value in values:
+            if value not in vocabulary:
+                errs.append(f"{field} : '{value}' inconnu (attendu: {', '.join(sorted(vocabulary))})")
+
+    annotations = body.get('annotations')
+    if annotations is not None:
+        if not isinstance(annotations, dict):
+            errs.append("annotations doit être un dict {format, classes}")
+        else:
+            if annotations.get('format') not in _known_formats():
+                errs.append(f"annotations.format '{annotations.get('format')}' inconnu "
+                            f"(attendu: {', '.join(sorted(_known_formats()))})")
+            if not isinstance(annotations.get('classes', []), list):
+                errs.append("annotations.classes doit être une liste")
+
+    if body.get('personal_data') is not None and body['personal_data'] not in PERSONAL_DATA:
+        errs.append(f"personal_data '{body['personal_data']}' inconnu "
+                    f"(attendu: {', '.join(PERSONAL_DATA)})")
+
+    # DÉRIVATION — la forme seule. Qu'un jeu cité EXISTE se vérifie contre le corpus
+    # (`services/datasets.py`), pas ici : `validate` ne lit que le manifeste.
+    for i, link in enumerate(_as_list(body, 'derived_from', errs)):
+        if not isinstance(link, dict) or not link.get('dataset'):
+            errs.append(f"derived_from[{i}] : {{dataset, evidence}} attendu")
+        elif link.get('evidence') not in EVIDENCE:
+            errs.append(f"derived_from['{link['dataset']}'] : evidence '{link.get('evidence')}' "
+                        f"inconnue (attendu: {', '.join(EVIDENCE)})")
+    for i, link in enumerate(_as_list(body, 'trained_models', errs)):
+        if not isinstance(link, dict) or not link.get('model') or not link.get('evidence'):
+            errs.append(f"trained_models[{i}] : {{model, evidence}} attendu — ce qui prouve que le "
+                        f"modèle a vu ce jeu")
+    for field in ('benchmarks', 'issues'):
+        for i, text in enumerate(_as_list(body, field, errs)):
+            if not isinstance(text, str) or not text.strip():
+                errs.append(f"{field}[{i}] doit être un texte")
+
+
+def _as_list(body: dict, field: str, errs: list) -> list:
+    value = body.get(field)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        errs.append(f"{field} doit être une liste")
+        return []
+    return value
+
+
 def validate_dataset_body(body: dict) -> list[str]:
     errs: list[str] = []
     if not isinstance(body, dict):
@@ -191,6 +345,8 @@ def validate_dataset_body(body: dict) -> list[str]:
             errs.append(f"source.type '{src['type']}' inconnu (attendu: {', '.join(DATASET_SOURCES)})")
         if not src.get('ref'):
             errs.append("source.ref manquant (chemin/dossier/URI du jeu brut)")
+        _validate_source_card(src, errs)
+    _validate_card(body, errs)
 
     # signals -----------------------------------------------------------------
     # ⚠ `signals` N'EST PLUS OBLIGATOIRE (2026-08-26, `WAMA_DATA_WORLD §13.10`). Un corpus de
@@ -198,12 +354,15 @@ def validate_dataset_body(body: dict) -> list[str]:
     # temporel** : exiger `signals` non vide refusait une méthodologie entière, et c'était le
     # premier trou d'universalité mesuré du kind. La règle devient « au moins l'un des deux » : un
     # dataset décrit des flux, un plan d'expérience, ou les deux.
+    # `subjects` s'y ajoute le 2026-12-04, pour la même raison : un jeu d'IMAGES n'a ni flux temporel
+    # ni plan d'expérience ; ce qui le décrit est ce qu'il montre.
     dtypes = _valid_data_types()
     signals = body.get('signals')
     axes = body.get('axes')
     signal_ids: set = set()
-    if not signals and not axes:
-        errs.append("dataset vide : au moins 'signals' (flux typés) ou 'axes' (plan d'expérience)")
+    if not signals and not axes and not body.get('subjects'):
+        errs.append("dataset vide : au moins 'signals' (flux typés), 'axes' (plan d'expérience) ou "
+                    "'subjects' (ce que le jeu montre ou fait entendre)")
     if signals is not None and not isinstance(signals, list):
         errs.append("signals doit être une liste")
     elif isinstance(signals, list):
@@ -259,8 +418,11 @@ register_kind(ManifestKind(
     description="Jeu de données brut typé (généralisation d'un modèle tiers) : source-agnostique + signals typés sur "
                 "data_types + reference_tables (enums) + records + AXES (plan d'expérience : "
                 "observation/factor/attribute, contains/crosses, manipulated — WAMA_DATA_WORLD §13). "
-                "`signals` et `axes` sont l'un OU l'autre obligatoires, pas les deux : un corpus de "
-                "questionnaires n'a aucun flux temporel. Validate+store : un dataset est un "
+                "L'un des trois suffit, `signals`, `axes` ou `subjects` : un corpus de "
+                "questionnaires n'a aucun flux temporel, un jeu d'images n'a pas de plan. FICHE du jeu (2026-12-04) : licence "
+                "obligatoire ('' = non établie), découpages et leur rôle, tâches, sujets, classes, "
+                "dérivation, modèles qui l'ont vu, limites — lue par le registre des jeux et par la "
+                "page des licences. Validate+store : un dataset est un "
                 "ACCÈS (source.ref = arborescence serveur), pas un objet à instancier — aucun "
                 "registre où écrire. Chantier ultérieur = un reader source-agnostique.",
 ))

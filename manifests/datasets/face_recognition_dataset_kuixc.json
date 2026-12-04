@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_recognition_dataset_kuixc",
+  "schema_version": "1.0",
+  "name": "Face Recognition Dataset (Roboflow)",
+  "description": "Photos de treize personnalités publiques, le visage encadré et nommé.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/new-workspace-kuixc/face-recognition-dataset/dataset/1"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/face_recognition_dataset_kuixc/v1",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "new-workspace-kuixc",
+      "origin": "https://universe.roboflow.com/new-workspace-kuixc/face-recognition-dataset/dataset/1",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 5214},
+        "valid": {"role": "validation", "count": 509},
+        "test": {"role": "test", "count": 256}
+      },
+      "fingerprint": {
+        "files": 11961,
+        "bytes": 358221307,
+        "listing_sha256": "b4e19b5eec5bc77c87ecb6735d7a1e5bcf7b97bc91d9e737e4febc351f7e19e2"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": []},
+    "personal_data": "identifiable",
+    "issues": [
+      "Une classe par personne nommée, pas une classe « visage ».",
+      "466 noms d'image d'origine sur 534 sont communs à l'évaluation et à l'entraînement, mais les noms sont génériques : on ne peut pas en conclure que ce sont les mêmes images."
+    ]
+  }
+}

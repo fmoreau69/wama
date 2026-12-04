@@ -109,7 +109,7 @@ class WamaDataConfig(AppConfig):
             key='data_readers', label="Formats d'entrée (WAMA Data)", nature=REDECLARATION,
             source="`wama_data/sources/` — un lecteur par format, inscrit à l'import",
             refresh=_refresh_readers, count=_count_readers,
-            manifest_kind='dataset', doc='docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9quinquies',
+            doc='docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9quinquies',
             provenance=SYSTEM,
             description="Recharge les lecteurs de sources. Ajouter un format d'import ou de "
                         "connexion = déposer un lecteur, jamais éditer le moteur — l'Importer et "

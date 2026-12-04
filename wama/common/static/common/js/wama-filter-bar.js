@@ -77,6 +77,15 @@
     function montrer(el, visible) { el.classList.toggle(HORS, !visible); }
     function estVisible(el) { return !el.classList.contains(HORS); }
 
+    /** Un élément peut porter PLUSIEURS valeurs d'une facette (un jeu de données sert à entraîner ET
+     *  à évaluer, 2026-12-04) : séparées par « · », l'écriture que la fiche du volet affiche telle
+     *  quelle. Les options d'une telle facette se DÉCLARENT (la dérivation lit la valeur entière). */
+    var MULTIPLE = ' · ';
+    function facetHas(el, key, wanted) {
+        var held = el.getAttribute('data-f-' + key);
+        return held === wanted || (held || '').split(MULTIPLE).indexOf(wanted) !== -1;
+    }
+
     /** Construit les <option> d'une facette à partir des valeurs PRÉSENTES dans le DOM. */
     function derivierOptions(select, elements, cle) {
         var vues = {};
@@ -288,7 +297,7 @@
                 var ok = true;
                 for (var i = 0; i < selects.length && ok; i++) {
                     var s = selects[i], v = s.value;
-                    if (v && v !== 'all' && el.getAttribute('data-f-' + s.getAttribute('data-f-facette')) !== v) {
+                    if (v && v !== 'all' && !facetHas(el, s.getAttribute('data-f-facette'), v)) {
                         ok = false;
                     }
                 }

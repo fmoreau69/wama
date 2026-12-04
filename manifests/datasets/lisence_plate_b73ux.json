@@ -1,0 +1,41 @@
+{
+  "manifest_kind": "dataset",
+  "key": "lisence_plate_b73ux",
+  "schema_version": "1.0",
+  "name": "Lisence_plate (Roboflow)",
+  "description": "Véhicules dont la plaque est encadrée.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/learning-0sryf/lisence_plate-b73ux/dataset/3"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/lisence_plate_b73ux/v3",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "learning-0sryf",
+      "origin": "https://universe.roboflow.com/learning-0sryf/lisence_plate-b73ux/dataset/3",
+      "version": "v3",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 546},
+        "valid": {"role": "validation", "count": 51},
+        "test": {"role": "test", "count": 29}
+      },
+      "fingerprint": {
+        "files": 1257,
+        "bytes": 21183223,
+        "listing_sha256": "7bd4db57df8cf7ed30bd1fb173c369c359e1b70ddfac23b98260f66846e6c75a"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate"],
+    "annotations": {"format": "yolo", "classes": ["No.Plate"]},
+    "personal_data": "possible",
+    "issues": ["2 des 66 photos de la validation et du test se retrouvent aussi à l'entraînement (comparées à l'image)."]
+  }
+}

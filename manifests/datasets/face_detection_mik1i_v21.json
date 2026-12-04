@@ -1,0 +1,43 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_detection_mik1i_v21",
+  "schema_version": "1.0",
+  "name": "Face Detection v21 (Roboflow)",
+  "description": "Photos dont les visages sont encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/mohamed-traore-2ekkp/face-detection-mik1i/dataset/21"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/face_detection_mik1i_v21_face_640px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "mohamed-traore-2ekkp",
+      "origin": "https://universe.roboflow.com/mohamed-traore-2ekkp/face-detection-mik1i/dataset/21",
+      "version": "v21",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 2871},
+        "valid": {"role": "validation", "count": 267},
+        "test": {"role": "test", "count": 145}
+      },
+      "fingerprint": {
+        "files": 6571,
+        "bytes": 122202212,
+        "listing_sha256": "e8c447e4072cfbd086e798bc1222005e3f9cccc6856fc967a98c4f10221860ef"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "issues": [
+      "Les versions 18 et 21 viennent des mêmes 1 364 images d'origine : ne pas entraîner sur l'une et évaluer sur l'autre."
+    ]
+  }
+}

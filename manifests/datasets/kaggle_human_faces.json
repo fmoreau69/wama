@@ -1,0 +1,36 @@
+{
+  "manifest_kind": "dataset",
+  "key": "kaggle_human_faces",
+  "schema_version": "1.0",
+  "name": "Human Faces (Kaggle)",
+  "description": "Photos de visages, sans annotation.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://www.kaggle.com/datasets/ashwingupta3012/human-faces"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/kaggle_human_faces/v1",
+      "license": "cc0-1.0",
+      "license_origin": "fiche Kaggle, jeu identifié par son nom et son compte",
+      "author": "ashwingupta3012",
+      "origin": "https://www.kaggle.com/datasets/ashwingupta3012/human-faces",
+      "state": "published",
+      "splits": {"images": {"role": "whole", "count": 7219}},
+      "fingerprint": {
+        "files": 7219,
+        "bytes": 1970376388,
+        "listing_sha256": "9de8b8c2af75862b1927a41606ea0b2feec70ee6844defb5e4bfb3460ddcfe61"
+      }
+    },
+    "subjects": ["face"],
+    "personal_data": "identifiable",
+    "issues": [
+      "La fiche ne dit pas d'où viennent les photos : celui qui les a déposées n'a peut-être pas les droits qu'il donne. Ne pas utiliser dans un livrable."
+    ]
+  }
+}

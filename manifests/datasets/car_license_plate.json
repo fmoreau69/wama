@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "car_license_plate",
+  "schema_version": "1.0",
+  "name": "Car License Plate (Roboflow)",
+  "description": "Véhicules dont la plaque est encadrée.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/matheus-santos-almeida/car_license_plate/dataset/1"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/car_license_plate/v1",
+      "license": "public-domain",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "matheus-santos-almeida",
+      "origin": "https://universe.roboflow.com/matheus-santos-almeida/car_license_plate/dataset/1",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 210},
+        "valid": {"role": "validation", "count": 60},
+        "test": {"role": "test", "count": 30}
+      },
+      "fingerprint": {
+        "files": 603,
+        "bytes": 6862101,
+        "listing_sha256": "3c0fc21b8a0248c1e10c6cc2cae2ed8d77f94a472b6b151965182a1e6100cb47"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate"],
+    "annotations": {"format": "yolo", "classes": ["licence"]},
+    "personal_data": "possible",
+    "derived_from": [{"dataset": "kaggle_car_license_plate_detection", "count": 300, "evidence": "names"}],
+    "issues": [
+      "Toutes ses images se retrouvent dans License Plate Recognition, dont 66 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    ]
+  }
+}

@@ -1111,7 +1111,7 @@ class AddItemToMediaLibraryTest(TestCase):
 
 _LECTURES = ('list_my_items', 'get_item_detail', 'get_item_preview', 'get_item_result',
              'get_item_marks', 'get_file_marks', 'list_registries',
-             'get_my_access', 'list_my_memories')
+             'get_my_access', 'list_my_memories', 'list_datasets')
 _ECRITURES = ('delete_item', 'duplicate_item', 'clear_my_queue',
               'add_item_to_media_library')
 
@@ -1135,5 +1135,6 @@ class PorteTest(TestCase):
     def test_repondent_par_la_porte_reelle(self):
         moi = _utilisateur('moi4')
         _item(moi)
-        for nom in ('list_my_items', 'list_registries', 'get_my_access', 'list_my_memories'):
+        for nom in ('list_my_items', 'list_registries', 'get_my_access', 'list_my_memories',
+                    'list_datasets'):
             self.assertNotIn('error', T.execute_tool(nom, {}, moi) or {}, nom)

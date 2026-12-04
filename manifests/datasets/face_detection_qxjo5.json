@@ -1,0 +1,40 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_detection_qxjo5",
+  "schema_version": "1.0",
+  "name": "Face_detection v8 (Roboflow)",
+  "description": "Photos dont les visages sont encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/default-fc9sk/face_detection-qxjo5/dataset/8"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/face_detection_qxjo5_v8_face_multi_px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "default-fc9sk",
+      "origin": "https://universe.roboflow.com/default-fc9sk/face_detection-qxjo5/dataset/8",
+      "version": "v8",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 525},
+        "valid": {"role": "validation", "count": 51},
+        "test": {"role": "test", "count": 24}
+      },
+      "fingerprint": {
+        "files": 1203,
+        "bytes": 22233621,
+        "listing_sha256": "10e6d2889c920fd08a247502a0444bd4f838e69b4ec9f0203f77bf1de17eee72"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face", "faces"]},
+    "personal_data": "identifiable"
+  }
+}

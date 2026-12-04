@@ -1,0 +1,40 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_5ocbb",
+  "schema_version": "1.0",
+  "name": "Faces v1, faux visages (Roboflow)",
+  "description": "Photos de visages retouchés ou portés en masque, encadrés comme « faux visages ».",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/based/faces-5ocbb/dataset/1"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_5ocbb_v1_fakeface_416px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "based",
+      "origin": "https://universe.roboflow.com/based/faces-5ocbb/dataset/1",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 156},
+        "valid": {"role": "validation", "count": 44},
+        "test": {"role": "test", "count": 22}
+      },
+      "fingerprint": {
+        "files": 447,
+        "bytes": 4975828,
+        "listing_sha256": "548a50263e7ac481ba6e3713aebabb5c03d99a9bf1dd564dc39d781824f5a129"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["Fake Face"]},
+    "personal_data": "identifiable"
+  }
+}

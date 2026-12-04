@@ -1,0 +1,36 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_j2no5",
+  "schema_version": "1.0",
+  "name": "Face v8 (Roboflow)",
+  "description": "Photos dont les visages sont encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/yunkichi/face-j2no5/dataset/8"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/face_j2no5_v8_face_416px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "yunkichi",
+      "origin": "https://universe.roboflow.com/yunkichi/face-j2no5/dataset/8",
+      "version": "v8",
+      "state": "published",
+      "splits": {"train": {"role": "train", "count": 130}},
+      "fingerprint": {
+        "files": 263,
+        "bytes": 3434025,
+        "listing_sha256": "b474690d2f0c80579d87c3fea4df3689e87fa7d02f62904ea66a2261658ea141"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_merged",
+  "schema_version": "1.0",
+  "name": "Visages, fusion retenue",
+  "description": "Fusion du labo : trois jeux de visages réunis pour entraîner un détecteur. Retenue par le labo.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_merged",
+      "license": "",
+      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "splits": {
+        "train": {"role": "train", "count": 18621},
+        "valid": {"role": "validation", "count": 267},
+        "test": {"role": "test", "count": 145}
+      },
+      "fingerprint": {
+        "files": 38072,
+        "bytes": 3000688769,
+        "listing_sha256": "6123cb2086017b01175e6e39fe2ba08b399091b479361634594dd641140df3ff"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "derived_from": [
+      {"dataset": "face_detection_mik1i_v18", "count": 3283, "evidence": "files"},
+      {"dataset": "face_detection_mik1i_v21", "count": 3283, "evidence": "files"},
+      {"dataset": "wider_face_yolo", "count": 12879, "evidence": "files"}
+    ]
+  }
+}

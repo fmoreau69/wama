@@ -6,7 +6,7 @@
 
 {% comment %}
   Vue DÉRIVÉE — aucune donnée propre. Tout vient de `common/services/license_audit.py`, qui
-  recoupe AIModel / Library / UserAsset / SystemAsset et suit les `requires` des manifestes
+  recoupe AIModel / Library / UserAsset / SystemAsset / les jeux de données et suit les `requires` des manifestes
   d'app. Même charte que les catalogues existants (library_catalog / function_catalog) :
   bandeau de stats, cartes, puis tableau — l'homogénéité des catalogues est un objectif de
   design, pas un effet de bord.
@@ -24,13 +24,7 @@
 
   .li-meta { font-size: .72rem; color: var(--wama-cat-meta); font-family: monospace; }
 
-  .li-r0 { background: var(--wama-tone-green); color: var(--wama-tone-green-text-bright); }   /* permissive     */
-  .li-r1 { background: var(--wama-tone-lime); color: var(--wama-tone-lime-text); }   /* copyleft faible*/
-  .li-r2 { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }   /* copyleft fort  */
-  .li-r3 { background: var(--wama-tone-rust); color: var(--wama-tone-rust-text); }   /* non commerciale*/
-  .li-r4 { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }   /* à qualifier    */
-  .li-r5 { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }   /* inconnue       */
-  .li-r6 { background: var(--wama-tone-red-deep); color: var(--wama-tone-red-text-soft); }   /* interdite (UE) */
+  /* Les couleurs des familles (`.li-r0` à `.li-r6`) : `wama-catalog.css`, lues aussi par la page des jeux. */
 
   .li-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
   .li-table th { text-align: left; padding: 6px 8px; color: var(--wama-cat-meta); font-weight: 600;
@@ -57,10 +51,11 @@
 <div class="wama-cat-wrap">
   {% include 'common/_catalog_header.html' with registre='licenses' %}
   <p class="text-secondary small mb-3">
-    Vue <b>transversale et dérivée</b> : elle agrège les modèles, les librairies et les médias,
+    Vue <b>transversale et dérivée</b> : elle agrège les modèles, les librairies, les jeux
+    de données et les médias,
     et suit la composition déclarée par les <code>requires</code> des manifestes d'app.
     Elle ne stocke rien — corriger une licence se fait à la source (catalogue de modèles,
-    manifeste de librairie, fiche du média), et la page suit.
+    manifeste de librairie ou de jeu, fiche du média), et la page suit.
   </p>
 
   {% if audit.pire %}
@@ -206,7 +201,7 @@
   {# ── Détail ──────────────────────────────────────────────────────────────── #}
   <div class="li-section">
     <h3>Détail — tous les éléments</h3>
-    <p>Modèles, services, librairies et médias. Les médias affichés se limitent à votre périmètre visible.</p>
+    <p>Modèles, services, librairies, jeux de données et médias. Les médias affichés se limitent à votre périmètre visible.</p>
     {% comment %}Barre de filtrage COMMUNE (mode client : toutes les lignes sont dans le DOM).
     Les options du registre se DÉRIVENT du DOM — rien à déclarer ici, et une option ne peut pas
     lister un registre absent du tableau. Remplace `#li-q` + `#li-registre` + `filtrer()`

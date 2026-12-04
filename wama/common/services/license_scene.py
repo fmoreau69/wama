@@ -3,7 +3,7 @@ constellation de licences avec la distance qui dépend de la proximité de la pe
 licences et autres facteurs »*.
 
 Une étoile par licence (taille = éléments couverts), une sphère par FAMILLE (permissive → interdite),
-ses satellites = les éléments qu'elle couvre (modèles, librairies, médias). Les apps y entrent
+ses satellites = les éléments qu'elle couvre (modèles, librairies, médias, jeux de données). Les apps y entrent
 aussi, reliées aux licences que leur composition traverse (`requires` des manifestes) : c'est la
 question qui compte au moment de publier — *qu'est-ce qu'une app hérite de pire ?*
 
@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 ITEM_LIMIT = 12
 
 #: Forme d'un satellite selon le registre d'où vient l'élément.
-SHAPES = {'model': 'octa', 'library': 'tetra', 'media': 'box', 'service': 'dodeca'}
+SHAPES = {'model': 'octa', 'library': 'tetra', 'media': 'box', 'service': 'dodeca', 'dataset': 'box'}
 
 UNKNOWN = '(inconnue)'
 
@@ -29,8 +29,8 @@ def _plural(n, one, many):
 
 def _one(registry):
     """« modèle » pour `model` — le singulier du nom déclaré (`license_audit.REGISTRES`)."""
-    from .license_audit import REGISTRES
-    return REGISTRES[registry][:-1].lower()
+    from .license_audit import registry_noun
+    return registry_noun(registry)
 
 
 def license_scene(user=None) -> dict:
@@ -190,14 +190,14 @@ def register_scene():
             'intro': "Chaque étoile est une licence : sa taille dit combien d'éléments elle "
                      "couvre, sa place sa permissivité. Les octaèdres sont les apps, reliées aux "
                      "licences que leur composition traverse.",
-            'nodes_note': "Taille = éléments couverts (modèles, librairies, médias).",
+            'nodes_note': "Taille = éléments couverts (modèles, librairies, médias, jeux de données).",
             'sats': [{'label': f'Satellite : {_one(r)}', 'color': f'--wc-registry-{r}'}
-                     for r in ('model', 'library', 'media')],
+                     for r in ('model', 'library', 'media', 'dataset')],
             'groups_note': "Une sphère enveloppe les licences d'une même famille.",
             'links': [{'label': "Traversée : une app requiert des éléments sous cette licence",
                        'color': '--wc-share'}],
             'notes': ["Les licences se lisent au catalogue des licences ; corriger une licence se "
-                      "fait à la source (catalogue de modèles, manifeste de librairie, fiche du média)."],
+                      "fait à la source (catalogue de modèles, manifeste de librairie ou de jeu, fiche du média)."],
         },
         nearest_empty="Rien ne relie encore cette licence aux autres.",
         layout={'repulsion': 40, 'spring': 0.03, 'rest': 16, 'spread': 1.6, 'home': 46},

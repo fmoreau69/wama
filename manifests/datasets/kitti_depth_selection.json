@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "kitti_depth_selection",
+  "schema_version": "1.0",
+  "name": "KITTI, sélection de validation de la profondeur",
+  "description": "Scènes de conduite dont la profondeur a été mesurée au lidar, avec la focale réelle de la caméra.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://www.cvlibs.net/datasets/kitti/eval_depth.php?benchmark=depth_prediction"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/kitti_depth_selection/v1",
+      "license": "cc-by-nc-sa-3.0",
+      "license_origin": "section Copyright de la page du jeu ; usage académique seulement",
+      "license_url": "https://www.cvlibs.net/datasets/kitti/index.php",
+      "author": "J. Uhrig et al. (KITTI)",
+      "origin": "https://www.cvlibs.net/datasets/kitti/eval_depth.php?benchmark=depth_prediction",
+      "archive": "archives/kitti_depth_selection/v1",
+      "state": "published",
+      "splits": {"val_selection_cropped": {"role": "test", "count": 1000}},
+      "fingerprint": {
+        "files": 4000,
+        "bytes": 895251427,
+        "listing_sha256": "17b7cd0e186fb040ef41842286940b919429bd68c4f5f32b8af2a7fa1187e979"
+      }
+    },
+    "tasks": ["depth-estimation"],
+    "subjects": ["road"],
+    "annotations": {"format": "kitti_depth", "classes": []},
+    "personal_data": "possible",
+    "trained_models": [
+      {
+        "model": "huggingface:zoedepth-kitti",
+        "evidence": "entraîné sur KITTI : une partie de ces séquences lui est connue"
+      }
+    ],
+    "benchmarks": ["depth_kitti_val_v1"]
+  }
+}

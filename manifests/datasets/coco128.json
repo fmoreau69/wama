@@ -1,0 +1,31 @@
+{
+  "manifest_kind": "dataset",
+  "key": "coco128",
+  "schema_version": "1.0",
+  "name": "COCO128",
+  "description": "128 images de COCO 2017 avec leurs objets encadrés. Sert à vérifier qu'un entraînement tourne.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/coco128/2017",
+      "license": "",
+      "license_origin": "le dossier ne porte que la licence des scripts d'Ultralytics ; les images restent sous la licence de COCO, à établir image par image",
+      "author": "COCO ; sélection Ultralytics",
+      "version": "2017",
+      "splits": {"train2017": {"role": "sample", "count": 128}},
+      "fingerprint": {
+        "files": 259,
+        "bytes": 7056407,
+        "listing_sha256": "a218bd69608aaea5e3a11f776f2f5500c738ba818d491383b745d9e81d9af567"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["everyday"],
+    "annotations": {"format": "yolo", "classes": []},
+    "personal_data": "possible",
+    "issues": ["Extrait de l'entraînement de COCO 2017 : tout modèle entraîné sur COCO a vu ces images, ne jamais y mesurer."]
+  }
+}

@@ -65,11 +65,12 @@ def follow_apps(model_key: str) -> list:
 
 def corpus_folder(kind: str):
     """Le dossier du corpus d'un kind, lu à la table de l'export (`manifest_export.DOSSIERS`, le
-    domicile de la correspondance kind → dossier) — jamais un chemin réécrit par chaque lecteur."""
+    domicile de la correspondance kind → dossier ; `AUTHORED` pour un kind que rien n'exporte) —
+    jamais un chemin réécrit par chaque lecteur."""
     from pathlib import Path
 
-    from wama.common.management.commands.manifest_export import DOSSIERS
-    return Path(settings.BASE_DIR) / DOSSIERS[kind]
+    from wama.common.management.commands.manifest_export import AUTHORED, DOSSIERS
+    return Path(settings.BASE_DIR) / {**DOSSIERS, **AUTHORED}[kind]
 
 
 def corpus_manifests(kind: str):

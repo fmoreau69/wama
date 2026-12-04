@@ -167,6 +167,11 @@ def _run_redundancy(ctx):
     return n <= REDONDANCES_ASSUMEES, f"{n} trouvaille(s) (contrat : ≤{REDONDANCES_ASSUMEES})"
 
 
+def _run_datasets(ctx):
+    # Le partage des jeux n'est visible que de la machine qui le monte : injoignable (code 3) = SKIP.
+    return _run_security_command('check_datasets')
+
+
 def _run_media_integrity(ctx):
     # Les VRAIES données (base et disque) — hors de portée de la suite de tests, dont la base est
     # vide : d'où un contrôle nocturne. Budgets qui ne peuvent que descendre, dans la commande
@@ -301,7 +306,8 @@ def _run_tool_api_lectures(ctx):
                  'list_my_items', 'list_registries', 'get_my_access', 'list_my_memories',
                  # Les autres pages du compte (2026-10-14).
                  'get_my_calendar', 'list_my_notifications', 'list_my_shares', 'list_my_rag',
-                 'get_my_profile']
+                 'get_my_profile',
+                 'list_datasets']
     echecs, refus, ok = [], [], 0
     for tool in lectures:
         try:
@@ -524,6 +530,10 @@ def register_scenarios():
              description='Médias : références vers un fichier ABSENT, égarés, résidus de test — '
                          'sous budgets qui ne peuvent que descendre (MEDIA_STORAGE_TIERING §8.6)',
              run=_run_media_integrity, timeout_s=300)
+    register(id='common.consistency.datasets', app='common', stage='consistency',
+             description='Jeux de données : le corpus et le partage disent la même chose (présence, '
+                         'bancs cités, sources des dérivés, dossiers sans fiche) — WAMA_APPRENTISSAGE §8quater',
+             run=_run_datasets, timeout_s=300)
     register(id='common.consistency.dep_vulns', app='common', stage='consistency',
              description='CVE des paquets installés vs baseline versionnée (OSV.dev — contrat : 0 nouvelle)',
              run=_run_dep_vulns, timeout_s=300)

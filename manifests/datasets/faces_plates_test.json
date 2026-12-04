@@ -1,0 +1,37 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_plates_test",
+  "schema_version": "1.0",
+  "name": "Visages et plaques, premier essai",
+  "description": "Essai de fusion du labo pour un détecteur de visages et de plaques.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_plates_test",
+      "license": "",
+      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "splits": {
+        "train": {"role": "train", "count": 5742},
+        "valid": {"role": "validation", "count": 267},
+        "test": {"role": "test", "count": 145}
+      },
+      "fingerprint": {
+        "files": 12314,
+        "bytes": 234767948,
+        "listing_sha256": "84b0dbd42d4364d02ed24b1ab027a969f3d1032889ab930f0d5ca94800e406e4"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face", "carPlate"]},
+    "personal_data": "identifiable",
+    "derived_from": [
+      {"dataset": "face_detection_mik1i_v18", "count": 3283, "evidence": "files"},
+      {"dataset": "face_detection_mik1i_v21", "count": 3283, "evidence": "files"}
+    ],
+    "issues": ["Deux classes annoncées, mais le jeu n'est fait que de jeux de visages : aucun jeu de plaques n'y est entré."]
+  }
+}

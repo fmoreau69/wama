@@ -1,0 +1,27 @@
+{
+  "manifest_kind": "dataset",
+  "key": "ufdd",
+  "schema_version": "1.0",
+  "name": "UFDD",
+  "description": "Visages photographiés dans de mauvaises conditions. Archive seule, rien d'extrait.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "archives/ufdd/v1",
+      "license": "non-commercial",
+      "license_origin": "texte lu dans l'archive le 2026-10-10, sans nom de licence",
+      "version": "v1",
+      "fingerprint": {
+        "files": 1,
+        "bytes": 654708546,
+        "listing_sha256": "6c3905f71636b8351c80ee7bac734677642c735a54327068cc269e1590df69e8"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "personal_data": "identifiable"
+  }
+}

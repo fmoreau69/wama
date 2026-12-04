@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "carplate_xuk6s",
+  "schema_version": "1.0",
+  "name": "carPlate (Roboflow)",
+  "description": "Véhicules dont la plaque est encadrée.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/project-8vcch/carplate-xuk6s/dataset/1"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/carplate_xuk6s/v1",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "project-8vcch",
+      "origin": "https://universe.roboflow.com/project-8vcch/carplate-xuk6s/dataset/1",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 243},
+        "valid": {"role": "validation", "count": 38},
+        "test": {"role": "test", "count": 20}
+      },
+      "fingerprint": {
+        "files": 607,
+        "bytes": 11695277,
+        "listing_sha256": "15e85d2fb03eb3ff1fc8d849f880769437c724e759431526f8b07393af4c6fce"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate"],
+    "annotations": {"format": "yolo", "classes": ["carPlate"]},
+    "personal_data": "possible",
+    "derived_from": [{"dataset": "kaggle_car_license_plate_detection", "count": 301, "evidence": "names"}],
+    "issues": [
+      "Toutes ses images se retrouvent dans License Plate Recognition, dont 44 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    ]
+  }
+}

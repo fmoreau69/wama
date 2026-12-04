@@ -1,0 +1,40 @@
+{
+  "manifest_kind": "dataset",
+  "key": "licenta_gfx4j",
+  "schema_version": "1.0",
+  "name": "Licenta v2 (Roboflow)",
+  "description": "Photos dont les visages sont encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/unitbv/licenta-gfx4j/dataset/2"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/licenta_gfx4j_v2_face_640px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "unitbv",
+      "origin": "https://universe.roboflow.com/unitbv/licenta-gfx4j/dataset/2",
+      "version": "v2",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 378},
+        "valid": {"role": "validation", "count": 36},
+        "test": {"role": "test", "count": 20}
+      },
+      "fingerprint": {
+        "files": 871,
+        "bytes": 18893938,
+        "listing_sha256": "d890b1416c1ed27034588a2339c5ca4720fdb1ec73ff11f76a56cf3c5ca37fb1"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["Face"]},
+    "personal_data": "identifiable"
+  }
+}

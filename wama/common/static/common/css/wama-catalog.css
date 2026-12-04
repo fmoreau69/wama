@@ -74,3 +74,13 @@
                  border: 1px solid rgba(var(--wama-cat-open-rgb), .35); border-radius: 6px;
                  padding: 3px 10px; white-space: nowrap; }
 .wama-cat-open:hover { color: var(--wama-cat-open-hover); border-color: rgba(var(--wama-cat-open-rgb), .7); }
+
+/* Familles de licence, de la plus permissive à la plus contraignante (`license_audit.FAMILLES`, le
+   rang est le chiffre) : la page des licences et celle des jeux de données les montrent. */
+.li-r0 { background: var(--wama-tone-green); color: var(--wama-tone-green-text-bright); }   /* permissive     */
+.li-r1 { background: var(--wama-tone-lime); color: var(--wama-tone-lime-text); }   /* copyleft faible*/
+.li-r2 { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }   /* copyleft fort  */
+.li-r3 { background: var(--wama-tone-rust); color: var(--wama-tone-rust-text); }   /* non commerciale*/
+.li-r4 { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }   /* à qualifier    */
+.li-r5 { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }   /* inconnue       */
+.li-r6 { background: var(--wama-tone-red-deep); color: var(--wama-tone-red-text-soft); }   /* interdite (UE) */

@@ -1,0 +1,33 @@
+{
+  "manifest_kind": "dataset",
+  "key": "fddb",
+  "schema_version": "1.0",
+  "name": "FDDB",
+  "description": "Photos de presse ; les visages de 2 845 d'entre elles sont entourés d'une ellipse. Ancienne référence de la détection de visages.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/fddb/v1",
+      "license": "",
+      "license_origin": "aucune dans le dossier (cherchée le 2026-11-28)",
+      "author": "University of Massachusetts Amherst",
+      "archive": "archives/fddb/v1",
+      "splits": {
+        "folds": {"role": "test", "count": 2845, "description": "images annotées, en dix parts"},
+        "originalPics": {"role": "whole", "count": 28204, "description": "toutes les images, dont les annotées"}
+      },
+      "fingerprint": {
+        "files": 28225,
+        "bytes": 550839135,
+        "listing_sha256": "d0a82f75f22855dbbd691104f0feae1d998274e36eb957a1d6b064152e59a775"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "personal_data": "identifiable",
+    "issues": ["Ne pas utiliser dans un livrable tant que la licence n'est pas établie."]
+  }
+}

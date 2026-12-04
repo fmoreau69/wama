@@ -557,6 +557,35 @@ register(Registry(
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
+# JEUX DE DONNÉES (2026-12-04, décision de Fabien) — UNE page pour les jeux d'expérimentation,
+# d'entraînement et d'évaluation, première pièce de la datathèque (`WAMA_DATA_WORLD` point G). La
+# source est le manifeste `dataset`, autoré : ce registre le LIT, il ne tient aucune table. Le lien
+# `manifest_kind='dataset'` est ici, et non plus aux lecteurs du monde Data : le registre d'un kind
+# est celui qui en LISTE les éléments, un lecteur n'est pas un jeu.
+
+def _entries_datasets() -> dict:
+    from .services.datasets import cards
+    return {c['key']: {k: c[k] for k in ('name', 'version', 'license', 'uses', 'location', 'description')}
+            for c in cards(report={})}
+
+
+register(Registry(
+    key='datasets', label='Jeux de données', nature=DERIVED,
+    source="`manifests/datasets/` — un manifeste `dataset` par jeu, écrit à la main ; les jeux eux-mêmes "
+           "restent où ils sont (partage du labo, dépôts publics)",
+    count=lambda: len(_entries_datasets()), entries=_entries_datasets,
+    url_name='common:datasets_catalog', manifest_kind='dataset',
+    # Les manifestes du dépôt seuls : le jeu d'un compte entrera avec la datathèque (« Mes données »),
+    # et un corpus de participants n'entre jamais dans un dépôt public.
+    provenance=SYSTEM,
+    doc='docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater',
+    description="Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert "
+                "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Un jeu "
+                "s'ajoute en déposant son manifeste ; WAMA n'en stocke aucune donnée.",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
 # BRIQUES UI (2026-10-10, ouverture du chantier SURFACES) — décision de Fabien : un CATALOGUE des
 # briques (« consulter ce qui existe »), pas une ressource de la médiathèque. Universelles :
 # Médias, Data, Lab, Studio. Le Studio lira la même liste pour sa palette de diagramme.

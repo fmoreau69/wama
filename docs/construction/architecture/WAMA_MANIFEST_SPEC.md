@@ -40,7 +40,7 @@ body: { ... }                 # spécifique au kind (voir §3 pour app)
 ```
 
 Kinds prévus : **`app`** (§3), **`function`** (= `FunctionSpec`, déjà fait, `WAMA_DATA_FUNCTION_CARDS.md`),
-**`dataset`** (style modèle tiers : channels/signals/reference_tables), **`model`** (= `AIModel`), **`pipeline`**
+**`dataset`** (style modèle tiers : channels/signals/reference_tables ; depuis le 2026-12-04, la FICHE d'un jeu — licence obligatoire, découpages et leur rôle, sujets, dérivation, limites : `builtin/dataset.py`, `WAMA_APPRENTISSAGE.md §8quater`), **`model`** (= `AIModel`), **`pipeline`**
 (= `StudioPipeline.graph` **OU un registre de code** — `register_pipeline_source`, 1er cas `cam_analyzer.PASSES`,
 2026-09-09 ; précisé le 2026-09-15), **`project`** (= `Project`, déjà fait), **`library`** (= `common.Library`,
 §7.1 ; enregistré `builtin/library.py`, ajouté à cette liste le 2026-10-31).

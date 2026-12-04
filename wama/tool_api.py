@@ -6152,6 +6152,48 @@ def list_registries(user) -> dict:
 
 
 @tool_effect(READ)
+def list_datasets(user, query: str = '', key: str = '') -> dict:
+    """
+    List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
+    really applies to each, what it is for and whether it shows identifiable people.
+
+    Call it before advising a dataset to train or to measure a model, and to answer "which dataset
+    has faces / number plates / speech?" or "may we publish with X?". The licence of a merged set is
+    computed from everything it is made of. A model must not be measured on a set it was trained on:
+    ask for one dataset by its `key` to read its known limits and the models that saw it.
+
+    Args:
+        query: words that the name, description, uses, subjects, tasks or licence must all contain.
+        key:   one dataset in full: splits, classes, origins, derived sets, known limits.
+
+    Returns:
+        {"datasets": [...], "count", "total", "page"} or {"dataset": {...}} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from django.urls import reverse
+    from wama.common.services.datasets import cards
+    found = cards()
+    if key:
+        card = next((c for c in found if c['key'] == key), None)
+        return {'dataset': card} if card else {
+            'error': f"Jeu inconnu : {key}. Appeler list_datasets sans `key` pour les clés."}
+    rows = []
+    for c in found:
+        row = {'key': c['key'], 'name': c['name'],
+               'uses': list(dict.fromkeys(s['role_label'] for s in c['splits'])),
+               'subjects': [s['label'] for s in c['subjects']],
+               'tasks': [t['label'] for t in c['tasks']],
+               'license': c['license'], 'license_family': c['q']['famille'],
+               'personal_data': c['personal_data_label'], 'known_limits': len(c['issues'])}
+        text = ' '.join([str(v) for v in row.values()] + [c['description']]).lower()
+        if all(word in text for word in str(query or '').lower().split()):
+            rows.append(row)
+    return {'datasets': rows, 'count': len(rows), 'total': len(found),
+            'page': reverse('common:datasets_catalog')}
+
+
+@tool_effect(READ)
 def get_my_access(user) -> dict:
     """
     What the current user is allowed to do: account tier, business roles, and which apps they
@@ -6786,6 +6828,8 @@ TOOL_REGISTRY = {
     # d'app + ici). Transverse : c'est la médiathèque DE L'APPELANT, garde = ownership.
     'add_item_to_media_library': add_item_to_media_library,
     'list_registries':  list_registries,
+    # Les jeux de données (2026-12-04) : les fiches que montre la page du registre.
+    'list_datasets':    list_datasets,
     # Droits de l'appelant, et ce que WAMA retient de lui — LECTURE SEULE, sur SON compte.
     # `get_my_access` n'ÉLARGIT aucun droit : il DIT la décision que `accessible()` prend déjà.
     'get_my_access':    get_my_access,

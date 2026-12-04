@@ -2360,8 +2360,10 @@ des fonctions se déclare dans `common/catalog/function_catalog.py` et se montre
 - le lien « capacité → son jeu de test » de la vision devient, sous la règle du producteur (10.8),
   « mesure portée par le producteur → population sur laquelle elle a été prise ».
 
-⏳ Rien n'est construit. Le registre de jeux (que lit le banc, que tirent les campagnes) n'a pas
-de domicile décidé. Avant d'en proposer un, relire `WAMA_DATA_WORLD §9decies` : `DATASET_SOURCES`
+✅ **Le registre de jeux existe depuis le 2026-12-04** (`datasets`, lu des manifestes ; `WAMA_APPRENTISSAGE.md
+§8quater`) : un jeu y nomme ses bancs, et le banc avertit quand un modèle mesuré l'a vu à l'entraînement. ⏳ Une
+capacité ne nomme toujours pas son jeu. Constat du 2026-11-26, gardé pour mémoire : « Rien n'est construit. Le
+registre de jeux (que lit le banc, que tirent les campagnes) n'a pas de domicile décidé. » Avant d'en proposer un, relire `WAMA_DATA_WORLD §9decies` : `DATASET_SOURCES`
 (`manifests/builtin/dataset.py`) est un vocabulaire de PROVENANCE gardé exprès, pas un registre de
 jeux. Le rapprocher des lecteurs de données était une glose fausse de G1.
 

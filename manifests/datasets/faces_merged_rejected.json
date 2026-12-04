@@ -1,0 +1,39 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_merged_rejected",
+  "schema_version": "1.0",
+  "name": "Visages, fusion écartée",
+  "description": "Fusion du labo : cinq jeux de visages réunis. Écartée par le labo.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_merged_rejected",
+      "license": "",
+      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "splits": {
+        "train": {"role": "train", "count": 20272},
+        "valid": {"role": "validation", "count": 412},
+        "test": {"role": "test", "count": 217}
+      },
+      "fingerprint": {
+        "files": 41808,
+        "bytes": 3058126439,
+        "listing_sha256": "95a3d7713024b76b24e2cec955fdf481d0c19fb68531cac57933eebd4bd3ba48"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "derived_from": [
+      {"dataset": "face_detection_mik1i_v18", "count": 3283, "evidence": "files"},
+      {"dataset": "face_detection_mik1i_v21", "count": 3283, "evidence": "files"},
+      {"dataset": "wider_face_yolo", "count": 12879, "evidence": "files"},
+      {"dataset": "face_detection1_zvr5m", "count": 1738, "evidence": "files"},
+      {"dataset": "face_j2no5", "count": 130, "evidence": "files"}
+    ]
+  }
+}

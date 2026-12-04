@@ -1,0 +1,29 @@
+{
+  "manifest_kind": "dataset",
+  "key": "wider_face_yolo",
+  "schema_version": "1.0",
+  "name": "WIDER FACE au format YOLO",
+  "description": "Les images d'entraînement de WIDER FACE, converties au format YOLO par le labo (recipes/widerface_to_yolo).",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/wider_face_yolo",
+      "license": "",
+      "license_origin": "aucune à elle : conversion de WIDER FACE",
+      "splits": {"images": {"role": "train", "count": 12880}},
+      "fingerprint": {
+        "files": 25760,
+        "bytes": 2759633019,
+        "listing_sha256": "4690da5fe5bfb6203bdeee00701aa112397bd40c079827d2aab6cbd03bf2f0a4"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "derived_from": [{"dataset": "wider_face", "count": 12880, "evidence": "recipe"}]
+  }
+}

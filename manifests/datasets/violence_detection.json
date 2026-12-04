@@ -1,0 +1,57 @@
+{
+  "manifest_kind": "dataset",
+  "key": "violence_detection",
+  "schema_version": "1.0",
+  "name": "Détection de violence (Roboflow)",
+  "description": "Scènes de violence, armes et personnes encadrées. Publié sous le nom trompeur « face_detcetion ».",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/rathinam-college-of-arts-and-science-l6xbt/face_detcetion/dataset/3"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/violence_detection_640px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "rathinam-college-of-arts-and-science-l6xbt",
+      "origin": "https://universe.roboflow.com/rathinam-college-of-arts-and-science-l6xbt/face_detcetion/dataset/3",
+      "version": "v3",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 4310},
+        "valid": {"role": "validation", "count": 913},
+        "test": {"role": "test", "count": 442}
+      },
+      "fingerprint": {
+        "files": 11333,
+        "bytes": 233296700,
+        "listing_sha256": "2d0d6cc95d99b2a92ab347a3cfafea127f733f0beeda0a7bf1392d0705efdbe2"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["violence"],
+    "annotations": {
+      "format": "yolo",
+      "classes": [
+        "Knife_Weapon",
+        "NonViolence",
+        "Person",
+        "Violence",
+        "breaking_the_door",
+        "car",
+        "destroying",
+        "mask",
+        "person",
+        "scratching"
+      ]
+    },
+    "personal_data": "possible",
+    "issues": [
+      "461 images d'origine sur les 1182 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
+    ]
+  }
+}

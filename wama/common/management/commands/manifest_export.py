@@ -61,6 +61,11 @@ DOSSIERS = {'app': 'manifests/apps', 'library': 'manifests/libraries',
             'model': 'manifests/models', 'function': 'manifests/functions',
             'pipeline': 'manifests/pipelines'}
 
+#: Les dossiers des kinds AUTORÉS : le manifeste est l'origine, rien ne s'y exporte. Hors de
+#: `DOSSIERS`, qui dit ce que cette commande RÉGÉNÈRE — la passe « manifestes autorés » ci-dessous
+#: les relit. Lu par les lecteurs du corpus (`corpus.corpus_folder`).
+AUTHORED = {'dataset': 'manifests/datasets'}
+
 
 def _pipeline_keys() -> list:
     """Clés des pipelines DÉCLARÉS EN CODE (`register_pipeline_source`, ex. `cam_analyzer`).

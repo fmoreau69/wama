@@ -1,0 +1,39 @@
+{
+  "manifest_kind": "dataset",
+  "key": "kaggle_car_license_plate_detection",
+  "schema_version": "1.0",
+  "name": "Car License Plate Detection (Kaggle)",
+  "description": "Véhicules dont la plaque est encadrée.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://www.kaggle.com/datasets/andrewmvd/car-plate-detection"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/kaggle_car_license_plate_detection/v1",
+      "license": "cc0-1.0",
+      "license_origin": "fiche Kaggle, jeu identifié par son compte (433 images, annotations VOC)",
+      "author": "andrewmvd (Make ML)",
+      "origin": "https://www.kaggle.com/datasets/andrewmvd/car-plate-detection",
+      "state": "published",
+      "splits": {"images": {"role": "whole", "count": 433}},
+      "fingerprint": {
+        "files": 866,
+        "bytes": 212877597,
+        "listing_sha256": "07cd3a4e4f652ba55b76cccc92ebf68f6691786d6b20f7688d89fd9b5a40956d"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate"],
+    "annotations": {"format": "voc", "classes": ["licence"]},
+    "personal_data": "possible",
+    "issues": [
+      "297 photos distinctes pour 433 fichiers : certaines y sont plusieurs fois, sous des noms différents.",
+      "Toutes ses images se retrouvent dans License Plate Recognition, dont 66 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    ]
+  }
+}

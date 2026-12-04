@@ -1,0 +1,34 @@
+{
+  "manifest_kind": "dataset",
+  "key": "digiface_1m",
+  "schema_version": "1.0",
+  "name": "DigiFace-1M",
+  "description": "Visages de synthèse, rangés par personne fictive, pour entraîner la reconnaissance de visages sans photo de personne réelle.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://github.com/microsoft/DigiFace1M"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/digiface_1m/v1",
+      "license": "r-uda-1.0",
+      "license_origin": "Research Use of Data Agreement v1.0 : recherche non commerciale, ni les données ni un modèle entraîné dessus dans une offre commerciale",
+      "license_url": "https://github.com/microsoft/DigiFace1M/blob/main/LICENSE",
+      "author": "Microsoft",
+      "origin": "https://github.com/microsoft/DigiFace1M",
+      "state": "published",
+      "splits": {"images": {"role": "whole", "count": 1219995}},
+      "fingerprint": {
+        "files": 1219995,
+        "bytes": 24754258514,
+        "listing_sha256": "64efccc217024d742d09c648551c83634e6012b00d9c1a8be7dc6cc42abf3b5a"
+      }
+    },
+    "subjects": ["face"],
+    "personal_data": "none"
+  }
+}

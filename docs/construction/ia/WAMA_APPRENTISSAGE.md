@@ -630,7 +630,7 @@ premier entraînement qui en a besoin.
 CÔTÉ de leur `.zip`), `faces/` et `faces.tar`, `mooney-*`, `pain_crops` : la correspondance jeu par
 jeu s'établit avant de déplacer.
 
-### 8quater. Licences relues, pratiques recommandées, et le REGISTRE des jeux (2026-12-04) ⏳ *proposé, rien de codé*
+### 8quater. Licences relues, pratiques recommandées, et le REGISTRE des jeux (2026-12-04) ✅ *registre livré le jour même ; restes en fin de section*
 
 > Fabien, 2026-12-04 : *« faudrait[-il] ajouter les licences dans wama dans le registre des licences, ou
 > juste indiquer les infos de licence dans les manifestes de datasets ? […] chercher les meilleures
@@ -665,20 +665,32 @@ banc des plaques) ; `face_tracking` 2 sur 29. `face_recognition_dataset_kuixc` e
 ses noms sont effacés : rien à conclure. Les versions v18 et v21 de `face_detection_mik1i` portent les
 mêmes 1 364 images d'origine : les fusionner les compte deux fois.
 
+**Images communes entre JEUX, comparées à l'image** (empreinte visuelle de 256 bits, miroir compris, bandes
+noires retirées ; les paires retenues sont à 0-15 bits, les suivantes à 40 et plus). Les noms ne le
+montraient pas :
+- `car_license_plate` (300 fichiers) et `carplate_xuk6s` (301) sont des COPIES du jeu Kaggle des plaques
+  (433 fichiers, 297 photos distinctes) ;
+- `license_plate_recognition_rxg4e` les contient toutes, dont 66 photos dans le découpage qui nous sert de
+  BANC des plaques, et 108 photos sur 350 de `license_plates_f8vsn`, dont 22 au banc. Un modèle entraîné sur
+  l'un de ces jeux ne se mesure donc pas sur ce banc ;
+- aucun des jeux de visages rangés n'a d'image de WIDER FACE ou de FDDB, sauf `faces_zdvjg` (confirmé) et
+  3 fichiers de `kaggle_human_faces`. Le banc des visages n'est donc pas touché par eux.
+
 **Ce que disent les références**, et où en est WAMA :
 
 | pratique | source | WAMA |
 |---|---|---|
-| une fiche lisible par machine : licence, auteur, date, version, empreintes, splits, dérivation (`prov:wasDerivedFrom`) | Croissant 1.1 (MLCommons) | ⏳ le kind `dataset` ne porte ni licence obligatoire, ni splits, ni dérivation ; un EXPORT Croissant se dérivera du manifeste, jamais un second format saisi |
-| usage prévu, limites, biais, données personnelles, entretien | *Datasheets for Datasets* ; Croissant RAI (`dataUseCases`, `dataLimitations`, `dataBiases`, `personalSensitiveInformation`, `dataReleaseMaintenancePlan`) | ⏳ |
-| remonter à la licence D'ORIGINE, l'étiquette de la plateforme étant souvent fausse | Data Provenance Initiative | ✅ démontré ci-dessus ; ⏳ calculé |
-| séparer par SUJET ou par source, pas par image ; chercher les quasi-doublons avant de mesurer | Kapoor et Narayanan (fuites) ; FineVision (empreintes visuelles contre 66 jeux de test) | ⏳ ; §8 le dit pour l'unité d'indépendance |
-| ne pas mesurer un modèle sur ce qu'il a vu | idem | 🔄 fait à la main (DDAD, après KITTI) ; ⏳ lien modèle → jeux d'entraînement (`weights_metadata` lit déjà `train_data`) |
-| jeu de test figé, versionné, jamais utilisé pour régler ; ses étiquettes ont des erreurs (3,3 % en moyenne sur dix jeux connus) | Northcutt et al. | ✅ `benchmarks/<nom>_v1` ; ⏳ empreinte, relecture d'un échantillon |
-| un jeu retiré par ses auteurs survit par ses copies et ses dérivés | Peng et al., *Mitigating Dataset Harms* | ⏳ état « source retirée » |
+| une fiche lisible par machine : licence, auteur, date, version, empreintes, splits, dérivation (`prov:wasDerivedFrom`) | Croissant 1.1 (MLCommons) | ✅ le kind `dataset` porte licence obligatoire, découpages et leur rôle, dérivation, empreinte de la liste ; ⏳ un EXPORT Croissant se dérivera du manifeste, jamais un second format saisi |
+| usage prévu, limites, biais, données personnelles, entretien | *Datasheets for Datasets* ; Croissant RAI (`dataUseCases`, `dataLimitations`, `dataBiases`, `personalSensitiveInformation`, `dataReleaseMaintenancePlan`) | ✅ limites connues (`issues`) et données personnelles ; ⏳ le reste |
+| remonter à la licence D'ORIGINE, l'étiquette de la plateforme étant souvent fausse | Data Provenance Initiative | ✅ démontré ci-dessus, et calculé (`datasets.license_expression`) |
+| séparer par SUJET ou par source, pas par image ; chercher les quasi-doublons avant de mesurer | Kapoor et Narayanan (fuites) ; FineVision (empreintes visuelles contre 66 jeux de test) | 🔄 mesuré une fois à la main (ci-dessus), écrit dans la fiche de chaque jeu ; ⏳ contrôle rejouable ; §8 le dit pour l'unité d'indépendance |
+| ne pas mesurer un modèle sur ce qu'il a vu | idem | ✅ la fiche nomme les modèles qui ont vu le jeu (`trained_models`, lu dans leurs poids), le banc le dit à côté du score ; ⏳ le lien est écrit à la main, pas encore dérivé de `weights_metadata.train_data` |
+| jeu de test figé, versionné, jamais utilisé pour régler ; ses étiquettes ont des erreurs (3,3 % en moyenne sur dix jeux connus) | Northcutt et al. | ✅ `benchmarks/<nom>_v1`, empreinte de la liste ; ⏳ relecture d'un échantillon |
+| un jeu retiré par ses auteurs survit par ses copies et ses dérivés | Peng et al., *Mitigating Dataset Harms* | ✅ champ `state`, valeur « retirée par ses auteurs » prévue ; aucun jeu ne la porte : l'original de VGGFace2 est dit dans les limites de VGGFace2-HQ |
 | réutiliser une base publique : sa description cite sa source ; ni délit ni condamnation manifestes ; conditions de collecte documentées ; pas de donnée sensible sans vérification de plus. Et base légale et information restent dues | CNIL, « Assurer que le traitement est licite — en cas de réutilisation des données » | ⏳ quatre réponses à porter par jeu ; visages → avis du DPO |
 
-**Les trois réponses proposées** :
+**Les trois réponses, validées par Fabien le 2026-12-04** (*« Ok pour 1 et 2, lance le registre […] pour les
+licences, on a déjà un registre »* : aucune page de licences de plus, l'existante lit les jeux) :
 1. **La licence vit dans le MANIFESTE, et la page des licences la LIT.** `license_audit` est une vue
    dérivée sans stockage : les jeux y deviennent un registre de plus (`REGISTRES['dataset']` et sa lecture),
    comme les modèles et les librairies. Saisie une fois, affichée aux deux endroits.
@@ -693,7 +705,31 @@ mêmes 1 364 images d'origine : les fusionner les compte deux fois.
    `common.Manifest`, qui portent DÉJÀ propriétaire et portée. ⚠ Le dépôt est PUBLIC : un corpus de
    participants n'entre jamais dans `manifests/`. WAMA ne stocke aucune donnée, il désigne.
 
-**Ordre proposé** : (a) compléter le kind (emplacement sur le partage, licence obligatoire et son origine,
+**✅ Livré le 2026-12-04** (ordre (a), (b), (c) ci-dessous) :
+- le **kind** `dataset` (`manifests/builtin/dataset.py`) : vocabulaires fermés avec leur libellé ; une licence
+  inconnue s'écrit (`''` + ce qui a été cherché), elle ne s'oublie pas ; un jeu d'images n'a plus besoin de
+  signaux ni d'axes ;
+- le **corpus** : 40 fiches, dont les 36 jeux du partage (34 rangés, 2 archives). Tous les nombres sont
+  mesurés ; la composition des cinq fusions du labo est établie par nom ET taille, aux totaux exacts ;
+- le **registre** `datasets` (dérivé, système) et sa **page** `/common/datasets/`, filtrable par usage, sujet,
+  licence, rangement ; la **page des licences** et sa scène lisent les jeux, sous la licence calculée ;
+- l'outil `list_datasets` de l'assistant ; le banc avertit quand un modèle mesuré a vu le jeu ;
+- `manage.py check_datasets`, chaque nuit : jeu absent, banc sans référence, dossier rangé sans fiche. La page
+  lit son rapport daté, jamais le partage ; `--fingerprint <clé>` recompte un dossier à la demande.
+  Empreintes relues le jour même : aucun jeu n'a changé depuis le rangement du 01/12 (les deux jeux de plus
+  d'un million de fichiers gardent l'empreinte du déplacement) ;
+- gardes : `common/tests/tests_datasets_registry.py`.
+
+⚠ **Écart avec la proposition 3** : le registre lit le corpus SEUL. Aucun geste de WAMA ne dépose aujourd'hui le
+jeu d'un compte, et `common.Manifest` n'en porte aucun : « Mes jeux », privés ou partagés, viendront avec
+l'entrée personnelle de la datathèque (`WAMA_DATA_WORLD` point G).
+
+⏳ **Restes** : un contrôle rejouable des images communes (entre découpages et entre jeux) ; dériver
+`trained_models` des poids ; licences de FDDB et de « License Plate Annotated Image Dataset » ;
+`EMOTION_RECOGNITION` (non rangé, donc sans fiche) ; l'avis du délégué à la protection des données sur les
+jeux de visages ; l'export Croissant. VGGFace2-HQ est GARDÉ (Fabien, 2026-12-04), il vérifie de quoi il s'agit.
+
+**Ordre qui était proposé** : (a) compléter le kind (emplacement sur le partage, licence obligatoire et son origine,
 dérivé de, tâche et classes, splits et leur rôle, données personnelles, état de la source, empreinte) ;
 (b) un manifeste par jeu rangé, tiré des fiches et de l'inventaire ; (c) le registre, la page et les
 licences dérivées ; (d) les contrôles : licence du dérivé, images communes entre splits et entre jeux,

@@ -1,0 +1,43 @@
+{
+  "manifest_kind": "dataset",
+  "key": "face_tracking",
+  "schema_version": "1.0",
+  "name": "Face_tracking v3 (Roboflow)",
+  "description": "Photos dont les visages sont encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/group4/face_tracking/dataset/3"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/face_tracking_v3_face_640px",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "group4",
+      "origin": "https://universe.roboflow.com/group4/face_tracking/dataset/3",
+      "version": "v3",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 171},
+        "valid": {"role": "validation", "count": 16},
+        "test": {"role": "test", "count": 13}
+      },
+      "fingerprint": {
+        "files": 403,
+        "bytes": 25758390,
+        "listing_sha256": "d54bbfbf84e15be80f3aeb09811684e4c1a4d79a666b54bda760f5837a5672c0"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "yolo", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "issues": [
+      "2 images d'origine sur les 29 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
+    ]
+  }
+}

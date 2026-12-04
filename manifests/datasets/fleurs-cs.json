@@ -2,8 +2,8 @@
   "manifest_kind": "dataset",
   "key": "fleurs-cs",
   "schema_version": "1.0",
-  "name": "FLEURS code-switching test set - recordings that CHANGE language",
-  "description": "Synthetic code-switching evaluation set: read FLEURS utterances concatenated into recordings of 5 min or more, 2 to 8 languages among en, fr, es, de, ru, it, pt, nl. Every utterance carries its language and timing, so WAMA measures both the word error rate and the LANGUAGE AGREEMENT of each produced segment. Switches are synthetic (different speakers, no natural transition) and more frequent (8-15 s) than the 30 s language decision window: this set measures the LIMIT of that window. Prepared on demand by `manage.py asr_eval_corpus fleurs-cs` (TRANSCRIBER_CORRECTION 5quater, WAMA_QUALITE 9bis). Licence: none declared by the repository, INHERITED from google/fleurs (CC-BY-4.0, attribution).",
+  "name": "FLEURS, enregistrements qui changent de langue",
+  "description": "Phrases lues de FLEURS mises bout à bout en enregistrements de 5 minutes ou plus, dans 2 à 8 langues parmi en, fr, es, de, ru, it, pt, nl. Chaque phrase porte sa langue et sa position : WAMA mesure le taux d'erreur sur les mots ET l'accord de langue de chaque segment produit. Les changements sont fabriqués (locuteurs différents, sans transition) et plus fréquents (8 à 15 s) que la fenêtre de décision de la langue (30 s) : ce jeu mesure la LIMITE de cette fenêtre. Préparé à la demande par `manage.py asr_eval_corpus fleurs-cs` (TRANSCRIBER_CORRECTION 5quater, WAMA_QUALITE 9bis).",
   "world": "data",
   "visibility": "private",
   "projects": [],
@@ -18,16 +18,23 @@
       "repo_id": "BrunoHays/fleurs_code_switching_test",
       "revision": "3555b5530bdeea0337f2e4973f37ba927e347bf2",
       "license": "CC-BY-4.0",
-      "license_origin": "inherited from google/fleurs (cc-by-4.0), not declared by the derived repository",
+      "license_origin": "héritée de google/fleurs (cc-by-4.0), non déclarée par le dépôt dérivé",
       "language": "mul",
-      "splits": {"test": "1000 recordings; 632 contain French, 42 French + one other language, 8 French + English only (measured 2026-09-29)"}
-    },
-    "axes": [
-      {
-        "key": "recording",
-        "role": "observation",
-        "label": "Recording (5 min or more, 2 to 8 languages)"
+      "splits": {
+        "test": {
+          "role": "test",
+          "count": 1000,
+          "description": "632 contiennent du français, 42 du français et une autre langue, 8 du français et de l'anglais seulement (mesuré le 2026-09-29)"
+        }
       },
+      "author": "Google (FLEURS) ; assemblage BrunoHays",
+      "version": "3555b553"
+    },
+    "tasks": ["transcription"],
+    "subjects": ["speech"],
+    "personal_data": "possible",
+    "axes": [
+      {"key": "recording", "role": "observation", "label": "Recording (5 min or more, 2 to 8 languages)"},
       {
         "key": "language",
         "role": "factor",
@@ -37,12 +44,24 @@
       }
     ],
     "signals": [
-      {"id": "recording_audio", "data_type": "signal", "acquired": true,
-       "description": "Concatenated utterances, 16 kHz mono (media library nature `speech`, attributes language + languages)"},
-      {"id": "tagged_transcription", "data_type": "segments", "acquired": true,
-       "description": "Per-utterance language, start and end, and normalised text"},
-      {"id": "reference_vtt", "data_type": "segments", "acquired": false,
-       "description": "DERIVED: WebVTT, each cue marked with its language `<lang xx>` (media library nature `document`)"}
+      {
+        "id": "recording_audio",
+        "data_type": "signal",
+        "acquired": true,
+        "description": "Concatenated utterances, 16 kHz mono (media library nature `speech`, attributes language + languages)"
+      },
+      {
+        "id": "tagged_transcription",
+        "data_type": "segments",
+        "acquired": true,
+        "description": "Per-utterance language, start and end, and normalised text"
+      },
+      {
+        "id": "reference_vtt",
+        "data_type": "segments",
+        "acquired": false,
+        "description": "DERIVED: WebVTT, each cue marked with its language `<lang xx>` (media library nature `document`)"
+      }
     ]
   }
 }

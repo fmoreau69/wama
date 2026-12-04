@@ -1,0 +1,80 @@
+{
+  "manifest_kind": "dataset",
+  "key": "wider_face",
+  "schema_version": "1.0",
+  "name": "WIDER FACE",
+  "description": "Photos de scènes publiques où chaque visage est encadré, du très petit au très grand. Référence de la détection de visages.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://shuoyang1213.me/WIDERFACE/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/wider_face/v1",
+      "license": "cc-by-nc-nd",
+      "license_origin": "page des auteurs, sans numéro de version (la fiche du Hub dit 4.0)",
+      "license_url": "http://shuoyang1213.me/WIDERFACE/",
+      "author": "S. Yang, P. Luo, C. C. Loy, X. Tang (CUHK)",
+      "origin": "http://shuoyang1213.me/WIDERFACE/",
+      "version": "v1",
+      "state": "published",
+      "splits": {
+        "WIDER_train": {"role": "train", "count": 12880},
+        "WIDER_val": {"role": "test", "count": 3226, "description": "sert de banc dans WAMA, jamais à entraîner"},
+        "WIDER_test": {"role": "test", "count": 16097, "description": "annotations non publiées"}
+      },
+      "fingerprint": {
+        "files": 32509,
+        "bytes": 3720917479,
+        "listing_sha256": "ac5edb0cf7c4845d129af25514c32609bde975c3a437e0958da91e071c6f98d9"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face"],
+    "annotations": {"format": "wider_face", "classes": ["face"]},
+    "personal_data": "identifiable",
+    "trained_models": [
+      {
+        "model": "anonymizer:yolo:yolo26n-face.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolo26s-face.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov11l-face.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov12l-face.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov9c-face-lindevs.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov9e-face-lindevs.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov9m-face-lindevs.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov9s-face-lindevs.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      },
+      {
+        "model": "anonymizer:yolo:yolov9t-face-lindevs.pt",
+        "evidence": "lu dans les poids (widerface.yaml) ; le découpage vu n'y est pas précisé"
+      }
+    ],
+    "benchmarks": ["faces_wider_val_v1"]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "manifest_kind": "dataset",
+  "key": "faces_plates_test_rejected",
+  "schema_version": "1.0",
+  "name": "Visages et plaques, essai écarté",
+  "description": "Essai de fusion du labo : trois jeux de plaques et quatre de visages. Écarté par le labo.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "derived/faces_plates_test_rejected",
+      "license": "",
+      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "splits": {
+        "train": {"role": "train", "count": 7290},
+        "valid": {"role": "validation", "count": 468},
+        "test": {"role": "test", "count": 257}
+      },
+      "fingerprint": {
+        "files": 16034,
+        "bytes": 319280235,
+        "listing_sha256": "0d055f4195eb28ad1f96324220a8c98248bdd8d15c2ef5f839730227f0390a07"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["face", "license plate"],
+    "annotations": {"format": "yolo", "classes": ["face", "carPlate"]},
+    "personal_data": "identifiable",
+    "derived_from": [
+      {"dataset": "face_detection_mik1i_v18", "count": 3283, "evidence": "files"},
+      {"dataset": "face_detection_mik1i_v21", "count": 3283, "evidence": "files"},
+      {"dataset": "carplate_xuk6s", "count": 301, "evidence": "files"},
+      {"dataset": "face_tracking", "count": 200, "evidence": "files"},
+      {"dataset": "licenta_gfx4j", "count": 434, "evidence": "files"},
+      {"dataset": "car_license_plate", "count": 300, "evidence": "files"},
+      {"dataset": "lisence_plate_b73ux", "count": 626, "evidence": "files"}
+    ],
+    "issues": [
+      "66 images d'origine sur les 709 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
+    ]
+  }
+}

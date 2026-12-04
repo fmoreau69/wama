@@ -1,0 +1,40 @@
+{
+  "manifest_kind": "dataset",
+  "key": "ddad_monocular_geometry",
+  "schema_version": "1.0",
+  "name": "DDAD, recueil d'évaluation « monocular geometry »",
+  "description": "Scènes de conduite dont la profondeur a été mesurée au lidar longue portée.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://huggingface.co/datasets/Ruicheng/monocular-geometry-evaluation"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/ddad_monocular_geometry/v1",
+      "license": "cc-by-nc-sa-4.0",
+      "license_origin": "licence de DDAD ; le recueil n'en déclare pas d'autre",
+      "license_url": "https://github.com/TRI-ML/DDAD",
+      "author": "V. Guizilini et al. (TRI)",
+      "origin": "https://huggingface.co/datasets/Ruicheng/monocular-geometry-evaluation",
+      "version": "574610d7",
+      "archive": "archives/ddad_monocular_geometry/v1",
+      "state": "published",
+      "splits": {"val": {"role": "test", "count": 1000}},
+      "fingerprint": {
+        "files": 4001,
+        "bytes": 603178944,
+        "listing_sha256": "0278254e7dc7653c863b32452aaca352fc977ea9acbc4ba0e191dfe5105df496"
+      }
+    },
+    "tasks": ["depth-estimation"],
+    "subjects": ["road"],
+    "annotations": {"format": "monocular_geometry", "classes": []},
+    "personal_data": "possible",
+    "benchmarks": ["depth_ddad_val_v1"],
+    "issues": ["Metric3D v2 a été entraîné sur DDAD : ne pas l'y mesurer."]
+  }
+}

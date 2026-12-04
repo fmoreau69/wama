@@ -1,0 +1,258 @@
+"""
+Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
+
+Décision de Fabien (2026-12-04) : une page pour TOUS les jeux — expérimentation, entraînement,
+évaluation —, première pièce de la datathèque (`WAMA_DATA_WORLD` point G). Cadre, mesures et
+pratiques retenues : `WAMA_APPRENTISSAGE §8quater`.
+
+LA SOURCE est le manifeste `dataset` (`manifests/builtin/dataset.py`), AUTORÉ : il n'existe aucune
+table à tenir d'accord. WAMA désigne un jeu, il n'en stocke aucune donnée. La page, la facette de
+la page des licences (`license_audit`), l'outil de l'assistant et le banc lisent CE module.
+
+CE QUI SE CALCULE, parce que le lire serait faux :
+  • la licence d'un jeu DÉRIVÉ : la plus contraignante de celles de ses sources et de la sienne.
+    Mesuré le 2026-12-04 : deux fusions et un export étaient dits CC BY 4.0 alors qu'ils contiennent
+    WIDER FACE, non commercial ;
+  • les jeux qui en dérivent (le lien n'est écrit que d'un côté) ;
+  • l'usage d'un jeu : les rôles de ses découpages.
+
+⚠ Le dépôt est PUBLIC : un corpus de participants n'entre jamais dans `manifests/`. Aujourd'hui
+aucun geste de WAMA ne dépose le jeu d'un compte ; ce sera celui de la datathèque.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+#: Le rapport de présence qu'écrit `check_datasets` et que lit la page : le partage se consulte la
+#: nuit, jamais pendant l'affichage (un partage réseau muet bloquerait la page).
+REPORT = 'logs/datasets_report.json'
+
+#: Ce que WAMA écrit dans le dossier d'un jeu : sa fiche de provenance. Exclue de l'empreinte, qui
+#: décrit le jeu tel que reçu.
+CARD_FILE = 'README.wama.md'
+
+#: Ce qu'un explorateur de fichiers pose dans un dossier qu'on ouvre : ce n'est pas le jeu non plus.
+VIEWER_FILES = ('Thumbs.db', 'desktop.ini', '.DS_Store')
+
+
+def manifests() -> dict:
+    """`{clé: manifeste}` de chaque jeu du corpus."""
+    from wama.common.manifests.corpus import corpus_manifests
+    return {m['key']: m for _path, m in corpus_manifests('dataset') if m.get('key')}
+
+
+def _source(manifest: dict) -> dict:
+    return (manifest.get('body') or {}).get('source') or {}
+
+
+def _parents(manifest: dict) -> list:
+    return [link.get('dataset') for link in (manifest.get('body') or {}).get('derived_from') or []
+            if isinstance(link, dict) and link.get('dataset')]
+
+
+def ancestors(key: str, corpus: dict) -> list:
+    """Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas."""
+    seen, queue = [], list(_parents(corpus.get(key) or {}))
+    while queue:
+        parent = queue.pop(0)
+        if parent in seen or parent == key:
+            continue
+        seen.append(parent)
+        queue += _parents(corpus.get(parent) or {})
+    return seen
+
+
+def license_expression(key: str, corpus: dict) -> str:
+    """La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
+
+    Un jeu sans dérivation : la sienne. Un dérivé : la sienne, si elle est dite, ET celles de toutes ses
+    sources (`AND` : on doit les tenir toutes, donc la plus contraignante qualifie). Une source dont
+    la licence n'est pas établie, ou absente du corpus, rend la sienne `unknown` : un trou ne
+    devient pas un feu vert."""
+    from .license_audit import license_terms
+    chain = ancestors(key, corpus)
+    terms = []
+    for name in [key, *chain]:
+        stated = _source(corpus.get(name) or {}).get('license') or ''
+        if not stated and name == key and chain:
+            continue                  # un dérivé du labo n'a pas de licence à lui : celle de ses sources
+        if not stated and name in chain and _parents(corpus.get(name) or {}):
+            continue                  # idem pour un maillon intermédiaire
+        for term in license_terms(stated)[1] or ['unknown']:
+            if term not in terms:
+                terms.append(term)
+    return ' AND '.join(terms)
+
+
+def unresolved_links(corpus: dict = None) -> list:
+    """`[(jeu, source citée)]` pour chaque dérivation vers un jeu absent du corpus, ou vers soi."""
+    corpus = corpus if corpus is not None else manifests()
+    return [(key, parent) for key, m in sorted(corpus.items()) for parent in _parents(m)
+            if parent not in corpus or parent == key]
+
+
+def seen_in_training(benchmark: str, corpus: dict = None) -> dict:
+    """`{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
+    mesure ce banc (`benchmarks/<nom>` du partage), ou sur un jeu dont il est fait. Leur score s'y lit
+    avec cette réserve : il ne dit pas ce qu'ils valent sur des données jamais vues."""
+    corpus = corpus if corpus is not None else manifests()
+    out = {}
+    for key, manifest in corpus.items():
+        if benchmark not in ((manifest.get('body') or {}).get('benchmarks') or []):
+            continue
+        for name in [key, *ancestors(key, corpus)]:
+            for link in (corpus.get(name, {}).get('body') or {}).get('trained_models') or []:
+                out.setdefault(link['model'], link['evidence'])
+    return out
+
+
+# ── Le rapport de présence (écrit par `check_datasets`) ───────────────────────────────────
+
+def share_root() -> str:
+    """La racine des jeux sur le partage — la résolution du banc (`bench.benchmark_reference`)."""
+    from .mirror_sync import resolve_remote_root
+    return resolve_remote_root('DATASETS', 'WAMA_DATASETS_ROOT')
+
+
+def measure_presence(root=None, corpus: dict = None) -> dict:
+    """Compare le partage et le corpus, en LECTURE SEULE et sans ouvrir un jeu : chaque jeu désigné
+    est-il là, chaque banc cité a-t-il sa référence, et quel dossier rangé n'a pas de fiche."""
+    from wama.common.manifests.builtin.dataset import SHARE_AREAS
+    root = Path(root or share_root())
+    corpus = corpus if corpus is not None else manifests()
+    if not root.is_dir():
+        return {'reachable': False, 'root': str(root)}
+    on_share = {k: _source(m) for k, m in corpus.items() if _source(m).get('type') == 'share'}
+    present = {k: (root / src['ref']).is_dir() for k, src in on_share.items()}
+    archives = {k: (root / src['archive']).exists() for k, src in on_share.items() if src.get('archive')}
+    benchmarks = {name: (root / 'benchmarks' / name / 'reference.json').is_file()
+                  for m in corpus.values() for name in (m.get('body') or {}).get('benchmarks') or []}
+    used = {str(v).strip('/') for src in on_share.values() for v in (src['ref'], src.get('archive')) if v}
+    stored = set()
+    for area in SHARE_AREAS:
+        for folder in sorted(p for p in (root / area).glob('*') if p.is_dir()) if (root / area).is_dir() else ():
+            rel = f'{area}/{folder.name}'
+            # `derived/<nom>` est le jeu ; `sources/` et `archives/` ont un étage de version de plus.
+            if area == 'derived':
+                stored.add(rel)
+            else:
+                stored |= {f'{rel}/{v.name}' for v in folder.iterdir() if v.is_dir()}
+    unlisted = sorted(s for s in stored if not any(
+        u == s or u.startswith(s + '/') or s.startswith(u + '/') for u in used))
+    return {'reachable': True, 'root': str(root), 'present': present, 'archives': archives,
+            'benchmarks': benchmarks, 'unlisted': unlisted}
+
+
+def write_report(measure: dict) -> Path:
+    from django.conf import settings
+    from django.utils import timezone
+    path = Path(settings.BASE_DIR) / REPORT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**measure, 'measured_at': timezone.now().isoformat()},
+                               ensure_ascii=False, indent=1), encoding='utf-8')
+    return path
+
+
+def read_report() -> dict:
+    """Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié »."""
+    from django.conf import settings
+    try:
+        return json.loads((Path(settings.BASE_DIR) / REPORT).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def listing_fingerprint(folder) -> dict:
+    """`{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
+    chaque fichier), celle posée au rangement du 2026-12-01 (`MOVES_2026-12-01_verification.jsonl`).
+    Elle ne lit pas le contenu : elle voit un fichier ajouté, retiré ou tronqué, pas un octet changé."""
+    import hashlib
+    import os
+    lines, size, queue = [], 0, ['']
+    while queue:
+        inside = queue.pop()
+        # `scandir` : sous Windows, la taille vient avec la liste, sans une requête par fichier.
+        with os.scandir(Path(folder) / inside) as entries:
+            for entry in entries:
+                rel = f'{inside}/{entry.name}'.lstrip('/')
+                if entry.is_dir():
+                    queue.append(rel)
+                elif rel != CARD_FILE and entry.name not in VIEWER_FILES:
+                    n = entry.stat().st_size
+                    size += n
+                    lines.append(f'{rel}\t{n}\n')
+    return {'files': len(lines), 'bytes': size,
+            'listing_sha256': hashlib.sha256(''.join(sorted(lines)).encode('utf-8')).hexdigest()}
+
+
+# ── Les fiches : ce que montrent la page et l'assistant ───────────────────────────────────
+
+def cards(report: dict = None) -> list:
+    """Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
+    l'assistant et le compte du registre lisent la même."""
+    from wama.common.manifests.builtin.dataset import (EVIDENCE, PERSONAL_DATA, SHARE_AREAS,
+                                                       SOURCE_STATES, SPLIT_ROLES, SUBJECTS)
+    from wama.common.services.model_coverage import class_label
+    from wama.model_manager.models import ModelTask
+
+    from .license_audit import qualifier
+    corpus = manifests()
+    report = read_report() if report is None else report
+    children = {}
+    for key, manifest in corpus.items():
+        for parent in _parents(manifest):
+            children.setdefault(parent, []).append(key)
+    tasks = dict(ModelTask.choices)
+    name_of = lambda k: (corpus.get(k) or {}).get('name') or k                     # noqa: E731
+
+    out = []
+    for key, manifest in corpus.items():
+        body, source = manifest.get('body') or {}, _source(manifest)
+        expression = license_expression(key, corpus)
+        stated, effective = qualifier(source.get('license') or ''), qualifier(expression)
+        splits = [{'name': name, 'role': split.get('role'), 'count': split.get('count'),
+                   'role_label': SPLIT_ROLES.get(split.get('role'), split.get('role')),
+                   'description': split.get('description') or ''}
+                  for name, split in (source.get('splits') or {}).items()]
+        annotations = body.get('annotations') or {}
+        fingerprint = source.get('fingerprint') or {}
+        on_share = source.get('type') == 'share'
+        area = str(source.get('ref') or '').split('/')[0] if on_share else ''
+        elsewhere = 'Dépôt public' if '://' in str(source.get('ref') or '') else 'Autre dossier'
+        # Présence : un fait DATÉ (rapport de la nuit), jamais un accès au partage.
+        presence = (report.get('present') or {}).get(key) if on_share else None
+        out.append({
+            'key': key, 'name': manifest.get('name') or key,
+            'description': manifest.get('description') or '', 'world': manifest.get('world') or '',
+            'version': source.get('version') or '', 'author': source.get('author') or '',
+            'origin': source.get('origin') or '', 'location': source.get('ref') or '',
+            'on_share': on_share, 'area': area, 'area_label': SHARE_AREAS.get(area, elsewhere),
+            'archive': source.get('archive') or '', 'present': presence,
+            'files': fingerprint.get('files'), 'bytes': fingerprint.get('bytes'),
+            'license': expression, 'q': effective, 'license_stated': source.get('license') or '',
+            'license_origin': source.get('license_origin') or '',
+            # La licence que porte l'étiquette est plus souple que celle qui vaut : à dire en clair.
+            'license_inherited': bool(_parents(manifest)) and effective['rang'] > stated['rang'],
+            'state': source.get('state') or '',
+            'state_label': SOURCE_STATES.get(source.get('state'), ''),
+            'splits': splits,
+            'uses': list(dict.fromkeys(s['role'] for s in splits if s['role'])),
+            'tasks': [{'key': t, 'label': tasks.get(t, t)} for t in body.get('tasks') or []],
+            'subjects': [{'key': s, 'label': SUBJECTS.get(s, s)} for s in body.get('subjects') or []],
+            'format': annotations.get('format') or '',
+            'classes': [{'name': c, 'label': class_label(c)} for c in annotations.get('classes') or []],
+            'personal_data': body.get('personal_data') or '',
+            'personal_data_label': PERSONAL_DATA.get(body.get('personal_data'), 'Pas encore regardé'),
+            'derived_from': [{'key': l['dataset'], 'name': name_of(l['dataset']),
+                              'count': l.get('count'), 'evidence': EVIDENCE.get(l.get('evidence'), '')}
+                             for l in body.get('derived_from') or []],
+            'derivatives': [{'key': k, 'name': name_of(k)} for k in sorted(children.get(key, []))],
+            'benchmarks': list(body.get('benchmarks') or []),
+            'trained_models': list(body.get('trained_models') or []),
+            'issues': list(body.get('issues') or []),
+        })
+    return sorted(out, key=lambda c: c['name'].lower())

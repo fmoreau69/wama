@@ -1,0 +1,43 @@
+{
+  "manifest_kind": "dataset",
+  "key": "license_plates_f8vsn",
+  "schema_version": "1.0",
+  "name": "License Plates (Roboflow)",
+  "description": "Véhicules et plaques encadrés.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://universe.roboflow.com/samrat-sahoo/license-plates-f8vsn/dataset/3"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/license_plates_f8vsn/v3",
+      "license": "cc-by-4.0",
+      "license_origin": "lue dans le data.yaml du jeu",
+      "author": "samrat-sahoo",
+      "origin": "https://universe.roboflow.com/samrat-sahoo/license-plates-f8vsn/dataset/3",
+      "version": "v3",
+      "state": "published",
+      "splits": {
+        "train": {"role": "train", "count": 245},
+        "valid": {"role": "validation", "count": 70},
+        "test": {"role": "test", "count": 35}
+      },
+      "fingerprint": {
+        "files": 705,
+        "bytes": 10683091,
+        "listing_sha256": "6c4c0d345298a657980476db5eff6cc011d1c2c6c27af170247a82a8c7669a8b"
+      }
+    },
+    "tasks": ["detect"],
+    "subjects": ["license plate", "vehicle"],
+    "annotations": {"format": "yolo", "classes": ["license-plate", "vehicle"]},
+    "personal_data": "possible",
+    "issues": [
+      "108 de ses 350 photos se retrouvent dans License Plate Recognition, dont 22 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    ]
+  }
+}

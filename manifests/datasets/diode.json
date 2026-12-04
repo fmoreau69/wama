@@ -1,0 +1,39 @@
+{
+  "manifest_kind": "dataset",
+  "key": "diode",
+  "schema_version": "1.0",
+  "name": "DIODE (validation)",
+  "description": "Intérieurs et extérieurs dont la profondeur a été mesurée au laser, en mètres.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://diode-dataset.org/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/diode/v1",
+      "license": "mit",
+      "license_origin": "section License de la page du jeu",
+      "license_url": "https://diode-dataset.org/",
+      "author": "I. Vasiljevic et al.",
+      "origin": "https://diode-dataset.org/",
+      "version": "v1",
+      "archive": "archives/diode/v1",
+      "state": "published",
+      "splits": {"val": {"role": "test", "count": 771, "description": "325 intérieurs, 446 extérieurs"}},
+      "fingerprint": {
+        "files": 2324,
+        "bytes": 6406685317,
+        "listing_sha256": "97d6fcd21712eed6824becd08c96433e338c4ddae03d2d1aa09caaa886e0ddc2"
+      }
+    },
+    "tasks": ["depth-estimation"],
+    "subjects": ["scene"],
+    "annotations": {"format": "diode", "classes": []},
+    "personal_data": "possible",
+    "benchmarks": ["depth_diode_val_v1"]
+  }
+}
