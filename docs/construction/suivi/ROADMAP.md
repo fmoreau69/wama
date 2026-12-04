@@ -5315,7 +5315,9 @@ sont souvent les mêmes »*) ; puis B.
       « Inverser ». ⚠ Éprouvé : vraies photos annotées, vraie qualification, vrai floutage, vrai modèle de
       langue, et de bout en bout sur deux vraies vidéos (2026-12-04, extraits de 5 s, code de l'arbre) : « toutes les
       personnes sauf celle en rouge » ne laisse nette que la personne en rouge, « tous les visages sauf celui de Paul »
-      floute tout en le disant. Cet essai a trouvé deux défauts plus anciens, corrigés :
+      floute tout en le disant, « tous les visages sauf celui du premier plan » laisse nettes les TROIS personnes
+      mesurées entre 2,1 et 2,8 m (le premier plan est une mesure, pas une seule personne ; pour une seule : « sauf le
+      plus proche »). Cet essai a trouvé deux défauts plus anciens, corrigés :
       · **une consigne déjà comprise était retraduite du français** — « car » (la voiture) devenait « because », que
         SAM3 cherchait : depuis le 2026-11-25, « les voitures » pouvait ne rien flouter (`already_english`) ;
       · rien de retenu à flouter sur une vidéo faisait échouer l'étape (`by_frame`, prolongement des objets).
