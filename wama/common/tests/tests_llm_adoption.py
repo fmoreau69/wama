@@ -27,7 +27,7 @@ from ..utils import llm_utils
 AIDES = (
     ('generate_meeting_summary', {'text': 'du texte'}),
     ('verify_text_coherence', {'text': 'du texte'}),
-    ('analyze_segments_coherence', {'segments': [{'index': 0, 'text': 'phrase'}]}),
+    ('propose_edits', {'units': ['une phrase'], 'instruction': 'raccourcis'}),
     ('suggest_speaker_names', {'segments': [{'speaker_id': 'SPEAKER_00', 'text': 'bonjour'}]}),
     ('generate_structured_summary', {'text': 'du texte'}),
 )

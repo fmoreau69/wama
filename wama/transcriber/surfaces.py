@@ -98,7 +98,9 @@ register_surface(Surface(
                      {'title': 'Document', 'fields': ['title', 'meeting_date'], 'facts': 'facts'},
                      zone='panel'),
            BrickSlot('speakers', 'speaker_names', 0, 11, 1, 6,
-                     {'setting': 'speaker_map', 'suggest': 'suggest_speakers'}, zone='panel')),
+                     {'setting': 'speaker_map', 'suggest': 'suggest_speakers'}, zone='panel'),
+           # Les passages que le contrôle de cohérence signale, à accepter ou écarter un à un.
+           BrickSlot('proposals', 'text_proposals', 0, 17, 1, 10, zone='panel')),
     reads={'audio': 'audio', 'latest': 'segments_json'},
     documents=('latest',),
     edits='corrected_segments_json', validate=validate_segments,

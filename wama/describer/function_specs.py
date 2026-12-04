@@ -21,8 +21,9 @@ applications doivent fonctionner en pipeline ». CINQ process, selon la nature d
     OPTIONNEL, interrupteur `generate_summary`. (Jusqu'au 2026-10-13 le compte-rendu était un
     STYLE de description, rédigé par chaque backend à la place de la description : il est un type
     de résumé, comme au transcriber — migration 0016.)
-  • `coherence`  — la description → score, remarques, version proposée (LLM). OPTIONNEL,
-    interrupteur `verify_coherence`.
+  • `coherence`  — la description → score, remarques, passages à revoir (LLM). OPTIONNEL,
+    interrupteur `verify_coherence`. Chaque passage s'accepte ou s'écarte dans la page « Corriger
+    le texte » (`surfaces.py`, 2026-12-04).
 
 Ce que la séparation apporte : changer le style ou le modèle de langage ne réécoute plus l'audio
 ni ne relégende la vidéo ; un résumé ou une cohérence en échec se VOIT sur la card et se rejoue
@@ -153,8 +154,8 @@ register(FunctionSpec(
 
 register(FunctionSpec(
     key='describer.coherence', name='Describer — vérifier la cohérence',
-    description="Note la cohérence de la description, relève ses anomalies et propose une "
-                "version corrigée (LLM).",
+    description="Note la cohérence de la description, relève ses anomalies et propose des "
+                "modifications, passage par passage (LLM).",
     category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['text', 'llm'],
     inputs=[PortSpec('description', 'document', description="La description à vérifier."), _CONTEXT],
@@ -167,6 +168,8 @@ register(FunctionSpec(
 #: (`process_runs._watched_changed`).
 #: `watched` : les champs HORS schéma — le fichier d'entrée. Les RÉGLAGES déclarent eux-mêmes ce
 #: qu'ils périment (`Param.stales`, params.py) ; `PIPELINE.watched_of(spec)` réunit les deux.
+#: La description CORRIGÉE à la main (page « Corriger le texte », 2026-12-04) périme le résumé et la
+#: cohérence, qui la lisent — sans les rejouer.
 #: `gpu` : tous — la description, le résumé et la cohérence passent par un modèle de langage
 #: (Ollama hôte, sur la carte), que la file GPU sérialise (`ProcessSpec.gpu`).
 #: La COUPE (`cut_inputs`, `ROUTE §10.7.14 ⑱`, 2026-12-01) : la parole et les images-clés ne
@@ -184,11 +187,11 @@ PIPELINE = register_app_pipeline(_APP, (
                 eta='describer.workers:describe_eta',
                 result=f'{_SELF}:description_text', cut_inputs=('work_file',)),
     ProcessSpec('summarize', label='Résumé', depends_on=('describe',), degree=OPTIONAL,
-                toggle='generate_summary', watched=('context_document',), gpu=True, share=1,
+                toggle='generate_summary', watched=('context_document', 'result_text'), gpu=True, share=1,
                 eta='describer.workers:summarize_eta', result=f'{_SELF}:summary_text',
                 result_format='markdown'),
     ProcessSpec('coherence', label='Cohérence', depends_on=('describe',), degree=OPTIONAL,
-                toggle='verify_coherence', watched=('context_document',), gpu=True, share=1,
+                toggle='verify_coherence', watched=('context_document', 'result_text'), gpu=True, share=1,
                 eta='describer.workers:coherence_eta', result=f'{_SELF}:coherence_report', result_format='coherence'),
 ), label='Describer — transcription, images-clés, description, résumé, cohérence',
    source_ref='describer.function_specs:PIPELINE',

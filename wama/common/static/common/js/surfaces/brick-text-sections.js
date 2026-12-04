@@ -14,6 +14,9 @@
  * `<textarea>`, dont l'historique commun laisse Ctrl+Z à la pile native du navigateur —
  * `wama-history.js`) ; une rafale de frappe = un cran (`ctx.edit(fn, {burst: true})`), quitter
  * une section ferme la rafale. C'est la règle de la page de correction du Transcriber.
+ *
+ * Par le bus : elle DIT la section où l'on travaille (`section` — `{start, end, title}`, places dans
+ * le texte, 2026-12-04) et MONTRE un passage qu'une autre brique désigne (`passage` — `{start, end}`).
  */
 (function (global) {
     'use strict';
@@ -146,6 +149,36 @@
             if (!ev.clipboardData) return;
             ev.preventDefault();
             document.execCommand('insertText', false, ev.clipboardData.getData('text/plain'));
+        });
+        /** Où la section `i` commence dans le texte. */
+        function startOf(chunks, i) {
+            return chunks.slice(0, i).reduce(function (n, chunk) { return n + chunk.length; }, 0);
+        }
+        list.addEventListener('focusin', function (ev) {
+            var el = ev.target.closest('.wama-section-text');
+            if (!el) return;
+            var chunks = split(ctx.value()), i = Number(el.dataset.i), start = startOf(chunks, i);
+            ctx.emit('section', { start: start, end: start + (chunks[i] || '').length,
+                                  title: (chunks[i] || '').split('\n')[0].replace(/^#+\s*/, '').trim() });
+        });
+        ctx.on('passage', function (p) {
+            if (typeof ctx.value() !== 'string') return;
+            var chunks = split(ctx.value());
+            for (var i = 0, at = 0; i < chunks.length; at += chunks[i].length, i++) {
+                if (p.start >= at + chunks[i].length) continue;
+                var el = list.querySelector('.wama-section-text[data-i="' + i + '"]');
+                var node = el && el.firstChild;
+                if (!node || node.nodeType !== 3) { if (el) el.scrollIntoView({ block: 'center' }); return; }
+                var r = document.createRange();
+                r.setStart(node, Math.min(p.start - at, node.length));
+                r.setEnd(node, Math.min(p.end - at, node.length));
+                var sel = global.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(r);
+                var box = r.getBoundingClientRect(), frame = body.getBoundingClientRect();
+                body.scrollTop += box.top - frame.top - body.clientHeight / 2;
+                return;
+            }
         });
         list.addEventListener('focusout', function () {
             ctx.history.endBurst();

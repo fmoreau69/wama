@@ -109,6 +109,15 @@ def make_playback_copy_task(rel):
     return make_playback_copy(rel)
 
 
+@shared_task(name='common.propose_text_edits')
+def propose_text_edits_task(surface_id, pk, field, instruction, start=None, end=None):
+    """Une consigne donnée dans une page d'édition, devenue propositions (`text_proposals`,
+    2026-12-04). Modèle de langage local : la file GPU, devant les passes de fond — l'utilisateur
+    attend devant la page."""
+    from wama.common.services import text_proposals
+    return text_proposals.run_request(surface_id, pk, field, instruction, start, end)
+
+
 @shared_task(name='common.place_outputs')
 def place_outputs_task(app_label, model_name, pk):
     """Dépose les sorties d'une card auprès de son fichier d'entrée (`output_placement`, 2026-12-02).

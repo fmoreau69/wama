@@ -90,7 +90,8 @@ class _Cards(TestCase):
     def _check(self, text, **kwargs):
         self.contexts.append(kwargs.get('context') or '')
         self.checks.append(text)
-        return {'score': 90, 'notes': ['fine'], 'suggestion': ''}
+        return {'score': 90, 'notes': ['fine'], 'suggestion': '', 'proposals': [
+            {'at': 0, 'passage': text[:5], 'replacement': 'Other', 'reason': 'r', 'severity': 'warn'}]}
 
     def _meeting(self, text, **kwargs):
         self.contexts.append(kwargs.get('context') or '')
@@ -161,6 +162,9 @@ class AudioCardRunTest(_Cards):
         self.assertEqual('hello everyone', card.transcript)
         self.assertIn('hello everyone', card.result_text)
         self.assertEqual(('a greeting', 90), (card.summary, card.coherence_score))
+        from wama.common.services import text_proposals
+        self.assertEqual(['coherence'], [r['source'] for r in text_proposals.open_rows(card, card.result_text)],
+                         'what the check proposes is there to be accepted, one passage at a time')
         self.assertIsNone(process_runs.line(card), 'a pipeline card has no « main » line')
 
     def test_changing_the_language_model_does_not_listen_to_the_audio_again(self):

@@ -391,7 +391,9 @@ document.addEventListener('DOMContentLoaded', function () {
   // `#settingsModal`, `saveSettings` et la mise à jour de la card champ par champ vivaient ici).
   // La modale est GÉNÉRÉE du schéma à chaque ouverture ; ce qui reste propre au transcriber est
   // DÉCLARÉ en crochets :
-  //   - les valeurs viennent des data-* du ⚙ (la card les porte toutes) — le select du modèle se
+  //   - les valeurs viennent des data-* du ⚙ (la card les porte toutes), par LE lecteur commun
+  //     (`WamaInspector.gearValues`, 2026-12-04 : la liste écrite ici oubliait les réglages ajoutés
+  //     depuis, et « Enregistrer » les remettait à leur défaut) — le select du modèle se
   //     remplit du catalogue par la brique et resélectionne la valeur de la card (F4b ⑦ : le
   //     crochet `decorate` qui recopiait les moteurs du volet est retiré) ;
   //   - `onSaved` re-rend la card depuis le serveur (plus de réécriture à la main de ses champs),
@@ -402,25 +404,14 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     const id = btn.dataset.id;
-    const values = {
-      backend: btn.dataset.backend || 'auto',
-      hotwords: btn.dataset.hotwords || '',
-      preprocess_audio: btn.dataset.preprocessAudio === 'true',
-      level_speech: btn.dataset.levelSpeech === 'true',
-      vad_mode: btn.dataset.vadMode || 'auto',
-      language_mode: btn.dataset.languageMode || 'auto',
-      enable_diarization: btn.dataset.enableDiarization !== 'false',
-      diarization_model: btn.dataset.diarizationModel || 'speaker-diarization-3.1',
-      generate_summary: btn.dataset.generateSummary === 'true',
-      summary_type: btn.dataset.summaryType || 'structured',
-      verify_coherence: btn.dataset.verifyCoherence === 'true',
-    };
+    const schema = window.WAMA_TRANSCRIBER_SCHEMA;
     return WamaParams.settingsModal({
       id: id,
       title: 'Paramètres de transcription',
       titleIcon: 'fa-cog',
-      schema: window.WAMA_TRANSCRIBER_SCHEMA,
-      values: values,
+      schema: schema,
+      values: WamaInspector.gearValues(btn.closest('.wama-card') || btn,
+                                       schema.map(function (p) { return p.name; })),
       formClass: 'transcriber-settings-form',
       footerTplId: 'transcriberSettingsFooterTpl',
       saveUrl: getUrl(config.settingsUrlTemplate, id),

@@ -4667,8 +4667,11 @@ def get_file_marks(user, file_path: str, track: str = '', start: float = None,
 # champ ajouté. La route est LUE (`route_variants`, jamais supposée — leçon `stop` vs `cancel`).
 def _refus_app(user, app: str):
     """`None` si l'utilisateur peut AGIR dans cette app, sinon le dict d'erreur à renvoyer."""
-    if refusal := _signed_in_refusal(user, "Écriture"):
-        return refusal
+    return _signed_in_refusal(user, "Écriture") or _app_closed(user, app)
+
+
+def _app_closed(user, app: str):
+    """`None` si cette app est ouverte à `user`, sinon le dict d'erreur — la garde d'une LECTURE."""
     from wama.accounts.permissions import accessible, all_gated_apps
     # Une app hors périmètre gardé n'a pas de politique : on ne l'invente pas, on laisse
     # l'ownership de la vue trancher. Une app de bac à sable est gardée par LA décision commune
@@ -4908,6 +4911,133 @@ def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
         return failure
     return {'task_id': payload.get('task_id'), 'status': 'started', 'app': app,
             'origin_id': payload.get('id'), 'process': process}
+
+
+# Les PROPOSITIONS faites sur le texte d'une card (2026-12-04, `services/text_proposals`) : les trois
+# outils passent par les routes de la page d'édition — même garde, même version gardée, même verrou.
+# La garde d'app se pose AVANT : `_app_closed` pour lire, `_refus_app` pour écrire.
+def _text_page(user, app: str, pk, what: str, route: str, **call):
+    """(échec, None) ou (None, réponse) d'une route de la page qui montre les propositions de `app`."""
+    from django.http import Http404
+    from wama.common.surfaces import surfaces_of
+    found = next((s for s in surfaces_of(app) if s.proposes), None)
+    if found is None:
+        return {'error': f"L'app '{app}' n'a pas de page où un texte se corrige par propositions."}, None
+    try:
+        status_code, payload = _route_view(user, f'common:{route}', [app, found.key, pk],
+                                           json_body=True, **call)
+    except Http404:
+        status_code, payload = 404, {}
+    failure = _verdict(status_code, payload, f"{what} de {app}#{pk}")
+    return (failure, None) if failure else (None, payload or {})
+
+
+@tool_effect(READ)
+def list_text_proposals(user, app: str, pk: int) -> dict:
+    """
+    List the changes PROPOSED on the text of one of the user's items (a transcription, a document
+    read by the Reader, a description), passage by passage, and the state of the last request.
+
+    They come from the coherence check, from a second reading, or from `request_text_changes`. A
+    proposal without a replacement only flags a doubtful passage: the user corrects it.
+
+    Args:
+        app: app id the item belongs to (transcriber, reader, describer…).
+        pk:  item id.
+
+    Returns:
+        {"proposals": [{"id", "passage", "replacement", "reason", "source_label"}], "total",
+         "request", "page": url of the edit page} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app):
+        return refusal
+    failure, payload = _text_page(user, app, pk, 'Propositions', 'surface_proposals', method='get')
+    if failure:
+        return failure
+    failure, page = _text_page(user, app, pk, 'Lecture du texte', 'surface_data', method='get')
+    if failure:
+        return failure
+    from wama.common.services.text_proposals import pending
+    from wama.common.surfaces import surfaces_of
+    key = next(s.key for s in surfaces_of(app) if s.proposes)
+    left = [p for p in payload['proposals'] if pending(page['value'], p)]
+    return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label')}
+                          for p in left[:40]],
+            'total': len(left), 'request': payload.get('request') or {},
+            'page': f'/common/surface/{app}/{key}/{pk}/'}
+
+
+@tool_effect(WRITE, approval='Trancher les modifications proposées sur le texte')
+def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict:
+    """
+    Accept or reject proposed changes on the text of one of the user's items — only those the user
+    chose. `list_text_proposals` gives their ids.
+
+    Accepting writes the corrected version of the text; the previous one stays in the item's versions.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        accept: ids of the proposals to apply.
+        reject: ids of the proposals to set aside.
+
+    Returns:
+        {"accepted": [ids], "rejected": count, "app", "id"} or {"error"}
+    """
+    from wama.common.services import text_proposals
+    from wama.common.surfaces import surfaces_of
+    try:
+        wanted = _ids_list(accept, 'accept') if accept else []
+        refused = _ids_list(reject, 'reject') if reject else []
+    except ValueError as e:
+        return {'error': str(e)}
+    if not wanted and not refused:
+        return _signed_in_refusal(user, "Décision") or {'error': "Indiquer les propositions à accepter ou à écarter."}
+    if refusal := _refus_app(user, app):
+        return refusal
+    done, rejected = [], 0
+    if wanted:
+        failure, page = _text_page(user, app, pk, 'Lecture du texte', 'surface_data', method='get')
+        if failure:
+            return failure
+        found = next(s for s in surfaces_of(app) if s.proposes)
+        value, done = text_proposals.accept(found.model_class().objects.get(pk=pk), page['value'], wanted)
+        if not done:
+            return {'error': "Aucune de ces propositions ne s'applique encore au texte."}
+        failure, _saved = _text_page(user, app, pk, 'Enregistrement', 'surface_save',
+                                     data={'value': value, 'base': page.get('token')})
+        if failure:
+            return failure
+    if refused:
+        failure, payload = _text_page(user, app, pk, 'Refus', 'surface_proposals',
+                                      data={'action': 'reject', 'ids': refused})
+        if failure:
+            return failure
+        rejected = payload.get('changed') or 0
+    return {'accepted': sorted(done), 'rejected': rejected, 'app': app, 'id': pk}
+
+
+@tool_effect(WRITE)
+def request_text_changes(user, app: str, pk: int, instruction: str) -> dict:
+    """
+    Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
+    budget ». Nothing is written: the changes become proposals the user accepts one by one.
+
+    It runs in the background with a local model; read the result with `list_text_proposals`.
+
+    Args:
+        app:         app id the item belongs to.
+        pk:          item id.
+        instruction: what to change, in the user's words.
+
+    Returns:
+        {"request": {"state"}, "app", "id"} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    failure, payload = _text_page(user, app, pk, 'Demande', 'surface_proposals',
+                                  data={'action': 'ask', 'instruction': instruction})
+    return failure or {'request': payload.get('request') or {}, 'app': app, 'id': pk}
 
 
 # Les gestes d'un LOT (2026-11-02, demande de Fabien : « dans la foulée ») : ce que la fabrique
@@ -6948,6 +7078,9 @@ TOOL_REGISTRY = {
     'stop_item':        stop_item,
     'update_item_settings': update_item_settings,
     'start_process_on_items': start_process_on_items,
+    'list_text_proposals':    list_text_proposals,
+    'decide_text_proposals':  decide_text_proposals,
+    'request_text_changes':   request_text_changes,
     'clear_my_queue':   clear_my_queue,
     # Les gestes d'un LOT (2026-11-02) : ceux de la card mère, par la vue que le bouton poste.
     'launch_batch':          launch_batch,
@@ -7196,6 +7329,10 @@ TOOL_APP_OVERRIDE = {
     # `add_to_media_library` : le fil le lit comme « l'utilisateur se sert de WAMA »
     # (`conversation_store`).
     'start_process_on_items': None,
+    # Les propositions sur un texte (2026-12-04) : transverses, gardées dans leurs corps (`_refus_app`).
+    'list_text_proposals': None,
+    'decide_text_proposals': None,
+    'request_text_changes': None,
     # Une étape lancée sur toutes les cards d'un LOT (2026-11-18) : même forme de nom, même garde
     # dans son corps (`_batch_write_refusal`).
     'start_process_on_batch': None,

@@ -1307,6 +1307,21 @@ MECHANISMS = (
               standalone="INTENTION CONSIGNÉE, pas une brique morte (ROADMAP §16.5) : le 3ᵉ "
                          "étage de l'échelle des signaux — la MESURE INTERNE — est vide, et ce "
                          "juge l'attend. Mesuré le 2026-09-19 : 0 consommateur, bench compris"),
+    Mechanism('text_proposals', "Propositions sur un texte, passage par passage",
+              "Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple signalement) et "
+              "pourquoi (2026-12-04). Trois producteurs : le contrôle de cohérence (tout le texte, par "
+              "tronçons), une seconde lecture indépendante (`changes`), une consigne donnée dans la page "
+              "(« raccourcis cette section »). La brique `text_proposals` d'une page d'édition les montre "
+              "à côté du texte : accepter est un geste d'édition — annulable, enregistré dans la version "
+              "corrigée, jamais dans le texte d'origine. Retrouvée par son passage quand le texte bouge "
+              "(jumelle JS tenue égale par les tests) ; texte simple ou segments datés. Trois outils pour "
+              "l'assistant, par les routes de la page",
+              'wama/common/services/text_proposals.py',
+              'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.6',
+              annexes=('wama/common/static/common/js/wama-text-proposals.js',
+                       'wama/common/static/common/js/surfaces/brick-text-proposals.js',
+                       'wama/common/tests/tests_text_proposals.py'),
+              depends_on=('item_revisions',)),
     Mechanism('divergence', 'Divergence inter-systèmes',
               "Désaccord entre deux sorties du même travail — signal objectif, sans avis de modèle",
               'wama/common/services/divergence.py',

@@ -933,6 +933,8 @@ if ENABLE_CELERY:
         # Propositions de souvenirs en fin d'échange (2026-12-01, `WAMA_HARNESS §9` E2) : le modèle
         # de conversation du compte peut être local — même carte, même palier que la passe ci-dessus.
         'common.propose_thread_memories': {'queue': 'gpu', 'priority': _prio('_memory_reindex')},
+        # Consigne donnée dans une page d'édition (2026-12-04, `text_proposals`) : même carte.
+        'common.propose_text_edits': {'queue': 'gpu', 'priority': _prio('_text_proposals')},
         # Indexation des médias de la file par contenu (2026-10-19, `WAMA_MEMORY §7sexies`) : même
         # carte, même règle — sérialisée derrière les traitements, au palier le plus bas.
         'common.index_media': {'queue': 'gpu', 'priority': _prio('_media_index')},

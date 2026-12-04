@@ -82,7 +82,7 @@ SETTINGS_FIELDS = ('backend', 'hotwords', 'clean_mode', 'preprocess_audio', 'lev
                    'vad_mode',
                    'language_mode',
                    'enable_diarization', 'diarization_model',
-                   'generate_summary', 'summary_type', 'verify_coherence',
+                   'generate_summary', 'summary_type', 'verify_coherence', 'coherence_rewording',
                    'temperature', 'max_tokens')
 #: Réglages d'UN élément seulement (le document de sortie : titre, date, noms des intervenants —
 #: page de correction, 2026-10-21) : la route d'un élément les écrit, celle d'un lot jamais.

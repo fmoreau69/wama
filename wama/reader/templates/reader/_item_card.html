@@ -120,6 +120,9 @@ boucle.{% endcomment %}
           <i class="fas fa-cog"></i>
         </button>
         {% include 'common/_cycle_button.html' with id=elem.id status=elem.shown_state|default:elem.status %}
+        {% comment %}✎ ÉDITER (2026-12-04) : la page de ce que la card a lu — sa partition, ou son
+        texte et les modifications proposées. Une card ne tient jamais les deux.{% endcomment %}
+        {% if elem.status == 'SUCCESS' %}{% if elem.score_file %}{% surface_button 'reader' 'score' elem %}{% else %}{% surface_button 'reader' 'text' elem %}{% endif %}{% endif %}
         {% comment %}`json` n'est offert que si l'elem porte un `raw_result` : la DÉCLARATION
         (`export_formats` au catalogue) dit ce que l'app sait EXPORTER, l'ITEM dit ce qu'il A —
         règle DÉCLARÉE par l'app (`register_export_availability`, apps.py), lue par ce bouton

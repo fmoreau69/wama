@@ -39,6 +39,7 @@ PARAMS = derive_from_model(
         "generate_summary",
         "summary_type",
         "verify_coherence",
+        "coherence_rewording",
         # Le document de sortie (2026-10-21, page de correction devenue SURFACE — décision de
         # Fabien : des réglages de la card, rendus sur la surface par la brique « Réglages de
         # l'élément ») : titre, date, noms des intervenants. Contexte `surface` SEUL : ni la
@@ -198,7 +199,14 @@ PARAMS = derive_from_model(
         "verify_coherence": dict(
             chip=True, chip_label="Cohérence",label="Vérifier la cohérence", icon="fa-check-double",
             dom_id={"panel": "globalVerifyCoherence", "item": "settingsVerifyCoherence"},
-            help="Score + correction proposée côte à côte"),
+            help="Relit toute la transcription : un score, des remarques, et les passages douteux, "
+                 "à revoir un à un dans la page de correction."),
+        "coherence_rewording": dict(
+            label="Proposer des reformulations", icon="fa-pen-nib", show_if="verify_coherence",
+            help="À cocher pour une réunion ou un compte rendu : chaque passage est proposé corrigé, "
+                 "à accepter ou à écarter. Décoché (entretien, verbatim) : les passages douteux sont "
+                 "signalés, rien n'est reformulé.",
+            stales=("coherence",)),
         "title": dict(type="text", label="Titre du document", icon="fa-heading",
                       contexts=("surface",), help="ex. Réunion projet WAMA"),
         "meeting_date": dict(label="Date", icon="fa-calendar", contexts=("surface",)),

@@ -417,7 +417,8 @@ Clavier-first (Whispurge). Sauvegarde → texte/segments corrigés → ré-expor
    2026-10-29 (`WamaKeys.register`, `wama/common/static/common/js/wama-keys.js:1-3` ; noté le 2026-10-31).
 3. **Confiance** (mot/segment) — déjà la source de la heatmap 2a.
 4. **Guidage** (slider rigueur + hésitations/silences/redondances) en suggestions accept/reject
-   (règles FR + gaps de segments + LLM).
+   (règles FR + gaps de segments + LLM). → **🔄 2026-12-04 : l'accept/reject est LIVRÉ** (brique
+   commune, §8.6) ; ⏳ le curseur de rigueur et les règles sur les silences et les hésitations.
 5. (option) export **.rtr/Sonal**.
 
 > Performance : signaux gratuits (confiance) d'abord ; LLM par-segment en 1 passe à la demande ;
@@ -429,8 +430,10 @@ Clavier-first (Whispurge). Sauvegarde → texte/segments corrigés → ré-expor
 
 ### 8.1 Constat (ancré dans le code, pas une hypothèse)
 
-`analyze_segments_coherence` (`wama/common/utils/llm_utils.py` — ancre symbolique, les numéros de
-ligne de ce module dérivent) demande au LLM de signaler :
+> ✅ *Corrigé le 2026-12-04 (§8.6) : un seul contrôle, qui ne réécrit plus rien et qui, sur un
+> verbatim, ne fait que signaler. Ce constat et §8.2 disent pourquoi.*
+
+`analyze_segments_coherence` (retirée, `REMOVAL_LEDGER R283`) demandait au LLM de signaler :
 « répétitions, phrases tronquées/incomplètes, hallucinations, **incohérences sémantiques**, mots
 douteux ». Sur un **entretien**, répétitions + phrases tronquées + incohérences sémantiques sont la
 définition même de la parole réelle : le guidage signale donc systématiquement ce qu'il faut
@@ -523,6 +526,30 @@ par catégorie).
 ⚠ Le contrat de `common/prompt_skills/` est explicitement « enrichissement de prompt génératif,
 sortie = le prompt enrichi seul » : un skill de contrôle qualité **n'y entre pas tel quel** — le
 traiter comme un `kind` distinct plutôt que de le faire rentrer au chausse-pied.
+
+### 8.6 Les propositions, passage par passage (2026-12-04)
+
+Relevé par Fabien : la version corrigée était coupée, et rien ne permettait de l'appliquer. Mesuré
+sur la base : 17 transcriptions vérifiées sur 25 dépassent les 6 000 caractères lus, et la version
+proposée couvrait 1 à 19 % des 14 plus longues.
+
+- **Tout le texte est lu**, par tronçons à cheval. Chaque remarque devient une PROPOSITION : un
+  passage exact, son remplacement, la raison (`common/services/text_proposals.py`). Une remarque
+  dont le passage ne se retrouve pas dans le texte est écartée.
+- **Le verbatim est protégé** (décision de Fabien) : le réglage « Proposer des reformulations »
+  (`coherence_rewording`) est **coupé par défaut** — l'IA signale des passages douteux et ne propose
+  aucune réécriture. Il s'active pour une réunion. C'est la colonne « Réécriture LLM » de §8.4,
+  devenue un réglage qu'un profil pourra poser.
+- **Accepter est une frappe** : annulable, enregistrée dans la version corrigée
+  (`corrected_segments_json`) ; les segments de la reconnaissance vocale ne changent jamais.
+- **La page prend aussi une consigne** (« raccourcis », « vouvoie ») sur la sélection ou tout le
+  texte ; un modèle LOCAL y répond en propositions.
+
+Essayé avec le modèle local sur deux transcriptions de 10 à 12 000 caractères : toutes les
+propositions se retrouvent dans le texte, réparties du début à la fin ; avec reformulation 14 et 11
+(19 à 66 s), en verbatim 5 et 5 signalements sans remplacement (9 à 11 s). Leur JUSTESSE n'est pas
+mesurée. §8.2 tient : ce contrôle ne lit que le texte ; le signal ancré dans l'audio (§8.3) reste à
+brancher, et sa place est la même liste (source `second_reading`).
 
 ### 8.5 Protocole de mesure (cas de test à 4 fichiers)
 
@@ -629,6 +656,20 @@ Chaque segment y a sa couleur : vert, orange ou rouge. Si la vérification de co
 demandée, la couleur vient de l'IA et le survol affiche sa remarque ; sinon, elle vient de la
 confiance de la reconnaissance vocale. Un clic sur une zone y place la lecture et sélectionne le
 segment.
+
+### 9.2bis Les propositions
+
+Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
+relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
+remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
+accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
+passage à réécouter : à vous de le corriger. Par défaut l'IA ne fait que signaler ; pour qu'elle
+propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des
+reformulations** dans les réglages de la card.
+
+Sous la liste, vous pouvez demander une modification (« corrige les noms propres ») : la réponse
+arrive en propositions, rien n'est écrit sans votre accord. La transcription d'origine reste
+intacte.
 
 ### 9.3 Enregistrer, terminer
 

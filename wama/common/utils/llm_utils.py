@@ -1153,6 +1153,65 @@ def generate_meeting_summary(
     return '\n'.join(lines)
 
 
+#: Combien de caractères une relecture donne au modèle à la fois — le texte ENTIER est lu, morceau
+#: après morceau (jusqu'au 2026-12-04 il était coupé à 6 000 caractères, et le score d'un long
+#: entretien ne jugeait que son début).
+REVIEW_CHUNK = 4000
+#: Ce que le modèle voit du morceau précédent, pour ne pas prendre une phrase coupée pour un défaut.
+REVIEW_OVERLAP = 400
+#: Remarques générales gardées sur un texte entier : au-delà, ce sont les passages qui disent tout.
+MAX_REVIEW_NOTES = 12
+
+#: CE QUI EST UN DÉFAUT, selon qu'on peut reformuler ou non (`TRANSCRIBER_CORRECTION §8.4`). Un
+#: verbatim garde ses hésitations, répétitions et phrases inachevées : ce sont des données.
+_REWORDING_RULE = (
+    "Pour chaque passage à corriger (mot manifestement faux, répétition, phrase tronquée, "
+    "incohérence, changement de langue inattendu), propose la correction la PLUS COURTE possible : "
+    "seulement les mots à changer, jamais une phrase déjà correcte.")
+_VERBATIM_RULE = (
+    "C'est un VERBATIM : les hésitations, répétitions, phrases inachevées et maladresses sont de la "
+    "vraie parole, elles ne sont PAS des défauts. N'en signale aucune et ne propose AUCUNE "
+    "reformulation. Signale SEULEMENT les passages probablement mal entendus : un mot qui n'a aucun "
+    "sens à cet endroit, un nom ou un sigle douteux, un changement de langue inattendu, les mêmes "
+    "mots répétés en boucle sans fin.")
+
+
+def review_chunks(text: str, size: int = REVIEW_CHUNK) -> list:
+    """`[(place, morceau)]` : le texte entier, coupé entre deux lignes — une ligne plus longue que
+    `size` l'est après une phrase, à défaut après un mot. Rien ne se perd : mis bout à bout, les
+    morceaux SONT le texte."""
+    chunks, place = [], 0
+    while place < len(text):
+        end = min(len(text), place + size)
+        if end < len(text):
+            window = text[place:end]
+            cut = max(window.rfind('\n') + 1, 0)
+            if cut < size // 4:
+                cut = max((m.end() for m in re.finditer(r'[.!?…]\s+', window)), default=0)
+            if cut < size // 4:
+                cut = window.rfind(' ') + 1
+            end = place + (cut or len(window))
+        chunks.append((place, text[place:end]))
+        place = end
+    return chunks
+
+
+def _json_answer(messages, what: str, **call):
+    """Le JSON que rend le modèle, `{}` s'il n'en rend pas — un nouvel essai sur une réponse vide ou
+    illisible (intermittence d'Ollama). `think=False` : une sortie JSON n'a pas de raisonnement à
+    payer sur son budget (réponses vides des modèles « thinking »). Rend `(données, erreur)`."""
+    error = None
+    for _ in range(2):
+        answer, error = llm_chat(messages, think=False, num_predict=4096, **call)
+        if answer:
+            data = extract_json_from_llm(answer)
+            if data:
+                return data, None
+            error = 'réponse illisible'
+    logger.warning(f"[llm_utils] {what}: {error or 'réponse vide'}")
+    return {}, error or 'réponse vide'
+
+
 def verify_text_coherence(
     text: str,
     content_hint: str = 'transcription',
@@ -1163,24 +1222,32 @@ def verify_text_coherence(
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
     context: str = '',
+    rewording: bool = True,
+    on_part=None,
 ) -> dict:
     """
-    Verify text coherence and suggest corrections.
+    Relit un texte ENTIER et propose des corrections PASSAGE PAR PASSAGE.
 
     Args:
-        text:         Source text to verify (truncated to ~6000 chars).
-        content_hint: 'transcription' | 'description' | 'audio' | 'video' | 'image' | 'text'
+        text:         Le texte, sans limite de longueur : il est lu par morceaux (`review_chunks`).
+        content_hint: 'transcription' | 'description' | 'audio' | 'video' | 'image' | 'text' | 'meeting'
         language:     'fr' | 'en'
         model:        Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
         provider:     Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
+        rewording:    `False` : un verbatim — les passages douteux sont SIGNALÉS, aucun remplacement
+                      n'est proposé.
+        on_part:      `on_part(lus, total)` après chaque morceau.
 
     Returns:
         {
-            "score":      int (0-100),
-            "notes":      [str, ...],   # detected issues (empty list if none)
-            "suggestion": str,          # corrected text (identical to input if score >= 85)
+            "score":      int (0-100),  # moyenne des morceaux, pondérée par leur longueur
+            "notes":      [str, ...],   # remarques générales (empty list if none)
+            "proposals":  [dict, ...],  # `text_proposals.proposal`, `at` = place dans `text`
+            "suggestion": str,          # le texte entier, propositions appliquées
         }
+    Lève `RuntimeError` si AUCUN morceau n'a pu être relu ; un morceau perdu est dit dans les notes.
     """
+    from wama.common.services import text_proposals
     content_labels = {
         'transcription': 'transcription audio',
         'description':   'description de contenu',
@@ -1192,57 +1259,62 @@ def verify_text_coherence(
     }
     label = content_labels.get(content_hint, 'texte')
     lang_label = "en français" if language == 'fr' else "in English"
-
-    truncated = text[:6000] + ('…' if len(text) > 6000 else '')
-
-    messages = [
-        {
-            "role": "system",
-            "content": (
+    replacement_key = ('"replacement": ce qui remplace ce passage, ' if rewording else '')
+    chunks = [(place, part) for place, part in review_chunks(text or '') if part.strip()]
+    scored, notes, proposals, lost, error = [], [], [], 0, None
+    for rank, (place, part) in enumerate(chunks):
+        before = text[max(0, place - REVIEW_OVERLAP):place].strip()
+        messages = with_context([
+            {"role": "system", "content": (
                 "Tu es un expert en contrôle qualité de textes issus de l'IA. "
-                f"Réponds toujours {lang_label} avec un JSON valide et rien d'autre."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Analyse la cohérence et la qualité de cette {label}.\n\n"
+                f"Réponds toujours {lang_label} avec un JSON valide et rien d'autre.")},
+            {"role": "user", "content": (
+                f"Relis cette {label}"
+                + (f" (partie {rank + 1} sur {len(chunks)})" if len(chunks) > 1 else '') + ".\n\n"
+                + (_REWORDING_RULE if rewording else _VERBATIM_RULE) + "\n\n"
                 "Retourne un JSON avec ces clés :\n"
                 '- "score": note de qualité de 0 à 100 (100 = parfait, sans aucun défaut)\n'
-                '- "notes": liste des problèmes détectés : répétitions ASR, phrases tronquées ou '
-                'incomplètes, hallucinations, incohérences sémantiques, changements de langue '
-                'inattendus (liste de strings, vide si aucun problème)\n'
-                '- "suggestion": version corrigée du texte. Si score >= 85 et aucun problème '
-                "majeur, retourner le texte original inchangé.\n\n"
-                f"Texte à analyser :\n{truncated}\n\n"
-                "Réponds UNIQUEMENT avec le JSON."
-            ),
-        },
-    ]
-    messages = with_context(messages, context)
-
-    # think=False : tâche de sortie JSON → pas de raisonnement qui consomme le budget
-    # de tokens (cause des réponses vides avec les modèles « thinking » type qwen3).
-    # + 1 retry sur réponse vide (intermittence Ollama).
-    result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                  think=False, num_predict=4096)
-    if not result_text:
-        result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                      think=False, num_predict=4096)
-
-    if error or not result_text:
-        logger.warning(f"[llm_utils] verify_text_coherence failed: {error}")
-        raise RuntimeError(error or "No response from Ollama")
-
-    data = extract_json_from_llm(result_text)
-    if not data:
-        logger.warning(f"[llm_utils] Could not parse JSON from coherence check. Raw: {result_text[:400]!r}")
-        raise RuntimeError("Could not parse JSON response from Ollama")
-
+                '- "notes": au plus 3 remarques générales sur cette partie (liste de strings, vide '
+                "si tout va bien)\n"
+                '- "passages": liste des passages concernés, vide si aucun. Chacun : {"passage": les '
+                "mots EXACTS du texte, recopiés sans rien changer, sur une seule ligne, "
+                f'{replacement_key}"severity": "error" (à corriger) ou "warn" (à vérifier), '
+                '"reason": le problème en quelques mots}\n\n'
+                + (f"Juste avant (à ne pas relire) :\n…{before}\n\n" if before else '')
+                + f"Texte à relire :\n{part}\n\nRéponds UNIQUEMENT avec le JSON.")},
+        ], context)
+        data, failed = _json_answer(messages, 'verify_text_coherence', model=model or None,
+                                    provider=provider, temperature=temperature, seed=seed, top_p=top_p)
+        if failed:
+            lost, error = lost + 1, failed
+        else:
+            try:
+                scored.append((max(0, min(100, int(float(data.get('score') or 0)))), len(part)))
+            except (TypeError, ValueError):
+                pass
+            notes += [str(n).strip() for n in (data.get('notes') or []) if str(n).strip()]
+            for remark in data.get('passages') or []:
+                found = text_proposals.from_remark(part, remark, place, rewording)
+                if found and not any(p['at'] == found['at'] and p['passage'] == found['passage']
+                                     for p in proposals):
+                    proposals.append(found)
+        if on_part:
+            on_part(rank + 1, len(chunks))
+    if not scored:
+        raise RuntimeError(error or "Aucune réponse exploitable du modèle")
+    notes = list(dict.fromkeys(notes))
+    if len(notes) > MAX_REVIEW_NOTES:
+        notes = notes[:MAX_REVIEW_NOTES] + [f"… et {len(notes) - MAX_REVIEW_NOTES} autres remarques."]
+    if lost:
+        notes.insert(0, f"{lost} partie(s) sur {len(chunks)} n'ont pas pu être relues : le score ne "
+                        "les compte pas.")
+    weight = sum(size for _, size in scored)
+    proposals.sort(key=lambda p: p['at'])
     return {
-        "score":      max(0, min(100, int(data.get("score", 0)))),
-        "notes":      [str(n) for n in data.get("notes", []) if n],
-        "suggestion": str(data.get("suggestion", text)),
+        "score":      round(sum(score * size for score, size in scored) / weight),
+        "notes":      notes,
+        "proposals":  proposals,
+        "suggestion": text_proposals.applied(text, proposals),
     }
 
 
@@ -1280,73 +1352,93 @@ def coherence_report_text(report: dict) -> str:
     return '\n'.join(parts)
 
 
-def analyze_segments_coherence(
-    segments: list,
-    language: str = 'fr',
+#: Combien d'unités (paragraphes, segments) une demande donne au modèle à la fois — borné aussi par
+#: `REVIEW_CHUNK` caractères.
+EDIT_UNITS = 60
+
+
+def propose_edits(
+    units: list,
+    instruction: str,
     model: str = '',
     provider: Optional[str] = None,
     temperature: Optional[float] = STEADY_TEMPERATURE,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
-) -> dict:
-    """Analyse la cohérence PAR SEGMENT (1 seul appel LLM).
+    context: str = '',
+    inserting: bool = False,
+    on_part=None,
+) -> list:
+    """Applique une CONSIGNE à un texte découpé en `units` (paragraphes ou segments), et ne rend que
+    ce qui change : `[(rang, nouveau texte, raison)]`.
 
-    Args:
-        segments: liste de dicts {'index': int, 'text': str}.
-        language: 'fr' | 'en'.
-        model:    Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
-        provider: Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
-
-    Returns:
-        {index: {"severity": "warn"|"error", "note": str}} — uniquement les
-        segments problématiques. **Ne lève jamais** : renvoie {} en cas d'échec
-        (l'appelant retombe alors sur la confiance ASR pour la heatmap).
-    """
-    items = [s for s in segments if (s.get('text') or '').strip()]
-    if not items:
-        return {}
-    lang_label = "en français" if language == 'fr' else "in English"
-    lines = [f"[{s['index']}] {(s.get('text') or '').strip()[:300]}" for s in items[:200]]
-    messages = [
-        {"role": "system", "content": (
-            "Tu es un expert en contrôle qualité de transcriptions audio. "
-            f"Réponds toujours {lang_label} avec un JSON valide et rien d'autre.")},
-        {"role": "user", "content": (
-            "Voici une transcription découpée en segments numérotés. Repère UNIQUEMENT les "
-            "segments problématiques : répétitions, phrases tronquées/incomplètes, "
-            "hallucinations, incohérences sémantiques, mots douteux, changement de langue.\n\n"
-            'Retourne un JSON : {"issues": [{"i": <numéro de segment>, '
-            '"severity": "warn" ou "error", "note": "<problème en quelques mots>"}]}. '
-            'Ne liste QUE les segments à problème ("error" = à corriger, "warn" = à vérifier) ; '
-            "les autres sont implicitement corrects.\n\n"
-            f"Segments :\n{chr(10).join(lines)}\n\nRéponds UNIQUEMENT avec le JSON.")},
-    ]
-    try:
-        # think=False (sortie JSON) + 1 retry sur réponse vide.
-        result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                      think=False)
-        if not result_text:
-            result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                          think=False)
-        if error or not result_text:
-            logger.warning(f"[llm_utils] analyze_segments_coherence: {error or 'réponse vide'}")
-            return {}
-        data = extract_json_from_llm(result_text)
-        if not data:
-            return {}
-        out = {}
-        for it in (data.get("issues") or []):
-            try:
-                i = int(it.get("i"))
-            except (TypeError, ValueError):
+    `inserting` : le modèle peut ajouter des paragraphes — rendus à la suite de celui qu'ils suivent
+    (`rang`, texte du paragraphe + ajout). Les unités non citées restent telles quelles : c'est ce qui
+    permet de rédiger une section sans récrire le document (ROADMAP §21.5). Le texte garde SA langue,
+    sauf si la consigne en demande une autre. Lève `RuntimeError` si aucun morceau n'a rendu de
+    réponse."""
+    batches, size = [[]], 0
+    for rank, unit in enumerate(units):
+        if not (unit or '').strip():
+            continue
+        if batches[-1] and (size + len(unit) > REVIEW_CHUNK or len(batches[-1]) >= EDIT_UNITS):
+            batches.append([])
+            size = 0
+        batches[-1].append(rank)
+        size += len(unit)
+    batches = [batch for batch in batches if batch]
+    added = ('Pour AJOUTER un paragraphe après le numéro N : {"after": N, "text": "<le paragraphe '
+             'ajouté>", "reason": "…"}. Une ligne qui commence par « # » est un TITRE : il reste tel '
+             "quel, et ce que sa section doit contenir s'ajoute après lui. " if inserting else '')
+    edits, answered, error = {}, False, None
+    for done, batch in enumerate(batches):
+        numbered = '\n\n'.join(f"[{rank}] {units[rank].strip()}" for rank in batch)
+        messages = with_context([
+            {"role": "system", "content": (
+                "Tu modifies un texte selon la consigne de son auteur, sans rien inventer que la "
+                "consigne ou le contexte ne donne. Écris dans la langue du texte, sauf si la consigne "
+                "en demande une autre. Réponds avec un JSON valide et rien d'autre.")},
+            {"role": "user", "content": (
+                f"CONSIGNE : {instruction.strip()}\n\n"
+                "Voici le texte, en parties numérotées. Retourne un JSON "
+                '{"edits": [{"i": <numéro>, "text": "<la partie entière, modifiée>", "reason": '
+                '"<ce qui change, en quelques mots>"}]}. '
+                f"{added}Ne cite QUE les parties qui changent ; garde leur mise en forme. Liste vide "
+                "si la consigne ne demande rien ici.\n\n"
+                f"{numbered}\n\nRéponds UNIQUEMENT avec le JSON.")},
+        ], context)
+        data, failed = _json_answer(messages, 'propose_edits', model=model or None, provider=provider,
+                                    temperature=temperature, seed=seed, top_p=top_p)
+        error = failed or error
+        answered = answered or not failed
+        for edit in data.get('edits') or []:
+            if not isinstance(edit, dict):
                 continue
-            sev = it.get("severity", "warn")
-            out[i] = {"severity": sev if sev in ("warn", "error") else "warn",
-                      "note": str(it.get("note", "")).strip()}
-        return out
-    except Exception as e:
-        logger.warning(f"[llm_utils] analyze_segments_coherence failed: {e}")
-        return {}
+            new, reason = str(edit.get('text') or '').strip(), str(edit.get('reason') or '').strip()
+            try:
+                follows = 'i' not in edit and 'after' in edit
+                rank = int(edit['after'] if follows else edit['i'])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if rank not in batch or not new or (follows and not inserting):
+                continue
+            unit = units[rank].strip()
+            # Un titre de section n'est pas réécrit : ce qu'on demande d'y mettre le SUIT.
+            if inserting and not follows and unit.startswith('#') and not new.startswith('#'):
+                follows = True
+            kept = edits.setdefault(rank, {'text': unit, 'added': [], 'reasons': []})
+            if follows:
+                kept['added'].append(new)
+            else:
+                kept['text'] = new
+            kept['reasons'] += [reason] if reason else []
+        if on_part:
+            on_part(done + 1, len(batches))
+    if batches and not answered:
+        raise RuntimeError(error or "Aucune réponse exploitable du modèle")
+    out = [(rank, '\n\n'.join([kept['text'], *kept['added']]), ' · '.join(dict.fromkeys(kept['reasons'])))
+           for rank, kept in sorted(edits.items())]
+    return [(rank, text, reason) for rank, text, reason in out if text != units[rank].strip()]
 
 
 def suggest_speaker_names(

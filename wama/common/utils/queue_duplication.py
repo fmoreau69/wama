@@ -200,9 +200,10 @@ def forget_traces(instance) -> None:
     (`release_card_files`) comme par la purge de rétention (`retention.purge_element`) : ses LIGNES
     D'EXÉCUTION (ROUTE §10.6 4.1 — une ligne dont l'élément n'existe plus ne serait plus jamais lue),
     ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2) et ses VERSIONS
-    (2026-12-02 : elles portent le contenu de ses résultats). Ne lève jamais."""
-    from wama.common.services import card_pipelines, process_runs, revisions
-    for forget in (process_runs.forget, card_pipelines.forget, revisions.forget):
+    (2026-12-02 : elles portent le contenu de ses résultats), comme les PROPOSITIONS faites sur son
+    texte (2026-12-04). Ne lève jamais."""
+    from wama.common.services import card_pipelines, process_runs, revisions, text_proposals
+    for forget in (process_runs.forget, card_pipelines.forget, revisions.forget, text_proposals.forget):
         process_runs.safely(forget, instance)
 
 

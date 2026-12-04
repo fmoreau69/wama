@@ -320,9 +320,10 @@ class TheAppsCarryItToTheCallTest(SimpleTestCase):
     def test_the_describer_coherence_reads_the_column_and_none_is_the_models(self):
         from wama.describer import workers
         from wama.describer.models import Description
-        report = {'score': 90, 'notes': [], 'suggestion': 'x'}
+        report = {'score': 90, 'notes': [], 'proposals': [], 'suggestion': 'x'}
         for column, expected in ((0.8, 0.8), (None, None)):
             with self.subTest(column=column), \
+                    mock.patch('wama.common.services.text_proposals.replace', return_value=0), \
                     mock.patch.object(llm_utils, 'verify_text_coherence',
                                       return_value=report) as checked:
                 item = Description(result_text='x', detected_type='document',

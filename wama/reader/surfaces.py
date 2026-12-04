@@ -9,7 +9,8 @@ gravure ou dans sa source ABC, ses versions gardées — les briques universelle
 partition du composer (`composer/surfaces.py`), sans l'audio : une page lue n'a pas de son.
 
 `text` — le TEXTE lu (process `read`, mis en forme par `format`) : corrigé section par section
-(`text_sections`). L'analyse qui le lit passe périmée (`analyze` surveille `result_text`) ;
+(`text_sections`), à côté des modifications PROPOSÉES (`text_proposals`, 2026-12-04) ; la première
+lecture reste dans les versions (`revision_history`). L'analyse qui le lit passe périmée (`analyze` surveille `result_text`) ;
 « Appliquer » la rejoue.
 """
 from wama.common.surfaces import BrickSlot, Surface, register_surface, validate_text
@@ -52,7 +53,9 @@ register_surface(Surface(
     app='reader', key='text', label='Corriger le texte',
     model='reader.ReadingItem',
     slots=(BrickSlot('text', 'text_sections', 0, 0, 12, 20, {'title': 'Texte lu'}),
-           BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel')),
+           BrickSlot('actions', 'surface_actions', 0, 0, 1, 5, zone='panel'),
+           BrickSlot('proposals', 'text_proposals', 0, 5, 1, 12, zone='panel'),
+           BrickSlot('versions', 'revision_history', 0, 17, 1, 4, zone='panel')),
     reads={},
     edits='result_text', validate=validate_text,
     reruns='analyze',

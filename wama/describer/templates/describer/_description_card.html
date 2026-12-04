@@ -96,6 +96,7 @@ process optionnel reste à compléter se montre « en attente » sans être rela
           <i class="fas fa-cog"></i>
         </button>
         {% include 'common/_cycle_button.html' with id=elem.id status=elem.shown_state|default:elem.status %}
+        {% if elem.status == 'SUCCESS' %}{% surface_button 'describer' 'text' elem %}{% endif %}
         {% comment %}Plus de bouton 👁 (retiré le 2026-10-13, R125) : le résultat s'ouvre par
         l'aperçu de la card ou celui du volet, dans la visionneuse commune, dont les faces sont
         les process — Description, Résumé, Cohérence.{% endcomment %}

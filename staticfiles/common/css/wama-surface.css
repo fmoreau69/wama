@@ -276,6 +276,31 @@ body.wama-panel-arranged > .container {
 .wama-revision-meta { color: var(--wama-edit-meta); font-size: .74rem; }
 .wama-revision-empty { padding: .8rem .6rem; font-size: .8rem; color: var(--wama-edit-meta); }
 
+/* Propositions sur le texte édité (2026-12-04, brique `text_proposals`) */
+.wama-brick-proposals { display: flex; flex-direction: column; overflow: hidden; }
+.wama-proposals-tools { display: inline-flex; align-items: center; gap: .35rem; cursor: default; }
+.wama-proposals-tools .btn { font-size: .72rem; }
+.wama-proposal-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.wama-proposal { display: flex; align-items: flex-start; gap: .5rem; padding: .4rem .55rem; cursor: pointer;
+  border-bottom: 1px solid var(--wama-edit-border); border-left: 3px solid var(--wama-accent); }
+.wama-proposal.is-error { border-left-color: var(--wama-tx-warning-point); }
+.wama-proposal.is-refused { border-left-color: transparent; opacity: .6; }
+.wama-proposal:hover { background: rgba(var(--wama-overlay-rgb), .04); }
+.wama-proposal-main { flex: 1 1 auto; min-width: 0; }
+.wama-proposal-text { font-size: .82rem; line-height: 1.45; color: var(--wama-edit-text); white-space: pre-wrap;
+  overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
+.wama-proposal-text del { color: var(--wama-error-text); }
+.wama-proposal-text ins { color: var(--wama-tx-reviewed-text); text-decoration: none; font-weight: 600; }
+.wama-proposal-text del + ins { margin-left: .3em; }
+.wama-proposal-text mark { color: inherit; background: rgba(var(--wama-tx-warning-point-rgb), .16); padding: 0 .15rem; }
+.wama-proposal-meta { font-size: .74rem; color: var(--wama-edit-meta); }
+.wama-proposal-acts { display: flex; flex: 0 0 auto; gap: .25rem; }
+.wama-proposal-ask { flex: 0 0 auto; display: flex; flex-direction: column; gap: .3rem; padding: .45rem .55rem;
+  border-top: 1px solid var(--wama-edit-border); }
+.wama-proposal-ask-line { display: flex; gap: .35rem; }
+.wama-proposal-said { font-size: .74rem; color: var(--wama-edit-meta); }
+.wama-proposal-said:empty { display: none; }
+
 /* Transport média (magnéto de l'axe partagé) — l'onde est celle du lecteur commun ; ses propres
    boutons sont masqués : c'est la barre du transport qui pilote, par l'axe. */
 .wama-brick-transport { display: flex; flex-direction: column; gap: .35rem; padding: .45rem .55rem; }

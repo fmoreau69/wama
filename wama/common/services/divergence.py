@@ -7,7 +7,7 @@ LE PRINCIPE. Deux systèmes indépendants ne se trompent pas de la même façon,
   • **convergence**, même sur une sortie qui « semble » mauvaise ⇒ c'est probablement juste.
 
 POURQUOI CE SIGNAL PLUTÔT QU'UN JUGE. Décidé dans `TRANSCRIBER_CORRECTION.md` §8.3, sur un
-constat ancré dans le code : `analyze_segments_coherence` ne reçoit **que du texte, jamais
+constat ancré dans le code : `llm_utils.verify_text_coherence` ne reçoit **que du texte, jamais
 l'audio**. Elle ne peut donc pas, même en principe, distinguer « l'ASR a halluciné » de « la
 personne a réellement dit ça maladroitement ». Elle mesure la FLUIDITÉ et s'en sert comme proxy
 de la FIDÉLITÉ — or les deux sont **anticorrélées** sur de l'entretien : plus le texte est

@@ -971,43 +971,44 @@ def _summarize_step(t, ctx):
 
 
 def _coherence_step(t, ctx):
-    """Process `coherence` (optionnel) : score, remarques et version proposée ; puis la cohérence
-    PAR SEGMENT (heatmap de l'éditeur), elle-même défensive — en cas d'échec, `segments_json`
-    reste sans `coh_*` et l'éditeur retombe sur la confiance."""
+    """Process `coherence` (optionnel) : score, remarques, et les passages douteux de TOUTE la
+    transcription (2026-12-04) — lus sur les segments que la page de correction édite, rangés comme
+    propositions (`text_proposals`) à accepter ou écarter une à une. `coherence_rewording` décide si
+    l'IA peut proposer une autre formulation ; sinon elle signale (verbatim). Les segments signalés
+    colorent aussi la bande de qualité de l'éditeur (`coh_*`)."""
     if not t.text:
         return {'label': 'rien à vérifier'}
     _set_status_message(t, "Vérification de la cohérence…")
     _console(t.user_id, "Vérification de cohérence (Ollama)…")
+    from wama.common.services import text_proposals
     from wama.common.utils.llm_utils import verify_text_coherence
-    coherence = verify_text_coherence(t.text, 'transcription', t.language or 'fr')
+    edited = t.corrected_segments_json or t.segments_json or []
+    text, starts = text_proposals.segments_as_text(edited)
+    coherence = verify_text_coherence(
+        text if text.strip() else t.text, 'transcription', t.language or 'fr',
+        rewording=t.coherence_rewording,
+        on_part=lambda done, total: ctx.progress(round(90 * done / total)))
+    proposals = coherence.get('proposals') or []
     t.coherence_score = coherence['score']
     t.coherence_notes = '\n'.join(coherence['notes'])
-    t.coherence_suggestion = coherence['suggestion']
+    t.coherence_suggestion = text_proposals.applied(t.text, proposals)
     t.save(update_fields=['coherence_score', 'coherence_notes', 'coherence_suggestion'])
-    _console(t.user_id, f"Cohérence vérifiée — score: {coherence['score']}/100 ✓")
-    ctx.progress(60)
-    try:
-        segs = t.segments_json or []
-        if segs:
-            from wama.common.utils.llm_utils import analyze_segments_coherence
-            issues = analyze_segments_coherence(
-                [{'index': i, 'text': s.get('text', '')} for i, s in enumerate(segs)],
-                t.language or 'fr',
-            )
-            for i, s in enumerate(segs):
-                iss = issues.get(i)
-                if iss:
-                    s['coh_severity'] = iss['severity']
-                    s['coh_note'] = iss['note']
-                else:
-                    s.pop('coh_severity', None)
-                    s.pop('coh_note', None)
-            t.segments_json = segs
-            t.save(update_fields=['segments_json'])
-            if issues:
-                _console(t.user_id, f"Cohérence par segment : {len(issues)} segment(s) signalé(s)")
-    except Exception as seg_err:
-        _console(t.user_id, f"Avertissement: cohérence par-segment échouée ({seg_err})", level='warning')
+    if text.strip():
+        proposals = text_proposals.on_segments(proposals, edited, starts)
+    kept = text_proposals.replace(t, 'coherence', proposals)
+    _console(t.user_id, f"Cohérence vérifiée — score: {coherence['score']}/100, "
+                        f"{kept} passage(s) à revoir ✓")
+    segs = t.segments_json or []
+    if segs:
+        marks = text_proposals.segment_marks(proposals, segs)
+        for rank, seg in enumerate(segs):
+            seg.pop('coh_severity', None)
+            seg.pop('coh_note', None)
+            if rank in marks:
+                seg['coh_severity'] = marks[rank]['severity']
+                seg['coh_note'] = marks[rank]['note']
+        t.segments_json = segs
+        t.save(update_fields=['segments_json'])
     _save_output_files(t, t.used_backend)
     return {'label': f"cohérence {t.coherence_score}/100",
             'eta': step_eta_key_size(t, 'coherence')}

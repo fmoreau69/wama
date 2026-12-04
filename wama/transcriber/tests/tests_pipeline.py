@@ -71,7 +71,10 @@ class _Pipeline(TestCase):
 
     def _check(self, text, *args, **kwargs):
         self.checks.append(text)
-        return {'score': 80, 'notes': ['rien'], 'suggestion': ''}
+        self.rewording = kwargs.get('rewording')
+        return {'score': 80, 'notes': ['rien'], 'suggestion': '', 'proposals': [
+            {'at': text.index('tous'), 'passage': 'tous', 'replacement': 'toutes', 'reason': 'accord',
+             'severity': 'error'}]}
 
     def _run(self, process=None):
         Transcript.objects.filter(pk=self.item.pk).update(status='RUNNING')
@@ -90,9 +93,7 @@ class _Pipeline(TestCase):
                 mock.patch('wama.common.utils.llm_utils.generate_meeting_summary',
                            side_effect=lambda text, **kw: self._summary(text)['summary']), \
                 mock.patch('wama.common.utils.llm_utils.verify_text_coherence',
-                           side_effect=self._check), \
-                mock.patch('wama.common.utils.llm_utils.analyze_segments_coherence',
-                           return_value={}):
+                           side_effect=self._check):
             workers.transcribe_without_preprocessing.run(self.item.pk, process)
         self.item.refresh_from_db()
         return self.item
@@ -119,6 +120,25 @@ class FourProcessesTest(_Pipeline):
         self.assertIsNotNone(item.finished_at)
         self.assertEqual(JOB_SUCCESS, PIPELINE.card_state(item))
         self.assertIsNone(process_runs.line(item), 'a pipeline card has no « main » line')
+
+    def test_the_coherence_check_leaves_proposals_on_the_segments_and_never_touches_the_text(self):
+        """2026-12-04 : the check returned one corrected text nobody could apply. Its passages are
+        proposals placed at the TIME of the segment that holds them, the quality band reads the same
+        ones, and the transcription keeps the words the engine heard. Rewording is off by default : a
+        verbatim is only flagged (`TRANSCRIBER_CORRECTION §8.4`)."""
+        from wama.common.services import text_proposals
+        item = self._run()
+        self.assertEqual([(0.5, 'tous', 'toutes', 'coherence')],
+                         [(r['at'], r['passage'], r['replacement'], r['source'])
+                          for r in text_proposals.rows(item)])
+        self.assertEqual([None, 'error'], [s.get('coh_severity') for s in item.segments_json])
+        self.assertEqual(['bonjour', 'à tous'], [s['text'] for s in item.segments_json])
+        self.assertEqual('bonjour à tous', item.text)
+        self.assertIs(False, self.rewording)
+        Transcript.objects.filter(pk=item.pk).update(coherence_rewording=True)
+        self._run('coherence')
+        self.assertIs(True, self.rewording)
+        self.assertEqual(1, len(text_proposals.rows(item)), 'a new check replaces its own proposals')
 
     def test_a_card_without_any_option_has_a_single_process(self):
         Transcript.objects.filter(pk=self.item.pk).update(

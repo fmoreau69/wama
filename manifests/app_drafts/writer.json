@@ -284,9 +284,10 @@
         "slots": [
           {"id": "text", "brick": "text_sections", "x": 0, "y": 0, "w": 7, "h": 12},
           {"id": "versions", "brick": "revision_history", "x": 0, "y": 12, "w": 7, "h": 4},
-          {"id": "preview", "brick": "html_preview", "x": 7, "y": 0, "w": 5, "h": 10,
+          {"id": "preview", "brick": "html_preview", "x": 7, "y": 0, "w": 5, "h": 16,
            "options": {"role": "preview"}},
-          {"id": "actions", "brick": "surface_actions", "x": 7, "y": 10, "w": 5, "h": 6}
+          {"id": "actions", "brick": "surface_actions", "x": 0, "y": 0, "w": 1, "h": 5, "zone": "panel"},
+          {"id": "proposals", "brick": "text_proposals", "x": 0, "y": 5, "w": 1, "h": 12, "zone": "panel"}
         ],
         "witness": {"draft_file": ".md", "output_file": ".html"}
       }

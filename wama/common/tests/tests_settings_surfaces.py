@@ -67,6 +67,30 @@ class SettingsSurfacesTest(SimpleTestCase):
         stale = sorted(set(DECLARED_GAPS) - measured_gaps())
         self.assertEqual([], stale, "écart résorbé : le retirer de DECLARED_GAPS")
 
+    def test_no_settings_window_lists_the_values_of_a_card_by_hand(self):
+        """2026-12-04 : the transcriber's window listed the settings it read one by one. The ones added
+        since (clean text, prepared audio, temperature…) opened on their default, and saving wrote that
+        default on the card. Generic : no page of an app copies a card's settings attribute by
+        attribute — the common reader (`WamaInspector.gearValues`) follows the schema."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.sandbox import sandbox_labels
+        copied = re.compile(r'(?:^\s*\w+:\s*\w+\.dataset\.\w+[^\n]*,\n){3,}', re.M)
+        self.assertTrue(copied.search("a: b.dataset.a || '',\n  c: b.dataset.c === 'true',\nd: b.dataset.d,\n"))
+        found, read = [], 0
+        for app in set(APP_CATALOG) - set(sandbox_labels()):
+            for path in Path(settings.BASE_DIR, 'wama', app, 'static').rglob('*.js'):
+                source = path.read_text(encoding='utf-8')
+                if 'settingsModal(' in source:
+                    read += 1
+                    found += [f'{path.name}: {m.group().strip()[:80]}' for m in copied.finditer(source)]
+        self.assertGreaterEqual(read, 10)
+        self.assertEqual([], found)
+
     def test_the_measure_does_see_a_gap(self):
         """Counter-check on a made-up schema: the instrument is not blind."""
         from unittest import mock

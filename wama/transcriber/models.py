@@ -145,6 +145,10 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
 
     # Optional coherence check (score + notes + LLM-proposed correction)
     verify_coherence = models.BooleanField(default=False)
+    # La relecture peut-elle PROPOSER une autre formulation ? Non par défaut : un entretien est un
+    # verbatim, l'IA y signale seulement les passages douteux (décision de Fabien, 2026-12-04 ;
+    # TRANSCRIBER_CORRECTION §8.4). `db_default` : le code en service n'écrit pas cette colonne.
+    coherence_rewording = models.BooleanField(default=False, db_default=False)
     coherence_score = models.IntegerField(null=True, blank=True)
     coherence_notes = models.TextField(blank=True, default='')
     coherence_suggestion = models.TextField(blank=True, default='')

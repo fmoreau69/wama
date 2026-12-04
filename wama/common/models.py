@@ -1796,6 +1796,53 @@ class ResultEvaluation(models.Model):
                 f"{self.value} ({self.model_key or '?'})")
 
 
+class TextProposal(models.Model):
+    """
+    Une PROPOSITION de modification d'un texte : un passage, ce qui le remplacerait, pourquoi — la
+    brique `common/services/text_proposals.py` (2026-12-04) les fabrique, les retrouve et les écrit.
+
+    Une ligne par proposition, pour que chacune s'accepte ou s'écarte seule. Elle ne contient pas le
+    texte : il reste à la card (sa version corrigée), et l'accepter est un geste d'édition. L'état dit
+    ce que l'utilisateur en a fait — un FAIT, constaté à l'enregistrement.
+
+    Adressage : celui de `ProcessRun` (label Django du modèle, son nom, sa clé).
+    """
+
+    OPEN, ACCEPTED, REJECTED = 'open', 'accepted', 'rejected'
+    STATE_CHOICES = [(OPEN, 'À décider'), (ACCEPTED, 'Acceptée'), (REJECTED, 'Écartée')]
+    SEVERITY_CHOICES = [('warn', 'À vérifier'), ('error', 'À corriger')]
+
+    app = models.CharField(max_length=32)
+    object_type = models.CharField(max_length=64)
+    object_id = models.IntegerField()
+    #: Qui propose (`text_proposals.SOURCES`).
+    source = models.CharField(max_length=32)
+    model_key = models.CharField(max_length=128, blank=True, default='')
+
+    #: Où était le passage : la place du caractère dans un texte, le début du segment (secondes) sinon.
+    at = models.FloatField(default=0)
+    passage = models.TextField()
+    #: Vide : la proposition ne fait que SIGNALER le passage.
+    replacement = models.TextField(blank=True, default='')
+    reason = models.TextField(blank=True, default='')
+    severity = models.CharField(max_length=8, choices=SEVERITY_CHOICES, default='warn')
+
+    state = models.CharField(max_length=8, choices=STATE_CHOICES, default=OPEN)
+    decided_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Proposition sur un texte"
+        verbose_name_plural = "Propositions sur un texte"
+        ordering = ['app', 'object_type', 'object_id', 'at', 'pk']
+        indexes = [models.Index(fields=['app', 'object_type', 'object_id'])]
+
+    def __str__(self):
+        return f"{self.app}:{self.object_type}#{self.object_id} {self.source} ({self.state})"
+
+
 class ScheduledAction(ScopedVisibility):
     """
     Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan

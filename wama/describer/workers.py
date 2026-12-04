@@ -301,10 +301,12 @@ def _summarize_step(item, ctx):
 
 
 def _coherence_step(item, ctx):
-    """Process `coherence` (optionnel) : score, remarques et version proposée — toujours le modèle
-    lourd sous « auto » (analyse soignée)."""
+    """Process `coherence` (optionnel) : score, remarques, et les passages à revoir de TOUTE la
+    description, rangés comme propositions à accepter ou écarter une à une dans la page « Corriger le
+    texte » (`text_proposals`, 2026-12-04) — toujours le modèle lourd sous « auto » (analyse soignée)."""
     if not (item.result_text or '').strip():
         return {'label': 'rien à vérifier'}
+    from wama.common.services import text_proposals
     from wama.common.utils.llm_utils import verify_text_coherence
     from .backends.model_choice import catalog_key_of, llm_for
     from .function_specs import nature_of
@@ -316,8 +318,11 @@ def _coherence_step(item, ctx):
                                       language=opts.get('output_language') or 'fr',
                                       model=model, provider=provider,
                                       context=_context_of(item, ctx, opts),
+                                      on_part=lambda done, total: ctx.progress(round(90 * done / total)),
                                       **sampling_of(opts, 'llm_'))
-    ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100 ✓")
+    kept = text_proposals.replace(item, 'coherence', coherence.get('proposals') or [],
+                                  model_key=catalog_key_of(model))
+    ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100, {kept} passage(s) à revoir ✓")
     notes = '\n'.join(coherence['notes'])
     return {'fields': {'coherence_score': coherence['score'], 'coherence_notes': notes,
                        'coherence_suggestion': coherence['suggestion']},

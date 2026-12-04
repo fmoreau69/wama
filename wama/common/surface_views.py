@@ -39,7 +39,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import NoReverseMatch, reverse
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from wama.common.surfaces import surface as find_surface
 
@@ -196,6 +196,7 @@ def surface_page(request, app: str, key: str, pk: int):
             'run_url': _url(f'{app}:start_process', pk, found.reruns) if found.reruns else '',
             **gesture_config(found, item, request.user),
             'revisions_url': base + 'revisions/',
+            'proposals_url': base + 'proposals/' if found.proposes else '',
             # La page de l'app telle que son IDENTITÉ la déclare (2026-10-29) : `<app>:index` ne
             # se résout pas pour une app du Lab, montée sous `wama_lab:`.
             'back_url': _url(_home_of(app)),
@@ -500,6 +501,42 @@ def surface_revision_value(request, app: str, key: str, pk: int, number: int):
     return JsonResponse({'number': number, 'value': value})
 
 
+@login_required
+@require_http_methods(['GET', 'POST'])
+def surface_proposals(request, app: str, key: str, pk: int):
+    """Les PROPOSITIONS faites sur le texte édité (`text_proposals`) : les lire (avec l'état d'une
+    demande en cours), en ÉCARTER ou les remettre (`reject` / `reopen`, `ids`), ou en DEMANDER par
+    une consigne (`ask` : `instruction`, et la plage `start`/`end` de la section choisie). Les
+    accepter n'a pas de route : c'est un geste d'édition, que l'enregistrement constate."""
+    from wama.common.services import text_proposals
+    from wama.common.utils.scoping import editable_or_404
+    found = _surface_or_404(app, key)
+    if not found.proposes:
+        raise Http404("cette page ne montre pas de propositions")
+    if request.method == 'GET':
+        item = _readable_or_404(found, request.user, pk)
+        return JsonResponse({'proposals': text_proposals.rows(item),
+                             'request': text_proposals.request_state(item)})
+    item = editable_or_404(found.model_class(), request.user, trace='corrige', pk=pk)
+    try:
+        payload = json.loads(request.body or b'{}')
+        action = payload.get('action')
+        if action == 'ask':
+            field = found.target(item, payload.get('field') or '')
+            bounds = [None if payload.get(k) is None else float(payload[k]) for k in ('start', 'end')]
+            return JsonResponse({'request': text_proposals.ask(
+                item, found.id, field, str(payload.get('instruction') or ''),
+                start=bounds[0], end=bounds[1])})
+        ids = [int(pk) for pk in payload.get('ids') or []]
+        if action == 'reject':
+            return JsonResponse({'changed': text_proposals.reject(item, ids, request.user)})
+        if action == 'reopen':
+            return JsonResponse({'changed': text_proposals.reopen(item, ids)})
+        raise ValueError("geste inconnu")
+    except (ValueError, TypeError, AttributeError) as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
 def _process_states(item) -> dict:
     """`{process: état}` des lignes d'exécution de l'élément (`STALE` compris : le moteur l'a
     posé à l'enregistrement) — ce qu'une brique lit pour dire qu'un rendu est périmé, en cours ou
@@ -622,6 +659,12 @@ def _value_of(found, item, field: str = ''):
     if found.text_value:
         return _edited_text(getattr(item, edited, None))
     return getattr(item, edited, None) or {}
+
+
+def edited_value(found, item, field: str = ''):
+    """La valeur éditée telle qu'elle est ENREGISTRÉE, pour un appelant sans page (une tâche, un
+    outil de l'assistant). `field` : celui qu'a résolu `Surface.target`."""
+    return _value_of(found, item, field if field in found.also_edits else '')
 
 
 def _version_of_data(found, app, item, edited, previous, value, user, *, changed, finished):
@@ -800,6 +843,9 @@ def surface_save(request, app: str, key: str, pk: int):
         # Les conséquences propres à l'app, sur la valeur ÉCRITE (`Surface.saved`) — celle du
         # champ principal : un champ des `also_edits` n'en déclare aucune.
         found.saved(item, value, request.user, finished)
+    if found.proposes and field not in found.also_edits:
+        from wama.common.services import process_runs, text_proposals
+        process_runs.safely(text_proposals.reconcile, item, value, request.user)
     stale = []
     if found.reruns:
         # La péremption suit le champ SURVEILLÉ — on la recalcule ici pour la dire à la page.

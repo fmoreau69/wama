@@ -3608,6 +3608,21 @@ restent comptées dans la file GPU, comme avant — consigné, non tranché.~~ �
 le gouverneur est au grain du PROCESS (`WAMA_APP_GENERATION_ROUTE §10.6` 4.5) — une conversion
 CPU ne se déclare plus, le post-traitement IA se joue sur la file GPU.
 
+### 2026-12-04 — le contrôle d'un texte rend des PROPOSITIONS, et l'assistant les lit
+
+Parti d'un fil de Fabien : deux pages manuscrites lues par le Reader, un lot « lancé » qui ne l'était
+pas, une version corrigée tronquée que rien n'appliquait.
+
+- **Le contrôle** (`llm_utils.verify_text_coherence`) lit TOUT le texte, par tronçons à cheval, et
+  rend des remarques locales ; `propose_edits` fait de même pour une consigne de l'utilisateur. Les
+  deux passent par l'entonnoir local (`llm_chat`, aucun modèle distant) et se rangent par
+  `services/text_proposals.py` (mécanisme `text_proposals`, règle du verbatim :
+  `TRANSCRIBER_CORRECTION §8.6`).
+- **Trois outils** : `list_text_proposals`, `decide_text_proposals`, `request_text_changes` — par les
+  routes de la page d'édition, donc la même garde, la même version gardée, le même verrou à plusieurs.
+- **Une réponse coupée se voit** : `llm_chat(outcome=…)` rend le texte déjà reçu quand Ollama s'arrête
+  sur une erreur, et dit qu'il est partiel — le Reader le garde, « auto » passe au moteur suivant.
+
 ## Intake universel de fichiers par l'assistant — inventaire MESURÉ 2026-08-29, étapes 0-3 ✅ LIVRÉES 2026-08-29, étape 4 ⏳
 
 > Demande de Fabien : livrer n'importe quel fichier via l'assistant (Discord/web) en précisant

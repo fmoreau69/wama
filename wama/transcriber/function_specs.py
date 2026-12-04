@@ -160,8 +160,9 @@ register(FunctionSpec(
 
 register(FunctionSpec(
     key='transcriber.coherence', name='Transcriber — vérifier la cohérence',
-    description="Note la cohérence de la transcription, relève ses anomalies, propose une "
-                "version corrigée et signale les segments douteux (heatmap de l'éditeur).",
+    description="Relit toute la transcription : score, remarques, et les passages douteux — "
+                "signalés, ou proposés corrigés (« Proposer des reformulations ») — à accepter ou "
+                "écarter un à un dans la page de correction.",
     category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['text', 'llm'],
     inputs=[PortSpec('transcript', 'document', description="La transcription à vérifier.")],

@@ -47,7 +47,7 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertIsNotNone(found)
         bricks = {s.brick: s.options for s in found.slots}
         self.assertEqual({'segment_list', 'media_timeline', 'media_transport', 'playback_writing',
-                          'surface_actions', 'item_settings', 'speaker_names'}, set(bricks))
+                          'surface_actions', 'item_settings', 'speaker_names', 'text_proposals'}, set(bricks))
         timeline = bricks['media_timeline']
         for option in ('segments', 'quality', 'minimap', 'zoom'):
             self.assertTrue(timeline.get(option), option)

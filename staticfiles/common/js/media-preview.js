@@ -151,6 +151,10 @@
             '<span class="badge bg-' + level + (compact ? '' : ' fs-5') + ' me-3">' + escapeHtml(r.score) + '/100</span>' +
             '<span class="text-body-emphasis">Score de cohérence</span></div>' +
             (notes ? '<ul class="mt-2">' + notes + '</ul>' : '') +
+            // Une proposition s'applique dans la page d'édition, une à une (2026-12-04) : le rapport
+            // seul ne disait pas où, et l'on croyait devoir recopier la version proposée.
+            (notes || sides ? '<div class="small text-body-emphasis mt-2">Chaque passage s’accepte ou s’écarte dans la ' +
+                'page d’édition : bouton <i class="fas fa-pen-to-square"></i> de la card, panneau « Propositions ».</div>' : '') +
             (sides ? (compact ? '<div class="mt-2">' + sides + '</div>' : '<div class="row mt-3">' + sides + '</div>') : '') +
             '</div>';
     }

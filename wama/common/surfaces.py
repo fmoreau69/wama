@@ -432,6 +432,11 @@ class UIBrick:
                 'shortcuts': [s.to_dict() for s in self.shortcuts]}
 
 
+#: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
+#: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
+PROPOSALS_BRICK = 'text_proposals'
+
+
 @dataclass(frozen=True)
 class BrickSlot:
     """Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
@@ -803,6 +808,11 @@ class Surface:
 
     def bricks(self) -> list:
         return [BRICKS[slot.brick] for slot in self.slots]
+
+    @property
+    def proposes(self) -> bool:
+        """La page montre-t-elle les propositions faites sur son texte (`text_proposals`) ?"""
+        return any(slot.brick == PROPOSALS_BRICK for slot in self.slots)
 
     def keymap(self) -> dict:
         """Le PRÉRÉGLAGE de touches de la page : `{brique: {action: [touches]}}`, lu des
@@ -1198,6 +1208,18 @@ register_brick(UIBrick(
                 "l'enregistrement fait révision nouvelle : restaurer ne détruit rien (§7.1).",
     script='common/js/surfaces/brick-revision-history.js',
     consumes=('document',), emits=('document',)))
+
+register_brick(UIBrick(
+    key=PROPOSALS_BRICK, name='Propositions',
+    description="Les modifications proposées sur le texte édité, passage par passage : ce qui change, "
+                "pourquoi, qui le propose (contrôle de cohérence, seconde lecture, consigne donnée "
+                "ici). ✓ l'applique — un geste d'édition, annulable —, ✗ l'écarte, un clic montre le "
+                "passage ; un passage seulement SIGNALÉ se corrige à la main. Le champ « Demander » "
+                "en fait naître d'autres, sur tout le texte ou sur la section choisie. Un texte ou "
+                "une suite de segments ; l'original n'est jamais touché.",
+    script='common/js/surfaces/brick-text-proposals.js',
+    requires=('common/js/wama-text-proposals.js',),
+    consumes=('document', 'segments'), emits=('document', 'segments')))
 
 # ── Le TEMPS d'une surface, en quatre niveaux (2026-10-21, redécoupage décidé par Fabien —
 # `ROUTE §F3b`) : l'AXE est le temps (`wama-axis.js`, `ctx.axis()`) ; le TRANSPORT lui envoie des

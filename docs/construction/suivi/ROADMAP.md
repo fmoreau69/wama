@@ -7096,6 +7096,12 @@ tranche avec la bascule rendu/source de l'éditeur.
 2. **Le fond et la forme sont séparés.**
    - **Fond** = un texte structuré en sections, rédigé par l'IA, corrigeable **à la main ou par
      prompt, section par section**.
+     ✅ 2026-12-04 — « par prompt, section par section » a sa brique COMMUNE
+     (`services/text_proposals.py`, panneau « Propositions » de la page d'édition du Writer) : la
+     consigne porte sur la section sélectionnée ou sur tout le texte, la réponse arrive en
+     propositions à accepter une à une, la version précédente reste. Le même panneau sert au
+     Transcriber, au Reader et au Describer (Fabien, 04/12 : « les propositions par paragraphes
+     pourraient aussi être en partie un mécanisme du Writer »).
    - **Forme** = un rendu par format, produit par un LLM à partir du fond et d'une **consigne de
      forme** (« ce tableau sur deux colonnes », « style sobre »).
    - **On édite le fond, on DEMANDE la forme, on n'édite JAMAIS l'aperçu.** Aucune barre d'outils de

@@ -1909,6 +1909,10 @@ APP_TIERS = {
     # Pseudo-app : indexation des images de la file dans l'espace `media` (`common.index_media`,
     # 2026-10-19) — même profil que la passe ci-dessus (`WAMA_MEMORY §7sexies`).
     "_media_index": "basse",
+    # Pseudo-app : une consigne donnée dans une page d'édition (`common.propose_text_edits`,
+    # 2026-12-04) — un modèle de langage de l'Ollama hôte, quelques secondes, l'utilisateur attend
+    # devant la page : devant les traitements de fond, derrière la recherche.
+    "_text_proposals": "haute",
 }
 
 DEFAULT_TIER = "normale"
