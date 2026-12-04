@@ -58,7 +58,7 @@
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, sujet, classe, tâche…)' %}
 
   {% comment %}`data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
-  Le volet les affiche telles quelles, avec le titre, la description et `.wama-cat-meta`.{% endcomment %}
+  Le volet les affiche telles quelles, avec le titre, la description et le texte de `.wama-cat-meta`.{% endcomment %}
   <div class="wama-cat-grid" id="datasetsGrid" style="--cat-card-min: 340px;"
        data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
     {% for d in cards %}
@@ -73,12 +73,8 @@
         {% if d.personal_data == 'identifiable' %}<span class="wama-cat-badge ds-person">personnes identifiables</span>{% endif %}
       </h4>
       {% if d.description %}<div class="wama-cat-desc">{{ d.description }}</div>{% endif %}
-      {% if d.splits %}
-      <div class="ds-splits">
-        {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;: {{ s.count }}{% endif %}{% if s.description %} ({{ s.description }}){% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}
-      </div>
-      {% endif %}
       <div class="wama-cat-meta">
+        {% if d.splits %}<div class="ds-splits">découpages&nbsp;: {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;({{ s.count }}){% endif %}{% if s.description %}, {{ s.description }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}. </div>{% endif %}
         {% if d.license == 'unknown' %}licence non établie{% else %}licence <code>{{ d.license }}</code>{% endif %}{% if d.license_inherited %} (héritée de ses sources){% endif %}{% if d.license_origin %} — {{ d.license_origin }}{% endif %}
         {% if d.tasks %}<br>tâches&nbsp;: {% for t in d.tasks %}{{ t.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.classes %}<br>classes&nbsp;: {% for c in d.classes %}{{ c.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
@@ -88,10 +84,10 @@
         {% if d.derivatives %}<br>repris dans&nbsp;: {% for l in d.derivatives %}{{ l.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.benchmarks %}<br>bancs de mesure&nbsp;: {{ d.benchmarks|join:', ' }}{% endif %}
         {% if d.trained_models %}<br>vu à l'entraînement par&nbsp;: {% for m in d.trained_models %}<span title="{{ m.evidence }}">{{ m.model }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% for issue in d.issues %}<div class="ds-issue"><i class="fas fa-triangle-exclamation me-1"></i> {{ issue }} </div>{% endfor %}
+        {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle </div>{% endif %}
+        {% if d.location %}<div class="ds-path">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
       </div>
-      {% for issue in d.issues %}<div class="ds-issue"><i class="fas fa-triangle-exclamation me-1"></i>{{ issue }}</div>{% endfor %}
-      {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle</div>{% endif %}
-      {% if d.location %}<div class="ds-path"><code>{{ d.location }}</code></div>{% endif %}
       {% if d.origin %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a></div>{% endif %}
     </div>
     {% endfor %}

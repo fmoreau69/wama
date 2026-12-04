@@ -11,8 +11,8 @@
     "source": {
       "type": "share",
       "ref": "derived/faces_plates_test",
-      "license": "",
-      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "license": "inherited",
+      "license_origin": "notice de fusion du labo",
       "splits": {
         "train": {"role": "train", "count": 5742},
         "valid": {"role": "validation", "count": 267},
@@ -32,6 +32,6 @@
       {"dataset": "face_detection_mik1i_v18", "count": 3283, "evidence": "files"},
       {"dataset": "face_detection_mik1i_v21", "count": 3283, "evidence": "files"}
     ],
-    "issues": ["Deux classes annoncées, mais le jeu n'est fait que de jeux de visages : aucun jeu de plaques n'y est entré."]
+    "issues": ["Contient les versions 18 et 21 d'un même jeu, faites des mêmes 1 364 photos d'origine : elles y comptent deux fois à l'entraînement.", "Deux classes annoncées, mais le jeu n'est fait que de jeux de visages : aucun jeu de plaques n'y est entré."]
   }
 }

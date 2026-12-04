@@ -11,8 +11,8 @@
     "source": {
       "type": "share",
       "ref": "derived/faces_plates_test_rejected",
-      "license": "",
-      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "license": "inherited",
+      "license_origin": "notice de fusion du labo",
       "splits": {
         "train": {"role": "train", "count": 7290},
         "valid": {"role": "validation", "count": 468},
@@ -38,7 +38,7 @@
       {"dataset": "lisence_plate_b73ux", "count": 626, "evidence": "files"}
     ],
     "issues": [
-      "66 images d'origine sur les 709 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
+      "Contient les versions 18 et 21 d'un même jeu, faites des mêmes 1 364 photos d'origine : elles y comptent deux fois à l'entraînement.", "66 images d'origine sur les 709 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
     ]
   }
 }

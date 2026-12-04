@@ -11,8 +11,8 @@
     "source": {
       "type": "share",
       "ref": "derived/faces_merged_rejected",
-      "license": "",
-      "license_origin": "aucune à elle : celle de ses sources (notice de fusion du labo)",
+      "license": "inherited",
+      "license_origin": "notice de fusion du labo",
       "splits": {
         "train": {"role": "train", "count": 20272},
         "valid": {"role": "validation", "count": 412},
@@ -34,6 +34,7 @@
       {"dataset": "wider_face_yolo", "count": 12879, "evidence": "files"},
       {"dataset": "face_detection1_zvr5m", "count": 1738, "evidence": "files"},
       {"dataset": "face_j2no5", "count": 130, "evidence": "files"}
-    ]
+    ],
+    "issues": ["Contient les versions 18 et 21 d'un même jeu, faites des mêmes 1 364 photos d'origine : elles y comptent deux fois à l'entraînement."]
   }
 }

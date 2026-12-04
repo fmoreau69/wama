@@ -50,6 +50,11 @@ class DatasetCardValidationTest(SimpleTestCase):
         self.assertTrue(any('license_origin' in e for e in self.errors(_body({'license': ''}))))
         self.assertEqual([], self.errors(_body({'license': '', 'license_origin': 'searched'})))
 
+    def test_only_a_set_made_of_others_takes_the_licence_of_its_sources(self):
+        own = {'license': kind.INHERITED_LICENSE}
+        self.assertTrue(any('derived_from' in e for e in self.errors(_body(own))))
+        self.assertEqual([], self.errors(_body(own, derived_from=[{'dataset': 'y', 'evidence': 'files'}])))
+
     def test_a_dataset_of_the_share_is_never_a_machine_path(self):
         for ref in ('/mnt/shares/x', 'D:/x', '\\\\server\\x', 'sources/../../x', 'elsewhere/x'):
             with self.subTest(ref=ref):
@@ -80,16 +85,25 @@ class EffectiveLicenceTest(SimpleTestCase):
 
     def test_a_merged_set_takes_the_strictest_licence_it_is_made_of(self):
         corpus = {'free': _dataset('cc-by-4.0'), 'closed': _dataset('cc-by-nc-nd'),
-                  'copy': _dataset('cc-by-4.0', ['closed']), 'merged': _dataset('', ['free', 'copy'])}
+                  'copy': _dataset('cc-by-4.0', ['closed']),
+                  'merged': _dataset(kind.INHERITED_LICENSE, ['free', 'copy'])}
         self.assertEqual('Non commerciale', self.family(corpus, 'copy'))
         self.assertEqual('Non commerciale', self.family(corpus, 'merged'))
         self.assertEqual('Permissive', self.family(corpus, 'free'))     # counter-check
 
     def test_a_hole_in_the_chain_is_never_a_green_light(self):
         for corpus in ({'m': _dataset('mit', ['gone'])},
-                       {'m': _dataset('mit', ['silent']), 'silent': _dataset('')}):
+                       {'m': _dataset('mit', ['silent']), 'silent': _dataset('')},
+                       {'m': _dataset('', ['free']), 'free': _dataset('mit')},       # searched, not found
+                       {'m': _dataset(kind.INHERITED_LICENSE, ['m'])}):
             self.assertIn('unknown', datasets.license_expression('m', corpus))
             self.assertEqual('Inconnue', self.family(corpus, 'm'))
+
+    def test_the_authors_of_the_sources_are_named(self):
+        corpus = {'a': _dataset(), 'b': _dataset(parents=['a']), 'c': _dataset(parents=['b', 'a'])}
+        corpus['a']['body']['source']['author'], corpus['b']['body']['source']['author'] = 'Ann', 'Bob'
+        self.assertEqual('Bob ; Ann', datasets.authors('c', corpus))
+        self.assertEqual('Ann', datasets.authors('a', corpus))
 
     def test_a_loop_ends(self):
         corpus = {'a': _dataset('mit', ['b']), 'b': _dataset('mit', ['a'])}
@@ -108,6 +122,8 @@ class SeenInTrainingTest(SimpleTestCase):
                   'other': _dataset(benchmarks=['c_v1'])}
         self.assertEqual({'app:m': 'weights'}, datasets.seen_in_training('b_v1', corpus))
         self.assertEqual({}, datasets.seen_in_training('c_v1', corpus))
+        corpus['merged'] = _dataset(parents=['other'], trained_models=[{'model': 'app:n', 'evidence': 'w'}])
+        self.assertEqual({'app:n': 'w'}, datasets.seen_in_training('c_v1', corpus), 'a merge that holds it')
 
     def test_the_bench_says_it_next_to_the_score(self):
         from wama.model_manager.management.commands import bench
@@ -243,6 +259,32 @@ class DatasetsPageTest(TestCase):
             with self.subTest(facet=facet['cle']):
                 self.assertTrue(facet['options'])
                 self.assertEqual(set(), set(facet['options']) - held)
+
+    def test_the_side_panel_gets_the_limits_and_the_place_of_a_dataset(self):
+        """The panel of a catalogue shows the FIRST `.wama-cat-meta` of a card (`wama-inspector.js`)."""
+        import html
+        self.client.force_login(self.user)
+        page = self.client.get(reverse('common:datasets_catalog')).content.decode()
+        for card in datasets.cards():
+            tile = page.split(f'data-id="{card["key"]}"', 1)[1].split('<div class="wama-cat-meta">', 1)[1]
+            depth, inside = 1, ''
+            for piece in tile.split('<')[0:]:
+                depth += piece.startswith('div') - piece.startswith('/div>')
+                if not depth:
+                    break
+                inside += '<' + piece
+            said = html.unescape(inside)
+            with self.subTest(dataset=card['key']):
+                for told in [card['location'], *card['issues'], *(s['name'] for s in card['splits'])]:
+                    self.assertIn(told, said)
+                self.assertEqual(card['license_inherited'], 'héritée de ses sources' in said)
+
+    def test_a_set_without_a_licence_of_its_own_says_it_inherits(self):
+        made = [key for key, m in datasets.manifests().items()
+                if m['body']['source']['license'] == kind.INHERITED_LICENSE]
+        self.assertTrue(made)
+        told = {c['key'] for c in datasets.cards() if c['license_inherited']}
+        self.assertEqual(set(), set(made) - told)
 
     def test_the_page_never_asks_the_share(self):
         self.client.force_login(self.user)

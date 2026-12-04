@@ -73,6 +73,11 @@ SOURCE_STATES = {'published': 'Publiée', 'withdrawn': 'Retirée par ses auteurs
 EVIDENCE = {'recipe': 'recette du partage', 'files': 'mêmes fichiers',
             'names': "mêmes noms d'images", 'statement': 'dit par la fiche du jeu'}
 
+#: La licence d'un jeu que le labo a FABRIQUÉ à partir d'autres : il n'en a pas à lui, celle qui vaut est la
+#: plus contraignante de ses sources (`services/datasets.license_expression`). Se DÉCLARE : vide veut dire
+#: « cherchée, non établie », et ne se lit jamais comme un héritage.
+INHERITED_LICENSE = 'inherited'
+
 #: Rôles d'un axe du PLAN D'EXPÉRIENCE (`WAMA_DATA_WORLD §13.3`). Vocabulaire **FERMÉ** ; les clés
 #: et libellés, eux, sont **ouverts** — c'est ce qui rend la taxonomie universelle (une passation de
 #: conduite, une série d'essais mécaniques et une campagne de comptage se décrivent avec les mêmes
@@ -236,7 +241,7 @@ def _relative_to_share(path) -> bool:
         and '..' not in text.replace('\\', '/').split('/')
 
 
-def _validate_source_card(src: dict, errs: list) -> None:
+def _validate_source_card(src: dict, errs: list, *, derived: bool) -> None:
     """Ce que `source` dit de la provenance : licence (obligatoire), emplacement, découpages."""
     # LICENCE — obligatoire, et « je ne sais pas » est une réponse ÉCRITE (`''`) qui dit ce qui a été
     # cherché. Un champ absent se lirait comme un oubli ; la page des licences classe `''` « Inconnue »,
@@ -248,6 +253,8 @@ def _validate_source_card(src: dict, errs: list) -> None:
         errs.append("source.license doit être une chaîne")
     elif not src['license'] and not src.get('license_origin'):
         errs.append("source.license vide sans `license_origin` : dire ce qui a été cherché")
+    elif src['license'] == INHERITED_LICENSE and not derived:
+        errs.append(f"source.license '{INHERITED_LICENSE}' : un jeu sans `derived_from` n'hérite de personne")
     if src.get('type') == 'share':
         ref = src.get('ref')
         if ref and (not _relative_to_share(ref) or str(ref).split('/')[0] not in SHARE_AREAS):
@@ -345,7 +352,7 @@ def validate_dataset_body(body: dict) -> list[str]:
             errs.append(f"source.type '{src['type']}' inconnu (attendu: {', '.join(DATASET_SOURCES)})")
         if not src.get('ref'):
             errs.append("source.ref manquant (chemin/dossier/URI du jeu brut)")
-        _validate_source_card(src, errs)
+        _validate_source_card(src, errs, derived=bool(body.get('derived_from')))
     _validate_card(body, errs)
 
     # signals -----------------------------------------------------------------
@@ -420,7 +427,7 @@ register_kind(ManifestKind(
                 "observation/factor/attribute, contains/crosses, manipulated — WAMA_DATA_WORLD §13). "
                 "L'un des trois suffit, `signals`, `axes` ou `subjects` : un corpus de "
                 "questionnaires n'a aucun flux temporel, un jeu d'images n'a pas de plan. FICHE du jeu (2026-12-04) : licence "
-                "obligatoire ('' = non établie), découpages et leur rôle, tâches, sujets, classes, "
+                "obligatoire ('' = non établie, 'inherited' = celle de ses sources), découpages et leur rôle, tâches, sujets, classes, "
                 "dérivation, modèles qui l'ont vu, limites — lue par le registre des jeux et par la "
                 "page des licences. Validate+store : un dataset est un "
                 "ACCÈS (source.ref = arborescence serveur), pas un objet à instancier — aucun "

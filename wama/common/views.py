@@ -946,15 +946,11 @@ def datasets_view(request):
     def options(values):
         return {v: v for v in sorted({v for v in values if v}, key=str.lower)}
 
-    for card in found:
-        # Les valeurs d'une facette sont ses LIBELLÉS : le volet les affiche telles quelles, et « · »
-        # sépare les valeurs d'un jeu qui en porte plusieurs (`wama-filter-bar.js`, `facetHas`).
-        card['uses_label'] = list(dict.fromkeys(s['role_label'] for s in card['splits']))
-        card['subjects_label'] = [s['label'] for s in card['subjects']]
+    # Les valeurs d'une facette sont ses LIBELLÉS : le volet les affiche telles quelles, et « · » sépare
+    # les valeurs d'un jeu qui en porte plusieurs (`wama-filter-bar.js`, `facetHas`).
     return render(request, 'common/datasets.html', {
         'cards': found,
         'measured_at': parse_datetime(report.get('measured_at') or ''),
-        'share_reachable': report.get('reachable'),
         'stats': {
             'total': len(found),
             'on_share': sum(1 for c in found if c['on_share']),

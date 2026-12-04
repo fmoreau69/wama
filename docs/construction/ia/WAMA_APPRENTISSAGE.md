@@ -530,17 +530,16 @@ population, le jeu de test reste un manifeste `dataset`). Les corpus à venir �
 `body.source`, l'unité d'observation en `axes`) — chemin RELATIF à la racine, licence obligatoire
 (non commerciale : CelebA, UFDD, CK, JAFFE ; introuvable : à dire), tâche, classes, comptes,
 provenance (clé de la source au registre `external_sources`, famille `corpus`,
-`external_sources.py:252` : Roboflow Universe, Kaggle, les sites officiels). Ce que le kind n'a PAS
-encore, mesuré le 2026-11-29 :
-- aucun type de source pour un dossier du partage dans `DATASET_SOURCES` (`dataset.py:34` : `rtmaps`,
-  `lsl`, `rosbag`, `csv`, `parquet`, `db`, `docs`, `other`) ;
+`external_sources.py:252` : Roboflow Universe, Kaggle, les sites officiels). Ce que le kind n'avait PAS
+encore, mesuré le 2026-11-29 — ✅ comblé le 2026-12-04 (§8quater) :
+- aucun type de source pour un dossier du partage dans `DATASET_SOURCES` → ✅ `share` ;
 - le FORMAT d'annotation a déjà son vocabulaire, celui que lit le banc : `dataset_formats.READERS`
   (`dataset_formats.py:96` : `wider_face`, `yolo`), validé par `bench.read_boxes_reference`
   (`bench.py:499-500`) — le manifeste le cite, il n'en écrit pas un second ; Pascal VOC (deux jeux
   de plaques) et COCO n'ont pas de lecteur, il s'ajoute à `READERS` avec le premier banc qui les lit ;
 - un jeu d'images déclare son unité d'observation (`axes`) et ses boîtes (`detections`, de la
   taxonomie `data_types`) : le kind exige l'un des deux (`dataset.py:205-206`), et aucun type
-  « image » n'existe — l'image est une nature de média, pas un type de donnée.
+  « image » n'existe — l'image est une nature de média, pas un type de donnée → ✅ `subjects` suffit.
 
 Les références de banc désignent aujourd'hui leur jeu par un CHEMIN relatif à leur fichier
 (`bench.read_boxes_reference`, `bench.py:495-498`), pas par son identité : relu sur le partage, celles
@@ -567,8 +566,7 @@ par Fabien le 2026-12-02 sous `archives/kitti_depth_selection/v1/`, sa seule par
 sous `sources/kitti_depth_selection/v1/`, banc `benchmarks/depth_kitti_val_v1` (résultats :
 `ROADMAP §17quater`). ✅ **DDAD** (conduite, lidar longue portée, CC BY-NC-SA 4.0 ; recueil d'évaluation de
 MoGe, 0,6 Go, sans compte, empreinte publiée vérifiée) : `archives/` et `sources/ddad_monocular_geometry/v1/`,
-banc `benchmarks/depth_ddad_val_v1` (2026-12-03). ⏳ Le manifeste `dataset` de ces jeux suit avec le reste du
-chantier (le type de source « dossier du partage » manque toujours à `DATASET_SOURCES`).
+banc `benchmarks/depth_ddad_val_v1` (2026-12-03). ✅ Leurs manifestes `dataset` sont écrits (2026-12-04, §8quater).
 
 **Décisions de Fabien** :
 1. ✅ l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) — 2026-12-01 (« a priori ok ») ;
@@ -653,15 +651,17 @@ jeu s'établit avant de déplacer.
 
 **Deux étiquettes étaient FAUSSES, et seul le recoupement l'a vu.** `faces_merged` et
 `faces_merged_rejected` étaient dits CC BY 4.0 (README d'un des jeux fusionnés) alors qu'ils contiennent
-WIDER FACE (12 880 images sur 19 033 pour le premier). `faces_zdvjg` est publié CC BY 4.0 sur Roboflow :
+WIDER FACE (12 879 images sur 19 033 pour le premier, recompté le 2026-12-04). `faces_zdvjg` est publié CC BY 4.0 sur Roboflow :
 ses 621 images portent TOUTES un nom d'image de WIDER FACE. Une licence de dérivé ne se LIT donc pas,
 elle se CALCULE de ses sources : la plus contraignante (`license_audit.qualifier` le fait déjà d'une
-expression `A AND B`).
+expression `A AND B`). Un jeu fabriqué par le labo n'a pas de licence à lui : il le DÉCLARE
+(`license: "inherited"`, admis seulement avec `derived_from`) — vide veut dire « cherchée, non établie », et
+donne `unknown`, jamais un héritage.
 
 **Fuites entre entraînement et évaluation, mesurées par le NOM d'origine** (le contenu reste à comparer) :
 `violence_detection` 461 des 1 182 images de validation et de test sont aussi en entraînement ;
 `faces_plates_test_rejected` 66 sur 709 ; `license_plate_recognition_rxg4e` v11 62 sur 3 063 (c'est notre
-banc des plaques) ; `face_tracking` 2 sur 29. `face_recognition_dataset_kuixc` en montre 465 sur 533, mais
+banc des plaques) ; `face_tracking` 2 sur 29. `face_recognition_dataset_kuixc` en montre 466 sur 534, mais
 ses noms sont effacés : rien à conclure. Les versions v18 et v21 de `face_detection_mik1i` portent les
 mêmes 1 364 images d'origine : les fusionner les compte deux fois.
 
@@ -724,7 +724,8 @@ licences, on a déjà un registre »* : aucune page de licences de plus, l'exist
 jeu d'un compte, et `common.Manifest` n'en porte aucun : « Mes jeux », privés ou partagés, viendront avec
 l'entrée personnelle de la datathèque (`WAMA_DATA_WORLD` point G).
 
-⏳ **Restes** : un contrôle rejouable des images communes (entre découpages et entre jeux) ; dériver
+⏳ **Restes** : un contrôle rejouable des images communes (entre découpages et entre jeux) — le recouvrement de
+deux jeux sans lien de dérivation n'est aujourd'hui qu'une phrase (`issues`), que le banc ne lit pas ; dériver
 `trained_models` des poids ; licences de FDDB et de « License Plate Annotated Image Dataset » ;
 `EMOTION_RECOGNITION` (non rangé, donc sans fiche) ; l'avis du délégué à la protection des données sur les
 jeux de visages ; l'export Croissant. VGGFace2-HQ est GARDÉ (Fabien, 2026-12-04), il vérifie de quoi il s'agit.

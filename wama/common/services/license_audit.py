@@ -354,7 +354,7 @@ def _dataset_lines():
         source = (manifest.get('body') or {}).get('source') or {}
         yield {'registre': 'dataset', 'cle': key, 'nom': manifest.get('name') or key,
                'licence': datasets.license_expression(key, corpus),
-               'auteur': source.get('author') or '', 'url': source.get('license_url') or source.get('origin'),
+               'auteur': datasets.authors(key, corpus), 'url': source.get('license_url') or source.get('origin'),
                'detail': source.get('version') or ''}
 
 

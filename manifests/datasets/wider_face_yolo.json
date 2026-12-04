@@ -11,8 +11,8 @@
     "source": {
       "type": "share",
       "ref": "derived/wider_face_yolo",
-      "license": "",
-      "license_origin": "aucune à elle : conversion de WIDER FACE",
+      "license": "inherited",
+      "license_origin": "conversion de WIDER FACE",
       "splits": {"images": {"role": "train", "count": 12880}},
       "fingerprint": {
         "files": 25760,

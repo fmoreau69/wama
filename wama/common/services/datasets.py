@@ -69,23 +69,25 @@ def ancestors(key: str, corpus: dict) -> list:
 def license_expression(key: str, corpus: dict) -> str:
     """La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
 
-    Un jeu sans dérivation : la sienne. Un dérivé : la sienne, si elle est dite, ET celles de toutes ses
-    sources (`AND` : on doit les tenir toutes, donc la plus contraignante qualifie). Une source dont
-    la licence n'est pas établie, ou absente du corpus, rend la sienne `unknown` : un trou ne
-    devient pas un feu vert."""
+    Celle du jeu ET celles de tout ce dont il est fait (`AND` : on doit les tenir toutes, donc la plus
+    contraignante qualifie) ; un jeu qui DÉCLARE n'en avoir pas à lui (`INHERITED_LICENSE`) n'ajoute rien.
+    Une licence vide, ou une source absente du corpus, donne `unknown` : un trou ne devient pas un feu vert."""
+    from wama.common.manifests.builtin.dataset import INHERITED_LICENSE
+
     from .license_audit import license_terms
-    chain = ancestors(key, corpus)
     terms = []
-    for name in [key, *chain]:
+    for name in [key, *ancestors(key, corpus)]:
         stated = _source(corpus.get(name) or {}).get('license') or ''
-        if not stated and name == key and chain:
-            continue                  # un dérivé du labo n'a pas de licence à lui : celle de ses sources
-        if not stated and name in chain and _parents(corpus.get(name) or {}):
-            continue                  # idem pour un maillon intermédiaire
-        for term in license_terms(stated)[1] or ['unknown']:
-            if term not in terms:
-                terms.append(term)
-    return ' AND '.join(terms)
+        if stated != INHERITED_LICENSE:
+            terms += license_terms(stated)[1] or ['unknown']
+    return ' AND '.join(dict.fromkeys(terms)) or 'unknown'
+
+
+def authors(key: str, corpus: dict) -> str:
+    """Qui citer pour un jeu : son auteur, puis ceux des jeux dont il est fait — un dérivé du labo porte
+    les images des autres, et leurs licences demandent de les nommer."""
+    named = (_source(corpus.get(name) or {}).get('author') for name in [key, *ancestors(key, corpus)])
+    return ' ; '.join(dict.fromkeys(a for a in named if a))
 
 
 def unresolved_links(corpus: dict = None) -> list:
@@ -97,14 +99,15 @@ def unresolved_links(corpus: dict = None) -> list:
 
 def seen_in_training(benchmark: str, corpus: dict = None) -> dict:
     """`{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
-    mesure ce banc (`benchmarks/<nom>` du partage), ou sur un jeu dont il est fait. Leur score s'y lit
-    avec cette réserve : il ne dit pas ce qu'ils valent sur des données jamais vues."""
+    mesure ce banc (`benchmarks/<nom>` du partage), sur un jeu dont il est fait, ou sur un jeu fait de lui
+    (une fusion qui le contient). Leur score s'y lit avec cette réserve : il ne dit pas ce qu'ils valent sur
+    des données jamais vues."""
     corpus = corpus if corpus is not None else manifests()
     out = {}
     for key, manifest in corpus.items():
         if benchmark not in ((manifest.get('body') or {}).get('benchmarks') or []):
             continue
-        for name in [key, *ancestors(key, corpus)]:
+        for name in [key, *ancestors(key, corpus), *(k for k in corpus if key in ancestors(k, corpus))]:
             for link in (corpus.get(name, {}).get('body') or {}).get('trained_models') or []:
                 out.setdefault(link['model'], link['evidence'])
     return out
@@ -194,8 +197,8 @@ def listing_fingerprint(folder) -> dict:
 def cards(report: dict = None) -> list:
     """Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
     l'assistant et le compte du registre lisent la même."""
-    from wama.common.manifests.builtin.dataset import (EVIDENCE, PERSONAL_DATA, SHARE_AREAS,
-                                                       SOURCE_STATES, SPLIT_ROLES, SUBJECTS)
+    from wama.common.manifests.builtin.dataset import (EVIDENCE, INHERITED_LICENSE, PERSONAL_DATA,
+                                                       SHARE_AREAS, SOURCE_STATES, SPLIT_ROLES, SUBJECTS)
     from wama.common.services.model_coverage import class_label
     from wama.model_manager.models import ModelTask
 
@@ -213,7 +216,8 @@ def cards(report: dict = None) -> list:
     for key, manifest in corpus.items():
         body, source = manifest.get('body') or {}, _source(manifest)
         expression = license_expression(key, corpus)
-        stated, effective = qualifier(source.get('license') or ''), qualifier(expression)
+        effective = qualifier(expression)
+        own = source.get('license') or ''
         splits = [{'name': name, 'role': split.get('role'), 'count': split.get('count'),
                    'role_label': SPLIT_ROLES.get(split.get('role'), split.get('role')),
                    'description': split.get('description') or ''}
@@ -228,21 +232,24 @@ def cards(report: dict = None) -> list:
         out.append({
             'key': key, 'name': manifest.get('name') or key,
             'description': manifest.get('description') or '', 'world': manifest.get('world') or '',
-            'version': source.get('version') or '', 'author': source.get('author') or '',
+            'version': source.get('version') or '', 'author': authors(key, corpus),
             'origin': source.get('origin') or '', 'location': source.get('ref') or '',
             'on_share': on_share, 'area': area, 'area_label': SHARE_AREAS.get(area, elsewhere),
             'archive': source.get('archive') or '', 'present': presence,
             'files': fingerprint.get('files'), 'bytes': fingerprint.get('bytes'),
-            'license': expression, 'q': effective, 'license_stated': source.get('license') or '',
+            'license': expression, 'q': effective,
             'license_origin': source.get('license_origin') or '',
-            # La licence que porte l'étiquette est plus souple que celle qui vaut : à dire en clair.
-            'license_inherited': bool(_parents(manifest)) and effective['rang'] > stated['rang'],
+            # Il n'a pas de licence à lui, ou son étiquette est plus souple que celle qui vaut : à dire.
+            'license_inherited': own == INHERITED_LICENSE or (
+                bool(_parents(manifest)) and effective['rang'] > qualifier(own)['rang']),
             'state': source.get('state') or '',
             'state_label': SOURCE_STATES.get(source.get('state'), ''),
             'splits': splits,
             'uses': list(dict.fromkeys(s['role'] for s in splits if s['role'])),
+            'uses_label': list(dict.fromkeys(s['role_label'] for s in splits if s['role'])),
             'tasks': [{'key': t, 'label': tasks.get(t, t)} for t in body.get('tasks') or []],
             'subjects': [{'key': s, 'label': SUBJECTS.get(s, s)} for s in body.get('subjects') or []],
+            'subjects_label': [SUBJECTS.get(s, s) for s in body.get('subjects') or []],
             'format': annotations.get('format') or '',
             'classes': [{'name': c, 'label': class_label(c)} for c in annotations.get('classes') or []],
             'personal_data': body.get('personal_data') or '',
