@@ -122,6 +122,45 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertEqual([], generation.native_outputs, 'nothing transformed : a single file per image')
         self.assertIsNone(process_runs.line(generation), 'a pipeline card has no « main » line')
 
+    def test_a_kept_version_says_the_values_used_where_the_card_leaves_them_to_the_model(self):
+        """2026-12-04 : the card keeps « empty » (the choice) ; the step keeps what it passed to the
+        engine, and so does the version — even after a run whose model recommends something else."""
+        from wama.common.services import revisions
+        from wama.common.utils.detail_registry import settings_from_schema
+        from wama.common.utils.param_schema import SEED_MAX
+        from wama.imager.params import IMAGE_PARAMS_JSON
+        seeds = []
+
+        class Engine(_FakeImageBackend):
+            def generate(self, params, progress):
+                seeds.append(params.seed)
+                return SimpleNamespace(**{**vars(super().generate(params, progress)), 'seed_used': None})
+
+        def shown(item):
+            said = settings_from_schema(item, IMAGE_PARAMS_JSON)
+            return [said.get(p['label']) for n in ('steps', 'guidance_scale', 'seed')
+                    for p in IMAGE_PARAMS_JSON if p['name'] == n]
+
+        caps = 'wama.common.utils.model_capabilities.catalog_capabilities'
+        generation = self._generation(num_images=1)
+        self.assertEqual([None, None, None], shown(generation), 'nothing ran yet')
+        with mock.patch(caps, return_value={'recommended_steps': 12, 'recommended_guidance': 4.5}):
+            self._run(generation, Engine())
+        first = shown(generation)
+        self.assertEqual(['Du modèle → 12 steps', f'Aléatoire → {seeds[0]}'], [first[0], first[2]])
+        self.assertIn('Du modèle → 4.5', first[1])
+        self.assertTrue(0 <= seeds[0] <= SEED_MAX, 'a drawn seed can be given back as a setting')
+        self.assertEqual((None, None, None), (generation.steps, generation.guidance_scale, generation.seed),
+                         'the card still says the choice')
+        number = revisions.keep_version('imager', generation).number
+        with mock.patch(caps, return_value={'recommended_steps': 28, 'recommended_guidance': 3.0}):
+            process_runs.lines(generation).delete()
+            ImageGeneration.objects.filter(pk=generation.pk).update(status='RUNNING')
+            generation.refresh_from_db()
+            self._run(generation, Engine())
+        self.assertEqual('Du modèle → 28 steps', shown(generation)[0])
+        self.assertEqual(first, shown(revisions.item_at('imager', generation, number)))
+
     def test_the_generation_is_seen_while_it_runs_then_the_partial_goes(self):
         """Aperçu « pendant » (2026-10-06) : le backend reçoit un récepteur le temps de LA
         génération, y publie l'image approchée de ses latents ; après, plus rien — le backend est

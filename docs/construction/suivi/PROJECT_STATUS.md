@@ -33496,8 +33496,12 @@ describer, reader, synthesizer). Migrations `imager/0028` et `imager_01/0002` jo
 (additives : la colonne accepte le vide). `classes2blur` de l'anonymizer : livré par la session qui s'en
 occupe. **Revérification du 2026-12-04** : sept écarts trouvés par un relecteur neuf, cinq corrigés (unité
 des pas sur la card, lot « du modèle » dit sans valeur commune, fichier de prompts à option vide, gabarit de
-lot à 30 pas, trois gardes génériques aveugles au type neuf) ; deux ouverts, en fin du même paragraphe
-d'`INPUT_MODEL_MATCHING §7`. 🔴 relancer gunicorn + workers.
+lot à 30 pas, trois gardes génériques aveugles au type neuf) ; les deux ouverts sont soldés le même jour
+(décisions de Fabien) : la valeur APPLIQUÉE là où la card laisse le choix au modèle (pas, guidage,
+température, top P, graine d'une image) se retient sur la ligne de son étape, se lit au volet (« Du modèle →
+20 steps ») et dans une version, pour toutes les apps (`process_pipeline.applied_settings`) ; le compte qui
+gardait 30 / 7,5 pour ses vidéos est revenu à « du modèle », les cards générées gardent leurs valeurs.
+Éprouvé sur de vraies générations (image, voix, vidéo : 8 pas et guidage 1 sur LTX distillé). 🔴 relancer gunicorn + workers.
 
 ## §PALIER — 2026-11-28, ZONE TEMPORELLE : concile, maquette, décisions de Fabien ; la boucle suit la sélection
 

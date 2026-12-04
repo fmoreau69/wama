@@ -286,6 +286,9 @@ def output_lost(row) -> bool:
     return not os.path.exists(os.path.join(settings.MEDIA_ROOT, row.output_ref))
 
 
+#: Ce que l'étape a APPLIQUÉ là où la card laisse le choix au modèle (`{réglage: valeur}`, 2026-12-04,
+#: `process_pipeline.applied_settings`) — à côté du modèle employé, et gardé comme lui par une version.
+EMPLOYED_KEY = 'employed'
 #: Ce qu'une sortie de DÉTECTIONS a trouvé, par libellé (`{libellé: objets}`, 2026-11-19).
 FOUND_KEY = 'found'
 #: …et leurs objets rangés par cran de meilleure confiance (`detections.found_confidences`,

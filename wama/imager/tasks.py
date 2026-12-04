@@ -12,6 +12,7 @@ import os
 import logging
 
 from wama.common.utils.console_utils import push_console_line
+from wama.common.utils.param_schema import seed_for_launch
 from wama.common.utils.task_skeleton import ServiceNotReady
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,18 @@ def _tuning_kwargs(tuning: dict, steps: str = 'steps') -> dict:
     l'utilisateur ni le catalogue ne disent : la valeur par défaut de cette classe joue."""
     return {name: tuning[key] for key, name in (('steps', steps), ('guidance_scale', 'guidance_scale'))
             if key in tuning}
+
+
+def _employed(params, seed_used) -> dict:
+    """Ce que CE lancement a réellement passé au moteur (`res['employed']`) : la ligne du process le
+    retient là où la card laisse le choix au modèle (`process_pipeline.applied_settings`). Chaque classe
+    de paramètres a son nom pour les pas et le guidage ; la graine est celle que le moteur dit, sinon
+    celle qu'il a reçue."""
+    def first(*names):
+        return next((getattr(params, n) for n in names if getattr(params, n, None) is not None), None)
+    return {'steps': first('steps', 'num_inference_steps'),
+            'guidance_scale': first('guidance_scale', 'cfg_scale'),
+            'seed': first('seed') if seed_used is None else seed_used}
 
 
 def generate_eta(generation):
@@ -367,7 +380,7 @@ def _generate_image(generation, ctx):
             width=width,
             height=height,
             **_tuning_kwargs(tuning),
-            seed=generation.seed,
+            seed=seed_for_launch(generation.seed),
             num_images=generation.num_images,
             # Multi-modal parameters
             generation_mode=generation.generation_mode or 'txt2img',
@@ -465,7 +478,7 @@ def _generate_image(generation, ctx):
             label=(generation.prompt or '')[:50] or f"génération #{generation_id}",
             console_success=(f"[Imager] \u2713 Generated {len(generated_paths)} image(s) for "
                              f"#{generation_id} (seed: {result.seed_used})"),
-            models=[model_key])
+            models=[model_key], employed=_employed(params, result.seed_used))
     except ServiceNotReady:
         raise                       # une ATTENTE (installation du modèle) n'est pas un échec
     except Exception:
@@ -773,7 +786,7 @@ def _generate_video(generation, ctx):
         params = backend_class.video_params(
             model=model_name, seconds=generation.video_duration, size=(width, height),
             fps=vcaps.get('fps') or generation.video_fps, native_size=resolution_bounds(vcaps)['native'],
-            prompt=_prompt, negative_prompt=_negative, seed=generation.seed,
+            prompt=_prompt, negative_prompt=_negative, seed=seed_for_launch(generation.seed),
             generation_mode=generation.generation_mode, reference_image=reference_image_path,
             **_tuning_kwargs(tuning, steps='num_inference_steps'))
         export_fps = params.fps
@@ -908,7 +921,7 @@ def _generate_video(generation, ctx):
             fields={'output_video': relative_video_path},
             label=(generation.prompt or '')[:50] or f"vidéo #{generation_id}",
             console_success=f"[Imager Video] ✓ SUCCESS! Generation #{generation_id}",
-            models=[model_key])
+            models=[model_key], employed=_employed(params, result.seed_used))
     except ServiceNotReady:
         raise                       # une ATTENTE (installation du modèle) n'est pas un échec
     except Exception:

@@ -1631,10 +1631,24 @@ plus le premier). La ⚙ d'un lot dont toutes les cards sont « du modèle » le
 `emptyIsChoice`, jumelle d'`EMPTY_IS_NONE_TYPES`) ; quand elles divergent, la case n'est ni cochée ni
 décochée et un clic les rend toutes au modèle. Une option vide d'un fichier de prompts (`"steps": null`)
 est non donnée, et le gabarit de lot n'impose plus 30 pas. La console dit les pas et le guidage employés.
-⏳ *Ouverts* : (1) une version gardée photographie les réglages de la card, donc « vide », pas la valeur
-réellement employée — de même pour la température et le top P, donc un remède commun (photographier ce que
-rend `model_owned_values`) ; (2) un compte réel garde 30 pas et 7,5 de guidage comme préférences du volet
-VIDÉO, les anciens défauts : ses vidéos neuves naissent avec, jusqu'à « Du modèle ».
+✅ **2026-12-04 — la valeur APPLIQUÉE se retient** (décision de Fabien : « bien sûr »). Vide dit que
+l'utilisateur n'a rien choisi : il reste sur la card, dans la révision et à la reprise d'une version. Ce que
+l'étape a appliqué vit à côté du modèle employé, sur la LIGNE du process
+(`ProcessRun.output_summary['employed']`, `process_runs.EMPLOYED_KEY`), qu'une version garde déjà. Écrit une
+fois au squelette (`process_pipeline.applied_settings`), pour toute app et tout réglage dont vide est un
+choix (`EMPTY_IS_NONE_TYPES`) : ce que la glu dit avoir passé au moteur (`res['employed']`, l'imager), sinon
+la valeur que le catalogue dit du modèle EMPLOYÉ (`param_schema.own_value`, que lit aussi
+`model_owned_values`). Rien d'établi, rien de dit : un modèle distant qui ne publie pas sa température ; une
+étape qui lit deux sélecteurs laissés à « auto » (la description : vision et langage). La section INFOS écrit
+« Du modèle → 20 steps », « Aléatoire → 1234 », celle de la version regardée pour une version ; une
+température réglée à 0 s'y lit (elle passait pour non réglée). La graine d'une image ou d'une vidéo est tirée
+par la glu dans les bornes du réglage (`param_schema.seed_for_launch`), donc redonnable telle quelle. ⏳ La
+graine tirée par un moteur de voix ou de musique n'est dite par aucun d'eux : elle ne s'affiche pas.
+✅ Le seul compte qui gardait 30 pas et 7,5 de guidage pour ses vidéos (les anciens défauts) est revenu à
+« du modèle » par `clear_user_app_settings` ; les cards existantes gardent les valeurs de leur génération.
+Gardes : `tests_process_pipeline` (`test_the_line_keeps_what_was_applied_…`, toutes les étapes de toutes les
+apps), `tests_detail_spec` (`test_a_setting_left_to_the_model_says_what_was_applied`), `imager.tests_task`
+(la version garde la sienne quand le modèle recommande autre chose).
 ✅ *Restes soldés le 2026-12-01 (« terminer tous les restes »)* : (1) `manifests/apps/imager.json`
 régénéré SANS perte acceptée — figé depuis le 12/11, la garde des pertes tenant pour perdue la citation
 d'un modèle DÉSINSTALLÉ par la route (`manifest_export._without_uninstalled_models`, `1ba20a005`) ;

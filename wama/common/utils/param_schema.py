@@ -546,6 +546,18 @@ def model_presets(schema, values) -> dict:
 MODEL_RANGE = 'model_range'
 
 
+def own_value(p, caps):
+    """La valeur que le modèle de fiche `caps` applique quand le réglage `p` est laissé VIDE (2026-12-04) :
+    la capacité de sa liaison `recommended` pour une `model_range`, celle de l'éditeur pour la température
+    et le top_p. None : le catalogue ne la dit pas, ou il n'y en a pas (une graine se tire)."""
+    if _pget(p, 'type') == MODEL_RANGE:
+        names = [cf['capability'] for cf in cap_bindings(p) if cf.get('mode') == 'recommended']
+    else:
+        names = {TEMPERATURE: ['recommended_temperature'], TOP_P: ['recommended_top_p']}.get(
+            _pget(p, 'type'), [])
+    return next((caps[name] for name in names if _posee((caps or {}).get(name))), None)
+
+
 def model_owned_values(schema, source, model_key) -> dict:
     """`{réglage: valeur}` des réglages `model_range` de `schema` pour UN lancement sous le modèle
     `model_key` (une clé de catalogue RÉSOLUE, jamais « auto ») : la valeur de l'élément `source`
@@ -562,9 +574,7 @@ def model_owned_values(schema, source, model_key) -> dict:
         if not _posee(value):
             if caps is None:
                 caps = catalog_capabilities(model_key)
-            value = next((caps[cf['capability']] for cf in cap_bindings(p)
-                          if cf.get('mode') == 'recommended' and _posee(caps.get(cf['capability']))),
-                         None)
+            value = own_value(p, caps)
         if _posee(value):
             out[name] = value
     return out
@@ -624,6 +634,14 @@ def temperature_param(model_field: str, **overrides) -> dict:
 
 #: Une graine tient dans une colonne `IntegerField` (PostgreSQL : entier signé de 32 bits).
 SEED_MAX = 2 ** 31 - 1
+
+
+def seed_for_launch(seed) -> int:
+    """La graine de CE lancement : celle de la card, sinon un tirage neuf — dans les bornes de la
+    colonne, pour que la graine tirée puisse être redonnée telle quelle (2026-12-04 : les moteurs
+    d'image tiraient la leur sur 32 bits, une sur deux ne tenait pas dans le réglage)."""
+    import secrets
+    return secrets.randbelow(SEED_MAX + 1) if seed is None else int(seed)
 
 
 def seed_param(model_field: str, **overrides) -> dict:
@@ -1024,6 +1042,12 @@ NUMERIC_TYPES = ('range', 'number', 'intent', MODEL_RANGE) + SAMPLING_SETTINGS
 #: exception locale, `SETTINGS_EMPTY_IS_VALUE`, et un `seed_cleared` écrit dans sa vue).
 #: Une plage laissée au modèle (`model_range`, 2026-12-03) aussi.
 EMPTY_IS_NONE_TYPES = SAMPLING_SETTINGS + (MODEL_RANGE,)   # un tirage porte le nom de son réglage
+
+
+def empty_choice_label(p) -> str:
+    """Ce que VIDE veut dire pour un réglage d'`EMPTY_IS_NONE_TYPES` — les mots de l'écran de réglage
+    (`wama-params.js`)."""
+    return 'Aléatoire' if _pget(p, 'type') == SEED else 'Du modèle'
 
 
 def coerce_params(schema, data, caps=None):

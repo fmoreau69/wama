@@ -20,6 +20,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -1001,6 +1002,58 @@ class WhatTheCardShowsTest(TestCase):
         self.assertEqual(['lab:listener'], employed_models(item, 'cover_model', pipeline=pipeline))
         self.assertEqual(['lab:listener', 'lab:player'], employed_models(item, 'shared', pipeline=pipeline),
                          'graph order')
+
+    def test_the_line_keeps_what_was_applied_where_the_card_leaves_it_to_the_model(self):
+        """2026-12-04 : « empty » stays on the card ; the LINE keeps the value — what the glue says it
+        passed, else what the catalogue says of the employed model. Measured on EVERY declared step of
+        every app, on the settings whose empty value is a choice (`EMPTY_IS_NONE_TYPES`)."""
+        from wama.common.services.process_pipeline import (APP_PIPELINES, app_pipeline, applied_settings,
+                                                           employed_settings)
+        from wama.common.utils.param_schema import (EMPTY_IS_NONE_TYPES, _pget, cap_bindings,
+                                                    declared_param_schemas)
+        caps = {'recommended_temperature': 0.7, 'recommended_top_p': 0.9, 'recommended_steps': 12,
+                'recommended_guidance': 4.5}
+        expected = {'temperature': 0.7, 'top_p': 0.9, 'steps': 12, 'guidance_scale': 4.5}
+        app_pipeline('')                                    # loads the declarations
+        measured = set()
+        for app, pipeline in APP_PIPELINES.items():
+            params = {_pget(p, 'name'): p
+                      for s in ((declared_param_schemas(app) or {}).get('schemas') or {}).values() for p in s}
+            for spec in pipeline.ordered():
+                names = [n for n in pipeline.watched_of(spec)
+                         if n in params and _pget(params[n], 'type') in EMPTY_IS_NONE_TYPES]
+                selectors = {cf['field'] for n in names for cf in cap_bindings(params[n])}
+                if not names:
+                    continue
+                with self.subTest(app=app, step=spec.key), mock.patch(
+                        'wama.common.utils.model_capabilities.catalog_capabilities', return_value=caps):
+                    blank = SimpleNamespace(**{n: None for n in names}, **{f: 'auto' for f in selectors})
+                    said = {n: 5 for n in names if _pget(params[n], 'type') == 'seed'}
+                    found = applied_settings(spec, blank, pipeline, ['lab:any'], said)
+                    own = {n: next(v for k, v in expected.items() if n.endswith(k))
+                           for n in names if n not in said}
+                    # Two selectors, both « auto » : nothing tells whose model this is, nothing is said.
+                    self.assertEqual({**(own if len(selectors) == 1 else {}), **said}, found)
+                    self.assertEqual(said, applied_settings(spec, blank, pipeline, ['auto'], said),
+                                     'no employed model, no value')
+                    chosen = SimpleNamespace(**{n: 0 for n in names}, **{f: 'auto' for f in selectors})
+                    self.assertEqual({}, applied_settings(spec, chosen, pipeline, ['lab:any'], said),
+                                     'a set value stays on the card alone')
+                    measured.add(app)
+        self.assertGreaterEqual(len(measured), 6)
+
+        pipeline = AppPipeline('demo_pipeline', (ProcessSpec('plan', label='Plan'),
+                                                 ProcessSpec('render', label='Rendu', depends_on=('plan',))),
+                               label='Demo')
+        item = _Element(status=JOB_PENDING)
+        self.assertEqual({}, employed_settings(item, pipeline=pipeline), 'nothing ran yet')
+        for key, value in (('plan', 1), ('render', 2)):
+            process_runs.start(item, key)
+            process_runs.succeed(item, key, output_summary={process_runs.EMPLOYED_KEY: {'seed': value}})
+        self.assertEqual({'seed': 2}, employed_settings(item, pipeline=pipeline), 'the last step in the graph')
+        process_runs.start(item, 'render')
+        self.assertEqual({'seed': 1}, employed_settings(item, pipeline=pipeline),
+                         'a new launch forgets what the previous one applied')
 
     def test_a_step_employs_the_cards_model_when_it_watches_its_selector(self):
         """2026-12-01 (card #176 : the CARD's model on every line, levelling included). A step

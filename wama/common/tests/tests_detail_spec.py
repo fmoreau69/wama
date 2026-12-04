@@ -277,6 +277,22 @@ class ShownSettingsTest(SimpleTestCase):
                          self._settings(_element(classes=['face', 'plate'],
                                                  levels={'Voix': 0.5, 'Basse': 1.2}), schema))
 
+    def test_a_setting_left_to_the_model_says_what_was_applied(self):
+        """2026-12-04 : empty is the user's choice, kept as such ; what the step applied is said next to
+        it, the way the employed model is. Nothing before the first run ; a 0 is a value."""
+        from wama.common.utils.param_schema import EMPTY_IS_NONE_TYPES
+        schema = [{'name': t, 'label': t, 'type': t, 'unit': 'u'} for t in EMPTY_IS_NONE_TYPES]
+        empty = _element(pk=7, **{t: None for t in EMPTY_IS_NONE_TYPES})
+        target = 'wama.common.services.process_pipeline.employed_settings'
+        with mock.patch(target, return_value={}):
+            self.assertEqual({}, self._settings(empty, schema))
+        with mock.patch(target, return_value={t: 3 for t in EMPTY_IS_NONE_TYPES}):
+            self.assertEqual({t: ('Aléatoire' if t == 'seed' else 'Du modèle') + ' → 3 u'
+                              for t in EMPTY_IS_NONE_TYPES}, self._settings(empty, schema))
+            self.assertEqual({t: '0 u' for t in EMPTY_IS_NONE_TYPES},
+                             self._settings(_element(pk=7, **{t: 0 for t in EMPTY_IS_NONE_TYPES}), schema),
+                             'a set value is said alone, 0 included')
+
     def test_a_long_text_is_cut_and_a_long_option_label_is_not(self):
         from wama.common.utils.detail_registry import LONG_TEXT
         long = 'p' * (LONG_TEXT + 20)

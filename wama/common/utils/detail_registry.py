@@ -343,7 +343,7 @@ def settings_from_schema(instance, schema, *, skip=(), carrier=None):
     l'option choisie, une durée en horloge, un nombre avec son unité ; une case cochée reste `True`
     (le volet écrit « Oui » en regard de son libellé)."""
     from wama.common.utils.card_chips import display_value
-    from wama.common.utils.param_schema import _show_if_met
+    from wama.common.utils.param_schema import EMPTY_IS_NONE_TYPES, _show_if_met, empty_choice_label
 
     def read(name):
         value = carrier.get(name) if carrier is not None else None
@@ -357,6 +357,14 @@ def settings_from_schema(instance, schema, *, skip=(), carrier=None):
         def get(name, default=None):
             value = read(name)
             return default if value is None else value
+
+    kept = {}
+
+    def employed():
+        if 'settings' not in kept:
+            from wama.common.services.process_pipeline import employed_settings
+            kept['settings'] = employed_settings(instance) if getattr(instance, 'pk', None) else {}
+        return kept['settings']
 
     out = {}
     excluded = set(skip) | set(RENDERED_BY_BACKBONE)
@@ -373,6 +381,18 @@ def settings_from_schema(instance, schema, *, skip=(), carrier=None):
         if cond and _condition_fields(cond) <= names and not _show_if_met(cond, _Values):
             continue
         value = read(name)
+        # Laissé au MODÈLE (2026-12-04) : vide est un choix, et la valeur que l'étape a appliquée se dit
+        # à côté (« Du modèle → 20 steps », la forme du modèle employé) — celle de la version regardée
+        # quand c'en est une. Avant le premier lancement, rien. Un 0 y est une valeur réglée.
+        if field.get('type') in EMPTY_IS_NONE_TYPES:
+            if value not in (None, ''):
+                out[label] = display_value(field, value, instance)
+            else:
+                applied = employed().get(name)
+                if applied is not None:
+                    out[label] = (f"{empty_choice_label(field)} {EMPLOYED_ARROW} "
+                                  f"{display_value(field, applied, instance)}")
+            continue
         if isinstance(value, (list, tuple)):
             # Une valeur composée VIDE est un réglage non posé (« Ce qu'on floute : [] », « Mots-clés
             # contextuels : [''] », mesurés).

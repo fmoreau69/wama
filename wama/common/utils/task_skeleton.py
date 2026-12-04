@@ -618,6 +618,15 @@ def _step_models(res: dict, ctx, spec, pipeline) -> list:
     return []
 
 
+def _line_models(res: dict, ctx, spec, pipeline, card_model) -> list:
+    """Les modèles que la LIGNE d'une étape nomme : ceux qu'elle a employés (`_step_models`), sinon celui
+    de la card posé à son ouverture."""
+    if spec is None or pipeline is None:
+        return []
+    return _step_models(res, ctx, spec, pipeline) or (
+        [card_model] if card_model and pipeline.employs_card_model(spec) else [])
+
+
 def _vram_need(item, vram_needed, model_key, ctx=None):
     """Besoin VRAM du process GPU qui va partir : celui que l'app DÉCLARE (`vram_needed`), sinon
     celui de son modèle — dans la PRÉCISION que le gouverneur retient quand son moteur en déclare
@@ -892,7 +901,7 @@ def _record_eta(eta, seconds: float, item) -> None:
         pass
 
 
-def _line_summary(res: dict, spec=None, item=None, pipeline=None):
+def _line_summary(res: dict, spec=None, item=None, pipeline=None, models=()):
     """Ce que la ligne d'exécution retient du retour d'une glu : son nom lisible, et l'EMPREINTE
     de sa sortie quand ce n'est pas un fichier (`output_fingerprint` — le texte d'une
     transcription : c'est ce qui périme l'aval quand cette sortie est remplacée)."""
@@ -916,6 +925,13 @@ def _line_summary(res: dict, spec=None, item=None, pipeline=None):
     # (`process_runs.succeed` le complète), donc la clé s'écrit dès que la glu la rend, vide comprise.
     if 'notices' in res:
         summary['notices'] = [dict(n) for n in (res.get('notices') or ()) if isinstance(n, dict)]
+    # Ce qui a été APPLIQUÉ là où la card laisse le choix au modèle (2026-12-04) : pas, température…
+    if spec is not None and item is not None and pipeline is not None:
+        from wama.common.services import process_runs
+        from wama.common.services.process_pipeline import applied_settings
+        applied = process_runs.safely(applied_settings, spec, item, pipeline, models, res.get('employed'))
+        if applied:
+            summary[process_runs.EMPLOYED_KEY] = applied
     # La TAILLE sur laquelle la durée de la ligne est mesurée (2026-10-05) — celle de l'ETA que la
     # glu apprend, sinon celle que DÉCLARE le process (`ProcessSpec.eta`, lue sur l'élément tel que
     # la glu le laisse : une glu qui apprend elle-même, chargement à part, ne rend pas d'`eta`).
@@ -1265,7 +1281,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     process_runs.succeed, item, node, process_key=process_key,
                     output_ref=res.get('output_ref') or '',
                     model_key=(_step_models(res, ctx, spec, pipeline) or [None])[0],
-                    output_summary=_line_summary(res, spec, item, pipeline),
+                    output_summary=_line_summary(res, spec, item, pipeline,
+                                                 _line_models(res, ctx, spec, pipeline, resolved_key)),
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
                 _record_eta(res.get('eta'), time.time() - t_step, item)
@@ -1273,7 +1290,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
-        last_summary = _line_summary(res, spec, item, pipeline)
+        last_summary = _line_summary(res, spec, item, pipeline,
+                                     _line_models(res, ctx, spec, pipeline, resolved_key))
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).

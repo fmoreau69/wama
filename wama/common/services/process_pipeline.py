@@ -2027,6 +2027,65 @@ def employed_models(item, setting: str, pipeline=None) -> list:
     return out
 
 
+def applied_settings(spec, item, pipeline, models=(), said=None) -> dict:
+    """`{réglage: valeur}` de ce que l'étape `spec` a APPLIQUÉ là où la card laisse le choix au modèle
+    (`param_schema.EMPTY_IS_NONE_TYPES` : pas, guidage, température, top_p ; une graine tirée) —
+    2026-12-04, décision de Fabien : « vide » est le choix de l'utilisateur, il reste sur la card ; sans
+    cette trace, la valeur employée serait perdue dès que la recommandation du modèle change.
+
+    `said` : ce que la glu a réellement passé au moteur (`res['employed']`) ; à défaut, la valeur que le
+    catalogue dit du modèle EMPLOYÉ (`param_schema.own_value`) — celle que tout moteur applique quand
+    rien ne lui est envoyé. Une étape qui lit deux sélecteurs (la description : vision et langage) ne
+    tient pour chacun que le modèle qu'il DÉSIGNE. Rien d'établi : rien de dit."""
+    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.model_capabilities import catalog_capabilities
+    from wama.common.utils.model_keys import resolve_catalog_key
+    from wama.common.utils.param_schema import (EMPTY_IS_NONE_TYPES, _pget, cap_bindings,
+                                                declared_param_schemas, own_value)
+    params = {}
+    for schema in ((declared_param_schemas(pipeline.app) or {}).get('schemas') or {}).values():
+        for param in schema:
+            params.setdefault(_pget(param, 'name'), param)
+    watched = [n for n in pipeline.watched_of(spec)
+               if n in params and _pget(params[n], 'type') in EMPTY_IS_NONE_TYPES]
+    if not watched:
+        return {}
+    models = [key for key in models or () if key and not is_auto(key)]
+    selector = {n: next((cf['field'] for cf in cap_bindings(params[n]) if cf.get('field')), '')
+                for n in watched}
+    out = {}
+    for name, value in process_runs.snapshot(item, watched).items():
+        if value not in (None, ''):
+            continue
+        applied = (said or {}).get(name)
+        if applied is None:
+            field, key = selector[name], None
+            if len(set(selector.values())) == 1:
+                key = models[0] if models else None
+            elif field in params:
+                asked = str(getattr(item, field, None) or '')
+                asked = '' if not asked or is_auto(asked) else resolve_catalog_key(
+                    asked, _pget(params[field], 'help_source') or '')
+                key = asked if asked in models else None
+            applied = own_value(params[name], catalog_capabilities(key)) if key else None
+        if applied is not None:
+            out[name] = applied
+    return out
+
+
+def employed_settings(item, pipeline=None) -> dict:
+    """`{réglage: valeur}` que les étapes de `item` ont retenu avoir appliqué (`applied_settings`), dans
+    l'ordre du graphe — la lecture d'`employed_models`, pour les réglages. {} avant le premier lancement."""
+    pipeline = pipeline or pipeline_of(item)
+    if pipeline is None or not getattr(item, 'pk', None):
+        return {}
+    rows, out = pipeline.rows(item), {}
+    for spec in pipeline.ordered():
+        if spec.key in rows:
+            out.update((rows[spec.key].output_summary or {}).get(process_runs.EMPLOYED_KEY) or {})
+    return out
+
+
 def app_pipeline(app: str) -> AppPipeline | None:
     """Le pipeline déclaré par l'app `app`, ou None — même lecture que `pipeline_of`, quand on
     n'a qu'un NOM d'app (la page de base, qui range les réglages par process, 2026-10-26). Lire
