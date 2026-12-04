@@ -50,6 +50,13 @@ retrouve-t-elle TOUT ? »*
   de mon bloc>"` doit être vide. Le `git status`, lui, liste les fichiers modifiés par d'autres
   sans dire si les miens y sont encore : c'est cette mesure qui répond à « commite ce qui
   t'appartient ».
+- 🔴 **Et mes lignes des JOURS PASSÉS ? Le motif ci-dessus ne cherche que les symboles dont on se souvient** (vécu le
+  2026-12-04). Une correction écrite le 24/11, documentée « corrigé », servie depuis dix jours, n'avait jamais été
+  commitée : perdue parmi une centaine de fichiers modifiés par d'autres, et ses symboles oubliés de tous. ✅ Sur une
+  session longue, confronter CHAQUE ligne ajoutée de `git diff -U0 HEAD` (et des fichiers non suivis) à ce que la
+  transcription de la session a réellement ÉCRIT (`~/.claude/projects/<projet>/<session>.jsonl`, blocs `tool_use` :
+  `new_string`, `content`, `command`), et aux autres transcriptions pour écarter les lignes banales (imports). Un
+  script de trente lignes, une minute : 103 fichiers, un seul morceau à moi.
 - 🔴 **Un sha se cite depuis une sortie LUE, jamais de mémoire** (vécu le 2026-10-27) : le contrôle
   `git show --stat --format='%h' HEAD | tail -5` avait COUPÉ la ligne du sha ; j'ai annoncé à
   Fabien un sha qui n'existait pas, rattrapé à la clôture suivante seulement. ✅ Le relire à part,

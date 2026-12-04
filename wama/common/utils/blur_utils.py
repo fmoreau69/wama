@@ -48,7 +48,9 @@ def _shape_alpha(polygons, shape, *, enlargement, grow, feather, margin):
     agrandissement, élargissement et fondu extérieur compris ; None si elle est vide.
     L'agrandissement est celui d'un rectangle (`Bounds.scale`, non borné à l'image : la forme
     garde ses proportions au bord), la forme y est portée par `detections.fit_polygons` et
-    dessinée par `detections.polygons_to_mask` — les gestes communs des détections."""
+    dessinée par `detections.polygons_to_mask` — les gestes communs des détections. Agrandie, elle se
+    RÉUNIT à l'originale (2026-12-04) : agrandir depuis le centre de la boîte écarte les morceaux d'une
+    forme qui en a plusieurs, et découvrait une part de chacun."""
     from .detections import box_of_polygons, fit_polygons, polygons_to_mask
     polygons = [p for p in polygons or [] if len(p) >= 3]
     if not polygons:
@@ -56,7 +58,8 @@ def _shape_alpha(polygons, shape, *, enlargement, grow, feather, margin):
     height, width = shape[:2]
     box = box_of_polygons(polygons)
     scaled = Bounds(*box).scale(None, enlargement)
-    polygons = fit_polygons(polygons, box, [scaled.x_min, scaled.y_min, scaled.x_max, scaled.y_max])
+    polygons = (fit_polygons(polygons, box, [scaled.x_min, scaled.y_min, scaled.x_max, scaled.y_max])
+                + (polygons if enlargement > 1 else []))
     x0 = max(0, scaled.x_min - margin)
     y0 = max(0, scaled.y_min - margin)
     x1 = min(width, scaled.x_max + margin + 1)
@@ -392,6 +395,48 @@ def blur_detections_inside(im0, detections, *, intensity, rounded_edges, progres
     return im0
 
 
+def finish_reach(rounded_edges, progressive_blur) -> int:
+    """Ce que les finitions ajoutent au plus autour d'une zone, en pixels : les bords, puis la moitié du fondu."""
+    return int(rounded_edges or 0) + int(progressive_blur or 0) // 2 + 3
+
+
+def _bring_back(im0, original, detections, finish):
+    """`im0` (couverte en entier), où chaque objet net revient de `original`, MOINS ce qui le recouvre, lui
+    (`detections.sharp_objects`). La couverture d'une zone (0 → 1, finitions comprises) se lit du tracé ordinaire —
+    peint en blanc sur du noir —, une fois par zone ; aucun ordre entre elles ne compte."""
+    from .detections import painted_box, sharp_objects
+    reach, enlargement = finish_reach(finish['rounded_edges'], finish['progressive_blur']), finish['roi_enlargement']
+    height, width = im0.shape[:2]
+    black, white, drawn = np.zeros_like(im0), np.broadcast_to(np.uint8(255), im0.shape), {}
+
+    def cover_of(det):
+        if id(det) not in drawn:
+            # Une boîte qui dépasse de l'image y est DÉCALÉE par `blur_detection` : la fenêtre la suit.
+            a, b, c, d = det['box']
+            x0, y0, x1, y1 = painted_box([min(a, width - 1), min(b, height - 1), max(c - min(0, a), 0), max(d - min(0, b), 0)],
+                                         reach, enlargement)
+            x0, y0 = max(0, min(int(x0), width - 1)), max(0, min(int(y0), height - 1))
+            x1, y1 = max(x0 + 1, min(width, int(x1) + 1)), max(y0 + 1, min(height, int(y1) + 1))
+            blur_detections(black, [det], **finish, mode=white)
+            drawn[id(det)] = x0, y0, x1, y1, black[y0:y1, x0:x1, 0].copy()
+            black[y0:y1, x0:x1] = 0
+        return drawn[id(det)]
+
+    for det, over in sharp_objects(detections, reach, enlargement):
+        x0, y0, x1, y1, own = cover_of(det)
+        hidden = np.zeros_like(own)
+        for x2, y2, x3, y3, other in map(cover_of, over):
+            left, top, right, bottom = max(x0, x2), max(y0, y2), min(x1, x3), min(y1, y3)
+            if left < right and top < bottom:
+                window = hidden[top - y0:bottom - y0, left - x0:right - x0]
+                np.maximum(window, other[top - y2:bottom - y2, left - x2:right - x2], out=window)
+        touched = (own > 0) & (hidden < 255)
+        weight = (own[touched] / 255.0 * (1 - hidden[touched] / 255.0))[:, None]
+        region = im0[y0:y1, x0:x1]
+        region[touched] = (original[y0:y1, x0:x1][touched] * weight + region[touched] * (1 - weight)).astype(np.uint8)
+    return im0
+
+
 def blur_detections(im0, detections, *, blur_ratio, rounded_edges=5, progressive_blur=0,
                     roi_enlargement=1.0, mode='blur', invert=False):
     """Floute, sur UNE image, les détections d'un document `detections` (`common/utils/
@@ -405,13 +450,18 @@ def blur_detections(im0, detections, *, blur_ratio, rounded_edges=5, progressive
     `mode` (2026-11-25, `RENDER_MODES`) : flou, pixellisation ou masque plein. `invert` : TOUT
     SAUF les détections — l'image entière couverte, puis la sélection remise d'origine avec les
     mêmes finitions (une image sans détection est donc couverte en entier : l'appelant la peint
-    aussi, `rewrite_media(..., paint_empty=True)`)."""
+    aussi, `rewrite_media(..., paint_empty=True)`). Ce qui a été ÉCARTÉ de la sélection est ensuite
+    recouvert par-dessus (`detections.left_out_over`, `_bring_back`)."""
     from .detections import valid_box
     blur_ratio = normalize_blur_ratio(blur_ratio)
     if invert:
         original = im0.copy()
         im0[:] = cover(im0, blur_ratio, mode)
-        mode = original
+        finish = dict(blur_ratio=blur_ratio, rounded_edges=rounded_edges, progressive_blur=progressive_blur,
+                      roi_enlargement=roi_enlargement)
+        if any(det.get('left_out') for det in detections or []):
+            return _bring_back(im0, original, detections, finish)
+        return blur_detections(im0, detections, **finish, mode=original)
     # Les FORMES d'abord, toutes ensemble et toutes classes (le fondu va vers l'extérieur, il ne
     # découvre jamais l'objet — contrairement à l'ellipse d'un rectangle, d'où la règle « visage,
     # personne » qui reste celle des rectangles).

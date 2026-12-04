@@ -1050,15 +1050,26 @@ def blur_selection(media, doc, say=None) -> tuple:
     # de Fabien), du tri de la demande à la plage de profondeur — `sharp` partout. Ce que vise une exception d'une
     # autre classe (« sauf les enfants ») se lit alors SOUS le seuil : un « enfant » peu sûr peut en être un.
     inverted = bool(getattr(media, 'blur_invert', False))
+    ranked = set()
     if inverted:
-        _asked, only_read = detections.requested_targets(doc.get('plan'))
+        asked_for, only_read = detections.requested_targets(doc.get('plan'))
         own = {**own, **{label: 0.0 for label in only_read}}
-    doc = detections.confident(doc, common, own)
-    seen = doc
-    doc = detections.within_request(doc, sharp=inverted)
+        ranked = {label for label, asks in asked_for.items() if any(ask.get('rank') for ask in asks)}
+        by_hand = detections.taken_out_by_hand(raw, doc)
+    seen = detections.confident(doc, common, own)
+    # …et un RANG se juge aussi parmi ceux qui sont PRÈS du seuil : le second ne reste pas net parce que le premier
+    # (« la plus proche ») est peu sûr.
+    judged = detections.ranked_among(doc, seen, common, own, ranked) if ranked else seen
+    doc = detections.within_request(judged, sharp=inverted)
+    if ranked:
+        first = detections.count(doc)
+        doc = detections.confident(doc, common, own)
+        if first and not detections.count(doc):
+            tell("Floutage : tout sauf la sélection — le premier du rang demandé est sous le seuil de floutage, rien ne "
+                 "reste net à ce titre. Baisser son seuil pour le garder net, ou le relever pour l'ignorer.", 'warning')
     if inverted:
         bare = [step for step in seen.get('plan') or () if not step.get('except')]
-        answering, proven = ({id(d) for f in detections.within_request(seen, bare, sharp=sharp)['frames'] for d in f['d']}
+        answering, proven = ({id(d) for f in detections.within_request(judged, bare, sharp=sharp)['frames'] for d in f['d']}
                              for sharp in (False, True))
         unsure = len(answering - proven)
         if unsure:
@@ -1120,11 +1131,18 @@ def blur_selection(media, doc, say=None) -> tuple:
                      'info')
         doc = within
     video = doc.get('media') == 'video'
-    frames_map = detections.by_frame(
-        doc, interpolate=video and media.interpolate_detections,
-        max_gap=detections.max_gap_for(doc.get('fps'), media.max_interpolation_frames),
-        max_extrapolation=media.max_extrapolation_frames if video else 0,
-        sharp_from=raw if inverted else None)
+    fill = {'interpolate': video and media.interpolate_detections,
+            'max_gap': detections.max_gap_for(doc.get('fps'), media.max_interpolation_frames),
+            'max_extrapolation': media.max_extrapolation_frames if video else 0}
+    frames_map = detections.by_frame(doc, **fill, sharp_from=raw if inverted else None)
+    if inverted:
+        from wama.common.utils.blur_utils import finish_reach
+        added = sum(1 for f in doc.get('frames') or [] for d in f['d'] if d.get('manual'))
+        if added:
+            tell(f"Floutage : tout sauf la sélection — {added} zone(s) posée(s) à la main restent nettes.", 'info')
+        frames_map = detections.left_out_over(
+            frames_map, seen, by_hand, plan=doc.get('plan'), **fill,
+            reach=finish_reach(media.rounded_edges, media.progressive_blur), enlargement=media.roi_enlargement or 1.0)
     # Le RENDU (2026-11-25, C) : flou, pixellisation, masque plein ; et l'inversion — tout sauf la
     # sélection, les images sans objet comprises (`paint_empty`).
     settings_ = {'blur_ratio': media.blur_ratio, 'rounded_edges': media.rounded_edges,
@@ -1167,6 +1185,7 @@ def _blur(media, ctx):
 
     def on_frame(index, original, painted, found):
         if preview is not None and preview.due():
+            found = [d for d in found if not d.get('left_out')]       # ce qui est recouvert n'est pas la sélection
             preview.publish({'detection': _seen('Détection', original, found),
                              'blur': ('Floutage', painted)}, index=index)
 

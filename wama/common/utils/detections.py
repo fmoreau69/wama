@@ -794,6 +794,8 @@ SPARE_IOU = 0.5
 #: …et deux détections de la MÊME classe sont le même objet, vu par deux détecteurs (`merge` ne dédoublonne
 #: rien) : plus haut, deux personnes d'une foule se recouvrent à moitié.
 TWIN_IOU = 0.7
+#: Un objet sous le seuil de floutage, mais à plus de cette part du seuil, peut être le vrai premier d'un rang.
+RANK_DOUBT = 0.5
 #: Confiance qu'il faut à un objet d'une AUTRE classe pour en épargner un (« les personnes sauf les
 #: enfants », « les visages sauf ceux des enfants ») : la détection descend au plancher, où un faux
 #: « enfant » laisserait un adulte net. Un modèle qui ne note pas ses boîtes (`scored`) ne prouve rien.
@@ -1225,9 +1227,13 @@ def found_above(confidences: dict, threshold: float, floors: dict | None = None)
 
 
 # ── Géométrie ─────────────────────────────────────────────────────────────────────────────────
-def mask_to_polygons(mask, epsilon: float = 1.0, min_area: float = 4.0) -> list:
+def mask_to_polygons(mask, epsilon: float = 1.0, min_area: float = 4.0, offset=(0, 0)) -> list:
     """Contours d'un masque (H×W, 0-1 ou 0-255) en polygones entiers, simplifiés à `epsilon`
-    pixel près — ce qui rend un masque de segmentation stockable sans perdre son contour."""
+    pixel près — ce qui rend un masque de segmentation stockable sans perdre son contour. `offset` :
+    le coin (x, y) du masque dans l'image, quand on n'en lit que la boîte de l'objet.
+
+    Seules les MIETTES (moins de `min_area`, trois pixels de long au plus) sont écartées : un morceau FIN, un ou
+    deux pixels de large, garde son contour brut (2026-12-04 — son aire de contour est nulle : il restait net)."""
     import cv2
     import numpy as np
     m = np.asarray(mask)
@@ -1236,14 +1242,15 @@ def mask_to_polygons(mask, epsilon: float = 1.0, min_area: float = 4.0) -> list:
     if m.size == 0:
         return []
     binary = (m > (0.5 if m.max() <= 1.0 else 127)).astype(np.uint8)
-    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,
+                                   offset=(int(offset[0]), int(offset[1])))
     polygons = []
     for contour in contours:
-        if cv2.contourArea(contour) < min_area:
+        if cv2.contourArea(contour) < min_area and max(cv2.boundingRect(contour)[2:]) <= 3:
             continue
         approx = cv2.approxPolyDP(contour, epsilon, True)
-        if len(approx) >= 3:
-            polygons.append([[int(x), int(y)] for x, y in approx.reshape(-1, 2)])
+        points = [[int(x), int(y)] for x, y in (approx if len(approx) >= 3 else contour).reshape(-1, 2)]
+        polygons.append(points + points[:1] * (3 - len(points)))       # un trait d'un pixel n'a que deux bouts
     return polygons
 
 
@@ -1357,6 +1364,9 @@ def _deduced(det, box, source=None, **flags):
     box = [int(round(v)) for v in box]
     found = {'track': det.get('track'), 'label': det.get('label', ''),
              'conf': det.get('conf', 1.0), 'box': box, 'interpolated': True, **flags}
+    for mark in ('manual', 'left_out'):
+        if det.get(mark):
+            found[mark] = det[mark]
     polygons = _moved_polygons(source or det, box)
     if polygons:
         found['polygons'] = polygons
@@ -1487,6 +1497,8 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
             box = [x - width / 2, y - height / 2, x + width / 2, y + height / 2]
             # La forme : celle de la détection relevée la plus PROCHE dans le temps.
             filled.append((gap_index, _deduced(det, box, source=det if ratio <= 0.5 else other)))
+            if other.get('left_out'):                          # écarté d'un côté du trou : dans le doute, dans le trou
+                filled[-1][1]['left_out'] = other['left_out']
         if any(_hides(gone, one) for at, one in filled for gone in dropped.get(at, ())):
             continue
         for gap_index, one in filled:
@@ -1508,6 +1520,113 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
     for index, found in deduced.items():
         frames.setdefault(index, []).extend(found)
     return frames
+
+
+def taken_out_by_hand(doc: dict, corrected: dict) -> dict:
+    """`{image: [détections]}` du détecteur que l'utilisateur a RETIRÉES (`apply_corrections`)."""
+    return _dropped(doc, _frames_of(corrected)) if corrected is not doc else {}
+
+
+def painted_box(box, reach: float = 0, enlargement: float = 1.0) -> tuple:
+    """Tout ce que la peinture d'une zone peut atteindre : sa boîte, agrandie, plus ses finitions
+    (`blur_utils.finish_reach`)."""
+    far = reach + max(box[2] - box[0], box[3] - box[1]) * max(0.0, enlargement - 1)
+    return box[0] - far, box[1] - far, box[2] + far, box[3] + far
+
+
+def _meet(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def left_out_over(frames: dict, seen: dict, by_hand: dict, *, plan=None, reach: float = 0, enlargement: float = 1.0,
+                  **fill) -> dict:
+    """`frames` (`by_frame`, ce qui RESTE NET sous « Inverser »), plus ce qui en a été ÉCARTÉ et le touche — marqué
+    `left_out`, pour que le rendu le RECOUVRE (`sharp_objects`). Sans cela, rendre net le rectangle d'une personne
+    rendait net le visage décoché qu'il contient, ou la voisine qu'il recoupe (2026-12-04, relecteur neuf).
+
+    `seen` : ce qui a été trouvé et tient au seuil, les zones posées à la main comprises ; `by_hand` : le document
+    du détecteur, dont les objets retirés à la main ({image: [détections]}). `fill` : l'interpolation ordinaire —
+    un objet écarté l'est aussi dans ses trous. `reach`, `enlargement` : ce que les finitions ajoutent autour d'un objet net.
+    `left_out` vaut `'whole'` pour la classe d'une exception (« sauf les enfants »), `'by_hand'` pour un objet retiré à la
+    main, `'around'` sinon. Une classe cherchée pour RELIER seulement (la personne du « visage de la personne en
+    rouge ») ne recouvre rien : elle n'a pas été écartée, elle n'était pas demandée."""
+    strict = {common_label(step.get('concept') or '') for step in plan or () if step.get('except')}
+    linking = requested_targets(plan)[1] - strict
+    chosen = {int(i): [d for d in dets if not d.get('interpolated')] for i, dets in frames.items()}
+    out = {index: {id(d) for d in dets if common_label(d.get('label') or '') not in linking}
+           for index, dets in _dropped(seen, chosen).items()}
+    every = {index: [{**d, 'left_out': 'whole' if common_label(d.get('label') or '') in strict else 'around'}
+                     if id(d) in out.get(index, ()) else d for d in dets] for index, dets in _frames_of(seen).items()}
+    for index, dets in by_hand.items():
+        every.setdefault(index, []).extend({**d, 'left_out': 'by_hand'} for d in dets)
+    whole = dict(seen, frames=[{'i': i, 'd': dets} for i, dets in sorted(every.items()) if dets])
+
+    covers, finish, near = by_frame(whole, **fill), (reach, enlargement), {}
+    for index, dets in frames.items():
+        kept = [painted_box(k['box'], *finish) for k in dets]
+        near[index] = dets + [d for d, around in ((d, painted_box(d['box'], *finish)) for d in covers.get(index, ())
+                                                  if d.get('left_out')) if any(_meet(k, around) for k in kept)]
+    return near
+
+
+def sharp_objects(found, reach: float = 0, enlargement: float = 1.0) -> list:
+    """Ce qui reste net sur une image inversée, et ce qui le RECOUVRE : `[(objet net, écartés par-dessus)]`. Chaque objet net est jugé contre chaque écarté (`left_out`) — des couches peintes l'une sur
+    l'autre redécouvraient un piéton décoché dès qu'un bus était derrière (2026-12-04, relecteur neuf). Seuls comptent
+    les écartés que sa peinture peut atteindre (`painted_box`).
+
+    Un écarté recouvre un objet net SAUF si :
+      • c'est le même objet, vu deux fois (`_same_object` — une image passe à deux échelles) ;
+      • il le CONTIENT, et est d'une autre classe : une personne décochée ne cache pas son visage gardé. Deux classes à la
+        même place (« voiture », « camion », `TWIN_IOU`) sont dans le doute, donc floutées ; la classe d'une exception
+        (`'whole'`) couvre toujours ;
+      • l'objet net est une zone posée à la main — que seul recouvre ce que l'utilisateur a retiré DEDANS (`'by_hand'`)."""
+    from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
+    found = list(found or [])
+    size = lambda d: (d['box'][2] - d['box'][0]) * (d['box'][3] - d['box'][1])                    # noqa: E731
+    read = [(d, common_label(d.get('label') or ''), size(d), painted_box(d['box'], reach, enlargement)) for d in found]
+    kept, out = ([one for one in read if bool(one[0].get('left_out')) is left] for left in (False, True))
+
+    def covers(d, label, area, around, k, own_label, own_area, own_around):
+        if not _meet(around, own_around):
+            return False
+        a, b = d['box'], k['box']
+        if k.get('manual'):
+            return (d['left_out'] == 'by_hand' and label != own_label and area < own_area
+                    and box_centre_inside(a, b) and box_iou(a, b) < SPARE_IOU)
+        if label == own_label:
+            return not _same_object(d, k)
+        return (d['left_out'] == 'whole' or area <= own_area or not box_centre_inside(b, a)
+                or box_iou(a, b) >= TWIN_IOU)
+
+    return [(one[0], [d[0] for d in out if covers(*d, *one)]) for one in kept]
+
+
+def _same_object(a: dict, b: dict) -> bool:
+    """Deux détections de la MÊME classe, sur une même image, sont-elles le même objet ? La même piste ; sinon la même
+    place, à moins que deux pistes ou deux couleurs sûres ne disent le contraire."""
+    from wama_data.functions.geometry.shapes import box_iou
+    if a.get('track') is not None and b.get('track') is not None:
+        return a['track'] == b['track']
+    colors = {_own_value(a, 'color'), _own_value(b, 'color')} - {None}
+    return len(colors) < 2 and box_iou(a['box'], b['box']) >= SPARE_IOU
+
+
+def ranked_among(doc: dict, seen: dict, threshold: float, floors: dict, labels) -> dict:
+    """Les objets parmi lesquels un RANG (« la plus proche ») se prouve sous « Inverser » : `seen` (au seuil), plus ceux
+    des classes `labels` qui en sont assez près pour être le vrai premier (`RANK_DOUBT` du seuil) — jamais le bruit du
+    plancher, ni un morceau d'un objet sûr : un torse détecté à part volait le rang à sa propre personne."""
+    from wama_data.functions.geometry.shapes import box_centre_inside
+    by_label = {**_thresholds_by_label(floors)}
+    near = confident(doc, threshold, {**by_label, **{label: by_label.get(label, float(threshold or 0)) * RANK_DOUBT
+                                                     for label in labels}})
+    sure, frames = _frames_of(seen), []
+    for frame in near['frames']:
+        here = sure.get(int(frame['i']), [])
+        known = {id(d) for d in here}
+        frames.append(dict(frame, d=[d for d in frame['d'] if id(d) in known or not any(
+            common_label(s.get('label') or '') == common_label(d.get('label') or '')
+            and box_centre_inside(d['box'], s['box']) for s in here)]))
+    return dict(near, frames=frames)
 
 
 def _frames_of(doc: dict) -> dict:

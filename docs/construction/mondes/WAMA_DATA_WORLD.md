@@ -2406,6 +2406,8 @@ optimiste.** Le couloir le long d'une polyligne pose la même question, en réut
 ⏳ **Pending nommé** : « zone spatiale — paramètre ou port typé ? et faut-il un `DataType` de
 surface ? ». À trancher **au premier cas réel**, pas avant. Le coût de l'attente est nul : le motif
 est prouvé et l'aval ne bougera pas.
+*(2026-12-04 : un premier cas se présente, dans l'IMAGE et non sur une carte — dire où sont les objets à flouter. Une
+zone rectangulaire, donc le cas gratuit ci-dessus : deux colonnes et des bornes. `ROADMAP`, « Dire où sont les objets ».)*
 
 ---
 

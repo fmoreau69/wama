@@ -467,13 +467,18 @@ class Anonymize(DetectionBackend):
             confidence = float(d.conf)
             if normaliser_classe(label) not in acceptees or confidence < threshold:
                 continue
-            polygons = None
+            polygons, box = None, d.xyxy[0].cpu().numpy().tolist()
             # Un masque qui n'est pas à la taille de l'image (`retina_masks`) ne se pose pas dessus : le rectangle.
             if masks is not None and i < len(masks) and tuple(masks[i].shape) == tuple(result.orig_shape):
-                polygons = dets.mask_to_polygons(masks[i].cpu().numpy()) or None
+                # Dans la boîte seulement : le masque est nul au-dehors (`process_mask_native` l'y rogne), et lire
+                # l'image entière pour chaque objet coûtait cinq fois plus (une foule).
+                height, width = masks[i].shape
+                x0, y0 = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
+                mask = masks[i][y0:min(height, int(box[3]) + 3), x0:min(width, int(box[2]) + 3)]
+                polygons = dets.mask_to_polygons(mask.cpu().numpy(), offset=(x0, y0)) or None
             raw = getattr(d, 'id', None)
             track = f"m{rang}:{int(raw)}" if raw is not None else None
-            yield dets.detection(box=d.xyxy[0].cpu().numpy().tolist(), label=label,
+            yield dets.detection(box=box, label=label,
                                  conf=confidence, track=track, polygons=polygons)
 
 

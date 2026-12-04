@@ -4658,6 +4658,28 @@ faire.** L'anonymizer floute ; le Detector remplace.
 ✅ *Couture posée le 2026-10-04* (`82a82606`), sans attendre le Detector : la détection rend un
 document `detections` commun (`common/utils/detections.py`) que le floutage relit.
 
+⏳ **DIRE OÙ SONT LES OBJETS — idée de Fabien (2026-12-04), rien de construit** : « on a fait la profondeur ; on pourrait
+ajouter un curseur pour la largeur et un pour la hauteur de l'image, à double poignée aussi, et pouvoir préciser en
+langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, peut-être dans le monde Data ? »
+· *Ce qui existe* (lu au code) : la profondeur (curseur `blur_depth_span`, type commun `interval` à deux poignées,
+  bouts ouverts, « hors de la plage ») ; quatre RANGS (`detection_attributes.RANKS` : le plus proche, le plus lointain,
+  le plus grand, le plus petit), le PREMIER seulement ; l'appartenance (« le visage de la personne en rouge »). Ni
+  gauche, droite, haut, bas, ni « deuxième » : ces mots ne sont connus que pour ne pas être pris pour un nom propre.
+· *La doctrine est déjà écrite* : le spatial n'est pas un mode, c'est une COLONNE DÉRIVÉE suivie des conditions
+  existantes ; une zone rectangulaire est un ET de bornes (`WAMA_DATA_WORLD §9septies.3` et `.6`).
+· *Proposition* : deux mesures de plus par objet, la place de son centre en largeur et en hauteur (0–100 % de l'image),
+  toujours disponibles (aucun modèle, aucune qualification). Elles servent trois fois : deux curseurs `interval` ;
+  quatre rangs de plus (le plus à gauche, à droite, en haut, en bas) ; et un NUMÉRO de rang, valable pour tous les
+  rangs (« la 2ᵉ plus à droite », « les deux plus proches »). Le calcul au monde Data (`functions/geometry/shapes.py`, où
+  vivent `box_iou` et `box_centre_inside`), les mots et la sélection au commun, l'anonymizer en lecteur — le
+  Detector prévu et le cam_analyzer en héritent. Sur la page d'édition, les deux curseurs sont UN rectangle qu'on
+  pourrait tracer sur l'image.
+· *À trancher par Fabien* : en VIDÉO, « la 2ᵉ plus à droite » se juge-t-elle à chaque image (la personne change quand
+  elles se croisent) ou une fois, puis on suit cette personne (proposé : à l'image montrée, puis suivie) ? Un objet à
+  cheval sur le bord de la zone : son centre (proposé), ou dès qu'il la touche (plus prudent pour flouter) ?
+  « À droite » : de l'image (proposé), jamais de la personne. Sous « Inverser », un rang se prouve aussi parmi les
+  objets proches du seuil — un « 2ᵉ » dépend donc de ce que le détecteur a manqué.
+
 ⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
 (rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la
 qualification mesure couleur, taille, plan et profondeur (`common/utils/detection_attributes.py`, `COLORS`,
@@ -5360,13 +5382,33 @@ sont souvent les mêmes »*) ; puis B.
       · **des traînées floues fines sur les façades** (✅ 2026-12-04, question de Fabien : « formes peu sûres, ou vrai
         défaut au floutage ? ») — un défaut, à la DÉTECTION : quand le masque d'un objet est en plusieurs morceaux,
         `masks.xy` d'ultralytics les relie par un trait (`merge_multi_segment`), et le trait se floutait. Le moteur lit
-        le masque (`mask_to_polygons`, comme SAM3) : un polygone par morceau. Mesuré sur cinq images de la rue
+        le masque (`mask_to_polygons`, comme SAM3) : un polygone par morceau, fût-il d'un pixel de large. Mesuré sur cinq images de la rue
         (yolo11m-seg) : 21 formes sur 116 en plusieurs morceaux. Au seuil 0,15, sur dix images, six portaient des traits :
         jusqu'à 36 000 pixels floutés pour rien par image, tous venus de formes peu sûres (0,15 à 0,32) — ce sont elles
         que le modèle rend en miettes ; le trait, lui, n'était dans aucun masque. ⚠
         Le contour est dans le document : une card déjà détectée garde ses traits jusqu'à une nouvelle détection. Les
         petites taches isolées d'un masque, elles, sont bien du modèle : elles se règlent au seuil. ⏳ Même lecture
-        (`masks.xy`) au segmenteur de chaussée du cam_analyzer (`road_segmenter.py`), non touché.
+        (`masks.xy`) au segmenteur de chaussée du cam_analyzer (`road_segmenter.py`), non touché ;
+      · **revérification du soir, deux relecteurs neufs (✅ 2026-12-04)** — sous « Inverser », ce qu'on ÉCARTE est
+        désormais RECOUVERT là où il touche ce qui reste net (`detections.left_out_over`, `sharp_objects`,
+        `blur_utils._bring_back`) : rendre net le rectangle d'une personne rendait net le visage décoché qu'il contient, ou
+        la voisine qu'il recoupe, depuis que l'inversion existe (25/11). Chaque objet net est jugé contre chaque écarté,
+        sans ordre de peinture (le premier correctif peignait par couches : un bus décoché au fond redécouvrait un piéton
+        décoché devant une voiture gardée). N'est PAS recouvert par un écarté :
+        – le même objet vu deux fois (même piste ; sinon même place, à moins de deux pistes ou de deux couleurs sûres) ;
+        – un objet que l'écarté CONTIENT, d'une autre classe (personne décochée, visage gardé) — sauf la classe d'une
+          exception, et sauf deux classes à la même place (« voiture » et « camion ») : dans le doute, flou ;
+        – une zone posée à la main, sauf par ce que l'utilisateur a retiré dedans (✕). La console dit combien restent nettes.
+        Une classe cherchée pour relier seulement (la personne du « visage de la personne en rouge ») ne recouvre rien. Un
+        RANG se juge aussi parmi les objets PROCHES du seuil (plus de la moitié, `RANK_DOUBT`), jamais parmi le bruit ni un
+        morceau d'un objet sûr ; quand le premier est sous le seuil, rien ne reste net et la console dit quoi régler.
+        Hors « Inverser » : une forme agrandie reste couverte, même en plusieurs morceaux. Les tests d'avant comptaient des
+        boîtes ; les nouveaux regardent les PIXELS. Mesuré sur 26 vraies cards : sélection identique, inversée ou non ; le
+        masque, lu dans la seule boîte de l'objet, donne les mêmes pixels (139 formes) en 0,3 ms au lieu de 0,7 ; peinture
+        inversée en 1080p, avec des écartés : 21 ms pour 20 objets (10 avant), 87 ms pour 150 (21 avant).
+        ⚠ Avec un détecteur à RECTANGLES, deux personnes qui se recoupent se floutent sur la partie commune : c'est le
+        prix, les contours le réduisent. ⏳ Les miettes d'un masque (quelques pixels isolés) font de petites taches NETTES
+        sous « Inverser » : sans risque, disgracieux — n'y garder que les morceaux d'une taille utile, à voir avec Fabien.
       ⏳ Pas encore par la file en service (gunicorn et workers à relancer).
     - ⏳ **LES OPÉRATEURS LOGIQUES EN LANGAGE NATUREL** (rapprochement demandé par Fabien le 2026-12-03) —
       la LOGIQUE est commune (`core/conditions`, monde Data), les MOTS aussi (`common/utils/natural_logic.py`,

@@ -74,6 +74,19 @@ class GeometryTest(SimpleTestCase):
         x1, y1, x2, y2 = dets.box_of_polygons(polygons)
         self.assertTrue(9 <= x1 <= 11 and 29 <= x2 <= 31 and 9 <= y1 <= 11 and 29 <= y2 <= 31)
 
+    def test_a_thin_piece_is_kept_and_a_crumb_is_not(self):
+        """2026-12-04 : a piece one or two pixels wide has a contour without area, and stayed sharp."""
+        for shape in ((slice(5, 35), slice(20, 21)), (slice(5, 35), slice(20, 22)), (slice(20, 21), slice(5, 35))):
+            mask = np.zeros((40, 40), np.uint8)
+            mask[shape] = 1
+            with self.subTest(shape=shape):
+                self.assertTrue(np.array_equal(mask > 0, dets.polygons_to_mask(dets.mask_to_polygons(mask), mask.shape) > 0))
+                moved = dets.mask_to_polygons(mask[2:, 3:], offset=(3, 2))
+                self.assertTrue(np.array_equal(mask > 0, dets.polygons_to_mask(moved, mask.shape) > 0), 'read in its box only')
+        crumb = np.zeros((40, 40), np.uint8)
+        crumb[5:7, 5:7] = 1
+        self.assertEqual([], dets.mask_to_polygons(crumb))
+
     def test_a_box_is_brought_back_inside_the_image_or_dropped(self):
         self.assertEqual([0, 0, 30, 20], dets.valid_box([-5, -5, 30, 20], (40, 40)))
         self.assertIsNone(dets.valid_box([10, 10, 12, 30], (40, 40)), 'thinner than 5 px')
@@ -388,6 +401,85 @@ class DrawAndBlurTest(SimpleTestCase):
         self.assertTrue((inverted[outside] == 0).all(), 'everything else is covered')
         self.assertTrue((blur_detections(_stripes(), [], mode='mask', invert=True, **finish) == 0)
                         .all(), 'no object : the whole image')
+
+    def test_the_pieces_of_an_enlarged_shape_stay_covered(self):
+        """Enlarged from the centre of their common box, two pieces move apart from themselves."""
+        pieces = [[[10, 5], [40, 5], [40, 12], [10, 12]], [[10, 50], [40, 50], [40, 57], [10, 57]]]
+        out = blur_detections(_stripes(), [dets.detection(box=[10, 5, 40, 57], label='person', polygons=pieces)],
+                              blur_ratio=15, rounded_edges=0, roi_enlargement=1.6, mode='mask')
+        self.assertTrue((out[dets.polygons_to_mask(pieces, out.shape) > 0] == 0).all())
+
+    def test_inverted_what_was_left_out_is_covered_again_over_what_stays_sharp(self):
+        """2026-12-04, a fresh reader : giving back the box of a kept person gave back the unticked face it holds."""
+        one = lambda box, label, **more: {**dets.detection(box=box, label=label), **more}         # noqa: E731
+        person, face, next_to = [10, 4, 50, 60], [20, 8, 34, 22], [40, 4, 62, 60]
+        centre = lambda box: ((box[1] + box[3]) // 2, (box[0] + box[2]) // 2)                     # noqa: E731
+        around, whole, by_hand = ({'left_out': kind} for kind in ('around', 'whole', 'by_hand'))
+        red, blue = ({'attrs': {'color': c, 'color_sure': True}} for c in ('red', 'blue'))
+        twin, half = [11, 5, 50, 60], [10, 14, 50, 72]                                # IoU 0.95, then 0.68
+        everything = [0, 0, 63, 63]
+        cases = [     # name, detections, where it must be sharp, where it must be covered
+            ('an unticked face in a kept person', [one(person, 'person'), one(face, 'face', **around)], [(50, 20)], [centre(face)]),
+            ('the kept face of an unticked person', [one(person, 'person', **around), one(face, 'face')], [centre(face)], [(50, 20)]),
+            ('a neighbour that overlaps', [one(person, 'person'), one(next_to, 'person', **around)], [(30, 20)], [(30, 45)]),
+            ('the same one, seen twice', [one(person, 'person'), one(twin, 'person', **around)], [(30, 30)], []),
+            ('…at another scale', [one(person, 'person'), one(half, 'person', **around)], [(30, 30)], []),
+            ('…two tracks : two people', [one(person, 'person', track=1), one(half, 'person', track=2, **around)], [], [(30, 30)]),
+            ('…two colours : two people', [one(person, 'person', **red), one(half, 'person', **blue, **around)], [], [(30, 30)]),
+            ('an excepted child around it', [one(face, 'person'), one(person, 'child', **whole)], [], [centre(face), (50, 20)]),
+            ('two classes of one object', [one(person, 'car'), one([8, 2, 52, 62], 'truck', **around)], [], [(30, 30)]),
+            ('…whichever is larger', [one(person, 'car'), one([12, 6, 48, 58], 'truck', **around)], [], [(30, 30)]),
+            ('something unticked behind it all', [one(person, 'car'), one([12, 24, 40, 58], 'walker', **around), one([18, 26, 28, 34], 'face'),
+                                                 one(everything, 'bus', **around)], [(10, 20), (30, 23)], [(50, 30), (62, 62)]),
+            ('a zone set by hand', [one(person, 'person', manual=True), one(face, 'face', **around)], [centre(face)], []),
+            ('…a face taken out of it', [one(person, 'person', manual=True), one(face, 'face', **by_hand)], [(50, 20)], [centre(face)]),
+            ('…the smaller zone it replaces', [one(person, 'person', manual=True), one(face, 'person', **by_hand)], [centre(face)], []),
+        ]
+        for name, found, sharp, covered in cases:
+            out = blur_detections(_stripes() + 1, found, blur_ratio=15, rounded_edges=0, mode='mask', invert=True)
+            with self.subTest(case=name):
+                self.assertEqual([], [p for p in sharp if not (out[p] == (_stripes() + 1)[p]).all()])
+                self.assertEqual([], [p for p in covered if (out[p] != 0).any()])
+
+    def test_inverted_the_fade_of_what_is_left_out_hides_too_and_nothing_stains_the_next_zone(self):
+        finish = dict(blur_ratio=15, rounded_edges=0, progressive_blur=21, mode='mask', invert=True)
+        white = np.full((90, 90, 3), 255, np.uint8)
+        kept = dets.detection(box=[5, 5, 85, 85], label='car')
+        out = blur_detections(white.copy(), [kept, {**dets.detection(box=[25, 25, 65, 65], label='face'), 'left_out': 'around'}], **finish)
+        fade = out[45, 25:45, 0].astype(int)
+        self.assertTrue((np.diff(fade) <= 0).all() and len(set(fade)) > 5, f'a fade, not an edge : {fade}')
+        # Boxes beyond the image are drawn shifted : what they left on the canvas showed the next zone where it is not.
+        finish.update(rounded_edges=30, roi_enlargement=0.5)
+        zones = [dets.detection(box=[60, 10, 80, 30], label='car'), dets.detection(box=[5, 60, 20, 80], label='car')]
+        alone = np.zeros_like(white)
+        for zone in zones:
+            blur_detections(alone, [zone], **{**finish, 'mode': white, 'invert': False})
+        beyond = {**dets.detection(box=[130, 12, 230, 40], label='face'), 'left_out': 'around'}
+        out = blur_detections(white.copy(), [zones[0], beyond, zones[1]], **finish)
+        self.assertFalse((out.astype(int) > alone.astype(int) + 3).any())
+
+    def test_inverted_what_was_left_out_is_followed_through_its_gaps(self):
+        """The person is kept on 20 images ; the face she holds, unticked, is seen on some and deduced between."""
+        doc = dets.new_document(media='video', width=100, height=100, fps=25)
+        for index in range(20):
+            seen = [dets.detection(box=[0, 0, 50, 90], label='person', track=1)]
+            if index in (2, 3, 4, 9, 10):
+                seen.append(dets.detection(box=[10, 5, 25, 20], label='face', track=2))
+            dets.add(doc, index, seen + [dets.detection(box=[90, 90, 99, 99], label='face', track=3)])
+        kept, fill = dets.without_labels(doc, ['face']), dict(interpolate=True, max_gap=10, max_extrapolation=1)
+        frames = dets.left_out_over(dets.by_frame(kept, **fill, sharp_from=doc), doc, {}, **fill)
+        covers = {i: [d['label'] for d in found if d.get('left_out')] for i, found in frames.items()}
+        self.assertEqual([i for i in range(1, 12)], [i for i, found in sorted(covers.items()) if found],
+                         'seen, between, and one image on each side ; the far one touches nothing')
+        by_hand = dets.apply_corrections(doc, {'removed': [{'i': 3, 'box': [0, 0, 50, 90]}]})
+        self.assertEqual({3: ['person']}, {i: [d['label'] for d in found]
+                                           for i, found in dets.taken_out_by_hand(doc, by_hand).items() if found})
+        self.assertEqual({}, dets.taken_out_by_hand(doc, doc))
+        # « The face of the red person » : a person is read to link, she was never left out.
+        plan = [{'concept': 'person', 'owner': True, 'by': ['k']}, {'concept': 'face', 'by': ['k'], 'of': {'concept': 'person'}}]
+        faces = dets.without_labels(doc, ['person'])
+        frames = dets.left_out_over(dets.by_frame(faces, **fill, sharp_from=doc), doc, {}, plan=plan, **fill)
+        self.assertEqual([], [d for found in frames.values() for d in found if d.get('left_out')])
 
     def test_a_deduced_box_outside_the_image_is_skipped(self):
         out = blur_detections(_stripes(), [{'box': [200, 200, 300, 300], 'label': 'face',

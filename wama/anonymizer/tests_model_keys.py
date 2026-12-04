@@ -491,6 +491,33 @@ class ExceptionInADescriptionTest(TestCase):
             with self.subTest(plan=plan, span=span, colours=colours, attrs=attrs):
                 self.assertEqual(left, len(frames.get(0) or []))
                 self.assertTrue(any(said_like in text for text in said) if said_like else not said, said)
+        # What is unticked is covered again over what stays sharp ; a zone set by hand is said ; a rank is judged among
+        # all that was seen : the second does not stay sharp because the nearest is under the threshold.
+        media, _kwargs, _switched = self._kwargs('person', blur_invert=True)
+        media.blur_skip_labels, said = ['face'], []
+        doc = detections.new_document(media='image', width=300, height=200)
+        detections.add(doc, 0, [detections.detection(box=[0, 0, 50, 100], label='person'),
+                                detections.detection(box=[10, 5, 30, 25], label='face')])
+        media.detection_corrections = {'added': [{'i': 0, 'box': [200, 0, 250, 90], 'label': 'person'}]}
+        frames, _paint, _doc = tasks.blur_selection(media, doc, say=lambda text, level='info': said.append(text))
+        self.assertEqual([('person', None), ('person', None), ('face', 'around')],
+                         [(d['label'], d.get('left_out')) for d in frames[0]])
+        self.assertTrue(any('1 zone(s) posée(s) à la main' in text for text in said), said)
+        # …near the threshold only : neither the noise of the floor nor a piece of a sure person takes the rank.
+        low = tasks.blur_thresholds(media)[0]
+        away, piece = [0, 0, 50, 100], [210, 10, 240, 50]
+        for box, conf, left in ((away, low * 0.8, 0), (away, 0.9, 1), (away, low * 0.3, 200), (piece, low * 0.8, 200)):
+            media, _kwargs, _switched = self._kwargs('nearest person', blur_invert=True)
+            doc, said = detections.new_document(media='image', width=300, height=200), []
+            detections.add(doc, 0, [{**detections.detection(box=box, label='person', conf=conf), 'attrs': {'depth': 2.0}},
+                                    {**detections.detection(box=[200, 0, 250, 90], label='person'), 'attrs': {'depth': 9.0}}])
+            doc.update(plan=[{'concept': 'person', 'by': ['k'], 'rank': 'nearest'}], conf_floor=0.05,
+                       qualified=['depth'], depth_metric=True)
+            with self.subTest(box=box, conf=conf):
+                frames, _paint, _doc = tasks.blur_selection(media, doc, say=lambda text, level='info': said.append(text))
+                self.assertEqual([] if not left else [left if left > 1 else 0],
+                                 [d['box'][0] for d in frames.get(0) or [] if not d.get('left_out')])
+                self.assertEqual(not left, any('le premier du rang demandé est sous le seuil' in text for text in said), said)
         # « Sauf les enfants » : a « child » below the threshold is still read as one, under the inversion only.
         for inverted, left in ((True, 0), (False, 1)):
             media, _kwargs, _switched = self._kwargs('person', blur_invert=inverted)

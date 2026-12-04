@@ -60,8 +60,8 @@ class YoloDetectorTest(SimpleTestCase):
         """2026-12-04 — thin blurred streaks on the façades : the contour of the library (`masks.xy`) ties the
         pieces of ONE shape with a line, and the line was blurred."""
         masks = np.zeros((1, 64, 64), np.float32)
-        masks[0, 2:12, 2:12] = masks[0, 50:60, 50:60] = 1
-        box, entry = [_box([2, 2, 60, 60], 0, 0.9)], {'classes': None, 'seg': True}
+        masks[0, 12:22, 22:32] = masks[0, 50:60, 50:60] = 1             # away from the corner : read in its box only
+        box, entry = [_box([22, 12, 60, 60], 0, 0.9)], {'classes': None, 'seg': True}
         result = _result(box, names={0: 'car'}, masks=masks)
         found = list(self._engine([])._frame_detections(0, entry, result, ['car'], 0.25))[0]
         drawn = dets.polygons_to_mask(found['polygons'], (64, 64)) > 0

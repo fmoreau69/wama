@@ -58,9 +58,11 @@ def validate_corrections(value) -> dict:
 TRACKING_ROUTES = {'track_cursor': 'track_cursor', 'track_results': 'track_results'}
 
 #: Sous « Inverser », une zone ajoutée est ce qui RESTE NET : le geste fait le contraire de d'habitude, la page le dit.
-TRACKING_OPTIONS = {'notice': {'setting': 'blur_invert', 'text':
-                               "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer "
-                               "sa zone (✕), sur toute la séquence."}}
+def _tracking_options(where=''):
+    return {'notice': {'setting': 'blur_invert', 'text':
+                       "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer "
+                       f"sa zone (✕){where}."}}
+
 
 #: L'étape que la page rejoue (« Appliquer ») et les réglages qui ne périment QU'ELLE — ceux qui se
 #: règlent sur la page sans rien redétecter. Lus par l'accesseur commun de ce que chaque réglage
@@ -121,7 +123,7 @@ register_surface(Surface(
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
            # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé — AU-DESSUS des
            # versions (2026-12-04 : en bas de page, hors de vue, Fabien ne trouvait pas le geste).
-           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, TRACKING_OPTIONS),
+           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, _tracking_options()),
            SETTINGS_SLOT),
     reads={'image': 'file', 'detections': 'detections_file'},
     documents=('detections',),
@@ -155,7 +157,7 @@ register_surface(Surface(
            BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
            # Un objet NON détecté, désigné d'un clic : suivi sur toute la séquence, proposé.
-           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, TRACKING_OPTIONS),
+           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, _tracking_options(', sur toute la séquence')),
            SETTINGS_SLOT),
     reads={'video': 'file', 'detections': 'detections_file'},
     documents=('detections',),
