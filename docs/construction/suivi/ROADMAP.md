@@ -1715,6 +1715,39 @@ quand l'app Converter sera reprise.
   `transcriber/function_specs.py`) : une étape qui emprunte la brique de traduction
   (`common/utils/translator.translate_text`) et le choix de langues de l'utilisateur. Préalable :
   la langue d'une lecture (`WAMA_QUALITE §2` M4, ordre texte → profil → autre).
+- **Les PAROLES d'une chanson en sous-titres** ⏳ *(question de Fabien, 2026-12-04 : « exporter les
+  paroles en srt pour sous-titrer un clip musical […] ou pour permettre de les afficher sur un
+  prompteur […] Ou bien vaut-il mieux laisser ça au Transcriber » — décision attendue, rien de codé)*.
+  Aujourd'hui les paroles horodatées du Composer sortent du ⬇ en JSON brut.
+  **Avis du concile du 2026-12-04** (six chapeaux, Albert + ILaaS, dossier neutre ; les cinq ont
+  répondu, le vert — `llama-3.1-8b` — sans idée neuve ; arbitre `mistral-small-4-119b`). *Unanimes* :
+  oui, depuis le Composer — il a déjà les mots, une seconde écoute par le Transcriber n'y ajoute rien
+  et son filtre de parole écarte le chant ; SRT d'abord, VTT ensuite ; UN rendu commun de lignes
+  datées, que le Transcriber emploierait aussi (il écrit son SRT lui-même,
+  `transcriber/views.py::build_transcript_bytes`) ; une seule entrée de menu à plusieurs formats,
+  comme une partition. *Partagés* : le LRC (paroles des lecteurs de musique ; l'arbitre le reporte au
+  jour où un prompteur précis le demande) ; les paroles corrigées (le jaune et le vert les veulent
+  dans le fichier, le noir et l'arbitre non : « un algorithme d'alignement à part entière »). Pas de
+  prompteur dans WAMA : un fichier pour un logiciel tiers.
+  **Confronté au code et aux données** (lecture seule, 2026-12-04) :
+  (1) ⚠ *l'arbitre se trompe sur les paroles corrigées* : la brique existe, c'est l'étage A du
+  Transcriber (`common/services/word_anchoring.anchor_turns`, `TRANSCRIBER_CORRECTION §10.5`). Essayée
+  sur les six cards qui portent des paroles horodatées, le champ « Paroles » ligne par ligne : 100 %
+  des mots retrouvés sur quatre, 81 % sur une, 8 % sur la dernière (son champ dit autre chose) — le
+  taux dit donc quand retomber sur les paroles entendues ; et les lignes sont alors celles de
+  l'utilisateur, pas un découpage à 14 mots.
+  (2) 🔴 *le vrai préalable, que personne n'a vu* : les heures de ces six fichiers sont toutes
+  ESTIMÉES (1 437 mots, tous `interpolated`) — le modèle d'écoute ne date que des tranches de 30 s et
+  le catalogue n'a qu'un aligneur FRANÇAIS (`ALIGNMENT_MODELS`), quand ces chansons sont en anglais et
+  en chinois. Un SRT fait aujourd'hui serait lisible, pas calé. Un aligneur d'une autre langue est une
+  entrée de `model_config` (la sœur anglaise du français, même auteur, même moteur) ; sa justesse sur
+  du CHANT n'est mesurée nulle part, français compris.
+  (3) `words_segments` (le découpage de l'aperçu) rend des lignes jusqu'à 57 s à l'écran, par ces
+  heures estimées ; aucune ne dépasse deux lignes de 42 caractères.
+  **Ordre proposé** : l'aligneur anglais par la route et une mesure sur une chanson réelle → le rendu
+  commun de lignes datées (SRT, VTT ; le Transcriber porté dessus) → l'entrée de menu du ⬇ (la forme
+  `variants` d'une partition), depuis le champ « Paroles » quand il s'ancre, sinon l'entendu, en le
+  disant.
 
 ---
 
@@ -9356,9 +9389,9 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        désigne par nature + identifiant du domaine) ; chaque affichage relit chaque magasin, dont
        le plan de chaque manifeste ; les sorties de rôle restent des fichiers, sans « qui, quand »
        uniforme (D2 n'est donc PAS soldé : l'état « appliquée » reste écrit trois fois).
-     - ⏳ **Restent** : (a) trois voies hors du registre — le droit d'installer une librairie
-       (`Library.is_allowed`), un candidat de prospection (`AIModel.is_proposed`), un compte en
-       attente de modération ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
+     - ⏳ **Restent** : (a) ~~trois voies hors du registre~~ → **deux** (mesuré le 2026-12-04,
+       précisé plus bas) : un candidat de prospection (`AIModel.is_proposed`), un compte en attente de
+       modération ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
        manifeste ou un backend (D1, sous-décisions 1a à 1d) ; (c) les outils propres à un domaine
        (`decide_model_proposal`, `answer_share_offer`, `answer_app_access`, `answer_role_request`)
        coexistent avec `decide_pending` — même geste au bout, mais `answer_share_offer` répond
@@ -9366,6 +9399,25 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        est réservée aux administrateurs (la page Exploitation) : un propriétaire non administrateur
        tranche ses demandes par « Mes partages » ou par l'assistant ; (e) l'état commun d'une
        sortie de rôle (D2).
+     - **Point du 2026-12-04** — Fabien : *« Pour 2, oui l'accord partout, on aligne parfaitement.
+       […] Pour 3, pareil, il faut aligner complètement […] Je pense qu'il faut attendre la fin du
+       travail de l'autre instance pour ne pas se marcher dessus. »* Rien n'est codé.
+       (c) **DÉCIDÉ : l'accord partout** — `answer_share_offer` attend l'accord comme `decide_pending`,
+       et sort de `DIRECT_WRITES` (`tests_tool_effects`), où la session de l'assistant l'avait listé
+       exprès (« sa réponse à ce qu'on LUI offre ; elle se retire ») : demandé à cette session, qui
+       tient la porte d'accord (`pending_actions.gate`).
+       (a) **Mesuré** : *librairie* — il n'y a RIEN qui attende, le constat du 02/12 était faux :
+       `is_allowed=False` est l'état de 111 lignes sur 143, Django compris, et c'est le bouton
+       « Installer » d'un administrateur qui le pose (`model_installer.request_library_action`) ; une
+       librairie PROPOSÉE par un rôle, elle, est un manifeste, déjà au registre. *Candidats* — 223 en
+       base : une ligne chacun noierait la section ; UNE ligne « N candidats », tranchée sur leur page
+       (la forme des souvenirs), parce qu'installer demande souvent un choix de variante ou de place.
+       *Compte en attente* — 0 ce jour ; accepter a son geste (`moderation.activate_accounts`), refuser
+       n'en a aucun : la nature n'offrira que « Valider », rien ne s'invente pour l'autre.
+       (d) **Proposé : laisser la section aux administrateurs** — mesuré, aucune ligne n'attend chez les
+       15 comptes actifs non administrateurs, et ce qui les concerne (demande sur leur card, partage
+       proposé) se tranche déjà à la cloche (`notification_panel.ACTIONS_BY_KIND`), sur « Mes
+       partages » et par l'assistant. Décision de Fabien attendue.
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne
