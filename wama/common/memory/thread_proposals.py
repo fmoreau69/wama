@@ -173,13 +173,14 @@ def _chat(user, messages) -> tuple:
     """Le modèle de conversation DU COMPTE — son réglage, sinon le tirage « auto » de l'assistant
     (`resolve_turn_model` : ses clés, son profil cloud) —, appelé par sa clé de catalogue."""
     from wama.common.services.assistant_engine import resolve_turn_model, turn_model_key
-    from wama.common.utils.llm_utils import chat_with_catalog_model
+    from wama.common.utils.llm_utils import STEADY_TEMPERATURE, chat_with_catalog_model
     provider, model = resolve_turn_model(user)
     key = turn_model_key(provider, model)
     if not key or key.startswith('claude_code:'):
         return None, f"aucun modèle appelable hors du fil ({provider or '?'})"
     return chat_with_catalog_model(key, messages, user=user, think=False,
-                                   timeout=CALL_TIMEOUT_S, num_predict=CALL_MAX_TOKENS)
+                                   temperature=STEADY_TEMPERATURE, timeout=CALL_TIMEOUT_S,
+                                   num_predict=CALL_MAX_TOKENS)
 
 
 def propose(conversation, *, until=None, chat=None) -> list:

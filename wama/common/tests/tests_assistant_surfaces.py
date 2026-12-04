@@ -126,13 +126,13 @@ class AssistantModelApiTest(TestCase):
         self.assertEqual(['bonjour', 'première'],
                          [t['content'] for t in moteur.call_args_list[1].kwargs['history']])
 
-    def test_an_unknown_model_is_refused_with_400(self):
+    def test_an_unknown_model_answers_400(self):
         self.assertEqual(400, self._post({'model': 'inconnu:xyz'}).status_code)
 
-    def test_a_missing_field_is_refused_with_400(self):
+    def test_a_missing_field_answers_400(self):
         self.assertEqual(400, self._post({}).status_code)
 
-    def test_anonymous_callers_are_refused(self):
+    def test_anonymous_callers_are_turned_away(self):
         self.client.logout()
         self.assertIn(self.client.get(self.URL).status_code, (401, 403))
 
@@ -198,7 +198,7 @@ class ChoixDuModeleTest(TestCase):
                                capabilities={'completion': True})
         self.assertEqual(403, self._regler(model='albert:ferme').status_code)
 
-    def test_un_modele_inconnu_du_catalogue_est_refuse(self):
+    def test_a_model_unknown_to_the_catalogue_is_turned_away(self):
         self.assertEqual(400, self._regler(model='ollama:fantome').status_code)
 
     def test_un_ancien_role_vaut_auto_et_ne_part_jamais_comme_nom_de_modele(self):

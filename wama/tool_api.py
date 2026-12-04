@@ -5377,7 +5377,7 @@ def answer_app_access(user, request_id: int, accept: bool) -> dict:
     return _app_access_call(user, run)
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Répondre au partage proposé')
 def answer_share_offer(user, request_id: int, accept: bool) -> dict:
     """
     Accept or refuse a share PROPOSED to the user — a RAG document another account offers them.

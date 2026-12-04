@@ -2551,8 +2551,8 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
         pending_actions.drop_draft(user, turn)
         if granted:
             # Les actions accordées ONT eu lieu : le modèle en panne n'efface pas leur compte rendu.
-            resultat = {'success': True, 'tool_steps': resultat.get('tool_steps') or granted,
-                        'response': f"⚠ {resultat['error']}"}
+            resultat.update(success=True, tool_steps=resultat.get('tool_steps') or granted,
+                            response=f"⚠ {resultat.pop('error')}")
     armed = None if 'error' in resultat else pending_actions.arm(user, thread, turn)
     if 'error' not in resultat and (prefix or armed):
         resultat['response'] = '\n\n'.join(filter(None, (

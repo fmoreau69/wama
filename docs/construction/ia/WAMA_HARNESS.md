@@ -1220,8 +1220,10 @@ aucune migration, aucun changement de contrat de surface.
 >   sa source, retirer ou annuler une jumelle du bac à sable. L'accord peut dépendre des ARGUMENTS
 >   (`when=`) : simuler une installation n'en demande plus. Une garde générique refuse désormais toute
 >   écriture qui n'est ni gardée ni dans la liste des écritures directes (`DIRECT_WRITES`).
+> ✅ 2026-12-04 : `answer_share_offer` attend l'accord, comme `decide_pending` (Fabien : *« oui
+> l'accord partout, on aligne parfaitement »*, `ROADMAP §29` 6c).
 > ⏳ À trancher si l'usage le demande : `sync_model_catalog` retire du catalogue les lignes dont les
-> poids ont disparu du disque, sans accord (comme la page) ; `answer_share_offer` répond directement.
+> poids ont disparu du disque, sans accord (comme la page).
 >
 > 🔄 **LA MARQUE est livrée le 2026-10-28** (étape 0 bis du §7.4) ; **l'approbation ne l'est pas.**
 > *(État du 2026-10-28 — l'approbation est livrée depuis, ci-dessus.)*
