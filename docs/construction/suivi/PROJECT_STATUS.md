@@ -33768,3 +33768,39 @@ changent rien. La coupe elle-même n'arrive qu'après relance de gunicorn (l'ape
 détections, légendes) : elles recevront les plages gardées, pas un fichier raccourci — à décider
 avec Fabien ; Enhancer et Avatarizer (un port à déclarer, une ligne de glu) ; réordonner ; le
 Converter réencode deux fois ; la visionneuse ; `retime` / `reorder` / `extract` à l'écran.
+
+---
+
+## §CLÔTURE — 2026-12-04, « RÉGLAGES LAISSÉS AU MODÈLE » (imager au schéma, pas et guidage vides, valeur appliquée) — soldé — 🔚
+
+**Livré** (domicile : `INPUT_MODEL_MATCHING §7`) : `afe0fa95c` (type `model_range`), `e06d3117e` et `68bdb6d1a`
+(revérification, capacités au vocabulaire commun), `cde7d9a72` (la valeur APPLIQUÉE se lit au volet et dans une
+version). « Vide » = l'utilisateur n'a rien choisi ; le lancement applique la valeur du modèle réellement tiré.
+Éprouvé sur de vraies générations, compte de test, cards retirées ensuite : image (SD 1.5, qui ne recommande rien :
+30 pas et 7,5, ceux de sa classe de paramètres), voix (Coqui : 0,75 et 0,85), vidéo (LTX distillé : 8 pas et 1,0).
+Un compte gardait 30 / 7,5 comme préférences de son volet vidéo : retirées ; empreinte des pas et du guidage de toutes
+les cards identique avant et après.
+
+**🔚 Point d'entrée** : aucun travail commencé ne reste ouvert dans ce périmètre. Suite naturelle : le nœud du Studio
+par domaine (`ROUTE §11 #42` ⑥).
+
+**Limites de ce palier, à lui** : la graine tirée par un moteur de voix, de musique ou de langue n'est dite par aucun
+d'eux, donc elle ne s'affiche pas ; décocher « Du modèle » quand le modèle ne recommande rien place le curseur à la
+moitié du maximum ; le curseur de température n'a été joué au navigateur que sur une partie des apps qui le portent ;
+le volet « Du modèle → … » a été lu sur la réponse servie, pas à l'écran. Une card lancée avant `cde7d9a72` ne dit
+rien : la valeur n'a pas été retenue.
+
+**Restes plus anciens du même chantier** : corpus des manifestes (facette `tool_api`), corpus voix, 3D de
+l'avatarizer, routes sans outil, Lab et Studio à l'API ; `DECLARED_GAPS` de l'enhancer et du reader.
+
+**Pendings système** : 🔴 relancer gunicorn ET les workers (`cde7d9a72`) ; commits locaux non poussés.
+
+**Contrôles mesurés** (arbre propre, 940 tests de ce périmètre) : 11 rouges sur `ed367c888` (ce travail), les MÊMES 11
+sur son parent `53d786845` ; aucun à ce palier. Sur `cde7d9a72`, 374 tests rejoués, 6 rouges : les pipelines du corpus
+(describer, transcriber, et le reader depuis sa seconde lecture) à réexporter par les sessions qui les ont changés ; les
+deux budgets de langue dépassés d'une unité (noms de test neufs : `test_a_refused_proposal_…` d'`eabe76c46`,
+`…_declare_the_menu_…` d'`a161ba100` ; un identifiant de code non cherché), à renommer par leurs sessions. Les autres (avatarizer ×4
+et le téléchargement d'adresses) tiennent à la base de test à part, dont le catalogue est vide au chargement des
+modules ; `composer.tests_pipeline.test_auto_stays_auto_…` est rouge sur le parent aussi, cause non cherchée.
+`check_docs` : 1 cassée et 2 périmées, aucune de cette session. `check_redundancy` : 136 trouvailles, aucune dans ses
+fichiers. `check_skills` : aucun défaut franc.

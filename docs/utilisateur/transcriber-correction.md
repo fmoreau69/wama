@@ -81,6 +81,20 @@ demandée, la couleur vient de l'IA et le survol affiche sa remarque ; sinon, el
 confiance de la reconnaissance vocale. Un clic sur une zone y place la lecture et sélectionne le
 segment.
 
+### Les propositions
+
+Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
+relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
+remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
+accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
+passage à réécouter : à vous de le corriger. Par défaut l'IA ne fait que signaler ; pour qu'elle
+propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des
+reformulations** dans les réglages de la card.
+
+Sous la liste, vous pouvez demander une modification (« corrige les noms propres ») : la réponse
+arrive en propositions, rien n'est écrit sans votre accord. La transcription d'origine reste
+intacte.
+
 ### Enregistrer, terminer
 
 Les modifications s'enregistrent seules, peu après la frappe ; l'indicateur en haut de la page
