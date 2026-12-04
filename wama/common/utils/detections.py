@@ -779,6 +779,7 @@ def _spared(doc: dict, steps) -> list:
         départage rien : rien n'est épargné.
     L'objet l'est quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
     from bisect import bisect_left
+    from math import ceil
 
     from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, compatible, proven
     from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
@@ -795,9 +796,16 @@ def _spared(doc: dict, steps) -> list:
             label_of[id(det)] = common_label(det.get('label') or '')
             members.setdefault(object_of.get(id(det)), []).append(det)
             # Une couleur lue dans une boîte peut être celle du décor (`color_sure`) : elle ne dit rien.
-            own[id(det)] = {name: attrs.get(name) if name != 'color' or attrs.get('color_sure') else None
+            # Un plan repris de l'objet (`plane_inherited`, la profondeur est mesurée une image par seconde) non plus.
+            own[id(det)] = {name: attrs.get(name) if (attrs.get('color_sure') if name == 'color' else
+                                                      name != 'plane' or not attrs.get('plane_inherited')) else None
                             for name in names}
-    objects = {obj: {name: _majority([own[id(d)][name] for d in dets if name in (d.get('attrs') or {})])
+
+    def measured_on(det, name):
+        attrs = det.get('attrs') or {}
+        return name in attrs and not (name == 'plane' and attrs.get('plane_inherited'))
+
+    objects = {obj: {name: _majority([own[id(d)][name] for d in dets if measured_on(d, name)])
                      for name in names} for obj, dets in members.items()}
 
     def attrs_of(det):
@@ -885,12 +893,13 @@ def _spared(doc: dict, steps) -> list:
             for det in dets:
                 if label_of[id(det)] not in targets or det.get('manual'):
                     continue
-                said_by = [a for a in answer if det is a or (box_iou(det.get('box'), a.get('box')) >= near
-                                                             and compatible(attrs_of(det), step.get('attrs')))]
-                if said_by:
-                    hits.add(id(det))
-                    if any(seen_here(a, dets, step) for a in said_by):
-                        seen.setdefault(object_of.get(id(det)), []).append(at[id(det)])
+                for a in answer:
+                    if det is a or (box_iou(det.get('box'), a.get('box')) >= near
+                                    and compatible(attrs_of(det), step.get('attrs'))):
+                        hits.add(id(det))
+                        if seen_here(a, dets, step):
+                            seen.setdefault(object_of.get(id(det)), []).append(at[id(det)])
+                            break
                 if not may_answer(det, dets, step, read=lambda d: own[id(d)]):
                     against.add(id(det))
                 elif not same and id(det) not in hits:
@@ -910,7 +919,9 @@ def _spared(doc: dict, steps) -> list:
                 run = []
                 if det is not None:
                     left.add(id(det))
-        reach = max(SPARE_LASTING, float(doc.get('fps') or 0))
+        # Une seconde, plus le pas d'analyse : une mesure « par seconde » tombe sur l'image ANALYSÉE qui suit.
+        pace = decimation_of(doc)
+        reach = max(SPARE_LASTING, ceil(float(doc.get('fps') or 0)) + pace - 1, pace)
 
         def seen_near(det):
             images, i = seen.get(object_of.get(id(det))) or [], at[id(det)]

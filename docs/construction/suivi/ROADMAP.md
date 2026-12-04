@@ -5279,26 +5279,33 @@ sont souvent les mêmes »*) ; puis B.
       · **dit** : le badge « sauf » dans « Compris : » de la ⚙, et à la console ce que chaque exception a
         laissé net — ou « rien d'assez sûr à épargner, tout est flouté » ;
       · **quelqu'un de PRÉCIS n'est jamais cherché (2026-12-04)** — « sauf Paul », « sauf mon fils », « sauf moi »
-        (`names_somebody`) : un mot personnel, ou, quand il s'agit de gens, tout nom qui n'est pas un nom commun connu
-        (« paul » en minuscules, « le badge de Marie »). L'exception ne joue pas, et c'est dit (`VOID_EXCEPTIONS`) à la
+        (`names_somebody`) : un mot personnel, ou, hors des objets, tout mot qui n'est pas un mot commun ADMIS (« paul »
+        en minuscules, « le badge de Marie », « Guy »). Un mot commun qui manque à la liste coûte une exception qui ne
+        joue pas, jamais quelqu'un laissé net. L'exception ne joue pas, et c'est dit (`VOID_EXCEPTIONS`) à la
         console, et à l'ouverture de la ⚙ une fois la consigne comprise (✨ enregistré ou premier lancement — ⏳ pas
         pendant la frappe) ; « sauf le logo Renault » reste cherché. De même « les personnes sauf les personnes »,
         que le modèle de langue écrit de « tout le monde sauf moi » ;
       · **« TOUT sauf… » se lit sans le modèle de langue (2026-12-04)** — « tout sauf les visages et les plaques »
         était compris « face, license plate » 4 fois sur 4 : l'INVERSE, sans un mot. Les mots se reconnaissent
-        dans la phrase tapée, geste ou « toute l'image » entre les deux compris (`natural_logic`, `everything` ;
-        `resolve_everything`), et le lancement est refusé en disant quoi faire, « Inverser » activé ou non.
+        en TÊTE de la phrase tapée, geste ou « toute l'image » compris (`natural_logic`, `everything` ;
+        `resolve_everything`), et le lancement est refusé en disant quoi faire, « Inverser » activé ou non. Aucune
+        liste ne connaît toutes les tournures : quand la phrase dit « sauf » et que le texte compris ne porte AUCUNE
+        exception, le lancement est refusé aussi (`lost_exception`). ⚠ « ne floute rien sauf les visages » l'est donc
+        également : il faut écrire « les visages » ;
         Deux ajouts à la consigne système essayés d'abord et retirés : dans la section de l'exception, les autres
         phrases reculaient (« toutes les plaques sauf… » 0/4) ; dans une section à part, rien ne reculait mais la
         phrase restait comprise à l'envers (0/4) ;
       · **relu à neuf le 2026-12-04** — la première version lisait « tout sauf… » comme la sélection quand
         « Inverser » était activé : « tout sauf la personne en rouge » laissait tout le monde net, et « Inverser »
         désactivé ensuite (qui ne refait que le floutage) rejouait le plan à l'envers. Et en vidéo, une preuve
-        qu'on ne revoit plus d'une seconde ne vaut plus : la piste a pu passer à quelqu'un d'autre ;
+        qu'on ne revoit plus d'une seconde ne vaut plus : la piste a pu passer à quelqu'un d'autre. La profondeur est
+        mesurée une image par seconde : un plan repris de l'objet entre deux mesures (`plane_inherited`) ne prouve ni
+        ne dément rien. ⚠ Limite : un RANG (« la plus proche ») ne voit pas une piste qui change de personne ;
       · ⏳ **À TRANCHER PAR FABIEN — « Inverser » garde net dans le DOUTE** : la sélection y reste nette, et elle suit
         la prudence d'une DEMANDE (une personne à la couleur incertaine répond à « la personne en rouge ») — celle
         qui convient quand la sélection est floutée. Antérieur à ce lot. Proposé : sous « Inverser », la preuve des
-        exceptions (`detections._spared`) ; « les visages » seuls n'y changeraient pas ;
+        exceptions (`detections._spared`) pour ce qui se mesure (couleur, taille, rang, relation) ; une demande nue
+        (« les visages ») garderait tout ce qui est détecté, comme aujourd'hui — `_spared` la rend vide, à traiter à part ;
       · **sans prix pour les autres phrases** : la règle de l'exception dans la consigne système faisait
         reculer « les petits visages » (3/4 → 1/4). Elle n'est plus envoyée qu'aux phrases qui disent une
         exception (`[[when except]]`, `prompt_skills.applicable`) ; les autres reçoivent leur consigne au

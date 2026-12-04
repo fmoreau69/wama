@@ -400,7 +400,12 @@ class RouteConceptsTest(SimpleTestCase):
         for asked, spared in (('face', 'my face'), ('face', 'face of me'), ('face', 'face of Paul'), ('face', 'face of son'),
                               ('person', 'face of Marie Dupont'), ('person', 'person named Marie Dupont'),
                               ('face', 'face of paul'), ('faces', 'Paul'), ('child', 'paul'), ('badge', 'badge of Marie'),
-                              ('person', 'person Marie'), ('license plate', 'license plate of Paul')):
+                              ('person', 'person Marie'), ('license plate', 'license plate of Paul'),
+                              ('face', 'face of Guy'), ('person', 'guy'), ('person', 'PAUL'), ('person', 'person McDonald'),
+                              ('face', "paul's face"), ('person', 'person called paul'), ('face', 'face of man paul'),
+                              ('everyone', 'Paul'), ('document', 'document of Marie'), ('face', 'face of Brown'),
+                              ('person', 'person Young'),
+                              ('license plate', 'license plate AB-123-CD')):
             with self.subTest(spared=spared):
                 somebody = ask(f'{asked} except {spared}')
                 self.assertEqual(asked, somebody['models'][0]['prompt'], 'never searched')
@@ -411,9 +416,15 @@ class RouteConceptsTest(SimpleTestCase):
         for spared in ('logo except Renault logo', 'face except face of driver', 'person except child', 'Person except Child',
                        'Face except Face in the foreground', 'person except person in T-shirt', 'logo except US logo',
                        'faces except faces of children', 'license plate except license plate of white van',
-                       'person except person wearing helmet'):
+                       'person except person wearing helmet', 'face except face on poster', 'person except policemen',
+                       'person except statue', 'person except person on stage', 'car except Renault car',
+                       'person except person on the left', 'person except person in wheelchair'):
             with self.subTest(spared=spared):
                 self.assertNotIn('void', ask(spared)['plan'][1])
+        for said in (['face', 'except Paul'], ['face', 'car', 'except paul'], ['car', 'face', 'except paul']):
+            self.assertEqual('somebody', ask(*said)['plan'][-1]['void'], 'given alone, it goes for each request beside it')
+        self.assertNotIn('void', ask('logo', 'except Renault')['plan'][-1], 'a brand, beside a logo')
+        self.assertEqual(['alone'], [s['void'] for s in ask('the whole image except face')['plan']])
         nobody = ask('everything except my face')
         self.assertEqual(([], ['alone']), (nobody['models'], [s['void'] for s in nobody['plan']]), 'understood, and said')
         self.assertEqual({'models': [], 'plan': [], 'unrouted': []}, ask())

@@ -39,7 +39,7 @@ import re
 
 import numpy as np
 
-from wama.common.utils.natural_logic import WORDS, says
+from wama.common.utils.natural_logic import WORDS, is_everything, says, surely_excepts
 
 #: Les couleurs nommées, dans l'ordre où une sélection les propose.
 COLORS = ('red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'brown',
@@ -199,12 +199,16 @@ def qualify(doc: dict, frames, *, color: bool = True, size: bool = True, depth=N
     by_index = {frame['i']: frame for frame in out['frames']}
     width, height = doc.get('width') or 0, doc.get('height') or 0
     step = max(1, int(depth_every or 1))
-    object_depths = {}
+    object_depths, last = {}, None
     for index, image in frames:
         frame = by_index.get(index)
         if frame is None or image is None:
             continue
-        depth_map = depth(image) if depth is not None and index % step == 0 else None
+        # L'écart depuis la dernière mesure, pas le numéro : une vidéo analysée une image sur 4 à 25 i/s ne porte
+        # un multiple de 25 que toutes les quatre secondes.
+        due = depth is not None and (last is None or index - last >= step)
+        last = index if due else last
+        depth_map = depth(image) if due else None
         scene = float(np.nanmedian(depth_map)) if depth_map is not None else None
         for det in frame['d']:
             attrs = dict(det.get('attrs') or {})
@@ -225,7 +229,8 @@ def qualify(doc: dict, frames, *, color: bool = True, size: bool = True, depth=N
                 measured = object_depths.get(object_of.get(id(det)))
                 if measured and 'plane' not in (det.get('attrs') or {}):
                     planes = [m['plane'] for m in measured]
-                    det['attrs'] = {**(det.get('attrs') or {}),
+                    # Repris de l'objet, pas lu sur cette image : ne prouve ni ne dément rien ICI (`_spared`).
+                    det['attrs'] = {**(det.get('attrs') or {}), 'plane_inherited': True,
                                     'depth': round(float(np.median([m['depth'] for m in measured])), 2),
                                     'plane': max(set(planes), key=planes.count)}
     out['qualified'] = [name for name, on in (('color', color), ('size', size),
@@ -301,47 +306,69 @@ _EXCEPT = re.compile(
 #: un modèle à description répondrait oui à n'importe quel visage (`names_somebody`).
 PERSONAL = ('my', 'mine', 'me', 'myself', 'i', 'our', 'ours', 'us', 'your', 'yours', 'you', 'his', 'him', 'her',
             'hers', 'their', 'theirs', 'them', 'son', 'daughter', 'wife', 'husband', 'mother', 'father', 'mom', 'dad',
-            'brother', 'sister', 'friend', 'colleague', 'boss', 'named')
-#: Ce qui montre QUELQU'UN : les gens, dits par un nom commun, et ce qui les identifie.
-PEOPLE = ('face', 'head', 'body', 'person', 'human', 'man', 'woman', 'child', 'adult', 'kid', 'boy', 'girl', 'baby',
-          'toddler', 'teenager', 'lady', 'guy', 'pedestrian', 'driver', 'passenger', 'cyclist', 'biker', 'motorcyclist',
-          'rider', 'worker', 'officer', 'policeman', 'firefighter', 'soldier', 'guard', 'doctor', 'nurse', 'patient',
-          'teacher', 'professor', 'student', 'player', 'referee', 'runner', 'speaker', 'presenter', 'musician', 'singer',
-          'actor', 'crowd', 'audience', 'customer', 'plate', 'badge', 'tag', 'tattoo', 'signature')
-#: Les véhicules qu'aucune classe affichée ne nomme (`model_coverage.CLASS_LABELS` porte les autres).
-_VEHICLES = ('vehicle', 'van', 'taxi', 'ambulance', 'motorbike', 'scooter', 'bike', 'tractor')
-_PLURALS = {'men': 'man', 'women': 'woman', 'children': 'child', 'people': 'person', 'babies': 'baby', 'ladies': 'lady'}
+            'brother', 'sister', 'friend', 'colleague', 'boss', 'named', 'called')
+#: Les mots COMMUNS qu'une exception sur des gens peut employer (`names_somebody`). Une liste d'ADMIS, pas
+#: d'exclus : un nom propre est n'importe quel mot, aucune liste ne les arrêterait tous. Un mot commun qui manque
+#: coûte une exception qui ne joue pas, et c'est dit ; l'ajouter ici.
+PEOPLE = tuple("""face head body hand eye hair person human man woman child adult kid boy girl baby toddler teenager teen
+    lady gentleman people everyone everybody someone somebody crowd audience group team staff silhouette portrait figure
+    pedestrian driver passenger cyclist biker motorcyclist rider worker employee officer police policeman policewoman
+    firefighter fireman soldier guard doctor nurse patient teacher professor student pupil player goalkeeper referee athlete
+    runner speaker presenter musician singer dancer actor actress customer visitor waiter waitress bride groom journalist
+    photographer researcher scientist engineer technician operator instructor coach pilot cashier plate license badge tag
+    tattoo signature name document card""".split())
+_SUPPORTS = tuple("""poster screen photo picture image painting billboard advertisement magazine newspaper television monitor
+    wall window mirror door stage sidewalk pavement road street crosswalk podium platform trailer statue mannequin mascot
+    doll toy drawing cartoon avatar robot animal logo sign text brand vehicle van taxi ambulance motorbike scooter bike
+    tractor left right middle center centre top bottom side corner background foreground edge camera counter desk table
+    chair bench wheelchair umbrella phone""".split())
+_DESCRIBING = tuple("""of on in at by with without near next to behind beside inside outside under front from and or the a an who
+    that is are not wearing holding carrying standing sitting seated walking riding driving running looking facing talking
+    working speaking playing crossing lying waiting masked blurry blurred partially visible hidden pregnant elderly
+    first second third last only closest furthest lab glass orange
+    helmet hat cap hood glasses sunglasses goggles mask vest jacket coat shirt tshirt sweater hoodie dress skirt pants
+    trousers jeans shorts suit uniform scarf gloves shoes boots bag high visibility reflective safety clothes clothing
+    outfit apron veil beard mustache long short bald blond blonde dark light striped old young tall""".split())
+_PLURALS = {'children': 'child', 'people': 'person', 'babies': 'baby', 'ladies': 'lady'}
 
 
 def _singular(word: str) -> str:
     word = word.casefold()
+    if word.endswith('men'):
+        return word[:-2] + 'an'                                    # « women », « policemen »
     return _PLURALS.get(word) or (word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith('ss')
                                   else word)
 
 
 def names_somebody(spared: dict) -> bool:
-    """Ce qu'une exception épargne (`read_request`, plus `source` : ce dont il sort) désigne-t-il une personne
-    PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée : rien n'est épargné, et c'est dit.
+    """Ce qu'une exception épargne (`read_request`, plus `source` : ce dont il sort, ou les demandes voisines
+    quand il est donné seul) désigne-t-il une personne PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée :
+    rien n'est épargné, et c'est dit.
 
-    Un mot personnel (`PERSONAL`) le dit toujours. Quand il s'agit de gens (`PEOPLE`), la prudence est celle de
-    l'exception : tout nom qui n'est pas un nom COMMUN connu (gens, véhicules, classes des détecteurs) est tenu
-    pour un nom propre — « face of paul », « person except Marie », « badge of Marie » ; une majuscule au milieu
-    d'un nom connu aussi (« person Marie »). Ailleurs, c'est une marque, qui se lit (« Renault logo »)."""
+    Un mot personnel (`PERSONAL`) le dit toujours. Sur un OBJET (un logo, une voiture), tout autre mot est une
+    marque, qui se lit (« Renault logo »). Ailleurs la prudence est celle de l'exception : chaque mot doit être un
+    mot commun connu, et chaque groupe nommer quelque chose — « face of paul », « paul's face », « person
+    Marie » ne passent pas ; une majuscule ailleurs que sur un nom de gens non plus (« face of Brown »)."""
     from wama.common.services.model_coverage import CLASS_LABELS
-    words = {unit: re.findall(r"[^\W\d_]+", spared.get(unit) or '') for unit in ('phrase', 'of', 'source')}
+    words = {unit: [w for w in re.findall(r"[^\W\d_]+", spared.get(unit) or '') if len(w) > 1 or w in 'iI']
+             for unit in ('phrase', 'of', 'source')}
     said = words['phrase'] + words['of']
     if any(word.casefold() in PERSONAL and word != 'US' for word in said):
         return True
-    if not any(_singular(word) in PEOPLE for word in words['phrase'] + words['source']):
+    classes = {_singular(word) for name in CLASS_LABELS for word in name.split()} | set(_SUPPORTS)
+    things = classes - set(PEOPLE)
+    about = [_singular(word) for word in words['source'] or words['phrase']]
+    if about and about[-1] in things:
         return False
-    common = {*PEOPLE, *_VEHICLES, *(word for name in CLASS_LABELS for word in name.split())}
-    if any(words[unit] and not any(_singular(word) in common for word in words[unit]) for unit in ('phrase', 'of')):
-        return True
-    return any(word.istitle() and len(word) > 1 and _singular(word) not in common for word in said)
+    nouns = classes | set(PEOPLE)
+    common = nouns | {_singular(word) for word in (*_DESCRIBING, *VALUE_ATTRIBUTE, *_SYNONYMS, *_RANK_WORDS)}
+    for unit in ('phrase', 'of'):
+        read = [_singular(word) for word in words[unit]]
+        if (spared.get(unit) and not any(word in nouns for word in read)) or any(word not in common for word in read):
+            return True
+    return any(word[0].isupper() and _singular(word) not in PEOPLE for word in said if len(word) > 1)
 
 
-#: « tout » : une demande qui ne nomme aucun objet (« tout sauf les visages »).
-EVERYTHING = ('everything', 'anything', 'all', 'everything else', 'image', 'whole image')
 _PRONOUNS = ('one', 'ones', 'that', 'those')
 
 
@@ -379,8 +406,8 @@ def resolve_everything(understood: str, said: str) -> str:
     phrase) : mesuré le 2026-12-04 sur le vrai modèle de langue, « tout sauf les visages et les plaques » est
     compris « face, license plate » (4 fois sur 4) — l'inverse, et rien ne le disait. Ces mots-là se reconnaissent
     sans lui. Ce qu'il a nommé est ÉPARGNÉ : « everything except face except license plate », que le routeur
-    refuse en disant quoi faire. La phrase tapée prime : c'est elle qu'il faut reformuler, corriger le texte
-    compris n'y change rien. Toute autre phrase : telle quelle.
+    refuse en disant quoi faire. Toute autre phrase : telle quelle (`lost_exception` veille sur les tournures que
+    cette liste ne connaît pas).
 
     Le réglage « Inverser » n'y entre PAS (relecteur neuf, même jour) : il ne périme que le floutage, un plan qui
     en dépendrait serait rejoué à l'envers ; et mettre à plat « person except red person » laissait tout le monde
@@ -392,8 +419,18 @@ def resolve_everything(understood: str, said: str) -> str:
     for concept in prompt_concepts(understood):
         asked, spared = read_exceptions(concept)
         named += spared or [asked]
-    units = list(dict.fromkeys(one for one in named if one and one.casefold() not in EVERYTHING))
+    units = list(dict.fromkeys(one for one in named if one and not is_everything(one)))
     return 'everything except ' + ' except '.join(units) if units else understood
+
+
+def lost_exception(understood: str, said: str) -> bool:
+    """La phrase tapée dit une exception et le texte compris n'en porte AUCUNE : ce qui devait rester net est
+    peut-être devenu ce qui est flouté, et l'inverse (« sauf les visages, floute tout » → « face »). Vrai quelle que
+    soit la tournure — aucune liste de phrases ne les connaît toutes. La phrase tapée prime sur un texte compris
+    corrigé à la main : c'est elle qu'il faut reformuler."""
+    from wama.common.backends.detection_base import prompt_concepts
+    return bool(str(understood or '').strip()) and surely_excepts(said) and not any(
+        read_exceptions(concept)[1] for concept in prompt_concepts(understood))
 
 
 def measures_of(step) -> set:

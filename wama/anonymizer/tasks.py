@@ -375,12 +375,13 @@ def understood_plan(media, understood: str = None) -> list:
     le lancement (`switch_requested_qualification`). `understood` : la description que le
     lancement vient de comprendre (`understand_description`), sinon celle que la card garde."""
     from wama.common.backends.detection_base import prompt_concepts
-    from wama.common.utils.detection_attributes import resolve_everything
+    from wama.common.utils.detection_attributes import lost_exception, resolve_everything
     from .utils.yolo_utils import catalogue_key_for
     if media.target_mode != 'description':
         return []
-    concepts = prompt_concepts(resolve_everything(
-        understood or getattr(media, 'sam3_prompt_processed', '') or '', media.sam3_prompt))
+    understood = resolve_everything(
+        understood or getattr(media, 'sam3_prompt_processed', '') or '', media.sam3_prompt)
+    concepts = prompt_concepts(understood)
     if not concepts:
         # Rien de compris encore : une description faite des seuls termes PROPOSÉS (la palette,
         # le défaut) se comprend par la déclaration, sans LLM (`app_metadata.vocabulary_concepts`).
@@ -389,6 +390,8 @@ def understood_plan(media, understood: str = None) -> list:
         concepts = known if not str(rest or '').strip() else []
     if not concepts:
         return []
+    if lost_exception(understood, media.sam3_prompt):
+        return [{'concept': c, 'by': [], 'void': 'lost'} for c in concepts]        # le lancement sera refusé
     designated = catalogue_key_for(media.model_to_use)
     if designated and not _spares(', '.join(concepts)):
         return [{'concept': c, 'by': [designated]} for c in concepts]
@@ -495,7 +498,8 @@ def _detection_kwargs(media, user, ensure_model=None):
     `ensure_model` : `ctx.ensure_model` de la glu — le modèle DÉSIGNÉ sur la card s'installe par
     la route AVANT qu'on lise ses classes ou son chemin (2026-11-06) ; la couverture, elle, ne
     retient que des modèles installés (`model_coverage`)."""
-    from wama.common.utils.detection_attributes import resolve_everything
+    from wama.common.services.detection_ensemble import VOID_EXCEPTIONS
+    from wama.common.utils.detection_attributes import lost_exception, resolve_everything
     precision_level = media.precision_level
     use_segmentation = media.use_segmentation
     # Mode DESCRIPTION (`app_modes`) : SAM3 sous « auto » ; un autre modèle qui lit une
@@ -514,6 +518,8 @@ def _detection_kwargs(media, user, ensure_model=None):
     # Bug d'origine : « Floute les visages » (FR) → 0 masque. process_prompt_for est fail-safe.
     if use_sam3 and sam3_prompt and sam3_prompt.strip():
         sam3_prompt = resolve_everything(understand_description(media, user), media.sam3_prompt)
+        if lost_exception(sam3_prompt, media.sam3_prompt):
+            raise ValueError(f"Description — compris « {sam3_prompt} » : {VOID_EXCEPTIONS['lost']}.")
 
     _console(user.id, f"[DEBUG] SAM3 settings: use_sam3={use_sam3}, prompt='{sam3_prompt[:30] if sam3_prompt else ''}'")
 

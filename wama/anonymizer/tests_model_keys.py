@@ -424,6 +424,15 @@ class ExceptionInADescriptionTest(TestCase):
                             self.assertRaisesRegex(ValueError, 'sauf .*face.*épargner.*Inverser'):
                         self._kwargs(understood, model, said='floute tout sauf les visages', blur_invert=inverted)
 
+    def test_an_exception_lost_by_the_language_model_is_refused_and_shown(self):
+        from wama.anonymizer import tasks
+        for model in ('auto', PromptModelTest.LOCATE):
+            with self.subTest(model=model), self.assertRaisesRegex(ValueError, 'compris « face ».*rien n.en a été compris'):
+                self._kwargs('face', model, said='sauf les visages, floute tout')
+        media = Media.objects.filter(user=self.user).latest('pk')
+        self.assertRegex(tasks.description_plan(media)[0]['why'], 'rien n.en a été compris')
+        self.assertEqual([], tasks.switch_requested_qualification(media))
+
     def test_the_settings_window_is_told_what_is_spared(self):
         from wama.anonymizer import tasks
         media, _kwargs, _switched = self._kwargs('face except nearest face')

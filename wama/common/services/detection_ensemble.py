@@ -103,6 +103,9 @@ VOID_EXCEPTIONS = {
     'alone': "la consigne dit seulement ce qu'il faut épargner : nommez dans votre phrase ce qu'il faut flouter "
              "(« les visages sauf le plus proche »), ou n'y écrivez que ce qui doit rester net, sans « tout sauf », et "
              "activez « Inverser : tout sauf la sélection »",
+    'lost': "la phrase dit « sauf », et rien n'en a été compris : dites ce qu'il faut flouter, puis « sauf » et ce qui "
+            "s'en distingue (« les visages sauf le plus proche ») ; pour tout flouter autour d'un objet, n'écrivez que "
+            "lui et activez « Inverser : tout sauf la sélection »",
     'somebody': "WAMA ne sait pas reconnaître précisément qui ou quoi : cette exception ne jouera pas, corrigez "
                 "ensuite dans la page d'édition",
     'same': "rien ne distingue cette exception du reste : elle ne jouera pas, dites sa couleur, sa taille ou sa "
@@ -148,15 +151,15 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     qui est PROUVÉ (`detections.within_request`)."""
     from wama.common.services.model_coverage import formes_equivalentes
     from wama.common.utils.detections import common_label
-    from wama.common.utils.detection_attributes import (EVERYTHING, names_somebody, read_concept, read_exceptions,
-                                                        read_request)
+    from wama.common.utils.detection_attributes import (names_somebody, read_concept, read_exceptions, read_request)
+    from wama.common.utils.natural_logic import is_everything
     requests, read, wanted, seen, exceptions, everything = [], {}, [], set(), [], False
     for phrase in concepts or ():
         if not phrase or phrase in seen:
             continue
         seen.add(phrase)
         asked, spared = read_exceptions(phrase)
-        if spared and asked.casefold() in EVERYTHING:
+        if spared and is_everything(asked):
             asked, everything = '', True
         if asked:
             requests.append(read_request(asked))
@@ -172,7 +175,11 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
         for unit, attrs in (('phrase', 'attrs'), ('of', 'of_attrs')):
             if spared.get(unit):
                 spared[unit], spared[attrs] = read_concept(spared[unit])
-    searched = requests + [one for one in exceptions if not names_somebody(one)]
+    # Donnée seule (« face, car, except Paul »), une exception vaut pour chaque demande voisine.
+    beside = [request['phrase'] for request in requests] or ['']
+    precise = [any(names_somebody(dict(one, source=source)) for source in ([one['source']] if one['source'] else beside))
+               for one in exceptions]
+    searched = requests + [one for one, somebody in zip(exceptions, precise) if not somebody]
     for request in searched:
         for unit in (request['phrase'], request.get('of')):
             if unit and unit not in read:
@@ -219,8 +226,7 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
 
     plan, targets = [], {request['phrase'] for request in requests}
     plan += [request_step(request) for request in requests]
-    for spared in exceptions:
-        somebody = names_somebody(spared)
+    for spared, somebody in zip(exceptions, precise):
         step = ({'concept': ' of '.join(filter(None, (spared['phrase'], spared.get('of')))), 'by': []} if somebody
                 else request_step(spared))
         step['except'] = True

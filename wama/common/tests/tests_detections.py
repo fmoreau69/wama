@@ -1152,18 +1152,38 @@ class QualificationTest(SimpleTestCase):
         for said, expected in {
                 'Tout flouter sauf les visages': True, 'tout doit être flouté, sauf les visages': True,
                 "floute toute l'image sauf les visages": True, "l'image entière sauf les visages": True,
-                'tout ce qui est visible sauf les visages': True, 'tout le reste sauf les visages': True,
+                'tout le reste sauf les visages': True,
                 'tout (sauf les visages)': True, 'tout  \n sauf les visages': True, 'tout mais pas les visages': True,
                 'tout en dehors des visages': True, 'blur everything in the image except faces': True,
                 'blur the whole image except faces': True, 'everything must be blurred except faces': True,
+                'merci de flouter tout, sauf les visages': True, "floute tout dans l'image sauf les visages": True,
+                'rends tout flou sauf les visages': True,
                 'everything besides faces': True, 'alles außer Gesichter': True, 'todo menos las caras': True,
                 'tutto tranne i volti': True,
                 'floute les visages avant tout, sauf celui du fond': False, 'surtout les visages sauf le mien': False,
                 'les visages dans toute la vidéo sauf le mien': False, 'the faces in the whole video except mine': False,
+                # An object named before « tout », or a negation : not « everything but ».
+                "les visages pendant toute la vidéo, sauf celui du fond": False, "les visages, c'est tout. Sauf le mien": False,
+                "les visages dans l'image entière sauf le plus proche": False, 'ne floute rien du tout sauf les visages': False,
+                "don't blur anything except the faces": False, 'blur all but the nearest face': False,
+                'tout ce qui ressemble à un visage sauf le mien': False, 'las caras sobre todo, excepto la mía': False,
                 'tout le monde sauf les enfants': False, 'toutes les personnes sauf la plus proche': False,
                 'every face but the largest one': False, 'les visages sauf le mien': False}.items():
             with self.subTest(said=said):
                 self.assertIs(expected, says(said, 'everything'))
+
+    def test_an_exception_the_language_model_lost_is_seen_whatever_the_wording(self):
+        from wama.common.utils.detection_attributes import lost_exception
+        for said, understood, expected in (
+                ('sauf les visages, floute tout', 'face', True), ("floute l'image sauf les visages", 'face', True),
+                ('que tout soit noirci sauf les visages', 'face, plate', True),
+                ('tout ce qui est visible sauf les visages', 'face', True), ('tout sauf moi', 'everything', True),
+                ('tous les visages sauf celui du fond', 'face except face in the background', False),
+                ('les visages sauf celui du fond', 'face not in the background', False),
+                ('les personnes en dehors du véhicule', 'person outside vehicle', False),
+                ('les visages et les plaques', 'face, license plate', False), ('tout sauf les visages', '', False)):
+            with self.subTest(said=said, understood=understood):
+                self.assertIs(expected, lost_exception(understood, said))
 
     def _spared_boxes(self, doc, plan):
         """The x of the boxes left sharp among the faces."""
@@ -1314,6 +1334,54 @@ class QualificationTest(SimpleTestCase):
                 dets.add(gone, index, [{**one, **({'attrs': RED} if name == 'colour' and seen else {})}, alone, *with_it])
             with self.subTest(proof=name):
                 self.assertEqual([(i, 0) for i in range(40)], self._sharp(gone, plan, label), 'one second after, no more')
+        # Once a second at 29.97 images a second is one image out of 30 : one misread image does not make it blink.
+        for fps in (29.97, 0):
+            sparse = dets.new_document(media='video', width=300, height=200, fps=fps)
+            sparse['decimation'] = 30
+            for index in range(12):
+                dets.add(sparse, index * 30, [{**dets.detection(box=[0, 0, 50, 100], label='person', track=1),
+                                               **({'attrs': RED} if index % 4 != 2 else {})},
+                                              dets.detection(box=[200, 0, 250, 100], label='person', track=2)])
+            self.assertEqual(12, len(self._sharp(sparse, red)))
+
+    def test_a_plane_taken_from_another_image_proves_nothing_on_this_one(self):
+        """The depth is measured once a second : between two measures an object takes ITS plane. A track that goes
+        to somebody else in the background stayed sharp for ever, the inherited plane proving it on each image."""
+        from wama.common.utils import detection_attributes as attributes
+        front = [{'concept': 'face', 'by': ['k']},
+                 {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'attrs': {'plane': 'foreground'}}]
+        doc = dets.new_document(media='video', width=300, height=200, fps=10)
+        for index in range(70):
+            dets.add(doc, index, [dets.detection(box=[0, 0, 50, 50], label='face', track=1),
+                                  dets.detection(box=[200, 0, 250, 50], label='face', track=2)])
+        maps = []
+
+        def depth(_image):
+            out = np.full((200, 300), 5.0)
+            out[:50, :50] = 2.0 if len(maps) < 4 else 9.0            # in front on images 0 to 30, behind from 40 on
+            out[:50, 200:250] = 9.0
+            maps.append(out)
+            return out
+        qualified = attributes.qualify(doc, ((i, np.zeros((200, 300, 3), np.uint8)) for i in range(70)), color=False, size=False,
+                               depth=depth, depth_every=10)
+        self.assertEqual([(i, 0) for i in range(41)], self._sharp(qualified, front, 'face'))
+        # One image out of 4 analysed at 10 images a second : still measured each second, the exception never blinks.
+        sparse = dets.new_document(media='video', width=300, height=200, fps=10)
+        sparse['decimation'] = 4
+        for index in range(0, 80, 4):
+            dets.add(sparse, index, [dets.detection(box=[0, 0, 50, 50], label='face', track=1),
+                                     dets.detection(box=[200, 0, 250, 50], label='face', track=2)])
+        measured = []
+
+        def near_and_far(_image):
+            measured.append(1)
+            out = np.full((200, 300), 9.0)
+            out[:50, :50] = 2.0
+            return out
+        qualified = attributes.qualify(sparse, ((i, np.zeros((200, 300, 3), np.uint8)) for i in range(0, 80, 4)),
+                                       color=False, size=False, depth=near_and_far, depth_every=10)
+        self.assertEqual(7, len(measured), 'images 0, 12, 24… 72, not 0, 20, 40, 60')
+        self.assertEqual(20, len(self._sharp(qualified, front, 'face')))
 
         ranked = lambda rank: [{'concept': 'face', 'by': ['k']},                                # noqa: E731
                                {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'rank': rank}]
