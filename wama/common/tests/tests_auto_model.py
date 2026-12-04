@@ -47,6 +47,14 @@ class ResolutionAutoTest(TestCase):
         choix = resolve_model_choice('', app_id='synthesizer', fallback='repli')
         self.assertIn(choix, {'synthesizer:tts-leger', 'synthesizer:tts-lourd'})
 
+    def test_a_model_that_just_failed_is_never_drawn_again(self):
+        """`exclude` (2026-12-04), through the REAL selector: `play_drawn_model` counts on it."""
+        first = resolve_model_choice('auto', app_id='synthesizer', fallback='')
+        second = resolve_model_choice('auto', app_id='synthesizer', fallback='', exclude=[first])
+        self.assertEqual({'synthesizer:tts-leger', 'synthesizer:tts-lourd'}, {first, second})
+        self.assertEqual('', resolve_model_choice('auto', app_id='synthesizer', fallback='',
+                                                  exclude=[first, second]))
+
     def test_catalogue_vide_rend_le_repli_sans_lever(self):
         AIModel.objects.all().delete()
         self.assertEqual(
