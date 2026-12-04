@@ -1088,9 +1088,10 @@ Middleware : telecharge/supprime/relance lus de resolver_match — zéro ligne p
 
 - **Domicile** : `wama/common/middleware.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7bis](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Captation GÉNÉRIQUE des gestes utilisateur vers `RunOutcome`. Doc : `WAMA_MEMORY.md §7bis`.
-- **API publique** (3) :
+- **API publique** (4) :
   - `app_of(match) -> str` — L'app d'une route résolue, sous le nom que connaissent les registres (`DetailRegistry`).
   - `class SecureCookiesOnHttpsMiddleware` — Tout cookie émis pour une requête venue en https ne repartira qu'en https.
+  - `class SettingsRefusedMiddleware` — Des réglages que le schéma ne peut pas appliquer (`param_schema.SettingsRefused`) : 400, avec
   - `class RunOutcomeCaptureMiddleware` — Enregistre telecharge / supprime / relance depuis les routes de file, sans code par app.
 
 ### Catalogue & lecteur de docs
@@ -1998,8 +1999,9 @@ Chaque étape d'outil porte son verdict (`ok`) et sa durée (`seconds`), écrits
 
 - **Domicile** : `wama/common/services/tool_trace.py` · **doc** : [docs/construction/ia/WAMA_HARNESS.md](../construction/ia/WAMA_HARNESS.md)
 - **Module** : La TRACE des outils de l'assistant devenue une MESURE — `WAMA_HARNESS §9`, chantier 3 (écart 6).
-- **API publique** (6) :
+- **API publique** (7) :
   - `result_error(result) -> str` — L'erreur que porte le résultat d'un outil, '' s'il a abouti — LA règle (contrat des outils :
+  - `step_held(entry: dict) -> bool` — L'étape attend-elle l'accord de l'utilisateur (`pending_actions.hold`) ? Ni faite, ni refusée.
   - `step(tool: str, args, result, *, started: float | None=None, **extra) -> dict` — Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds]}` et ce
   - `step_ok(entry: dict) -> bool` — L'étape a-t-elle abouti ? Son champ `ok` ; pour une étape écrite avant lui, la même règle.
   - `family(tool: str) -> str` — La famille d'un outil : `development` (surface de développement, `dev_*`), `delegation`
@@ -2419,9 +2421,10 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (186) :
+- **API publique** (187) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
-  - `needs_approval(tool_name: str, args: dict=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
+  - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
+  - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
@@ -3109,10 +3112,11 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
 
 - **Domicile** : `wama/common/utils/batch_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les VUES DE LOT : fabrique commune (`make_batch_views`).
-- **API publique** (15) :
+- **API publique** (16) :
   - `default_reset(progress_field: str='progress') -> dict` — `DEFAULT_RESET` d'un élément dont la progression porte un autre nom (anonymizer :
-  - `read_settings_payload(request, schema=None, schema_names=(), list_names=())` — Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
-  - `settings_from_values(data: dict, schema=None, schema_names=()) -> dict` — La lecture des réglages une fois REÇUS — d'une requête (`read_settings_payload`) ou d'ailleurs
+  - `read_settings_payload(request, schema=None, schema_names=(), list_names=(), held=None)` — Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
+  - `held_settings(items, schema) -> dict` — {nom: valeur} des réglages du schéma que TOUS ces éléments tiennent déjà — une card, ou les
+  - `settings_from_values(data: dict, schema=None, schema_names=(), held=None) -> dict` — La lecture des réglages une fois REÇUS — d'une requête (`read_settings_payload`) ou d'ailleurs
   - `apply_item_settings(item, data, *, params_fields=(), options_field=None, extra_names=())` — Pose sur `item` les réglages présents dans `data` — colonnes déclarées (`params_fields`)
   - `columns_snapshot(item) -> dict` — Les colonnes de `item` telles qu'elles sont À CET INSTANT — à prendre juste après l'avoir
   - `columns_changed(item, before: dict) -> list` — Les colonnes que l'écriture des réglages a CHANGÉES depuis `columns_snapshot` — ce que
@@ -3511,11 +3515,11 @@ Dans la zone du résultat en direct de la card d'entrée (`[data-wama-live-resul
 
 ### Schéma de paramètres
 
-Source unique des réglages d'app : volet droit, modales (item ET lot, `context`) et DÉFAUTS APPLICABLES d'un élément naissant (applicable_defaults, filtre show_if au vocabulaire du moteur JS) sont dérivés de lui. Depuis le 01/09 il porte AUSSI LA cascade des valeurs effectives (effective_settings : défauts du schéma ← preset ← réglages POSÉS — formulation Fabien, ROADMAP §23.2bis) : la base ne stocke que le POSÉ (vide = « le preset décide »), les défauts restent au schéma — c'est ce qui rend un preset POSSIBLE, et ce qui a remplacé resolve_options du converter + les défauts en dur des backends. Depuis le 12/10 (ROUTE §10.6 3.3bis, R1) c'est LA forme de tous les mondes : le pont `param_from_spec` projette les `ParamSpec` d'une fonction sans perte, le Studio rend tous ses nœuds par WamaParams (renderer commun `media_picker`, `isGesture`), et la PORTE des refus (`schema_refusals`/`checked_values` : choix hors liste, nombre illisible ou hors grille) est lue par la porte des outils, le lancement d'un graphe, l'exécution d'une fonction et le moteur de vue Data. Depuis le 18/10 un PORTEUR peut valoir une LISTE, lue « l'une de » par les deux juges de `show_if` (la nature encore inconnue de ce que reçoit un nœud du Studio : les réglages de chaque nature possible se montrent), et la réduction de la ⚙ d'UN process a son jumeau serveur (`scoped_names` ⟷ `scopedSchema`), lu par le nœud d'étape et son exécuteur. La TEMPÉRATURE commune (2026-10-21) : `temperature_param(<champ modèle>)`, type `temperature` (vide = celle du modèle), lié à son modèle par une LISTE de `cap_from` (`cap_bindings` ⟷ `capBindings`) — grisé s'il ne tire pas, valeur de l'éditeur rappelée, borné au maximum et au minimum du moteur, une ligne qui dit si le résultat est REPRODUCTIBLE (2026-10-22). Et une condition `show_if` dont le champ n'est pas RENDU dans le conteneur ne cache rien (même date). Un réglage `advanced` sans groupe se range dans le groupe « Avancé » replié sur TOUTE surface, la température comprise (même date), avec ses deux voisins `seed_param` / `top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour les trois (`EMPTY_IS_NONE_TYPES`), la graine de l'imager comprise. Un réglage posté HORS de la nature de l'élément — sa condition ne lit que des porteurs cachés — n'est pas écrit (`settings_outside_nature`, lu par `read_settings_payload`, 2026-11-19 : jumeau à l'écriture d'`applicable_defaults`). Le VIDE posté (2026-11-25, décision de Fabien) : une valeur là où le TYPE le dit — un texte vidé, un nombre sans défaut, un tirage ou le curseur rendus à la cascade, un choix qui propose le vide (`emptied_values`, lu par la ⚙ d'une card et d'un lot, le volet, la naissance) —, « non fourni » ailleurs ; un choix qui ne change rien a sa VRAIE valeur, `none` / `original` / `auto` (`neutral_choices`, `is_neutral`, `without_neutral` pour un moteur à options). Plus aucune liste par app (`empty_is_value`, R248). Un curseur qui ÉCRIT des réglages (`effect_source`, même jour — le converter) DIT ce que sa position pose, l'écrit dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du volet lisent la même déclinaison, que l'app inscrit au registre serveur (`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route `common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite. Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par `options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un `multiselect` échangées, « hors de la plage » pour un `interval`). Une LONGUE multi-sélection se montre compacte (étiquettes, recherche, liste groupée dépliable, 2026-12-03 — les classes à flouter de l'anonymizer) — `INPUT_MODEL_MATCHING §7ter`
+Source unique des réglages d'app : volet droit, modales (item ET lot, `context`) et DÉFAUTS APPLICABLES d'un élément naissant (applicable_defaults, filtre show_if au vocabulaire du moteur JS) sont dérivés de lui. Depuis le 01/09 il porte AUSSI LA cascade des valeurs effectives (effective_settings : défauts du schéma ← preset ← réglages POSÉS — formulation Fabien, ROADMAP §23.2bis) : la base ne stocke que le POSÉ (vide = « le preset décide »), les défauts restent au schéma — c'est ce qui rend un preset POSSIBLE, et ce qui a remplacé resolve_options du converter + les défauts en dur des backends. Depuis le 12/10 (ROUTE §10.6 3.3bis, R1) c'est LA forme de tous les mondes : le pont `param_from_spec` projette les `ParamSpec` d'une fonction sans perte, le Studio rend tous ses nœuds par WamaParams (renderer commun `media_picker`, `isGesture`), et la PORTE des refus (`schema_refusals`/`checked_values` : choix hors liste, nombre illisible ou hors grille) est lue par la porte des outils, le lancement d'un graphe, l'exécution d'une fonction et le moteur de vue Data — et depuis le 04/12 par toute voie d'un réglage de card (`refuse_unreadable` : ⚙ d'un élément et d'un lot, volet, naissance, 400 par `SettingsRefusedMiddleware`), jamais sur une valeur déjà tenue (`held`). Depuis le 18/10 un PORTEUR peut valoir une LISTE, lue « l'une de » par les deux juges de `show_if` (la nature encore inconnue de ce que reçoit un nœud du Studio : les réglages de chaque nature possible se montrent), et la réduction de la ⚙ d'UN process a son jumeau serveur (`scoped_names` ⟷ `scopedSchema`), lu par le nœud d'étape et son exécuteur. La TEMPÉRATURE commune (2026-10-21) : `temperature_param(<champ modèle>)`, type `temperature` (vide = celle du modèle), lié à son modèle par une LISTE de `cap_from` (`cap_bindings` ⟷ `capBindings`) — grisé s'il ne tire pas, valeur de l'éditeur rappelée, borné au maximum et au minimum du moteur, une ligne qui dit si le résultat est REPRODUCTIBLE (2026-10-22). Et une condition `show_if` dont le champ n'est pas RENDU dans le conteneur ne cache rien (même date). Un réglage `advanced` sans groupe se range dans le groupe « Avancé » replié sur TOUTE surface, la température comprise (même date), avec ses deux voisins `seed_param` / `top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour eux et une `model_range` (`EMPTY_IS_NONE_TYPES`), la graine de l'imager comprise. Un réglage posté HORS de la nature de l'élément — sa condition ne lit que des porteurs cachés — n'est pas écrit (`settings_outside_nature`, lu par `read_settings_payload`, 2026-11-19 : jumeau à l'écriture d'`applicable_defaults`). Le VIDE posté (2026-11-25, décision de Fabien) : une valeur là où le TYPE le dit — un texte vidé, un nombre sans défaut, un tirage ou le curseur rendus à la cascade, un choix qui propose le vide (`emptied_values`, lu par la ⚙ d'une card et d'un lot, le volet, la naissance) —, « non fourni » ailleurs ; un choix qui ne change rien a sa VRAIE valeur, `none` / `original` / `auto` (`neutral_choices`, `is_neutral`, `without_neutral` pour un moteur à options). Plus aucune liste par app (`empty_is_value`, R248). Un curseur qui ÉCRIT des réglages (`effect_source`, même jour — le converter) DIT ce que sa position pose, l'écrit dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du volet lisent la même déclinaison, que l'app inscrit au registre serveur (`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route `common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite. Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par `options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un `multiselect` échangées, « hors de la plage » pour un `interval`). Une LONGUE multi-sélection se montre compacte (étiquettes, recherche, liste groupée dépliable, 2026-12-03 — les classes à flouter de l'anonymizer) — `INPUT_MODEL_MATCHING §7ter`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (54) :
+- **API publique** (56) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -3566,8 +3570,10 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `is_neutral(value) -> bool` — Cette valeur ne demande-t-elle RIEN au moteur ? Le vide et `None` (non réglé, ou une donnée
   - `without_neutral(values: dict) -> dict` — `values` sans ce qui ne demande rien au moteur (`is_neutral`) — ce qu'un moteur à options
   - `emptied_values(schema, data) -> dict` — {nom: valeur} des réglages postés VIDES pour qui le vide EST une valeur — la règle par TYPE,
-  - `schema_refusals(schema, data) -> dict` — {nom: raison} de chaque valeur PRÉSENTE que le schéma refuse. Vide = tout est applicable.
-  - `describe_refusals(refusals: dict) -> str` — Une phrase par valeur refusée, dans l'ordre des noms — le texte d'une erreur montrée.
+  - `class SettingsRefused(ValueError)` — Des réglages reçus que le schéma ne peut pas appliquer — rien n'est écrit, rien n'est créé.
+  - `schema_refusals(schema, data, held=None) -> dict` — {nom: raison} de chaque valeur PRÉSENTE que le schéma refuse. Vide = tout est applicable.
+  - `describe_refusals(refusals: dict, schema=None) -> str` — Une phrase par valeur refusée, dans l'ordre des noms — le texte d'une erreur montrée. Avec
+  - `refuse_unreadable(schema, data, held=None) -> None` — Lève `SettingsRefused` si `data` porte une valeur que le schéma refuse (`schema_refusals`).
   - `checked_values(schema, data) -> dict` — Les valeurs FOURNIES, refusées si le schéma les refuse, sinon typées et bornées — la porte
   - `param_from_spec(spec) -> Param` — Le `Param` d'un `ParamSpec`. Lève `ValueError` sur un type que le pont ne connaît pas —
 
@@ -4542,14 +4548,16 @@ Réglages durables en base (UserAppSetting, cache devant) ; réglages du VOLET d
 
 - **Domicile** : `wama/common/utils/user_settings.py`
 - **Module** : WAMA Common — Réglages UTILISATEUR par app, DURABLES en base (cache en lecture devant).
-- **API publique** (14) :
+- **API publique** (16) :
   - `get_user_app_settings(user, app, defaults)` — Retourne le dict complet des réglages de ``user`` pour ``app``.
   - `get_user_app_setting(user, app, name, default=None)` — Lecture d'UN réglage.
   - `remembered_setting(user, app, name, default=None, domain=None)` — UN réglage retenu du volet, lu par son NOM — pour qui n'a pas le schéma en main (le curseur
   - `clear_user_app_settings(user, app, names)` — Retire les réglages `names` de ``user`` pour ``app`` : ils reprennent le défaut que
+  - `remembered_values(user, app, params, *, key=None, extra=None, domain=None) -> dict` — {réglage: valeur} que ``user`` a POSÉS au volet de ``app`` — rien d'autre (aucun défaut).
+  - `check_posted(user, app, params, post, *, key=None, extra=None, domain=None, context=None, inputs=None) -> None` — Lève `SettingsRefused` si ce qu'un volet ou un dépôt POSTE porte une valeur que le schéma ne
   - `read_panel_settings(user, app, params, *, key=None, extra=None, clean=None, domain=None) -> dict` — Les réglages du volet de ``user``, par NOM de param (ce que `WamaParams.render` attend),
   - `class replayed_gesture` — `with replayed_gesture(): …` — la vue appelée rejoue un geste pour un outil : le volet de
-  - `save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=None, domain=None, context=None) -> dict` — Garde comme préférences les réglages du volet présents dans `data` (par NOM), coercés par
+  - `save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=None, domain=None, context=None, inputs=None) -> dict` — Garde comme préférences les réglages du volet présents dans `data` (par NOM), coercés par
   - `reset_panel_settings(user, app, params, *, key=None, extra=None, clean=None, domain=None) -> dict` — Remet le volet de ``user`` sur les défauts : ses préférences sont RETIRÉES (jamais
   - `input_proposals(params, inputs) -> dict` — `{réglage: {'value', 'note'}}` que les ENTRÉES proposent (`Param.default_from`, 2026-10-29) :
   - `inputs_by_port(app_id, *received) -> dict` — `{port: fichier}` des fichiers qu'un geste TIENT (dépôt, « Envoyer vers… », outil), chacun
@@ -4979,9 +4987,10 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (186) :
+- **API publique** (187) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
-  - `needs_approval(tool_name: str, args: dict=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
+  - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
+  - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
   - `effect_of(tool_name: str) -> dict | None` — L'effet déclaré d'un outil du registre, None s'il n'en déclare pas (ou n'existe pas).
   - `tool_schema(provider)` — Déclare le schéma des arguments d'un outil : `provider()` rend une liste de `Param` (ou de
