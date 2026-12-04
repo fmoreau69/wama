@@ -335,6 +335,31 @@ class TransportHttpTest(SimpleTestCase):
                                 headers=dict(self._HEADERS, Authorization='Bearer valide'))
         self.assertEqual(200, r.status_code)
 
+    def test_the_turn_of_the_assistant_travels_with_each_request(self):
+        """L'accord de l'utilisateur (`pending_actions.gate`) tient à cet en-tête, posé par
+        `claude_code.wama_mcp_config` : lu à travers une VRAIE requête, et absent pour un client
+        extérieur."""
+        from wama.common.services.pending_actions import TURN_HEADER
+        account = SimpleNamespace(pk=7, is_active=True)
+        seen = []
+
+        def call(user, name, arguments, turn=None):
+            seen.append((name, turn))
+            return {'ok': 1}
+        with mock.patch.object(mcp_server, 'user_for_token', return_value=account),                 mock.patch.object(mcp_server, '_user_by_pk', return_value=account),                 mock.patch.object(mcp_server, 'call', side_effect=call):
+            with self._client() as client:
+                headers = dict(self._HEADERS, Authorization='Bearer valide')
+                opened = client.post(mcp_server.MCP_PATH, json=self._INIT, headers=headers)
+                if opened.headers.get('mcp-session-id'):
+                    headers['mcp-session-id'] = opened.headers['mcp-session-id']
+                client.post(mcp_server.MCP_PATH, headers=headers,
+                            json={'jsonrpc': '2.0', 'method': 'notifications/initialized'})
+                for extra in ({TURN_HEADER: 'tour42'}, {}):
+                    client.post(mcp_server.MCP_PATH, headers=dict(headers, **extra),
+                                json={'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                                      'params': {'name': 'list_registries', 'arguments': {}}})
+        self.assertEqual([('list_registries', 'tour42'), ('list_registries', None)], seen)
+
     def test_un_hote_etranger_est_refuse_meme_avec_un_jeton(self):
         """DNS rebinding : la protection du SDK est désactivée par défaut, activée ici."""
         compte = SimpleNamespace(pk=7, is_active=True)
