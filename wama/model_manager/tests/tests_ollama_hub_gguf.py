@@ -550,7 +550,7 @@ class SearchGivesCatalogKeysTest(TestCase):
         user = get_user_model().objects.create_superuser('search_keys', password='x')
         nothing_written = {'ok': True, 'query': 'q', 'created': 0, 'updated': 0, 'already': 0,
                            'skipped': 5, 'total': 0, 'refs': []}
-        with patch.object(p, 'seed_hf_search', return_value=nothing_written):
+        with patch.object(p, 'seed_named_search', return_value=nothing_written):
             out = tool_api.search_models(user, 'PaddleOCR-VL-1.6')
             other = tool_api.search_models(user, 'Chandra-OCR-2')
         self.assertEqual(['proposed:hf:PaddlePaddle/PaddleOCR-VL-1.6'],
@@ -564,7 +564,7 @@ class SearchGivesCatalogKeysTest(TestCase):
         _candidate('ocr')
         user = get_user_model().objects.create_superuser('search_extra_word', password='x')
         nothing_written = {'ok': True, 'refs': []}
-        with patch.object(p, 'seed_hf_search', return_value=nothing_written):
+        with patch.object(p, 'seed_named_search', return_value=nothing_written):
             out = tool_api.search_models(user, 'PaddleOCR-VL-1.6 Ollama')
         self.assertEqual(['proposed:hf:PaddlePaddle/PaddleOCR-VL-1.6'],
                          [m['key'] for m in out['catalog']])
@@ -575,7 +575,7 @@ class SearchGivesCatalogKeysTest(TestCase):
         _candidate('ocr')
         user = get_user_model().objects.create_superuser('search_hub_down', password='x')
         refused = {'ok': False, 'error': 'HfHubHTTPError: 429 Client Error: Too Many Requests'}
-        with patch.object(p, 'seed_hf_search', return_value=refused):
+        with patch.object(p, 'seed_named_search', return_value=refused):
             out = tool_api.search_models(user, 'PaddleOCR-VL-1.6')
         self.assertIn('429', out['error'])
         self.assertEqual(['proposed:hf:PaddlePaddle/PaddleOCR-VL-1.6'],

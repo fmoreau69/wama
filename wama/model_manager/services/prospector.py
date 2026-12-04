@@ -342,7 +342,8 @@ def prospect_hf(task: str, limit: int = 15, library: str | None = None, min_down
 # Volontairement ABSENTS : `image-text-to-text` (VLM — doublon du rôle Ollama `vlm`, qui
 # couvre déjà describer/reader avec des modèles réellement branchés — et, depuis le
 # 2026-10-10, les OCR documentaires de ce pipeline arrivent par les CLASSEMENTS,
-# `seed_benchmark_candidates`, qui disent la tâche mieux que l'étiquette) ; `lipsync` (aucun
+# `seed_benchmark_candidates`, qui disent la tâche mieux que l'étiquette ; cherché par son NOM, un
+# VLM se prend dans la bibliothèque Ollama, `seed_named_search`, 2026-12-04) ; `lipsync` (aucun
 # pipeline_tag HF ; la prospection avatars est un chantier séparé — PROSPECTION_AVATARS).
 HF_TASKS = {
     # Génération (imager / vidéo) — étendu le 2026-08-18
@@ -2324,7 +2325,13 @@ def seed_yolo_candidate(name: str) -> dict:
 NAMED_OLLAMA_ROLE = 'named'
 
 
-def seed_ollama_candidate(name: str) -> dict:
+def asked_by_name(prospect: dict) -> bool:
+    """Ce candidat Ollama a-t-il été DEMANDÉ par son nom (né de la demande, ou proposé par un rôle puis
+    demandé) ? Aucun balayage ne le retire."""
+    return prospect.get('role') == NAMED_OLLAMA_ROLE or bool(prospect.get('named'))
+
+
+def seed_ollama_candidate(name: str, asked: bool = True) -> dict:
     """
     Candidat de prospection pour un modèle Ollama demandé PAR SON NOM — le pendant de
     `seed_yolo_candidate` (décision de Fabien, 2026-10-11). `pull_model <nom>` tirait le modèle
@@ -2335,15 +2342,20 @@ def seed_ollama_candidate(name: str) -> dict:
     Rien n'est réinventé : l'existence vient du manifeste du registre (`ollama_registry.existe`,
     la vérification qui fait qu'on ne propose jamais un tag non tirable), le poids de
     `weight_for_spec` (kind `ollama`), la catégorie de `_type_ollama` (tâche inconnue → LLM, la
-    règle de la découverte). La TÂCHE n'est pas supposée : la découverte la lit après
-    installation, exactement comme après le tirage direct d'avant.
+    règle de la découverte). La TÂCHE n'est pas supposée : elle se LIT (2026-12-04) sur les capacités
+    que la bibliothèque affiche (`ollama_registry.capabilities`), par la règle même de la découverte
+    (`_capacites_canoniques`) — le candidat porte donc la tâche que portera sa ligne installée, et
+    un plongement cherché par son nom n'est plus proposé comme un LLM. Bibliothèque muette : aucune.
+
+    `asked` : ce nom-là est DEMANDÉ (pas un voisin d'une recherche par mot) — le balayage ne retirera
+    plus la proposition d'un rôle.
 
     Retourne {'ok': True, 'model_key', 'created'} — la clé de la LIGNE installée quand le modèle
     l'est déjà (`request_install` dit alors « déjà téléchargé ») —, ou {'ok': False, 'error'}.
     """
     from . import ollama_registry as reg
     from .model_installer import weight_for_spec
-    from .model_registry import _type_ollama
+    from .model_registry import ModelRegistry, _type_ollama
     from .prospect_ollama import PROPOSED_PREFIX, _installes, write_candidate
 
     base, _, tag = (name or '').strip().partition(':')
@@ -2354,10 +2366,19 @@ def seed_ollama_candidate(name: str) -> dict:
         return {'ok': True, 'model_key': f"ollama:{ref}", 'created': False}
     cand_key = PROPOSED_PREFIX + f"ollama:{ref}"
     from wama.model_manager.models import AIModel
-    if AIModel.objects.filter(model_key=cand_key, is_proposed=True).exists():
-        # Déjà proposé (par un rôle, ou une demande précédente) : on le demande tel quel —
-        # le réécrire effacerait son rôle et sa tâche.
-        return {'ok': True, 'model_key': cand_key, 'created': False}
+    # Par la CLÉ, jamais par le nom : la proposition « successeur » de ce même modèle porte la clé de
+    # l'installé qu'elle REMPLACE, et l'installer désinstalle celui-là. Demander un modèle par son nom
+    # l'ajoute à côté ; le remplacement reste un choix fait sur sa proposition.
+    proposed = AIModel.objects.filter(model_key=cand_key, is_proposed=True).first()
+    if proposed is not None:
+        # Déjà proposé (par un rôle, ou une demande précédente) : on le demande tel quel — le réécrire
+        # effacerait son rôle et sa tâche.
+        info = proposed.extra_info or {}
+        prospect = info.get('prospect') or {}
+        if asked and not asked_by_name(prospect):
+            proposed.extra_info = {**info, 'prospect': {**prospect, 'named': True}}
+            proposed.save(update_fields=['extra_info'])
+        return {'ok': True, 'model_key': proposed.model_key, 'created': False}
     if not reg.existe(base, tag or 'latest'):
         return {'ok': False,
                 'error': f"« {ref} » n'est pas tirable du registre Ollama (manifeste absent, ou "
@@ -2365,12 +2386,21 @@ def seed_ollama_candidate(name: str) -> dict:
                          + (" — un GGUF du Hub se choisit par sa proposition Hugging Face, au "
                             "model manager" if base.startswith('hf.co/') else '')}
     spec = {'kind': 'ollama', 'ref': ref}
+    listed = reg.capabilities(base)
+    caps = {}
+    if listed is not None:
+        raw = listed if 'embedding' in listed else listed | {'completion'}
+        # Les capacités VRAIES seulement : la bibliothèque n'affiche pas toutes celles du modèle
+        # (l'écoute, par exemple), son silence n'est pas un « non ».
+        caps = {k: v for k, v in ModelRegistry._capacites_canoniques(raw, ref).items()
+                if v is not False}
     created = write_candidate(
-        cand_key, nom=ref, model_type=_type_ollama('').value,
+        cand_key, nom=ref, model_type=_type_ollama(caps.get('task')).value,
         description="Ollama model requested by name.",
         kind='new', confidence=None,
         extra={'kind': 'new', 'role': NAMED_OLLAMA_ROLE, 'name': ref,
                'reason': "modèle Ollama — demande explicite"},
+        capabilities=caps,
         disk_gb=weight_for_spec(spec) or 0.0,
     )
     return {'ok': True, 'model_key': cand_key, 'created': created}
@@ -2607,6 +2637,7 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
         return {'ok': False, 'error': 'requête vide'}
     named = named_repo(query)
     search = named or query
+    from .prospect_ollama import PROPOSED_PREFIX
     try:
         from huggingface_hub import HfApi
         api = HfApi()
@@ -2726,6 +2757,7 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
     resume = {'ok': True, 'query': query, 'created': crees, 'updated': maj,
               'already': deja, 'skipped': ignores, 'grouped': grouped, 'climbed': climbed,
               'total': len(retenus), 'refs': retenus,
+              'keys': [PROPOSED_PREFIX + f'hf:{repo}' for repo in retenus],
               # Les dépôts écartés, le plus proche de la saisie d'abord : nommer l'un d'eux
               # (`org/nom`) le désigne, et un dépôt désigné est jugé sur SA carte.
               'left_out': [{'repo': repo, 'why': why} for repo, why in sorted(
@@ -2733,6 +2765,222 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
                                                     kv[0].lower()))][:LEFT_OUT_SHOWN]}
     logger.info("[seed_hf_search] %s", resume)
     return resume
+
+
+def ollama_name(query: str) -> tuple:
+    """`(nom, tag, désigné)` : ce qu'une saisie demande à la bibliothèque Ollama.
+
+    L'adresse d'une page (`ollama.com/library/x:8b`) ou `nom:tag` DÉSIGNE un modèle d'Ollama ; un
+    dépôt du Hub (`named_repo`) y est cherché par son nom seul, sans l'organisation ni le suffixe
+    d'un reconditionnement GGUF."""
+    import re
+
+    from wama.common.utils.model_keys import split_key
+    q = re.sub(r'^(?:proposed:)?ollama:(?=.)', '', (query or '').strip())    # une clé de WAMA
+    page = re.match(r'^(?:https?://)?(?:www\.)?ollama\.com/library/([\w.-]+)(?::([\w.-]+))?', q, re.I)
+    if page:
+        return page.group(1), page.group(2) or '', True
+    tagged = re.fullmatch(r'([\w.-]+):([\w.-]+)', q)
+    if tagged and not split_key(q)[0]:       # « composer:… » est une clé de WAMA, pas un modèle d'Ollama
+        return tagged.group(1), tagged.group(2), True
+    name = (named_repo(q) or q).rsplit('/', 1)[-1]
+    return re.sub(r'[-_ ]gguf$', '', name, flags=re.I), '', False
+
+
+def sized_name(name: str) -> tuple:
+    """`(famille, taille)` d'un nom du Hub qui porte la TAILLE du modèle, `('', '')` sinon.
+
+    La bibliothèque Ollama écrit la taille en tag : « Qwen3.8-27B » → `qwen3.8:27b`,
+    « gemma-4-E4B-it » → `gemma4:e4b`, « Llama-3.2-11B-Vision-Instruct » → `llama3.2-vision:11b`. Tout
+    autre mot RESTE dans la famille, qu'on compare en entier : « …-27B-Uncensored » ne désigne pas
+    l'original. Les mots de tirage sont ceux des bancs (`CONDITIONING_WORDS`), « base » excepté : la
+    bibliothèque sert la version conversationnelle."""
+    import re
+
+    from .benchmark_sync import CONDITIONING_WORDS
+    sized = re.match(r'^(.+?)[-_ ](e?\d+(?:\.\d+)?[bm])((?:[-_ ].+)?)$', name, re.I)
+    if not sized:
+        return '', ''
+    # `a3b` : les paramètres ACTIFS d'un modèle à experts (« Qwen3.5-35B-A3B » → `qwen3.5:35b`).
+    silent = '|'.join(sorted((CONDITIONING_WORDS - {'base'}) | {'fp8', r'a\d+(?:\.\d+)?b'}))
+    rest = re.sub(rf'[-_ ](?:{silent})(?=[-_ ]|$)', '', sized.group(3), flags=re.I)
+    return sized.group(1) + rest, sized.group(2).lower()
+
+
+def seed_ollama_search(query: str, max_retenus: int = 5) -> dict:
+    """
+    Prospection CIBLÉE dans la bibliothèque Ollama — le pendant de `seed_hf_search`, même forme de
+    résultat (2026-12-04, demande de Fabien après Inkling 2 Mini : l'officiel, image + texte, était
+    écarté du Hub « parce que les VLM viennent d'Ollama », et la recherche ne lisait pas Ollama).
+
+    Chaque modèle retenu passe par `seed_ollama_candidate`, qui vérifie qu'il est tirable et ne
+    réécrit pas une proposition existante. Le site cherche aussi dans les DESCRIPTIONS (« bge m3 »
+    rend `translategemma`) : on ne garde que les noms qui portent la saisie (`bare_name`), le nom
+    exact d'abord ; un dépôt désigné (`org/nom`, adresse) ne rend que lui.
+
+    « Déjà chez nous » se juge au CONTENU quand une taille est demandée : `qwen3.8:27b` et
+    `qwen3.8:latest` sont deux noms du même manifeste (`remote_digest`, comme la prospection). Les
+    deux se lisent au registre : un modèle republié depuis son installation reste le même, sa
+    mise à jour appartient à la prospection.
+    Le même contenu déjà PROPOSÉ sous un autre nom ne l'est pas deux fois non plus.
+    `matches` : `{nom réduit: modèle}`, ce que la saisie désigne chez Ollama, proposé ou installé ;
+    `installed` : les nôtres qu'elle désigne ; `library` : les modèles de la bibliothèque retenus.
+    """
+    from wama.model_manager.models import AIModel
+
+    from . import ollama_registry as reg
+    from .prospect_ollama import _installes
+    name, tag, designated = ollama_name(query)
+    wanted = bare_name(name)
+    if not wanted:
+        return {'ok': False, 'error': 'requête vide'}
+    exact = designated or bool(named_repo(query))
+    names = reg.search(requete=name)
+    if names is None:
+        return {'ok': False, 'error': 'bibliothèque Ollama injoignable'}
+    found = [n for n in names if (wanted == bare_name(n) if exact else wanted in bare_name(n))]
+    family, size = sized_name(name)
+    if not found and size and not tag:
+        names, tag = reg.search(requete=family), size
+        if names is None:
+            return {'ok': False, 'error': 'bibliothèque Ollama injoignable'}
+        found = [n for n in names if bare_name(n) == bare_name(family)]
+    found.sort(key=lambda n: bare_name(n) != wanted)
+
+    from .update_checker import local_digests
+    installed = sorted(_installes())
+    proposed = list(AIModel.objects.filter(is_proposed=True, source='ollama', proposal_kind='new')
+                    .order_by('name').values_list('name', flat=True))
+    digests = None
+    created = updated = 0
+    refs, keys, left_out, matches, at_home = [], [], [], {}, []
+    for n in found:
+        if len(refs) >= max_retenus:
+            break
+        ref = f"{n}:{tag or 'latest'}"
+        ours = [i for i in installed if i.split(':')[0] == n]
+        if ref in ours:
+            ours = [ref]
+        elif tag and ours:
+            # Une autre taille d'un modèle installé se demande par son tag : est-ce la même ?
+            digests = local_digests() if digests is None else digests
+            remote = reg.remote_digest(n, tag)
+            ours = [i for i in ours if remote and remote in (
+                digests.get(i), reg.remote_digest(*i.split(':', 1)))]
+        names_of = (bare_name(n), bare_name(f'{n}{tag}'))
+        if ours:
+            matches.update(dict.fromkeys(names_of, ours[0]))
+            at_home.append(ours[0])
+            keys.append(f'ollama:{ours[0]}')
+            continue
+        same_family = [p for p in proposed if p.split(':')[0] == n and ':' in p]
+        if same_family and ref not in same_family:
+            remote = reg.remote_digest(n, tag or 'latest')
+            ref = next((p for p in same_family
+                        if remote and remote == reg.remote_digest(*p.split(':', 1))), ref)
+        res = seed_ollama_candidate(ref, asked=bool(tag) or bare_name(n) == wanted)
+        if not res.get('ok'):
+            left_out.append({'repo': ref, 'why': res.get('error', '')})
+            continue
+        matches.update(dict.fromkeys(names_of, ref))     # tirable, vérifié : jamais avant
+        created += int(res['created'])
+        updated += int(not res['created'])
+        refs.append(ref)
+        keys.append(res['model_key'])
+    summary = {'ok': True, 'query': query, 'created': created, 'updated': updated,
+               'already': len(at_home), 'skipped': len(left_out), 'grouped': 0, 'climbed': {},
+               'total': len(refs), 'refs': refs, 'keys': keys, 'matches': matches,
+               'installed': at_home, 'library': [*dict.fromkeys(found)],
+               'left_out': left_out[:LEFT_OUT_SHOWN]}
+    logger.info("[seed_ollama_search] %s", summary)
+    return summary
+
+
+def seed_named_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
+    """
+    LA recherche d'un modèle par son nom, TOUTES sources — corps unique du champ « Rechercher un
+    modèle » et de l'outil `search_models` (2026-12-04, Fabien : « la prospection devrait chercher au
+    moins dans ollama et huggingface »). Le balayage complet (`run_prospection`) lisait déjà les deux.
+
+    Une source par périmètre, comme lui : la panne de l'une ne tait pas l'autre, et elle est DITE
+    (`sources`). Ajouter une source = une ligne ici, rendant la forme de `seed_hf_search`.
+
+    Ce que le Hub écarte parce qu'Ollama le sert (un modèle image + texte, `HF_TASKS`) n'est plus
+    « écarté » quand la bibliothèque le rend : il est dans `served` (`{dépôt: modèle Ollama}`), par
+    son nom ou, pour une famille, par sa taille (« qwen3.8 » → `Qwen/Qwen3.8-27B`, `qwen3.8:27b`).
+    Et quand la saisie ne dit rien à Ollama (le nom d'un éditeur), les dépôts écartés (les
+    `LEFT_OUT_SHOWN` plus proches) y sont cherchés par LEUR nom.
+    """
+    from . import ollama_registry as reg
+    query = (query or '').strip()
+    if not query:
+        return {'ok': False, 'error': 'requête vide'}
+
+    sources = [('ollama', 'Ollama', lambda: seed_ollama_search(query, max_retenus=max_retenus))]
+    if not ollama_name(query)[2]:
+        sources.append(('huggingface', 'Hugging Face',
+                        lambda: seed_hf_search(query, limit=limit, max_retenus=max_retenus)))
+    found = {}
+    for source, _label, seed in sources:
+        try:
+            found[source] = seed()
+        except Exception as e:
+            logger.warning('recherche « %s » : %s en échec', query, source, exc_info=True)
+            found[source] = {'ok': False, 'error': f'{type(e).__name__}: {e}'}
+    ollama, hub = found['ollama'], found.get('huggingface') or {}
+    if ollama.get('ok') and not ollama.get('total') and not ollama.get('already'):
+        for out in hub.get('left_out') or []:
+            if len(ollama.get('refs') or ()) >= max_retenus:
+                break
+            try:
+                more = seed_ollama_search(out['repo'], max_retenus=1)
+            except Exception:
+                logger.warning('recherche Ollama de %s en échec', out['repo'], exc_info=True)
+                break                    # ce que le Hub a rendu reste dit
+            if not more.get('ok'):
+                if not ollama.get('refs'):
+                    ollama = found['ollama'] = more          # la bibliothèque s'est tue en route
+                break
+            if set(more.get('keys') or ()) & set(ollama.get('keys') or ()):
+                continue                 # deux dépôts écartés du même modèle : compté une fois
+            for field in ('created', 'updated', 'already', 'total', 'refs', 'keys', 'installed'):
+                if more.get(field):
+                    ollama[field] = (ollama.get(field) or type(more[field])()) + more[field]
+            ollama['matches'] = {**(ollama.get('matches') or {}), **(more.get('matches') or {})}
+
+    served, left_out = {}, []
+    library = {bare_name(n): n for n in ollama.get('library') or ()}
+    for out in hub.get('left_out') or []:
+        name = ollama_name(out['repo'])[0]
+        at = (ollama.get('matches') or {}).get(bare_name(name))
+        family, size = sized_name(name)
+        if not at and size and bare_name(family) in library:
+            n = library[bare_name(family)]
+            at = f'{n}:{size}' if reg.existe(n, size) else None
+        if at:
+            served[out['repo']] = at
+        else:
+            left_out.append(out)
+    heard = [found[source] for source, _label, _seed in sources if found[source].get('ok')]
+    if not heard:
+        return {'ok': False, 'query': query, 'error': ' ; '.join(
+            f"{label} : {found[source].get('error')}" for source, label, _seed in sources)}
+    return {
+        'ok': True, 'query': query,
+        **{field: sum(part.get(field) or 0 for part in heard)
+           for field in ('created', 'updated', 'already', 'grouped', 'total')},
+        'skipped': sum(part.get('skipped') or 0 for part in heard) - len(served),
+        'climbed': hub.get('climbed') or {}, 'served': served,
+        'refs': [ref for part in heard for ref in part.get('refs') or []],
+        'keys': [key for part in heard for key in part.get('keys') or []],
+        'left_out': [*left_out, *(ollama.get('left_out') or [])],
+        'sources': {source: ({'label': label, 'error': found[source].get('error')}
+                             if not found[source].get('ok') else
+                             {'label': label, 'total': found[source].get('total') or 0,
+                              'already': found[source].get('already') or 0,
+                              'installed': found[source].get('installed') or [],
+                              'refs': found[source].get('refs') or []})
+                    for source, label, _seed in sources}}
 
 
 def apply_recommendations(candidates, source: str, task: str):

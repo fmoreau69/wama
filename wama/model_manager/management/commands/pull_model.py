@@ -8,7 +8,8 @@ Une CLE (ligne du catalogue ou candidat de prospection) :
   python manage.py pull_model huggingface:depthpro
 
 Un depot HuggingFace (`org/repo` ou son adresse) — la ligne du catalogue qui le porte, sinon sa
-PROPOSITION (recherche nommee `seed_hf_search`, celle de l'assistant), puis la demande :
+PROPOSITION (`seed_hf_search`, la moitie Hub de la recherche nommee), puis la demande ; un depot que
+le Hub ecarte et qu'Ollama sert est dit par son nom Ollama :
   python manage.py pull_model black-forest-labs/FLUX.1-dev
 
 Pour TOUS les modeles et librairies d'une app : `install_requires <app> --apply`.
@@ -53,7 +54,7 @@ class Command(BaseCommand):
         from wama.common.external_sources import hf_platform_ref
         from wama.model_manager.models import EXECUTION_CLOUD, AIModel
         from wama.model_manager.services.prospect_ollama import PROPOSED_PREFIX
-        from wama.model_manager.services.prospector import seed_hf_search
+        from wama.model_manager.services.prospector import seed_hf_search, seed_ollama_search
 
         # Une ligne servie par un FOURNISSEUR porte le `platform_ref` du modèle qu'elle sert : ce
         # n'est pas ce dépôt chez nous (2026-10-22, `openrouter:qwen/qwen-2.5-7b-instruct`).
@@ -70,6 +71,10 @@ class Command(BaseCommand):
                 raise CommandError(f"✗ {repo} : {res.get('error')}")
             cand = AIModel.objects.filter(platform_ref__iexact=ref, is_proposed=True).first()
             if cand is None:
+                at = seed_ollama_search(repo, max_retenus=1)
+                at = (at.get('refs') or at.get('installed') or [''])[0]
+                if at:
+                    raise CommandError(f"« {repo} » se prend par Ollama : pull_model {at}")
                 raise CommandError(
                     f"« {repo} » n'a pas ete propose ({res}) : sa tache n'entre pas dans le "
                     "perimetre de la prospection (HF_TASKS) — rien n'est installe hors de la route")

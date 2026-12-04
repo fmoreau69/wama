@@ -1797,7 +1797,7 @@ def api_check_disk_space(request):
 @require_POST
 def api_prospect_ollama(request):
     """On-demand : la prospection complète (`prospector.run_prospection` — Ollama, Hugging Face,
-    classements, puis bancs tiers → jury LLM en file), ou la recherche NOMMÉE (`seed_hf_search`).
+    classements, puis bancs tiers → jury LLM en file), ou la recherche NOMMÉE (`seed_named_search`).
     Le corps est un service depuis le 2026-10-10 : l'outil `prospect_models` de l'assistant
     appelle le MÊME (« l'assistant prend les mêmes verbes que le bouton »)."""
     try:
@@ -1809,9 +1809,9 @@ def api_prospect_ollama(request):
         if recherche:
             # ── Prospection CIBLÉE (champ « Rechercher un modèle », 2026-08-31) : une
             # requête nommée n'a besoin ni du balayage Ollama ni des tops par tâche —
-            # et elle ne purge rien (elle AJOUTE des candidats). Voir seed_hf_search.
-            from .services.prospector import seed_hf_search
-            res = seed_hf_search(recherche)
+            # et elle ne purge rien (elle AJOUTE des candidats). Voir seed_named_search.
+            from .services.prospector import seed_named_search
+            res = seed_named_search(recherche)
             if not res.get('ok'):
                 return JsonResponse({'success': False, 'error': res.get('error')}, status=502)
             return JsonResponse({'success': True,

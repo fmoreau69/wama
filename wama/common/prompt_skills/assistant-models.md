@@ -12,7 +12,10 @@ Method, in this order:
 4. Before saying a model is usable, read its line: `not_runnable` means it is installed but no
    backend runs it — the task WILL fail. Say so; never offer it, never launch it.
 5. Looking for a family that is not in the catalogue: `search_models` with ONE family per call
-   (`flux.1-dev`, then `stable-diffusion-3.5`…) — several families in one query match nothing.
+   (`flux.1-dev`, then `stable-diffusion-3.5`…) — several families in one query match nothing. It
+   reads Hugging Face AND Ollama: propose the author's own model first (`served` = a
+   repository WAMA takes from Ollama, under the Ollama name given), a third party's derivative only if
+   the user wants that one. A source with an `error` was NOT searched: say so.
 6. Sizes and disk: `get_install_options(model_key)` gives each option's `disk_gb`, whether it
    runs here, and `disk.free_gb` now. Compare with the budget the user gave ("keep 50 GB") and
    show the arithmetic. Never quote a size you did not read from a tool.

@@ -338,6 +338,10 @@ class ProspectVerbTest(TestCase):
         self.assertEqual(5, out['sources']['benchmarks']['created'])
         self.assertEqual(2, out['sources']['hf_family']['created'])
         self.assertEqual({'created': 1, 'updated': 2, 'removed': 0}, out['sources']['ollama'])
+        with patch.object(p, 'run_prospection', return_value=dict(
+                self.SUMMARY, sources={'installes': True, 'registre': False})):
+            out = tool_api.prospect_models(user)
+        self.assertIn('injoignable', out['sources']['ollama']['error'])
 
     def test_the_button_runs_the_same_body(self):
         from django.contrib.auth import get_user_model

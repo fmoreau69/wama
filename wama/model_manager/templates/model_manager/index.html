@@ -897,12 +897,13 @@ qu'attendent WamaInspector (inspectorActions) et le JS de la page : ne pas renom
     </div>
     {% comment %} Recherche CIBLÉE (2026-08-31) : un modèle NOMMÉ par l'utilisateur ne peut
     pas sortir du balayage (plafond top-3/tâche par téléchargements — vécu Audio8-TTS). Ce
-    champ interroge HF par nom et AJOUTE les résultats en candidats, sans purger la liste.
+    champ interroge Ollama et Hugging Face par nom (`seed_named_search`) et AJOUTE les résultats
+    en candidats, sans purger la liste.
     {% endcomment %}
     <div class="input-group input-group-sm mt-2">
         <input type="text" id="mmProspectSearch" class="form-control"
                placeholder="Rechercher un modèle précis (ex. Audio8 TTS)…"
-               title="Prospection ciblée HuggingFace : propose les dépôts dont le nom correspond, toutes tâches WAMA confondues — sans purger les candidats existants.">
+               title="Cherche dans Ollama et Hugging Face les modèles dont le nom correspond, toutes tâches WAMA confondues, et les ajoute aux candidats. Une adresse de page ou org/nom désigne un modèle précis.">
         <button type="button" id="mmProspectSearchBtn" class="btn btn-outline-emphasis"
                 title="Lancer la recherche ciblée">
             <i class="fas fa-magnifying-glass"></i>
@@ -2155,8 +2156,31 @@ document.addEventListener('DOMContentLoaded', function() {
         if (btnHost) btnHost.innerHTML = '<span class="text-muted small">—</span>';
     }
 
+    // Le compte-rendu d'une recherche par nom : ce que CHAQUE source a rendu (`seed_named_search`),
+    // une source muette dite comme telle, puis ce que le Hub a rendu et qu'on écarte, avec sa raison.
+    function mmSearchReport(search, sr) {
+        const sources = Object.values(sr.sources || {});
+        const served = Object.entries(sr.served || {});
+        const left = sr.left_out || [];
+        return `${sr.total || 0} candidat(s) pour « ${search} »`
+            + (sr.already ? ` (${sr.already} déjà chez nous)` : '')
+            + (sources.length ? ' — ' + sources.map(s => `${s.label} : `
+                + (s.error ? `pas cherché (${s.error})` : [(s.refs || []).join(', '),
+                    s.already ? `déjà chez nous ${(s.installed || []).join(', ')}`.trim() : '']
+                    .filter(Boolean).join(', ') || 'aucun')).join(' ; ') : '')
+            + (sr.total ? ' — voir « ✨ Proposés par IA ».' : '.')
+            + (served.length ? ' ' + served.map(([repo, at]) =>
+                `${repo} se prend par Ollama (${at})`).join(' ; ') + '.' : '')
+            + (left.length
+                ? ` ${sr.skipped || left.length} écarté(s) : `
+                  + left.map(o => `${o.repo} (${o.why})`).join(' ; ')
+                  + '.' + (left.some(o => o.repo.includes('/'))
+                      ? ' Pour proposer un de ces dépôts, cherchez son nom complet (org/nom).' : '') : '');
+    }
+
     // `search` non vide = prospection CIBLÉE (champ « Rechercher un modèle ») : le serveur
-    // interroge HF par nom et AJOUTE les candidats — le balayage complet reste le clic nu.
+    // interroge Ollama et Hugging Face par nom et AJOUTE les candidats — le balayage complet
+    // reste le clic nu.
     async function mmRunProspect(search) {
         const btn = document.getElementById('mmProspectBtn');
         const sBtn = document.getElementById('mmProspectSearchBtn');
@@ -2174,20 +2198,10 @@ document.addEventListener('DOMContentLoaded', function() {
             if (data.success) {
                 const s = data.summary || {};
                 if (search) {
-                    const sr = s.search || {};
-                    if (status) status.textContent =
-                        `${sr.total || 0} candidat(s) pour « ${search} »`
-                        + (sr.already ? ` (${sr.already} déjà chez nous)` : '')
-                        + (sr.total ? ' — voir « ✨ Proposés par IA ».' : '')
-                        // Ce que le Hub a rendu et que la recherche écarte, avec sa raison : le
-                        // bon nom y est souvent — le retaper (org/nom) le désigne.
-                        + ((sr.left_out || []).length
-                            ? ` — ${sr.skipped || sr.left_out.length} dépôt(s) écarté(s) : `
-                              + sr.left_out.map(o => `${o.repo} (${o.why})`).join(' ; ')
-                              + '. Pour proposer l’un d’eux, cherchez son nom complet (org/nom).'
-                            : (!sr.total && !sr.already ? ' — le Hub ne rend aucun dépôt de ce nom.' : ''));
+                    if (status) status.textContent = mmSearchReport(search, s.search || {});
                 } else if (status) {
                     status.textContent = `${s.total || 0} candidat(s) — voir le filtre « ✨ Proposés par IA ».`
+                        + (s.sources && !s.sources.registre ? ' Bibliothèque Ollama injoignable.' : '')
                         + (s.assess_enqueued ? ' Bancs tiers puis jury de confiance en file…' : '');
                 }
                 loadModels();

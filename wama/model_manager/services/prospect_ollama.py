@@ -76,11 +76,13 @@ def _confidence_from_age(age_days) -> float:
 
 
 def _installes() -> set:
-    """Noms Ollama réellement installés (sans le préfixe de source)."""
-    from wama.model_manager.models import AIModel
+    """Noms Ollama réellement installés (sans le préfixe de source). La ligne d'un modèle DÉSINSTALLÉ
+    reste (son historique) : elle ne compte pas, comme côté Hub (`prospector._installed_repos`) —
+    sinon il ne pourrait plus être proposé, donc plus réinstallé (2026-12-04)."""
+    from wama.model_manager.models import AIModel, uninstalled_q
     return {
         m.model_key.split(':', 1)[1] for m in
-        AIModel.objects.filter(source='ollama', is_proposed=False)
+        AIModel.objects.filter(source='ollama', is_proposed=False).exclude(uninstalled_q())
         if ':' in m.model_key
     }
 
@@ -115,11 +117,18 @@ def write_candidate(cand_key, *, nom, model_type, description, kind, confidence,
         ref = (identity_for_spec({'kind': 'ollama', 'ref': nom}) or {}).get('platform_ref')
         if ref:
             defaults['platform_ref'] = ref
+    # Son MOTEUR aussi (2026-12-04) : Ollama l'exécute, comme la découverte l'écrira sur la ligne
+    # installée. Sans lui, la route d'un candidat annonçait un manifeste à valider, que personne
+    # n'aura à valider. Ce que la ligne dit déjà de sa composition reste.
+    existant = AIModel.objects.filter(model_key=cand_key, is_proposed=True).first()
+    if source == 'ollama' and 'composition' not in defaults:
+        from .model_sync import merged_composition
+        defaults['composition'] = merged_composition(existant.composition if existant else {},
+                                                     {'runtime': {'engine': 'ollama'}})
     # Une évaluation LLM persistée (`assess_proposed`) a COÛTÉ des appels d'agents :
     # la re-prospection rafraîchit le candidat (raison, cible…), elle ne l'efface pas.
     # Sans cette garde, chaque clic « Prospecter » remettait `confidence=None` sur tous
     # les `new` et repartait de zéro (constaté à la conception, 2026-08-18).
-    existant = AIModel.objects.filter(model_key=cand_key, is_proposed=True).first()
     if existant:
         # Ce que les passes ont RELEVÉ survit aussi à la re-prospection (2026-09-23) : les
         # variantes quantisées et le poids par composant (`extra_info['weights']`) sont des
@@ -127,7 +136,7 @@ def write_candidate(cand_key, *, nom, model_type, description, kind, confidence,
         # (`prospect_agents._signal_of`) — les effacer à chaque clic rejugeait TOUT à chaque clic.
         old_info = existant.extra_info or {}
         old_prospect = old_info.get('prospect') or {}
-        kept = {k: old_prospect[k] for k in ('assess', 'assess_previous', 'quant_variants')
+        kept = {k: old_prospect[k] for k in ('assess', 'assess_previous', 'quant_variants', 'named')
                 if k in old_prospect}
         defaults['extra_info'] = {**{k: v for k, v in old_info.items() if k != 'prospect'},
                                   'prospect': dict(extra, **kept)}
@@ -142,6 +151,7 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
     """Lance la prospection Ollama et persiste les candidats. Retourne un résumé."""
     from wama.model_manager.models import AIModel
     from . import ollama_registry as reg
+    from .prospector import NAMED_OLLAMA_ROLE, asked_by_name
     from .update_checker import check_updates
 
     crees = maj = 0
@@ -255,6 +265,9 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
                                             proposal_kind='update')
         } - {''}
         deja = set(installes) | familles_ciblees
+        born_of_a_request = {
+            m.model_key for m in AIModel.objects.filter(is_proposed=True, source='ollama')
+            if ((m.extra_info or {}).get('prospect') or {}).get('role') == NAMED_OLLAMA_ROLE}
         # Référentiel « à surpasser » par type — calculé UNE fois par rôle et PERSISTÉ sur le
         # candidat (`concurrence`) : c'est ce que la card affiche pour répondre à « qu'est-ce
         # que ce nouveau modèle pourrait remplacer ? » (demande Fabien 2026-08-18).
@@ -293,6 +306,8 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
                     vus_new.add(cand_key)
                     deja.add(nom)
                     retenus += 1
+                    if cand_key in born_of_a_request:
+                        continue      # sa tâche et ses capacités ont été LUES : un rôle en dit moins
                     cree = write_candidate(
                         cand_key, nom=ref, model_type=role['model_type'],
                         description=f"[{role['label']}] Proposed from the Ollama library.",
@@ -313,14 +328,13 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
     # Un candidat écrit sur DEMANDE NOMMÉE (`prospector.seed_ollama_candidate`, `pull_model
     # <nom>`) n'appartient au périmètre d'aucun balayage : le purger le retirerait sous une
     # installation enfilée.
-    from .prospector import NAMED_OLLAMA_ROLE
     supprimes = preserves = 0
 
     def _purge(qs):
         nonlocal supprimes, preserves
         for m in qs:
             prospect = (m.extra_info or {}).get('prospect') or {}
-            if prospect.get('role') == NAMED_OLLAMA_ROLE:
+            if asked_by_name(prospect):
                 continue
             if prospect.get('assess'):
                 preserves += 1

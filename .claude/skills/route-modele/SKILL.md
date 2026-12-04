@@ -38,6 +38,10 @@ install_requires <app> --user <compte> --apply` installe ce qui manque et mène 
 
 ## 1. Les étapes, et qui fait quoi
 
+Le modèle n'est pas au catalogue : `search_models(nom)` (le champ « Rechercher un modèle ») lit Ollama et
+Hugging Face et écrit la proposition ; `served` dit ce qui se prend par Ollama. Un modèle d'Ollama n'a
+plus qu'une étape due, ses poids : moteur et backend servent déjà.
+
 | étape (`MODEL_ROUTE`) | par quoi | qui décide |
 |---|---|---|
 | poids | `install_model` / bouton « Installer » → `model_installer.request_install` | l'utilisateur |

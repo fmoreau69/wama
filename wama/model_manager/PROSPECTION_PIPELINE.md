@@ -1789,7 +1789,7 @@ l'assistant ne l'aurait pas appelée. *Une garde qui vit dans une vue ne protèg
    20 Mo), validation du nom déléguée au driver (`pull_yolo_weights(dry_run=True)`). Puis la
    route commune.
 5. **Les deux verbes de l'assistant** (`wama/tool_api.py`) : `search_models` = `seed_hf_search`
-   (écrit des PROPOSITIONS), `install_model` = `request_install`. Gardés `model_manager` dans
+   (`seed_named_search`, Ollama compris, depuis le 2026-12-04 ; écrit des PROPOSITIONS), `install_model` = `request_install`. Gardés `model_manager` dans
    `TOOL_APP_OVERRIDE` — ce que son commentaire annonçait depuis le 11/09 (« une future action
    d'écriture serait gardée `model_manager` »). ⚠ `prepare_install_spec` **n'a pas à exister** :
    le spec est celui du candidat ; un outil qui en fabriquerait rouvrirait l'entrée nue.
@@ -6174,3 +6174,58 @@ au `ROADMAP §34.2` (app Editor), à reprendre par Diffusers (déjà installé, 
 ControlNet compris), pas par elle. ✅ **Retirée le même jour, accord de Fabien** (`REMOVAL_LEDGER R287`) : le
 backend, la librairie des deux environnements par `uninstall_library`, sa ligne au registre, son manifeste.
 Les sept paquets qu'elle seule exigeait restent installés : la route ne retire que le paquet nommé.
+
+### Session du 2026-12-04 — la recherche par nom lit Ollama ET Hugging Face
+
+> Fabien, en cherchant Inkling 2 Mini : « La prospection devrait chercher au moins dans ollama et
+> huggingface. Je pensais que c'était le cas. »
+
+**Mesuré.** Le bouton « Prospecter » lisait déjà les deux. Le champ « Rechercher un modèle » et l'outil
+`search_models` ne lisaient que le Hub (`seed_hf_search`). Or le Hub écarte à dessein les modèles image +
+texte, « qui viennent d'Ollama » (`HF_TASKS`) : l'officiel `thinkingmachines/Inkling-2-Mini` était trouvé,
+écarté, et seul sortait l'affinage d'un particulier spécialisé en scènes 3D.
+
+**Livré.** `prospector.seed_named_search`, corps unique de la page et de l'assistant :
+
+| ce qu'on tape | ce qui est lu |
+|---|---|
+| un nom, même approximatif | Ollama (`seed_ollama_search`) et le Hub (`seed_hf_search`) |
+| `org/nom` ou l'adresse du dépôt | le dépôt sur le Hub, et le modèle de ce nom chez Ollama ; une taille dans le nom (`Qwen3.8-27B`) devient l'étiquette d'Ollama (`qwen3.8:27b`) |
+| `nom:étiquette` ou l'adresse `ollama.com/library/…` | Ollama seul |
+| le nom d'un éditeur | le Hub, puis Ollama sur les noms que le Hub a écartés |
+
+- **Une source muette est dite** et ne tait pas l'autre (`sources`) ; « Prospecter » dit aussi quand la
+  bibliothèque Ollama n'a pas répondu.
+- **Ce que le Hub écarte et qu'Ollama sert** est rendu à part (`served`) : « l'officiel se prend par Ollama ».
+- **« Déjà chez nous » se juge au contenu** : `qwen3.8:27b` et le `qwen3.8:latest` installé sont le même
+  modèle au registre. Le contenu se compare aux modèles installés ET aux nouveautés déjà proposées : un même
+  modèle n'est proposé qu'une fois.
+- **Demander un modèle l'ajoute à côté, il ne remplace rien.** La proposition « successeur » d'un modèle
+  installé DÉSINSTALLE celui-ci quand on l'accepte (`model_installer.replaced_model`) : une recherche par nom
+  ne la reprend jamais, elle écrit la sienne. Remplacer reste un choix fait sur la proposition de remplacement.
+  Un modèle DÉSINSTALLÉ, dont la ligne reste, se repropose (il était dit « déjà chez nous », et
+  `request_install` renvoyait à la recherche : une boucle sans issue).
+- **Une proposition demandée par son nom reste** : « Prospecter » ne la réécrit plus avec la tâche, plus
+  pauvre, d'un rôle, et ne la retire plus, même si un rôle l'avait proposée d'abord.
+- **Un dérivé n'est pas l'original** : `…-27B-Uncensored` ne désigne pas `qwen3.8:27b` (`sized_name`).
+- **Le candidat porte les faits de sa future ligne** : sa tâche, lue sur les capacités affichées par la
+  bibliothèque avec la règle de la découverte, et son moteur. Sa route n'annonce donc plus qu'une étape,
+  ses poids.
+- **Les réponses de la bibliothèque vivent dix minutes** (`ollama_registry._kept`). Elles vivaient autant que
+  le processus, les échecs compris : une coupure du réseau rendait Ollama « injoignable » jusqu'à la
+  relance de WAMA.
+
+**Jusqu'au tirage** (essai annulé en base, rien d'installé) : une ligne `ollama:inkling-2-mini:latest`
+reçoit son banc (Artificial Analysis 20,0, Arena 1344), sa route est complète (moteur et backend Ollama en
+place) et le Describer et le Reader la proposent.
+
+Tenu par `tests_named_search.EverySourceAnswersANamedSearchTest`.
+
+⏳ **Autres sources, non construites** : les poids YOLO officiels ont leur propre champ
+(`seed_yolo_candidate`) ; les versions GitHub et les projets restent au rôle `scout` (une version ne dit ni
+la tâche ni la licence du modèle) ; les modèles distants viennent des clés des comptes. En ajouter une =
+une ligne dans `seed_named_search`.
+⏳ **Pour Fabien — une note périmée pèse encore au tirage.** Sans modèle déjà chargé, le tirage Ollama
+« Auto » rend `qwen3.5:4b` devant `qwen3.8`. Sa note vient d'une version du banc retirée depuis le 02/11
+(rang 47 sur 570 modèles) et se compare au rang 18 sur 136 du banc actuel. La décision du 2026-11-02 garde une
+note périmée aux étages qui mélangent les échelles ; c'est elle qu'il faudrait revoir.

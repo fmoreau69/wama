@@ -22,11 +22,46 @@ Sortie SORTANTE (Internet) : passe par `http_proxy.outbound_proxies()`, brique s
 """
 from __future__ import annotations
 
+import functools
 import logging
 import re
-from functools import lru_cache
+import time
 
 logger = logging.getLogger(__name__)
+
+#: Durée de vie d'une réponse de la bibliothèque gardée par le processus.
+KEPT_S = 600
+
+
+def _kept(fn):
+    """Garde une RÉPONSE de la bibliothèque `KEPT_S` secondes, jamais un silence (`None`, `False`).
+
+    `lru_cache` gardait tout, pour la vie du processus (corrigé le 2026-12-04) : une coupure du
+    réseau rendait la source « injoignable » jusqu'à la relance de WAMA, et un modèle publié après
+    la première recherche n'y paraissait jamais. Sans conséquence pour un balayage hebdomadaire ;
+    la recherche par nom, elle, se tape dans un serveur qui vit des jours."""
+    kept: dict = {}
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        key = (args, tuple(sorted(kwargs.items())))
+        at, value = kept.get(key, (0.0, None))
+        if value is None or time.monotonic() - at > KEPT_S:
+            value = fn(*args, **kwargs)
+            if value is None or value is False:
+                kept.pop(key, None)
+            else:
+                now = time.monotonic()
+                # Les clés sont des saisies libres : rien ne s'accumule. `list`/`pop` : gunicorn
+                # sert à plusieurs fils, un autre peut purger en même temps.
+                for old, (t, _value) in list(kept.items()):
+                    if now - t > KEPT_S:
+                        kept.pop(old, None)
+                kept[key] = (now, value)
+        return value
+
+    wrapper.cache_clear = kept.clear
+    return wrapper
 
 #: Adresses déclarées au registre commun des sources externes (2026-09-01) — deux plateformes
 #: DISTINCTES : le site publie les pages du catalogue (HTML), le registre d'images sert les
@@ -58,7 +93,7 @@ def _get(url: str, timeout: int = 20) -> str | None:
         return None
 
 
-@lru_cache(maxsize=32)
+@_kept
 def search(requete: str = '', capacite: str = '') -> tuple[str, ...] | None:
     """
     Noms de modèles de la bibliothèque, par requête libre et/ou capacité.
@@ -66,12 +101,9 @@ def search(requete: str = '', capacite: str = '') -> tuple[str, ...] | None:
     L'ordre du site (popularité/actualité) est PRÉSERVÉ : c'est un signal de pertinence gratuit.
     Retourne `None` si la source est injoignable — à ne pas confondre avec un tuple vide.
     """
-    params = []
-    if requete:
-        params.append(f'q={requete}')
-    if capacite:
-        params.append(f'c={capacite}')
-    html = _get(f"{BASE_SITE}/search?{'&'.join(params)}")
+    from urllib.parse import urlencode
+    params = {k: v for k, v in (('q', requete), ('c', capacite)) if v}
+    html = _get(f"{BASE_SITE}/search?{urlencode(params)}")
     if html is None:
         return None
     vus, ordonnes = set(), []
@@ -82,7 +114,22 @@ def search(requete: str = '', capacite: str = '') -> tuple[str, ...] | None:
     return tuple(ordonnes)
 
 
-@lru_cache(maxsize=128)
+def capabilities(name: str) -> set | None:
+    """Les capacités (`CAPACITES`) sous lesquelles la bibliothèque range `name`, avant tout
+    téléchargement — le même fait que `/api/show` rend une fois le modèle installé. None dès
+    qu'UNE requête reste sans réponse : un silence sur `embedding` ferait d'un plongement un LLM. Un
+    ensemble vide, lui, dit « modèle de complétion, rien de plus »."""
+    out = set()
+    for capability in CAPACITES:
+        listed = search(requete=name, capacite=capability)
+        if listed is None:
+            return None
+        if name in listed:
+            out.add(capability)
+    return out
+
+
+@_kept
 def tags(nom: str) -> tuple[str, ...] | None:
     """Tags publiés pour un modèle de la bibliothèque (ordre du site préservé)."""
     html = _get(f"{BASE_SITE}/library/{nom}")
@@ -97,7 +144,7 @@ def tags(nom: str) -> tuple[str, ...] | None:
     return tuple(ordonnes)
 
 
-@lru_cache(maxsize=256)
+@_kept
 def existe(nom: str, tag: str = 'latest') -> bool:
     """Le couple `nom:tag` est-il RÉELLEMENT tirable ? (manifeste du registre, 200 vs 404)."""
     import requests
@@ -116,9 +163,9 @@ def _raw_manifest(nom: str, tag: str = 'latest') -> bytes | None:
     Octets BRUTS du manifeste d'un `nom:tag` distant, ou None. Point d'accès unique :
     `size_gb` (somme des couches) et `remote_digest` (sha256 du corps) en dérivent.
 
-    ⚠ VOLONTAIREMENT SANS `lru_cache` — contrairement à `size_gb`, qui garde le sien
-    (une taille ne bouge pas). Mettre le manifeste en cache figerait le DIGEST pour la vie
-    du process : un tag republié en amont ne serait alors JAMAIS détecté avant un
+    ⚠ VOLONTAIREMENT SANS `_kept` — contrairement à `size_gb`, qui garde le sien
+    (une taille ne bouge pas). Mettre le manifeste en cache figerait le DIGEST (pour la
+    vie du process, au temps de `lru_cache`) : un tag republié en amont ne serait alors JAMAIS détecté avant un
     redémarrage, c'est-à-dire l'inverse exact de ce que `remote_digest` sert à voir
     (défaut introduit puis corrigé le 2026-08-19, avant toute mise en service).
     """
@@ -152,7 +199,7 @@ def remote_digest(nom: str, tag: str = 'latest') -> str | None:
     return hashlib.sha256(brut).hexdigest() if brut else None
 
 
-@lru_cache(maxsize=256)
+@_kept
 def size_gb(nom: str, tag: str = 'latest') -> float | None:
     """
     Poids sur disque d'un `nom:tag` AVANT téléchargement — somme des couches du manifeste.

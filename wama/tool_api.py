@@ -1663,7 +1663,7 @@ def list_installations(user, kind: str = 'model', limit: int = 20, install_id: i
 #
 # Alignement des routes (2026-09-19, décision validée par Fabien) : « l'assistant prend les
 # mêmes verbes que le bouton ». `search_models` = ce que fait le champ « Rechercher un
-# modèle » de la page (`seed_hf_search`), `install_model` = ce que fait « Installer »
+# modèle » de la page (`seed_named_search`), `install_model` = ce que fait « Installer »
 # (`request_install` : garde d'espace, choix de variante, idempotence, tâche de fond).
 #
 # ⚠ Ce sont les SEULS outils de ce fichier qui ÉCRIVENT quelque chose côté modèles, et la
@@ -1693,30 +1693,36 @@ def _registry_management_refusal(user):
 @tool_effect(WRITE)
 def search_models(user, query: str, limit: int = 20, max_results: int = 5) -> dict:
     """
-    SEARCH HuggingFace for models matching `query` and record them as prospection
-    PROPOSALS (visible on the model manager page, one click to install or reject).
+    SEARCH Hugging Face AND the Ollama library for models matching `query` and record them as
+    prospection PROPOSALS (visible on the model manager page, one click to install or reject).
 
     Same verb as the page's "Rechercher un modèle" field. Nothing is downloaded: each
-    proposal carries its install descriptor, disk weight, licence verdict, task and
-    declared languages, read MECHANICALLY from the model card.
+    proposal carries its disk weight and task, read MECHANICALLY — a Hugging Face one also its
+    licence verdict and declared languages, from the model card.
 
     Args:
-        query: free text matched against repository names (e.g. 'kokoro onnx').
+        query: free text matched against model names (e.g. 'kokoro onnx'), a repository ('org/name',
+            its page URL), or an Ollama model ('name:tag', its page URL: Ollama only).
         limit: how many repositories to fetch from HuggingFace (default 20).
-        max_results: how many proposals to keep at most (default 5). A REPACK (Comfy-Org, a GGUF
+        max_results: how many proposals to keep at most PER SOURCE (default 5). A REPACK (Comfy-Org, a GGUF
             publisher) is replaced by the author's ORIGINAL it declares (`climbed`), and a repack
             of a kept model takes no slot (`grouped`): it is one of that model's install options.
 
     Returns:
         {"query", "created", "updated", "already", "skipped", "grouped", "climbed": {repack: original},
-         "total", "refs": [repo],
+         "total", "refs": [repo or Ollama name:tag], "served": {repo: ollama model},
+         "left_out": [{"repo","why"}],
+         "sources": {source: {"label","total","already","installed","refs"} | {"label","error"}},
          "catalog": [{"key","name","task","proposed","downloaded"}]} — `catalog` = the rows
         ALREADY in the catalogue that match the query (proposals and installed models, the ones
         just written included): use their `key` with get_install_options / install_model.
-        When Hugging Face refuses (rate limit, outage), {"error", "catalog"}: the catalogue
-        still answers.
+        `served` = repositories Hugging Face lists but that WAMA takes from Ollama (image + text
+        models), matched by MODEL NAME, the publisher aside: propose that Ollama model rather than a
+        derivative of it; if it is not in `refs`, search its Ollama name to propose it. A source that
+        failed carries its `error`: say it was not searched. When every source failed, {"error",
+        "catalog"}: the catalogue still answers.
     """
-    from wama.model_manager.services.prospector import seed_hf_search
+    from wama.model_manager.services.prospector import seed_named_search
 
     refusal = _registry_management_refusal(user)
     if refusal:
@@ -1724,35 +1730,34 @@ def search_models(user, query: str, limit: int = 20, max_results: int = 5) -> di
     q = (query or '').strip()
     if not q:
         return {'error': "query requis : le nom (même partiel) d'un modèle à chercher."}
-    res = seed_hf_search(q, limit=max(1, min(int(limit or 20), 30)),
-                         max_retenus=max(1, min(int(max_results or 5), 10)))
+    res = seed_named_search(q, limit=max(1, min(int(limit or 20), 30)),
+                            max_retenus=max(1, min(int(max_results or 5), 10)))
     if not res.get('ok'):
-        # Le Hub refuse (429, panne) : le CATALOGUE, lui, répond encore (fil n° 40 — deux
+        # Les sources refusent (429, panne) : le CATALOGUE, lui, répond encore (fil n° 40 — deux
         # recherches perdues sur une limite de débit, alors que les clés étaient en base).
-        return {'error': res.get('error', 'recherche HuggingFace indisponible'),
+        return {'error': res.get('error', 'recherche indisponible'),
                 'catalog': _catalog_matches(q, [], user=user)}
-    out = {k: v for k, v in res.items() if k != 'ok'}
-    out['catalog'] = _catalog_matches(q, res.get('refs') or [], user=user)
+    out = {k: v for k, v in res.items() if k not in ('ok', 'keys')}
+    out['catalog'] = _catalog_matches(q, res.get('keys') or [], user=user)
     return out
 
 
-def _catalog_matches(query: str, refs: list, limit: int = 15, user=None) -> list:
-    """Les lignes du catalogue qui répondent à une recherche : les dépôts qu'elle vient d'écrire
+def _catalog_matches(query: str, keys: list, limit: int = 15, user=None) -> list:
+    """Les lignes du catalogue qui répondent à une recherche : celles qu'elle vient d'écrire (`keys`)
     ET celles dont le dépôt ou le nom contient chaque mot de la requête.
 
     POURQUOI (2026-10-11, fil n° 38) : la recherche ne rendait que les dépôts qu'elle ÉCRIT. Un
     dépôt déjà proposé (Chandra-OCR-2, par le classement d'un banc) mais étiqueté hors périmètre
     par le Hub était compté « skipped », sans sa clé : l'assistant recomposait des clés fausses
     (`reader:mradermacher/…`) puis renonçait."""
-    from django.db.models import Q
+    from django.db.models import Case, IntegerField, Q, When
 
-    from wama.common.external_sources import hf_platform_ref
     from wama.model_manager.models import AIModel
     def has(w):
         return Q(platform_ref__icontains=w) | Q(name__icontains=w) | Q(model_key__icontains=w)
 
     words = [w for w in query.lower().replace('/', ' ').split() if w]
-    written = Q(platform_ref__in=[hf_platform_ref(r) for r in refs]) if refs else Q(pk__in=[])
+    written = Q(model_key__in=keys)
     by_words = Q(pk__in=[])
     if words:
         by_words = Q()
@@ -1765,8 +1770,10 @@ def _catalog_matches(query: str, refs: list, limit: int = 15, user=None) -> list
     # Ce qui s'INSTALLE d'abord (les propositions), puis l'installé ; une ligne retirée en dernier —
     # en tête, Albert l'a prise pour un modèle à installer (fil n° 41).
     # Les lignes que ce compte voit (ROADMAP §29) : un modèle privé d'autrui ne se trouve pas.
-    rows = AIModel.objects.catalogue_visible_to(user).filter(written | by_words).order_by(
-        '-is_proposed', '-is_downloaded', 'model_key')
+    # Ce que la recherche vient de rendre, d'abord : sur un mot large, `limit` l'aurait coupé.
+    rows = AIModel.objects.catalogue_visible_to(user).filter(written | by_words).annotate(
+        just_found=Case(When(written, then=1), default=0, output_field=IntegerField())).order_by(
+        '-just_found', '-is_proposed', '-is_downloaded', 'model_key')
     return [{'key': m.model_key, 'name': m.name, 'task': (m.capabilities or {}).get('task'),
              'proposed': m.is_proposed, 'downloaded': m.is_downloaded}
             for m in rows[:limit]]
@@ -1809,7 +1816,10 @@ def prospect_models(user) -> dict:
         sources[label] = ({'error': part['error']} if part.get('error') else
                           {k: part.get(k) for k in ('created', 'updated', 'removed', 'total',
                                                     'rate_limited') if k in part})
+    # Bibliothèque muette : la moitié « installés » a pu aboutir, ses comptes restent dits.
     sources['ollama'] = {k: summary.get(k) for k in ('created', 'updated', 'removed')}
+    if not (summary.get('sources') or {}).get('registre', True):
+        sources['ollama']['error'] = 'bibliothèque Ollama injoignable'
     return {'total': summary.get('total', 0), 'sources': sources,
             'benchmarks_enqueued': summary.get('benchmarks_enqueued'),
             'assess_enqueued': summary.get('assess_enqueued')}

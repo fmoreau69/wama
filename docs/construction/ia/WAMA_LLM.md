@@ -1453,7 +1453,7 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   fournisseurs **cloud** via `llm_chat` (LiteLLM, ROADMAP §8d — livré). Le CATALOGUE est
   exposé à l'assistant par **quatre** outils : deux LECTURES transverses (`list_ai_models` /
   `get_ai_model`, §1) et, depuis le **2026-09-19**, les **deux gestes du bouton** —
-  `search_models` (= `seed_hf_search` : écrit des PROPOSITIONS, visibles et rejetables) et
+  `search_models` (= `seed_named_search`, Ollama et Hugging Face depuis le 2026-12-04 : écrit des PROPOSITIONS, visibles et rejetables) et
   `install_model` (= `model_installer.request_install` : garde d'espace disque, choix de
   variante, idempotence, tâche de fond). Ces deux-là **écrivent**, donc ils sont gardés ~~par
   l'app `model_manager` dans `TOOL_APP_OVERRIDE`~~ — et non transverses comme les lectures.

@@ -2166,10 +2166,10 @@ class RouteUniqueDInstallationTest(TestCase):
         from wama import tool_api
         from django.contrib.auth import get_user_model
         user = get_user_model().objects.create_superuser('chercheur', password='x')
-        with patch('wama.model_manager.services.prospector.seed_hf_search',
+        with patch('wama.model_manager.services.prospector.seed_named_search',
                    return_value={'ok': True, 'query': 'kokoro', 'created': 2, 'updated': 0,
                                  'already': 1, 'skipped': 0, 'total': 2,
-                                 'refs': ['a/b', 'c/d']}) as seed:
+                                 'refs': ['a/b', 'c/d'], 'keys': []}) as seed:
             out = tool_api.search_models(user, 'kokoro', limit=12, max_results=3)
         self.assertEqual(out['refs'], ['a/b', 'c/d'])
         self.assertNotIn('ok', out)

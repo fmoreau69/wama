@@ -1443,7 +1443,7 @@ dépendants au `change` du modèle. Lié à [[project-assistant-vision]] (TTS au
 
 ### Phase 3 — Veille modèles (intégrée dans Model Manager §5) 🔄 *(relevé du 2026-10-26)*
 > ✅ rôle `scout` (`wama-dev-ai/run_scout.py`, HF + GitHub), recherche nommée et outil
-> `search_models` ; ⏳ la veille PLANIFIÉE — `model_watcher_task` n'existe pas.
+> `search_models` (Ollama ET Hugging Face depuis le 2026-12-04) ; ⏳ la veille PLANIFIÉE — `model_watcher_task` n'existe pas.
 - Outil `hf_search(query, task)` dans wama-dev-ai
 - Intégration avec `model_watcher_task` du model_manager
 

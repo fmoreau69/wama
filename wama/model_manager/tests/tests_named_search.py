@@ -253,6 +253,7 @@ class ANameTypedLooselyTest(TestCase):
                         side_effect=lambda key, **kw: written.append(key) or True):
             res = prospector.seed_hf_search('Voice Isolator')
         self.assertEqual(['proposed:hf:inworld/voice-isolator'], written)
+        self.assertEqual(written, res['keys'], 'the keys said are the keys written')
         self.assertEqual([], res['left_out'])
 
     def test_what_the_search_leaves_out_is_said_with_its_reason_and_read_once(self):
@@ -291,3 +292,254 @@ class ANameTypedLooselyTest(TestCase):
                          prospector.bare_name('inworld/voice-isolator'))
         self.assertTrue(prospector.names_the_same_model('org/chandra-ocr-2', 'x/chandra-ocr-2-GGUF'))
         self.assertFalse(prospector.names_the_same_model('org/Qwen3-4B-Base', 'x/Qwen3-Embedding-4B-GGUF'))
+
+
+class EverySourceAnswersANamedSearchTest(TestCase):
+    """2026-12-04 (Fabien, Inkling 2 Mini) : l'officiel, image + texte, était écarté du Hub parce que
+    « les VLM viennent d'Ollama », et la recherche par nom ne lisait pas Ollama — seul un affinage de
+    particulier sortait. `seed_named_search` est le corps unique de la page et de l'assistant."""
+
+    OFFICIAL = 'thinkingmachines/Inkling-2-Mini'
+    LIBRARY = {'inkling-2-mini': {'vision', 'tools'}, 'inkling-2-small': {'vision'},
+               'bge-m3': {'embedding'}, 'translategemma': set(), 'qwen3.8': {'vision'}}
+
+    def _library(self, **asked):
+        """The site: it also matches descriptions (`translategemma` answers « bge m3 »)."""
+        wanted, capability = prospector.bare_name(asked.get('requete', '')), asked.get('capacite')
+        found = [n for n in self.LIBRARY if wanted in prospector.bare_name(n)]
+        if wanted == 'bgem3':
+            found.append('translategemma')
+        return tuple(n for n in found if not capability or capability in self.LIBRARY[n])
+
+    def _search(self, query, hub=(), library=None, digests=None, remote=None):
+        from wama.model_manager.services import ollama_registry as reg
+        from wama.model_manager.services import update_checker
+        answer = hub if callable(hub) else (lambda *a, **kw: {
+            'ok': True, 'total': 0, 'skipped': len(hub), 'refs': [], 'keys': [],
+            'left_out': [{'repo': r, 'why': 'image-text-to-text'} for r in hub]})
+        with mock.patch.object(prospector, 'seed_hf_search', side_effect=answer) as self.hub, \
+                mock.patch.object(reg, 'search', side_effect=library or self._library), \
+                mock.patch.object(reg, 'existe', side_effect=lambda n, tag: tag != 'missing'), \
+                mock.patch.object(reg, 'size_gb', return_value=17.7), \
+                mock.patch.object(reg, 'remote_digest',
+                                  side_effect=lambda n, tag: (remote or {}).get(tag)), \
+                mock.patch.object(update_checker, 'local_digests', return_value=digests or {}):
+            return prospector.seed_named_search(query)
+
+    def _row(self, key):
+        from wama.model_manager.models import AIModel
+        return AIModel.objects.get(model_key=key)
+
+    def test_the_official_the_hub_search_drops_is_proposed_from_the_library(self):
+        res = self._search('Inkling 2 Mini', hub=[self.OFFICIAL, 'someone/Other-VLM'])
+        self.assertEqual(['proposed:ollama:inkling-2-mini:latest'], res['keys'])
+        self.assertEqual({self.OFFICIAL: 'inkling-2-mini:latest'}, res['served'])
+        self.assertEqual(['someone/Other-VLM'], [o['repo'] for o in res['left_out']])
+        self.assertEqual(1, res['skipped'])
+        row = self._row('proposed:ollama:inkling-2-mini:latest')
+        self.assertEqual(('llm', 17.7, 'text-generation'),
+                         (row.model_type, row.disk_gb, row.capabilities['task']))
+        self.assertIn('image', row.capabilities['modalities'])
+        self.assertEqual('ollama', row.composition['runtime']['engine'],
+                         'its route has no manifest left to validate')
+        self.assertNotIn('audio', row.capabilities, 'the library says nothing of it : not a « no »')
+
+    def test_a_repository_or_its_page_names_one_model_of_the_library(self):
+        for query in (self.OFFICIAL, f'https://huggingface.co/{self.OFFICIAL}',
+                      'someone/Inkling-2-Mini-GGUF'):
+            with self.subTest(query=query):
+                self.assertEqual(['inkling-2-mini:latest'], self._search(query)['refs'])
+        self.assertEqual(['inkling-2-mini:latest', 'inkling-2-small:latest'],
+                         self._search('inkling')['refs'])
+
+    def test_a_name_of_ollama_is_not_searched_on_the_hub(self):
+        for query in ('qwen3.8:27b', 'https://ollama.com/library/qwen3.8:27b'):
+            with self.subTest(query=query):
+                self.assertEqual(['qwen3.8:27b'], self._search(query)['refs'])
+                self.hub.assert_not_called()
+
+    def test_a_publisher_name_finds_its_models_by_what_the_hub_listed(self):
+        # Three derivatives come first in the real answer : the official ones are still reached.
+        res = self._search('thinkingmachines', hub=['a/x-ThinkingMachines', 'b/y', 'c/z', self.OFFICIAL,
+                                                    'thinkingmachines/Inkling-2-Mini-GGUF'])
+        self.assertEqual((['inkling-2-mini:latest'], 1), (res['refs'], res['total']))
+        self.assertEqual(3, len(res['left_out']))
+
+    def test_a_size_in_the_name_is_the_tag_and_the_same_weights_are_already_ours(self):
+        from wama.model_manager.models import AIModel
+        self.assertEqual(['qwen3.8:27b'], self._search('Qwen/Qwen3.8-27B')['refs'])
+        AIModel.objects.filter(is_proposed=True).delete()
+        AIModel.objects.create(model_key='ollama:qwen3.8:latest', name='qwen3.8:latest',
+                               model_type='llm', source='ollama', is_downloaded=True)
+        # The installed copy may be older than what the library publishes today : two tags of one
+        # published manifest are one model, its update belongs to the prospection.
+        for digests, remote in (({'qwen3.8:latest': 'new'}, {'27b': 'new'}),
+                                ({'qwen3.8:latest': 'old'}, {'27b': 'new', 'latest': 'new'})):
+            with self.subTest(digests=digests):
+                res = self._search('Qwen/Qwen3.8-27B', hub=['Qwen/Qwen3.8-27B'],
+                                   digests=digests, remote=remote)
+                self.assertEqual(([], 1, {'Qwen/Qwen3.8-27B': 'qwen3.8:latest'}),
+                                 (res['refs'], res['already'], res['served']))
+        # Counter-check : another size of the same family is another model ; a silent registry
+        # proves nothing.
+        for remote in ({'27b': 'big', 'latest': 'small'}, {}):
+            AIModel.objects.filter(is_proposed=True).delete()
+            self.assertEqual(['qwen3.8:27b'], self._search('Qwen/Qwen3.8-27B', remote=remote,
+                                                           digests={'qwen3.8:latest': 'small'})['refs'])
+
+    def test_an_uninstalled_model_can_be_proposed_again(self):
+        from wama.model_manager.models import AIModel
+        row = AIModel.objects.create(model_key='ollama:inkling-2-mini:latest', model_type='llm',
+                                     name='inkling-2-mini:latest', source='ollama', is_downloaded=True)
+        self.assertEqual(([], 1), tuple(self._search('inkling-2-mini')[k] for k in ('refs', 'already')))
+        row.is_downloaded, row.extra_info = False, {'uninstalled_at': '2026-12-04T10:00:00'}
+        row.save()
+        self.assertEqual(['inkling-2-mini:latest'], self._search('inkling-2-mini')['refs'])
+
+    def test_a_derivative_is_not_its_original_and_what_cannot_be_pulled_serves_nothing(self):
+        self.assertEqual([], self._search('someone/Qwen3.8-27B-Uncensored')['refs'])
+        res = self._search('inkling-2-mini:missing')
+        self.assertEqual(([], ['inkling-2-mini:missing']),
+                         (res['refs'], [o['repo'] for o in res['left_out']]))
+
+    def test_the_size_is_read_and_every_other_word_stays_in_the_family(self):
+        for name, read in (('Qwen3.8-27B', ('Qwen3.8', '27b')), ('gemma-4-E4B-it', ('gemma-4', 'e4b')),
+                           ('Llama-3.2-11B-Vision-Instruct', ('Llama-3.2-Vision', '11b')),
+                           ('Qwen3.8-27B-Uncensored', ('Qwen3.8-Uncensored', '27b')),
+                           ('Qwen3.8-27B-Base', ('Qwen3.8-Base', '27b')),
+                           ('Qwen3-Coder-30B-A3B-Instruct', ('Qwen3-Coder', '30b')), ('Inkling-2-Mini', ('', ''))):
+            with self.subTest(name=name):
+                self.assertEqual(read, prospector.sized_name(name))
+
+    def test_a_family_search_serves_the_sized_repositories_the_library_holds(self):
+        res = self._search('qwen3.8', hub=['Qwen/Qwen3.8-27B', 'someone/Qwen3.8-27B-Uncensored'])
+        self.assertEqual({'Qwen/Qwen3.8-27B': 'qwen3.8:27b'}, res['served'])
+        self.assertEqual(['someone/Qwen3.8-27B-Uncensored'], [o['repo'] for o in res['left_out']])
+
+    def test_one_content_is_proposed_once_and_the_installed_one_is_named(self):
+        from wama.model_manager.models import AIModel
+        self._search('qwen3.8')
+        res = self._search('qwen3.8:27b', remote={'27b': 'same', 'latest': 'same'})
+        self.assertEqual((['qwen3.8:latest'], 0), (res['refs'], res['created']))
+        self.assertEqual(1, AIModel.objects.filter(is_proposed=True).count())
+        AIModel.objects.all().delete()
+        for size in ('4b', '9b'):
+            AIModel.objects.create(model_key=f'ollama:qwen3.8:{size}', name=f'qwen3.8:{size}',
+                                   model_type='llm', source='ollama', is_downloaded=True)
+        res = self._search('org/Qwen3.8-9B', hub=['org/Qwen3.8-9B'])
+        self.assertEqual((['qwen3.8:9b'], ['ollama:qwen3.8:9b'], {'org/Qwen3.8-9B': 'qwen3.8:9b'}),
+                         (res['sources']['ollama']['installed'], res['keys'], res['served']))
+
+    def test_asking_for_a_model_never_takes_the_proposal_that_replaces_another(self):
+        """Installing a successor UNINSTALLS the model it replaces : a name typed must not lead there."""
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='ollama:inkling:latest', name='inkling:latest', model_type='llm',
+                               source='ollama', is_downloaded=True)
+        AIModel.objects.create(
+            model_key='proposed:ollama:inkling:latest', name='inkling-2-mini:latest', model_type='llm',
+            source='ollama', is_proposed=True, proposal_kind='update', extra_info={'prospect': {
+                'kind': 'update', 'origin_key': 'ollama:inkling:latest', 'cible': 'inkling-2-mini:latest'}})
+        same = {'latest': 'same', '26b': 'same'}
+        self.assertEqual(['proposed:ollama:inkling-2-mini:latest'],
+                         self._search('inkling-2-mini', remote=same)['keys'])
+        self.assertEqual(['proposed:ollama:inkling-2-mini:latest'],
+                         self._search('inkling-2-mini:26b', remote=same)['keys'])
+
+    def test_a_neighbour_of_a_word_is_not_a_request_and_a_catalogue_key_is_not_a_tag(self):
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(
+            model_key='proposed:ollama:inkling-2-small:latest', name='inkling-2-small:latest',
+            model_type='llm', source='ollama', is_proposed=True, proposal_kind='new',
+            composition={'runtime': {'engine': 'ollama', 'quantization': 'Q4'}},
+            extra_info={'prospect': {'role': 'llm'}})
+
+        def asked():
+            return prospector.asked_by_name(
+                self._row('proposed:ollama:inkling-2-small:latest').extra_info['prospect'])
+        self._search('inkling')
+        self.assertFalse(asked())
+        self._search('inkling-2-small')
+        self.assertTrue(asked())
+        self.assertFalse(prospector.ollama_name('huggingface:depthpro')[2])
+        self.assertEqual(('qwen3.8', '27b', True), prospector.ollama_name('ollama:qwen3.8:27b'))
+
+    def test_a_request_outlives_the_sweeps(self):
+        """Born of a request: a role never rewrites it. Proposed by a role, then asked: never purged."""
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services import ollama_registry as reg
+        from wama.model_manager.services import prospect_ollama
+
+        def sweep(listed):
+            with mock.patch.object(reg, 'search', side_effect=lambda **asked:
+                                   listed if asked.get('capacite') == 'vision' else ()), \
+                    mock.patch.object(reg, 'tag_equivalent', return_value='latest'), \
+                    mock.patch('wama.model_manager.services.update_checker.check_updates',
+                               return_value={'ollama_review': []}), \
+                    mock.patch('wama.model_manager.services.update_checker.local_digests',
+                               return_value={}):
+                prospect_ollama.prospect_ollama()
+        self._search('inkling-2-mini')
+        before = self._row('proposed:ollama:inkling-2-mini:latest').capabilities
+        sweep(('inkling-2-mini', 'inkling-2-small', 'qwen3.8'))
+        self.assertEqual(before, self._row('proposed:ollama:inkling-2-mini:latest').capabilities)
+        self._search('inkling-2-small')
+        sweep(('inkling-2-small',))         # refreshed by its role : still asked for
+        sweep(())
+        self.assertEqual({'inkling-2-mini:latest', 'inkling-2-small:latest'},
+                         set(AIModel.objects.filter(is_proposed=True).values_list('name', flat=True)),
+                         'the one nobody asked for (qwen3.8) is purged')
+
+    def test_a_partial_silence_of_the_library_leaves_the_task_unsaid(self):
+        def library(**asked):
+            return None if asked.get('capacite') == 'embedding' else self._library(**asked)
+        self._search('bge-m3', library=library)
+        self.assertEqual({}, self._row('proposed:ollama:bge-m3:latest').capabilities)
+
+    def test_an_embedder_is_proposed_as_one_and_a_description_match_is_not_a_name(self):
+        self.assertEqual(['bge-m3:latest'], self._search('bge m3')['refs'])
+        self.assertEqual('embedding', self._row('proposed:ollama:bge-m3:latest').model_type)
+
+    def test_a_silent_source_is_said_and_does_not_silence_the_other(self):
+        res = self._search('inkling', library=lambda **kw: None)
+        self.assertTrue(res['ok'])
+        self.assertIn('injoignable', res['sources']['ollama']['error'])
+        res = self._search('inkling-2-mini', hub=mock.Mock(side_effect=OSError('429')))
+        self.assertEqual(1, res['total'])
+        self.assertIn('429', res['sources']['huggingface']['error'])
+        res = self._search('inkling', library=lambda **kw: None, hub=mock.Mock(side_effect=OSError('429')))
+        self.assertFalse(res['ok'])
+        self.assertIn('Ollama', res['error'])
+        self.assertIn('429', res['error'])
+
+    def test_the_page_and_the_assistant_share_the_search(self):
+        import json
+
+        from django.contrib.auth import get_user_model
+        from wama import tool_api
+        admin = get_user_model().objects.create_superuser('named_search', password='x')
+        self.client.force_login(admin)
+        found = {'ok': True, 'total': 1, 'refs': ['inkling-2-mini:latest'], 'keys': [], 'sources': {}}
+        with mock.patch.object(prospector, 'seed_named_search', return_value=found) as seed:
+            page = self.client.post('/model-manager/api/prospect/ollama/',
+                                    json.dumps({'search': 'inkling'}), content_type='application/json')
+            tool = tool_api.search_models(admin, 'inkling')
+        self.assertEqual(['inkling', 'inkling'], [c.args[0] for c in seed.call_args_list])
+        self.assertEqual(found['refs'], page.json()['summary']['search']['refs'])
+        self.assertEqual(found['refs'], tool['refs'])
+
+    def test_the_library_keeps_an_answer_for_a_while_and_never_a_silence(self):
+        """`lru_cache` kept a network failure until WAMA restarted, and a list for days."""
+        from wama.model_manager.services import ollama_registry as reg
+        page = '<a href="/library/inkling-2-mini">'
+        self.addCleanup(reg.search.cache_clear)
+        reg.search.cache_clear()
+        with mock.patch.object(reg, '_get', side_effect=[None, page, page]) as get:
+            self.assertIsNone(reg.search(requete='a & b'))
+            self.assertEqual(('inkling-2-mini',), reg.search(requete='a & b'))
+            reg.search(requete='a & b')
+            self.assertEqual(2, get.call_count)
+            with mock.patch.object(reg.time, 'monotonic',
+                                   return_value=reg.time.monotonic() + reg.KEPT_S + 1):
+                reg.search(requete='a & b')
+            self.assertEqual(3, get.call_count)
+        self.assertTrue(get.call_args.args[0].endswith('/search?q=a+%26+b'))
