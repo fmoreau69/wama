@@ -5260,7 +5260,8 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   À construire, dans l'ordre : (0) deux verrous d'abord — le partage d'un manifeste (codes), et sa CLÉ, unique
   pour toute l'instance : deux comptes qui nomment leur jeu pareil s'écraseraient (`ingest`, D16 en est déjà le
   signalement) ; (a) le registre `datasets` lit le corpus ET les fiches visibles du compte (« Mes
-  jeux ») ; (b) une page pour créer et tenir un projet (aujourd'hui : l'administration Django seule,
+  jeux »), sur une page ouverte à TOUT compte : celle du registre suit l'accès aux registres, que 8 comptes
+  actifs sur 18 n'ont pas (mesuré le 2026-12-04 ; `permissions.account_page_prefixes` est la voie) ; (b) une page pour créer et tenir un projet (aujourd'hui : l'administration Django seule,
   `common/admin.py`) ; (c) les emplacements du projet ; (d) `madison-simulateur` quitte le corpus public pour une
   fiche de projet. ⚠ Le fichier est déjà sur le dépôt public (`a3bebd9af`) : le retirer ne l'efface pas de
   l'historique.
