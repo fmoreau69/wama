@@ -454,13 +454,14 @@ class ExceptionInADescriptionTest(TestCase):
         from wama.anonymizer import tasks
         from wama.common.utils import detections
         media, _kwargs, _switched = self._kwargs('face except red face')
-        RED = {'color': 'red', 'color_sure': True}
+        RED, BLUE = {'color': 'red', 'color_sure': True}, {'color': 'blue', 'color_sure': True}
         for inverted, attrs, level, expected in (
                 (False, RED, 'info', 'laissée.s. nette'), (False, {}, 'warning', 'tout est flouté'),
-                (True, RED, 'info', 'floutée.s. avec le reste'), (True, {}, 'warning', 'la sélection reste nette')):
+                (True, RED, 'info', 'floutée.s. avec le reste'), (True, BLUE, 'warning', "aucune n'y répond")):
             doc = detections.new_document(media='image', width=300, height=200)
             detections.add(doc, 0, [{**detections.detection(box=[0, 0, 50, 50], label='face'), 'attrs': attrs},
-                                    detections.detection(box=[100, 0, 150, 50], label='face')])
+                                    {**detections.detection(box=[100, 0, 150, 50], label='face'),
+                                     'attrs': BLUE if inverted else {}}])
             doc['plan'] = [{'concept': 'face', 'by': ['k']}, {'concept': 'face', 'by': ['k'], 'except': True,
                                                               'from': 'face', 'attrs': {'color': 'red'}}]
             doc['qualified'], media.blur_invert, said = ['color'], inverted, []
@@ -469,7 +470,37 @@ class ExceptionInADescriptionTest(TestCase):
                 told = [(lv, text) for lv, text in said if 'sauf face (red)' in text]
                 self.assertEqual([level], [lv for lv, _text in told])
                 self.assertRegex(told[0][1], expected)
-                self.assertEqual(1 if attrs else 2, len(frames[0]))
+                self.assertEqual(1 if attrs == RED else 2, len(frames[0]))
+
+    def test_inverted_the_blur_says_what_it_blurred_for_lack_of_proof(self):
+        from wama.anonymizer import tasks
+        from wama.common.utils import detections
+        for plan, span, colours, attrs, said_like, left in (
+                ([{'concept': 'face', 'attrs': {'color': 'red'}}], {}, [], {'color': 'red', 'color_sure': True}, 'sans preuve', 1),
+                ([{'concept': 'face', 'attrs': {'color': 'red'}}], {}, [], {}, 'sans preuve', 0),
+                ([{'concept': 'face'}], {'low': 0.5, 'high': 10}, [], {}, 'plage de profondeur illisible', 0),
+                ([{'concept': 'face'}], {}, ['red'], {'color': 'blue', 'color_sure': True}, 'flouté avec le reste — red', 1),
+                ([{'concept': 'face'}], {}, [], {}, None, 2)):
+            media, _kwargs, _switched = self._kwargs('face', blur_invert=True)
+            media.blur_depth_span, media.blur_skip_colors = span, colours
+            doc, said = detections.new_document(media='image', width=300, height=200), []
+            detections.add(doc, 0, [{**detections.detection(box=[0, 0, 50, 50], label='face'), 'attrs': attrs},
+                                    detections.detection(box=[100, 0, 150, 50], label='face')])
+            doc['plan'], doc['qualified'], doc['conf_floor'] = plan, ['color'], 0.05
+            frames, _paint, _doc = tasks.blur_selection(media, doc, say=lambda text, level='info': said.append(text))
+            with self.subTest(plan=plan, span=span, colours=colours, attrs=attrs):
+                self.assertEqual(left, len(frames.get(0) or []))
+                self.assertTrue(any(said_like in text for text in said) if said_like else not said, said)
+        # « Sauf les enfants » : a « child » below the threshold is still read as one, under the inversion only.
+        for inverted, left in ((True, 0), (False, 1)):
+            media, _kwargs, _switched = self._kwargs('person', blur_invert=inverted)
+            doc = detections.new_document(media='image', width=300, height=200)
+            detections.add(doc, 0, [detections.detection(box=[0, 0, 50, 100], label='person'),
+                                    detections.detection(box=[0, 0, 50, 98], label='child', conf=0.1)])
+            doc['plan'], doc['conf_floor'] = [{'concept': 'person', 'by': ['k']}, {
+                'concept': 'child', 'by': ['k'], 'except': True, 'from': 'person'}], 0.05
+            with self.subTest(inverted=inverted):
+                self.assertEqual(left, len(tasks.blur_selection(media, doc)[0].get(0) or []))
 
 
 class OfferedClassesTest(SimpleTestCase):

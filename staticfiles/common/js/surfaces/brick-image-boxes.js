@@ -22,7 +22,10 @@
  *
  * DEUX SERVICES rendus aux autres briques par le bus (2026-11-16, le suivi d'un objet désigné) :
  * un POINT — une brique le demande (`pick-request` `{on}`), le prochain clic dans le média le lui
- * rend (`pick` `{i, point: [x, y]}`, en pixels du média, l'image montrée) ; et des zones
+ * rend (`pick` `{i, point: [x, y]}`, en pixels du média, l'image montrée) — et son BOUTON vit ici, à
+ * côté des outils de l'image, dès qu'elle s'annonce (`pick-offer` `{key, text, title, enabled, active}`,
+ * le clic lui est rendu par `pick-toggle` `{key, label}` ; 2026-12-04, Fabien cherchait le geste sur
+ * l'image et son panneau était sous la ligne de flottaison) ; et des zones
  * PROPOSÉES — `overlay` `{key, frames: {image: [{box, label}]}}`, dessinées en pointillé sur
  * l'image qu'elles concernent, jamais éditables ici.
  *
@@ -101,6 +104,7 @@
         tools.innerHTML =
             '<button type="button" class="btn btn-xs" data-tool="select" title="Sélection"><i class="fas fa-arrow-pointer"></i></button>' +
             '<button type="button" class="btn btn-xs" data-tool="add" title="Ajouter une zone"><i class="fas fa-vector-square"></i></button>' +
+            '<span data-slot="pick"></span>' +
             '<span data-slot="class"></span>' +
             (isVideo ? '<button type="button" class="btn btn-xs" data-scope="sequence" title="Toute la séquence : retirer ou rétablir un objet vaut pour toutes les images où il est (sinon : cette image seule)"><i class="fas fa-film"></i></button>' : '') +
             '<button type="button" class="btn btn-xs" data-act="fit" title="Image entière"><i class="fas fa-expand"></i></button>' +
@@ -114,7 +118,8 @@
         tools.addEventListener('click', function (e) {
             var b = e.target.closest('button');
             if (!b) return;
-            if (b.dataset.tool) setTool(b.dataset.tool);
+            if (b.dataset.pick) ctx.emit('pick-toggle', { key: b.dataset.pick, label: classPicker.value() });
+            if (b.dataset.tool) { dropPick(); setTool(b.dataset.tool); }
             if (b.dataset.scope) setSequence(!sequence);
             if (b.dataset.act === 'fit') fit();
         });
@@ -131,6 +136,13 @@
             if (count > 1 && global.WamaApp && WamaApp.toast) {
                 WamaApp.toast((kind === 'restore' ? 'Objet rétabli sur ' : 'Objet retiré sur ') + count + ' images', 'info');
             }
+        }
+
+        /** Le point qu'une brique attendait ne viendra pas (Échap, autre outil) : elle le sait. */
+        function dropPick() {
+            if (!picking) return;
+            picking = false;
+            ctx.emit('pick', { i: frameIndex, point: null });
         }
 
         function setTool(name) {
@@ -421,8 +433,10 @@
                 D.editObject(ctx, 'detections', sel, frameIndex, 'restore', sequence)
                     .then(function (n) { said(n, 'restore'); });
             } else if (act === 'add') {
+                dropPick();
                 setTool('add');
             } else if (ev.key === 'Escape') {
+                dropPick();
                 setTool('select');
                 ctx.select(null);
             } else if (act === 'fit') {
@@ -444,7 +458,24 @@
 
         ctx.on('pick-request', function (p) {
             picking = !!(p && p.on);
+            if (picking) canvas.focus({ preventScroll: true });   // le clavier vient ici : Échap renonce sans cliquer d'abord
             canvas.style.cursor = picking ? 'crosshair' : (tool === 'add' ? 'crosshair' : 'default');
+        });
+        ctx.on('pick-offer', function (p) {
+            if (!p || !p.key) return;
+            var b = tools.querySelector('[data-pick="' + p.key + '"]');
+            if (!b) {
+                b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn btn-xs';
+                b.dataset.pick = p.key;
+                b.innerHTML = '<i class="fas fa-crosshairs"></i> <span></span>';
+                tools.querySelector('[data-slot="pick"]').appendChild(b);
+            }
+            b.querySelector('span').textContent = p.text || '';
+            b.title = p.title || '';
+            b.disabled = !p.enabled;
+            b.classList.toggle('active', !!p.active);
         });
         ctx.on('overlay', function (p) {
             if (!p || !p.key) return;

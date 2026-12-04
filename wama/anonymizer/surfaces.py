@@ -57,6 +57,11 @@ def validate_corrections(value) -> dict:
 #: que la brique `object_tracking` appelle sans les connaître.
 TRACKING_ROUTES = {'track_cursor': 'track_cursor', 'track_results': 'track_results'}
 
+#: Sous « Inverser », une zone ajoutée est ce qui RESTE NET : le geste fait le contraire de d'habitude, la page le dit.
+TRACKING_OPTIONS = {'notice': {'setting': 'blur_invert', 'text':
+                               "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer "
+                               "sa zone (✕), sur toute la séquence."}}
+
 #: L'étape que la page rejoue (« Appliquer ») et les réglages qui ne périment QU'ELLE — ceux qui se
 #: règlent sur la page sans rien redétecter. Lus par l'accesseur commun de ce que chaque réglage
 #: périme (`process_pipeline.declared_stales`, celui de `AppPipeline.watched_of`) : un réglage neuf
@@ -110,12 +115,13 @@ register_surface(Surface(
     app='anonymizer', key='review', label='Corriger les détections',
     model='anonymizer.Media',
     slots=(BrickSlot('image', 'image_boxes', 0, 0, 9, 14),
-           BrickSlot('objects', 'object_list', 9, 0, 3, 9),
+           BrickSlot('objects', 'object_list', 9, 0, 3, 5),
            BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
            # Les VERSIONS des corrections (2026-11-16) : chaque enregistrement en garde une.
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
-           # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé.
-           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5),
+           # Un objet NON détecté, désigné d'un clic : segmenté, proposé, accepté ou refusé — AU-DESSUS des
+           # versions (2026-12-04 : en bas de page, hors de vue, Fabien ne trouvait pas le geste).
+           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, TRACKING_OPTIONS),
            SETTINGS_SLOT),
     reads={'image': 'file', 'detections': 'detections_file'},
     documents=('detections',),
@@ -145,11 +151,11 @@ register_surface(Surface(
            BrickSlot('transport', 'media_transport', 0, 12, 9, 2,
                      {'media': False, 'jump': 5, 'step': True, 'position': True, 'volume': True,
                       'remember': True}),
-           BrickSlot('objects', 'object_list', 9, 0, 3, 9),
+           BrickSlot('objects', 'object_list', 9, 0, 3, 5),
            BrickSlot('actions', 'surface_actions', 9, 9, 3, 5),
            BrickSlot('versions', 'revision_history', 9, 14, 3, 5),
            # Un objet NON détecté, désigné d'un clic : suivi sur toute la séquence, proposé.
-           BrickSlot('tracking', 'object_tracking', 9, 19, 3, 5),
+           BrickSlot('tracking', 'object_tracking', 9, 5, 3, 4, TRACKING_OPTIONS),
            SETTINGS_SLOT),
     reads={'video': 'file', 'detections': 'detections_file'},
     documents=('detections',),

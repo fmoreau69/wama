@@ -1021,6 +1021,7 @@ def blur_selection(media, doc, say=None) -> tuple:
     tell = say or (lambda text, level='info': None)
     # Les corrections humaines (page de correction, chantier SURFACES) : une couche à part,
     # réappliquée ici à chaque floutage — une détection relancée ne les perd pas.
+    raw = doc
     doc = detections.apply_corrections(doc, media.detection_corrections)
     # La DEMANDE (le `plan` du document, 2026-11-25) : attributs (« red car » cherché par un
     # détecteur à classes), relation (« face of red person »), rang (« nearest car ») — ne restent
@@ -1028,10 +1029,10 @@ def blur_selection(media, doc, say=None) -> tuple:
     asked = list(dict.fromkeys(detections.common_label(step['concept'])
                                for step in doc.get('plan') or () if measures_of(step)))
     if asked and not doc.get('qualified'):
-        tell("Floutage : objets non qualifiés — tous les "
-                                + ', '.join(f"« {label} »" for label in asked)
-                                + (" restent nets (tout sauf la sélection)." if getattr(media, 'blur_invert', False)
-                                   else " sont floutés."), 'warning')
+        named = ', '.join(f"« {label} »" for label in asked)
+        tell("Floutage : objets non qualifiés — " + (
+            f"rien ne prouve lesquels des {named} répondent à la demande, aucun ne reste net à ce titre."
+            if getattr(media, 'blur_invert', False) else f"tous les {named} sont floutés."), 'warning')
     # Le SEUIL de floutage, un par classe (2026-11-25, `ROADMAP §17quater`) : la détection est
     # descendue au plancher, ce qui est flouté se choisit ici — avant la demande, pour qu'un rang
     # (« la voiture la plus proche ») se juge parmi ce qui sera flouté.
@@ -1045,15 +1046,29 @@ def blur_selection(media, doc, say=None) -> tuple:
         tell(f"Floutage : seuil {lowest:g} sous celui de cette détection "
                  f"({reached:g}{'' if floor is not None else ', détectée avant le plancher commun'})"
                  " — baisser le plancher de détection pour voir en dessous.", 'warning')
-    doc = detections.confident(doc, common, own)
-    doc = detections.within_request(doc)
-    # Ce que la consigne épargne (« sauf… », 2026-12-03) : dit, surtout quand rien n'a été assez sûr. Sous
-    # l'INVERSION, c'est la sélection qui reste nette : ce qui en sort est flouté avec le reste.
+    # Sous l'INVERSION, la sélection est ce qui RESTE NET : seul ce qui est prouvé en est (2026-12-04, décision
+    # de Fabien), du tri de la demande à la plage de profondeur — `sharp` partout. Ce que vise une exception d'une
+    # autre classe (« sauf les enfants ») se lit alors SOUS le seuil : un « enfant » peu sûr peut en être un.
     inverted = bool(getattr(media, 'blur_invert', False))
+    if inverted:
+        _asked, only_read = detections.requested_targets(doc.get('plan'))
+        own = {**own, **{label: 0.0 for label in only_read}}
+    doc = detections.confident(doc, common, own)
+    seen = doc
+    doc = detections.within_request(doc, sharp=inverted)
+    if inverted:
+        bare = [step for step in seen.get('plan') or () if not step.get('except')]
+        answering, proven = ({id(d) for f in detections.within_request(seen, bare, sharp=sharp)['frames'] for d in f['d']}
+                             for sharp in (False, True))
+        unsure = len(answering - proven)
+        if unsure:
+            tell(f"Floutage : tout sauf la sélection — {unsure} détection(s) qui y répondent peut-être, sans "
+                 "preuve suffisante, floutée(s) avec le reste.", 'info' if detections.count(doc) else 'warning')
+    # Ce que la consigne épargne (« sauf… », 2026-12-03) : dit, surtout quand rien n'a été assez sûr.
     for step, count in doc.pop('spared', None) or ():
         if inverted:
-            said = (f"{count} détection(s) floutée(s) avec le reste (tout sauf la sélection)" if count else
-                    "rien d'assez sûr à écarter, toute la sélection reste nette (tout sauf la sélection)")
+            said = (f"{count} détection(s) qui y répondent, ou peut-être, floutée(s) avec le reste (tout sauf "
+                    "la sélection)" if count else "aucune n'y répond")
         else:
             said = (f"{count} détection(s) laissée(s) nette(s)" if count else
                     "rien d'assez sûr à épargner, tout est flouté")
@@ -1066,17 +1081,25 @@ def blur_selection(media, doc, say=None) -> tuple:
     # ne porte pas l'attribut, reste flouté.
     by_attribute = {attr: list(getattr(media, name, None) or [])
                     for name, attr in SKIPPED_ATTRIBUTES.items()}
-    doc = detections.without_attributes(doc, by_attribute)
+    doc = detections.without_attributes(doc, by_attribute, sharp=inverted)
     skipped += [value for values in by_attribute.values() for value in values]
     if skipped:
-        tell(f"Floutage : laissé net — {', '.join(skipped)}", 'info')
+        tell(f"Floutage : {'flouté avec le reste' if inverted else 'laissé net'} — {', '.join(skipped)}", 'info')
     # …et le PLAN à flouter (2026-11-28, étape 4 ; en mètres depuis le 2026-12-01) : la plage de
     # profondeur de la card — un objet sans profondeur reste flouté, un document sans profondeur en
     # mètres reste entier.
     span = getattr(media, 'blur_depth_span', None) or {}
     if span:
         within = detections.within_depth_span(doc, span)
-        if (within is doc and 'depth' in (doc.get('qualified') or ()) and not doc.get('depth_metric')
+        if inverted and within is doc:
+            tell("Floutage : plage de profondeur illisible sur cette détection — rien ne prouve ce qui en est, "
+                 "seules les zones posées à la main restent nettes.", 'warning')
+            within = detections.within_depth_span(doc, span, sharp=True)
+        elif inverted:
+            within = detections.within_depth_span(doc, span, sharp=True)
+            tell(f"Floutage : reste net — {_said_depth_span(span)}, "
+                 f"{detections.count(within)} détection(s) sur {detections.count(doc)}.", 'info')
+        elif (within is doc and 'depth' in (doc.get('qualified') or ()) and not doc.get('depth_metric')
                 and (span.get('unit') or detections.DEPTH_UNIT_METRES) == detections.DEPTH_UNIT_METRES):
             # Une plage en mètres qu'aucun document en mètres n'a pu traduire (2026-12-01).
             tell("Floutage : plage de profondeur sans effet — elle est en mètres et la profondeur de "
@@ -1100,14 +1123,14 @@ def blur_selection(media, doc, say=None) -> tuple:
     frames_map = detections.by_frame(
         doc, interpolate=video and media.interpolate_detections,
         max_gap=detections.max_gap_for(doc.get('fps'), media.max_interpolation_frames),
-        max_extrapolation=media.max_extrapolation_frames if video else 0)
+        max_extrapolation=media.max_extrapolation_frames if video else 0,
+        sharp_from=raw if inverted else None)
     # Le RENDU (2026-11-25, C) : flou, pixellisation, masque plein ; et l'inversion — tout sauf la
     # sélection, les images sans objet comprises (`paint_empty`).
-    invert = bool(getattr(media, 'blur_invert', False))
     settings_ = {'blur_ratio': media.blur_ratio, 'rounded_edges': media.rounded_edges,
                  'progressive_blur': media.progressive_blur,
                  'roi_enlargement': media.roi_enlargement,
-                 'mode': getattr(media, 'blur_mode', None) or 'blur', 'invert': invert}
+                 'mode': getattr(media, 'blur_mode', None) or 'blur', 'invert': inverted}
     return frames_map, settings_, doc
 
 

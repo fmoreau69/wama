@@ -34,7 +34,8 @@
  * 2026-11-15, la brique des zones sur une vidéo : la liste des objets la suit), `scope` (la
  * PORTÉE d'un retrait ou d'un rétablissement — `{sequence}` : l'objet sur toute la séquence),
  * `pick-request` / `pick` (une brique demande un POINT du média montré, la brique qui le montre
- * le rend — `{i, point}`), `overlay` (des zones PROPOSÉES à dessiner sur le média —
+ * le rend — `{i, point}`, `point` nul : renoncé ; son bouton s'offre à cette brique par `pick-offer`
+ * `{key, text, title, enabled, active}`, qui rend le clic par `pick-toggle` `{key, label}`), `overlay` (des zones PROPOSÉES à dessiner sur le média —
  * `{key, frames: {image: [{box, label}]}}`, 2026-11-16, le suivi d'un objet désigné).
  *
  * L'AXE PARTAGÉ (2026-10-15, `wama-axis.js`) : `ctx.axis()` rend LE temps de la surface — un

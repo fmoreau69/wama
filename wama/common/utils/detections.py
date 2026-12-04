@@ -414,20 +414,62 @@ def planes(doc: dict) -> list:
     return _attribute_values(doc, 'plane', PLANES)
 
 
-def without_attributes(doc: dict, skip) -> dict:
+def _own_value(det: dict, name: str):
+    """Ce que CETTE image prouve de l'attribut `name`, ou None : une couleur lue dans une boîte peut être celle du
+    décor (`color_sure`), un plan ou une profondeur repris de l'objet (`plane_inherited`, la profondeur est mesurée
+    une image par seconde) n'y ont pas été vus."""
+    attrs = det.get('attrs') or {}
+    if (name == 'color' and not attrs.get('color_sure')) or (name in ('plane', 'depth') and attrs.get('plane_inherited')):
+        return None
+    return attrs.get(name)
+
+
+def _proof_reach(doc: dict) -> int:
+    """Le nombre d'images autour desquelles une mesure prouve encore : une seconde, plus le pas d'analyse (une mesure
+    « par seconde » tombe sur l'image ANALYSÉE qui suit) — au-delà, la piste a pu passer à quelqu'un d'autre."""
+    from math import ceil
+    pace = decimation_of(doc)
+    return max(SPARE_LASTING, ceil(float(doc.get('fps') or 0)) + pace - 1, pace)
+
+
+def _proven_near(doc: dict, read, holds) -> set:
+    """Les `id(détection)` dont l'objet a été lu (`read(détection)`, None : rien) à portée de leur image
+    (`_proof_reach`), toutes ces lectures répondant à `holds`."""
+    from bisect import bisect_left, bisect_right
+    object_of, reach, readings, at = object_keys(doc), _proof_reach(doc), {}, {}
+    for index, dets in sorted(_frames_of(doc).items()):
+        for det in dets:
+            at[id(det)] = index
+            value = read(det)
+            if value is not None:
+                readings.setdefault(object_of.get(id(det)), []).append((index, bool(holds(value))))
+    proven = set()
+    for one, index in at.items():
+        seen = readings.get(object_of.get(one)) or []
+        near = seen[bisect_left(seen, (index - reach, False)):bisect_right(seen, (index + reach, True))]
+        if near and all(held for _index, held in near):
+            proven.add(one)
+    return proven
+
+
+def without_attributes(doc: dict, skip, *, sharp: bool = False) -> dict:
     """Le document SANS les détections dont un attribut vaut une valeur écartée — `skip` :
     `{attribut: [valeurs]}` (`{'color': ['red'], 'plane': ['background']}`). Une copie, l'original
     intact, comme `without_labels`. Une détection qui ne porte pas l'attribut (pas qualifiée, trop
-    petite pour dire sa couleur) n'est JAMAIS écartée : ce qu'on n'a pas vu n'est pas laissé net."""
+    petite pour dire sa couleur) n'est JAMAIS écartée : ce qu'on n'a pas vu n'est pas laissé net.
+    `sharp` (`within_request`) : la sélection est ce qui RESTE NET — n'y reste que ce dont une autre valeur
+    est prouvée (`_proven_near`), et une zone posée à la main."""
     skip = {name: set(values) for name, values in (skip or {}).items() if values}
     if not skip:
         return doc
     out = dict(doc)
     out['frames'] = []
+    proofs = [_proven_near(doc, lambda det, name=name: _own_value(det, name), lambda value, values=values: value not in values)
+              for name, values in skip.items()] if sharp else []
     for frame in doc.get('frames') or []:
         kept = [d for d in frame.get('d') or []
-                if not any((d.get('attrs') or {}).get(name) in values
-                           for name, values in skip.items())]
+                if (d.get('manual') or all(id(d) in proven for proven in proofs) if sharp else
+                    not any((d.get('attrs') or {}).get(name) in values for name, values in skip.items()))]
         if kept:
             out['frames'].append({**frame, 'd': kept})
     return out
@@ -519,7 +561,7 @@ def _span_unit(span) -> str:
     return (span or {}).get('unit') or DEPTH_UNIT_METRES
 
 
-def within_depth_span(doc: dict, span) -> dict:
+def within_depth_span(doc: dict, span, *, sharp: bool = False) -> dict:
     """Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
     d'un réglage `interval` (`{'low', 'high', 'unit'}` ; `'outside': True` pour garder ce qui est
     hors d'elle ; `{}` : tout), dans l'une des deux unités :
@@ -529,19 +571,27 @@ def within_depth_span(doc: dict, span) -> dict:
       • `'%'` : des positions de 0 à `DEPTH_SCALE` entre les objets du document (`_depth_positions`).
     Une copie, l'original intact, comme `without_labels`. Un objet sans profondeur (pas qualifié,
     jamais mesuré) n'est JAMAIS écarté, et un document qui ne se borne pas dans l'unité de la plage
-    reste entier : ce qu'on n'a pas vu n'est pas laissé net."""
+    reste entier : ce qu'on n'a pas vu n'est pas laissé net. `sharp` (`within_request`) : la sélection est
+    ce qui RESTE NET — il faut l'avoir mesuré dans la plage autour de cette image (`_proven_near`) ; sans profondeur
+    lisible, ou sur une vidéo qui n'est pas en mètres (son échelle varie d'une image à l'autre), plus rien n'en
+    est, sauf une zone posée à la main."""
     reading = _span_reading(span, doc) if span else None
-    if reading is None:
+    if reading is None and not (sharp and span):
         return doc
-    inside, values = reading
+    inside, values = reading or (None, {})
     outside = bool(span.get('outside'))
+    proven = set()
+    if sharp and reading and (doc.get('depth_metric') or doc.get('media') != 'video'):
+        metres = _span_unit(span) == DEPTH_UNIT_METRES
+        proven = _proven_near(doc, (lambda det: _own_value(det, 'depth')) if metres else (lambda det: values.get(id(det))),
+                              lambda value: inside(value) != outside)
     out = dict(doc)
     out['frames'] = []
     for frame in doc.get('frames') or []:
         kept = []
         for det in frame.get('d') or []:
             value = values.get(id(det))
-            if value is None or inside(value) != outside:
+            if det.get('manual') or id(det) in proven if sharp else value is None or inside(value) != outside:
                 kept.append(det)
         if kept:
             out['frames'].append({**frame, 'd': kept})
@@ -761,7 +811,7 @@ def _majority(values):
     return best if values.count(best) * 2 > len(values) else None
 
 
-def _spared(doc: dict, steps) -> list:
+def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
     """Pour chaque pas ÉPARGNÉ d'un plan (`except`), les détections à laisser nettes — `[{id(détection)}]`
     (2026-12-03, « les visages sauf celui du premier plan », « les voitures sauf la rouge »).
 
@@ -777,7 +827,10 @@ def _spared(doc: dict, steps) -> list:
       • un objet d'une autre classe : trouvé avec assurance (`SPARE_CONFIDENCE`), à la même place ;
       • ce que rien ne mesure (« child », « police car ») et qui épargnerait TOUS les objets d'une scène n'y
         départage rien : rien n'est épargné.
-    L'objet l'est quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
+    L'objet l'est quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main.
+
+    `doubt` (2026-12-04, « Inverser ») : l'inverse — tous ceux qui PEUVENT répondre à l'exception, une mesure
+    qui manque ne démentant rien. Ce que le détecteur cherche et ne trouve pas (« sauf les enfants ») n'est pas là."""
     from bisect import bisect_left
     from math import ceil
 
@@ -792,14 +845,9 @@ def _spared(doc: dict, steps) -> list:
     for frame, dets in zip(doc.get('frames') or [], frames):
         for det in dets:
             at[id(det)] = frame.get('i') or 0
-            attrs = det.get('attrs') or {}
             label_of[id(det)] = common_label(det.get('label') or '')
             members.setdefault(object_of.get(id(det)), []).append(det)
-            # Une couleur lue dans une boîte peut être celle du décor (`color_sure`) : elle ne dit rien.
-            # Un plan repris de l'objet (`plane_inherited`, la profondeur est mesurée une image par seconde) non plus.
-            own[id(det)] = {name: attrs.get(name) if (attrs.get('color_sure') if name == 'color' else
-                                                      name != 'plane' or not attrs.get('plane_inherited')) else None
-                            for name in names}
+            own[id(det)] = {name: _own_value(det, name) for name in names}
 
     def measured_on(det, name):
         attrs = det.get('attrs') or {}
@@ -841,12 +889,16 @@ def _spared(doc: dict, steps) -> list:
                 and (not step.get('of') or any(proven(own[id(o)], step['of'].get('attrs'))
                                                for o in holders_of(det, dets, step))))
 
+    def comparable(key):
+        """D'une image à l'autre d'une vidéo, des profondeurs qui ne sont pas en mètres ne se comparent pas."""
+        return not video or key != 'depth' or bool(doc.get('depth_metric'))
+
     def first_of(step, found, label):
         """Parmi ceux qui PEUVENT répondre, le premier selon le rang — `found` vide s'il n'est pas prouvé."""
         none = [[] for _dets in frames]
         key, highest = RANKS[step['rank']]
-        if video and key == 'depth' and not doc.get('depth_metric'):
-            return none                      # d'une image à l'autre, ces profondeurs ne se comparent pas
+        if not comparable(key):
+            return none
         able = [[d for d in dets if label_of[id(d)] == label and may_answer(d, dets, step)] for dets in frames]
         values = {id(d): (measures.get(id(d)) or {}).get(key) for dets in able for d in dets}
         # Un passage d'une seconde peut n'avoir jamais été mesuré (la profondeur l'est une image par
@@ -870,16 +922,61 @@ def _spared(doc: dict, steps) -> list:
             return none
         return [[d for d in dets if id(d) in kept] for dets in winners]     # le premier, s'il est prouvé
 
+    def doubtful(step, label, targets, same):
+        """Ce qui peut répondre à `step`, par OBJET — revu ailleurs sur lui, ce n'est pas un autre."""
+        aimed = [[d for d in dets if label_of[id(d)] in targets and not d.get('manual')] for dets in frames]
+        if step.get('void') or not step.get('by'):
+            return {id(d) for dets in aimed for d in dets}    # personne ne l'a cherché : ce peut être n'importe qui
+        able = [[d for d in dets if label_of[id(d)] == label and may_answer(d, dets, step)] for dets in frames]
+        if step.get('rank'):                                  # celui que chaque image montre le premier, ou non mesuré
+            key = RANKS[step['rank']][0]
+            known = {id(d) for dets in able for d in dets if comparable(key)
+                     and (measures.get(id(d)) or {}).get(key) is not None}
+            able = [[d for d in dets if id(d) not in known]
+                    + (_ranked_first(ranked, step['rank'], measures) if ranked else [])
+                    for dets in able for ranked in [[d for d in dets if id(d) in known]]]
+        of = step.get('of') or {}
+        # Un contenant cherché et absent n'est pas là ; un contenant à décrire (« en rouge ») peut avoir été manqué.
+        alone_denies = of and not of.get('attrs') and common_label(of.get('concept') or '') in searched
+        may, denied = {}, set()
+        for dets, mine, answer in zip(frames, aimed, able):
+            for det in mine:
+                obj = object_of.get(id(det))
+                if same:
+                    held = not of or bool(holders_of(det, dets, step))
+                    # …ou sa jumelle, vue par l'autre détecteur : la même personne.
+                    answers_it = any(det is a or box_iou(det.get('box'), a.get('box')) >= TWIN_IOU for a in answer)
+                    yes = (answers_it and held
+                           # …ou lu sur CETTE image : la piste a pu passer à celui qu'on épargne.
+                           or bool(step.get('attrs') and not step.get('rank')) and seen_here(det, dets, step))
+                    no = not answers_it or bool(not held and alone_denies)
+                else:                                         # le même objet, ou ce qu'il contient (le visage d'un enfant)
+                    yes = any(box_iou(det.get('box'), a.get('box')) >= SPARE_IOU
+                              or box_centre_inside(det.get('box'), a.get('box')) for a in answer)
+                    no = not yes
+                if yes:
+                    may.setdefault(obj, set()).add(id(det))
+                elif no:
+                    denied.add(obj)
+        return {id(d) for dets in aimed for d in dets for obj in [object_of.get(id(d))]
+                if id(d) in may.get(obj, ()) or obj not in denied or len(may.get(obj, ())) >= brief}
+
     # Une seconde de présence : ce que la profondeur, mesurée une image par seconde, doit avoir vu.
     second = max(1.0, float(doc.get('fps') or 0)) / decimation_of(doc) if video else 0
+    # « Trois images de suite » d'une vidéo analysée une image sur N : autant d'images VUES qu'il y en a là-dedans.
+    brief = max(1, ceil(SPARE_LASTING / decimation_of(doc)))
     asked = {common_label(step.get('concept') or '') for step in doc.get('plan') or ()
              if not step.get('except') and not step.get('owner')}
+    searched = {common_label(step.get('concept') or '') for step in doc.get('plan') or () if step.get('by')}
     out = []
     for step in steps:
         label = common_label(step.get('concept') or '')
         source = common_label(step.get('from') or '')
         targets = {source} if source else ({label} if label in asked else asked - {label})
         same = targets == {label}
+        if doubt:
+            out.append(doubtful(step, label, targets, same))
+            continue
         if same and not any(step.get(key) for key in _REQUEST_KEYS):
             out.append(set())                # « les visages du fond sauf les visages » : rien à départager,
             continue                         # l'épargner laisserait tout net
@@ -905,7 +1002,7 @@ def _spared(doc: dict, steps) -> list:
                 elif not same and id(det) not in hits:
                     against.add(id(det))
         # Une autre classe se perd plus volontiers qu'une mesure ne se trompe : une seconde, pas trois images.
-        lasting = SPARE_LASTING if same else max(SPARE_LASTING, second)
+        lasting = brief if same else max(brief, second)
         left = set()
         for dets in members.values():
             if sum(id(d) in hits for d in dets) * 2 <= len(dets):
@@ -919,9 +1016,7 @@ def _spared(doc: dict, steps) -> list:
                 run = []
                 if det is not None:
                     left.add(id(det))
-        # Une seconde, plus le pas d'analyse : une mesure « par seconde » tombe sur l'image ANALYSÉE qui suit.
-        pace = decimation_of(doc)
-        reach = max(SPARE_LASTING, ceil(float(doc.get('fps') or 0)) + pace - 1, pace)
+        reach = _proof_reach(doc)
 
         def seen_near(det):
             images, i = seen.get(object_of.get(id(det))) or [], at[id(det)]
@@ -932,7 +1027,7 @@ def _spared(doc: dict, steps) -> list:
                 if id(d) in left and not d.get('manual') and label_of[id(d)] in targets
                 and seen_near(d)}
         measured = step.get('attrs') or step.get('rank') or (step.get('of') or {}).get('attrs')
-        if left and not measured:
+        if left and not measured and step.get('except'):
             scene = [[d for d in dets if label_of[id(d)] in targets and not d.get('manual')] for dets in frames]
             several = any(box_iou(a.get('box'), b.get('box')) < TWIN_IOU for dets in scene for a in dets for b in dets)
             if several and all(id(d) in left for dets in scene for d in dets):
@@ -941,7 +1036,7 @@ def _spared(doc: dict, steps) -> list:
     return out
 
 
-def within_request(doc: dict, plan=None) -> dict:
+def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
     """Le document SANS les objets que la DEMANDE écarte (2026-11-25, `ROADMAP §17quater` B) — le
     `plan` du routeur, gardé dans le document. Image par image, un objet d'un libellé demandé AVEC
     quelque chose reste s'il répond à l'une de ses demandes : ses attributs
@@ -953,18 +1048,24 @@ def within_request(doc: dict, plan=None) -> dict:
 
     Ce que la demande ÉPARGNE (pas `except`, 2026-12-03) en sort ensuite : `demandé SAUF épargné`, dit et
     évalué par les connecteurs du monde Data (`wama_data.core.conditions`, l'arbre ET/OU/XOR/NON de
-    BIND — un masque par objet au lieu d'un masque par ligne), la preuve étant jugée par `_spared`."""
+    BIND — un masque par objet au lieu d'un masque par ligne), la preuve étant jugée par `_spared`.
+
+    `sharp` (2026-12-04, décision de Fabien : « ne laisser net que ce qui est prouvé ») : la sélection est ce
+    qui RESTE NET (« Inverser »), donc la prudence se retourne — un objet doit PROUVER qu'il répond à ses
+    attributs, sa relation, son rang (les règles de `_spared`), et une exception en retire tout ce qui PEUT y
+    répondre. Une demande nue (« les visages ») et une zone posée à la main restent nettes, rien n'étant à
+    prouver."""
     from wama.common.utils.detection_attributes import compatible
     plan = doc.get('plan') if plan is None else plan
     steps = [step for step in plan or () if step.get('except')]
     if steps:
         from wama_data.core.conditions import but_not, evaluate
         asked = within_request(doc, [step for step in plan if not step.get('except')]
-                               + [{'concept': step['concept'], 'owner': True} for step in steps])
+                               + [{'concept': step['concept'], 'owner': True} for step in steps], sharp=sharp)
         kept = {id(det) for frame in asked.get('frames') or [] for det in frame.get('d') or []}
         order = [id(det) for frame in doc.get('frames') or [] for det in frame.get('d') or []]
         masks = {'asked': [one in kept for one in order]}
-        spared = _spared(dict(doc, plan=plan), steps)
+        spared = _spared(dict(doc, plan=plan), steps, doubt=sharp)
         masks.update({f'spared {k}': [one in ids for one in order] for k, ids in enumerate(spared, 1)})
         left = {one for one, keep in zip(order, evaluate(but_not('asked', list(masks)[1:]), masks)) if keep}
         # Ce que chaque exception a laissé net, en détections : le floutage le DIT (`spared`, en mémoire).
@@ -976,6 +1077,13 @@ def within_request(doc: dict, plan=None) -> dict:
         return doc
     out = dict(doc)
     out['frames'] = []
+    sure = {}
+    if sharp:
+        asking = [step for step in plan if common_label(step.get('concept') or '') in wanted
+                  and not step.get('owner') and not step.get('except')]
+        for step, found in zip(asking, _spared(dict(doc, plan=plan), [{**step, 'from': step['concept']}
+                                                                     for step in asking])):
+            sure.setdefault(common_label(step['concept']), set()).update(found)
     objects = _object_measures(doc) if any(a.get('rank') for asks in wanted.values()
                                            for a in asks) else {}
     for frame in doc.get('frames') or []:
@@ -990,6 +1098,10 @@ def within_request(doc: dict, plan=None) -> dict:
             asks = wanted.get(label)
             if asks is None:
                 keep.add(index)
+                continue
+            if sharp:
+                if det.get('manual') or id(det) in sure[label]:
+                    keep.add(index)
                 continue
             for k, ask in enumerate(asks):
                 if not (compatible(det.get('attrs'), ask.get('attrs'))
@@ -1288,8 +1400,28 @@ def _edge_velocity(det, frame, links_of, incoming):
     return ((x0 - x1) / elapsed, (y0 - y1) / elapsed)
 
 
+def _dropped(doc: dict, frames: dict) -> dict:
+    """`{image: [détections]}` du document du DÉTECTEUR qui ne sont plus dans la sélection `frames` — écartées par un
+    réglage, faute de preuve ou à la main (comparées à leur place : une correction recopie les détections)."""
+    key = lambda det: (common_label(det.get('label') or ''), *det['box'])                        # noqa: E731
+    out = {}
+    for index, dets in _frames_of(doc).items():
+        kept = {key(det) for det in frames.get(index, ())}
+        out[index] = [det for det in dets if key(det) not in kept]
+    return out
+
+
+def _hides(gone: dict, deduced: dict) -> bool:
+    """Une détection écartée est-elle ce que cette boîte déduite montrerait : la même piste, ou la même place ?"""
+    from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
+    if common_label(gone.get('label') or '') != common_label(deduced.get('label') or ''):
+        return False
+    return bool((gone.get('track') is not None and gone['track'] == deduced.get('track'))
+                or box_iou(gone['box'], deduced['box']) >= SPARE_IOU or box_centre_inside(gone['box'], deduced['box']))
+
+
 def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
-             max_extrapolation: int = 0, min_iou: float = 0.2) -> dict:
+             max_extrapolation: int = 0, min_iou: float = 0.2, sharp_from: dict = None) -> dict:
     """{indice de frame: [détections]} — détections RELEVÉES, plus, si `interpolate`, celles que
     l'on déduit dans les TROUS d'un objet : entre une détection et la suivante du MÊME objet
     (`_link_cost` : même piste, ou à défaut une position plausible), au plus `max_gap` frames
@@ -1305,6 +1437,12 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
     l'extrapolation n'a qu'un côté, elle ne vaut que pour quelques images. Une détection
     prolongée porte `interpolated: True` (« déduite » : le floutage la ramène dans l'image) et
     `extrapolated: True`.
+
+    `sharp_from` (2026-12-04, « Inverser ») : le document du DÉTECTEUR, quand `doc` est ce qui en RESTE NET. Ce
+    qu'on déduit y serait net sans avoir été vu : rien n'est prolongé, un trou ne se comble que sur une même
+    PISTE (ou entre deux images analysées de suite) — mesuré sur une vraie vidéo, les liens par la seule
+    position y ajoutaient 413 visages à 376 —, et jamais au travers d'une image où cet objet, ou quelqu'un à sa
+    place, a été écarté (`_dropped`).
 
     Le CENTRE suit une courbe d'Hermite (`hermite_gap`, la même que les fantômes du
     cam_analyzer) : il part à la vitesse d'arrivée de l'objet et rejoint sa vitesse de reprise,
@@ -1324,11 +1462,14 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
         interpolate = True
         max_gap = max(int(max_gap or 0), step - 1)
         max_extrapolation = max(int(max_extrapolation or 0), step - 1)
+    if sharp_from is not None:
+        max_extrapolation = 0
     fill = interpolate and max_gap > 0
     if not fill and max_extrapolation <= 0:
         return frames
     # Sans interpolation, seuls deux voisins IMMÉDIATS se relient (de quoi lire une vitesse).
     seen = sorted(frames)
+    dropped = _dropped(sharp_from, frames) if sharp_from is not None else {}
     links, after, before = _links(frames, max_gap if fill else 0, min_iou)
     from wama_data.functions.kinematics.gap_fill import hermite_gap
     deduced = {}
@@ -1337,6 +1478,10 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
         span = later - index
         if span < 2:
             continue
+        if sharp_from is not None and span > step and (
+                det.get('track') is None or det.get('track') != other.get('track')):
+            continue
+        filled = []
         # Vitesses aux bords : celle de l'ARRIVÉE (maillons entrants) et de la REPRISE (sortants).
         v0 = _edge_velocity(det, index, before, incoming=True)
         v1 = _edge_velocity(other, later, after, incoming=False)
@@ -1354,8 +1499,11 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
                                overshoot_margin=size, min_speed_share=0.5)
             box = [x - width / 2, y - height / 2, x + width / 2, y + height / 2]
             # La forme : celle de la détection relevée la plus PROCHE dans le temps.
-            deduced.setdefault(gap_index, []).append(
-                _deduced(det, box, source=det if ratio <= 0.5 else other))
+            filled.append((gap_index, _deduced(det, box, source=det if ratio <= 0.5 else other)))
+        if any(_hides(gone, one) for at, one in filled for gone in dropped.get(at, ())):
+            continue
+        for gap_index, one in filled:
+            deduced.setdefault(gap_index, []).append(one)
     if max_extrapolation > 0 and seen:                     # rien de retenu à flouter : rien à prolonger
         # Longueur INCONNUE (OpenCV rend 0 pour certains flux) : pas de borne — une image
         # prolongée au-delà de la fin n'est jamais lue par le rendu.

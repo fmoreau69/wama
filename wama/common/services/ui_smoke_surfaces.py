@@ -2555,8 +2555,23 @@ def _axis_gestures(context, token, surface, pk, verdict, reverse, page_hook=None
 
             page.route('**' + routes['track_cursor'], cursor)
             page.route('**' + routes['track_results'] + '*', results)
-            pick = page.locator('.wama-brick-tracking [data-tracking="pick"]')
+            # Le bouton est LÀ OÙ ON REGARDE (2026-12-04) : dans les outils de l'image, à l'écran à
+            # l'ouverture — Fabien ne trouvait pas celui du panneau, sous la ligne de flottaison.
+            pick = page.locator('.wama-image-tools [data-pick="object_tracking"]')
             canvas = page.locator('.wama-brick-image.is-video canvas')
+            page.evaluate("() => document.querySelector('.wama-surface-title').scrollIntoView()")
+            place = pick.bounding_box() if pick.count() else None
+            verdict(place and place['y'] + place['height'] < page.viewport_size['height'] and pick.is_enabled()
+                    and 'Désigner' in pick.inner_text(),
+                    f"{sid} : « Désigner un objet » est dans les outils de l'image, à l'écran ({place})")
+            armed = lambda: ['active' in (b.get_attribute('class') or '') for b in
+                             (pick, page.locator('.wama-brick-tracking [data-tracking="pick"]'))]
+            pick.click()
+            on = armed()
+            page.keyboard.press('Escape')
+            page.wait_for_timeout(200)
+            verdict(on == [True, True] and armed() == [False, False],
+                    f"{sid} : désigner se prend aux deux boutons, Échap y renonce des deux côtés ({on} → {armed()})")
 
             def designate():
                 pick.click()

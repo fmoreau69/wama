@@ -4683,6 +4683,14 @@ class SettingsOfAPageTest(SimpleTestCase):
             self.assertEqual([], sorted(set(names) - known),
                              f"{found.id} : réglage déclaré absent du schéma de l'app")
         self.assertGreater(seen, 1, 'more than one surface declares settings')
+        # A brick that says what a SETTING changes (`options.notice`, 2026-12-04) reads it on the page.
+        notices = [(found, slot.options['notice']) for found in load_all().values() for slot in found.slots
+                   if (slot.options or {}).get('notice')]
+        self.assertTrue(notices, 'the rule measures nothing')
+        for found, notice in notices:
+            with self.subTest(found.id):
+                self.assertIn(notice['setting'], found.page_settings())
+                self.assertTrue(notice['text'])
 
     def test_the_page_receives_the_choices_read_on_the_output_of_the_element(self):
         from unittest import mock

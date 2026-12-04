@@ -106,10 +106,10 @@ VOID_EXCEPTIONS = {
     'lost': "la phrase dit « sauf », et rien n'en a été compris : dites ce qu'il faut flouter, puis « sauf » et ce qui "
             "s'en distingue (« les visages sauf le plus proche ») ; pour tout flouter autour d'un objet, n'écrivez que "
             "lui et activez « Inverser : tout sauf la sélection »",
-    'somebody': "WAMA ne sait pas reconnaître précisément qui ou quoi : cette exception ne jouera pas, corrigez "
-                "ensuite dans la page d'édition",
-    'same': "rien ne distingue cette exception du reste : elle ne jouera pas, dites sa couleur, sa taille ou sa "
-            "place, ou corrigez ensuite dans la page d'édition",
+    'somebody': "WAMA ne sait pas reconnaître précisément qui ou quoi : dans le doute, tout ce que vise cette "
+                "exception sera flouté, corrigez ensuite dans la page d'édition",
+    'same': "rien ne distingue cette exception du reste : dans le doute, tout ce qu'elle vise sera flouté, dites sa "
+            "couleur, sa taille ou sa place, ou corrigez ensuite dans la page d'édition",
 }
 
 

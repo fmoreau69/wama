@@ -331,7 +331,9 @@ PARAMS = derive_from_model(
         "blur_invert": dict(
             type="toggle", label="Inverser : tout sauf la sélection", icon="fa-circle-half-stroke",
             group="comment",
-            help="Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net.",
+            help="Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net — dans le doute "
+                 "(couleur, profondeur ou rang mal établis), l'objet est flouté. Ce qu'on décoche, ou "
+                 "qui sort de la plage de profondeur, rejoint alors ce qui est flouté.",
             stales=("blur",),
         ),
         "blur_ratio": dict(

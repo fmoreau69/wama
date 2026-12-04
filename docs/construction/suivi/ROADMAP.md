@@ -4649,7 +4649,7 @@ faire.** L'anonymizer floute ; le Detector remplace.
 ✅ *Couture posée le 2026-10-04* (`82a82606`), sans attendre le Detector : la détection rend un
 document `detections` commun (`common/utils/detections.py`) que le floutage relit.
 
-⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit** : choisir des objets par leur forme
+⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
 (rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la
 qualification mesure couleur, taille, plan et profondeur (`common/utils/detection_attributes.py`, `COLORS`,
 `SIZES`, `PLANES`), jamais une forme. Pistes, à décider avec lui :
@@ -5314,11 +5314,25 @@ sont souvent les mêmes »*) ; puis B.
         qu'on ne revoit plus d'une seconde ne vaut plus : la piste a pu passer à quelqu'un d'autre. La profondeur est
         mesurée une image par seconde : un plan repris de l'objet entre deux mesures (`plane_inherited`) ne prouve ni
         ne dément rien. ⚠ Limite : un RANG (« la plus proche ») ne voit pas une piste qui change de personne ;
-      · ⏳ **À TRANCHER PAR FABIEN — « Inverser » garde net dans le DOUTE** : la sélection y reste nette, et elle suit
-        la prudence d'une DEMANDE (une personne à la couleur incertaine répond à « la personne en rouge ») — celle
-        qui convient quand la sélection est floutée. Antérieur à ce lot. Proposé : sous « Inverser », la preuve des
-        exceptions (`detections._spared`) pour ce qui se mesure (couleur, taille, rang, relation) ; une demande nue
-        (« les visages ») garderait tout ce qui est détecté, comme aujourd'hui — `_spared` la rend vide, à traiter à part ;
+      · ✅ **« Inverser » ne garde net que ce qui est PROUVÉ (décision de Fabien, 2026-12-04)** — la sélection y
+        reste nette, et suivait la prudence d'une demande : une personne à la couleur incertaine répondait à « la
+        personne en rouge ». La prudence se retourne désormais partout (`sharp=True`) :
+          – la demande se prouve par les règles des exceptions (`detections._spared`) ; une couleur ou une taille
+            décochée, et la plage de profondeur, se prouvent autour de CHAQUE image (`_proven_near`, une seconde) ;
+          – une exception retire tout ce qui PEUT y répondre (`_spared(doubt=True)`) : « sauf Paul », que rien ne
+            sait reconnaître, retire donc tous les visages ; « sauf les enfants » lit aussi un « enfant » sous le
+            seuil, et le visage qu'un enfant contient ; « sauf la plus proche », la première de chaque image ;
+          – l'interpolation ne rend net ni un passage écarté (réglage, doute ou retrait à la main), ni ce que seule
+            la position relie (`by_frame(sharp_from=…)` : sur une vraie vidéo elle ajoutait 413 visages à 376,
+            52 désormais), et rien n'est prolongé.
+        Le floutage dit combien sont floutés faute de preuve. Une demande nue (« les visages ») et une zone posée à
+        la main restent nettes : rien à prouver. ⚠ Ce que le détecteur a cherché sans le trouver (« sauf les
+        enfants ») n'est pas là : un enfant NON DÉTECTÉ comme tel reste net. ⚠ Le prix : une couleur lue dans une
+        boîte est rarement sûre, donc « la personne en rouge » floute vite tout le monde sans contours fins. Sur la
+        page d'édition, un objet DÉSIGNÉ y reste net (la page le dit) ; pour flouter quelqu'un, retirer sa zone (✕)
+        sur toute la séquence. Hors « Inverser », 26 vraies cards : sélection identique ; seule différence voulue, une
+        vidéo analysée une image sur N, où « démenti trois images » compte les images de la VIDÉO et non les
+        images analysées (une piste lue bleue deux secondes restait nette) : jamais moins de flou ;
       · **sans prix pour les autres phrases** : la règle de l'exception dans la consigne système faisait
         reculer « les petits visages » (3/4 → 1/4). Elle n'est plus envoyée qu'aux phrases qui disent une
         exception (`[[when except]]`, `prompt_skills.applicable`) ; les autres reçoivent leur consigne au
@@ -5436,6 +5450,14 @@ sont souvent les mêmes »*) ; puis B.
   voulu) ; la page
   ouverte pendant le traitement ; les versions lisibles de la card et de sa card mère ; la
   comparaison en brique ;
+  ✅ **Désigner un objet, à l'écran (2026-12-04)** — Fabien ne trouvait pas comment cliquer sur un objet pour le
+  flouter dans toute la séquence : le bouton n'existait que dans le panneau « Suivi d'objet », sous les versions, hors
+  de vue à 1080 comme à 1000 pixels de haut. Il est maintenant dans les OUTILS de l'image (l'outil s'annonce à la brique
+  qui montre le média, bus `pick-offer` / `pick-toggle`), le panneau au-dessus des versions, et il vient à l'écran au
+  clic ; l'attente du modèle se dit (87 s à froid) ; Échap ou un clic à côté renonce (l'outil restait
+  pris). Joué en service, vrai moteur : un clic, 75 images sur 75, accepté, appliqué, la personne floutée partout — la
+  chaîne entière qu'attendait le palier du 2026-11-16. Tenu par le scénario `common.axis_follow`. Une disposition de
+  page déjà ENREGISTRÉE par un utilisateur n'est pas touchée : le bouton des outils y est quand même ;
 - la VITESSE : mesuré sur SEQ08-01 (813 images 1280×720, 13 854 formes) — sélection +
   interpolation 0,3 s pour toute la vidéo ; peinture 36 ms/image (masque plein 34 : le flou n'y est
   pour rien) ; fichier complet 65 s (décodage 3,6, peinture 29,5, encodage ~32). Profil : la moitié

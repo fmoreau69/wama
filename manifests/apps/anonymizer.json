@@ -2608,7 +2608,7 @@
             "effect_source": null,
             "empty_label": "",
             "group": "comment",
-            "help": "Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net.",
+            "help": "Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net — dans le doute (couleur, profondeur ou rang mal établis), l'objet est flouté. Ce qu'on décoche, ou qui sort de la plage de profondeur, rejoint alors ce qui est flouté.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
@@ -4092,7 +4092,7 @@
           "args": {
             "blur_class_thresholds": "mapping — Une plaque et un visage n'ont pas la même confiance : un seuil propre à une classe remplace le seuil commun pour elle. [0.05–1] (défaut : {})",
             "blur_depth_span": "interval — Distance à la caméra. Les objets situés dans cette plage sont floutés, les autres restent nets ; une poignée à un bout laisse ce côté ouvert (dès 0 m, jusqu'à l'infini). Les repères sous le curseur sont les objets trouvés. [0.5–100m] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout ; \"unit\": \"m\" | \"%\" (celle de la qualification de l'élément) (défaut : {})",
-            "blur_invert": "toggle — Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net. (défaut : False)",
+            "blur_invert": "toggle — Anonymise toute l'image SAUF ce qui est sélectionné, qui reste net — dans le doute (couleur, profondeur ou rang mal établis), l'objet est flouté. Ce qu'on décoche, ou qui sort de la plage de profondeur, rejoint alors ce qui est flouté. (défaut : False)",
             "blur_mode": "radio — Flou, pixellisation ou masque plein (noir) : la zone, ses bords et son fondu restent les mêmes. (choix : blur | pixelate | mask) (défaut : 'blur')",
             "blur_ratio": "range — Taille du noyau gaussien (impaire) ; en pixellisation, des blocs de sa moitié. [1–99] (défaut : 75)",
             "blur_skip_colors": "multiselect — Décocher une couleur laisse net les objets de cette couleur. (défaut : [])",
