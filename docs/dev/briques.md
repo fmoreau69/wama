@@ -2848,13 +2848,16 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (12) :
+- **API publique** (15) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
   - `authors(key: str, corpus: dict) -> str` — Qui citer pour un jeu : son auteur, puis ceux des jeux dont il est fait — un dérivé du labo porte
-  - `unresolved_links(corpus: dict=None) -> list` — `[(jeu, source citée)]` pour chaque dérivation vers un jeu absent du corpus, ou vers soi.
+  - `overlapping(key: str, corpus: dict) -> list` — `[(autre jeu, lien, le lien vient de l'autre)]` : les jeux qui ont des photos en commun avec `key`.
+  - `unresolved_links(corpus: dict=None) -> list` — `[(jeu, jeu cité)]` pour chaque dérivation ou recouvrement vers un jeu absent du corpus, ou vers soi.
   - `seen_in_training(benchmark: str, corpus: dict=None) -> dict` — `{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
+  - `trainings_in_weights() -> tuple` — `({clé de modèle: jeu d'entraînement}, [modèles dont les poids n'ont rien dit])`, lu dans le fichier
+  - `unlisted_trainings(trainings: dict, corpus: dict) -> list` — `[(jeu, modèle, jeu écrit dans les poids)]` : les poids citent un jeu du registre (`cited_as`, le nom
   - `share_root() -> str` — La racine des jeux sur le partage — la résolution du banc (`bench.benchmark_reference`).
   - `measure_presence(root=None, corpus: dict=None) -> dict` — Compare le partage et le corpus, en LECTURE SEULE et sans ouvrir un jeu : chaque jeu désigné
   - `write_report(measure: dict) -> Path`
