@@ -2526,6 +2526,9 @@ et range le texte — aucune glu de lancement. `_work_method` écarte une sonde 
 (`is_available`) et refuse un contrat ambigu au lieu de trancher par l'ordre alphabétique.
 Joué sur le manifeste RÉEL du reader contre une card (`tests_tasks_gen_model_route`, deux
 contre-épreuves). ⏳ Un résultat FICHIER (le contrat écrit une sortie) reste un trou de glu nommé.
+**2026-12-04** : sous « auto », le corps généré passe au modèle SUIVANT quand le tiré échoue, et le dit
+(`auto_model.play_model_choice`, née du reader) ; un modèle choisi échoue en le disant. ⏳ Les glues à la
+main des autres apps et le préambule du rôle `codegen` s'arrêtent encore au premier échec.
 ⚠ **Corrigé le 2026-10-09 (Fabien : « aligner le fonctionnement, ne rien réinventer »)** : la
 première version (08/10) faisait déclarer à chaque contrat le nom de son argument d'entrée
 (`INPUT_PARAM`) et traduisait des « rôles » (`input_path`, `progress`) dans `run_contract` — un

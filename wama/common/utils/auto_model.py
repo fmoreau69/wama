@@ -421,7 +421,7 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
 MAX_DRAWN_MODELS = 3
 
 
-def play_drawn_model(draw, play, console=None):
+def play_drawn_model(draw, play, console=None, missing=''):
     """Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
 
     `draw(failed)` → la clé tirée en écartant `failed` (`resolve_model_choice(exclude=failed)`), ou
@@ -441,7 +441,7 @@ def play_drawn_model(draw, play, console=None):
         key = draw(list(failed)) if len(failed) < MAX_DRAWN_MODELS else None
         if not key or key in failed:
             if first is None:
-                raise RuntimeError("Aucun modèle installé ne convient à cet élément.")
+                raise RuntimeError(missing or "Aucun modèle installé ne convient à cet élément.")
             if len(failed) > 1:
                 raise RuntimeError(f"{first} (essayés aussi, en échec : "
                                    f"{', '.join(failed[1:])})") from first
@@ -456,6 +456,17 @@ def play_drawn_model(draw, play, console=None):
             logger.warning("[auto_model] %s en échec, modèle suivant : %s", key, exc)
             if console:
                 console(f"« {key} » a échoué ({exc}) — essai du modèle suivant.", level='warning')
+
+
+def play_model_choice(requested, play, *, console=None, missing='', **draw):
+    """Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
+    le disant), « auto » se tire (`resolve_model_choice(**draw)`) et passe au suivant en cas d'échec
+    (`play_drawn_model`). `play(key)` → le résultat du process. La saveur MODÈLE du générateur
+    (`codegen/tasks_gen`) compose sur elle."""
+    if not is_auto(requested):
+        return play(requested)
+    return play_drawn_model(lambda failed: resolve_model_choice(requested, exclude=failed, **draw),
+                            play, console=console, missing=missing)
 
 
 def model_for_task(task: str, requested=None, item=None, **refinements) -> str:

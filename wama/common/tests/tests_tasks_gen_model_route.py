@@ -186,8 +186,25 @@ class TheComposedBodyRunsTest(TestCase):
 
     def test_a_catalogue_that_answers_nothing_stops_with_the_reason(self):
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value=None):
-            with self.assertRaisesRegex(ValueError, 'ocr'):
+            with self.assertRaisesRegex(RuntimeError, 'ocr'):
                 self.module._process_read_document_task(self._item('auto'), _Ctx())
+
+    def test_a_drawn_model_that_fails_leaves_the_place_to_the_next_a_chosen_one_never(self):
+        class _Broken(_FakeOCR):
+            def run(self, work_file, mode='auto', language='', progress_callback=None, on_partial=None):
+                raise RuntimeError('broken page')
+        engines = {'reader:doctr': _Broken(), 'ollama:glm-ocr:latest': _FakeOCR()}
+
+        def fake(requested, exclude=(), **kw):
+            return next((k for k in engines if k not in exclude), None)
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                        side_effect=lambda key, **kw: engines[key]), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice', fake), \
+                mock.patch('wama.common.utils.preview_utils.publish_partial_text'):
+            result = self.module._process_read_document_task(self._item('auto'), _Ctx())
+            self.assertEqual(['ollama:glm-ocr:latest'], result['models'])
+            with self.assertRaisesRegex(RuntimeError, 'broken page'):
+                self.module._process_read_document_task(self._item('reader:doctr'), _Ctx())
 
 
 class TheNatureFlavourIsUntouchedTest(TestCase):

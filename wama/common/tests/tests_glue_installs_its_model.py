@@ -197,6 +197,6 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         source = tasks_gen.__file__
         with open(source, encoding='utf-8') as handle:
             text = handle.read()
-        emitted = text.index("'    ctx.ensure_model(key)'")
-        self.assertLess(text.index("resolve_model_choice(opts.pop"), emitted)
-        self.assertLess(emitted, text.index("'    engine = backend_instance_for_key(key, user=item.user)'"))
+        emitted = text.index("'        ctx.ensure_model(key)'")
+        self.assertLess(text.index("'    def _play(key):'"), emitted)
+        self.assertLess(emitted, text.index("'        engine = backend_instance_for_key(key, user=item.user)'"))
