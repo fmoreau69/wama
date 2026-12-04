@@ -456,7 +456,7 @@ def _apply_reading_settings(item, data):
     élément (`update_settings`) ET la fabrique des vues de lot passent ici : les deux listes de
     champs écrites à deux endroits avaient divergé (le lot ignorait `output_format`, pourtant
     affiché dans sa modale — trouvé par `tests_item_settings_contract`, 2026-10-02).
-    L'écrivain COMMUN ignore une valeur hors des choix du modèle."""
+    Une valeur hors des choix est refusée avant d'arriver ici (porte commune, 2026-12-04)."""
     from wama.common.utils.batch_views import apply_item_settings
     if 'language' in data:
         data = {**data, 'language': str(data['language'] or '').strip()[:16]}

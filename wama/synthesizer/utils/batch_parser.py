@@ -92,10 +92,9 @@ def _parse_unified_lines(
                     )
                     speed = max(0.5, min(2.0, speed))
             except ValueError:
-                warnings.append(
-                    f"Ligne {line_num} : vitesse invalide '{opts['speed']}', "
-                    f"utilisation de {default_speed}"
-                )
+                # Écartée en le disant, comme dans toute app (2026-12-04) : jamais celle du lot à la place.
+                warnings.append(f"Ligne {line_num} : vitesse illisible « {opts['speed']} », ignorée")
+                continue
 
         task: Dict = {
             'output_filename': filename,
@@ -167,10 +166,9 @@ def _parse_pipe_lines(
                     )
                     speed = max(0.5, min(2.0, speed))
             except ValueError:
-                warnings.append(
-                    f"Ligne {line_num} : vitesse invalide '{parts[3]}', "
-                    f"utilisation de {default_speed}"
-                )
+                # Écartée en le disant, comme dans toute app (2026-12-04) : jamais celle du lot à la place.
+                warnings.append(f"Ligne {line_num} : vitesse illisible « {parts[3]} », ignorée")
+                continue
 
         tasks.append({
             'output_filename': filename,

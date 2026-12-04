@@ -417,6 +417,11 @@ def _apply_job_settings(job, data) -> list:
             raise ValueError(f"options_json invalide : {exc}")
         if not isinstance(new_opts, dict):
             raise ValueError("options_json invalide : options_json must be an object")
+        # Ce blob n'est pas passé par la lecture commune : la même porte le juge ici.
+        from wama.common.utils.batch_views import held_settings
+        from wama.common.utils.param_schema import refuse_unreadable
+        from wama.converter.params import PARAMS_JSON as _SCH
+        refuse_unreadable(_SCH, new_opts, held_settings([job], _SCH))
     if not new_opts:
         return touched
 
@@ -571,6 +576,12 @@ def batch_create(request):
         return JsonResponse({'error': str(e)}, status=400)
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
+
+    # Les réglages du lot se jugent UNE fois, avant la première fille (2026-12-04) : refusés dans la
+    # boucle, chaque ligne laissait une conversion à moitié née.
+    from wama.common.utils.user_settings import check_posted
+    from wama.converter.params import PARAMS_JSON as _SCH
+    check_posted(user, 'converter', _SCH, request.POST)
 
     job_ids = []
     for item in items:
@@ -743,6 +754,12 @@ def profile_save(request):
             raise ValueError("options must be an object")
     except (ValueError, _json.JSONDecodeError) as exc:
         return JsonResponse({'error': f"options_json invalide : {exc}"}, status=400)
+    # Un profil ne garde pas ce qu'aucune conversion ne pourrait appliquer (2026-12-04) ; ce qu'il
+    # porte déjà n'est pas rejugé.
+    from wama.common.utils.param_schema import refuse_unreadable
+    from wama.converter.params import PARAMS_JSON as _SCH
+    known = ConversionProfile.objects.filter(user=request.user, name=name).first()
+    refuse_unreadable(_SCH, options, (known.options if known else None) or {})
 
     profile, created = ConversionProfile.objects.update_or_create(
         user=request.user,
@@ -873,6 +890,10 @@ def quick_convert(request):
         return JsonResponse({'error': str(refusal)}, status=400)
     if chosen:
         remember_output_format(request.user, media_type, output_fmt)
+
+    from wama.common.utils.param_schema import refuse_unreadable
+    from wama.converter.params import PARAMS_JSON as _SCH
+    refuse_unreadable(_SCH, gesture)          # avant de créer (2026-12-04)
 
     # ── Quick convert : ephemeral + in-place ──────────────────────────────────
     dest_dir = str(rel_path.parent).replace('\\', '/')  # source folder, relative to MEDIA_ROOT

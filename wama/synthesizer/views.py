@@ -481,12 +481,13 @@ def batch_preview(request):
     # Les défauts de LIGNE (voix, vitesse) : ceux du lot s'il les poste, sinon la cascade commune —
     # l'aperçu montre ce que la création fera.
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    base = new_synthesis_settings(user, post=request.POST.dict())
-    default_voice = request.POST.get('default_voice') or base.get('voice_preset')
-    try:
-        default_speed = float(request.POST.get('default_speed') or base.get('speed'))
-    except (ValueError, TypeError):
-        default_speed = base.get('speed')
+    # Postés, ce sont des réglages : la porte commune les juge (2026-12-04).
+    lot_post = request.POST.dict()
+    if lot_post.get('default_speed'):
+        lot_post['speed'] = lot_post['default_speed']
+    base = new_synthesis_settings(user, post=lot_post)
+    default_voice = lot_post.get('default_voice') or base.get('voice_preset')
+    default_speed = base.get('speed')
 
     tmp_path = None
     try:
@@ -739,8 +740,8 @@ def instant(request):
     La FORME GÉNÉRÉE (`views_gen`, vue `instant`), pour que l'app et sa jumelle fassent le même
     geste : les réglages de la cascade COMMUNE posés sur un élément NON enregistré, la saisie
     APRÈS eux, puis la glu (`utils/speech_render.listen_response`, la `tasks.instant_result` de la
-    jumelle) ; une réponse HTTP rendue par la glu passe telle quelle. En plus de la forme générée :
-    un nombre illisible est refusé par la porte commune. Elle REMPLACE l'aperçu de voix (les
+    jumelle) ; une réponse HTTP rendue par la glu passe telle quelle. Un réglage illisible est
+    refusé par la porte commune (la cascade), comme à tout dépôt. Elle REMPLACE l'aperçu de voix (les
     premiers mots rendus en fichier, `voice-preview/`, 2026-09-28 → R266)."""
     from django.http.response import HttpResponseBase
 
@@ -750,10 +751,6 @@ def instant(request):
     text = (request.POST.get('instant_text') or '').strip()
     if not text:
         return JsonResponse({'text': ''})
-    from wama.common.utils.param_schema import describe_refusals, schema_refusals
-    refusals = schema_refusals(_SYNTH_PARAMS_JSON, request.POST)
-    if refusals:
-        return JsonResponse({'error': describe_refusals(refusals)}, status=400)
     # La cascade SANS mémoire : écouter n'écrit rien en base, préférences comprises.
     posted = request.POST.dict()
     posted.pop('instant_text', None)

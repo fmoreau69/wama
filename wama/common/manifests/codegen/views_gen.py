@@ -802,7 +802,7 @@ def _deposit_settings(user, nature, post, inputs=None):
     """Un DÉPÔT : ce qu'il poste devient la mémoire du volet (`save_panel_settings`) — sauf ce
     qu'un curseur y a écrit, lu d'après la nature —, puis l'élément naît par la cascade commune."""
     from wama.common.utils.user_settings import save_panel_settings{birth}
-    save_panel_settings(user, '{app}', {birth_schema}, post, context={contexte_nature}{birth_scope})
+    save_panel_settings(user, '{app}', {birth_schema}, post, context={contexte_nature}, inputs=inputs{birth_scope})
     return _element_settings(user, nature, post, inputs)
 '''
     # Une app sans champ de nature n'a rien à lire (`kwargs.get('', '')` s'émettait).
@@ -1185,6 +1185,7 @@ def batch_preview(request):
                     obj.{_nom} = nom
                     obj.save(update_fields=['{_nom}'])""" if _nom else "pass")
     bc_nom_fichier = f"kwargs['{_nom}'] = _dest.name" if _nom else "pass"
+    # La nature et les réglages d'une ligne se jugent AVANT de copier son fichier (2026-12-04).
     # L'adresse d'abord ; le nom de fichier que la ligne donne tranche quand elle ne dit rien.
     # Une nature encore inconnue ('') n'est ni écrite ni signalée : le `derive` de l'ingest la
     # pose à l'arrivée du fichier. Seul un REFUS de la porte se dit.
@@ -1196,11 +1197,11 @@ def batch_preview(request):
                 elif nature is None:
                     avertissements.append((nom or src) + ' : nature hors vocabulaire')"""
                      if nature_champ else "pass")
-    bc_nature_fichier = (f"""nature = _nature(_dest.name)
+    bc_nature_fichier = (f"""nature = _nature(_Path(absolu).name)
                 if nature:
                     kwargs['{nature_champ}'] = nature
                 else:
-                    avertissements.append(_dest.name + ' : nature hors vocabulaire')"""
+                    avertissements.append(_Path(absolu).name + ' : nature hors vocabulaire')"""
                          if nature_champ else "pass")
     bc_nature = (f"str(getattr(o, '{nature_champ}', '') or '')" if nature_champ else "''")
     # ⚠ ÉMISE COMME FONCTION NOMMÉE, plus comme lambda inline (2026-09-04). Ce n'est pas du
@@ -1231,6 +1232,7 @@ def {_nom_bc}(request):
     from django.conf import settings as _settings
     from wama.common.utils.batch_parsers import parse_batch_file_from_request
     from wama.common.utils.media_paths import InputRefused, copy_into_app_input, designated_source
+    from wama.common.utils.param_schema import SettingsRefused
     from wama.common.utils.source_ingest import is_remote
 
     user = _user(request)
@@ -1274,9 +1276,9 @@ def {_nom_bc}(request):
                 except InputRefused:
                     avertissements.append('Introuvable ou inaccessible : ' + src)
                     continue
+                {bc_nature_fichier}{bc_reglages}
                 _dest, rel = copy_into_app_input(absolu, '{app}', user.id, 'input')
                 {bc_nom_fichier}
-                {bc_nature_fichier}{bc_reglages}
                 obj = {item}.objects.create(**kwargs)
                 obj.{d['input_field']}.name = rel
                 obj.save(update_fields=['{d['input_field']}'])
@@ -1285,6 +1287,10 @@ def {_nom_bc}(request):
                 from wama.common.utils.provenance import kind_of, record_origin
                 record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src, source_path=str(absolu))
             crees.append(obj)
+        except SettingsRefused as refusal:     # les réglages du lot : dits une fois, rien n'est créé
+            if not crees:
+                return JsonResponse({{'error': str(refusal)}}, status=400)
+            avertissements.append(src + ' : ' + str(refusal))
         except Exception as e:
             avertissements.append(src + ' : ' + str(e))
 

@@ -274,8 +274,8 @@ def _audio_deposit_settings(user, post, inputs=None):
 
 def _apply_audio_settings(ae, data):
     """LES réglages d'une amélioration audio, posés sans sauver — la route de l'élément, « Tout
-    démarrer » et le ▶ de lot passent ici. Les colonnes par la brique COMMUNE (valeur hors choix
-    ignorée) ; le curseur à part : clé ABSENTE = inchangé, posée vide = curseur effacé."""
+    démarrer » et le ▶ de lot passent ici. Les colonnes par la brique COMMUNE ; le curseur à part :
+    clé ABSENTE = inchangé, posée vide = curseur effacé."""
     from wama.common.utils.batch_views import apply_item_settings
     from wama.enhancer.params import AUDIO_PARAMS
     apply_item_settings(ae, {k: v for k, v in (data or {}).items() if v not in (None, '')},
@@ -399,12 +399,10 @@ def _analyze_media(enhancement: Enhancement):
 def _queue_panel(request, _user):
     """Le volet que « tout lancer » POSTE (JSON, ou formulaire) — « démarrer tout vaut appliquer
     à tout » ; rien de posté = chaque élément garde ses réglages."""
-    import json
-    try:
-        data = json.loads(request.body) if request.body else {}
-    except ValueError:
-        data = request.POST.dict()
-    return data or None
+    from wama.common.utils.batch_views import read_settings_payload
+    from wama.enhancer.params import MEDIA_PARAMS_JSON
+    return read_settings_payload(request, MEDIA_PARAMS_JSON,
+                                 [p['name'] for p in MEDIA_PARAMS_JSON]) or None
 
 
 # ▶ de la card, ▶ et 🗑 de la file — DEUX files, deux déclarations : fabrique COMMUNE
@@ -465,8 +463,7 @@ download_all = _pv['download_all']
 
 def _apply_enhancement_settings(e, data):
     """Applique les réglages d'un Enhancement (sans save). Les colonnes simples passent par la
-    brique COMMUNE (valeur hors choix ignorée) ; restent ici le facteur (×2/×4) et le curseur,
-    propres à l'enhancer."""
+    brique COMMUNE ; restent ici le facteur (×2/×4) et le curseur, propres à l'enhancer."""
     from wama.common.utils.batch_views import apply_item_settings
     from wama.enhancer.params import MEDIA_PARAMS
     # Les colonnes simples = le schéma MÉDIA, moins les deux réglages traités ci-dessous. Lues du
@@ -671,6 +668,10 @@ def audio_upload(request):
         if not _takes_audio(src.name):
             return JsonResponse({'error': f'Format audio non supporté : {src.suffix}'}, status=400)
 
+        # Naissance COMMUNE (2026-10-28) : défauts ← volet retenu ← ce qui est posté. Lue AVANT de
+        # créer : un réglage refusé se dit en 400, il n'est pas une erreur du serveur.
+        settings_values = _audio_deposit_settings(user, {k: v for k, v in body.items()
+                                                         if k != 'file_path'})
         try:
             with open(str(src), 'rb') as f:
                 django_file = _File(f, name=src.name)
@@ -678,9 +679,7 @@ def audio_upload(request):
                     user=user,
                     input_file=django_file,
                     file_size=src.stat().st_size,
-                    # Naissance COMMUNE (2026-10-28) : défauts ← volet retenu ← ce qui est posté.
-                    **_audio_deposit_settings(user, {k: v for k, v in body.items()
-                                                     if k != 'file_path'}),
+                    **settings_values,
                 )
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
@@ -711,14 +710,15 @@ def audio_upload(request):
     if not _takes_audio(file.name):
         return JsonResponse({'error': f'Format audio non supporté : {ext}'}, status=400)
 
+    # Naissance COMMUNE (2026-10-28) : défauts ← volet retenu ← ce que le dépôt poste ; ce qui est
+    # posté devient la mémoire du volet audio. Lue AVANT de créer (cf. plus haut).
+    settings_values = _audio_deposit_settings(user, request.POST, inputs_by_port('enhancer', file))
     try:
         ae = AudioEnhancement.objects.create(
             user=user,
             input_file=file.value,
             file_size=getattr(file.value, 'size', 0) or 0,
-            # Naissance COMMUNE (2026-10-28) : défauts ← volet retenu ← ce que le dépôt poste ;
-            # ce qui est posté devient la mémoire du volet audio.
-            **_audio_deposit_settings(user, request.POST, inputs_by_port('enhancer', file)),
+            **settings_values,
         )
         file.record(ae, 'input_file')
         if not ae.file_size:
@@ -792,14 +792,16 @@ def audio_batch_create(request):
     if not items:
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
 
+    # Chaque fille naît par la cascade COMMUNE d'un dépôt (2026-10-28) : elle naissait sur les
+    # défauts du modèle, et le ▶ du lot devait lui reposter le volet. Lue AVANT de créer le lot :
+    # un réglage refusé n'en laisse pas un vide.
+    settings_values = _audio_deposit_settings(user, request.POST)
+
     batch_file = request.FILES.get('batch_file')  # re-lu après parsing (NameError avant 2026-08-03)
     if batch_file:
         batch_file.seek(0)
     batch = BatchAudioEnhancement.objects.create(user=user, total=len(items), batch_file=batch_file)
 
-    # Chaque fille naît par la cascade COMMUNE d'un dépôt (2026-10-28) : elle naissait sur les
-    # défauts du modèle, et le ▶ du lot devait lui reposter le volet.
-    settings_values = _audio_deposit_settings(user, request.POST)
     created_ids = []
     for i, item in enumerate(items):
         url_or_path = item['path']
@@ -825,11 +827,8 @@ audio_start_process = make_process_start_view(
 
 
 def _audio_reset_for(request):
-    import json as _json
-    try:
-        data = _json.loads(request.body) if request.body else {}
-    except Exception:
-        data = {}
+    from wama.common.utils.batch_views import read_settings_payload
+    data = read_settings_payload(request, _AUDIO_SCHEMA, [p['name'] for p in _AUDIO_SCHEMA])
 
     def _reset(ae):
         ae.progress = 0

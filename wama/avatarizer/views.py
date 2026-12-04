@@ -693,7 +693,12 @@ def batch_create(request):
         except InputRefused:
             avatar = None
         # La ligne POSTE ses réglages comme un dépôt : la cascade commune fait le reste.
-        values = new_avatar_settings(user, post={k: v for k, v in row.items() if k in _SETTING_NAMES})
+        try:
+            values = new_avatar_settings(user, post={k: v for k, v in row.items()
+                                                     if k in _SETTING_NAMES})
+        except ValueError as exc:        # un réglage de la ligne que le schéma ne peut pas appliquer
+            warnings.append(f"Ligne {row.get('line_num') or '?'} : {exc} — ignorée")
+            return None
         values['animation_model'] = _animation_model_or_auto(values.get('animation_model'))
         job = AvatarJob(
             **values,

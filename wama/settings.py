@@ -594,6 +594,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Permissions d'app (défense en profondeur) — après auth/messages (request.user requis).
     'wama.accounts.middleware.AppAccessMiddleware',
+    # Un réglage illisible se refuse en le disant (400), quelle que soit la vue qui l'a reçu.
+    'wama.common.middleware.SettingsRefusedMiddleware',
     # Captation générique des gestes (telecharge/supprime/relance) vers RunOutcome — évite ~30
     # retouches par app et les trous silencieux quand une app est ajoutée (WAMA_MEMORY.md §7bis).
     # EN DERNIER : il lit `resolver_match` et le code de statut, donc il doit voir la réponse

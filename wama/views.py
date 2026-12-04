@@ -496,8 +496,14 @@ def ai_chat_settings(request):
         data.pop('csrfmiddlewaretoken', None)
 
     from wama.common.utils.auto_model import is_auto, read_quality_intent
-    from wama.common.utils.param_schema import coerce_params
+    from wama.common.services.assistant_engine import assistant_settings
+    from wama.common.utils.param_schema import coerce_params, refuse_unreadable
     from wama.common.utils.user_settings import save_user_app_settings
+
+    # La porte commune d'un réglage reçu (2026-12-04) : une valeur illisible ou hors des choix
+    # déclarés est refusée en le disant (400), celle que le compte tient déjà n'est pas rejugée.
+    refuse_unreadable([p for p in PARAMS_JSON if p['name'] in USER_SETTINGS_DEFAULTS], data,
+                      assistant_settings(request.user))
 
     # Les numériques sont bornés par le SCHÉMA ; le curseur de qualité a son helper commun
     # (`read_quality_intent` : type `intent`, hors du champ de `coerce_params`) ; le modèle est
@@ -551,15 +557,8 @@ def ai_chat_settings(request):
             return JsonResponse({'error': f"Voix inconnue : {voice}"}, status=400)
         valeurs['voice_preset'] = voice
     # Un menu à choix DÉCLARÉS (`choices`, les sous-agents le 2026-10-29) : `coerce_params` ne borne
-    # que les nombres ; une valeur hors de la liste n'est jamais écrite — la règle de `user_settings`
-    # et de la porte des outils, par la même brique —, une valeur de la liste l'est.
-    from wama.common.utils.param_schema import invalid_choice_values
+    # que les nombres ; la valeur, jugée par la porte plus haut, s'écrit telle quelle.
     declared = [p for p in PARAMS_JSON if p.get('choices') and p['name'] in USER_SETTINGS_DEFAULTS]
-    refused = invalid_choice_values(declared, data)
-    if refused:
-        name, (values, valid) = next(iter(refused.items()))
-        return JsonResponse({'error': f"« {values[0]} » n'est pas un choix de {name} "
-                                      f"(choix : {', '.join(valid)})"}, status=400)
     valeurs.update({p['name']: str(data[p['name']]) for p in declared
                     if data.get(p['name']) not in (None, '')})
     if not valeurs:

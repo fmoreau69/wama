@@ -1681,55 +1681,168 @@ def emptied_values(schema, data) -> dict:
 
 
 # ── La PORTE d'un réglage reçu : refuser ce qu'aucune coercition ne rend applicable ──────────
-# `coerce_schema_values` TYPE et BORNE ; elle ne REFUSE rien. Trois cas ne se corrigent pas sans
-# mentir, et se refusent en nommant la valeur : un choix hors liste (`invalid_choice_values`), un
-# nombre hors de sa grille (`unapplicable_numeric_values`), un nombre ILLISIBLE — `coerce_params`
-# le remplacerait par le défaut en silence, alors que l'utilisateur a écrit autre chose.
-# Lue par la porte des outils (`tool_api.execute_tool`, qui composait les deux premiers à la main
-# jusqu'au 2026-10-12), le lancement d'un graphe du Studio, l'exécution d'une fonction et d'un
-# nœud intégré : UNE composition.
+# `coerce_schema_values` TYPE et BORNE ; elle ne REFUSE rien. Ce qui ne se corrige pas sans mentir
+# se refuse en nommant la valeur : un choix hors liste (`invalid_choice_values`), un nombre hors de
+# sa grille (`unapplicable_numeric_values`), une valeur ILLISIBLE pour son type (`_unreadable`) —
+# la coercition la remplacerait par le défaut, ou l'effacerait, en silence, alors que
+# l'utilisateur a écrit autre chose.
+# UNE composition, lue PARTOUT où un réglage arrive (2026-12-04, accord de Fabien : « on aligne
+# partout ») : les outils (`tool_api.execute_tool`), le Studio, l'exécution d'une fonction, et les
+# trois lectures communes des pages — la ⚙ d'une card et d'un lot (`batch_views.settings_from_values`),
+# le volet et toute naissance (`user_settings.check_posted`). Une vue qui n'attrape pas le refus
+# répond 400 en le disant (`middleware.SettingsRefusedMiddleware`).
 
-def schema_refusals(schema, data) -> dict:
+class SettingsRefused(ValueError):
+    """Des réglages reçus que le schéma ne peut pas appliquer — rien n'est écrit, rien n'est créé.
+    Le texte nomme chaque réglage par son libellé quand le schéma est donné ; `refusals` garde
+    `{nom: raison}`. Une `ValueError` : les vues qui rendent déjà 400 sur un refus d'app la rendent."""
+
+    def __init__(self, refusals: dict, schema=None):
+        self.refusals = dict(refusals)
+        super().__init__(f"réglage(s) refusé(s) — {describe_refusals(self.refusals, schema)}")
+
+
+#: Ce qu'un formulaire poste pour « décoché » — le pendant de `TRUTHY` ; tout autre texte n'est ni
+#: l'un ni l'autre, et se refuse.
+FALSY = ('', '0', 'false', 'off', 'non', 'no', 'none', 'null')
+
+
+def _readable_number(raw) -> bool:
+    """`raw` se lit-il comme un nombre FINI ? (`nan` et `inf` se convertissent, aucun réglage ne les
+    applique.)"""
+    import math
+    try:
+        return math.isfinite(float(raw))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _json_object(raw):
+    """L'objet d'un réglage composé — un dict, ou son JSON posté par un formulaire ; None sinon."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _unreadable(p, raw) -> str:
+    """Pourquoi `raw` (ni absent, ni vide) ne se lit pas comme une valeur du TYPE de ce réglage —
+    `''` quand il se lit."""
+    ptype = _pget(p, 'type')
+    if ptype in NUMERIC_TYPES:
+        return '' if isinstance(raw, bool) or _readable_number(raw) else f"{raw!r} n'est pas un nombre"
+    if ptype == 'toggle':
+        known = isinstance(raw, bool) or str(raw).strip().lower() in TRUTHY + FALSY
+        return '' if known else f"{raw!r} n'est ni oui ni non"
+    if ptype == 'date':
+        return ('' if not str(raw).strip() or _coerce_date(raw) is not None
+                else f"{raw!r} n'est pas une date (AAAA-MM-JJ)")
+    if ptype == 'mapping':
+        entries = _json_object(raw)
+        if entries is None:
+            return f"{raw!r} n'est pas une correspondance (clé : valeur)"
+        bad = [f'{key} : {value!r}' for key, value in entries.items()
+               if _pget(p, 'numeric_values') and value not in (None, '') and not _readable_number(value)]
+        return f"{', '.join(bad)} — un nombre est attendu" if bad else ''
+    if ptype == 'interval':
+        span = _json_object(raw)
+        if span is None:
+            return f"{raw!r} n'est pas une plage (low, high)"
+        bad = [f'{end} : {span[end]!r}' for end in ('low', 'high')
+               if span.get(end) not in (None, '') and not _readable_number(span[end])]
+        if bad:
+            return f"{', '.join(bad)} — un nombre est attendu"
+        variants, unit = _pget(p, 'variants'), _pget(p, 'unit')
+        units = {(v or {}).get('unit', unit) for v in (variants or {}).values()} | {unit}
+        if variants and span and str(span.get('unit') or unit) not in units:
+            return f"{span.get('unit')!r} n'est pas une unité de ce réglage ({', '.join(sorted(map(str, units)))})"
+    return ''
+
+
+def _same_value(p, posted, held) -> bool:
+    """La valeur reçue est-elle celle que l'on tient déjà ? En texte, en nombre, ou une fois lue par
+    le type du réglage (un formulaire poste `'282.157'`, un objet en JSON)."""
+    if posted == held or str(posted) == str(held):
+        return True
+    if _readable_number(posted) and _readable_number(held):
+        return abs(float(posted) - float(held)) < 1e-9
+    if _pget(p, 'type') in ('mapping', 'interval'):
+        return _json_object(posted) is not None and _json_object(posted) == _json_object(held)
+    return False
+
+
+def schema_refusals(schema, data, held=None) -> dict:
     """{nom: raison} de chaque valeur PRÉSENTE que le schéma refuse. Vide = tout est applicable.
 
     La grille se juge sur la valeur BORNÉE, comme la porte des outils l'a toujours fait : une
     valeur au-delà du maximum est ramenée au maximum (coercition), et c'est lui que la grille
-    juge — seul ce qu'aucune coercition ne rend applicable est refusé."""
+    juge — seul ce qu'aucune coercition ne rend applicable est refusé.
+
+    `held` : {nom: valeur déjà TENUE} (les réglages de la card, la préférence retenue, ce que le
+    fichier propose). On juge ce que l'utilisateur CHANGE, jamais une valeur déjà là : la ⚙ et le
+    volet postent tout ce qu'ils affichent, et 33 cards réelles portaient une valeur que le schéma
+    refuserait (mesuré le 2026-12-03 : la durée exacte d'un morceau repris, un ancien choix) — leur
+    ⚙ ne se serait plus enregistrée."""
+    held = held or {}
+    given = {}
+    for p in schema:
+        name = _pget(p, 'name')
+        if name not in data:
+            continue
+        if _pget(p, 'type') == 'multiselect':
+            # Un champ répété (`QueryDict`), ou le JSON du champ caché de la modale : la liste LUE.
+            value = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else data[name])
+            known = {str(v) for v in _coerce_list(held.get(name))} if held.get(name) else set()
+            value = [v for v in value if v not in known]
+        else:
+            value = data[name]
+        if value is None or value == '' or (name in held and _same_value(p, value, held[name])):
+            continue
+        given[name] = value
     out = {}
-    for name, (refused, valid) in invalid_choice_values(schema, data).items():
+    for name, (refused, valid) in invalid_choice_values(schema, given).items():
         out[name] = (f"{', '.join(map(repr, refused))} n'est pas un choix proposé "
                      f"(choix : {', '.join(valid)})")
     readable = []
     for p in schema:
         name = _pget(p, 'name')
-        if name in out or _pget(p, 'type') not in NUMERIC_TYPES:
+        if name in out or name not in given:
             continue
-        raw = data.get(name) if hasattr(data, 'get') else None
-        if raw is None or raw == '' or isinstance(raw, bool):
-            continue
-        try:
-            float(raw)
+        why = _unreadable(p, given[name])
+        if why:
+            out[name] = why
+        elif _pget(p, 'type') in NUMERIC_TYPES and not isinstance(given[name], bool):
             readable.append(name)
-        except (TypeError, ValueError):
-            out[name] = f"{raw!r} n'est pas un nombre"
-    bounded = coerce_params(schema, data)
+    bounded = coerce_params(schema, given)
     for name, (value, why) in unapplicable_numeric_values(
             schema, {n: bounded[n] for n in readable if n in bounded}).items():
         out[name] = f"{value!r} — {why}"
     return out
 
 
-def describe_refusals(refusals: dict) -> str:
-    """Une phrase par valeur refusée, dans l'ordre des noms — le texte d'une erreur montrée."""
-    return ' ; '.join(f"{name} : {why}" for name, why in sorted(refusals.items()))
+def describe_refusals(refusals: dict, schema=None) -> str:
+    """Une phrase par valeur refusée, dans l'ordre des noms — le texte d'une erreur montrée. Avec
+    `schema`, le réglage se nomme par son libellé, ce que la page affiche ; un outil garde le nom."""
+    labels = {_pget(p, 'name'): _pget(p, 'label') for p in schema or ()}
+    return ' ; '.join(f"{labels.get(name) or name} : {why}" for name, why in sorted(refusals.items()))
+
+
+def refuse_unreadable(schema, data, held=None) -> None:
+    """Lève `SettingsRefused` si `data` porte une valeur que le schéma refuse (`schema_refusals`)."""
+    refusals = schema_refusals(schema, data, held)
+    if refusals:
+        raise SettingsRefused(refusals, schema)
 
 
 def checked_values(schema, data) -> dict:
     """Les valeurs FOURNIES, refusées si le schéma les refuse, sinon typées et bornées — la porte
-    d'un réglage reçu (graphe du Studio, card, vue). Lève `ValueError` qui nomme chaque refus."""
+    d'un réglage reçu (graphe du Studio, fonction). Lève `SettingsRefused` (une `ValueError`), qui
+    nomme chaque refus par son nom de réglage."""
     refusals = schema_refusals(schema, data)
     if refusals:
-        raise ValueError(f"réglage(s) refusé(s) — {describe_refusals(refusals)}")
+        raise SettingsRefused(refusals)
     return coerce_schema_values(schema, data)
 
 

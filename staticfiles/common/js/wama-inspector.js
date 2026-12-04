@@ -1083,7 +1083,13 @@
       return fetch(cfg.saveGlobalUrl, {
         method: 'POST', body: JSON.stringify(values || {}),
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': _cookie('csrftoken') },
-      }).then(function (r) { return r.json(); });
+      }).then(function (r) {
+        return r.json().then(function (d) {
+          // Un réglage REFUSÉ (illisible, hors choix) se dit, comme à la ⚙ : rien n'est enregistré.
+          if (!r.ok && d && d.error && global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'error');
+          return d;
+        });
+      });
     }
     const saveGlobal = cfg.saveGlobal ||
       (cfg.saveGlobalUrl ? function () { return saveUserValues(panel.read()); } : null);

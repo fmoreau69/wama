@@ -146,6 +146,39 @@ def _panel_defaults(params, key, extra, stored_as):
             **{stored_as[name]: default for name, default in (extra or {}).items()}}
 
 
+def remembered_values(user, app, params, *, key=None, extra=None, domain=None) -> dict:
+    """{réglage: valeur} que ``user`` a POSÉS au volet de ``app`` — rien d'autre (aucun défaut)."""
+    from wama.common.utils.param_schema import panel_values_by_name
+    key, stored_as = _storage(app, params, key, extra, domain)
+    posed = _read(user, app, list(_panel_defaults(params, key, extra, stored_as)))
+    return panel_values_by_name(posed, params, key=key)
+
+
+def check_posted(user, app, params, post, *, key=None, extra=None, domain=None, context=None,
+                 inputs=None) -> None:
+    """Lève `SettingsRefused` si ce qu'un volet ou un dépôt POSTE porte une valeur que le schéma ne
+    peut pas appliquer (`param_schema.schema_refusals`) — elle naissait au défaut, sans le dire.
+
+    On juge ce que l'auteur CHANGE : une préférence déjà retenue, ou ce que le fichier reçu propose
+    (`inputs`, `input_proposals`), que le volet reposte telle quelle, passe. Un réglage hors de la
+    nature de l'élément (`context`) n'est pas un de ses réglages : il n'est pas jugé.
+
+    Lue par la mémoire du volet et par toute naissance ; une vue qui crée EN BOUCLE (un lot, un
+    fichier copié) l'appelle d'abord, pour ne rien laisser à moitié fait."""
+    if not post:
+        return
+    from wama.common.utils.param_schema import (_pget, refuse_unreadable, schema_refusals,
+                                                settings_outside_nature)
+    outside = settings_outside_nature(params, {**(context or {})})
+    judged = [p for p in params if _pget(p, 'name') not in outside]
+    if not schema_refusals(judged, post):
+        return                        # le cas courant : ni préférence ni fichier à lire
+    held = remembered_values(user, app, params, key=key, extra=extra, domain=domain)
+    if inputs:
+        held.update({name: p['value'] for name, p in input_proposals(params, inputs).items()})
+    refuse_unreadable(judged, post, held)
+
+
 def read_panel_settings(user, app, params, *, key=None, extra=None, clean=None,
                         domain=None) -> dict:
     """Les réglages du volet de ``user``, par NOM de param (ce que `WamaParams.render` attend),
@@ -189,7 +222,7 @@ class replayed_gesture:
 
 
 def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=None,
-                        domain=None, context=None) -> dict:
+                        domain=None, context=None, inputs=None) -> dict:
     """Garde comme préférences les réglages du volet présents dans `data` (par NOM), coercés par
     le schéma. Une clé absente n'écrase rien ; un nombre ou un interrupteur vide non plus.
     Rien n'est gardé pendant un geste REJOUÉ par un outil (`replayed_gesture`).
@@ -205,9 +238,13 @@ def save_panel_settings(user, app, params, data, *, key=None, extra=None, clean=
     poste toutes ses valeurs à chaque geste ; garder les défauts les figerait, et un défaut
     changé plus tard dans le schéma n'atteindrait plus personne (la base ne porte que ce que
     l'utilisateur a POSÉ — même règle que `param_schema.effective_settings`).
+    Une valeur ILLISIBLE lève `SettingsRefused` et rien n'est gardé (`check_posted`, 2026-12-04) ;
+    `inputs` : les fichiers du dépôt, dont ce qu'ils proposent n'est pas rejugé.
     Rend ce qui a été gardé, par clé de stockage."""
     if _REPLAYED_GESTURE.get():
         return {}
+    check_posted(user, app, params, data, key=key, extra=extra, domain=domain, context=context,
+                 inputs=inputs)
     from wama.common.utils.param_schema import (_pget, coerce_schema_values, emptied_values,
                                                 panel_prefs_from_post)
     key, stored_as = _storage(app, params, key, extra, domain)
@@ -364,7 +401,9 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
     `inputs` : `{port: fichier reçu}` (2026-10-29) — la couche PROPOSÉE D'APRÈS L'ENTRÉE
     (`input_proposals`, `Param.default_from`), entre les préférences du volet et ce qui est posté :
     un PDF sans texte coche l'OCR même si le volet le gardait décoché ; un choix POSTÉ l'emporte,
-    comme côté client (une valeur changée par l'utilisateur reste la sienne)."""
+    comme côté client (une valeur changée par l'utilisateur reste la sienne).
+    Une valeur postée ILLISIBLE lève `SettingsRefused` (`check_posted`, 2026-12-04) : l'élément ne
+    naît pas avec le défaut à la place de ce qu'on a écrit."""
     from wama.common.utils.param_schema import (_pget, coerce_schema_values, effective_settings,
                                                 emptied_values, invalid_choice_values,
                                                 panel_values_by_name)
@@ -374,14 +413,15 @@ def new_element_settings(user, app, params, model, *, post=None, context=None, k
     key, stored_as = _storage(app, params, key, extra, domain)
     posed = _read(user, app, list(_panel_defaults(params, key, extra, stored_as)))
     prefs = panel_values_by_name(posed, params, key=key)
+    check_posted(user, app, params, post, key=key, extra=extra, domain=domain, context=context,
+                 inputs=inputs)
     posted = ({**coerce_schema_values(params, post), **emptied_values(params, post)}
               if post is not None else {})
     proposed = {name: p['value'] for name, p in input_proposals(params, inputs).items()} if inputs else {}
     given = {**prefs, **proposed, **posted}
-    # Une valeur HORS des choix déclarés n'est jamais écrite — une préférence gardée avant qu'un
-    # choix ne soit retiré (le style « meeting » du describer, devenu un type de résumé), un POST
-    # périmé : le défaut joue. La règle de `batch_views.apply_item_settings` pour un élément
-    # existant, ici pour un élément qui naît (2026-10-18).
+    # Une PRÉFÉRENCE hors des choix déclarés n'est jamais écrite — gardée avant qu'un choix ne soit
+    # retiré (le style « meeting » du describer, devenu un type de résumé) : le défaut joue
+    # (2026-10-18). Ce que l'auteur POSTE de nouveau, lui, est refusé plus haut.
     for name in invalid_choice_values(params, given):
         given.pop(name)
     values = effective_settings(params, posees=given, preset=preset, contexte=context)
@@ -440,13 +480,17 @@ def make_panel_settings_views(app, params, *, key=None, extra=None, clean=None, 
 
     @require_POST
     def save_view(request):
+        from wama.common.utils.param_schema import SettingsRefused
         user = _user(request)
         try:
             data = _json.loads(request.body.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
             data = {}
-        save_panel_settings(user, app, params, data if isinstance(data, dict) else {},
-                            key=key, extra=extra, clean=clean, domain=domain)
+        try:
+            save_panel_settings(user, app, params, data if isinstance(data, dict) else {},
+                                key=key, extra=extra, clean=clean, domain=domain)
+        except SettingsRefused as refusal:
+            return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse(read_panel_settings(user, app, params, key=key, extra=extra,
                                                 domain=domain))
 

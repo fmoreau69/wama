@@ -96,6 +96,22 @@ class ABatchLineGivesItsFilesTest(TestCase):
         self.assertTrue(any(w.startswith('Ligne 1') for w in out['warnings']), out['warnings'])
         self.assertFalse(VoiceSynthesis.objects.filter(voice_reference__contains='999999').exists())
 
+    def test_a_line_whose_setting_cannot_be_read_is_dropped_and_says_why(self):
+        """2026-12-04 (Fabien) : the lot's own value took its place, with or without a word. One rule
+        for every app whose lot lines carry settings ; the other lines are created."""
+        from wama.accounts.permissions import DEFAULT_APP_ACCESS, GROUP_PREFIX
+        for app, route, option, created in (
+                ('imager', 'import_batch', '--steps', 'children_ids'),
+                ('synthesizer', 'batch_create', '--speed', 'synthesis_ids'),
+                ('composer', 'import_batch', '--duration', 'created')):
+            for role in (DEFAULT_APP_ACCESS.get(app) or {}).get('roles', []):
+                self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0])
+            with self.subTest(app=app):
+                out = self._post(f'{app}:{route}', f'-p "first" {option} beaucoup\n-p "second"\n')
+                self.assertEqual(1, len(out.get(created) or ()), out)
+                said = [w for w in out['warnings'] if w.startswith('Ligne 1')]
+                self.assertTrue(said and 'beaucoup' in said[0], out['warnings'])
+
     def test_the_avatarizer_line_reads_only_an_audio_its_author_can_read(self):
         """Its batch checked the confinement only : the audio of another account passed. It is now
         DESIGNATED like on the card — and a refused line is dropped with its reason, instead of a

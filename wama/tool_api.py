@@ -4536,7 +4536,11 @@ def _call_view(user, view, args=(), kwargs=None, *, url: str = '/', method: str 
     else:
         request = factory.post(url, data or {})
     request.user = user
-    response = view(request, *args, **(kwargs or {}))
+    from wama.common.utils.param_schema import SettingsRefused
+    try:
+        response = view(request, *args, **(kwargs or {}))
+    except SettingsRefused as refusal:   # une vue appelée sans middleware : `SettingsRefusedMiddleware`
+        return 400, {'error': str(refusal)}
     try:
         return (getattr(response, 'status_code', 500),
                 json.loads(getattr(response, 'content', b'').decode('utf-8')))

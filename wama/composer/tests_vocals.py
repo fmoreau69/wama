@@ -295,15 +295,12 @@ class TheSettingTravelsThroughTheRoutesTest(TestCase):
         self.assertEqual(200, response.status_code, response.content[:200])
         self.assertEqual('song', ComposerGeneration.objects.get(id=response.json()['id']).vocals)
 
-    def test_the_item_settings_keep_it_and_skip_an_unknown_one(self):
+    def test_the_item_settings_keep_it(self):
         from wama.composer.models import ComposerGeneration
         gen = ComposerGeneration.objects.create(user=get_user_model().objects.get(
             username='voice_me'), prompt='la mer', model='composer:musicgen-small')
         url = reverse('composer:update_settings', args=[gen.id])
         self.assertEqual(200, self.client.post(url, {'vocals': 'instrumental'}).status_code)
-        gen.refresh_from_db()
-        self.assertEqual('instrumental', gen.vocals)
-        self.assertEqual(200, self.client.post(url, {'vocals': 'karaoke'}).status_code)
         gen.refresh_from_db()
         self.assertEqual('instrumental', gen.vocals)
 

@@ -220,6 +220,7 @@ def index(request):
 @require_http_methods(["POST"])
 def create_generation(request):
     """Create a new image generation task (routes to appropriate handler based on mode)"""
+    from wama.common.utils.param_schema import SettingsRefused
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
 
     try:
@@ -251,6 +252,8 @@ def create_generation(request):
             response = handle_txt2img(request, user)
         return response
 
+    except SettingsRefused as refusal:       # un réglage illisible n'est pas une erreur du serveur
+        return JsonResponse({'error': str(refusal)}, status=400)
     except Exception as e:
         logger.error(f"Error creating generation: {str(e)}")
         return JsonResponse({'error': str(e)}, status=500)
@@ -405,6 +408,8 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     # la card quand une image et une consigne sont données (`_derived_mode`).
     from wama.common.utils.batch_parsers import (attach_line_inputs, line_file_inputs,
                                                  line_file_ports)
+    from wama.common.utils.param_schema import refuse_unreadable
+    guided = 'img2vid' if domain == 'video' else 'img2img'
     lines = []
     for n, p in enumerate(prompts, start=1):
         try:
@@ -413,11 +418,12 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
             # Le champ de chaque port : le lecteur commun (`register_port_fields`, apps.py ; le
             # port `reference_image` garde son champ homonyme).
             received, remote = line_file_inputs(user, app_label, files, model=ImageGeneration)
-        except ValueError as exc:        # `InputRefused` compris : une désignation refusée
+            refuse_unreadable(_born_schema(guided if files else mode), p)      # la porte commune
+            values = validate_prompt_config(p)
+        except ValueError as exc:        # une désignation (`InputRefused`) ou un réglage refusé
             warnings.append(f"Ligne {n} : {exc} — ignorée")
             continue
-        guided = 'img2vid' if domain == 'video' else 'img2img'
-        lines.append((validate_prompt_config(p), received, remote, guided if files else mode))
+        lines.append((values, received, remote, guided if files else mode))
     if not lines:
         return None, []
 

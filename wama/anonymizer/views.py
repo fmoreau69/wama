@@ -113,6 +113,9 @@ class IndexView(View):
                             from wama.common.utils.media_paths import designated_source, reference_or_copy
                             from wama.common.utils.provenance import kind_of
                             abs_src, src_rel = designated_source(path, user)   # InputRefused → failed[]
+                            # Réglages refusés → failed[], avant que rien ne soit copié.
+                            from wama.common.app_registry import category_of_path
+                            new_media_settings(user, post=post, nature=category_of_path(str(abs_src)))
                             # Déjà dans l'arbre de l'utilisateur → POINTÉ (2026-09-23).
                             dest, _rel = reference_or_copy(abs_src, 'anonymizer', user.id, 'input')
                             video_path = str(dest)
@@ -122,6 +125,8 @@ class IndexView(View):
                             video_path, user,
                             post=post,
                         )
+                        if not isinstance(media, dict):     # `process_media` rend son erreur en texte
+                            raise ValueError(media)
                         added.append(media)
                         # Provenance : la copie se souvient de sa ligne de lot (brique commune).
                         from wama.common.utils.provenance import record_origin, ref_for

@@ -7,7 +7,9 @@ a witness element built from its model and fields chosen from its schema — no 
 
   * the ⚙ modal's FormData AND the inspector's JSON both write the posted setting;
   * a post touches only what it carries;
-  * a value outside the model field's choices is ignored, never written.
+  * a value the schema cannot apply (outside the choices, not a number…) is turned down by its
+    name — 400, nothing written (2026-12-04, Fabien : it was replaced by the default, or ignored,
+    without a word) ; one the element already HOLDS is never judged again.
 """
 import json
 
@@ -90,6 +92,31 @@ def _writable_fields(model, schema):
     return out
 
 
+def _bad_value(p):
+    """What no setting of this type can read — None for a type that takes any text."""
+    from wama.common.utils.param_schema import NUMERIC_TYPES, choice_values
+    if p.get('type') in ('select', 'radio'):
+        return 'not-a-choice' if choice_values(p) else None
+    if p.get('type') in NUMERIC_TYPES:
+        return 'beaucoup'
+    return {'toggle': 'perhaps', 'date': 'yesterday', 'mapping': 'not json',
+            'interval': 'not json'}.get(p.get('type'))
+
+
+def _judged_fields(model, schema):
+    """Every element setting the door judges, with a value it cannot apply."""
+    columns = {f.name for f in model._meta.concrete_fields}
+    return [(p['name'], _bad_value(p)) for p in schema
+            if p.get('name') in columns and 'item' in (p.get('contexts') or ())
+            and _bad_value(p) is not None]
+
+
+def _choice_texts(model, schema):
+    """The settings of a closed list kept in a text column — which can hold a withdrawn choice."""
+    return [name for name, bad in _judged_fields(model, schema)
+            if bad == 'not-a-choice' and isinstance(model._meta.get_field(name), models.CharField)]
+
+
 def _posted(value):
     """A value as the ⚙ modal's FormData carries it."""
     if isinstance(value, (list, dict)):
@@ -147,22 +174,54 @@ class ItemSettingsRouteContractTest(TestCase):
             self.assertEqual(getattr(item, other[0]), other_before,
                              f'`{other[0]}` changed although it was not posted')
 
-    def test_a_value_outside_the_choices_is_ignored(self):
+    def test_a_value_the_schema_cannot_apply_is_named_and_nothing_is_written(self):
+        measured = set()
         for app, model, schema in _surfaces():
-            fields = _choice_fields(model, schema)
-            if not fields:
-                continue
-            with self.subTest(app=app):
-                user = self._login_for(app)
-                item = _instance(model, user)
-                name, _values = fields[0]
-                before = getattr(item, name)
-                r = self.client.post(reverse(f'{app}:update_settings', args=[item.pk]),
-                                     json.dumps({name: 'not-a-choice'}),
-                                     content_type='application/json')
-                self.assertEqual(200, r.status_code, r.content[:300])
-                item.refresh_from_db()
-                self.assertEqual(getattr(item, name), before, f'`{name}` took a value outside its choices')
+            good = _writable_fields(model, schema)
+            labels = {p['name']: p.get('label') or p['name'] for p in schema}
+            for name, bad in _judged_fields(model, schema):
+                with self.subTest(app=app, setting=name):
+                    item = _instance(model, self._login_for(app))
+                    before = _settings_of(item, model, schema)
+                    # A good value posted WITH it is not written either : all or nothing.
+                    other = next(((n, v) for n, values in good if n != name
+                                  for v in values if v != getattr(item, n)), None)
+                    r = self.client.post(reverse(f'{app}:update_settings', args=[item.pk]),
+                                         {**({other[0]: _posted(other[1])} if other else {}), name: bad})
+                    self.assertEqual(400, r.status_code, r.content[:300])
+                    self.assertIn(labels[name], r.json()['error'])
+                    self.assertEqual(before, _settings_of(item, model, schema))
+                    measured.add(app)
+        self.assertGreaterEqual(len(measured), 10, sorted(measured))
+
+    def test_a_value_the_element_already_holds_is_never_judged(self):
+        """The ⚙ posts all it shows : measured on 2026-12-03, 33 real cards held a value the schema
+        turns down (a withdrawn choice, the exact length of a song) — they must still be saved."""
+        measured = []
+        for app, model, schema in _surfaces():
+            for name in _choice_texts(model, schema):
+                with self.subTest(app=app, setting=name):
+                    item = _instance(model, self._login_for(app))
+                    model.objects.filter(pk=item.pk).update(**{name: 'old'})
+                    r = self.client.post(reverse(f'{app}:update_settings', args=[item.pk]), {name: 'old'})
+                    self.assertEqual(200, r.status_code, r.content[:300])
+                    measured.append(app)
+        self.assertGreaterEqual(len(set(measured)), 5, sorted(set(measured)))
+
+    def test_what_a_schema_proposes_always_passes_the_door(self):
+        """Every default and every choice of every declared schema, twins included : a form left as
+        it opens is never turned down."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import _pget, choice_values, declared_param_schemas, schema_refusals
+        seen = 0
+        for app in APP_CATALOG:
+            for name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
+                for p in schema:
+                    for value in [_pget(p, 'default'), *choice_values(p)]:
+                        with self.subTest(app=app, schema=name, setting=_pget(p, 'name'), value=value):
+                            self.assertEqual({}, schema_refusals([p], {_pget(p, 'name'): value}))
+                        seen += 1
+        self.assertGreater(seen, 200)
 
 
 #: Texts an app refuses to empty — the INPUT of the work itself, kept when posted empty. The gap :
@@ -348,7 +407,8 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
     def _compare(self, pick_fields, payload_for, must_write):
         """Every setting the batch ⚙ can post, one at a time, on both routes. Returns the
         measured (app, setting) pairs and the exemptions that are no longer needed.
-        `must_write`: a setting the element route does not write is not a measure (skipped)."""
+        `must_write`: a setting the element route does not write is not a measure (skipped) ;
+        without it, the element route must TURN DOWN the payload (400, nothing written)."""
         measured, diverging = [], {}
         for app, model, schema, route in _batch_surfaces():
             if route is None:
@@ -361,6 +421,8 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
                     app, model, schema, route, payload_for(model, name, values))
                 if must_write and item_outcome[1] == before:
                     continue
+                if not must_write:
+                    self.assertEqual((400, before), item_outcome, f'{app}.{name}')
                 measured.append((app, name))
                 if any(outcome != item_outcome for outcome in daughter_outcomes):
                     diverging.setdefault(app, []).append(
@@ -385,10 +447,31 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
                          'apps with batches where NO setting could be compared')
         self.assertEqual([], needless, 'exemptions no longer needed — remove them')
 
-    def test_a_value_the_item_route_ignores_is_ignored_by_the_batch(self):
+    def test_a_value_the_item_route_turns_down_is_turned_down_by_the_batch(self):
         measured, _needless = self._compare(
-            _choice_fields, lambda model, name, values: {name: 'not-a-choice'}, must_write=False)
-        self.assertGreaterEqual(len({app for app, _name in measured}), 3, measured)
+            _judged_fields, lambda model, name, bad: {name: bad}, must_write=False)
+        with_batches = {a for a, _m, _s, route in _batch_surfaces() if route}
+        self.assertEqual(sorted(with_batches), sorted({app for app, _name in measured}))
+
+    def test_what_every_daughter_already_holds_is_never_judged(self):
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        measured = []
+        for app, model, schema, route in _batch_surfaces():
+            names = [n for n in _choice_texts(model, schema) if n in _batch_postable(schema)]
+            if not names or route is None:
+                continue
+            with self.subTest(app=app, setting=names[0]):
+                lot, daughters = _lot_de(model, self._login_for(app), 2)
+                held = model.objects.filter(pk__in=[d.pk for d in daughters])
+                held.update(**{names[0]: 'old'})
+                url = reverse(route, args=[lot.pk])
+                self.assertEqual(200, self.client.post(url, {names[0]: 'old'}).status_code)
+                # Counter-proof : held by ONE of them only, it is a change for the other.
+                model.objects.filter(pk=daughters[0].pk).update(
+                    **{names[0]: model._meta.get_field(names[0]).get_default()})
+                self.assertEqual(400, self.client.post(url, {names[0]: 'old'}).status_code)
+            measured.append(app)
+        self.assertGreaterEqual(len(measured), 5, measured)
 
     def test_every_batch_modal_opens_from_what_its_daughters_share(self):
         """`fillFromBatch` (MODES_QUEUE_UX §5ter, 2026-11-03) : une ⚙ de lot qui s'ouvre ailleurs —

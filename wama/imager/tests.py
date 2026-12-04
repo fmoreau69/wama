@@ -412,11 +412,13 @@ class VideoSettingsTakenIntoAccountTest(LotImagerMixin, TestCase):
         rep = self.client.post(reverse('imager:create'), {'generation_mode': 'txt2vid', 'prompt': 'a lighthouse'})
         self.assertEqual(rep.json()['generation_id'], rep.json()['id'])
 
-    def test_an_image_format_posted_for_a_video_is_ignored(self):
+    def test_an_image_format_posted_for_a_video_is_turned_down_by_its_name(self):
+        """It was ignored in silence until 2026-12-04 (Fabien : an unreadable value is SAID)."""
         rep = self.client.post(reverse('imager:create'), {
             'generation_mode': 'txt2vid', 'prompt': 'a lighthouse', 'output_format': 'webp'})
-        gen = ImageGeneration.objects.get(id=rep.json()['generation_id'])
-        self.assertEqual('original', gen.output_format)
+        self.assertEqual(400, rep.status_code, rep.content[:200])
+        self.assertIn('webp', rep.json()['error'])
+        self.assertFalse(ImageGeneration.objects.filter(prompt='a lighthouse').exists())
 
     def test_each_domain_offers_its_own_formats_and_never_an_audio_one(self):
         from wama.imager.params import IMAGE_PARAMS, VIDEO_PARAMS

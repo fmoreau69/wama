@@ -239,6 +239,11 @@ class ChoixDuModeleTest(TestCase):
         from wama.common.services.assistant_engine import assistant_settings
         self._regler(quality_intent=140)
         self.assertEqual(100, assistant_settings(self.user)['quality_intent'])
+        # Illisible, il est refusé en le disant et rien ne bouge (2026-12-04).
+        answer = self._regler(quality_intent='beaucoup')
+        self.assertEqual(400, answer.status_code)
+        self.assertIn('beaucoup', answer.json()['error'])
+        self.assertEqual(100, assistant_settings(self.user)['quality_intent'])
 
 
 class AvatarPersistantTest(TestCase):

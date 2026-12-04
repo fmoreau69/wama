@@ -59,7 +59,7 @@ def default_reset(progress_field: str = 'progress') -> dict:
     return {(progress_field if key == 'progress' else key): value for key, value in DEFAULT_RESET.items()}
 
 
-def read_settings_payload(request, schema=None, schema_names=(), list_names=()):
+def read_settings_payload(request, schema=None, schema_names=(), list_names=(), held=None):
     """Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
 
     `list_names` : les champs HORS schéma qui sont une liste (`replace_own`) — gardés entiers ; un
@@ -76,6 +76,8 @@ def read_settings_payload(request, schema=None, schema_names=(), list_names=()):
     retirée : elle ne se lisait pas du schéma, et les jumelles la perdaient.
     Un réglage posté hors de la NATURE de l'élément est retiré (`settings_outside_nature`,
     2026-11-19) : la ⚙ et le volet le cachent, leur lecture le poste.
+    Une valeur ILLISIBLE lève `SettingsRefused` (une `ValueError`, 400) — sauf celle que l'élément
+    tient déjà (`held`, `held_settings`) : cf. `settings_from_values`.
     """
     if (request.content_type or '').startswith('application/json'):
         try:
@@ -92,29 +94,54 @@ def read_settings_payload(request, schema=None, schema_names=(), list_names=()):
                                      if _pget(p, 'type') == 'multiselect'}
     data = {k: (v if k in lists else (v[0] if v else '')) if isinstance(v, list) else v
             for k, v in data.items()}
-    return settings_from_values(data, schema, schema_names)
+    return settings_from_values(data, schema, schema_names, held)
 
 
-def settings_from_values(data: dict, schema=None, schema_names=()) -> dict:
+def held_settings(items, schema) -> dict:
+    """{nom: valeur} des réglages du schéma que TOUS ces éléments tiennent déjà — une card, ou les
+    filles d'un lot (sa ⚙ ne montre que ce qu'elles partagent). Ce que la porte ne rejuge pas."""
+    from wama.common.utils.param_schema import _pget
+    from wama.common.services.revisions import OPTIONS_CONTAINER
+
+    def value_of(item, name):
+        if hasattr(item, name):
+            return getattr(item, name)
+        container = getattr(item, OPTIONS_CONTAINER, None)     # un réglage sans colonne (jumelle)
+        return container.get(name) if isinstance(container, dict) else None
+
+    held = {}
+    for name in (_pget(p, 'name') for p in schema or ()):
+        values = [value_of(item, name) for item in items] if name else []
+        if values and all(v == values[0] for v in values):
+            held[name] = values[0]
+    return held
+
+
+def settings_from_values(data: dict, schema=None, schema_names=(), held=None) -> dict:
     """La lecture des réglages une fois REÇUS — d'une requête (`read_settings_payload`) ou d'ailleurs
     (les `params` d'un nœud du Studio, `make_batch_views._write_outside_request`) : coercés selon le
     schéma, retirés s'ils sortent de la NATURE de l'élément, un champ de `schema_names` laissé vide
     retiré sauf si son TYPE fait du vide une valeur (`param_schema.emptied_values`). Une lecture :
     la seconde, écrite dans la fabrique, n'avait pas la règle de nature (revérification du
-    2026-11-19)."""
+    2026-11-19).
+
+    Une valeur que le schéma ne peut pas appliquer lève `SettingsRefused` en la nommant, et rien
+    n'est écrit (2026-12-04) : elle était remplacée par le défaut — ou effacée, une date — sans le
+    dire. `held` : ce que l'élément tient déjà, jamais rejugé (`param_schema.schema_refusals`)."""
     emptied = {}
     if schema:
+        from wama.common.utils.param_schema import refuse_unreadable, settings_outside_nature
+        # Ce qui sort de la NATURE de l'élément n'est pas un de ses réglages (2026-11-19) : la ⚙ et
+        # le volet le cachent, leur lecture le poste quand même. Retiré AVANT de juger.
+        outside = settings_outside_nature(schema, data)
+        data = {k: v for k, v in data.items() if k not in outside}
+        refuse_unreadable(schema, data, held)
         try:
             from wama.common.utils.param_schema import coerce_schema_values, emptied_values
             emptied = emptied_values(schema, data)
             data = {**data, **coerce_schema_values(schema, data), **emptied}
         except Exception:
             pass    # schéma inexploitable : les données brutes restent (comportement d'avant)
-        # Ce qui sort de la NATURE de l'élément n'est pas un de ses réglages (2026-11-19) : la ⚙ et
-        # le volet le cachent, leur lecture le poste quand même.
-        from wama.common.utils.param_schema import settings_outside_nature
-        outside = settings_outside_nature(schema, data)
-        data = {k: v for k, v in data.items() if k not in outside}
     names = set(schema_names or ()) - set(emptied)
     return {k: v for k, v in data.items() if not (v == '' and k in names)}
 
@@ -854,7 +881,10 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         b = _batch_edit(request, pk)
         if task is None and task_for is None:
             return JsonResponse({'error': 'aucune tâche déclarée pour ce lot'}, status=400)
-        reset = start_reset_for(request) if start_reset_for is not None else start_reset
+        try:
+            reset = start_reset_for(request) if start_reset_for is not None else start_reset
+        except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
+            return JsonResponse({'error': str(refusal)}, status=400)
         started = []
         for item in _members(request, b):
             if start_only_pending and getattr(item, 'status', '') != 'PENDING':
@@ -875,7 +905,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         item_schema = _schema_of(item)
         names = tuple(p.get('name') for p in (item_schema or [])
                       if isinstance(p, dict) and p.get('name'))
-        return read_settings_payload(request, item_schema, names)
+        return read_settings_payload(request, item_schema, names,
+                                     held=held_settings([item], item_schema))
 
     def _write_one(item, data):
         """Pose `data` sur UN élément, sans sauver — LA règle de réglage de l'app : sa fonction
@@ -903,7 +934,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         `_write_one`."""
         item_schema = schema(item) if callable(schema) else schema
         names = {p.get('name') for p in (item_schema or []) if isinstance(p, dict)}
-        return _write_one(item, settings_from_values(dict(data), item_schema, names))
+        return _write_one(item, settings_from_values(dict(data), item_schema, names,
+                                                     held_settings([item], item_schema)))
 
     if (caller == owner or caller.startswith(owner + '.')) and '.tests' not in caller:
         _SETTINGS_WRITERS[work_model] = _write_outside_request
@@ -933,7 +965,10 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         for item in _members(request, b):
             if item.pk in skip or getattr(item, 'status', '') == 'RUNNING':
                 continue
-            data = dict(data_for(item))
+            try:
+                data = dict(data_for(item))
+            except ValueError as refusal:      # une valeur illisible (`settings_from_values`)
+                return None, JsonResponse({'error': str(refusal)}, status=400)
             # Ce que la card AJOUTE à son pipeline voyage dans la charge utile (`card_pipelines`,
             # ROUTE §10.6 3.2bis marche 2) : il ne s'écrit pas comme un réglage. Il reste celui de
             # la fille quand le geste garde ses valeurs personnalisées et qu'elle s'en écarte.
@@ -1022,8 +1057,13 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
     @require_POST
     def batch_update(request, pk):
         b = _batch_edit(request, pk, trace='regle')
-        shared = (None if callable(schema)
-                  else read_settings_payload(request, schema, schema_names))
+        try:
+            # Ce que TOUTES les filles tiennent : sa ⚙ le remontre et le reposte, on ne le rejuge pas.
+            shared = (None if callable(schema) else read_settings_payload(
+                request, schema, schema_names,
+                held=held_settings(list(_members(request, b)), schema)))
+        except ValueError as refusal:
+            return JsonResponse({'error': str(refusal)}, status=400)
         scope, replace = _gesture(request, batch_settings.KEEP_OWN)
         written, refusal = _apply_to_elements(
             request, b, lambda item: _settings_only(

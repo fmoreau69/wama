@@ -15,8 +15,13 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
+# Loaded HERE, not in the tests : the arguments of the creation tools are the card's ports, read from
+# the catalogue when the module loads — after the switch to the test base it is empty, and this file
+# failed when it ran alone (avatarizer, 2026-12-04).
+from wama import tool_api  # noqa: F401
 from wama.common.services import conformity_checker as checker
 from wama.common.utils import user_settings
+from wama.common.utils.param_schema import SettingsRefused
 
 #: A schema of three settings, all on the panel — `gif_fps` has no column on the plain model.
 SCHEMA = [
@@ -83,9 +88,35 @@ class NewElementSettingsTest(TestCase):
         # A preference remembered before a choice was withdrawn falls back to the default…
         user_settings.save_user_app_settings(self.user, self.app, {'s': 'meeting'})
         self.assertEqual('detailed', born()['style'])
-        # …and so does a stale POST; a valid one is taken.
+        # …the panel that posts it back changed nothing : the default too ; a valid one is taken.
         self.assertEqual('detailed', born(post={'style': 'meeting'})['style'])
         self.assertEqual('short', born(post={'style': 'short'})['style'])
+        # What the author GIVES and the schema cannot apply is turned down, by its name.
+        for post in ({'style': 'novel'}, {'quality': 'beaucoup'}):
+            with self.subTest(post=post), self.assertRaises(SettingsRefused) as caught:
+                born(post=post)
+            self.assertEqual(set(post), set(caught.exception.refusals))
+
+    def test_the_panel_memory_turns_down_what_it_cannot_apply_and_keeps_nothing(self):
+        user_settings.save_panel_settings(self.user, self.app, SCHEMA, {'quality': '70'})
+        with self.assertRaises(SettingsRefused):
+            user_settings.save_panel_settings(self.user, self.app, SCHEMA,
+                                              {'flip': 'true', 'quality': 'beaucoup'})
+        kept = user_settings.read_panel_settings(self.user, self.app, SCHEMA)
+        self.assertEqual((70, False), (kept['quality'], kept['flip']), 'all or nothing')
+
+    def test_what_the_deposited_file_proposes_is_never_judged(self):
+        """The length of a song taken up again (247.3 s) is off the grid of the setting (5 s)."""
+        schema = [{'name': 'length', 'type': 'range', 'min': 5, 'max': 600, 'step': 5, 'default': 210,
+                   'dom_id': 'l', 'contexts': ['panel', 'item'],
+                   'default_from': {'port': 'any', 'property': 'duration'}}]
+        born = lambda **kw: user_settings.new_element_settings(  # noqa: E731
+            self.user, self.app, schema, _model('length'), post={'length': '247.3'}, **kw)
+        with mock.patch.object(user_settings, 'input_proposals',
+                               return_value={'length': {'value': 247.3}}):
+            self.assertEqual(247.3, born(inputs={'any': 'song.wav'})['length'])
+        with self.assertRaises(SettingsRefused):
+            born()
 
     def test_a_preset_sits_between_the_schema_defaults_and_what_is_given(self):
         model = _model('quality', 'flip')
@@ -575,6 +606,46 @@ class ToolsAreBornLikeACardDepositTest(TestCase):
                 element = django_apps.get_model(app, model_name).objects.get(pk=out['item_id'])
                 self.assertEqual(value, getattr(element, name),
                                  f'{tool} : the element does not carry what its birth returned')
+
+
+class ADepositIsTurnedDownWholeTest(TestCase):
+    """The deposit of every app's card, through its own route : a value the schema cannot apply is
+    named (400) and NOTHING is created (2026-12-04 — the card was born with the default, silently).
+    The form posted is the one the creation tool gives that route ; only its bad value is ours."""
+
+    setUp = ToolsAreBornLikeACardDepositTest.setUp
+    tearDown = ToolsAreBornLikeACardDepositTest.tearDown
+    _call = ToolsAreBornLikeACardDepositTest._call
+
+    def test_nothing_is_created_by_a_deposit_whose_setting_cannot_be_read(self):
+        from django.apps import apps as django_apps
+        from django.urls import reverse
+
+        from wama import tool_api as T
+        from wama.common.utils.param_schema import NUMERIC_TYPES, schema_for_app
+        self.client.force_login(self.user)
+        for app, tool, kwargs, _birth, model_name, *_ in TOOL_BIRTHS:
+            seen = []
+            with mock.patch.object(T, '_poster_vue', side_effect=lambda user, a, route, args, data=None: (
+                    seen.append((route, data)), (400, {}))[1]):
+                T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool))
+            (route, form), = seen
+            schema = [p if isinstance(p, dict) else p.to_dict() for p in schema_for_app(app)]
+            name = next((p['name'] for p in schema if p['type'] in NUMERIC_TYPES
+                         and 'panel' in (p.get('contexts') or ())), None)
+            bad = {name: 'beaucoup'} if name else {next(
+                p['name'] for p in schema if p['type'] == 'toggle'): 'perhaps'}
+            model = django_apps.get_model(app, model_name)
+            with self.subTest(app=app, posted=bad), \
+                    mock.patch('celery.app.task.Task.apply_async', return_value=mock.Mock(id='no-task')):
+                before = model.objects.count()
+                r = self.client.post(reverse(f'{app}:{route}'), {**form, **bad})
+                self.assertEqual(400, r.status_code, r.content[:300])
+                self.assertIn('refusé', r.json()['error'])
+                self.assertEqual(before, model.objects.count())
+                # Counter-proof : the same form without it creates the element.
+                r = self.client.post(reverse(f'{app}:{route}'), form)
+                self.assertEqual((200, before + 1), (r.status_code, model.objects.count()), r.content[:300])
 
 
 class AComposedSettingIsBornWholeTest(TestCase):

@@ -69,11 +69,15 @@ def parse_batch_file(
         # Une référence (-r) ne choisit plus de modèle ici : « basculer sur MusicGen Melody » était
         # un nom de modèle en dur (retiré le 2026-11-06). Le modèle qui la reprend se juge à la
         # création, sur ce que le catalogue déclare (`views.import_batch`, `accepts_input`).
-        try:
-            duration = float(it['options']['duration'])
-            given['duration'] = duration
-        except (KeyError, ValueError, TypeError):
-            duration = default_duration
+        duration = default_duration
+        if it['options'].get('duration') not in (None, ''):
+            # Illisible, elle était remplacée par celle du lot sans un mot : la ligne le dit désormais,
+            # dès l'aperçu. Lisible, la porte commune la juge à la création.
+            try:
+                given['duration'] = duration = float(it['options']['duration'])
+            except (ValueError, TypeError):
+                warnings.append(f"Ligne {it['line_num']} : durée illisible « {it['options']['duration']} », ignorée")
+                continue
         duration = clamp_duration(duration)
         # Nom de sortie : explicite (-o / colonne output) sinon laissé vide —
         # apply_indexed_output_names() le remplit via <fichier_batch>_NN.wav.

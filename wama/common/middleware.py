@@ -92,6 +92,29 @@ class SecureCookiesOnHttpsMiddleware:
         return response
 
 
+class SettingsRefusedMiddleware:
+    """Des réglages que le schéma ne peut pas appliquer (`param_schema.SettingsRefused`) : 400, avec
+    la phrase qui les nomme — pour TOUTE vue qui laisse monter le refus (les dépôts et les lots des
+    apps, leurs jumelles générées, une app à venir), sans une ligne dans chacune (2026-12-04).
+
+    Le refus se lève avant toute création (`user_settings.check_posted`) : il n'y a rien à défaire.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        from django.http import JsonResponse
+
+        from .utils.param_schema import SettingsRefused
+        if isinstance(exception, SettingsRefused):
+            return JsonResponse({'error': str(exception)}, status=400)
+        return None
+
+
 class RunOutcomeCaptureMiddleware:
     """Enregistre telecharge / supprime / relance depuis les routes de file, sans code par app."""
 

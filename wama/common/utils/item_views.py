@@ -614,7 +614,7 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
 
     @require_POST
     def update_settings(request, pk):
-        from wama.common.utils.batch_views import (columns_changed, columns_snapshot,
+        from wama.common.utils.batch_views import (columns_changed, columns_snapshot, held_settings,
                                                    read_settings_payload)
         from wama.common.utils.scoping import editable_or_404
         user = get_user(request)
@@ -631,9 +631,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             if not received and received.refusal:
                 return JsonResponse({'error': received.refusal}, status=400)
         before = columns_snapshot(item)               # en cours compris : seules les colonnes changées
-        data = read_settings_payload(request, schema, names)
-        data.pop(settings_file, None)                 # le fichier passe par `received_inputs` seul
         try:
+            # Une valeur illisible est refusée (400) ; celle que la card tient déjà, jamais rejugée.
+            data = read_settings_payload(request, schema, names, held=held_settings([item], schema))
+            data.pop(settings_file, None)             # le fichier passe par `received_inputs` seul
             (item_settings or found['write'])(item, data)
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)

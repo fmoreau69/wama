@@ -5835,6 +5835,27 @@ aligné sur le fonctionnement de WAMA, universel, commun et portable à tous les
   d'un graphe (AVANT dispatch), l'exécution d'une fonction (`FunctionSpec.call_params`, pure ou
   rattachée), d'un nœud intégré (ses interrupteurs arrivaient en `'1'`/`''`), et le moteur de vue du
   monde Data (`wama_data/view.apply`).
+  **Étendue aux réglages d'une card le 2026-12-04** (Fabien : « Ok pour le refus des valeurs illisibles,
+  on aligne partout ») — un nombre, un choix, un interrupteur, une date, une table ou une plage que le
+  schéma ne peut pas lire y était remplacé par le défaut, ou effacé, sans un mot. `refuse_unreadable`
+  lève `SettingsRefused` (le réglage nommé par son LIBELLÉ) et rien n'est écrit ni créé :
+  - ⚙ d'un élément et d'un lot, « lancer avec ces réglages », écrivain hors requête
+    (`batch_views.settings_from_values`) ; volet retenu et NAISSANCE (`user_settings.check_posted`, lue
+    par `save_panel_settings` et `new_element_settings`) ; réglages de l'assistant ;
+  - une LIGNE de lot refusée est écartée avec son motif, les autres naissent ;
+  - une vue n'écrit rien pour le dire : `SettingsRefusedMiddleware` rend 400 `{error}` pour toute vue
+    qui laisse monter le refus — app réelle, jumelle, app à venir. Une vue appelée par un outil n'a pas
+    de middleware : `tool_api._call_view` fait de même.
+  - **On ne juge que ce que l'utilisateur CHANGE** (`held`) : la valeur que la card tient déjà, celle que
+    toutes les filles d'un lot partagent, la préférence retenue, ce que le fichier propose passent
+    toujours — mesuré le 03/12, 33 cards réelles tenaient une valeur que la porte refuserait (un choix
+    retiré, la durée exacte d'un morceau repris), leur ⚙ ne se serait plus enregistrée. Le vide passe ;
+    un dépassement de min/max reste ramené à la borne ; un réglage hors de la nature n'est pas jugé.
+  - Gardes sur toute la flotte, aucune app nommée : `tests_item_settings_contract` (élément, lot, valeur
+    tenue, tout ce qu'un schéma propose), `tests_birth_settings` (dépôt de chaque app, mémoire du volet).
+  - ⏳ Hors de là : les vues de réglages du Lab (`cam_analyzer`) n'empruntent pas encore la brique commune
+    (marche R3). Et la boucle de lot d'une jumelle juge avant de copier à sa prochaine régénération (le
+    refus, lui, y est déjà : il vient du commun).
 - **Règle 5** : le porteur des valeurs reste les `params` du nœud ; l'ex-`extra_params_spec` de
   l'avatarizer est un `Param` (son avatar est une ENTRÉE de la card, pas un réglage de l'app : il reste
   propre au nœud tant que le nœud ne lit pas son port image).
@@ -7411,10 +7432,8 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   l'ignoraient aussi et que rien ne lisait, sont retirées (`REMOVAL_LEDGER` R279). Garde :
 >   `tests_status_ui.test_no_app_script_decides_alone_what_is_in_flight`. ⏳ Reste : la PLACE DU
 >   MODÈLE à côté de chaque étape — Fabien, 03/12 : « je verrai à l'usage et je te redis », à lui
->   rappeler en fin de session. ⏳ Et le refus d'une valeur ILLISIBLE (`param_schema.
->   schema_refusals` : choix inconnu, nombre hors grille, texte à la place d'un nombre) n'est pas
->   dans les routes communes de réglages (`batch_views`, `user_settings`) ni dans le générateur :
->   `coerce_params` y remplace la valeur par le défaut sans le dire.
+>   rappeler en fin de session. ✅ **2026-12-04** (Fabien : « on aligne partout ») : une valeur
+>   ILLISIBLE est refusée par toute voie d'un réglage — §10.6 3.3bis, règle 4, « Étendue ».
 > - **L'adaptateur unique de l'état montré** : `AppPipeline.shown_state(item)`. L'élément reste
 >   la vérité de ce qui est EN VOL (`RUNNING` / `AWAITING_RESOURCES`, posés par le lanceur avant
 >   toute ligne) ; hors de ces deux états, dès qu'un process a tourné, c'est l'état DÉDUIT des

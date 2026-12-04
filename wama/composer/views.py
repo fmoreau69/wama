@@ -150,13 +150,13 @@ def designated_cover(user, model, paths: dict, app: str = 'composer') -> list:
     return received
 
 
-def _remember_settings(user, post):
+def _remember_settings(user, post, inputs=None):
     """Ce que le volet a posté devient la mémoire du volet (`save_panel_settings`) — APRÈS la
     validation : un modèle refusé ne doit pas devenir la préférence qui ferait échouer les
-    dépôts suivants."""
+    dépôts suivants. `inputs` : le morceau repris, dont la durée proposée n'est pas rejugée."""
     from wama.common.utils.user_settings import save_panel_settings
     from wama.composer.params import PARAMS_JSON
-    save_panel_settings(user, 'composer', PARAMS_JSON, post)
+    save_panel_settings(user, 'composer', PARAMS_JSON, post, inputs=inputs)
 
 
 def _reset_for_relaunch(gen, only=None):
@@ -365,9 +365,30 @@ def generate(request):
     prompt = posted_text(request, 'composer', 'prompt', role='prompt')
     posted_lyrics = posted_text(request, 'composer', 'lyrics', role='travail')
 
-    # Réglages : la cascade COMMUNE (défauts du schéma ← réglages de l'auteur ← le POST), puis les
-    # règles du composer (`composer_rules`) ; le modèle est validé.
-    settings_values = composer_rules(new_generation_settings(user, post=request.POST))
+    # Le MORCEAU À REPRENDRE (cover) — ports de TRAVAIL depuis le 2026-10-03 (décision de Fabien) :
+    # l'audio de MusicGen Melody (`work_audio`) et la partition de YuE2 (`work_score`). Chacun est
+    # reçu sous le nom de son PORT, téléversé ou DÉSIGNÉ (brique `received_inputs` : une
+    # désignation se POINTE), et rangé dans son champ — les champs, des données stockées, gardent
+    # leur nom (`melody_reference`, `reference_score`).
+    # Reçus AVANT la création (2026-10-13) : une désignation REFUSÉE (fichier d'un autre) était
+    # ignorée en silence — la card naissait sans le morceau, sans un mot. Elle refuse désormais
+    # l'ajout avec son motif, comme l'imager et l'avatarizer, et rien n'est créé.
+    from wama.common.utils.media_paths import received_inputs
+    covers = []
+    for port, _what in COVER_PORTS:
+        received = received_inputs(request, user, 'composer', field=port)
+        if received:
+            covers.append((port, received[0]))
+        elif received.refusal:
+            return JsonResponse({'error': received.refusal}, status=400)
+
+    # Réglages : la cascade COMMUNE (défauts du schéma ← réglages de l'auteur ← ce que le morceau à
+    # reprendre PROPOSE — `default_from` : sa durée, 2026-10-29 — ← le POST), puis les règles du
+    # composer (`composer_rules`) ; le modèle est validé. Un réglage POSTÉ l'emporte toujours ;
+    # illisible, il est refusé en le disant (2026-12-04).
+    from wama.common.utils.user_settings import inputs_by_port
+    inputs = inputs_by_port('composer', *(received for _port, received in covers))
+    settings_values = composer_rules(new_generation_settings(user, post=request.POST, inputs=inputs))
     # Les paroles SÉPARÉES de la description (`vocals.separate_lyrics`) ; elles deviennent le
     # `.txt` de leur port une fois la génération créée, plus bas.
     prompt, lyrics = vocals.separate_lyrics(prompt, posted_lyrics or settings_values.get('lyrics', ''))
@@ -376,31 +397,18 @@ def generate(request):
     if not is_valid(model_id):
         return JsonResponse({'error': 'Modèle invalide'}, status=400)
 
-    # Le MORCEAU À REPRENDRE (cover) — ports de TRAVAIL depuis le 2026-10-03 (décision de Fabien) :
-    # l'audio de MusicGen Melody (`work_audio`) et la partition de YuE2 (`work_score`). Chacun est
-    # reçu sous le nom de son PORT, téléversé ou DÉSIGNÉ (brique `received_inputs` : une
-    # désignation se POINTE), et rangé dans son champ — les champs, des données stockées, gardent
-    # leur nom (`melody_reference`, `reference_score`). Joint si le modèle le DÉCLARE (un « auto »
-    # le fera tirer parmi ceux qui le consomment).
-    # Reçus AVANT la création (2026-10-13) : une désignation REFUSÉE (fichier d'un autre) était
-    # ignorée en silence — la card naissait sans le morceau, sans un mot. Elle refuse désormais
-    # l'ajout avec son motif, comme l'imager et l'avatarizer, et rien n'est créé.
-    from wama.common.utils.media_paths import received_inputs
-    # « Le modèle le déclare » s'entend AU SEIN DU PIPELINE : l'audio d'un cover est aussi joint
-    # pour un modèle qui en suivra la partition extraite (`accepts_input`, 2026-10-03).
+    # Le morceau à reprendre est joint si le modèle le DÉCLARE (un « auto » le fera tirer parmi ceux
+    # qui le consomment) — AU SEIN DU PIPELINE : l'audio d'un cover est aussi joint pour un modèle
+    # qui en suivra la partition extraite (`accepts_input`, 2026-10-03).
     from wama.common.utils.port_fields import port_field
     # Un morceau posté sur un port que le modèle ne prend pas est REFUSÉ avec son motif
     # (`cover_refusal`, « jamais ignoré en silence ») : la card l'écartait sans un mot jusqu'au
     # 2026-11-26, l'outil de l'assistant le refusait — une règle, celle de la card.
     joined = []
-    for port, _what in COVER_PORTS:
-        received = received_inputs(request, user, 'composer', field=port)
-        if received and (refusal := cover_refusal(model_id, port)):
+    for port, received in covers:
+        if refusal := cover_refusal(model_id, port):
             return JsonResponse({'error': refusal}, status=400)
-        if received:
-            joined.append((received[0], port_field(ComposerGeneration, port)))
-        elif received.refusal:
-            return JsonResponse({'error': received.refusal}, status=400)
+        joined.append((received, port_field(ComposerGeneration, port)))
     # Un FICHIER de paroles versé sur leur port (2026-12-01, « on peut fournir un fichier de paroles
     # en entrée ») : gardé tel quel, son texte devient le cache ; il prime sur un texte tapé — la
     # règle de toute card (un document versé sur le port de contenu prime).
@@ -423,15 +431,6 @@ def generate(request):
             return JsonResponse({'error': "Paroles en double : données en texte et en fichier. "
                                           "Gardez l'un des deux."}, status=400)
 
-    # Le morceau à reprendre PROPOSE ses réglages (`default_from` : sa durée, 2026-10-29) — la
-    # naissance refaite avec lui ; le modèle, déjà choisi pour juger les ports, reste celui-là. Un
-    # réglage POSTÉ l'emporte toujours (la card le lit déjà côté navigateur).
-    from wama.common.utils.user_settings import inputs_by_port
-    inputs = inputs_by_port('composer', *(received for received, _ in joined))
-    if inputs:
-        proposed = composer_rules(new_generation_settings(user, post=request.POST, inputs=inputs))
-        settings_values.update({k: v for k, v in proposed.items() if k != 'model'})
-
     gen = ComposerGeneration.objects.create(
         **settings_values,
         user=user,
@@ -441,7 +440,7 @@ def generate(request):
     )
 
     # Ce que le volet a posté devient la mémoire des prochaines générations.
-    _remember_settings(user, request.POST)
+    _remember_settings(user, request.POST, inputs)
 
     for received, field in joined:
         received.assign(gen, field)
@@ -573,7 +572,11 @@ def _batch_line(user, post, task_data, default_model, default_duration, warnings
     inputs = inputs_by_port('composer', *received.values())
     if inputs and 'duration' not in given:
         line_post.pop('duration')       # le morceau repris propose sa durée (`default_from`)
-    values = composer_rules(new_generation_settings(user, post=line_post, inputs=inputs))
+    try:
+        values = composer_rules(new_generation_settings(user, post=line_post, inputs=inputs))
+    except ValueError as exc:            # un réglage de la ligne que le schéma ne peut pas appliquer
+        warnings.append(f"Ligne {task_data.get('line_num') or '?'} : {exc} — ignorée")
+        return None
     return task_data, values, received, remote
 
 
@@ -588,16 +591,16 @@ def import_batch(request):
 
     # Chaque génération du lot naît par la cascade COMMUNE ; une ligne qui précise son modèle ou sa
     # durée les impose, sinon ceux du lot (`default_model` / `default_duration`), sinon la cascade.
-    base = new_generation_settings(user, post=request.POST)
-    base.pop('prompt', None)
-    default_model = normalize(request.POST.get('default_model') or base.get('model'))
+    # Ceux du lot sont des réglages POSTÉS : la porte commune les juge comme tels (2026-12-04 — une
+    # durée illisible y était remplacée sans le dire).
+    lot_post = request.POST.dict()
+    for name in ('model', 'duration'):
+        if lot_post.get(f'default_{name}'):
+            lot_post[name] = lot_post[f'default_{name}']
+    base = composer_rules(new_generation_settings(user, post=lot_post))
+    default_model, default_duration = base['model'], base['duration']
     if not is_valid(default_model):
-        default_model = normalize(base.get('model'))
-    try:
-        default_duration = clamp_duration(float(request.POST.get('default_duration')
-                                                or base.get('duration')))
-    except (ValueError, TypeError):
-        default_duration = clamp_duration(base.get('duration'))
+        return JsonResponse({'error': 'Modèle invalide'}, status=400)
 
     # Save batch file temporarily to parse it
     from django.conf import settings
@@ -763,14 +766,11 @@ def _apply_generation_settings(gen, data):
     if not is_valid(model_id):
         raise ValueError('Modèle invalide')
     gen.model = model_id
-    try:
-        gen.duration = clamp_duration(float(data.get('duration', gen.duration)))
-    except (ValueError, TypeError):
-        pass                    # durée illisible : celle de l'élément reste
+    if data.get('duration') not in (None, ''):     # lisible : la porte commune l'a jugée avant
+        gen.duration = clamp_duration(float(data['duration']))
     if str(data.get('quality_intent', '')) != '':
         gen.quality_intent = _intent_posted(data)
-    # Voix : une valeur hors de ses choix est IGNORÉE (contrat commun des routes de réglages,
-    # `tests_item_settings_contract`) — jamais écrite.
+    # Voix : une valeur hors de ses choix n'est jamais écrite (refusée en amont par la porte commune).
     if data.get('vocals') in vocals.VALUES:
         gen.vocals = data['vocals']
     # Paroles de la card (2026-10-04) : posées, corrigées ou EFFACÉES (le vide d'un texte est une
@@ -795,7 +795,7 @@ def _apply_generation_settings(gen, data):
     if data.get('output_quality'):
         gen.output_quality = data['output_quality']
     # Les AUTRES réglages du schéma, colonnes sans règle propre (la case « Partition complète »…),
-    # par la brique commune — valeur hors choix ignorée. Écrits champ par champ, ils étaient tous à
+    # par la brique commune. Écrits champ par champ, ils étaient tous à
     # recopier ici : `extract_parts` (2026-10-16) ne l'avait pas été, la case cochée dans la modale
     # ⚙ revenait à « non » et le process `parts` ne jouait pas (vécu sur #849, 2026-10-19).
     from wama.common.utils.batch_views import apply_item_settings
