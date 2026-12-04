@@ -210,6 +210,8 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
         Retenu sur l'instance (2026-10-13) : la card le lit deux fois (`_transcript_card.html`),
         soit deux requêtes par card de la file. Chaque rendu de card (page, rafraîchissement) lit
         une instance neuve, donc un compte à jour."""
+        if getattr(self, 'version_shown', None):       # une version porte ses lignes, pas la base
+            return len({row.speaker_id for row in self.segments.all() if row.speaker_id})
         return self.segments.exclude(speaker_id='').values('speaker_id').distinct().count()
 
     @property

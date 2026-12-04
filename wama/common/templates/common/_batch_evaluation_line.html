@@ -17,6 +17,7 @@ classement entre corpus différents ne voudrait rien dire.
           title="{{ m.model_label }} — {{ m.items }} élément{{ m.items|pluralize }} mesuré{{ m.items|pluralize }}">
         {{ m.model_label }}
         <strong>{% if m.primary_percent is not None %}{{ m.primary_percent|floatformat:1 }} %{% else %}—{% endif %}</strong>
+        {% if m.spread %}<span class="wama-batch-evaluation-spread" title="Le taux est celui du dernier passage. Sur les {{ m.spread.passes }} derniers passages aux mêmes réglages : de {{ m.spread.low|floatformat:1 }} à {{ m.spread.high|floatformat:1 }} %{% if m.spread.deviation is not None %}, écart-type {{ m.spread.deviation|floatformat:1 }}{% endif %} ; {% if m.spread.same_conditions %}mêmes conditions (machine, librairies, quantification){% else %}conditions différentes (machine, librairies ou quantification){% endif %}.">{{ m.spread.low|floatformat:1 }}–{{ m.spread.high|floatformat:1 }}{% if m.spread.deviation is not None %} ±{{ m.spread.deviation|floatformat:1 }}{% endif %} · {{ m.spread.passes }} passages</span>{% endif %}
     </span>
     {% endfor %}
     <span class="wama-batch-evaluation-count">{{ ev.evaluated_items }}/{{ ev.total_items }} mesuré{{ ev.evaluated_items|pluralize }} · {{ ev.primary|upper }}</span>

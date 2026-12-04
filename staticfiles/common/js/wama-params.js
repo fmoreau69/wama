@@ -3554,10 +3554,14 @@
       const choice = restart && modal.querySelector('.wama-keep-version');
       const box = choice && choice.querySelector('input');
       if (!box || !box.checked) { doSave(modal, host, data, restart); return; }
+      // Le temps de la copie, un second clic garderait une seconde version.
+      const button = modal.querySelector('.save-and-restart-btn');
+      button.disabled = true;
       WamaCardVersions.keep(choice._coords).then(function () {
         box.checked = false;
+        button.disabled = false;
         doSave(modal, host, data, restart);
-      }, function () {});
+      }, function () { button.disabled = false; });
     }
 
     function build(data) {

@@ -3001,6 +3001,12 @@
         "target": "melody_reference"
       },
       "item_model": "ComposerGeneration",
+      "linked_files": {
+        "stems_index": {
+          "files": "wama.composer.tasks.stem_paths",
+          "restored": "wama.composer.tasks.derive_stem_cards"
+        }
+      },
       "model_spec": {
         "batch": {
           "link_batch_field": "batch",

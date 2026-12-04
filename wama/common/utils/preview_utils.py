@@ -1012,12 +1012,15 @@ def _version_evaluation_face(app_name, instance, asked):
                                                         version_evaluation)
     if not has_reference(app_name, instance):
         return {}
-    meta = {'key': 'evaluation', 'label': 'Évaluation', 'icon': 'fa-scale-balanced'}
     measure = version_evaluation(app_name, instance) if asked else None
-    return {'evaluation': (meta, {'name': 'Évaluation', 'mime_type': 'text/plain',
-                                  'content': (evaluation_text(measure) if measure else
-                                              "Ce résultat ne se mesure pas contre la référence."),
-                                  'evaluation': measure})}
+    return _evaluation(measure, evaluation_text(measure) if measure else
+                       "Ce résultat ne se mesure pas contre la référence.")
+
+
+def _evaluation(measure, text) -> dict:
+    return {'evaluation': ({'key': 'evaluation', 'label': 'Évaluation', 'icon': 'fa-scale-balanced'},
+                           {'name': 'Évaluation', 'mime_type': 'text/plain', 'content': text,
+                            'evaluation': measure})}
 
 
 def _evaluation_face(app_name, instance):
@@ -1032,11 +1035,7 @@ def _evaluation_face(app_name, instance):
     un onglet de la modale propre du transcriber."""
     from wama.common.services.result_evaluation import evaluation_text, item_evaluation
     measure = item_evaluation(app_name, instance)
-    if not measure:
-        return {}
-    return {'evaluation': ({'key': 'evaluation', 'label': 'Évaluation', 'icon': 'fa-scale-balanced'},
-                           {'name': 'Évaluation', 'mime_type': 'text/plain',
-                            'content': evaluation_text(measure), 'evaluation': measure})}
+    return _evaluation(measure, evaluation_text(measure)) if measure else {}
 
 
 def _downloads(app_name, instance, ready) -> list:
@@ -1053,8 +1052,10 @@ def _downloads(app_name, instance, ready) -> list:
         url = reverse(f'{app_name}:download', args=[instance.pk])
     except NoReverseMatch:
         return []
+    version = getattr(instance, 'version_shown', None)
+    at = f'&version={version.number}' if version else ''
     return [{'value': e['value'], 'label': str(e['label']), 'icon': e['icon'],
-             'url': f"{url}?format={e['value']}"}
+             'url': f"{url}?format={e['value']}{at}"}
             for e in entries_for_app(app_name, available_formats(app_name, instance))]
 
 
@@ -1262,7 +1263,7 @@ def unified_preview(request, app_name: str, pk: int):
     if refusal is not None:
         return refusal
     # `?version=N` (2026-12-03) : la card telle qu'elle était. Ce qui AGIT sur la card ou ne parle que
-    # de son état présent n'y est pas : Pendant, téléchargements, marques, pages d'édition.
+    # de son état présent n'y est pas : Pendant, marques, pages d'édition.
     instance, refusal = at_version(request, app_name, instance)
     if refusal is not None:
         return refusal
@@ -1299,7 +1300,7 @@ def unified_preview(request, app_name: str, pk: int):
             logger.warning(f"Preview {app_name}/{pk} : face Évaluation indisponible : {exc}")
             after = {}
         try:
-            downloads = _downloads(app_name, instance, has_output and not version)
+            downloads = _downloads(app_name, instance, has_output)
         except Exception as exc:
             logger.warning(f"Preview {app_name}/{pk} : téléchargements indisponibles : {exc}")
             downloads = []

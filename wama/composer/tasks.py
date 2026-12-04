@@ -428,7 +428,6 @@ def _separate(gen, ctx):
     import tempfile
     from django.conf import settings
     from wama.common.backends.manager import backend_for_key
-    from wama.common.utils.derived_cards import derive_cards
     from wama.common.utils.midi_score import instrument_label as stem_label
     from wama.common.utils.model_keys import model_id
     from .utils.model_choice import stem_separator
@@ -476,13 +475,7 @@ def _separate(gen, ctx):
     finally:
         shutil.rmtree(work, ignore_errors=True)       # le dossier jetable que la glu a créé
 
-    # Une piste est une COPIE de la card (la remise à zéro du ⧉, sa ligne nommée d'après elle —
-    # `derived_cards` les lit à la déclaration de lot de l'app), sans ce que la source avait de
-    # propre au mélange : elle ne se sépare pas à son tour, son cover ne reprend pas une refusion
-    # qu'elle n'a pas (2026-11-18), et son audio est un fichier (pas l'adresse d'où venait le mélange).
-    cards = derive_cards(gen, parts, field='melody_reference',
-                         reset_fields={'separate_stems': False, 'cover_from_remix': False,
-                                       'source_url': ''})
+    cards = derive_stem_cards(gen, parts)
     index = {'model': separator_key,
              'stems': [{'stem': stem, 'label': stem_label(stem), 'path': rel, 'card': card.pk}
                        for (stem, rel), card in zip(parts, cards)]}
@@ -574,6 +567,27 @@ def stem_files(gen) -> list:
         return []
     return [s for s in stems if s.get('stem') and s.get('path')
             and os.path.isfile(os.path.join(settings.MEDIA_ROOT, s['path']))]
+
+
+def stem_paths(gen) -> list:
+    """Les chemins des pistes séparées de `gen` — ce qu'une VERSION pointe (`revisions.link_files`)."""
+    return [s['path'] for s in stem_files(gen)]
+
+
+def derive_stem_cards(gen, parts=None) -> list:
+    """Les cards des pistes de `gen` : `parts` (`[(piste, fichier)]`) au sortir d'une séparation, celles de son
+    index quand une version est reprise.
+
+    Une piste est une COPIE de la card (la remise à zéro du ⧉, sa ligne nommée d'après elle —
+    `derived_cards` les lit à la déclaration de lot de l'app), sans ce que la source avait de propre au
+    mélange : elle ne se sépare pas à son tour, son cover ne reprend pas une refusion qu'elle n'a pas
+    (2026-11-18), et son audio est un fichier (pas l'adresse d'où venait le mélange)."""
+    from wama.common.utils.derived_cards import derive_cards
+    if parts is None:
+        parts = [(s['stem'], s['path']) for s in stem_files(gen)]
+    return derive_cards(gen, parts, field='melody_reference',
+                        reset_fields={'separate_stems': False, 'cover_from_remix': False,
+                                      'source_url': ''}) if parts else []
 
 
 def stem_tracks(gen):

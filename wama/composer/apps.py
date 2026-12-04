@@ -90,3 +90,8 @@ class ComposerConfig(AppConfig):
         keep_outputs('composer',
                      fields=tuple(ComposerGeneration.SCORE_FIELDS)
                      + ('parts_score', 'rendered_parts_score', 'rendered_score', 'reference_score'))
+        # Une version désigne aussi les PISTES de sa séparation : chacune est l'entrée d'une card dérivée, la
+        # sortie de la card n'en est que l'index (2026-12-04).
+        from wama.common.services.revisions import link_files
+        link_files('composer', 'stems_index', files='wama.composer.tasks.stem_paths',
+                   restored='wama.composer.tasks.derive_stem_cards')

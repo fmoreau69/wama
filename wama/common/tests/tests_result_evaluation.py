@@ -244,6 +244,82 @@ class BatchComparisonTest(_WitnessSurface):
         self.assertFalse(evaluation.batch_evaluation(SURFACE, [good, bad, other])['comparable'],
                          'different references: ranking them would compare different corpora')
 
+    def _relaunch(self, item, prompt, conditions=None, **settings):
+        """One more pass of the witness card: its result, its measure, its revision — as the skeleton does."""
+        from unittest import mock
+
+        from wama.common.services.revisions import record_revision
+        item.prompt = prompt
+        for name, value in settings.items():
+            setattr(item, name, value)
+        item.save()
+        with mock.patch('wama.common.services.revisions._conditions', return_value=conditions):
+            record_revision(SURFACE, item, output_fields=['prompt'], working=True, settings=settings,
+                            measures=evaluation.measured(evaluation.evaluate(SURFACE, item)))
+
+    def _spread_of(self, items):
+        return evaluation.batch_evaluation(SURFACE, items)['models'][0]['spread']
+
+    def test_the_rate_is_the_last_pass_and_the_spread_says_how_much_it_moves(self):
+        """Decision of 2026-12-02: the line shows the LAST pass; a range from two passes, a standard
+        deviation from three; only passes that ask the same thing of the same model count."""
+        here = {'hardware': 'A'}
+        item = self._item('un b c d')
+        self._relaunch(item, 'un b c d', here, duration=10)
+        evaluation.attach_reference(SURFACE, [item], self._upload('a b c d'))      # the pass receives its measure
+        self.assertIsNone(self._spread_of([item]), 'a single pass has no spread')
+
+        self._relaunch(item, 'un deux c d', here, duration=10)
+        summary = evaluation.batch_evaluation(SURFACE, [item])
+        self.assertEqual(50.0, summary['models'][0]['primary_percent'], 'the last pass')
+        self.assertEqual({'passes': 2, 'low': 25.0, 'high': 50.0, 'deviation': None, 'same_conditions': True},
+                         self._spread_of([item]))
+        self._relaunch(item, 'a b c d', {'hardware': 'B'}, duration=10)
+        self.assertEqual({'passes': 3, 'low': 0.0, 'high': 50.0, 'deviation': 25.0, 'same_conditions': False},
+                         self._spread_of([item]))
+
+        # A card of the same configuration that ran once: the corpus was measured once.
+        once = self._item('a b c d')
+        evaluation.attach_reference(SURFACE, [once], self._upload('a b c d'))
+        self.assertIsNone(self._spread_of([item, once]))
+        # Other settings, then another reference: passes of something else.
+        self._relaunch(item, 'un b c d', here, duration=20)
+        self.assertIsNone(self._spread_of([item]))
+        self._relaunch(item, 'un b c d', here, duration=20)
+        self.assertEqual(2, self._spread_of([item])['passes'])
+        evaluation.attach_reference(SURFACE, [item], self._upload('a b c'))
+        self.assertIsNone(self._spread_of([item]))
+
+    def test_the_line_of_the_batch_writes_the_spread_only_where_there_is_one(self):
+        from django.template.loader import render_to_string
+        model = {'model_label': 'M', 'items': 1, 'primary_percent': 12.3, 'spread': None}
+        page = lambda **over: render_to_string('common/_batch_evaluation_line.html', {'batch_info': {'evaluation': {
+            'primary': 'wer', 'primary_label': 'WER', 'comparable': True, 'evaluated_items': 1, 'total_items': 1,
+            'models': [{**model, **over}]}}})
+        self.assertNotIn('passages', page())
+        shown = page(spread={'passes': 3, 'low': 11.8, 'high': 12.9, 'deviation': 0.6, 'same_conditions': False})
+        self.assertIn('3 passages</span>', shown)
+        self.assertIn('conditions différentes', shown)
+
+    def test_the_conditions_of_a_pass_are_read_where_they_are_declared(self):
+        """Machine, engine libraries, quantization — the pass of a remote model, or without any, has none."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama.common.services.pass_conditions import conditions_of
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='composer:witness', name='W', extra_info={'quantization': 'Q8_0'})
+        with mock.patch('wama.common.backends.manager.backend_for_key',
+                        return_value=SimpleNamespace(REQUIRED_PACKAGES=['django', 'not_installed_here'])):
+            found = conditions_of(['composer:witness', ''])
+        import django
+        self.assertEqual({'django': django.__version__}, {k: v for k, v in found['libraries'].items()})
+        self.assertEqual({'composer:witness': 'Q8_0'}, found['quantization'])
+        self.assertTrue(found['hardware'])
+        with mock.patch('wama.model_manager.services.cloud_models.is_cloud_key', return_value=True):
+            self.assertEqual({}, conditions_of(['albert:witness']))
+        self.assertEqual({}, conditions_of([]))
+
     def test_a_batch_without_any_measure_has_no_summary(self):
         self.assertIsNone(evaluation.batch_evaluation(SURFACE, [self._item()]))
 

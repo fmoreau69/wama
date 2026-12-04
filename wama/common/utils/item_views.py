@@ -560,6 +560,20 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         from wama.common.utils.scoping import visible_or_404
         from wama.common.utils.batch_common import link_row_of
         item = visible_or_404(work_model, get_user(request), pk=pk)        # LECTURE
+        # `?version=N` : ce que la card donnait à cette version, par la même vue (2026-12-04).
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.preview_utils import at_version
+        item, absent = at_version(request, DetailRegistry.surface_of(work_model) or app_id, item)
+        if absent is not None:
+            return absent
+        version = getattr(item, 'version_shown', None)
+
+        def served_as(name):
+            """Le nom du fichier servi : celui de la card, `_vN` quand on en télécharge une version."""
+            if version is None:
+                return name
+            path = Path(name)
+            return f'{path.stem}_v{version.number}{path.suffix}'
         # Une SORTIE D'ÉTAPE (`?output=<champ>`, 2026-11-19 — le menu ⬇ de la card) : seulement un
         # champ que le pipeline de l'élément déclare comme sortie et que le disque porte
         # (`export_formats.step_outputs`) — jamais un champ que l'adresse nommerait.
@@ -577,8 +591,8 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                 return JsonResponse({'error': f"Ce fichier ne se rend pas en « {fmt} »"}, status=422)
             name, data = served
             if isinstance(data, bytes):
-                return attachment(data, Path(name).suffix.lstrip('.'), Path(name).stem)
-            return FileResponse(open(data, 'rb'), as_attachment=True, filename=name)
+                return attachment(data, Path(name).suffix.lstrip('.'), Path(served_as(name)).stem)
+            return FileResponse(open(data, 'rb'), as_attachment=True, filename=served_as(name))
         # Sa ligne de lot, comme un élément lu par `batch_elements` : le nom déclaré d'une entrée
         # peut s'y lire (synthesizer, composer : `output_filename` de la ligne).
         item.batch_link = link_row_of(item)
@@ -596,15 +610,16 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             if not archive.entries:
                 return JsonResponse({'error': 'Rien à télécharger'}, status=404)
             return FileResponse(archive.zip(), as_attachment=True,
-                                filename=f'{export_stem(work_model, item, declared)}_{content}.zip')
+                                filename=served_as(f'{export_stem(work_model, item, declared)}_{content}.zip'))
         archive = ResultArchive()
         archive.add_elements(work_model, [item], request, declared)
         if not archive.entries:
             return JsonResponse({'error': 'Aucun résultat à télécharger'}, status=404)
         if len(archive.entries) > 1:
             return FileResponse(archive.zip(), as_attachment=True,
-                                filename=f'{export_stem(work_model, item, declared)}.zip')
+                                filename=served_as(f'{export_stem(work_model, item, declared)}.zip'))
         name, data = archive.entries[0]
+        name = served_as(name)
         if isinstance(data, Path):
             return FileResponse(open(data, 'rb'), as_attachment=True, filename=name)
         response = HttpResponse(data, content_type=mimetypes.guess_type(name)[0]

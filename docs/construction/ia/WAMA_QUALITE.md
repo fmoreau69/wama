@@ -855,15 +855,19 @@ dans la preview commune une lecture par le service de vocalisation, un bouton à
   plus besoin (musique, effets sonores : vérité nulle, matrice §3). Second usage : calibrer M4
   (CLAP) et M5 contre l'humain (§1).
 
-### M9 — Auto-consistance ⏳
+### M9 — Auto-consistance 🔄
 - **Mesure** : le **même** modèle, rejoué avec d'autres graines, températures ou paramètres ; la
   variance des sorties (M1/M2 entre les passes) est une **instabilité**, indépendante de toute
   référence. Pour l'ASR, deux passes à paramètres différents suffisent à alimenter M1
   (`TRANSCRIBER_CORRECTION.md §8.3` : « même modèle à paramètres différents »).
 - **Ne dit pas** : si la sortie est bonne — un modèle peut être stablement faux.
 - **Coût** : k inférences par item.
-- **Code** : rien de dédié ; `bench` accepte `runs` pour la génération de texte (le débit, pas la
-  variance des sorties).
+- **Code** : ✅ 2026-12-04, la dispersion du SCORE dans un lot d'évaluation : chaque passage garde sa mesure
+  et ses conditions (`ItemRevision.measures`, `conditions`), la ligne du lot dit l'étendue dès deux passages
+  comparables — même référence, même protocole, mêmes réglages, même consigne — et l'écart type dès trois,
+  en nommant répétabilité ou reproductibilité selon que les conditions ont changé
+  (`result_evaluation._spread`). ⏳ La dispersion des SORTIES, la courbe par modèle, la fiche du modèle.
+  `bench` accepte `runs` pour la génération de texte (le débit, pas la variance des sorties).
 - 📜 **Précisé le 2026-11-12 (idée de Fabien) : DEUX notes, RÉPÉTABILITÉ et REPRODUCTIBILITÉ**, au
   sens de la métrologie (VIM, ISO 5725 : mêmes conditions / conditions changées ; l'ACM, en 2020,
   dit repeatability / reproducibility / replicability selon l'équipe et les artefacts) :

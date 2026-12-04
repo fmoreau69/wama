@@ -403,6 +403,7 @@
             changed: function (number) {
               showVersion(card, String(version || '') === String(number) ? '' : version);
             },
+            restored: function () { rereadCard(card); },
           });
         }
         if (infoSection) infoSection.style.display = '';
@@ -811,13 +812,25 @@
     });
     const db = $(ids.deselect);
     if (db) db.addEventListener('click', deselect);
-    // Une version vient d'être gardée (menu, modale) : la card inspectée la montre aussitôt.
+    // La card est REDEMANDÉE au serveur et reste choisie : son résultat et ses réglages ont changé.
+    function rereadCard(card) {
+      const holder = card.closest('[data-card-url]');
+      const fetched = holder && global.WamaApp && WamaApp.fetchCard
+        ? WamaApp.fetchCard(holder.dataset.cardUrl, card.dataset.id) : Promise.resolve(null);
+      fetched.then(function (fresh) {
+        if (fresh && card.isConnected) { card.replaceWith(fresh); card = fresh; }
+        if (String(itemId) === String(card.dataset.id)) selectItem(itemId, card);
+      });
+    }
+
+    // Une version vient d'être gardée (menu, modale, lot) : la card inspectée la montre aussitôt — dans son
+    // état PRÉSENT, l'aperçu avec les infos, même si on en regardait une autre.
     document.addEventListener('wama:card-versions', function (e) {
       const card = itemId != null && Array.prototype.filter.call(
         qc.querySelectorAll(CARD_SEL + '[data-id="' + itemId + '"]'),
         function (c) { return c.classList.contains(HL); })[0];
       const at = card && global.WamaShare && WamaShare.coordonnees(card);
-      if (at && at.surface === e.detail.surface && at.pk === e.detail.pk) fillDetail(card);
+      if (at && at.surface === e.detail.surface && e.detail.pks.indexOf(at.pk) >= 0) showVersion(card, '');
     });
 
     // La visionneuse refermée sur une AUTRE card que celle d'où on l'a ouverte la désigne

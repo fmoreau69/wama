@@ -393,6 +393,31 @@ class StemSeparationTest(_InputProcessCase):
                          (index['model'], {s['card'] for s in index['stems']}))
         self.assertEqual(SEPARATOR, process_runs.line(gen, 'separate').model_key)
 
+    def test_a_version_points_its_stems_without_copying_them_and_gives_them_back(self):
+        """2026-12-04: the stems are the inputs of other cards, the output of this one is their index. The
+        next separation would have erased those of a kept version (`revisions.link_files`)."""
+        from wama.common.services import revisions
+        from wama.composer.tasks import stem_paths
+        gen = self._run(separate_stems=True, melody_reference=self._cover())
+        first = stem_paths(gen)
+        self.assertEqual(2, len(first))
+        kept = revisions.keep_version('composer', gen).number
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING')
+        gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='separate')
+        second = stem_paths(gen)
+        self.assertFalse(set(first) & set(second))
+        on_disk = lambda paths: [(Path(self.tmp) / rel).is_file() for rel in paths]
+        self.assertEqual([True, True], on_disk(first), 'the stems of the version left with the relaunch')
+        self.assertEqual(sorted(first), sorted(stem_paths(revisions.item_at('composer', gen, kept))))
+
+        revisions.restore_version('composer', gen, kept)
+        gen = ComposerGeneration.objects.get(pk=gen.pk)
+        self.assertEqual(sorted(first), sorted(stem_paths(gen)))
+        self.assertEqual(sorted(first), sorted(c.melody_reference.name for c in self._stems(gen).values()))
+        self.assertEqual([False, False], on_disk(second), 'nothing names them any more')
+        revisions.delete_version('composer', gen, kept)
+        self.assertEqual([True, True], on_disk(first), 'the cards still play them')
+
     def _real_audio(self, gen):
         """The cover and its two stems as REAL signals (the stub separator writes stand-ins) : the
         cover is voice + drums, stereo ; each stem is its part alone."""

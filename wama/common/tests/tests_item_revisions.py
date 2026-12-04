@@ -234,7 +234,8 @@ class VersionsInThePanelTest(SimpleTestCase):
         from django.conf import settings
         from py_mini_racer import MiniRacer
         self.v8 = MiniRacer()
-        self.v8.eval('var window = {};')
+        self.v8.eval('var window = {WamaApp: {escapeHtml: '
+                     's => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")}};')
         self.v8.eval((Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-card-versions.js')
                      .read_text(encoding='utf-8'))
 
@@ -248,13 +249,42 @@ class VersionsInThePanelTest(SimpleTestCase):
     def test_the_list_offers_the_present_result_and_each_version_marking_the_shown_one(self):
         rows = [{'number': 3, 'created_at': '2026-12-03T10:00:00+00:00', 'origin': 'process', 'models': ['<b>M</b>'],
                  'user': 'A'}]
-        html = self._render({'rows': rows, 'editable': True, 'shown': '3'})
+        html = self._render({'rows': rows, 'editable': True, 'deletable': True, 'shown': '3',
+                             'download': '/app/download/5/'})
         self.assertIn('Résultat présent', html)
-        self.assertIn('&lt;b&gt;M', html)
+        self.assertIn('&lt;b>M', html)
         self.assertEqual(1, html.count('is-shown'))
         self.assertLess(html.index('Résultat présent'), html.index('is-shown'))
-        self.assertEqual(1, html.count('wama-version-delete'))
-        self.assertNotIn('wama-version-delete', self._render({'rows': rows, 'editable': False}))
+        offered = lambda html: [k for k in ('restore', 'download', 'delete') if f'wama-version-{k}' in html]
+        self.assertEqual(['restore', 'download', 'delete'], offered(html))
+        self.assertIn('href="/app/download/5/?version=3"', html)
+        # A collaborator deletes nothing; a reader only looks and downloads; the result shown by the card
+        # is not to be taken back.
+        self.assertEqual(['restore'], offered(self._render({'rows': rows, 'editable': True})))
+        self.assertEqual(['download'], offered(self._render({'rows': rows, 'download': '/d/'})))
+        self.assertEqual([], offered(self._render({'rows': [{**rows[0], 'current': True}], 'editable': True})))
+
+    def test_keeping_is_done_only_when_the_server_says_so(self):
+        """A session that ended answers 200 with the login page: the relaunch that follows `keep` must not
+        happen (2026-12-04)."""
+        self.v8.eval("""
+            var heard = [], answer, document = {dispatchEvent: function () {}};
+            function FormData() { this.append = function () {}; }
+            function CustomEvent() {}
+            window.WamaApp.csrfToken = function () { return ''; };
+            window.WamaApp.csrfFetch = function () { return Promise.resolve(answer); };
+            var WamaApp = window.WamaApp;
+            function attempt(ok, body) {
+                answer = {ok: ok, status: ok ? 200 : 409,
+                          json: function () { return body ? Promise.resolve(body) : Promise.reject(new Error('html')); }};
+                window.WamaCardVersions.keep({surface: 'a', pk: 1})
+                    .then(function () { heard.push('kept'); }, function () { heard.push('refused'); });
+            }""")
+        for ok, body, verdict in (('true', 'null', 'refused'), ('false', "{error: 'x'}", 'refused'),
+                                  ('true', '{kept: 2}', 'kept')):
+            self.v8.eval(f'heard.length = 0; attempt({ok}, {body})')
+            with self.subTest(body=body):
+                self.assertEqual(verdict, self.v8.eval('heard.join()'))
 
     def test_the_address_of_a_version_keeps_what_the_address_already_carries(self):
         address = lambda url, n: self.v8.eval(f"window.WamaCardVersions.address('{url}', '{n}')")

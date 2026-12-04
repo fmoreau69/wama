@@ -42,6 +42,10 @@ urlpatterns = [
          name='api_card_version_keep'),
     path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/delete/',
          version_views.delete_card_version, name='api_card_version_delete'),
+    path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/restore/',
+         version_views.restore_card_version, name='api_card_version_restore'),
+    path('api/batch/<str:surface>/<int:pk>/versions/', version_views.keep_batch_versions,
+         name='api_batch_versions_keep'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

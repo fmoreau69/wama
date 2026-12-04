@@ -1053,7 +1053,7 @@ MECHANISMS = (
     Mechanism('item_revisions', "Révisions d'un élément (historique DANS la card)",
               "Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés "
               "du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de "
-              "`RunOutcome` (un journal, pas deux) ; une révision PUBLIÉE est une version. Capture "
+              "`RunOutcome` (un journal, pas deux) ; une VERSION est une révision dont le contenu est gardé. Capture "
               "posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. "
               "⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le "
               "CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de "
@@ -1075,11 +1075,16 @@ MECHANISMS = (
               "champs que la spec de détail nomme résultat, les champs CONTENU que la glu a "
               "écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare "
               "de sa sortie (`result_fields`, `fingerprint_references`). "
-              "⏳ Remettre une version en résultat présent, la télécharger, le geste de lot",
+              "2026-12-04 : une version se REPREND en résultat présent (`restore_version`), se télécharge "
+              "(`?version=N` de la route ⬇), se garde pour chaque card d'un lot (`keep_versions`) ; elle POINTE "
+              "les fichiers que sa sortie désigne sans les posséder (`link_files` : les pistes séparées) ; "
+              "chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion "
+              "d'un modèle sur la ligne du lot",
               'wama/common/services/revisions.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md §7.1',
               annexes=('wama/common/tests/tests_kept_revision_outputs.py',
                        'wama/common/version_views.py',
+                       'wama/common/services/pass_conditions.py',
                        'wama/common/static/common/js/wama-card-versions.js')),
     Mechanism('item_sharing', "Partage d'un élément ou d'un lot (1ʳᵉ interface)",
               "LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` "

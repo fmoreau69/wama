@@ -4333,9 +4333,9 @@ def _versioned_item(user, app: str, pk, *, write: bool):
 @tool_effect(READ)
 def list_item_versions(user, app: str, pk: int) -> dict:
     """
-    List the VERSIONS of an item: the earlier results the user chose to keep (or corrected by
-    hand). An item has none until someone keeps one — a relaunch alone keeps nothing. Look at one
-    with `get_item_preview(version=…)` or `get_item_detail(version=…)`.
+    List the VERSIONS of an item: the results the user chose to keep. An item has none until
+    someone keeps one — a relaunch alone keeps nothing. Look at one with
+    `get_item_preview(version=…)` or `get_item_detail(version=…)`.
 
     Args:
         app: app id the item belongs to.
@@ -4381,6 +4381,67 @@ def keep_item_version(user, app: str, pk: int) -> dict:
     return {'app': app, 'id': pk, 'kept': kept.number, 'versions': version_rows(app, item)}
 
 
+@tool_effect(WRITE)
+def keep_batch_versions(user, app: str, batch_id: int) -> dict:
+    """
+    KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
+    item by item, before relaunching a batch whose results the user wants to keep.
+
+    Args:
+        app:      app id the batch belongs to (e.g. transcriber, audio_enhancer).
+        batch_id: the batch id (`list_my_items` shows each item's batch).
+
+    Returns:
+        {"app","batch_id","kept": {item id: version number},"left": {item id: why not}} or {"error"}
+    """
+    if refusal := _batch_write_refusal(user, app):
+        return refusal
+    from wama.common.services.revisions import keep_versions
+    from wama.common.utils.batch_common import batch_elements, batch_model_for_app, visible_members
+    from wama.common.utils.preview_utils import PreviewRegistry
+    from wama.common.utils.scoping import can_edit
+    model = PreviewRegistry.get_model(app) if PreviewRegistry.is_registered(app) else None
+    batch_model = batch_model_for_app(app) if model is not None else None
+    batch = batch_model.objects.filter(pk=batch_id).first() if batch_model is not None else None
+    if batch is None or not can_edit(user, batch):
+        return {'error': f"Lot {app}#{batch_id} introuvable ou non modifiable par ce compte."}
+    res = keep_versions(app, visible_members(user, batch, batch_elements(batch, model)), user=user)
+    if not res['kept']:
+        return {'app': app, 'batch_id': batch_id, 'error': "Aucune card de ce lot n'a de résultat à garder.",
+                'left': res['left']}
+    return {'app': app, 'batch_id': batch_id, **res}
+
+
+@tool_effect(WRITE, approval='Reprendre cette version à la place du résultat présent')
+def restore_item_version(user, app: str, pk: int, number: int, keep_present: bool = True) -> dict:
+    """
+    TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
+    REPLACE the present ones, as a relaunch would. The version itself stays. By default the present
+    result is first kept as a version, so nothing is lost.
+
+    Args:
+        app:          app id the item belongs to.
+        pk:           item id (not being processed).
+        number:       version number, as `list_item_versions` gives it.
+        keep_present: false to drop the present result, only when the user says so.
+
+    Returns:
+        {"app","id","restored": number,"versions":[…]} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=True)
+    if refusal:
+        return refusal
+    from wama.common.services.revisions import restore_version, version_rows
+    try:
+        restore_version(app, item, int(number), user=user, keep_present=_truthy(keep_present))
+    except (ValueError, LookupError) as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+    item.refresh_from_db()
+    return {'app': app, 'id': pk, 'restored': int(number), 'versions': version_rows(app, item)}
+
+
 @tool_effect(DESTROY)
 def delete_item_version(user, app: str, pk: int, number: int, confirm: bool = False) -> dict:
     """
@@ -4400,6 +4461,8 @@ def delete_item_version(user, app: str, pk: int, number: int, confirm: bool = Fa
     item, refusal = _versioned_item(user, app, pk, write=True)
     if refusal:
         return refusal
+    if item.user_id != user.pk:
+        return {'error': 'forbidden', 'hint': "Seul le propriétaire de l'élément supprime une version."}
     if not _truthy(confirm):
         return _unconfirmed(f"Supprimer la version {number} de {app}#{pk}", app=app, id=pk, number=number)
     from wama.common.services.revisions import delete_version, version_rows
@@ -6772,6 +6835,8 @@ TOOL_REGISTRY = {
     'set_card_active':  set_card_active,
     'list_item_versions': list_item_versions,
     'keep_item_version': keep_item_version,
+    'keep_batch_versions': keep_batch_versions,
+    'restore_item_version': restore_item_version,
     'delete_item_version': delete_item_version,
     # VERBES DE CYCLE — premières ÉCRITURES. 🔴 Transverses par leur nom, donc NI `tool_accessible`
     # NI `AppAccessMiddleware` ne les gardent : la garde d'app est écrite DANS leurs corps
@@ -8945,6 +9010,8 @@ ROUTE_TOOLS = {
     'common:api_card_active': 'set_card_active',
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`
+    'common:api_card_version_restore': 'restore_item_version',  # both : `revisions.restore_version`
+    'common:api_batch_versions_keep': 'keep_batch_versions',    # both : `revisions.keep_versions`
     # The two RESULT ports of the card menu (2026-12-01, `WAMA_HARNESS §9` T2) : the tool posts the
     # route's view (`_result_gesture`), the one the creator already used for a NEW card.
     'common:api_result_reference': 'set_item_result_file',

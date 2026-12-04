@@ -181,7 +181,7 @@ DIRECT_WRITES = {
     # ranger, régler, copier, arrêter ses propres cards
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'start_process_on_batch', 'stop_item',
     'start_process_on_items', 'update_item_settings', 'update_batch_settings', 'set_card_active',
-    'keep_item_version',
+    'keep_item_version', 'keep_batch_versions',
     'reorder_batch_items', 'reorder_my_queue', 'move_item_to_batch', 'remove_item_from_batch',
     'merge_items_into_batch', 'set_item_result_file', 'add_item_to_media_library',
     'place_outputs_in_folder', 'run_studio_pipeline',

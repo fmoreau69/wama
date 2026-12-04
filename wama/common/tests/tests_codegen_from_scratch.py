@@ -430,6 +430,29 @@ class DeclaredRevisionKeepingIsGeneratedTest(SimpleTestCase):
         fields = next(k.value for k in call.keywords if k.arg == 'fields')
         self.assertEqual(('score_a', 'score_b'), ast.literal_eval(fields))
 
+    def test_the_files_a_version_points_at_are_replayed(self):
+        """`processing.linked_files` (2026-12-04): what `link_files` says goes to the manifest and comes back
+        the same, for an app that keeps its versions or not."""
+        from wama.common.manifests.codegen.apps_gen import render_apps
+        from wama.common.services.revisions import _LINKED, linked_declaration
+        manifest = json.loads(DRAFT.read_text(encoding='utf-8'))
+        linked = {'index_file': {'files': 'wama.x.tasks.paths', 'restored': 'wama.x.tasks.back'},
+                  'other_file': {'files': 'wama.x.tasks.others'}}
+        manifest['body']['processing']['linked_files'] = linked
+        apps_src, reason = render_apps(manifest)
+        self.assertIsNotNone(apps_src, reason)
+        calls = [c for c in ast.walk(ast.parse(apps_src))
+                 if isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'link_files']
+        replayed = {ast.literal_eval(c.args[1]): {k.arg: ast.literal_eval(k.value) for k in c.keywords}
+                    for c in calls}
+        self.assertEqual(linked, replayed)
+        self.assertTrue(_LINKED, 'no app declares any: nothing is measured')
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.manifests.builtin.app import _processing
+        for app in [a for a in _LINKED if a in APP_CATALOG]:
+            with self.subTest(app=app):
+                self.assertEqual(linked_declaration(app), _processing(APP_CATALOG[app], app).get('linked_files'))
+
 
 class KeptRevisionsAreExtractedTest(SimpleTestCase):
     """An app that keeps its versions declares it in its `ready()` (`revisions.keep_outputs`) ; the

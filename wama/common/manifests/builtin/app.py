@@ -703,10 +703,13 @@ def _processing(cat: dict, app_id: str) -> dict:
         pass
     # Versions GARDÉES (`revisions.keep_outputs`, déclaré au `ready()` de l'app) : ce que
     # `apps_gen` rejoue et `models_gen` lit pour le mixin (2026-11-01, ROUTE §11 #41).
-    from wama.common.services.revisions import kept_declaration
+    from wama.common.services.revisions import kept_declaration, linked_declaration
     kept = kept_declaration(app_id)
     if kept is not None:          # `{}` : l'app garde toutes ses versions (2026-12-02)
         out['revisions'] = kept
+    linked = linked_declaration(app_id)
+    if linked:                    # les fichiers qu'une version pointe sans les copier (2026-12-04)
+        out['linked_files'] = linked
     # ── ROUTAGE nature → backend (marche B1, 2026-09-02) : la déclaration `ROUTES` de
     # `wama/<app>/backends/__init__.py` monte au manifeste — c'est elle que `tasks_gen`
     # COMPOSE (le corps `_process_*` généré appelle le backend au CONTRAT COMMUN au lieu

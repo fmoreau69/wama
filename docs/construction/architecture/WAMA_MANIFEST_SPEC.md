@@ -342,6 +342,9 @@ body:                                   # (sous l'enveloppe commune)
     # `fields: [...]` (✅ 2026-11-01) : les seules sorties gardées (le composer : ses partitions,
     # pas le rendu). EXTRAIT de la déclaration du `ready()` (`revisions.kept_declaration`) : avant,
     # la jumelle du composer avait le champ sans la déclaration à la rétention.
+    linked_files: {<champ>: {files, restored}}   # ✅ 2026-12-04 — une sortie qui en DÉSIGNE d'autres (l'index des
+    # pistes séparées du composer) : une version les pointe sans les copier (`revisions.link_files`).
+    # Deux fonctions nommées par leur chemin ; EXTRAIT du `ready()`, rejoué par `apps_gen`.
   data: {…}   # ✅ 2026-08-18 (marche S2 ; ajouté à ce schéma le 2026-10-31) — SPINE DE DONNÉES :
   # les modèles Django de l'app, champs sérialisés par le MÊME sérialiseur que les migrations ;
   # consommée par `codegen/models_gen` ; verdict = `makemigrations` « No changes » sur la jumelle

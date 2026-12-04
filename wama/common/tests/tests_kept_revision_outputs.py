@@ -273,6 +273,246 @@ class KeptRevisionOutputsTest(TestCase):
             self.assertEqual([], list(copy.kept_outputs or []))
 
 
+class WholeVersionTest(TestCase):
+    """A VERSION is the card as it was (2026-12-04), for EVERY element that can keep one: all its results
+    (files, lists of files, texts, data, linked rows), its settings and its instruction — although the next
+    pass rewrote every file at the same path. It comes back, and deleting it costs nothing to the card."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        media = override_settings(MEDIA_ROOT=self.root)
+        media.enable()
+        self.addCleanup(media.disable)
+        self.user = get_user_model().objects.create_user('whole_version_owner', password='x')
+
+    def _cards(self):
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.batch_views import _ELEMENT_DECLARATIONS
+        from wama.common.utils.detail_registry import DetailRegistry
+        for model in _keeping_models():
+            if model in _ELEMENT_DECLARATIONS:
+                yield DetailRegistry.surface_of(model) or model._meta.app_label, _instance(model, self.user)
+
+    def _write(self, rel, text):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as out:
+            out.write(text)
+
+    def _shape(self, app, item):
+        """`(result fields, the lists of files among them, instruction fields, on/off settings)`."""
+        from wama.common.services import revisions
+        from wama.common.utils.file_references import path_list_fields
+        from wama.common.utils.port_fields import instruction_fields
+        columns = {f.name: f for f in item._meta.concrete_fields}
+        results = [n for n in revisions._result_names(app, item)
+                   if isinstance(columns[n], (models.FileField, models.TextField, models.JSONField))]
+        listed = {name for model, name in path_list_fields() if isinstance(item, model)} & set(results)
+        switches = [n for n in revisions.settings_snapshot(app, item)
+                    if isinstance(columns.get(n), models.BooleanField)]
+        return results, listed, list(instruction_fields(type(item)).values()), switches
+
+    def _pass(self, app, item, tag, on):
+        """One pass: every result rewritten at the SAME paths, as a relaunch does."""
+        from wama.common.services import revisions
+        from wama.common.utils.media_paths import app_media_dir
+        results, listed, instructions, switches = self._shape(app, item)
+        folder = app_media_dir(item._meta.app_label, self.user.id, 'output')
+        for name in results:
+            field = item._meta.get_field(name)
+            rels = [f'{folder}/{name}_{item.pk}_{n}.txt' for n in (0, 1)]
+            if isinstance(field, models.FileField) or name in listed:
+                for n, rel in enumerate(rels):
+                    self._write(rel, f'{tag} {n}')
+            setattr(item, name, rels if name in listed else rels[0] if isinstance(field, models.FileField)
+                    else [{'text': tag}] if isinstance(field, models.JSONField) else tag)
+        for name in instructions:
+            setattr(item, name, f'asked {tag}')
+        for name in switches:
+            setattr(item, name, on)
+        if hasattr(item, 'status'):
+            item.status = 'SUCCESS'
+        item.save()
+        for rel in revisions.linked_rows(type(item)):
+            rel.related_model.objects.filter(**{rel.field.name: item}).delete()
+            texts = [f.name for f in rel.related_model._meta.concrete_fields if isinstance(f, models.TextField)]
+            rel.related_model.objects.create(**{rel.field.name: item}, **{n: tag for n in texts})
+        revisions.record_revision(app, item, output_fields=results, working=True)
+        return type(item).objects.get(pk=item.pk)
+
+    def _seen(self, app, item):
+        """What a reader sees of the card: contents of the files, values, rows, settings, instruction."""
+        from wama.common.services import revisions
+        from wama.common.utils.file_references import listed_paths
+        results, listed, instructions, switches = self._shape(app, item)
+
+        def read(rel):
+            with open(os.path.join(self.root, rel), encoding='utf-8') as source:
+                return source.read()
+        seen = {}
+        for name in results:
+            value = getattr(item, name)
+            seen[name] = ([read(rel) for field, rel in listed_paths(item) if field == name] if name in listed
+                          else read(value.name) if isinstance(item._meta.get_field(name), models.FileField)
+                          else value)
+        seen.update({name: getattr(item, name) for name in (*instructions, *switches)})
+        for rel in revisions.linked_rows(type(item)):
+            texts = [f.name for f in rel.related_model._meta.concrete_fields if isinstance(f, models.TextField)]
+            seen[rel.name] = [[getattr(row, n) for n in texts] for row in getattr(item, rel.name).all()]
+        return seen
+
+    def test_a_version_is_seen_taken_back_and_deleted_whole(self):
+        from wama.common.services import revisions
+        checked = 0
+        for app, card in self._cards():
+            with self.subTest(app=app):
+                checked += 1
+                card = self._pass(app, card, 'first', True)
+                first = self._seen(app, card)
+                v1 = revisions.keep_version(app, card, user=self.user).number
+                card = self._pass(app, card, 'second', False)
+                second = self._seen(app, card)
+                self.assertNotEqual(first, second)
+                self.assertEqual(first, self._seen(app, revisions.item_at(app, card, v1)))
+                self.assertEqual([False], [row['current'] for row in revisions.version_rows(app, card)])
+
+                revisions.restore_version(app, card, v1, user=self.user, keep_present=True)
+                card = type(card).objects.get(pk=card.pk)
+                self.assertEqual(first, self._seen(app, card), 'the version is the result again')
+                rows = revisions.version_rows(app, card)
+                self.assertEqual([(v1 + 1, False), (v1, True)], [(r['number'], r['current']) for r in rows])
+                self.assertEqual(second, self._seen(app, revisions.item_at(app, card, v1 + 1)))
+                self.assertEqual('restored', revisions.current_revision(app, card).origin)
+
+                revisions.delete_version(app, card, v1)
+                card = type(card).objects.get(pk=card.pk)
+                self.assertEqual(first, self._seen(app, card), 'the live result is untouched')
+                self.assertEqual(second, self._seen(app, revisions.item_at(app, card, v1 + 1)))
+                revisions.delete_version(app, card, v1 + 1)
+                card = type(card).objects.get(pk=card.pk)
+                self.assertEqual([], revisions.versions_of(app, card))
+                self.assertEqual([], [e for e in card.kept_outputs or [] if not e.get('working')])
+        self.assertGreater(checked, 0, 'no element can keep a version')
+
+    def test_a_card_being_processed_or_whose_copy_fails_keeps_nothing_and_says_so(self):
+        from unittest import mock
+
+        from wama.common.services import revisions
+        app, card = next(self._cards())
+        card = self._pass(app, card, 'first', True)
+        before = sorted(os.path.join(d, n) for d, _s, names in os.walk(self.root) for n in names)
+        with mock.patch('shutil.copyfile', side_effect=OSError(28, 'No space left')), \
+                self.assertRaisesRegex(ValueError, 'No space left'):
+            revisions.keep_version(app, card, user=self.user)
+        type(card).objects.filter(pk=card.pk).update(status='RUNNING')       # the instance still says SUCCESS
+        with self.assertRaises(ValueError):
+            revisions.keep_version(app, card, user=self.user)
+        self.assertEqual([], revisions.versions_of(app, card))
+        self.assertEqual(before, sorted(os.path.join(d, n) for d, _s, names in os.walk(self.root) for n in names))
+
+    def test_a_card_that_was_never_traced_keeps_its_whole_result_under_its_settings(self):
+        """Measured on 2026-12-04: results older than the revisions. Only the fields the detail names were
+        kept, the settings were read from nowhere."""
+        from wama.common.models import ItemRevision
+        from wama.common.services import revisions
+        for app, card in self._cards():
+            with self.subTest(app=app):
+                card = self._pass(app, card, 'first', True)
+                ItemRevision.objects.filter(app=app, object_id=card.pk).delete()
+                type(card).objects.filter(pk=card.pk).update(kept_outputs=[])
+                card = type(card).objects.get(pk=card.pk)
+                first = self._seen(app, card)
+                number = revisions.keep_version(app, card, user=self.user).number
+                card = self._pass(app, card, 'second', False)
+                self.assertEqual(first, self._seen(app, revisions.item_at(app, card, number)))
+
+
+    def test_each_gesture_is_open_to_who_may_do_it_on_the_page_and_to_the_assistant(self):
+        """Owner and collaborator keep, see, download and take back, on one card or on a whole batch; a reader
+        keeps nothing; only the owner deletes (E2); a session that ended keeps nothing."""
+        from unittest import mock
+
+        from django.urls import reverse
+
+        from wama.common.models import ObjectGrant, RunOutcome
+        from wama.common.services import revisions
+        from wama.common.services.access_requests import entry_of
+        from wama.common.services.sharing import partager_lot
+        from wama.common.tests.tests_queue_delete_contract import SuppressionDansChaqueAppTest, _lot_de
+        from wama.common.utils.batch_views import _ELEMENT_DECLARATIONS
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.tool_api import delete_item_version, keep_batch_versions, restore_item_version
+        reader, collaborator = (get_user_model().objects.create_user(f'whole_version_{n}', password='x')
+                                for n in ('reader', 'collaborator'))
+        access = mock.patch('wama.tool_api._refus_app', return_value=None)    # another contract's matter
+        access.start()
+        self.addCleanup(access.stop)
+        downloaded = 0
+        for model in _keeping_models():
+            if model not in _ELEMENT_DECLARATIONS:
+                continue
+            app = DetailRegistry.surface_of(model) or model._meta.app_label
+            with self.subTest(app=app):
+                self.user = SuppressionDansChaqueAppTest._compte_pour(self, app)
+                lot, (card, idle) = _lot_de(model, self.user, 2)
+                card = self._pass(app, card, 'first', True)
+                partager_lot(self.user, lot, model, 'public')
+                entry = entry_of(card)
+                ObjectGrant.objects.create(object_type=entry._meta.label, object_id=entry.pk,
+                                           beneficiary=collaborator, level='collaborate', state='granted')
+                keep = reverse('common:api_card_version_keep', args=[app, card.pk])
+                keep_all = reverse('common:api_batch_versions_keep', args=[app, lot.pk])
+                take_back, delete = (reverse(f'common:api_card_version_{g}', args=[app, card.pk, 1])
+                                     for g in ('restore', 'delete'))
+                detail = reverse('common:unified_detail', args=[app, card.pk])
+
+                self.client.logout()
+                self.assertEqual(302, self.client.post(keep).status_code)
+                self.client.force_login(reader)
+                self.assertEqual([404] * 4, [self.client.post(u).status_code
+                                             for u in (keep, keep_all, take_back, delete)])
+                self.assertIn('error', keep_batch_versions(reader, app, lot.pk))
+                self.assertEqual([], revisions.versions_of(app, card))
+
+                self.client.force_login(collaborator)
+                done = self.client.post(keep_all).json()
+                self.assertEqual(({str(card.pk): 1}, [str(idle.pk)]), (done['kept'], list(done['left'])))
+                self.assertTrue(RunOutcome.objects.filter(signal='regle', user=collaborator).exists(), 'E4')
+                second = self._seen(app, self._pass(app, model.objects.get(pk=card.pk), 'second', False))
+                panel = self.client.get(detail).json()['versions']
+                self.assertEqual((True, False), (panel['editable'], panel['deletable']))
+                self.assertEqual(404, self.client.post(delete).status_code)
+                self.assertIn('error', delete_item_version(collaborator, app, card.pk, 1, confirm=True))
+                model.objects.filter(pk=card.pk).update(status='RUNNING')
+                self.assertEqual(409, self.client.post(take_back).status_code, 'a result being rewritten')
+                model.objects.filter(pk=card.pk).update(status='SUCCESS')
+                self.assertEqual([2, 1], [v['number'] for v in self.client.post(
+                    take_back, {'keep_present': 'true'}).json()['versions']])
+                self.assertEqual(second, self._seen(app, revisions.item_at(app, model.objects.get(pk=card.pk), 2)))
+
+                self.client.force_login(reader)
+                panel = self.client.get(detail).json()['versions']
+                self.assertEqual((False, False), (panel['editable'], panel['deletable']))
+                self.client.force_login(self.user)
+                self.assertEqual(404, self.client.get(panel['download'] + '?version=9').status_code)
+                served = [self.client.get(f"{panel['download']}?version={n}") for n in (1, 2)]
+                if served[0].status_code != 501:            # a twin whose glue is not written yet
+                    downloaded += 1
+                    self.assertEqual([200, 200], [r.status_code for r in served])
+                    self.assertIn('_v1.', served[0]['Content-Disposition'])
+                    contents = [b''.join(r.streaming_content) if r.streaming else r.content for r in served]
+                    self.assertNotEqual(*contents)
+                    if not contents[0].startswith((b'PK', b'%PDF')):
+                        self.assertIn(b'first', contents[0])
+                        self.assertIn(b'second', contents[1])
+
+                back = restore_item_version(self.user, app, card.pk, 2, keep_present=False)
+                self.assertEqual((2, 2), (back.get('restored'), len(back.get('versions') or ())), back)
+                self.assertEqual(second, self._seen(app, model.objects.get(pk=card.pk)))
+        self.assertGreater(downloaded, 5, 'the download of a version is not measured')
+
+
 class KeptVersionsInASurfaceTest(TestCase):
     """The « Versions » brick of a surface (`…/revisions/`, `…/revisions/<n>/`) : each save of the
     edited text file is a revision whose copy is kept, and taking a version back reads THAT copy —
@@ -323,8 +563,8 @@ class KeptVersionsInASurfaceTest(TestCase):
             self.assertEqual(200, response.status_code, response.content[:300])
         return app, base, save
 
-    def test_each_save_is_a_version_that_can_be_taken_back(self):
-        from wama.common.services.revisions import keep_outputs
+    def test_each_save_can_be_taken_back_and_is_not_a_version_of_the_card(self):
+        from wama.common.services.revisions import keep_outputs, versions_of
         for model in self.models:
             app, base, save = self._probe(model)
             keep_outputs(app)
@@ -345,6 +585,8 @@ class KeptVersionsInASurfaceTest(TestCase):
             self.assertEqual('# Fond\nDeuxième texte.\n', second['value'],
                              'the kept copy, not the live file that moved on')
             self.assertEqual(404, self.client.get(f'{base}revisions/{max(numbers) + 9}/').status_code)
+            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
+            self.assertEqual([], versions_of(app, item), 'nobody asked to keep a version (2026-12-04)')
 
     def test_an_app_that_does_not_keep_lists_no_version(self):
         from wama.common.services import revisions

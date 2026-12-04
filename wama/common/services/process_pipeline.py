@@ -1475,7 +1475,9 @@ class AppPipeline:
         de l'aval qui périme celui-ci, une fois, s'il avait été rendu avec elle.
         """
         rows = self._live_rows(item)
-        if not rows:
+        # Une VERSION qu'on regarde (`revisions.item_at`) porte les lignes de son passage : les juger
+        # périmées écrirait dans celles de la card.
+        if not rows or getattr(item, 'version_shown', None):
             return set()
         known = [spec for spec in self.specs if spec.key in rows]
         stale = process_runs.stale_nodes(

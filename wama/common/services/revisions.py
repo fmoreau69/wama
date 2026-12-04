@@ -4,16 +4,20 @@ Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLA
 UNE RÉVISION ET UNE VERSION ne sont pas la même chose (règle ferme de Fabien, 2026-12-03) :
   - une RÉVISION est la TRACE d'un passage : réglages, modèles, empreinte des sorties. Automatique
     et légère, elle ne garde aucun contenu ; une relance remplace le résultat, comme toujours ;
-  - une VERSION est une révision dont le CONTENU est gardé. « Créer une nouvelle version à la relance
-    est un choix explicite de l'utilisateur. On ne le fait pas par défaut, ça évite d'empiler des
-    couches de fichiers pour rien. » Ce choix est `keep_version` ; un enregistrement à la main dans une
-    page d'édition en est un aussi (2026-11-16). Une card sans version ne voit rien de tout cela.
-CE QU'UNE VERSION GARDE : tout le résultat de la card — ses valeurs dans la révision (`keep_values`),
-ses fichiers, sorties intermédiaires des process comprises, en copie (`KeptOutputsMixin`). Un contenu
-INCHANGÉ ne se recopie pas (Fabien, 2026-12-02 : « on pointe simplement vers le fichier inchangé ») : la
-version pointe la copie — ou la valeur — que la card garde déjà sous la même empreinte.
-VOIR une version, c'est voir la card telle qu'elle était : `item_at` rend l'élément portant le contenu et
-les réglages de cette version, que l'aperçu et le détail communs lisent sans rien savoir d'elle.
+  - une VERSION est une révision que l'utilisateur a GARDÉE (`ItemRevision.kept`, `keep_version`) : son
+    contenu entier reste. « Créer une nouvelle version à la relance est un choix explicite de
+    l'utilisateur. On ne le fait pas par défaut, ça évite d'empiler des couches de fichiers pour rien. »
+    Une card sans version ne voit rien de tout cela.
+UNE CORRECTION DE LA PAGE D'ÉDITION garde le seul champ qu'elle a écrit (2026-11-16) : c'est l'historique
+de cette page (« Reprendre »), pas une version de la card. La marque le dit depuis le 2026-12-04 ; déduite
+du contenu gardé, elle montrait des versions à demi vides sur des cards où personne n'en avait demandé.
+CE QU'UNE VERSION GARDE : tout ce que la card portait — ses résultats en valeur (`keep_values`) ou en copie
+(`KeptOutputsMixin`), sorties intermédiaires comprises ; ses faits, sa consigne, les fichiers de ses
+entrées (désignés, jamais copiés) et les lignes de ses process. Un contenu INCHANGÉ ne se recopie pas
+(Fabien, 2026-12-02 : « on pointe simplement vers le fichier inchangé »).
+VOIR une version, c'est voir la card telle qu'elle était : `item_at` rend l'élément portant cet état, que
+l'aperçu et le détail communs lisent sans rien savoir d'elle. La REPRENDRE (`restore_version`) remet cet
+état dans la card, comme un passage de plus ; la version reste.
 LA COPIE DE TRAVAIL : une app qui le DÉCLARE (`keep_outputs` : le Writer ajuste sa mise en forme à partir
 de la précédente) garde la copie du DERNIER état produit, marquée `working`. Le passage suivant la
 remplace ; ce n'est pas une version.
@@ -47,6 +51,8 @@ logger = logging.getLogger(__name__)
 
 #: Nom du conteneur JSON des réglages hors colonnes (idiome params_storage, `views_gen`).
 OPTIONS_CONTAINER = 'options'
+#: Ce qui décrit le TRAITEMENT d'une card, pas son résultat.
+RUN_FIELDS = frozenset({'status', 'progress', 'task_id', 'error_message'})
 
 
 def json_safe(value):
@@ -95,6 +101,23 @@ def text_fingerprint(value) -> str:
     return hashlib.sha256(str(value).encode('utf-8')).hexdigest()
 
 
+def _columns(model) -> dict:
+    return {f.name: f for f in model._meta.concrete_fields}
+
+
+def _value_fingerprint(item, name: str) -> str:
+    """Empreinte d'un résultat qui n'est pas UN fichier : sa valeur ou, pour une liste de fichiers (les
+    images d'une génération), le contenu de ceux-ci — une relance les réécrit aux mêmes chemins."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.utils.provenance import sha256_of
+    paths = _listed(item, name)
+    return text_fingerprint([sha256_of(os.path.join(settings.MEDIA_ROOT, rel)) for rel in paths] if paths
+                            else getattr(item, name, None))
+
+
 def output_references(item, fields=None) -> list:
     """`[{field, path, sha256}]` des SORTIES de `item`.
 
@@ -108,14 +131,14 @@ def output_references(item, fields=None) -> list:
 
     from wama.common.utils.provenance import sha256_of
 
-    by_name = {f.name: f for f in type(item)._meta.get_fields() if getattr(f, 'concrete', False)}
+    by_name = _columns(type(item))
     refs = []
     for field in (by_name.values() if fields is None else
                   [by_name[n] for n in fields if n in by_name]):
         if not isinstance(field, FileField):
             value = getattr(item, field.name, None)
             if fields is not None and value not in (None, ''):
-                refs.append({'field': field.name, 'path': '', 'sha256': text_fingerprint(value)})
+                refs.append({'field': field.name, 'path': '', 'sha256': _value_fingerprint(item, field.name)})
             continue
         value = getattr(item, field.name, None)
         name = getattr(value, 'name', '') or ''
@@ -172,7 +195,7 @@ def result_fields(app_id: str, item, written=None) -> list:
         CONTENU (`_is_content_field`) — une sortie intermédiaire (la partition extraite du composer,
         les détections de l'anonymizer) est un résultat, une date ne l'est pas.
     Un champ vide (fichier sans nom, texte ou liste vides) ne l'est pas : il ne dit rien."""
-    by_name = {f.name: f for f in type(item)._meta.get_fields() if getattr(f, 'concrete', False)}
+    by_name = _columns(type(item))
     names = [n for n in _named_result_fields(app_id, item) if n in by_name]
     names += [n for n in (written or ()) if n in by_name and n not in names
               and _is_content_field(by_name[n])]
@@ -193,7 +216,7 @@ def result_values(item, fields) -> dict:
     reste 1 : une relance du Transcriber écrasait la passe d'avant). Un fichier garde sa copie
     par `keep_files`, selon la déclaration de l'app."""
     from django.db.models import FileField
-    by_name = {f.name: f for f in type(item)._meta.get_fields() if getattr(f, 'concrete', False)}
+    by_name = _columns(type(item))
     return {n: getattr(item, n, None) for n in fields or ()
             if n in by_name and not isinstance(by_name[n], FileField)}
 
@@ -230,13 +253,14 @@ def _alone(item):
 
 def record_revision(app_id: str, item, *, origin: str = 'process', user=None, outcome=None,
                     model_keys=None, instruction: str = '', output_fields=None, values=None,
-                    fingerprints=None, settings=None, working=False):
+                    fingerprints=None, settings=None, measures=None, working=False):
     """Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
     être écrit (best-effort : ne lève jamais). `output_fields` : cf. `output_references`.
     `values` : `{champ: valeur}` des sorties de DONNÉE dont la valeur se GARDE dans la révision
     (`keep_values`) — une correction à la main d'un champ qui n'est pas un fichier.
     `fingerprints` : `{process: empreinte}` déclarées par les process (`fingerprint_references`).
     `settings` : les réglages de cet état quand ce ne sont pas ceux d'à présent.
+    `measures` : la mesure de ce passage contre la référence de la card (`result_evaluation.measured`).
     `working` : la trace d'un PASSAGE — ses fichiers ne se gardent qu'en copie de travail (`keep_files`)."""
     try:
         from django.db import IntegrityError, transaction
@@ -252,6 +276,8 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
             model_keys=[str(k) for k in (model_keys or []) if k],
             instruction=instruction or '',
             settings=settings_snapshot(app_id, item) if settings is None else settings,
+            measures=measures or None,
+            conditions=_conditions(model_keys) if working and origin == ItemRevision.ORIGIN_PROCESS else None,
         )
         references = keep_values(output_references(item, output_fields), values)
         revision = None
@@ -280,6 +306,16 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
         return None
 
 
+def _conditions(model_keys):
+    """Les conditions du passage qui vient de finir dans CE processus ; None quand rien ne les dit."""
+    try:
+        from wama.common.services.pass_conditions import conditions_of
+        return conditions_of(model_keys) or None
+    except Exception as exc:
+        logger.debug("[revisions] conditions du passage non lues (%s: %s)", type(exc).__name__, exc)
+        return None
+
+
 def _noted_fields(app_id: str, item) -> list:
     """Les champs que les révisions de `item` ont notés comme résultats : ce que ses passages ont écrit,
     sorties intermédiaires comprises."""
@@ -291,15 +327,38 @@ def _noted_fields(app_id: str, item) -> list:
     return names
 
 
-def _result_revision(app_id: str, item, references: list):
-    """La révision dont le résultat PRÉSENT de `item` est l'état : la dernière, quand rien n'a changé
-    depuis ce qu'elle et les précédentes ont noté ; None quand il a été retouché sans trace (une page à
-    enregistrement automatique pas encore « Terminée »). Une empreinte absente ne contredit rien."""
+def _result_names(app_id: str, item) -> list:
+    """Tous les champs où la card peut porter un résultat : ceux que ses passages ont notés, que ses process
+    déclarent rendre, et les contenus dont une copie de la card repart sans (`element_declaration`) — la
+    seule trace d'un résultat d'avant les révisions (la transcription et les images-clés du Describer)."""
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.batch_views import element_declaration
+    columns = _columns(type(item))
+    declared = element_declaration(type(item)) or {}
+    pipeline = pipeline_of(item)
+    others = [*(declared.get('output_fields') or ()),
+              *(pipeline.produced_fields(item) if pipeline is not None else ()),
+              *(declared.get('reset_on_duplicate') or {})]
+    return [n for n in dict.fromkeys([*_named_result_fields(app_id, item), *_noted_fields(app_id, item),
+                                      *(n for n in others if n in columns and _is_content_field(columns[n]))])
+            if n in columns and n not in RUN_FIELDS]
+
+
+def _noted_shas(app_id: str, item) -> dict:
+    """`{champ: empreinte}` de ce que la dernière révision qui a noté ce champ y a lu."""
     noted = {}
     for outputs in revisions_of(app_id, item).values_list('outputs', flat=True):
         for ref in outputs or []:
             if ref.get('field'):
                 noted.setdefault(ref['field'], ref.get('sha256') or '')
+    return noted
+
+
+def _result_revision(app_id: str, item, references: list):
+    """La révision dont le résultat PRÉSENT de `item` est l'état : la dernière, quand rien n'a changé
+    depuis ce qu'elle et les précédentes ont noté ; None quand il a été retouché sans trace (une page à
+    enregistrement automatique pas encore « Terminée »). Une empreinte absente ne contredit rien."""
+    noted = _noted_shas(app_id, item)
     for ref in references:
         known = noted.get(ref['field'])
         if known and ref.get('sha256') and known != ref['sha256']:
@@ -307,13 +366,49 @@ def _result_revision(app_id: str, item, references: list):
     return current_revision(app_id, item)
 
 
-def _facts(item, settings) -> dict:
-    """Les FAITS de la card qu'un passage écrit à côté de son résultat (moteur employé, durées, tailles,
-    dates) : ses colonnes scalaires, ni réglages ni contenus. Une version les garde pour se relire telle
-    qu'elle était (`item_at`)."""
-    return {f.name: json_safe(getattr(item, f.name)) for f in type(item)._meta.concrete_fields
-            if not f.is_relation and not f.primary_key and not _is_content_field(f)
-            and f.name not in (settings or {})}
+def note_measures(app_id: str, item, measures) -> None:
+    """Pose `measures` (`result_evaluation.measured`) sur le passage dont le résultat PRÉSENT est l'état : une
+    référence arrive souvent après lui. Rien quand ce résultat a été retouché depuis. Ne lève jamais."""
+    try:
+        from wama.common.models import ItemRevision
+        revision = _result_revision(app_id, item, output_references(item, result_fields(app_id, item)))
+        if revision is not None:
+            ItemRevision.objects.filter(pk=revision.pk).update(measures=measures or None)
+    except Exception as exc:
+        logger.debug("[revisions] mesure non rattachée au passage (%s: %s)", type(exc).__name__, exc)
+
+
+def _facts(app_id: str, item, results) -> dict:
+    """Les FAITS de la card à côté de son résultat et de ses réglages : ce que le passage a écrit (moteur
+    employé, durées, tailles, dates), sa consigne, le chemin de ses fichiers d'entrée."""
+    from wama.common.services.result_evaluation import evaluation_spec
+    from wama.common.utils.output_formats import NATIVE_FIELD
+    spec = evaluation_spec(app_id)
+    aside = {*results, *settings_snapshot(app_id, item), KEPT_FIELD, NATIVE_FIELD, OPTIONS_CONTAINER,
+             # La référence est celle que la card porte AUJOURD'HUI : on y mesure toutes ses versions.
+             *((spec.reference_field,) if spec else ())}
+    return {name: json_safe(getattr(item, name)) for name, field in _columns(type(item)).items()
+            if not field.is_relation and not field.primary_key and name not in aside}
+
+
+def linked_rows(model) -> list:
+    """Les relations dont les LIGNES font partie du résultat d'une card : celles qui n'existent que pour elle, en nombre, et partent avec elle (les tours de parole
+    d'une transcription). Lues du modèle — sa ligne de lot est unique, une card dérivée lui survit."""
+    from django.db.models import CASCADE
+    return [rel for rel in model._meta.related_objects if rel.one_to_many and rel.on_delete is CASCADE]
+
+
+def _row_data(row, address) -> dict:
+    """Une ligne rattachée à la card (process, entrée, tour de parole) telle qu'une version la garde — sans
+    son adresse."""
+    return {f.name: json_safe(f.value_from_object(row)) for f in row._meta.concrete_fields
+            if not f.is_relation and not f.primary_key and f.name not in address}
+
+
+def _row_from(model, data: dict, address: dict):
+    columns = _columns(model)
+    return model(**address, **{name: columns[name].to_python(value)
+                               for name, value in (data or {}).items() if name in columns})
 
 
 def keep_version(app_id: str, item, *, user=None):
@@ -322,45 +417,90 @@ def keep_version(app_id: str, item, *, user=None):
     réglages et ses modèles sont ceux de cet état, même si l'utilisateur vient de les changer pour la
     relance. Un état retouché depuis sans trace reçoit la sienne. Rend la révision.
 
-    Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface."""
-    from wama.common.services.process_runs import OPEN_STATES
-    from wama.common.utils.file_references import relocated_list
-    if getattr(item, 'status', None) in OPEN_STATES:
-        raise ValueError("Cette card est en cours de traitement : son résultat est en train de changer.")
-    fields = result_fields(app_id, item, _noted_fields(app_id, item))
-    if not fields:
-        raise ValueError("Cette card n'a pas encore de résultat à garder.")
-    files = [name for name in fields if _carries_files(item, name)]
-    if files and not hasattr(item, KEPT_FIELD):
-        raise ValueError("Cette application ne garde pas encore les fichiers de ses versions.")
-    references = [dict(ref, sha256=ref['sha256'] or _whole_sha(ref['path']))
-                  for ref in output_references(item, fields)]
-    with _alone(item):
-        revision = _result_revision(app_id, item, references)
-        if revision is None:
-            last = current_revision(app_id, item)
-            # L'état d'une card sans trace (d'avant les révisions) : ses réglages sont inconnus.
-            revision = record_revision(app_id, item, user=user, output_fields=fields,
-                                       origin='process' if last is None else 'manual',
-                                       settings={} if last is None else last.settings)
+    Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface. La
+    card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
+    mettre à réécrire ses fichiers pendant qu'on les copie."""
+    from wama.common.services import process_runs
+    from wama.common.utils.port_fields import input_rows
+    copied = []
+    try:
+        with _alone(item):
+            present = type(item)._base_manager.get(pk=item.pk)
+            if getattr(present, 'status', None) in process_runs.OPEN_STATES:
+                raise ValueError("Cette card est en cours de traitement : son résultat est en train de changer.")
+            names = _result_names(app_id, present)
+            fields = result_fields(app_id, present, names)
+            if not fields:
+                raise ValueError("Cette card n'a pas encore de résultat à garder.")
+            files = [name for name in fields if _carries_files(present, name)]
+            if files and not hasattr(present, KEPT_FIELD):
+                raise ValueError("Cette application ne garde pas encore les fichiers de ses versions.")
+            references = [dict(ref, sha256=ref['sha256'] or _whole_sha(ref['path']))
+                          for ref in output_references(present, fields)]
+            revision = _result_revision(app_id, present, references)
             if revision is None:
-                raise ValueError("La version n'a pas pu être enregistrée.")
-        copies = _copy_outputs(item, revision, [ref for ref in references if ref['field'] in files])
-        values = {}
-        for name, value in result_values(item, fields).items():
-            moved = {entry['source']: entry['path'] for entry in copies
-                     if entry['field'] == name and entry.get('source')}
-            values[name] = relocated_list(json_safe(value), moved) if moved else value
-        noted = share_values(app_id, item, keep_values(references, values, limit=None),
-                             before=revision.number)
-        held = {ref.get('field') for ref in revision.outputs or [] if _holds_value(ref)}
-        revision.outputs = ([ref for ref in revision.outputs or [] if FACTS_KEY not in ref
-                             and (ref.get('field') in held or ref.get('field') not in fields)]
-                            + [ref for ref in noted if ref['field'] not in held]
-                            + [{FACTS_KEY: _facts(item, revision.settings)}])
-        revision.save(update_fields=['outputs'])
+                last = current_revision(app_id, present)
+                # Une card sans aucune trace (d'avant les révisions) n'a pas été relancée depuis : ses
+                # réglages d'aujourd'hui sont ceux qui l'ont produite (`backfill_prior_runs`, même règle).
+                revision = record_revision(app_id, present, user=user, output_fields=fields,
+                                           origin='process' if last is None else 'manual',
+                                           settings=None if last is None else last.settings)
+                if revision is None:
+                    raise ValueError("La version n'a pas pu être enregistrée.")
+            before = {name for number, name in _kept_contents(app_id, present) if number == revision.number}
+            _copy_outputs(present, revision, [ref for ref in references if ref['field'] in files],
+                          copied=copied)
+            linked = _point_linked(app_id, present, revision, files)
+            noted = share_values(app_id, present, keep_values(references, result_values(present, fields),
+                                                              limit=None), before=revision.number)
+            held = {ref.get('field') for ref in revision.outputs or [] if _holds_value(ref)}
+            revision.outputs = ([ref for ref in revision.outputs or []
+                                 if ref.get('field') in held or ref.get('field') not in fields]
+                                + [ref for ref in noted if ref['field'] not in held])
+            address = process_runs.address(present)
+            revision.kept = {
+                'contents': fields,
+                # Ce que CE geste a gardé : supprimer la version ne retire rien à une correction.
+                'fields': sorted({*(name for name in fields if name not in before), *linked,
+                                  *((revision.kept or {}).get('fields') or ())}),
+                'facts': _facts(app_id, present, names),
+                'runs': [_row_data(row, address) for row in process_runs.lines(present)],
+                'inputs': [_row_data(row, address) for row in input_rows(present)],
+                'linked': {rel.name: [_row_data(row, ()) for row in getattr(present, rel.get_accessor_name()).all()]
+                           for rel in linked_rows(type(present))},
+            }
+            revision.save(update_fields=['outputs', 'kept'])
+    except BaseException as failed:
+        _unlink(copied)
+        if isinstance(failed, OSError):
+            raise ValueError("Les fichiers de cette version n'ont pas pu être copiés "
+                             f"({failed.strerror or failed}).") from failed
+        raise
+    if hasattr(item, KEPT_FIELD):
+        setattr(item, KEPT_FIELD, _kept_entries(item))
     apply_limit(app_id, item)
     return revision
+
+
+def keep_versions(app_id: str, items, *, user=None) -> dict:
+    """`keep_version` pour chacune de `items` (les cards d'un lot) : `{kept: {pk: numéro}, left: {pk: raison}}`.
+    Une card sans résultat n'empêche pas les autres."""
+    kept, left = {}, {}
+    for item in items:
+        try:
+            kept[item.pk] = keep_version(app_id, item, user=user).number
+        except ValueError as refused:
+            left[item.pk] = str(refused)
+    return {'kept': kept, 'left': left}
+
+
+def _unlink(paths) -> None:
+    import os
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 # ── Valeurs gardées : la version d'un champ de DONNÉE (2026-11-16) ──────────────────────
@@ -378,8 +518,6 @@ VALUE_KEY = 'value'
 #: Le numéro de la révision qui PORTE la valeur, quand elle n'a pas changé depuis : la donnée n'est
 #: écrite qu'une fois. Il désigne toujours le porteur, jamais un autre renvoi.
 VALUE_FROM = 'value_from'
-#: La référence d'une VERSION qui porte les faits de la card à ce moment-là (`_facts`) : ni champ ni chemin.
-FACTS_KEY = 'facts'
 
 
 def keep_values(references: list, values, limit=MAX_KEPT_VALUE_CHARS) -> list:
@@ -405,8 +543,9 @@ def keep_values(references: list, values, limit=MAX_KEPT_VALUE_CHARS) -> list:
 def share_values(app_id: str, item, references: list, before=None) -> list:
     """Les références, une valeur INCHANGÉE remplacée par un renvoi (`VALUE_FROM`) à la révision qui
     la porte : même champ, même empreinte que la dernière révision qui GARDE ce champ. `before` : seules
-    les révisions d'avant celle-ci comptent (garder une version rejoint une révision existante)."""
-    wanted = {ref['field'] for ref in references if VALUE_KEY in ref}
+    les révisions d'avant celle-ci comptent (garder une version rejoint une révision existante). Une liste
+    de FICHIERS garde toujours la sienne : ses chemins s'apparient aux copies de SA révision (`item_at`)."""
+    wanted = {ref['field'] for ref in references if VALUE_KEY in ref and not _carries_files(item, ref['field'])}
     if not wanted:
         return references
     last, earlier = {}, revisions_of(app_id, item)
@@ -422,7 +561,7 @@ def share_values(app_id: str, item, references: list, before=None) -> list:
     out = []
     for ref in references:
         sha, holder = last.get(ref.get('field'), (None, None))
-        if VALUE_KEY in ref and holder and sha == ref.get('sha256'):
+        if VALUE_KEY in ref and ref['field'] in wanted and holder and sha == ref.get('sha256'):
             ref = {**{k: v for k, v in ref.items() if k != VALUE_KEY}, VALUE_FROM: holder}
         out.append(ref)
     return out
@@ -457,30 +596,29 @@ def keeps_value(revision, field: str) -> bool:
                for ref in revision.outputs or [])
 
 
-def _state_at(held, versions) -> set:
-    """Parmi `held` (`(numéro, champ)` dont la card garde le contenu), ce dont sont FAITES les versions
-    `versions` : pour chacune, le contenu le plus récent de CHAQUE champ à ce moment-là. Une version qui
-    n'a pas réécrit la partition est faite de la partition d'avant : la lui retirer la rendrait fausse."""
-    stay = set()
-    for field in {field for _number, field in held}:
-        numbers = sorted(number for number, name in held if name == field)
-        for version in versions:
-            before = [number for number in numbers if number <= version]
-            if before:
-                stay.add((before[-1], field))
-    return stay
+def _counted(app_id: str, item, keep: int) -> set:
+    """Les révisions dont le contenu reste sous une limite de `keep` : les `keep` dernières VERSIONS, les
+    `keep` dernières corrections de la page d'édition (elles ne poussent pas les versions dehors) et les
+    publiées."""
+    versions = version_numbers(app_id, item)
+    edits = {number for number, _field in _kept_contents(app_id, item)} - versions
+    return ({*sorted(versions, reverse=True)[:keep], *sorted(edits, reverse=True)[:keep]}
+            | set(revisions_of(app_id, item).filter(published_at__isnull=False)
+                  .values_list('number', flat=True)))
 
 
-def _within(app_id: str, item, keep: int, held) -> set:
-    """Parmi `held`, ce qui reste sous une limite de `keep` VERSIONS : l'état des `keep` dernières et des
-    publiées (`_state_at`), et le contenu courant de chaque champ, qui ne part jamais."""
-    kept = set(sorted(version_numbers(app_id, item), reverse=True)[:keep])
-    kept |= set(revisions_of(app_id, item).filter(published_at__isnull=False)
-                .values_list('number', flat=True))
+def _latest(held) -> set:
+    """Parmi `held` (`(numéro, champ)`), le contenu le plus récent de chaque champ : il ne part jamais."""
     last = {}
     for number, field in held:
         last[field] = max(number, last.get(field, 0))
-    return _state_at(held, kept) | {(number, field) for field, number in last.items()}
+    return {(number, field) for field, number in last.items()}
+
+
+def _beyond(app_id: str, item, keep: int, held) -> set:
+    """Ce qui part de `held` sous une limite de `keep`."""
+    counted = _counted(app_id, item, keep)
+    return {(number, field) for number, field in held if number not in counted} - _latest(held)
 
 
 def _holds_value(ref) -> bool:
@@ -488,14 +626,13 @@ def _holds_value(ref) -> bool:
 
 
 def prune_values(app_id: str, item, keep: int = 0) -> int:
-    """Ne garde que les VALEURS des `keep` dernières versions et des publiées (`_within`) ; au-delà la
-    valeur part, la révision reste et le dit (`purged`), comme un fichier purgé. `keep` à 0 : sans
+    """Ne garde que les VALEURS que la limite compte (`_counted`) ; au-delà la valeur part, la révision
+    reste et le dit (`purged`), comme un fichier purgé. `keep` à 0 : sans
     limite, rien ne part. Une valeur qu'une version GARDÉE désigne (`VALUE_FROM`) passe chez elle avant
     que son porteur ne s'allège. Rend le nombre de révisions allégées."""
     if not keep:
         return 0
-    held = _held_values(app_id, item)
-    return _drop_values(app_id, item, held - _within(app_id, item, keep, held))
+    return _drop_values(app_id, item, _beyond(app_id, item, keep, _held_values(app_id, item)))
 
 
 def _held_values(app_id: str, item) -> set:
@@ -544,8 +681,11 @@ def apply_limit(app_id: str, item) -> None:
         owner = getattr(item, 'user', None)
         keep = by_user(KEPT_VERSIONS, only=owner).get(owner.pk) if owner is not None else 0
         if keep:
+            over = version_numbers(app_id, item) - _counted(app_id, item, keep)
             prune_kept(app_id, item, keep)
             prune_values(app_id, item, keep)
+            # Une version sans son contenu n'en est plus une.
+            revisions_of(app_id, item).filter(number__in=over).update(kept=None)
     except Exception as exc:
         logger.warning("[revisions] limite de versions non appliquée à %s (%s: %s)",
                        _target(app_id, item), type(exc).__name__, exc)
@@ -614,6 +754,51 @@ def keeps_field(app_id: str, field: str) -> bool:
     return fields is None or field in fields
 
 
+#: `{app: {champ: {files, restored}}}` — les sorties qui en DÉSIGNENT d'autres (`link_files`).
+_LINKED = {}
+
+
+def link_files(app_id: str, field: str, *, files: str, restored: str = '') -> None:
+    """Déclare que la sortie `field` de `app_id` nomme des fichiers qui vivent AILLEURS que dans son résultat :
+    l'index des pistes séparées, chacune l'entrée d'une card dérivée (2026-12-04). Une version les POINTE, sans
+    les recopier : la relance ne les efface pas et n'écrit pas par-dessus (`points_at`, lu par
+    `ctx.output_place`).
+
+    Deux fonctions nommées par leur chemin : `files(card)` rend ces chemins (relatifs à MEDIA_ROOT),
+    `restored(card)` rend à leurs porteurs ceux d'une version qu'on reprend."""
+    _LINKED.setdefault(app_id, {})[field] = {'files': files, 'restored': restored}
+
+
+def linked_declaration(app_id: str) -> dict:
+    """Les sorties qui en désignent d'autres, telles que le manifeste les porte (`processing.linked_files`)."""
+    return {field: {role: path for role, path in declared.items() if path}
+            for field, declared in _LINKED.get(app_id, {}).items()}
+
+
+def _linked(app_id: str, role: str) -> dict:
+    """`{champ: fonction}` déclarées sous `role` (`files` ou `restored`)."""
+    from django.utils.module_loading import import_string
+    return {field: import_string(declared[role]) for field, declared in _LINKED.get(app_id, {}).items()
+            if declared[role]}
+
+
+def points_at(item, rel: str) -> bool:
+    """Une version de `item` désigne-t-elle le fichier `rel` lui-même, et non une copie ?"""
+    return hasattr(item, KEPT_FIELD) and any(e.get('path') == rel for e in _kept_entries(item))
+
+
+def _point_linked(app_id: str, item, revision, fields) -> set:
+    """Pointe, pour `revision`, les fichiers que désignent les sorties `fields` ; rend les clés d'entrée
+    (`<champ>/files`), que la suppression de la version retire comme les autres."""
+    pointed = [{'path': rel, 'field': f'{field}/files', 'revision': revision.number, 'sha256': ''}
+               for field, files in _linked(app_id, 'files').items() if field in fields for rel in files(item)]
+    keys = {entry['field'] for entry in pointed}
+    if keys:
+        _write_entries(item, [e for e in _kept_entries(item) if e.get('revision') != revision.number
+                              or e.get('field') not in keys] + pointed)
+    return keys
+
+
 def kept_path(path: str, number: int) -> str:
     """Où vit la copie de `path` pour la révision `number` : à côté de lui, dans `revisions/`,
     numérotée — `…/drafts/7_draft.md` → `…/drafts/revisions/7_draft.r3.md`."""
@@ -640,11 +825,10 @@ def _carries_files(item, name: str) -> bool:
             or any(isinstance(item, model) and field == name for model, field in path_list_fields()))
 
 
-def _field_paths(item, name: str, path: str = '') -> list:
-    """Les chemins (relatifs à MEDIA_ROOT) des fichiers du champ `name` ; `path` : celui que la référence
-    d'un champ fichier porte déjà, sinon ceux de sa liste déclarée."""
+def _listed(item, name: str) -> list:
+    """Les chemins (relatifs à MEDIA_ROOT) des fichiers de la liste déclarée `name` ; [] si ce n'en est pas une."""
     from wama.common.utils.file_references import listed_paths
-    return [path] if path else [rel for field, rel in listed_paths(item) if field == name]
+    return [rel for field, rel in listed_paths(item) if field == name]
 
 
 def _whole_sha(path: str) -> str:
@@ -658,11 +842,22 @@ def _whole_sha(path: str) -> str:
     return sha256_of(os.path.join(settings.MEDIA_ROOT, path), limite=float('inf')) if path else ''
 
 
-def _copy_outputs(item, revision, references: list, *, working=False) -> list:
+def original_path(kept: str) -> str:
+    """Le chemin dont `kept_path` a fait la copie : `…/drafts/revisions/7_draft.r3.md` → `…/drafts/7_draft.md`.
+    Lu du nom, il suit une card transférée ou un dossier déplacé."""
+    import posixpath
+    import re
+    folder, name = posixpath.split(str(kept).replace('\\', '/'))
+    stem, ext = posixpath.splitext(name)
+    return posixpath.join(posixpath.dirname(folder), re.sub(r'\.r\d+$', '', stem) + ext)
+
+
+def _copy_outputs(item, revision, references: list, *, working=False, copied=None) -> list:
     """Garde dans la liste de `item` les fichiers que nomment `references`, pour `revision`. Un contenu que
     la card garde DÉJÀ (même champ, même empreinte) n'est pas recopié : l'entrée pointe cette copie. Une
     entrée : `{path, field, revision, sha256}`, plus `source` (le chemin d'origine, pour un fichier d'une
-    liste) et `working` (copie de travail, pas une version). Rend les entrées ajoutées."""
+    liste) et `working` (copie de travail, pas une version). `copied` reçoit les fichiers écrits, pour
+    l'appelant qui doit les défaire. Rend les entrées ajoutées."""
     import os
     import shutil
 
@@ -671,7 +866,7 @@ def _copy_outputs(item, revision, references: list, *, working=False) -> list:
     added = []
     for ref in references:
         field, path = ref.get('field') or '', ref.get('path') or ''
-        for rel_source in _field_paths(item, field, path):
+        for rel_source in [path] if path else _listed(item, field):
             source = os.path.join(settings.MEDIA_ROOT, rel_source)
             if not os.path.isfile(source):
                 continue
@@ -684,6 +879,8 @@ def _copy_outputs(item, revision, references: list, *, working=False) -> list:
                 target = os.path.join(settings.MEDIA_ROOT, rel)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 partial = target + '.part'
+                if copied is not None:
+                    copied += [partial, target]
                 shutil.copyfile(source, partial)
                 os.replace(partial, target)
             entry = {'path': rel, 'field': field, 'revision': revision.number, 'sha256': sha}
@@ -718,11 +915,7 @@ def keep_files(app_id: str, item, revision, *, working=False) -> list:
                                                and keeps_field(app_id, ref.get('field') or '')],
                               working=working)
         if working and added:
-            held = {(e.get('revision'), e.get('field')) for e in _kept_entries(item)}
-            last = {}
-            for number, field in held:
-                last[field] = max(number, last.get(field, 0))
-            stay = _state_at(held, set(last.values()))
+            stay = _latest({(e.get('revision'), e.get('field')) for e in _kept_entries(item)})
             _drop_files(app_id, item, {(e.get('revision'), e.get('field')) for e in _kept_entries(item)
                                        if e.get('working')} - stay, say=False)
         return added
@@ -733,7 +926,7 @@ def keep_files(app_id: str, item, revision, *, working=False) -> list:
 
 
 def prune_kept(app_id: str, item, keep: int = 0) -> list:
-    """Ne garde que les fichiers des `keep` dernières versions et des PUBLIÉES (`_within` ; 0 : tous).
+    """Ne garde que les fichiers que la limite compte (`_counted` ; 0 : tous).
     Au-delà, le fichier part — s'il vit chez l'app de la card, qu'aucune version gardée ne le pointe et
     que rien d'autre ne le désigne, les règles de `safe_delete_file` — et la révision le dit (`purged`
     sur sa référence, §7.1 « fichier purgé ») ; elle-même n'est jamais effacée. Rend les chemins
@@ -742,7 +935,7 @@ def prune_kept(app_id: str, item, keep: int = 0) -> list:
         return []
     held = {(e.get('revision'), e.get('field')) for e in _kept_entries(item)}
     working = {(e.get('revision'), e.get('field')) for e in _kept_entries(item) if e.get('working')}
-    return _drop_files(app_id, item, held - _within(app_id, item, keep, held) - working)
+    return _drop_files(app_id, item, _beyond(app_id, item, keep, held) - working)
 
 
 def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
@@ -751,12 +944,6 @@ def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
     que personne n'avait gardée). Rend les chemins effacés."""
     if not dropped:
         return []
-    import os
-
-    from django.conf import settings
-
-    from wama.common.utils.file_references import is_referenced_elsewhere
-    from wama.common.utils.queue_duplication import owns_file
     with _alone(item):
         stay, gone = [], []
         for entry in _kept_entries(item):
@@ -774,16 +961,29 @@ def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
             revision.save(update_fields=['outputs'])
     # Les fichiers APRÈS la base : la liste ne les nomme plus, aucune version ne peut plus les pointer.
     still_pointed = {entry.get('path') for entry in stay}
-    removed = []
-    for rel in dict.fromkeys(entry.get('path') or '' for entry in gone):
-        if rel and rel not in still_pointed and owns_file(item, rel) and not is_referenced_elsewhere(
-                rel, label=item._meta.label, pk=item.pk, field=KEPT_FIELD):
-            try:
-                os.remove(os.path.join(settings.MEDIA_ROOT, rel))
-                removed.append(rel)
-            except OSError:
-                pass
-    return removed
+    return [rel for rel in dict.fromkeys(entry.get('path') or '' for entry in gone)
+            if rel not in still_pointed and _discard(item, rel, KEPT_FIELD)]
+
+
+def _discard(item, rel: str, field: str) -> bool:
+    """Efface un fichier que la card vient de cesser de désigner par `field` : chez elle seulement, et si
+    rien d'autre ne le désigne — les règles de `safe_delete_file`, ses fichiers dérivés compris."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    from wama.common.utils.queue_duplication import owns_file
+    from wama.common.utils.video_compat import drop_playback_copy
+    if not rel or not owns_file(item, rel) or is_referenced_elsewhere(
+            rel, label=item._meta.label, pk=item.pk, field=field):
+        return False
+    try:
+        os.remove(os.path.join(settings.MEDIA_ROOT, rel))
+    except OSError:
+        return False
+    drop_playback_copy(rel)
+    return True
 
 
 def _unkept_state_origin(item, field: str) -> str:
@@ -836,10 +1036,12 @@ def ensure_kept(app_id: str, item, field: str):
 def kept_file(app_id: str, item, number: int, field: str) -> str:
     """Le fichier GARDÉ du champ `field` à la révision `number` (chemin relatif à MEDIA_ROOT), ''
     s'il n'y en a pas (révision sans ce champ, fichier purgé, app qui ne garde pas)."""
-    for entry in list(getattr(item, KEPT_FIELD, None) or []):
-        if entry.get('revision') == number and entry.get('field') == field:
-            return entry.get('path') or ''
-    return ''
+    return next((entry.get('path') or '' for entry in _entries_of(item, number, field)), '')
+
+
+def _entries_of(item, number: int, field: str) -> list:
+    return [entry for entry in getattr(item, KEPT_FIELD, None) or []
+            if entry.get('revision') == number and entry.get('field') == field]
 
 
 # ── Lecture ────────────────────────────────────────────────────────────────────────────
@@ -856,13 +1058,13 @@ def current_revision(app_id: str, item):
 
 
 def published_revision(app_id: str, item):
-    """La dernière révision PUBLIÉE — la version qu'un hébergement montre. None si aucune."""
+    """La dernière révision PUBLIÉE — celle qu'un hébergement montre. None si aucune."""
     return (revisions_of(app_id, item).filter(published_at__isnull=False)
             .order_by('-published_at', '-number').first())
 
 
 def _kept_contents(app_id: str, item) -> set:
-    """`{(numéro, champ)}` de tout contenu qu'une VERSION garde : valeurs et fichiers, copies de travail
+    """`{(numéro, champ)}` de tout contenu gardé — par une version ou par une correction —, copies de travail
     exclues."""
     entries = _kept_entries(item) if hasattr(item, KEPT_FIELD) else []
     return _held_values(app_id, item) | {
@@ -870,60 +1072,106 @@ def _kept_contents(app_id: str, item) -> set:
 
 
 def version_numbers(app_id: str, item) -> set:
-    """Les numéros des révisions de `item` qui sont des VERSIONS : leur contenu est gardé."""
-    return {number for number, _field in _kept_contents(app_id, item)}
+    """Les numéros des VERSIONS de `item` : les révisions que l'utilisateur a gardées."""
+    return set(revisions_of(app_id, item).filter(kept__isnull=False).values_list('number', flat=True))
 
 
 def versions_of(app_id: str, item) -> list:
     """Les versions de `item`, la plus récente d'abord. Vide pour une card qui n'en a pas."""
-    return list(revisions_of(app_id, item).filter(number__in=version_numbers(app_id, item))
-                .select_related('user'))
+    return list(revisions_of(app_id, item).filter(kept__isnull=False).select_related('user'))
+
+
+def _version(app_id: str, item, number: int):
+    revision = revisions_of(app_id, item).filter(number=number, kept__isnull=False).first()
+    if revision is None:
+        raise LookupError(f"La card n'a pas de version {number}.")
+    return revision
+
+
+def _on_disk(path) -> bool:
+    import os
+
+    from django.conf import settings
+    return bool(path) and os.path.isfile(os.path.join(settings.MEDIA_ROOT, str(path)))
+
+
+def _set_settings(item, settings) -> list:
+    """Pose sur `item` les réglages `settings` d'une révision — colonnes et conteneur (`settings_snapshot`) ;
+    rend les colonnes posées. Un fichier n'en est pas un : c'est une entrée."""
+    from django.db.models import FileField
+    columns, options, names = _columns(type(item)), {}, []
+    for name, value in (settings or {}).items():
+        if name not in columns:
+            options[name] = value
+        elif not columns[name].is_relation and not isinstance(columns[name], FileField):
+            setattr(item, name, columns[name].to_python(value))
+            names.append(name)
+    if options and OPTIONS_CONTAINER in columns:
+        setattr(item, OPTIONS_CONTAINER, {**(getattr(item, OPTIONS_CONTAINER, None) or {}), **options})
+        names.append(OPTIONS_CONTAINER)
+    return names
 
 
 def item_at(app_id: str, item, number: int):
     """`item` tel qu'il était à la VERSION `number` : un élément à part, jamais enregistrable, portant le
-    contenu et les réglages de cette version. L'aperçu, le détail et la mesure communs le lisent comme ils
-    lisent la card — une version n'a pas de rendu à elle. Lève `LookupError` pour ce qui n'en est pas une.
+    contenu, les réglages, la consigne, les entrées et les lignes de process de cette version. L'aperçu, le
+    détail et la mesure communs le lisent comme ils lisent la card — une version n'a pas de rendu à elle.
+    Lève `LookupError` pour ce qui n'en est pas une.
 
-    Chaque champ de résultat vaut ce qu'il valait alors : le contenu gardé par cette version ou, si elle ne
-    l'a pas réécrit, par la précédente qui l'a fait (`_state_at`) ; un champ que seul un passage plus récent
-    a écrit est vide. Un contenu qui n'est plus gardé l'est aussi — jamais celui d'un autre passage."""
+    Un champ de résultat que cette version ne portait pas est vide : jamais celui d'un autre passage. Un
+    fichier d'entrée retiré du disque depuis l'est aussi : jamais celui d'une autre entrée."""
     import copy
 
     from django.db.models import FileField
 
+    from wama.common.models import ElementInput, ProcessRun
     from wama.common.services.process_pipeline import PRELOADED
-    contents = _kept_contents(app_id, item)
-    if number not in {n for n, _field in contents}:
-        raise LookupError(f"La card n'a pas de version {number}.")
-    revision = get_revision(app_id, item, number)
+    from wama.common.services.process_runs import address
+    from wama.common.utils.file_references import relocated_list
+    from wama.common.utils.output_formats import NATIVE_FIELD
+    from wama.common.utils.port_fields import SHOWN_INPUTS
+    revision = _version(app_id, item, number)
     shown = copy.copy(item)
+    # Rien de ce que l'élément a retenu de son état PRÉSENT (valeurs calculées, process, coupe).
+    columns = _columns(type(item))
+    shown.__dict__ = {f.attname: item.__dict__[f.attname] for f in columns.values()
+                      if f.attname in item.__dict__}
     shown._state = copy.copy(item._state)
     shown.save = shown.delete = _read_only
     shown.version_shown = revision
-    # Les lignes des process sont celles du DERNIER passage : ses modèles et ses mesures n'ont rien à
-    # dire d'une version (`AppPipeline.rows` les lit ici avant la base).
-    setattr(shown, PRELOADED, [])
-    columns = {f.name: f for f in type(item)._meta.concrete_fields}
-    for name, value in (revision.settings or {}).items():
-        if name in columns and not columns[name].is_relation and not isinstance(columns[name], FileField):
-            setattr(shown, name, value)
-    facts = next((ref[FACTS_KEY] for ref in revision.outputs or [] if FACTS_KEY in ref), {})
-    for name, value in facts.items():
+    at, kept = address(item), revision.kept
+    # Les lignes des process et les entrées de la TABLE sont lues ici avant la base.
+    setattr(shown, PRELOADED, [_row_from(ProcessRun, row, at) for row in kept.get('runs') or ()])
+    setattr(shown, SHOWN_INPUTS, [_row_from(ElementInput, row, at) for row in kept.get('inputs') or ()
+                                  if not row.get('file') or _on_disk(row['file'])])
+    shown._prefetched_objects_cache = {}
+    for rel in linked_rows(type(item)):
+        rows = rel.related_model._default_manager.all()
+        rows._result_cache = [_row_from(rel.related_model, row, {rel.field.name: shown})
+                              for row in (kept.get('linked') or {}).get(rel.name) or ()]
+        shown._prefetched_objects_cache[rel.cache_name] = rows
+    _set_settings(shown, revision.settings)
+    for name, value in (kept.get('facts') or {}).items():
         if name in columns:
+            if isinstance(columns[name], FileField):
+                value = value if _on_disk(value) else ''
             setattr(shown, name, columns[name].to_python(value))
     if 'status' in columns:          # une version est l'état d'un succès, quoi que fasse la card depuis
         shown.status = 'SUCCESS'
-    then = {field: n for n, field in _state_at(contents, {number})}
-    for name in result_fields(app_id, item, _noted_fields(app_id, item)) + list(then):
+    if NATIVE_FIELD in columns:
+        setattr(shown, NATIVE_FIELD, columns[NATIVE_FIELD].get_default())
+    contents = set(kept.get('contents') or ())
+    for name in dict.fromkeys([*_result_names(app_id, item), *contents]):
         if name not in columns:
             continue
-        holder = then.get(name)
         if isinstance(columns[name], FileField):
-            setattr(shown, name, kept_file(app_id, item, holder, name) if holder else '')
-        else:
-            kept, value = kept_value(app_id, item, holder, name) if holder else (False, None)
-            setattr(shown, name, value if kept else columns[name].get_default())
+            setattr(shown, name, kept_file(app_id, item, number, name) if name in contents else '')
+            continue
+        held, value = kept_value(app_id, item, number, name) if name in contents else (False, None)
+        if held and _carries_files(item, name):
+            value = relocated_list(value, {entry['source']: entry['path']
+                                           for entry in _entries_of(item, number, name) if entry.get('source')})
+        setattr(shown, name, value if held else columns[name].get_default())
     return shown
 
 
@@ -931,43 +1179,220 @@ def _read_only(*_args, **_kwargs):
     raise RuntimeError("Une version se regarde : elle ne s'enregistre pas et ne s'efface pas comme une card.")
 
 
-def version_rows(app_id: str, item) -> list:
-    """Les versions de `item` telles qu'on les LISTE — le volet, l'assistant : numéro, date, origine,
-    auteur, modèles employés, publiée, et si le résultat présent de la card est celui-là."""
+def revision_rows(revisions) -> list:
+    """Des révisions telles qu'on les LISTE — le volet d'une card, la page d'édition, l'assistant : numéro,
+    date, origine, auteur, modèles employés sous leur nom du catalogue, publiée."""
     from wama.common.models import ItemRevision
     from wama.common.utils.card_chips import catalog_names
-    # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
-    found = versions_of(app_id, item) if isinstance(item.pk, int) else []
-    if not found:
-        return []
+    revisions = list(revisions)
     labels = dict(ItemRevision.ORIGIN_CHOICES)
-    names = catalog_names({key for revision in found for key in revision.model_keys or []})
-    present = current_revision(app_id, item)
+    names = catalog_names({key for revision in revisions for key in revision.model_keys or []})
     return [{'number': r.number,
              'created_at': r.created_at.isoformat(),
              'origin': r.origin,
              'origin_label': str(labels.get(r.origin, r.origin)),
              'user': (r.user.get_full_name() or r.user.username) if r.user else '',
              'models': [names.get(key) or key for key in r.model_keys or []],
-             'published': r.published_at is not None,
-             'current': r.number == present.number} for r in found]
+             'published': r.published_at is not None} for r in revisions]
+
+
+def version_rows(app_id: str, item) -> list:
+    """Les versions de `item` (`revision_rows`), chacune disant si le résultat présent de la card est le
+    sien (`current`)."""
+    # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
+    found = versions_of(app_id, item) if isinstance(item.pk, int) else []
+    if not found:
+        return []
+    present = _present_shas(app_id, item)
+    return [dict(row, current=bool(present) and _shas_of(revision) == present)
+            for revision, row in zip(found, revision_rows(found))]
+
+
+def _shas_of(revision) -> dict:
+    contents = set((revision.kept or {}).get('contents') or ())
+    return {ref['field']: ref.get('sha256') or None for ref in revision.outputs or []
+            if ref.get('field') in contents}
+
+
+def _present_shas(app_id: str, item) -> dict:
+    """`{champ: empreinte}` du résultat PRÉSENT d'une card réussie — celle d'un fichier est lue à la
+    dernière révision qui l'a noté (la recalculer à chaque ouverture du volet le relirait entier), celle
+    d'une valeur est recalculée : une retouche sans trace se voit. {} quand la card n'a pas de résultat."""
+    if getattr(item, 'status', 'SUCCESS') != 'SUCCESS':
+        return {}
+    noted = _noted_shas(app_id, item)
+    return {name: (noted.get(name) if _carries_files(item, name) else _value_fingerprint(item, name))
+            for name in result_fields(app_id, item, _result_names(app_id, item))}
 
 
 def delete_version(app_id: str, item, number: int) -> None:
-    """Supprime la VERSION `number` : son contenu part, sauf ce dont une version gardée est encore faite
-    (`_state_at`) ou pointe encore ; la trace du passage reste. Lève `LookupError` si ce n'en est pas une."""
-    contents = _kept_contents(app_id, item)
-    numbers = {n for n, _field in contents}
-    if number not in numbers:
-        raise LookupError(f"La card n'a pas de version {number}.")
-    needed = _state_at(contents, numbers - {number})
-    gone = {(n, field) for n, field in contents if n == number} - needed
+    """Supprime la VERSION `number` : ce qu'elle gardait part, sauf ce qu'une autre pointe encore ; la trace
+    du passage reste, comme ce qu'une correction de la page d'édition avait gardé. Lève `LookupError` si ce
+    n'en est pas une."""
+    revision = _version(app_id, item, number)
+    gone = {(number, field) for field in revision.kept.get('fields') or ()}
+    with _alone(item):
+        # La publication montrait ce contenu : elle part avec lui.
+        revisions_of(app_id, item).filter(number=number).update(
+            kept=None, published_at=None, published_by=None)
+        if hasattr(item, KEPT_FIELD):
+            entries = _kept_entries(item)
+            # La copie du dernier état produit redevient celle de TRAVAIL de l'app qui la déclare.
+            last = _latest({(e.get('revision'), e.get('field')) for e in entries}) & gone
+            back = {field for _number, field in last if keeps_field(app_id, field)}
+            if back:
+                _write_entries(item, [dict(e, working=True) if e.get('revision') == number
+                                      and e.get('field') in back else e for e in entries])
+                gone -= {(number, field) for field in back}
     _drop_values(app_id, item, gone)
     if hasattr(item, KEPT_FIELD):
         _drop_files(app_id, item, gone)
-    revision = get_revision(app_id, item, number)
-    revision.outputs = [ref for ref in revision.outputs or [] if FACTS_KEY not in ref]
-    revision.save(update_fields=['outputs'])
+
+
+def _restored_facts(item) -> set:
+    """Les faits qu'une version REND à la card : ceux que son app déclare faire partie du résultat — ce dont
+    une copie repart à zéro (`element_declaration`) —, sa consigne, la trace de celle-ci et le temps passé.
+    Le titre, le classement, le partage et les fichiers d'entrée restent ceux de la card."""
+    from wama.common.models import ProcessingTimeMixin, PromptScoped
+    from wama.common.utils.batch_views import element_declaration
+    from wama.common.utils.port_fields import instruction_fields
+    declared = element_declaration(type(item)) or {}
+    shared = {f.name for mixin in (PromptScoped, ProcessingTimeMixin) if isinstance(item, mixin)
+              for f in mixin._meta.local_fields}
+    return {*(declared.get('reset_on_duplicate') or {}), *instruction_fields(type(item)).values(),
+            *shared} - RUN_FIELDS
+
+
+def restore_version(app_id: str, item, number: int, *, user=None, keep_present: bool = False):
+    """REPREND la version `number` : son contenu, ses réglages et sa consigne redeviennent ceux de la card,
+    comme si ce passage venait d'avoir lieu — une révision de plus le trace, la version reste. Le résultat
+    présent est remplacé, comme par une relance ; `keep_present` en fait d'abord une version.
+
+    Aucun fichier d'une autre card n'est réécrit, et rien ne change dans celle-ci tant que les copies ne
+    sont pas prêtes. Lève `LookupError` (pas une version) ou `ValueError` (la raison)."""
+    import copy
+    import os
+    import shutil
+
+    from django.conf import settings as conf
+    from django.core.files.storage import default_storage
+    from django.db.models import FileField
+
+    from wama.common.models import ItemRevision, ProcessRun
+    from wama.common.services import process_runs
+    from wama.common.utils.batch_views import settings_saved
+    from wama.common.utils.file_references import relocated_list
+    from wama.common.utils.output_formats import NATIVE_FIELD
+    model, columns = type(item), _columns(type(item))
+    ready, moved = [], {}          # [(copie prête, destination)] ; {copie gardée: chemin rendu à la card}
+
+    def put_back(rel: str, held: dict) -> str:
+        """Prépare le retour du fichier gardé `rel` à sa place d'origine ; rend son chemin."""
+        if not _on_disk(rel):
+            raise ValueError("Un fichier de cette version n'est plus sur le disque.")
+        target = original_path(rel)
+        if target in held and _whole_sha(target) == _whole_sha(rel):
+            moved[rel] = target                                     # inchangé : rien à recopier
+            return target
+        if target not in held and _on_disk(target):
+            target = default_storage.get_available_name(target)     # le fichier d'une autre card
+        absolute = os.path.join(conf.MEDIA_ROOT, target)
+        os.makedirs(os.path.dirname(absolute), exist_ok=True)
+        ready.append((absolute + '.part', absolute))
+        shutil.copyfile(os.path.join(conf.MEDIA_ROOT, rel), absolute + '.part')
+        moved[rel] = target
+        return target
+
+    try:
+        with _alone(item):
+            present = model._base_manager.get(pk=item.pk)
+            if getattr(present, 'status', None) in process_runs.OPEN_STATES:
+                raise ValueError("Cette card est en cours de traitement : l'arrêter d'abord.")
+            shown = item_at(app_id, present, number)
+            version = shown.version_shown
+            names = [n for n in dict.fromkeys([*_result_names(app_id, present), *version.kept['contents']])
+                     if n in columns]
+            held = {}                                               # {fichier de résultat d'à présent: champ}
+            for name in [*names, *([NATIVE_FIELD] if NATIVE_FIELD in columns else [])]:
+                value = getattr(present, name, None)
+                for rel in ([value.name] if isinstance(columns[name], FileField) and value
+                            else _listed(present, name)):
+                    held.setdefault(rel, name)
+            values = {}
+            for name in names:
+                value = getattr(shown, name)
+                if isinstance(columns[name], FileField):
+                    values[name] = put_back(value.name, held) if value else ''
+                elif _carries_files(present, name) and value:
+                    values[name] = relocated_list(value, {rel: put_back(rel, held)
+                                                          for rel in _listed(shown, name)})
+                else:
+                    values[name] = value
+            if keep_present and result_fields(app_id, present, _result_names(app_id, present)):
+                keep_version(app_id, present, user=user)
+
+            was = copy.copy(present)
+            settings_names = _set_settings(present, version.settings)
+            values.update({name: getattr(present, name) for name in settings_names})
+            values.update({name: getattr(shown, name) for name in _restored_facts(present)
+                           if name in (version.kept.get('facts') or {}) and name in columns
+                           and not isinstance(columns[name], FileField)})
+            values.update({name: value for name, value in
+                           {'status': 'SUCCESS', 'progress': 100, 'error_message': ''}.items()
+                           if name in columns})
+            if NATIVE_FIELD in columns:
+                values[NATIVE_FIELD] = columns[NATIVE_FIELD].get_default()
+            model._base_manager.filter(pk=item.pk).update(**values)
+            for partial, target in ready:
+                os.replace(partial, target)
+
+            # Ses process redeviennent ceux de ce passage : leurs modèles, leurs mesures, leur état.
+            back = {original_path(rel): target for rel, target in moved.items()}
+            runs = [_row_from(ProcessRun, row, process_runs.address(present))
+                    for row in version.kept.get('runs') or ()]
+            for run in runs:
+                run.output_ref = back.get(run.output_ref, run.output_ref)
+            process_runs.lines(present).delete()
+            ProcessRun.objects.bulk_create(runs)
+
+            present = model._base_manager.get(pk=item.pk)
+            for rel in linked_rows(model):
+                rel.related_model._default_manager.filter(**{rel.field.name: present}).delete()
+                rel.related_model._default_manager.bulk_create([
+                    _row_from(rel.related_model, row, {rel.field.name: present})
+                    for row in (version.kept.get('linked') or {}).get(rel.name) or ()])
+            revision = record_revision(app_id, present, origin=ItemRevision.ORIGIN_RESTORED, user=user,
+                                       model_keys=version.model_keys, instruction=version.instruction,
+                                       output_fields=version.kept['contents'], settings=version.settings,
+                                       working=True)
+            if revision is None:
+                raise ValueError("La reprise n'a pas pu être enregistrée.")
+            # Le contenu est celui de la version : son empreinte aussi, même d'un fichier trop gros pour
+            # que la trace d'un passage la calcule.
+            shas = _shas_of(version)
+            revision.outputs = [dict(ref, sha256=shas.get(ref.get('field')) or ref.get('sha256') or '')
+                                for ref in revision.outputs or []]
+            revision.save(update_fields=['outputs'])
+    except BaseException as failed:
+        _unlink(partial for partial, _target in ready)
+        if isinstance(failed, OSError):
+            raise ValueError("Les fichiers de cette version n'ont pas pu être repris "
+                             f"({failed.strerror or failed}).") from failed
+        raise
+    # Les fichiers APRÈS la base, comme une relance : ce que la card ne désigne plus et qui n'était qu'à elle.
+    for rel, name in held.items():
+        if rel not in moved.values():
+            _discard(present, rel, name)
+    settings_saved(present, [n for n in settings_names if getattr(was, n) != getattr(present, n)])
+    for take_back in _linked(app_id, 'restored').values():
+        try:
+            take_back(present)
+        except Exception:                # la card est reprise ; ses cards dérivées gardent leur état
+            logger.warning("[revisions] fichiers désignés par la version %s de %s#%s non repris", number,
+                           app_id, item.pk, exc_info=True)
+    from wama.common.services.result_evaluation import evaluate
+    evaluate(app_id, present)
+    return revision
 
 
 def get_revision(app_id: str, item, number: int):
@@ -998,8 +1423,8 @@ def outputs_changed_since(revision, item=None) -> list:
             # L'empreinte d'un PROCESS ne se recalcule pas sans sa glu : seule une autre
             # révision s'y compare.
             if item is not None and ref.get('field'):
-                value = getattr(item, ref.get('field') or '', None)
-                if value in (None, '') or text_fingerprint(value) != recorded:
+                if (getattr(item, ref['field'], None) in (None, '')
+                        or _value_fingerprint(item, ref['field']) != recorded):
                     changed.append(ref.get('field'))
             continue
         try:
@@ -1014,7 +1439,7 @@ def outputs_changed_since(revision, item=None) -> list:
 # ── Publication ────────────────────────────────────────────────────────────────────────
 
 def publish(app_id: str, item, number: int, *, user, note: str = ''):
-    """Publie la révision `number` : elle devient une VERSION. Republier la même révision
+    """Publie la révision `number` : c'est elle qu'un hébergement montre. Republier la même révision
     met à jour sa note et sa date. Les droits sont vérifiés par l'appelant (la vue), comme
     pour le partage : seul le propriétaire publie (`WAMA_COLLABORATION §3.6`)."""
     from django.utils import timezone
@@ -1028,7 +1453,7 @@ def publish(app_id: str, item, number: int, *, user, note: str = ''):
 
 
 def unpublish(app_id: str, item, number: int):
-    """Retire la révision `number` des versions publiées (elle reste dans l'historique)."""
+    """Retire la révision `number` des publiées (elle reste dans l'historique)."""
     revision = get_revision(app_id, item, number)
     revision.published_at = None
     revision.published_by = None

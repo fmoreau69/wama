@@ -1,9 +1,10 @@
 """
 Les VERSIONS d'une card, vues de la page (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat
-présent, supprimer une version gardée. Adressées comme l'aperçu ; les jumelles des outils
-`keep_item_version` et `delete_item_version`, sur le même service (`services/revisions.py`).
+présent — celui d'une card, ou de chaque card d'un lot —, reprendre une version, la supprimer. Adressées
+comme l'aperçu ; les jumelles des outils `keep_item_version`, `keep_batch_versions`, `restore_item_version`
+et `delete_item_version`, sur le même service (`services/revisions.py`).
 
-REGARDER une version n'a pas de route à elle : l'aperçu et les infos communs prennent `?version=N`. La
+REGARDER une version n'a pas de route à elle : l'aperçu, les infos et le ⬇ communs prennent `?version=N`. La
 LISTE des versions accompagne les infos de la card, et seulement quand elle en a (`version_panel`).
 """
 from __future__ import annotations
@@ -13,9 +14,21 @@ from django.http import Http404, JsonResponse
 from django.views.decorators.http import require_POST
 
 
+def download_address(app_name: str, item) -> str:
+    """L'adresse du ⬇ d'une card, par sa SURFACE (`audio_enhancer` → `enhancer:audio_download`) ; '' quand
+    son app n'en sert pas."""
+    from django.urls import reverse
+
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils.app_modes import surface_routes
+    app, prefix = surface_routes(app_name)
+    route = served_route(app, 'download', [item.pk], prefix=prefix)
+    return reverse(f'{app}:{route}', args=[item.pk]) if route else ''
+
+
 def version_panel(app_name: str, item, user) -> dict:
-    """Ce que le volet montre des versions de `item` : `{rows, editable, url}` ; `{}` pour une card qui
-    n'en a pas — rien ne change pour elle."""
+    """Ce que le volet montre des versions de `item` : `{rows, editable, deletable, url, download}` ; `{}`
+    pour une card qui n'en a pas — rien ne change pour elle. Supprimer reste au propriétaire (E2)."""
     from django.urls import reverse
 
     from wama.common.services.revisions import version_rows
@@ -24,16 +37,17 @@ def version_panel(app_name: str, item, user) -> dict:
     if not rows:
         return {}
     return {'rows': rows, 'editable': can_edit(user, item),
-            'url': reverse('common:api_card_version_keep', args=[app_name, item.pk])}
+            'deletable': getattr(item, 'user_id', None) == getattr(user, 'pk', None),
+            'url': reverse('common:api_card_version_keep', args=[app_name, item.pk]),
+            'download': download_address(app_name, item)}
 
 
-def _editable_item(request, app_name: str, pk):
+def _model_or_404(app_name: str):
     from wama.common.utils.preview_registry import PreviewRegistry
-    from wama.common.utils.scoping import editable_or_404
     model = PreviewRegistry.get_model(app_name) if PreviewRegistry.is_registered(app_name) else None
     if model is None:
         raise Http404("surface inconnue")
-    return editable_or_404(model, request.user, pk=pk)
+    return model
 
 
 @login_required
@@ -42,7 +56,8 @@ def keep_card_version(request, app_name: str, pk):
     """GARDER le résultat présent de la card comme une version. 409 et la raison quand il n'y a rien à
     garder : la relance qui suit effacerait ce que l'utilisateur croit gardé."""
     from wama.common.services.revisions import keep_version, version_rows
-    item = _editable_item(request, app_name, pk)
+    from wama.common.utils.scoping import editable_or_404
+    item = editable_or_404(_model_or_404(app_name), request.user, trace='regle', pk=pk)
     try:
         kept = keep_version(app_name, item, user=request.user)
     except ValueError as refused:
@@ -52,10 +67,50 @@ def keep_card_version(request, app_name: str, pk):
 
 @login_required
 @require_POST
+def keep_batch_versions(request, surface: str, pk: int):
+    """GARDER une version de CHAQUE card réussie d'un lot — le même geste, card par card : les versions
+    restent celles des cards. Rend combien, et pourquoi les autres n'en ont pas."""
+    from wama.common.services import revisions
+    from wama.common.utils.batch_common import batch_elements, batch_model_for_app, visible_members
+    from wama.common.utils.scoping import editable_or_404
+    batch_model, work_model = batch_model_for_app(surface), _model_or_404(surface)
+    if batch_model is None:
+        raise Http404("cette surface n'a pas de lot")
+    batch = editable_or_404(batch_model, request.user, trace='regle', pk=pk)
+    res = revisions.keep_versions(
+        surface, visible_members(request.user, batch, batch_elements(batch, work_model)), user=request.user)
+    if not res['kept']:
+        return JsonResponse({**res, 'error': "Aucune card de ce lot n'a de résultat à garder."}, status=409)
+    return JsonResponse(res)
+
+
+@login_required
+@require_POST
+def restore_card_version(request, app_name: str, pk, number: int):
+    """REPRENDRE une version : elle redevient le résultat de la card, qui est remplacé — `keep_present` en
+    fait d'abord une version. 409 et la raison quand la card n'est pas en état de la recevoir."""
+    from wama.common.services.revisions import restore_version, version_rows
+    from wama.common.utils.scoping import editable_or_404
+    item = editable_or_404(_model_or_404(app_name), request.user, trace='regle', pk=pk)
+    try:
+        restore_version(app_name, item, number, user=request.user,
+                        keep_present=request.POST.get('keep_present') == 'true')
+    except LookupError as refused:
+        return JsonResponse({'error': str(refused)}, status=404)
+    except ValueError as refused:
+        return JsonResponse({'error': str(refused)}, status=409)
+    item.refresh_from_db()
+    return JsonResponse({'restored': number, 'versions': version_rows(app_name, item)})
+
+
+@login_required
+@require_POST
 def delete_card_version(request, app_name: str, pk, number: int):
-    """SUPPRIMER une version gardée : son contenu part, la trace du passage et la card restent."""
+    """SUPPRIMER une version gardée : son contenu part, la trace du passage et la card restent. Réservé au
+    propriétaire, comme toute suppression."""
     from wama.common.services.revisions import delete_version, version_rows
-    item = _editable_item(request, app_name, pk)
+    from wama.common.utils.scoping import owned_or_404
+    item = owned_or_404(_model_or_404(app_name), request.user, pk=pk)
     try:
         delete_version(app_name, item, number)
     except LookupError as refused:

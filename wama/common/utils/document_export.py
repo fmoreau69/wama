@@ -303,10 +303,9 @@ def _transcript_blocks(transcript):
     Retourne une liste de dicts {speaker, start, end, text}. Les libellés sont déjà
     résolus via speaker_map (nom personnalisé si défini). Fallback : [] si pas de segments.
     """
-    from wama.transcriber.models import TranscriptSegment
     from wama.transcriber.utils.speakers import display_speaker
     spk_map = transcript.speaker_map or {}
-    segs = list(TranscriptSegment.objects.filter(transcript=transcript).order_by('order'))
+    segs = list(transcript.segments.all())
     blocks = []
     for s in segs:
         spk = display_speaker(s.speaker_id, spk_map)
@@ -324,10 +323,9 @@ def _transcript_blocks(transcript):
 
 def _transcript_speakers(transcript):
     """Liste ordonnée des intervenants (noms d'affichage) présents dans la transcription."""
-    from wama.transcriber.models import TranscriptSegment
     from wama.transcriber.utils.speakers import unique_speakers, display_speaker
     spk_map = transcript.speaker_map or {}
-    rows = TranscriptSegment.objects.filter(transcript=transcript).order_by('order')
+    rows = transcript.segments.all()
     canon = unique_speakers([{'speaker_id': r.speaker_id} for r in rows])
     return [display_speaker(c, spk_map) for c in canon]
 

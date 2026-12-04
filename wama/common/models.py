@@ -224,7 +224,8 @@ class KeptOutputsMixin(models.Model):
     champ reste vide tant que personne ne le demande.
 
     Entrées `{path, field, revision, sha256}` (chemin relatif à MEDIA_ROOT), plus `source` et
-    `working` (`revisions._copy_outputs`), écrites par `revisions.keep_version` et `keep_files`. Même
+    `working` (`revisions._copy_outputs`), écrites par `revisions.keep_version` et `keep_files` ; un fichier
+    que la card DÉSIGNE sans le posséder (une piste séparée) y est pointé, pas copié (`link_files`). Même
     forme que `NativeOutputsMixin` ; hériter ce mixin le déclare (`file_references.path_list_fields`),
     et c'est par là que le retrait d'une card, la purge, l'index des références et le déplacement
     d'un fichier le voient — sans qu'aucun d'eux n'apprenne les versions. Nullable, pour la même
@@ -1430,8 +1431,9 @@ class ItemRevision(models.Model):
 
     ⚠ LA TRACE EST AUTOMATIQUE, GARDER LE CONTENU EST UN CHOIX (règle ferme de Fabien, 2026-12-03).
     Chaque résultat produit laisse une révision (même capture implicite que `RunOutcome`), sans
-    contenu. Elle devient une VERSION quand l'utilisateur la GARDE (`revisions.keep_version`, ou un
-    enregistrement à la main) ; une version se PUBLIE ensuite (`published_at`) pour un hébergement.
+    contenu. Elle devient une VERSION quand l'utilisateur la GARDE (`revisions.keep_version`) ; une version
+    se PUBLIE ensuite (`published_at`) pour un hébergement. Une correction enregistrée dans une page
+    d'édition garde son contenu dans l'historique de CETTE page, sans être une version de la card.
 
     Adressage : la convention de `RunOutcome` (`app` + nom du modèle + pk), sans FK générique,
     pour la même raison écrite là-bas. Le numéro est propre à chaque élément et ne se réutilise
@@ -1442,13 +1444,16 @@ class ItemRevision(models.Model):
     ORIGIN_PROCESS = 'process'
     ORIGIN_MANUAL = 'manual'
     ORIGIN_SUPPLIED = 'supplied'
+    ORIGIN_RESTORED = 'restored'
     #: D'où vient l'état — un FAIT, pas un auteur présumé : un traitement (modèle d'IA ou outil,
     #: `model_keys` le dit), une correction à la main, ou le fichier que l'utilisateur a fourni
-    #: (2026-11-10 : la partition importée, gardée avant sa première correction).
+    #: (2026-11-10 : la partition importée, gardée avant sa première correction), ou une version
+    #: remise en résultat présent (2026-12-04, `revisions.restore_version`).
     ORIGIN_CHOICES = [
         (ORIGIN_PROCESS, 'Produit par un traitement'),
         (ORIGIN_MANUAL, 'Corrigé à la main'),
         (ORIGIN_SUPPLIED, 'Fichier fourni'),
+        (ORIGIN_RESTORED, 'Version reprise'),
     ]
 
     app = models.CharField(max_length=32, db_index=True)
@@ -1472,6 +1477,18 @@ class ItemRevision(models.Model):
     #: copie : tant qu'une relance réécrit au même chemin, seul `sha256` permet de dire que le
     #: fichier a changé depuis (`sha256` vide = non calculé, trop gros ou absent).
     outputs = models.JSONField(default=list, blank=True)
+    #: La MESURE de ce passage contre la référence d'alors (2026-12-04, `result_evaluation`) :
+    #: `{métrique: {value, errors, reference_length, protocol, reference_sha256, model_key}}`.
+    #: `ResultEvaluation` ne décrit que le résultat présent ; celle-ci survit à la relance et dit la
+    #: dispersion d'un passage à l'autre. Nullable : les lignes d'avant n'en ont pas.
+    measures = models.JSONField(null=True, blank=True)
+    #: Les CONDITIONS du passage (`pass_conditions.conditions_of`) : machine, librairies, quantification.
+    conditions = models.JSONField(null=True, blank=True)
+    #: Ce que l'utilisateur a GARDÉ (`revisions.keep_version`) — non nul : cette révision est une VERSION.
+    #: `{contents, fields, facts, runs, inputs, linked}` : les champs du résultat, ceux que ce geste a gardés,
+    #: les faits de la card, les lignes de ses process, de ses entrées et de ses tables liées. Une correction
+    #: de la page d'édition garde un contenu sans être une version.
+    kept = models.JSONField(null=True, blank=True)
 
     published_at = models.DateTimeField(null=True, blank=True, db_index=True)
     published_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True,

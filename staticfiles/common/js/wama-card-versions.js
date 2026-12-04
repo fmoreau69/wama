@@ -1,51 +1,76 @@
 /**
- * Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat, en revoir une,
- * la supprimer. Garder est un choix EXPLICITE — menu « … », ou la case de la modale de réglages, à côté
- * d'« Enregistrer et relancer » ; une relance seule ne garde rien.
+ * Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat (ou celui de chaque
+ * card d'un lot), en revoir une, la télécharger, la reprendre, la supprimer. Garder est un choix EXPLICITE —
+ * menu « … », ou la case de la modale de réglages, à côté d'« Enregistrer et relancer » ; une relance seule
+ * ne garde rien.
  *
  * La liste accompagne les infos de la card (`unified_detail` → `versions`), et seulement quand elle en a :
  * le volet (`wama-inspector.js`) la pose sous ses sections. Regarder une version = relire l'aperçu et les
  * infos communs avec `?version=N` ; rien d'autre ne la dessine.
  *
- * API : WamaCardVersions.keep(coords) · address(url, number) · render(versions) · bind(host, versions, hooks)
+ * API : WamaCardVersions.keep(coords) · keepBatch(coords) · address(url, number) · render(versions)
+ *       · bind(host, versions, hooks)
  */
 (function (global) {
   'use strict';
 
-  function escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
+  function escapeHtml(value) { return global.WamaApp.escapeHtml(value); }
 
   function toast(message, type) {
     if (global.WamaApp && WamaApp.toast) WamaApp.toast(message, type || 'info');
   }
 
-  function post(url) {
-    return WamaApp.csrfFetch(url, WamaApp.csrfToken(), { method: 'POST', credentials: 'same-origin' })
+  // `proof` : ce que le serveur rend quand le geste est FAIT. Une page de connexion (200, du HTML) n'en est
+  // pas une : sans lui, la relance qui suit effacerait un résultat que rien n'a gardé.
+  function post(url, proof, fields) {
+    const body = new FormData();
+    Object.keys(fields || {}).forEach(function (k) { body.append(k, fields[k]); });
+    return WamaApp.csrfFetch(url, WamaApp.csrfToken(), { method: 'POST', body: body, credentials: 'same-origin' })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (data) {
-          if (!r.ok || data.error) throw new Error(data.error || 'refusé (HTTP ' + r.status + ')');
+          if (!r.ok || data.error || !data[proof]) {
+            throw new Error(data.error || (r.ok ? 'réponse inattendue du serveur — êtes-vous toujours connecté ?'
+                                                : 'refusé (HTTP ' + r.status + ')'));
+          }
           return data;
         });
       });
+  }
+
+  /** Les cards `pks` ont une version de plus : le volet qui en montre une la relit. */
+  function announce(surface, pks) {
+    document.dispatchEvent(new CustomEvent('wama:card-versions',
+      { detail: { surface: String(surface), pks: pks.map(String) } }));
+  }
+
+  function keepFailed(error) {
+    toast('Version non gardée — ' + error.message, 'error');
+    throw error;
   }
 
   /** GARDE le résultat présent de la card `{surface, pk}` (`WamaShare.coordonnees`). La promesse est
    *  REJETÉE, et l'utilisateur prévenu, si rien n'a été gardé : une relance ne doit pas suivre. */
   function keep(coords) {
     return post('/common/api/card/' + encodeURIComponent(coords.surface) + '/'
-                + encodeURIComponent(coords.pk) + '/versions/')
+                + encodeURIComponent(coords.pk) + '/versions/', 'kept')
       .then(function (data) {
         toast('Version ' + data.kept + ' gardée.', 'success');
-        document.dispatchEvent(new CustomEvent('wama:card-versions',
-          { detail: { surface: String(coords.surface), pk: String(coords.pk) } }));
+        announce(coords.surface, [coords.pk]);
         return data;
-      }, function (error) {
-        toast('Version non gardée — ' + error.message, 'error');
-        throw error;
-      });
+      }, keepFailed);
+  }
+
+  /** GARDE une version de CHAQUE card réussie du lot `{surface, pk}` (`WamaShare.coordonneesDuLot`). */
+  function keepBatch(coords) {
+    return post('/common/api/batch/' + encodeURIComponent(coords.surface) + '/'
+                + encodeURIComponent(coords.pk) + '/versions/', 'kept')
+      .then(function (data) {
+        const kept = Object.keys(data.kept), left = Object.keys(data.left || {}).length;
+        toast(kept.length + (kept.length > 1 ? ' cards ont' : ' card a') + ' une version gardée'
+              + (left ? ' ; ' + left + ' sans résultat à garder' : '') + '.', 'success');
+        announce(coords.surface, kept);
+        return data;
+      }, keepFailed);
   }
 
   /** L'adresse d'aperçu ou d'infos d'une card à sa version `number` ('' : son état présent) — pure. */
@@ -55,18 +80,31 @@
 
   function when(iso) {
     const d = new Date(iso);
-    return isNaN(d) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric',
-                                                       hour: '2-digit', minute: '2-digit' });
+    return isNaN(d) ? '' : d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
   }
 
-  function row(number, shown, title, meta, trash) {
+  function action(kind, number, title, icon, color) {
+    return '<button type="button" class="btn btn-sm btn-link ' + color + ' p-0 wama-version-' + kind
+      + '" data-version="' + escapeHtml(number) + '" title="' + title + '"><i class="fas ' + icon + '"></i></button>';
+  }
+
+  // Les gestes d'une version, dans l'ordre des boutons d'une card : relancer d'elle, télécharger, supprimer.
+  function actions(v, versions) {
+    return (versions.editable && !v.current
+        ? action('restore', v.number, 'Reprendre cette version', 'fa-clock-rotate-left', 'text-info') : '')
+      + (versions.download
+        ? '<a class="btn btn-sm btn-link text-success p-0 wama-version-download" title="Télécharger cette version" href="'
+          + escapeHtml(address(versions.download, v.number)) + '"><i class="fas fa-download"></i></a>' : '')
+      + (versions.deletable
+        ? action('delete', v.number, 'Supprimer cette version', 'fa-trash', 'text-danger') : '');
+  }
+
+  function row(number, shown, title, meta, buttons) {
     const on = String(shown || '') === String(number);
     return '<div class="wama-version-row' + (on ? ' is-shown' : '') + '">'
       + '<button type="button" class="wama-version-pick" data-version="' + escapeHtml(number) + '"'
       + ' aria-pressed="' + on + '"><b>' + escapeHtml(title) + '</b> <span>' + escapeHtml(meta) + '</span></button>'
-      + (trash ? '<button type="button" class="btn btn-sm btn-link text-danger p-0 wama-version-delete" data-version="'
-               + escapeHtml(number) + '" title="Supprimer cette version"><i class="fas fa-trash"></i></button>' : '')
-      + '</div>';
+      + (buttons || '') + '</div>';
   }
 
   /** Le contenu de la section « Versions » du volet ; '' pour une card qui n'en a pas — pure. */
@@ -75,19 +113,45 @@
     if (!rows.length) return '';
     const shown = versions.shown || '';
     return '<div class="wama-version-list">'
-      + row('', shown, 'Résultat présent', '', false)
+      + row('', shown, 'Résultat présent', '')
       + rows.map(function (v) {
         const meta = [when(v.created_at), v.origin === 'manual' ? v.origin_label : (v.models || []).join(', '),
                       v.user, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
-        return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), !!versions.editable);
+        return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions));
       }).join('') + '</div>';
   }
 
   /** Branche la section posée dans `host`. `hooks.show(number)` : regarder ('' = l'état présent) ;
-   *  `hooks.changed(number)` : une version supprimée, la liste est à relire. */
+   *  `hooks.changed(number)` : une version supprimée, la liste est à relire ; `hooks.restored()` : une
+   *  version est redevenue le résultat de la card. */
   function bind(host, versions, hooks) {
     host.querySelectorAll('.wama-version-pick').forEach(function (b) {
       b.addEventListener('click', function () { hooks.show(b.dataset.version); });
+    });
+    host.querySelectorAll('.wama-version-restore').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const number = b.dataset.version;
+        // Le résultat présent déjà gardé (une ligne « le résultat présent ») n'est pas à regarder deux fois.
+        const kept = versions.rows.some(function (v) { return v.current; });
+        WamaApp.ask({
+          text: 'Reprendre la version ' + number + ' ? Son résultat, ses réglages et sa consigne redeviennent '
+              + 'ceux de la card, à la place des présents.',
+          okLabel: 'Reprendre', danger: !kept,
+          option: kept ? null : { label: 'Garder d’abord le résultat présent comme version', checked: true },
+        }).then(function (answer) {
+          if (!answer.ok) return;
+          b.disabled = true;
+          return post(versions.url + encodeURIComponent(number) + '/restore/', 'restored',
+                      { keep_present: answer.option ? 'true' : 'false' })
+            .then(function () {
+              toast('Version ' + number + ' reprise.', 'success');
+              hooks.restored();
+            });
+        }).catch(function (error) {
+          b.disabled = false;
+          toast('Reprise impossible — ' + error.message, 'error');
+        });
+      });
     });
     host.querySelectorAll('.wama-version-delete').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -96,7 +160,7 @@
                           + 'résultat présent ne changent pas.', okLabel: 'Supprimer', danger: true })
           .then(function (answer) {
             if (!answer.ok) return;
-            return post(versions.url + encodeURIComponent(number) + '/delete/').then(function () {
+            return post(versions.url + encodeURIComponent(number) + '/delete/', 'deleted').then(function () {
               toast('Version ' + number + ' supprimée.', 'success');
               hooks.changed(number);
             });
@@ -106,5 +170,5 @@
     });
   }
 
-  global.WamaCardVersions = { keep: keep, address: address, render: render, bind: bind };
+  global.WamaCardVersions = { keep: keep, keepBatch: keepBatch, address: address, render: render, bind: bind };
 })(window);

@@ -317,8 +317,7 @@ def diarization_segments(transcript) -> Optional[list]:
     """Résultat du process `diarize` (`result_format='segments'`) : les tours de parole, chacun
     avec son locuteur (« Inconnu » quand la diarisation n'en a pas attribué), sa plage et ses
     mots — ou None sans aucun locuteur nommé."""
-    from wama.transcriber.models import TranscriptSegment
-    segments = list(TranscriptSegment.objects.filter(transcript=transcript).order_by('order'))
+    segments = list(transcript.segments.all())
     if not any(s.speaker_id for s in segments):
         return None
     return [{'speaker': seg.speaker_id or 'Inconnu', 'time_range': seg.format_time_range(),

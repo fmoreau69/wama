@@ -291,6 +291,12 @@ class TaskContext:
                                    source_name=source_name,
                                    item_id=self.item.pk if card_id else None,
                                    index=index, total=total)
+        # Une version POINTE ce fichier (`revisions.link_files`) : la relance prend un autre nom, au lieu de
+        # le réécrire sous elle.
+        from wama.common.services.revisions import points_at
+        if points_at(self.item, f'{rel_dir}/{name}'):
+            from django.core.files.storage import default_storage
+            name = os.path.basename(default_storage.get_available_name(f'{rel_dir}/{name}'))
         return f'{rel_dir}/{name}', os.path.join(abs_dir, name)
 
     def ensure_model(self, model_key: str) -> str:
@@ -377,7 +383,7 @@ def _signal(item, app_id: str, signal: str, model_keys=None, detail=None):
         return None
 
 
-def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
+def _revision(model, item_id: int, app_id: str, outcome, res: dict, measures=None) -> None:
     """Révision de l'élément au succès (marche 8a, `WAMA_COLLABORATION §7.1`), best-effort.
     L'élément est RELU : les champs de résultat viennent d'être écrits par `update()` — ou par la
     glu elle-même —, que l'instance chargée au départ ne voit pas."""
@@ -393,7 +399,7 @@ def _revision(model, item_id: int, app_id: str, outcome, res: dict) -> None:
             record_revision(app_id, fresh, outcome=outcome, model_keys=res.get('models'),
                             instruction=res.get('instruction') or '',
                             output_fields=outputs, fingerprints=res.get('fingerprints'),
-                            working=True)
+                            measures=measures, working=True)
     except Exception:
         pass
 
@@ -828,7 +834,7 @@ class _time_guard:
         return False
 
 
-def _measure_against_reference(app_id: str, model, item_id: int, ctx) -> None:
+def _measure_against_reference(app_id: str, model, item_id: int, ctx) -> dict:
     """Mesure l'item contre sa RÉFÉRENCE s'il en porte une (`result_evaluation`) — APRÈS le
     SUCCESS, jamais dans la glu.
 
@@ -838,20 +844,24 @@ def _measure_against_reference(app_id: str, model, item_id: int, ctx) -> None:
     tâche, SANS le moindre signal (la mesure est best-effort). Vu sur le lot SUMM-RE : card
     réussie, référence posée, zéro ligne `ResultEvaluation`. Ici, l'ordre est garanti pour toute
     app qui déclare une évaluation, et l'item est RELU (la glu a écrit en base, pas dans `item`).
+    Rend la mesure que garde la révision de ce passage (`result_evaluation.measured`), `{}` sans mesure.
     """
     try:
-        from wama.common.services.result_evaluation import evaluate, evaluation_spec
+        from wama.common.services.result_evaluation import evaluate, evaluation_spec, measured
         spec = evaluation_spec(app_id)
         if spec is None:
-            return
+            return {}
         fresh = model.objects.get(pk=item_id)
         if not getattr(fresh, spec.reference_field, None):
-            return
-        if evaluate(app_id, fresh):
+            return {}
+        rows = evaluate(app_id, fresh)
+        if rows:
             ctx.console("Évaluation contre la référence enregistrée ✓", level='info')
+        return measured(rows)
     except Exception as exc:          # une mesure manquée ne fait jamais échouer un succès
         logger.warning("[%s] mesure contre la référence de #%s impossible : %s",
                        app_id, item_id, exc)
+        return {}
 
 
 def _measure_without_reference(app_id: str, model, item_id: int, ctx, task_ref: str) -> None:
@@ -1282,7 +1292,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                                 settings_snapshot=final_snapshot)
         ctx.enter_step(None, 0, 100)
         ctx.progress(100)
-        _measure_against_reference(app_id, model, item_id, ctx)
+        measures = _measure_against_reference(app_id, model, item_id, ctx)
         if pipeline is not None:
             _measure_without_reference(app_id, model, item_id, ctx, task_ref)
         nom = res.get('label') or _item_label(item, item_id)
@@ -1299,7 +1309,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                           {'secondes': round(done_seconds + time.time() - t0, 1)})
         # RÉVISION (marche 8a) : l'état que ce résultat donne à l'élément, rattaché au fait
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
-        _revision(model, item_id, app_id, outcome, res)
+        _revision(model, item_id, app_id, outcome, res, measures)
         _place_outputs(model, item_id)
         _notify(item, label_app, nom, True, app_id=app_id)
     except LaunchSuperseded:

@@ -243,6 +243,10 @@ def _owned_by(value, port: str, sharing: list) -> bool:
 # colonne, la règle d'avant). Adresse de la card : `process_runs.address`, celle de ses lignes
 # d'exécution et de son pipeline étendu.
 
+#: Les lignes d'entrée d'une VERSION qu'on regarde (`revisions.item_at`) : lues ici, pas en base.
+SHOWN_INPUTS = '_shown_inputs'
+
+
 def _rows(element, port=None):
     from wama.common.models import ElementInput
     from wama.common.services.process_runs import address
@@ -255,6 +259,9 @@ def _rows(element, port=None):
 def input_rows(element, port=None) -> list:
     """Les lignes de la table commune des entrées de cette card (d'un port, ou de tous), par port
     puis par rang. `[]` pour un élément sans identifiant ; ne lève jamais."""
+    shown = getattr(element, SHOWN_INPUTS, None)
+    if isinstance(shown, list):
+        return [row for row in shown if not port or row.port == port]
     try:
         return list(_rows(element, port).order_by('port', 'rank'))
     except Exception:
@@ -299,6 +306,8 @@ def holds_table_input(element) -> bool:
     requête, et seulement pour un modèle qui y range un port. Ne lève jamais."""
     if not table_ports(element):
         return False
+    if isinstance(getattr(element, SHOWN_INPUTS, None), list):
+        return any(row.file for row in input_rows(element))
     try:
         return _rows(element).exclude(file='').exists()
     except Exception:

@@ -1027,6 +1027,25 @@ class ListedFilesFollowTheCardTest(TestCase):
         self.assertTrue((Path(self.tmp) / copied).exists(), 'copie de l’image désignée absente')
         self.assertTrue(designated.exists(), 'l’original désigné reste à l’ancien propriétaire')
 
+    def test_the_versions_of_a_card_follow_its_transfer(self):
+        """2026-12-04: the copies a version keeps move with the card, and the version still reads them."""
+        from wama.common.services import revisions
+        from wama.common.services.card_transfer import transfer_card
+        from wama.common.utils.file_references import listed_paths
+        owner = User.objects.create_user('listed_version_owner', password='x')
+        recipient = User.objects.create_user('listed_version_recipient', password='x')
+        gen, owned, _designated = self._generation(owner)
+        type(gen).objects.filter(pk=gen.pk).update(status='SUCCESS', generated_images=[str(owned)])
+        gen.refresh_from_db()
+        number = revisions.keep_version('imager', gen, user=owner).number
+        owned.write_bytes(b'the next pass')
+        transfer_card(owner, gen, recipient)
+        gen.refresh_from_db()
+        (seen,) = [rel for field, rel in listed_paths(revisions.item_at('imager', gen, number))
+                   if field == 'generated_images']
+        self.assertTrue(seen.startswith(f'users/{recipient.id}/'), seen)
+        self.assertEqual(b'x', (Path(self.tmp) / seen).read_bytes())
+
     def test_duplicating_for_another_user_copies_the_listed_images(self):
         from wama.common.utils.queue_duplication import duplicate_instance
         from wama.common.utils.media_paths import app_media_dir

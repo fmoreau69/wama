@@ -944,8 +944,7 @@ def build_transcript_bytes(t: Transcript, fmt: str):
     if not t.text:
         return None
     if fmt == 'srt':
-        from .models import TranscriptSegment
-        segments = TranscriptSegment.objects.filter(transcript=t).order_by('order')
+        segments = t.segments.all()
         srt_lines = []
         if segments.exists():
             for i, seg in enumerate(segments, 1):

@@ -202,5 +202,13 @@ def render_apps(manifest: dict) -> tuple:
             '        from wama.common.services.retention import register_retention_model',
             f'        register_retention_model({item_model}._meta.label)',
         ]
+    linked = proc.get('linked_files') or {}
+    if linked:
+        # Une sortie qui en DÉSIGNE d'autres (l'index des pistes séparées) : une version les pointe.
+        lignes.append('        from wama.common.services.revisions import link_files')
+        lignes.extend(f"        link_files('{app_id}', {str(field)!r}, "
+                      + ', '.join(f'{role}={str(declared[role])!r}' for role in ('files', 'restored')
+                                  if declared.get(role)) + ')'
+                      for field, declared in sorted(linked.items()))
     lignes.append('')
     return '\n'.join(lignes), None

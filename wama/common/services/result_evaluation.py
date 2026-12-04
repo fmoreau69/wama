@@ -245,6 +245,15 @@ def evaluate(surface: str, item) -> List:
         return []
 
 
+def measured(rows) -> dict:
+    """Les lignes qu'`evaluate` vient d'écrire, sous la forme que garde le PASSAGE (`ItemRevision.measures`) :
+    de quoi refaire un taux de corpus, et savoir à quels autres passages le comparer."""
+    return {r.metric: {'value': r.value, 'model_key': r.model_key, 'protocol': r.protocol,
+                       'reference_sha256': r.reference_sha256,
+                       'errors': (r.detail or {}).get('errors'),
+                       'reference_length': (r.detail or {}).get('reference_length')} for r in rows or ()}
+
+
 def version_evaluation(surface: str, version) -> Optional[dict]:
     """La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
     faite à la demande : `ResultEvaluation` ne garde que celle du résultat présent. Rien n'est écrit. None :
@@ -605,6 +614,47 @@ register_check(Check('speech_coverage', 'Parole transcrite', _speech_coverage,
                      defect_label='omet de la parole'))
 
 
+def _measured_passes(surface: str, object_type: str, rows: list) -> Dict[int, list]:
+    """`{pk: [passage, …]}` — pour chaque ligne de mesure, les PASSAGES de la card qui se comparent au sien, du
+    dernier au premier : même référence, même protocole, même modèle, mêmes réglages et même consigne. Une
+    correction ou une reprise n'est pas un passage."""
+    from wama.common.models import ItemRevision
+    present = {r.object_id: r for r in rows}
+    found: Dict[int, list] = {}
+    for revision in (ItemRevision.objects
+                     .filter(app=surface, object_type=object_type, object_id__in=list(present),
+                             origin=ItemRevision.ORIGIN_PROCESS, measures__isnull=False)
+                     .order_by('object_id', '-number')
+                     .only('object_id', 'number', 'settings', 'instruction', 'measures', 'conditions')):
+        row = present[revision.object_id]
+        measure = (revision.measures or {}).get(row.metric) or {}
+        if not measure.get('reference_length') or any(
+                measure.get(k) != getattr(row, k) for k in ('reference_sha256', 'protocol', 'model_key')):
+            continue
+        passes = found.setdefault(revision.object_id, [])
+        if not passes or (revision.settings, revision.instruction) == passes[0]['asked']:
+            passes.append({**measure, 'conditions': revision.conditions,
+                           'asked': (revision.settings, revision.instruction)})
+    return found
+
+
+def _spread(histories: list) -> Optional[dict]:
+    """La DISPERSION d'une configuration entre ses passages (`WAMA_QUALITE` M9 — elle ne classe rien) : le taux
+    du corpus à chaque passage, autant de fois que TOUTES ses cards l'ont été. Étendue dès deux passages,
+    écart-type à partir de trois (2026-12-02). None pour un seul."""
+    depth = min((len(h) for h in histories), default=0)
+    if depth < 2:
+        return None
+    from statistics import stdev
+    rates = [100 * sum(h[k]['errors'] or 0 for h in histories)
+             / sum(h[k]['reference_length'] for h in histories) for k in range(depth)]
+    return {'passes': depth, 'low': round(min(rates), 1), 'high': round(max(rates), 1),
+            'deviation': round(stdev(rates), 1) if depth > 2 else None,
+            # Mêmes machine, librairies et quantification : répétabilité ; sinon, reproductibilité.
+            'same_conditions': all(h[k]['conditions'] == h[0]['conditions']
+                                   for h in histories for k in range(depth))}
+
+
 def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     """Comparaison des modèles d'un lot — le résumé de la ligne de la card mère.
 
@@ -612,6 +662,9 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     standard d'un WER de corpus, pas une moyenne de taux, qui donnerait le même poids à 3 mots
     qu'à 3 000). `comparable` est faux quand les modèles n'ont pas été mesurés sur les MÊMES
     références : un classement sur des corpus différents ne veut rien dire, et on le dit.
+
+    Le taux est celui du DERNIER passage de chaque card ; `spread` dit de combien il bouge d'un passage à
+    l'autre quand les cards ont été relancées telles quelles (`_spread`).
     """
     spec = evaluation_spec(surface)
     if spec is None:
@@ -644,6 +697,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
         agg['reference_length'] += float(d.get('reference_length') or 0)
 
     primary = spec.metrics[0]
+    passes = _measured_passes(surface, type(items[0]).__name__, [r for r in rows if r.metric == primary])
     models = []
     for entry in per_model.values():
         rates = {m: (round(a['errors'] / a['reference_length'], 4) if a['reference_length'] else None)
@@ -654,6 +708,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
                        # Le taux de la métrique PRINCIPALE, en pour cent — ce qu'affiche la ligne.
                        'primary_percent': (round(rates[primary] * 100, 1)
                                            if rates.get(primary) is not None else None),
+                       'spread': _spread([passes.get(pk, []) for pk in entry['items']]),
                        'reference_set': sorted(entry['references'])})
     models.sort(key=lambda m: (m['rates'].get(primary) is None, m['rates'].get(primary) or 0))
     comparable = len({tuple(m['reference_set']) for m in models}) <= 1
@@ -793,9 +848,14 @@ def attach_reference(surface: str, targets: List, uploaded) -> dict:
         detach_reference(surface, targets)
         raise ReferenceRefused(f"référence illisible : {exc}")
 
-    measured = sum(1 for t in targets if evaluate(surface, t))
-    return {'reference_name': os.path.basename(stored), 'targets': len(targets),
-            'measured': measured}
+    from wama.common.services.revisions import note_measures
+    count = 0
+    for target in targets:
+        rows = evaluate(surface, target)
+        if rows:
+            count += 1
+            note_measures(surface, target, measured(rows))
+    return {'reference_name': os.path.basename(stored), 'targets': len(targets), 'measured': count}
 
 
 def attach_result(surface: str, item, uploaded) -> dict:

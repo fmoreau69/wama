@@ -642,6 +642,16 @@
         return entries;
     }
 
+    /** Le même geste pour CHAQUE card réussie d'un lot (2026-12-04) : les versions sont celles des cards. */
+    function batchVersionEntry(card) {
+        var coords = global.WamaShare && WamaShare.coordonneesDuLot(card);
+        var group = card.closest('.batch-group');
+        if (!global.WamaCardVersions || !coords || !group
+            || !group.querySelector('.wama-card[data-id][data-status="SUCCESS"]:not(.is-batch)')) return null;
+        return { icone: 'fas fa-bookmark', libelle: 'Garder une version de chaque card',
+                 agir: function () { WamaCardVersions.keepBatch(coords).catch(function () {}); } };
+    }
+
     var REREAD_AFTER_MS = 400;         // une rafale de cards remplacées, puis UNE relecture
 
     /** Lit les cards dérivées DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
@@ -833,7 +843,12 @@
         if (!estLot && !recue && cibles.length === 1) {
             var activeEntry = cardActiveEntry(card, d);
             if (activeEntry) entrees.push(activeEntry);
-            versionEntries(card).forEach(function (entry) { entrees.push(entry); });
+        }
+        // Une version se garde par qui peut MODIFIER la card : son propriétaire, ou qui y collabore.
+        if (cibles.length === 1 && (!recue || enCollaboration(recue))) {
+            (estLot ? [batchVersionEntry(card)] : versionEntries(card)).forEach(function (entry) {
+                if (entry) entrees.push(entry);
+            });
         }
 
         if (d.dndRemoveUrl && dansUnLot.length) {

@@ -439,37 +439,28 @@ def surface_revisions(request, app: str, key: str, pk: int):
     a été gardé (`revisions.kept_file`) — ce que la brique « Versions » liste. Vide pour une
     surface qui n'édite pas un fichier texte, ou une app qui ne garde pas ses sorties."""
     from wama.common.services.revisions import (kept_file, keeps_outputs, keeps_value,
-                                                revisions_of)
+                                                revision_rows, revisions_of)
     found = _surface_or_404(app, key)
     item = _readable_or_404(found, request.user, pk)
     if found.read_only or (found.text_value and not keeps_outputs(app)):
         return JsonResponse({'revisions': [], 'keeps': False})
     from wama.common.models import ItemRevision
-    labels = dict(ItemRevision.ORIGIN_CHOICES)
     try:
         edited = found.target(item, request.GET.get('field') or '')
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    out = []
+    listed, held = [], []
     for revision in revisions_of(app, item).select_related('user')[:200]:
         # Un fichier édité garde sa COPIE ; un champ de donnée, sa valeur dans la révision.
         kept = (bool(kept_file(app, item, revision.number, edited)) if found.text_value
                 else keeps_value(revision, edited))
-        # Un passage ne garde rien de lui-même (2026-12-03) : sans contenu, ce n'est pas une version.
+        # Un passage ne garde rien de lui-même (2026-12-03) : sans contenu, rien à y reprendre.
         if not kept and revision.origin == ItemRevision.ORIGIN_PROCESS and not revision.published_at:
             continue
-        user = revision.user
-        out.append({
-            'number': revision.number,
-            'origin': revision.origin,
-            'origin_label': labels.get(revision.origin, revision.origin),
-            'created_at': revision.created_at.isoformat(),
-            'user': (user.get_full_name() or user.username) if user else '',
-            'models': revision.model_keys or [],
-            'published': revision.published_at is not None,
-            'kept': kept,
-        })
-    return JsonResponse({'revisions': out, 'keeps': True})
+        listed.append(revision)
+        held.append(kept)
+    return JsonResponse({'revisions': [dict(row, kept=kept) for row, kept in zip(revision_rows(listed), held)],
+                         'keeps': True})
 
 
 @login_required

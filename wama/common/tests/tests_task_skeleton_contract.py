@@ -280,8 +280,9 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                     shown['versions']['shown'], shown['versions']['editable'], shown['versions']['url']))
                 self.assertEqual('SUCCESS', shown['status'])
                 seen = self.client.get(f'{preview}?version={number}&side=output').json()
-                self.assertEqual((number, [], False), (
-                    seen['version'], seen['sides']['downloads'], seen['sides']['during_capable']))
+                self.assertEqual((number, False), (seen['version'], seen['sides']['during_capable']))
+                self.assertEqual([], [d['url'] for d in seen['sides']['downloads']
+                                      if not d['url'].endswith(f'&version={number}')])
 
                 rows = list_item_versions(item.user, app, item.pk)
                 self.assertEqual([number], [v['number'] for v in rows['versions']], rows)
