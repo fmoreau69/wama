@@ -6037,8 +6037,12 @@ Parti de deux pages manuscrites de Fabien que « auto » faisait lire par glm-oc
   *Pourquoi pas le dépôt officiel* (question de Fabien) : `lightonai/LightOnOCR-3-4B` ne publie que ses poids
   d'origine (`safetensors`, 9,1 Go), qu'Ollama ne lit pas, et nos OCR de ce type passent par Ollama
   (`glm_ocr_backend`). Ce sont donc les poids de l'éditeur, convertis par un tiers et réduits à 8 bits.
-  ⏳ Prendre l'officiel demande un backend `transformers`, par la route ; à mesurer contre celui-ci, sur
-  les mêmes pages, avant de choisir.
+  Prendre l'officiel demande un backend `transformers` ≥ 5.2 (le venv a la 4.57.6), donc un venv à part.
+  ✅ **Mesuré le même jour contre Albert** (accord de Fabien), qui sert ce modèle sous l'alias
+  `lightonai/LightOnOCR-3-4B` (sa précision de calcul n'est pas dite) : mêmes images, réglages de l'auteur,
+  cinq lectures par page. Mots faux, médiane page 1 / page 2 : Albert 39 % / 45 %, conversion locale
+  32 % / 43 % (36 % / 43 % par la chaîne de WAMA). La conversion ne perd rien de visible sur ces deux pages :
+  installer l'officiel n'est pas justifié par cette mesure.
 - **Défaut de la route trouvé en l'installant** : le choix d'une variante remplaçait `prospect.spec`, le
   descripteur dont les choix se tirent. La même demande répondait « choix inconnu » au lieu de « déjà en
   cours », un téléchargement raté ne se reprenait plus, et l'on ne revenait plus aux poids pleins.
