@@ -364,6 +364,32 @@ class RegistryTest(SimpleTestCase):
                          (got['read'], got['heard'], got['scope'], got['canEdit']))
         self.assertIs(False, got['keys'], 'the viewer gives the keys of time : the transport adds none')
 
+    def test_what_a_brick_says_while_mounting_stays_in_the_status_of_the_page(self):
+        """Written on 2026-11-24 (a lost original file, a reading copy being prepared : the message vanished at
+        once). The page replaces its own « Chargement… » only — run in V8 on the SERVED file."""
+        from py_mini_racer import MiniRacer
+        served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces' / 'wama-surface.js'
+        engine = MiniRacer()
+        engine.eval(self._FAKE_DOM + served.read_text(encoding='utf-8'))
+        status_after = lambda said, can_edit: engine.eval("""(function (said, canEdit) {
+            var bar = el('span'), root = el('div'), ctx;
+            root.closest = function () { return null; };
+            document.querySelector = function (s) { return s === '.wama-surface-status' ? bar : null; };
+            window.addEventListener = function () {};
+            window.WamaHistory = {create: function () { return {reset: function () {}}; }};
+            window.WamaBrickLayout = {create: function () { return {build: function () {
+                if (said) ctx.status(said, 'busy'); }}; }};
+            fetch = function () { var late = {then: function (f) { late.run = late.run || []; late.run.push(f);
+                return late; }, catch: function (f) { late.failed = f; return late; }}; return (fetch.last = late); };
+            ctx = window.WamaSurface.mount(root, {pk: 1, data_url: '/d', surface: {app: 'x', slots: []}});
+            try { fetch.last.run[1]({can_edit: canEdit, value: {}}); } catch (e) { fetch.last.failed(e); }
+            return bar.textContent;
+        })(%s, %s)""" % (json.dumps(said), json.dumps(can_edit)))
+        self.assertEqual('Copie en préparation', status_after('Copie en préparation', True))
+        self.assertEqual('', status_after('', True), 'nothing said : « Chargement… » leaves')
+        self.assertEqual('Lecture seule', status_after('', False))
+        self.assertEqual('Copie perdue — lecture seule', status_after('Copie perdue', False))
+
     def test_the_blur_watches_the_corrections_not_the_detection(self):
         from wama.anonymizer.function_specs import PIPELINE
         self.assertIn('detection_corrections', PIPELINE.watched_of(PIPELINE.spec('blur')))

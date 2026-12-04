@@ -711,7 +711,8 @@
             global.addEventListener('pagehide', release);
         }
 
-        status('Chargement…', 'busy');
+        var LOADING = 'Chargement…';
+        status(LOADING, 'busy');
         // Le champ demandé par l'adresse (`config.field`, un `also_edits` validé par le serveur —
         // la visionneuse ouvre la page sur la partition qu'elle montre, 2026-11-15).
         fetch(config.data_url + (config.field ? '?field=' + encodeURIComponent(config.field) : ''),
@@ -738,7 +739,14 @@
                 history.reset();
                 layout.build();
                 offerToPage();
-                status(ctx.canEdit ? '' : 'Lecture seule', ctx.canEdit ? '' : 'readonly');
+                // Ce qu'une brique a DIT en se montant (un fichier d'origine perdu, une copie de
+                // lecture en préparation) reste affiché : la page ne remplace que son propre
+                // « Chargement… » (2026-11-24 — le message de la card #1047 s'effaçait aussitôt).
+                if (!statusEl || statusEl.textContent === LOADING) {
+                    status(ctx.canEdit ? '' : 'Lecture seule', ctx.canEdit ? '' : 'readonly');
+                } else if (!ctx.canEdit) {
+                    status(statusEl.textContent + ' — lecture seule', statusEl.dataset.kind);
+                }
                 emit('change', state.value);
                 holdLock();
             })
