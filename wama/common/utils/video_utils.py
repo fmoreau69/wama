@@ -14,7 +14,7 @@ from typing import Optional, Tuple
 
 import yt_dlp
 
-from wama.anonymizer.utils.media_utils import get_unique_filename
+from wama.common.utils.media_paths import get_unique_filename
 
 logger = logging.getLogger(__name__)
 

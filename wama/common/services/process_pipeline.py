@@ -1422,7 +1422,8 @@ class AppPipeline:
         # (lecteur commun des entrées), ou une liste dont le premier non vide.
         from wama.common.utils.detail_registry import spec_value
         value = spec_value(item, field) if field else None
-        return value.path if value and getattr(value, 'name', '') else ''
+        from wama.common.services.light_inputs import read_path
+        return read_path(value.name) if value and getattr(value, 'name', '') else ''
 
     def backfill_prior_runs(self, item) -> dict:
         """BACKFILL (le mot de `backfill_platform_refs` : poser après coup ce qu'un enregistrement

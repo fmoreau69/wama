@@ -269,7 +269,8 @@ def convert_eta(job):
 
 def enhance_eta(job):
     try:
-        size = (job.input_file.size or 0) if job.input_file else 0
+        from wama.common.services.light_inputs import read_path
+        size = os.path.getsize(read_path(job.input_file.name)) if job.input_file else 0
     except OSError:                       # fichier d'entrée absent : la taille ne se lit pas
         size = 0
     return f'converter:enhance:{job.media_type}', max(size / 1e6, 0.01), 'mb', None, 0.0
@@ -284,7 +285,8 @@ def converter_eta_key_size(job, size_bytes=None) -> tuple[str, float, str]:
     de conversion (ffmpeg, aucun modèle). UN lieu, partagé par la glu (taille lue sur le fichier
     local) et la vue de progression (taille du champ) — ROUTE §11 #37."""
     if size_bytes is None:
-        size_bytes = job.input_file.size or 0
+        from wama.common.services.light_inputs import read_path
+        size_bytes = os.path.getsize(read_path(job.input_file.name))
     return f'converter:{job.media_type}:{job.output_format}', max(size_bytes / 1e6, 0.01), 'mb'
 
 

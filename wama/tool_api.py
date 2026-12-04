@@ -780,8 +780,7 @@ def _resolve_user_path(user, file_path: str):
     système actif.
     """
     from wama.common.services.user_files import is_mount_path, mounted_file
-    from wama.common.utils.media_paths import (OutsideMediaRoot, readable_by,
-                                               resolve_under_media_root)
+    from wama.common.utils.media_paths import OutsideMediaRoot, readable_by, resolve_media_file
     # Dossier CONNECTÉ (`mounts/<id>/…`, 2026-10-11) : la règle du gestionnaire, LUE en place —
     # le montage doit être celui de l'appelant. Même porte que `designate`.
     if is_mount_path(file_path):
@@ -790,7 +789,7 @@ def _resolve_user_path(user, file_path: str):
             return None, {'error': f"Fichier introuvable ou non accessible : {file_path}"}
         return src, None
     try:
-        src, rel = resolve_under_media_root(file_path)
+        src, rel = resolve_media_file(file_path)
     except OutsideMediaRoot:
         return None, {'error': 'Accès refusé : chemin hors de MEDIA_ROOT.'}
     except FileNotFoundError:
@@ -900,8 +899,11 @@ def add_to_media_library(user, file_path: str, asset_type: str,
     # ⚠ Le geste DÉPLACE (D24) un fichier de l'ARBRE de l'utilisateur (`add_file_to_library`).
     # Un dossier CONNECTÉ n'en fait pas partie : le déplacer retirerait le fichier du NAS ou du
     # nuage. `_resolve_user_path` l'accepte en LECTURE depuis le 2026-10-11 — d'où ce refus.
+    # L'entrée qu'une card déposée relit dans ce dossier (`light_inputs`) y est de même : l'adresse est de
+    # WAMA, le fichier est à l'utilisateur.
+    from wama.common.services.light_inputs import designation
     from wama.common.services.user_files import is_mount_path
-    if is_mount_path(file_path):
+    if is_mount_path(file_path) or designation(file_path, user):
         return {'error': "Un fichier de dossier connecté ne se range pas directement en "
                          "médiathèque : ce geste DÉPLACE le fichier, il quitterait le dossier "
                          "connecté. Il peut en revanche être envoyé vers une app (copié à l'entrée)."}
@@ -3960,7 +3962,9 @@ def place_outputs_in_folder(user, folder: str, enabled: bool = True) -> dict:
     """
     Turn on (or off) the COPY of results beside the input files of a connected folder: every card
     born from a file of that folder then leaves its results next to it, and the files of its steps
-    in a sub-folder. WAMA keeps its own copy; nothing of the user's is ever overwritten.
+    in a sub-folder. WAMA keeps its own copy of the results; nothing of the user's is ever overwritten.
+    Once the results are there, WAMA keeps no copy of the INPUT: it reads the user's file, so the folder
+    must stay connected (and the file unchanged) to look at the input or run the card again.
 
     Use it when the user wants to find their results back in their own folder (local, network or
     cloud) instead of downloading them. It applies to the cards that finish from now on.
@@ -4010,7 +4014,8 @@ def get_item_result(user, app: str, pk: int, output_format: str = '') -> dict:
         [{"label","url","formats"?}] — a musical SCORE comes in `formats`: pdf (to read or print),
         musicxml (MuseScore, Finale…), mid (sequencers), abc (WAMA's own text).
         `placed` (when the source folder asks for it): {"folder","files","error"} — the copies left
-        beside the input file, in the user's connected folder.
+        beside the input file, in the user's connected folder; `input_only_in_folder`: WAMA no longer
+        keeps a copy of the input, it reads the user's own file.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -4512,9 +4517,11 @@ def get_file_marks(user, file_path: str, track: str = '', start: float = None,
     src, err = _resolve_user_path(user, file_path)
     if err:
         return err
+    from wama.common.services.user_files import is_mount_path
     from wama.common.utils import media_marks
-    rel = os.path.relpath(str(src), str(settings.MEDIA_ROOT)).replace('\\', '/')
-    if rel.startswith('..'):
+    # L'adresse de WAMA : `src` peut être le fichier qu'une card déposée relit dans le dossier connecté.
+    rel = '' if is_mount_path(file_path) else media_marks.stored_rel(file_path)
+    if not rel:
         # Un dossier CONNECTÉ se lit en place, hors de l'espace de WAMA : rien n'y est rangé.
         return {'error': f"'{src.name}' est dans un dossier connecté : ses pistes automatiques ne "
                          f"se rangent pas. L'importer d'abord dans une app."}
@@ -7905,12 +7912,12 @@ def _names_an_existing_file(value: str) -> bool:
     from pathlib import Path as _Path
 
     from wama.common.services.user_files import is_mount_path
-    from wama.common.utils.media_paths import OutsideMediaRoot, resolve_under_media_root
+    from wama.common.utils.media_paths import OutsideMediaRoot, resolve_media_file
     if is_mount_path(value):
         return True
     try:
         # Un FICHIER, pas un dossier : « users », un mot saisi, se résout en dossier des médias.
-        return resolve_under_media_root(value)[0].is_file()
+        return resolve_media_file(value)[0].is_file()
     except OutsideMediaRoot:
         try:
             return _Path(value).is_absolute() and _Path(value).is_file()

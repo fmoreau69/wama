@@ -23,10 +23,17 @@ def absolute(rel: str) -> str:
     return os.path.join(settings.MEDIA_ROOT, rel)
 
 
+def original(rel: str) -> str:
+    """Le fichier disque du MÉDIA dont un fait dérive, à lire — dans le dossier connecté pour l'entrée
+    d'une card déposée (`light_inputs`). `absolute` reste l'adresse où l'on écrit."""
+    from wama.common.services.light_inputs import read_path
+    return read_path(rel)
+
+
 def version_of(rel: str) -> Optional[str]:
     """`chemin:taille:date` du média (une version), ou None s'il n'existe pas."""
     try:
-        stat = os.stat(absolute(rel))
+        stat = os.stat(original(rel))
     except OSError:
         return None
     return f'{rel}:{stat.st_size}:{int(stat.st_mtime)}'
@@ -61,7 +68,7 @@ class DerivedJson:
         que l'original : il a été remplacé depuis)."""
         path = absolute(self.rel(rel))
         try:
-            if os.path.getmtime(path) < os.path.getmtime(absolute(rel)):
+            if os.path.getmtime(path) < os.path.getmtime(original(rel)):
                 return None
             with open(path, encoding='utf-8') as source:
                 return json.load(source)

@@ -1439,7 +1439,8 @@ def live_write_task(self, transcript_id: int):
         at = float(cursor.get('t') or 0.0)
         a, b = min(missing, key=lambda r: (r[1] < at, abs(r[0] - at)))   # devant d'abord
         b = min(b, a + WRITE_SLICE_SECONDS)
-        words = _transcribe_span(state['backend'], t.audio.path, a, b, t.language or None,
+        from wama.common.services.light_inputs import read_path
+        words = _transcribe_span(state['backend'], read_path(t.audio.name), a, b, t.language or None,
                                  clean_mode=getattr(t, 'clean_mode', False))
         append_result(channel, {'mode': mode, 'start': round(a, 3), 'end': round(b, 3),
                                 'words': words, 'text': spoken_text(words)}, WRITE_TTL)

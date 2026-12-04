@@ -24,6 +24,7 @@ autant que partager.
 import logging
 import os
 import shutil
+from pathlib import Path
 
 from django.db import transaction
 
@@ -120,12 +121,12 @@ def _moved_path(name: str, app: str, old_owner: int, new_owner: int) -> str:
     """Le chemin d'un fichier POSSÉDÉ chez le nouveau propriétaire : même place dans le domicile de
     l'app, nom rendu unique s'il est pris."""
     from django.conf import settings
-    from wama.common.utils.media_paths import app_media_dir
+    from wama.common.utils.media_paths import app_media_dir, name_in_use
     old_home, new_home = app_media_dir(app, old_owner, ''), app_media_dir(app, new_owner, '')
     candidate = new_home + name[len(old_home):]
     stem, ext = os.path.splitext(candidate)
     n = 1
-    while os.path.exists(os.path.join(settings.MEDIA_ROOT, candidate)):
+    while name_in_use(Path(settings.MEDIA_ROOT) / candidate):
         candidate = f'{stem}_{n}{ext}'
         n += 1
     return candidate
@@ -251,6 +252,18 @@ def _check_transferable(user, objects):
             raise RefusDePartage("traitement en cours : transférez une fois terminé")
 
 
+def _bring_inputs_back(elements) -> None:
+    """L'entrée d'une card déposée n'est plus que dans le dossier connecté de celui qui la cède
+    (`light_inputs`) : elle revient avant de partir — le nouveau propriétaire n'a pas ce dossier. Un
+    fichier injoignable refuse le transfert en disant pourquoi."""
+    from wama.common.services.light_inputs import InputUnreachable, restore
+    for element in elements:
+        try:
+            restore(element)
+        except InputUnreachable as exc:
+            raise RefusDePartage(str(exc)) from exc
+
+
 def _consent(user, objects, recipient, consent: bool):
     """Les sujets à consentir (une card qui porte une personne) ; lève s'il manque l'accord."""
     subjects = [(o, consent_subject(o)) for o in objects]
@@ -291,6 +304,7 @@ def transfer_card(user, element, recipient, consent: bool = False) -> dict:
     subjects = _consent(user, [element], recipient, consent)
 
     with transaction.atomic():
+        _bring_inputs_back([element])
         lot = leave_batch(element)
         handed = _hand_over_files([element], recipient)
         key = (element._meta.label, element.pk)
@@ -322,6 +336,7 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False) -> 
     subjects = _consent(user, objects, recipient, consent)
 
     with transaction.atomic():
+        _bring_inputs_back(elements)
         handed = _hand_over_files(objects, recipient)
         for obj in objects:
             key = (obj._meta.label, obj.pk)

@@ -158,10 +158,9 @@ def card_kept(card, port: str, rank: int = 0) -> dict:
     les plages gardées (secondes de la source, dans son ordre), la durée de la source et celle de
     ce qui reste. {} quand la card n'en masque rien (le fichier se lit entier). Lève `CutRefused` :
     nature sans axe de temps, durée illisible, tout masqué."""
-    from django.conf import settings
-
     from ..app_registry import category_of_path
     from ..catalog.marks import kept_ranges
+    from ..services.light_inputs import read_path
     from .intervals import total_length
     from .media_marks import card_cut
     from .media_probe import probe_audio, probe_video, probe_video_format
@@ -171,7 +170,7 @@ def card_kept(card, port: str, rank: int = 0) -> dict:
     nature = category_of_path(said['rel'])
     if nature not in ('video', 'audio'):
         raise CutRefused(f"Une entrée « {nature or 'inconnue'} » ne se coupe pas dans le temps.")
-    source = os.path.join(str(settings.MEDIA_ROOT), said['rel'])
+    source = read_path(said['rel'])
     probe = probe_video if nature == 'video' and probe_video_format(source) else probe_audio
     duration = float(probe(source).get('duration') or 0)
     if duration <= 0:

@@ -863,7 +863,8 @@ def api_rename(request):
         if not old_full_path.exists():
             return JsonResponse({'error': 'File not found'}, status=404)
 
-        if new_full_path.exists():
+        from wama.common.utils.media_paths import name_in_use
+        if name_in_use(new_full_path):
             return JsonResponse({'error': 'A file with this name already exists'}, status=400)
 
         is_folder = old_full_path.is_dir()

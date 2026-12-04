@@ -1185,6 +1185,20 @@ MECHANISMS = (
               "prévient, la card reste réussie",
               'wama/common/services/output_placement.py', 'docs/construction/ui/BATCH_FORMAT.md',
               depends_on=('input_provenance',)),
+    Mechanism('light_inputs', "L'entrée d'une card déposée, relue dans le dossier connecté",
+              "Les résultats déposés à côté de la source, WAMA efface SA copie de travail de l'entrée "
+              "(2026-12-04, décision de Fabien) — si la source est là, identique octet pour octet, et "
+              "qu'aucune autre card ni aucun traitement ne tient la copie. Le champ fichier ne change "
+              "pas : `read_path` (et `media_paths.resolve_media_file`, qui sert `/media/`) lit le "
+              "fichier du dossier connecté à cette adresse ; `restore` le recopie avant un traitement "
+              "(squelette commun) ou un transfert ; `unreadable` dit pourquoi il ne se lit plus. Le "
+              "fichier de l'utilisateur n'est jamais écrit. L'état vit en table (`LightenedInput`, tant que "
+              "la copie n'est pas revenue) et garde son NOM pris, jusque dans le stockage des fichiers "
+              "(`common/utils/media_storage.py`) ; rien n'est déclaré par app",
+              'wama/common/services/light_inputs.py',
+              'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
+              annexes=('wama/common/utils/media_storage.py',),
+              depends_on=('output_placement', 'input_provenance', 'file_references')),
     Mechanism('file_references', "Qui désigne ce fichier ? (déplacer, supprimer sans casser)",
               "L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent à "
               "jour — `repoint` quand le fichier bouge, `detach` quand il disparaît. Décision de "

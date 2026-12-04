@@ -72,6 +72,32 @@ def resolve_under_media_root(candidate, *, must_exist: bool = True):
     return abs_path, rel.as_posix()
 
 
+def resolve_media_file(candidate):
+    """Le fichier à LIRE pour un chemin de média reçu : `(chemin disque, chemin relatif)`, sous la garde
+    de `resolve_under_media_root`. L'entrée d'une card déposée n'est plus que dans le dossier connecté
+    de son propriétaire (`light_inputs`, 2026-12-04) : c'est lui qui se lit, `rel` restant l'adresse de
+    WAMA — celle sur laquelle l'appelant juge le droit (`readable_by`) AVANT de lire. Lève comme elle."""
+    try:
+        return resolve_under_media_root(candidate)
+    except FileNotFoundError:
+        from wama.common.services.light_inputs import read_path
+        path, rel = resolve_under_media_root(candidate, must_exist=False)
+        found = Path(read_path(rel))
+        if not found.is_file():
+            raise
+        return found, rel
+
+
+def name_in_use(path: Path) -> bool:
+    """Ce nom est-il pris : par un fichier, ou par l'entrée d'une card qui n'est plus que dans un dossier
+    connecté (`light_inputs`) ? Un import du même nom lui donnerait un autre contenu."""
+    if path.exists():
+        return True
+    from wama.common.services.light_inputs import name_taken
+    from wama.common.utils.file_references import relative_to_media
+    return name_taken(relative_to_media(path))
+
+
 def get_app_media_url(app_name: str, user_id: Union[int, str], subfolder: str = 'input') -> str:
     """
     Get the URL path for an app's user-specific media folder.
@@ -134,7 +160,7 @@ def get_unique_filename(folder: Union[str, Path], filename: str) -> str:
     candidate = filename
     full_path = folder / candidate
 
-    while full_path.exists():
+    while name_in_use(full_path):
         candidate = f"{base}_{uuid.uuid4().hex[:8]}{ext}"
         full_path = folder / candidate
 
@@ -238,9 +264,9 @@ def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'i
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     dest_path = dest_dir / src.name
-    if dest_path.exists():
+    if name_in_use(dest_path):
         stem, suffix, counter = dest_path.stem, dest_path.suffix, 1
-        while dest_path.exists():
+        while name_in_use(dest_path):
             dest_path = dest_dir / f"{stem}_{counter}{suffix}"
             counter += 1
 
@@ -587,13 +613,16 @@ def _designated_source(path, user):
         if source is None:
             raise InputRefused(f"Fichier non accessible : {os.path.basename(rel)}")
         return source, rel
+    from wama.common.services.light_inputs import designation
     try:
-        abs_path, rel = resolve_under_media_root(path)
+        abs_path, rel = resolve_media_file(path)
     except (OutsideMediaRoot, FileNotFoundError) as exc:
         raise InputRefused(str(exc)) from exc
     if not readable_by(rel, user):
         raise InputRefused(f"Fichier non accessible : {os.path.basename(rel)}")
-    return abs_path, rel
+    # L'entrée d'une card déposée se désigne par son adresse dans le dossier connecté : c'est d'elle que
+    # la nouvelle card est née, et c'est auprès d'elle que ses résultats iront.
+    return abs_path, designation(rel, user) or rel
 
 
 def designated_source(path, user):

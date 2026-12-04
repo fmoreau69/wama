@@ -70,6 +70,16 @@ def sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS):
         return ''
 
 
+def fresh_sha256(path) -> str:
+    """Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
+    une copie, `light_inputs`). Un fichier illisible LÈVE : il ne vaut aucun autre fichier illisible."""
+    h = hashlib.sha256()
+    with Path(path).open('rb') as source:
+        for block in iter(lambda: source.read(_BLOC), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
 def _git_blob_digest(p):
     if not p.is_file():
         return ''

@@ -9,7 +9,8 @@ jusque-là, `/media/` était servi SANS aucun contrôle — par l'`Alias` d'Apac
 Désormais :
   • `serve_media` — une session est exigée (un visiteur va à la connexion, sauf pour les fichiers
     de l'identité éphémère que lui donne l'app d'essai, `accounts/visitors.py`), le chemin est confiné
-    sous `MEDIA_ROOT` (`media_paths.resolve_under_media_root`), et le fichier n'est servi que si
+    sous `MEDIA_ROOT` (`media_paths.resolve_media_file`, qui sert depuis le dossier connecté l'entrée
+    d'une card déposée, 2026-12-04), et le fichier n'est servi que si
     LA règle de lecture l'accepte (`media_paths.readable_by` : son arbre, un administrateur, un
     asset système, ce qu'on lui partage). Un fichier DÉRIVÉ (copie de lecture, pics fins de
     l'onde, `video_compat.original_of_copy`) se juge sur son ORIGINAL. Lecture par morceaux
@@ -40,8 +41,7 @@ def serve_media(request, path):
     from django.utils.http import http_date
     from django.views.static import was_modified_since
 
-    from wama.common.utils.media_paths import (OutsideMediaRoot, readable_by,
-                                               resolve_under_media_root)
+    from wama.common.utils.media_paths import OutsideMediaRoot, readable_by, resolve_media_file
     from wama.common.utils.ranged_response import ranged_file_response
 
     user = request.user
@@ -53,7 +53,7 @@ def serve_media(request, path):
         if user is None:
             return redirect_to_login(request.get_full_path())
     try:
-        full, rel = resolve_under_media_root(path)
+        full, rel = resolve_media_file(path)
     except (OutsideMediaRoot, FileNotFoundError):
         raise Http404
     full = str(full)

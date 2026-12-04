@@ -508,6 +508,7 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
     try:
         from django.core.files import File
         from wama.common.models import ElementInput
+        from wama.common.services.light_inputs import read_path
         from wama.common.services.process_runs import address
         for row in input_rows(source):
             # La copie garde l'EMPLOI : le fichier et ce que la card en fait (ses gestes).
@@ -515,7 +516,7 @@ def copy_inputs(source, target, *, own_files: bool = False) -> int:
                                original_name=row.original_name, user_id=target.user_id,
                                edits=dict(row.edits or {}))
             if own_files and row.file:
-                with row.file.open('rb') as handle:
+                with open(read_path(row.file.name), 'rb') as handle:
                     new.file.save(row.original_name or row.file.name.rsplit('/', 1)[-1],
                                   File(handle), save=False)
                 # Le fichier est recopié sous un autre nom : ses gestes le suivent.

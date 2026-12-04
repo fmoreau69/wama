@@ -1171,7 +1171,8 @@
                 if (!data.success) { showToast(data.error || 'Erreur', 'danger'); return; }
                 node.data.place_outputs = data.place_outputs;
                 showToast(data.place_outputs
-                    ? `Les résultats des fichiers de « ${node.text} » seront aussi déposés à côté d'eux`
+                    ? `Les résultats des fichiers de « ${node.text} » seront aussi déposés à côté d'eux. `
+                      + 'WAMA ne gardera plus de copie de ces fichiers : laissez le dossier connecté.'
                     : `Les résultats ne sont plus déposés dans « ${node.text} »`, 'success');
             })
             .catch(err => showToast(`Erreur : ${err.message}`, 'danger'));
@@ -1180,7 +1181,10 @@
     function unmountFolder(node) {
         const mountId = node.data && node.data.mount_id;
         if (!mountId) return;
-        if (!confirm(`Démonter "${node.text}" ?\nLes fichiers ne seront pas supprimés.`)) return;
+        // Une card déposée relit son entrée dans ce dossier (common/services/light_inputs.py).
+        const held = node.data.place_outputs
+            ? "\nLes cards nées de ses fichiers ne montreront plus leur entrée tant qu'il n'est pas reconnecté." : '';
+        if (!confirm(`Démonter "${node.text}" ?\nLes fichiers ne seront pas supprimés.${held}`)) return;
 
         fetch(`${config.apiMountDeleteUrl}${mountId}/delete/`, {
             method: 'POST',

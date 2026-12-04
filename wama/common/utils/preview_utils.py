@@ -141,7 +141,7 @@ def _versioned(url):
     if '?' in url or not url.startswith(media_url):
         return url
     from urllib.parse import unquote
-    path = os.path.join(str(settings.MEDIA_ROOT), unquote(url[len(media_url):]))
+    path = _media_abs(unquote(url[len(media_url):]))
     try:
         return f'{url}?v={int(os.path.getmtime(path))}'
     except OSError:
@@ -174,9 +174,10 @@ def _local_media_path(url):
 
 
 def _media_abs(rel):
-    """Le chemin disque d'un chemin relatif à MEDIA_ROOT — l'écriture d'`_media_rel`."""
-    from django.conf import settings
-    return os.path.join(str(settings.MEDIA_ROOT), str(rel))
+    """Le chemin disque À LIRE d'un chemin relatif à MEDIA_ROOT — l'écriture d'`_media_rel` ; celui du
+    dossier connecté pour l'entrée d'une card déposée (`light_inputs`)."""
+    from wama.common.services.light_inputs import read_path
+    return read_path(rel)
 
 
 def _by_content(data):
@@ -347,6 +348,10 @@ def _input_preview(app_name, instance, request):
     if url and not is_work_input(app_name, url):
         url = None          # la consigne, ou pas de la nature d'un port de TRAVAIL : une référence (§F3b)
     if url:
+        from wama.common.services.light_inputs import unreadable
+        lost = unreadable(_media_rel(url))
+        if lost:                # son entrée n'est plus que dans le dossier connecté, et ne s'y lit pas
+            return {'name': INPUT_FACE, 'mime_type': 'text/plain', 'content': lost}
         data = _media_face(url, request)
         data.update(_registered_metadata(app_name, instance, request, url))
         return data

@@ -69,8 +69,8 @@ def surfaces() -> dict:
 
 
 def _abs(rel: str) -> str:
-    from django.conf import settings
-    return os.path.join(settings.MEDIA_ROOT, *rel.split('/'))
+    from wama.common.services.light_inputs import read_path
+    return read_path(rel)
 
 
 def _sig(path: str) -> str:

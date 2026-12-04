@@ -22,7 +22,6 @@ from django.views.generic import TemplateView
 
 from .models import Media, BatchAnonymizer, BatchAnonymizerItem
 from .tasks import process_single_media, stop_process
-from .utils.media_utils import get_unique_filename
 from .utils.yolo_utils import get_model_path
 from .utils.sam3_manager import (
     get_sam3_status, validate_sam3_prompt,
@@ -35,7 +34,7 @@ from ..common.utils.video_utils import get_media_info
 from ..common.utils.media_paths import get_app_media_path, ensure_app_media_dirs
 # Le chemin d'un fichier d'app se COMPOSE (`get_relative_media_path`), il ne
 # s'écrit pas — préalable au domicile unique par utilisateur (2026-09-11).
-from wama.common.utils.media_paths import get_relative_media_path
+from wama.common.utils.media_paths import get_relative_media_path, get_unique_filename
 from wama.common.utils.durations import format_clock
 
 

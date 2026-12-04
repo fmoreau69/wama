@@ -1047,6 +1047,20 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         if stale and stale.get('task') != ctx.launch:
             _close_launch(app_id, item_id)
 
+    # L'entrée d'une card déposée n'est plus que dans le dossier connecté de l'utilisateur
+    # (`light_inputs`, 2026-12-04) : elle revient ici, avant que quoi que ce soit la lise — le modèle
+    # « auto » se choisit sur elle. Injoignable ou changée : le lancement échoue en le DISANT, dans le
+    # `try` ci-dessous.
+    from wama.common.services import light_inputs
+    lost_input = None
+    try:
+        if light_inputs.restore(item):
+            ctx.console("Entrée relue dans le dossier connecté")
+    except light_inputs.InputUnreachable as exc:
+        lost_input = exc
+    except Exception as exc:
+        logger.warning('[%s] entrée allégée de #%s : %s', app_id, item_id, exc)
+
     # ── Le MODÈLE de la card : installé PAR LA ROUTE avant de servir (2026-10-16) ────────────
     # `model_key` est OPTIONNEL et se déclare comme `vram_needed` : une chaîne, ou un callable
     # qui la tire de l'item (le champ varie — `model`, `ai_model`, `backend`, `tts_model` : la
@@ -1101,6 +1115,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     #: Le lancement CONTINUE ailleurs (re-livraison) : sa mémoire et ses fichiers restent.
     continues = False
     try:
+        if lost_input is not None:
+            raise lost_input
         # Le pipeline de CETTE card (ROUTE §10.6 3.2bis, marches 2-3, 2026-11-11) : l'app passe le
         # pipeline qu'elle DÉCLARE (`pipeline=PIPELINE`, aux dix apps et au générateur) ; une card
         # qui lui AJOUTE des process joue le sien (`card_pipelines`), et chaque process ajouté reçoit

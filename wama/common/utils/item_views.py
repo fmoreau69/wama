@@ -536,14 +536,18 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
 
     @require_POST
     def duplicate(request, pk):
+        from wama.common.services.light_inputs import InputUnreachable
         from wama.common.utils.batch_common import place_copy
         from wama.common.utils.queue_duplication import duplicate_instance
         from wama.common.utils.scoping import duplicable_or_404
         user = get_user(request)
         item = duplicable_or_404(work_model, user, pk=pk)   # le sien OU reçu : la copie est à soi
         found = _element()
-        copy = duplicate_instance(item, for_user=user, reset_fields=dict(found['reset_on_duplicate']),
-                                  clear_fields=list(found['output_fields']))
+        try:
+            copy = duplicate_instance(item, for_user=user, reset_fields=dict(found['reset_on_duplicate']),
+                                      clear_fields=list(found['output_fields']))
+        except InputUnreachable as exc:             # reçue, et son entrée n'est plus que chez son propriétaire
+            return JsonResponse({'error': str(exc)}, status=409)
         place_copy(copy, item, batch_model=found['batch_model'], item_extra=found['item_extra'],
                    batch_extra=found['batch_extra'], **found['link'])
         # `duplicated` : la copie que `queue-actions.js` met en avant.

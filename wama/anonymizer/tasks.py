@@ -1426,6 +1426,7 @@ def live_track_task(self, media_id: int):
         media = Media.objects.get(pk=media_id)
     except Media.DoesNotExist:
         return {'ok': False, 'error': f'Media {media_id} introuvable'}
+    from wama.common.services.light_inputs import read_path
     channel = track_channel(media.pk)
     state = {'engine': None}
 
@@ -1458,7 +1459,7 @@ def live_track_task(self, media_id: int):
             direction, frame, designation = planned
             window = state['engine'].TRACK_WINDOW
             found = state['engine'].track_object(
-                media.file.path, frame, count=window,
+                read_path(media.file.name), frame, count=window,
                 reverse=direction == tracking.BACKWARD, **designation)
             frames = tracking.advance(mine, direction, found, window)
             cache.set(channel.key('progress'), progress, TRACK_TTL)

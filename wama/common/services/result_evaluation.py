@@ -283,7 +283,8 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
     hypothesis = spec.result_text(item)
     if not reference or not getattr(reference, 'name', '') or hypothesis is None:
         return None
-    path = reference.path
+    from wama.common.services.light_inputs import read_path
+    path = read_path(reference.name)
     reference_text, reading = spec.read_reference(path)
     kept_segments, reading = _restricted(spec, item, reading)
     if kept_segments is not None:

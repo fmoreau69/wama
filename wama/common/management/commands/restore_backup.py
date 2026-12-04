@@ -89,6 +89,7 @@ def known_media():
 
     from django.apps import apps
     from django.contrib.auth import get_user_model
+    from wama.common.services.light_inputs import lightened_paths, unreadable
     from wama.common.services.nightly_tests import is_test_account
     from wama.common.utils.file_references import referenced_paths
     from wama.common.utils.media_guard import DATA_HOMES
@@ -97,6 +98,9 @@ def known_media():
     for user in get_user_model().objects.all():
         (test if is_test_account(user) else real).add(str(user.pk))
     refs = referenced_paths(detail=True)
+    # La sauvegarde garde la copie d'une entrée que WAMA a effacée parce que l'utilisateur l'a dans son
+    # dossier connecté (`light_inputs`) : elle ne revient pas — sauf s'il ne la rend plus.
+    light = lightened_paths()
     cards = defaultdict(set)
     for label, _field, pk in refs.values():
         cards[label].add(pk)
@@ -111,6 +115,8 @@ def known_media():
                   if (label, pk) not in witnesses}
 
     def keep(rel: str) -> bool:
+        if rel in light and not unreadable(rel):
+            return False
         head, _, rest = rel.partition('/')
         if not rest:                    # un fichier à la racine : à l'utilisateur, il voyage
             return True

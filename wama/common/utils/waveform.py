@@ -98,13 +98,13 @@ def hold_dense_peaks(rel):
 def make_dense_peaks(rel):
     """Calcule et range les pics fins d'un média (ffmpeg, densité de l'éditeur, `uint8`) —
     idempotent. Rend True s'ils sont prêts. Un échec se marque (`dense_peaks` le dit)."""
-    from .derived_json import absolute, version_of
+    from .derived_json import original, version_of
     dense = _dense()
     if dense.fresh(rel):
         return True
     if version_of(rel) is None:
         return False
-    peaks, duration = compute_peaks(absolute(rel), backend='ffmpeg',
+    peaks, duration = compute_peaks(original(rel), backend='ffmpeg',
                                     buckets_per_second=BUCKETS_PER_SECOND, dtype='uint8',
                                     with_duration=True)
     return dense.store(rel, {'v': 1, 'duration': duration, 'bps': BUCKETS_PER_SECOND,

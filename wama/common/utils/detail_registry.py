@@ -519,7 +519,8 @@ def build_detail(instance, *, source_file=None, source_type=None, engine=None,
     if (source_file and not isinstance(source_file, str)
             and (not d.get('source_properties') or not d.get('source_duration_display'))):
         try:
-            fpath = source_file.path if getattr(source_file, 'name', None) else None
+            from wama.common.services.light_inputs import read_path
+            fpath = read_path(source_file.name) if getattr(source_file, 'name', None) else None
         except Exception:
             fpath = None
         if fpath:

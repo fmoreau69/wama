@@ -25,11 +25,11 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     from django.contrib.auth import get_user_model
 
     from wama.common.backends.manager import backend_for_key
-    from wama.common.utils.media_paths import app_media_dir, resolve_under_media_root
+    from wama.common.utils.media_paths import app_media_dir, resolve_media_file
     from wama.common.utils.model_readiness import ensure_installed
     from wama.common.utils.task_skeleton import ServiceNotReady, redeliver_later
 
-    src, _rel_src = resolve_under_media_root(image)       # confinement : une entrée vient d'une donnée
+    src, _rel_src = resolve_media_file(image)       # confinement : une entrée vient d'une donnée
     src = str(src)
     # Le modèle absent : la ROUTE l'installe et la tâche revient d'elle-même (2026-10-16, décision
     # de Fabien) — la même politique que le squelette, hors squelette : une re-livraison Celery.

@@ -601,10 +601,10 @@ def _rhythm_of(name: str):
     from wama.common.utils.mime_utils import guess_mime_type
     if not guess_mime_type(name).startswith('audio/'):
         return None
-    from django.core.files.storage import default_storage
+    from wama.common.services.light_inputs import read_path
     from wama.common.utils.audio_rhythm import beat_grid
     try:
-        return beat_grid(default_storage.path(name))
+        return beat_grid(read_path(name))
     except Exception:
         return None
 
@@ -712,8 +712,9 @@ def _edited_text(value, limit: int = -1) -> str:
     `ValueError` en disant pourquoi : la page l'affiche au lieu d'une partition vide."""
     if not getattr(value, 'name', ''):
         return ''
+    from wama.common.services.light_inputs import read_path
     try:
-        return _file_text(value.path, limit)
+        return _file_text(read_path(value.name), limit)
     except OSError:
         return ''
 

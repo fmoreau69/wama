@@ -169,9 +169,9 @@ def producers_for(rel: str) -> List[Producer]:
     """Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit. La
     nature est celle de son CONTENU (`media_probe.content_nature`, 2026-12-03) : un enregistrement du
     micro nommé `.webm` n'a pas d'image, donc pas de plans à chercher."""
-    from .derived_json import absolute
+    from .derived_json import original
     from .media_probe import content_nature
-    nature = content_nature(absolute(str(rel or '')))
+    nature = content_nature(original(str(rel or '')))
     return [p for p in producers().values() if nature in p.natures]
 
 
@@ -852,7 +852,7 @@ def make_media_marks(rel: str, key: str, params: Optional[dict] = None) -> bool:
 
     from wama.common.catalog.function_catalog import resolve_impl
 
-    from .derived_json import absolute, version_of
+    from .derived_json import original, version_of
     producer = producers().get(key)
     if producer is None:
         raise ValueError(f"producteur de marques inconnu : « {key} » "
@@ -870,7 +870,7 @@ def make_media_marks(rel: str, key: str, params: Optional[dict] = None) -> bool:
     if version_of(rel) is None:
         return False
     try:
-        found = resolve_impl(producer.detect)(absolute(rel), **wanted)
+        found = resolve_impl(producer.detect)(original(rel), **wanted)
     except Exception as error:
         logging.getLogger(__name__).warning('[marques] %s de %s en échec : %s', key, rel, error)
         found = None

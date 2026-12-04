@@ -110,6 +110,7 @@ BUDGET_TEST_RESIDUE = 0
 def measure(root: Path) -> dict:
     """Les comptes de l'audit, sans rien afficher — lus par la commande ET par le contrôle
     nocturne (une seule mesure, deux lecteurs)."""
+    from wama.common.services.light_inputs import lightened_paths
     from wama.common.utils.video_compat import original_of_copy
     refs = _references_vives()
     # Une copie de LECTURE n'est désignée par aucune card : elle DÉRIVE de son original (servie
@@ -130,9 +131,12 @@ def measure(root: Path) -> dict:
                     break
         if not _est_legitime(rel):
             egares.append(rel)
-    return {'refs': refs, 'on_disk': sur_disque, 'referenced': references, 'orphans': orphelins,
+    # L'entrée d'une card déposée n'est plus que dans le dossier connecté (`light_inputs`) : pas une perte.
+    light = lightened_paths()
+    absent = set(refs) - set(sur_disque)
+    return {'refs': refs, 'in_folders': sorted(absent & light), 'on_disk': sur_disque, 'referenced': references, 'orphans': orphelins,
             'test_residue': residus, 'stray': egares,
-            'absent': sorted(set(refs) - set(sur_disque))}
+            'absent': sorted(absent - light)}
 
 
 def over_budget(counts: dict) -> list:
@@ -176,6 +180,8 @@ class Command(BaseCommand):
         self.stdout.write(f"  fichiers sur le disque              : {len(sur_disque)}")
         self.stdout.write(f"  ✅ RÉFÉRENCÉS (données utilisateur) : {len(references)}")
         self.stdout.write(f"  ·  orphelins (dont résidus/égarés)  : {len(orphelins)}")
+
+        self.stdout.write(f"  ·  entrées gardées dans un dossier connecté : {len(counts['in_folders'])}")
 
         nb_residus = sum(len(v) for v in residus.values())
         style = self.style.ERROR if nb_residus else self.style.SUCCESS
@@ -232,7 +238,9 @@ class Command(BaseCommand):
         On se contente donc de couper le pointeur mort : la card reste, son contenu reste, et
         l'UI cesse d'offrir un téléchargement qui échoue en silence.
         """
+        from wama.common.services.light_inputs import lightened_paths
         from wama.common.utils.file_references import file_field_models
+        light = lightened_paths()               # leur pointeur est vivant : la card s'y relit
         soignables, pointeurs_seuls = [], 0
         for modele, champs in file_field_models():
             try:
@@ -242,7 +250,7 @@ class Command(BaseCommand):
             for ligne in lignes:
                 for f in champs:
                     nom = getattr(getattr(ligne, f.name, None), 'name', None)
-                    if not nom or (racine / nom).exists():
+                    if not nom or nom in light or (racine / nom).exists():
                         continue
                     porte = any(getattr(ligne, c, None) for c in self.CHAMPS_RESULTAT) or any(
                         (racine / n2).exists()

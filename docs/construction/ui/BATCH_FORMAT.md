@@ -115,9 +115,9 @@ aujourd'hui) et le dossier COMMUN d'un lot. Fabien, le même jour, sur ce second
 questionner. Car durée de rétention + téléchargement de l'ensemble des fichiers est peut-être déjà
 une voie »* — le ⬇ d'un lot donne « Tout » en une archive rangée par card depuis le 27/11 ; rien n'est
 construit tant qu'un besoin ne montre pas ce que cette voie ne donne pas.
-⏳ **Décision de Fabien** — « WAMA ne fait que pointer » : la copie d'ENTRÉE et le résultat restent
-aujourd'hui dans WAMA (décision du 25/08 ; `MEDIA_STORAGE_TIERING §8.7`), leur durée de vie est celle
-du profil. Voir `§8.8` de ce même document pour l'allègement proposé.
+✅ **Décidé et construit le 2026-12-04** — la copie d'ENTRÉE s'efface de WAMA une fois le dépôt réussi, et
+se relit dans le dossier connecté ; le RÉSULTAT, lui, y reste (durée de vie du profil). Conditions et
+conséquences : `MEDIA_STORAGE_TIERING §8.8`.
 
 **Sans `-o`** : rien ne change — le résultat reste dans `media/` et l'utilisateur télécharge la card,
 le lot ou la file entière. La destination sert à **redispatcher**, pas à stocker.

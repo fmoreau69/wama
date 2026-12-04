@@ -907,6 +907,30 @@ class ReleasedFile(models.Model):
         return f'{self.path} (libéré le {self.released_at:%Y-%m-%d})'
 
 
+class LightenedInput(models.Model):
+    """Une ENTRÉE de card dont la copie n'est plus dans WAMA, mais dans le dossier connecté (2026-12-04).
+
+    La ligne existe TANT QUE c'est vrai : écrite juste avant d'effacer la copie, retirée quand une relance
+    ou un transfert la ramène (`common/services/light_inputs.py`, qui porte le pourquoi et les conditions).
+    Un état, donc une table, comme `ReleasedFile` — pas une ligne du journal des faits."""
+    path = models.CharField(max_length=1000, unique=True)          # l'adresse de la copie, relative à MEDIA_ROOT
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='lightened_inputs')
+    ref = models.CharField(max_length=1000)                        # `mounts/<id>/…`, le fichier de l'utilisateur
+    folder = models.CharField(max_length=1000)                     # l'adresse du dossier : il peut être reconnecté
+    size = models.BigIntegerField()
+    sha256 = models.CharField(max_length=64)
+    written_at = models.BigIntegerField()                          # la date du fichier source, en secondes
+    lightened_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-lightened_at']
+        verbose_name = 'Entrée gardée dans un dossier connecté'
+        verbose_name_plural = 'Entrées gardées dans un dossier connecté'
+
+    def __str__(self):
+        return f'{self.path} (dans {self.ref})'
+
+
 class PromptScoped(models.Model):
     """
     Modèle portant un prompt utilisateur TRAITÉ par la PromptPipeline (enrichissement).

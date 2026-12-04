@@ -314,6 +314,11 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     """
     model_class = type(instance)
     received = for_user is not None and is_received(instance, for_user)
+    if received:
+        # L'entrée que seul le dossier connecté du propriétaire garde se copie de là ; illisible, la copie
+        # désignerait son fichier : elle ne naît pas, en disant pourquoi (2026-12-04).
+        from wama.common.services.light_inputs import require_readable
+        require_readable(instance)
 
     # Fetch a clean copy from the DB so we don't mutate the caller's in-memory object
     obj = model_class.objects.get(pk=instance.pk)
@@ -405,13 +410,14 @@ def _copy_files_to(obj, user):
     import os
     from django.conf import settings
     from django.db import models as dj_models
+    from wama.common.services.light_inputs import read_path
     from wama.common.utils.media_paths import copy_into_app_input
     changed = []
     for f in obj._meta.concrete_fields:
         if not isinstance(f, dj_models.FileField):
             continue
         name = getattr(getattr(obj, f.name, None), 'name', '') or ''
-        source = os.path.join(settings.MEDIA_ROOT, name) if name else ''
+        source = read_path(name) if name else ''        # l'entrée d'une card déposée : dans son dossier
         if not name or not os.path.isfile(source):
             continue
         try:

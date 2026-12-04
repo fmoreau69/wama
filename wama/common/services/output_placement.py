@@ -4,8 +4,9 @@ d'entrée pointés […] retrouver directement ses fichiers dans son dossier loc
 tout télécharger puis réorganiser »).
 
 C'est la décision du 2026-08-25 (`BATCH_FORMAT`, la destination d'une sortie), dans son premier cas :
-une COPIE, jamais un déplacement — le fichier que WAMA montre, versionne et partage reste chez lui, et
-sa durée de vie est celle du profil. Rien n'est déclaré par app : la source se lit dans la provenance
+une COPIE, jamais un déplacement — le RÉSULTAT que WAMA montre, versionne et partage reste chez lui, et
+sa durée de vie est celle du profil. La copie de travail de l'ENTRÉE, elle, s'efface une fois le dépôt
+réussi (`light_inputs`, 2026-12-04) : l'utilisateur a déjà ce fichier. Rien n'est déclaré par app : la source se lit dans la provenance
 (`InputProvenance`, nature `mount` ; une card dérivée suit sa card d'origine), les résultats par
 l'écrivain d'archive du bouton ⬇ (`batch_views.ResultArchive`), les fichiers des étapes par
 `export_formats.step_outputs` — une partition dans les formats qu'on emporte (`score_export`) — et les
@@ -21,7 +22,7 @@ CE QUI EST GARANTI
     dossier VIDE du serveur ;
   * un dépôt qui échoue (partage décroché, droits, disque plein) ne fait pas échouer le travail : la card
     reste réussie, son propriétaire est prévenu ;
-  * rien n'est effacé ici : supprimer la card laisse les copies, elles sont à l'utilisateur — une relance
+  * rien n'est effacé chez l'utilisateur : supprimer la card laisse les copies, elles sont à l'utilisateur — une relance
     dont le résultat change de nom (autre modèle) laisse donc l'ancien à côté du nouveau.
 
 ⚠ Un stockage en ligne (rclone) reçoit d'abord la copie dans son cache, envoyée ensuite : un refus du
@@ -227,15 +228,20 @@ def place(item) -> dict | None:
         logger.warning('[dépôt] %s #%s vers %s : %s', app, item.pk, virtual, exc)
     done = {'folder': virtual, 'files': files, 'error': error}
     record(app, item, SIGNAL, detail={**done, 'marks': marks})
+    from wama.common.services.light_inputs import lighten
+    lighten(item)                                     # la copie de l'entrée ne double plus la source
     return done
 
 
 def without_placed(paths: list, user) -> list:
     """Les fichiers d'un dossier connecté RENVOYÉ en entier, sans les résultats que WAMA y a déposés :
-    ils reviendraient en entrées, et doubleraient à chaque passage. Un dossier qui ne porte que des
-    résultats est rendu tel quel : c'est eux qu'on envoie."""
-    placed = {name for detail in _deposits(user=user) for name in detail.get('files') or []}
-    return [path for path in paths if path not in placed] or paths
+    ils reviendraient en entrées, et doubleraient à chaque passage. Celui que l'utilisateur a corrigé ou
+    remplacé depuis est à lui : il reste. Un dossier qui ne porte que des résultats est rendu tel quel :
+    c'est eux qu'on envoie."""
+    from wama.common.services.user_files import mounted_file
+    marks = {name: mark for detail in _deposits(user=user) for name, mark in (detail.get('marks') or {}).items()}
+    return [path for path in paths
+            if path not in marks or not _untouched(mounted_file(path, user) or '', marks[path])] or paths
 
 
 def request_placement(item) -> bool:
@@ -254,9 +260,14 @@ def request_placement(item) -> bool:
 
 
 def placed_by(item) -> dict | None:
-    """Le dernier dépôt de la card (`{'folder', 'files', 'error'}`), ou None — ce que dit l'assistant."""
+    """Le dernier dépôt de la card (`{'folder', 'files', 'error'}`), ou None — ce que dit l'assistant ;
+    `input_only_in_folder` quand son entrée n'est plus que dans le dossier connecté (`light_inputs`)."""
     done = _deposits(**_card(item))
-    return {key: done[-1].get(key) for key in ('folder', 'files', 'error')} if done else None
+    if not done:
+        return None
+    last = {key: done[-1].get(key) for key in ('folder', 'files', 'error')}
+    from wama.common.services.light_inputs import only_in_folder
+    return {**last, 'input_only_in_folder': True} if only_in_folder(item) else last
 
 
 def set_placement(user, folder: str, enabled: bool):

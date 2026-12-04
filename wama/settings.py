@@ -34,6 +34,11 @@ DEBUG = os.environ.get('WAMA_DEBUG', '') == '1'
 BASE_DIR = Path(__file__).resolve().parent.parent
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+# Le stockage de Django, qui tient pour PRIS le nom d'une entrée gardée dans un dossier connecté.
+STORAGES = {
+    'default': {'BACKEND': 'wama.common.utils.media_storage.MediaStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
 
 # Les TESTS n'écrivent JAMAIS dans `media/` : le runner redirige `MEDIA_ROOT` vers un
 # dossier jetable de `media_tests/`. Sans cela la suite déposait ses fichiers dans le média

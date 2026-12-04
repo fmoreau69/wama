@@ -3555,7 +3555,7 @@ def api_media_probe(request):
     gardé. `properties=a,b` : les propriétés d'entrée demandées (`media_probe.INPUT_PROPERTIES`,
     celles de `Param.default_from`) → `proposals: {propriété: {value, note}}`."""
     from wama.common.utils.media_paths import (OutsideMediaRoot, ReceivedInput, readable_by,
-                                               resolve_under_media_root)
+                                               resolve_media_file)
     from wama.common.utils.media_probe import input_property, probe_media, probe_media_cached
 
     asked = [p for p in (request.POST.get('properties') or request.GET.get('properties') or ''
@@ -3576,7 +3576,7 @@ def api_media_probe(request):
             info, proposals = {}, {}
     else:
         try:
-            abs_path, rel = resolve_under_media_root(request.GET.get('path') or '')
+            abs_path, rel = resolve_media_file(request.GET.get('path') or '')
         except (OutsideMediaRoot, FileNotFoundError, ValueError):
             return JsonResponse({'error': 'Fichier introuvable'}, status=404)
         if not readable_by(rel, request.user):

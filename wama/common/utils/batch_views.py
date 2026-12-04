@@ -515,7 +515,6 @@ class ResultArchive:
                                 résultats (la règle d'`add_elements`) et ses fichiers d'étapes,
                                 chaque fichier une fois.
         Rend le format des résultats rendus (`all`), sinon ''."""
-        from django.conf import settings
         from wama.common.services.batch_identity import element_entries, entry_file
         from wama.common.utils.export_formats import step_output_file, step_outputs
         from wama.common.utils.output_naming import user_file_name
@@ -573,25 +572,32 @@ class ResultArchive:
                 return user_file_name(told)
             return user_file_name(without_known_extension(told, path.suffix)) + path.suffix
 
+        from wama.common.services.light_inputs import read_path, unreadable
+
+        def input_names(item):
+            main = entry_file(item)
+            return main, ([main] if main else []) + [value.name for _port, value in received(item)
+                                                     if not isinstance(value, str) and value.name != main]
+
         def input_paths(item):
             """Les entrées de la card : `[(chemin ABSOLU d'un fichier présent, nom)]` — l'entrée
             déclarée d'abord, sous son vrai nom, puis le fichier de chacun de ses autres ports."""
-            main = entry_file(item)
-            names = [main] if main else []
-            names += [value.name for _port, value in received(item)
-                      if not isinstance(value, str) and value.name != main]
+            main, names = input_names(item)
             found = []
             for name in names:
-                path = Path(settings.MEDIA_ROOT) / name
+                path = Path(read_path(name))        # celle d'une card déposée, dans son dossier connecté
                 if path.is_file():
                     found.append((path, declared_name(path, item, name) if name == main
                                   else received_name(item, name, path)))
             return found
 
         def instructions(item):
-            """Les CONSIGNES de la card, rendues en texte : `[(nom, texte)]` — le libellé du port."""
+            """Les CONSIGNES de la card, rendues en texte : `[(nom, texte)]` — le libellé du port. Et, à la
+            place d'une entrée restée dans un dossier connecté qui ne la rend plus, la phrase qui le dit."""
             return [(f"{(INPUT_TYPES.get(port) or {}).get('label') or port}.txt", value)
-                    for port, value in received(item) if isinstance(value, str)]
+                    for port, value in received(item) if isinstance(value, str)] + [
+                (f'{os.path.basename(name)} - absent.txt', said)
+                for name in input_names(item)[1] if (said := unreadable(name))]
 
         if content == 'inputs':
             several = len(items) > 1

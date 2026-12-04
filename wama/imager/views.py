@@ -1110,7 +1110,8 @@ def _reference_size(generation):
         return None
     try:
         from PIL import Image
-        with Image.open(generation.reference_image.path) as ref:
+        from wama.common.services.light_inputs import read_path
+        with Image.open(read_path(generation.reference_image.name)) as ref:
             return list(ref.size)
     except Exception:
         return None

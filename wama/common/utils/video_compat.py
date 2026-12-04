@@ -262,12 +262,19 @@ def _absolute(rel: str) -> str:
     return os.path.join(settings.MEDIA_ROOT, rel)
 
 
+def _original(rel: str) -> str:
+    """Le média dont une copie dérive, à LIRE (`light_inputs.read_path`) — `_absolute` est l'adresse des
+    fichiers dérivés, qui s'écrivent et s'effacent."""
+    from wama.common.services.light_inputs import read_path
+    return read_path(rel)
+
+
 def playback_copy_for(rel: str) -> str:
     """La copie de lecture À JOUR d'un média (chemin relatif), ou '' — plus ancienne que
     l'original, elle ne vaut plus (l'original a été remplacé)."""
     copy = playback_copy_rel(rel)
     try:
-        if os.path.getmtime(_absolute(copy)) >= os.path.getmtime(_absolute(rel)):
+        if os.path.getmtime(_absolute(copy)) >= os.path.getmtime(_original(rel)):
             return copy
     except OSError:
         pass
@@ -328,7 +335,7 @@ def make_playback_copy(rel: str, *, timeout: int = 3600) -> str:
     l'original)."""
     if playback_copy_for(rel):
         return playback_copy_rel(rel)
-    source = _absolute(rel)
+    source = _original(rel)
     if not os.path.isfile(source):
         return ''
     needed, reason, recipe = copy_verdict(rel, source)
@@ -386,8 +393,11 @@ def sweep_orphan_playback_copies(dry_run: bool = False) -> dict:
     qui ne dérivent d'aucun (`original_of_copy` vide) — quel que soit le geste qui
     l'a fait partir (retrait, arbre des fichiers, rétention, dossier vidé à la main). Une copie
     orpheline n'est de toute façon jamais servie (`playback_copy_for` lit l'original) : ce
-    balayage ne rend que la place. Rend `{'seen', 'removed'}`."""
+    balayage ne rend que la place. L'entrée d'une card déposée (`light_inputs`) existe toujours, dans le
+    dossier connecté : ses fichiers dérivés restent. Rend `{'seen', 'removed'}`."""
     from django.conf import settings
+
+    from wama.common.services.light_inputs import in_folder_only
     root = str(settings.MEDIA_ROOT)
     roots = [os.path.join(root, PLAYBACK_DIR)]
     users = os.path.join(root, 'users')
@@ -403,7 +413,7 @@ def sweep_orphan_playback_copies(dry_run: bool = False) -> dict:
                 copy = os.path.relpath(path, root).replace('\\', '/')
                 seen += 1
                 original = original_of_copy(copy)
-                if original and os.path.isfile(_absolute(original)):
+                if original and (os.path.isfile(_absolute(original)) or in_folder_only(original)):
                     continue
                 if not dry_run:
                     try:
@@ -438,7 +448,7 @@ def schedule_playback_copy(rel: str) -> bool:
     if f'/{PLAYBACK_DIR}/' in f'/{rel}':
         return False                              # une copie de lecture n'en reçoit pas
     try:
-        stat = os.stat(_absolute(rel))
+        stat = os.stat(_original(rel))
     except OSError:
         return False
     try:
@@ -474,7 +484,7 @@ def playback_state(rel: str):
             return None
         if f'/{PLAYBACK_DIR}/' in f'/{rel}' or playback_copy_for(rel):
             return None
-        source = _absolute(rel)
+        source = _original(rel)
         if not os.path.isfile(source):
             return None
         needed, reason, _recipe = copy_verdict(rel, source)
@@ -561,7 +571,7 @@ def schedule_wave_on_arrival(rel: str) -> bool:
         if f'/{PLAYBACK_DIR}/' in f'/{rel}' or not needs_server_peaks(rel):
             return False
         from wama.common.utils.waveform import schedule_dense_peaks
-        return content_nature(_absolute(rel)) == 'audio' and schedule_dense_peaks(rel)
+        return content_nature(_original(rel)) == 'audio' and schedule_dense_peaks(rel)
     except Exception as exc:
         logger.debug(f"[lecture] onde non mise en file pour {rel} : {exc}")
         return False

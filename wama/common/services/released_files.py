@@ -58,6 +58,8 @@ def release_path(path, user, origin: str = ''):
     path = _norm(path)
     try:
         if not path or not os.path.isfile(os.path.join(settings.MEDIA_ROOT, path)):
+            from wama.common.services.light_inputs import forget
+            forget(path)                     # une entrée que seul le dossier connecté garde : rien à libérer
             return None
         row, _ = ReleasedFile.objects.update_or_create(
             path=path, defaults={'user': user if getattr(user, 'pk', None) else None,

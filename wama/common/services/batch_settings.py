@@ -109,11 +109,8 @@ def computed_values(item, schema) -> dict:
     """`{réglage: valeur}` que le fichier d'entrée de CETTE fille propose (`Param.default_from`) —
     la lecture de la naissance d'un élément (`user_settings.inputs_by_port` puis
     `input_proposals`), rejouée sur l'entrée qu'il porte (`batch_identity.entry_file`)."""
-    import os
-
-    from django.conf import settings
-
     from wama.common.services.batch_identity import entry_file
+    from wama.common.services.light_inputs import read_path
     from wama.common.utils.param_schema import _pget
     from wama.common.utils.user_settings import input_proposals, inputs_by_port
     if not any(_pget(p, 'default_from') for p in schema or ()):
@@ -122,7 +119,7 @@ def computed_values(item, schema) -> dict:
     if not path:
         return {}
     try:
-        inputs = inputs_by_port(item._meta.app_label, os.path.join(settings.MEDIA_ROOT, path))
+        inputs = inputs_by_port(item._meta.app_label, read_path(path))
         return {name: proposal['value'] for name, proposal in input_proposals(schema, inputs).items()}
     except Exception:
         logger.warning("[batch_settings] entrée de %s illisible", item, exc_info=True)

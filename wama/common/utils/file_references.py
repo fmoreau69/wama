@@ -390,6 +390,16 @@ def source_references(path, *, folder=False) -> list:
     return _tolerated(lambda: list(qs.order_by('app', 'object_type', 'object_id')), default=[])
 
 
+def _losing(references: list, path, folder: bool) -> list:
+    """Parmi ces liens, ceux qui perdent leur fichier quand un DOSSIER se vide : l'entrée qui n'est que
+    dans le dossier connecté de l'utilisateur (`light_inputs`) n'y est pas, sa card la lit toujours."""
+    if not folder:
+        return references
+    from wama.common.services.light_inputs import lightened_paths
+    light = lightened_paths(_normalized(path))
+    return [r for r in references if _normalized(r['name']) not in light] if light else references
+
+
 def usage(path, *, folder=False) -> dict:
     """Ce que le gestionnaire de fichiers doit savoir AVANT de supprimer.
 
@@ -397,7 +407,7 @@ def usage(path, *, folder=False) -> dict:
     confirmation annonce ; `copies` = les cards dont la copie de travail vient de ce fichier
     (elles gardent leur copie : information, jamais un blocage).
     """
-    direct = direct_references(path, folder=folder)
+    direct = _losing(direct_references(path, folder=folder), path, folder)
     return {
         'cards': direct,
         'count': len({(r['label'], r['pk']) for r in direct}),
@@ -449,6 +459,8 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
         # Un fichier LIBÉRÉ (aucune card ne l'appelle, 2026-09-30) garde sa note à sa nouvelle
         # adresse : déplacé, il reste inutilisé depuis la même date.
         from wama.common.models import ReleasedFile
+        from wama.common.services.light_inputs import follow
+        follow(old, new, folder=folder)          # une entrée que seul le dossier connecté garde (2026-12-04)
         rows = (ReleasedFile.objects.filter(path__startswith=old + '/') if folder
                 else ReleasedFile.objects.filter(path=old))
         for row in rows:
@@ -479,7 +491,7 @@ def detach(path, *, folder=False) -> int:
     """
     detached = 0
     with transaction.atomic():
-        for ref in direct_references(path, folder=folder):
+        for ref in _losing(direct_references(path, folder=folder), path, folder):
             if ref.get('listed'):
                 continue
             from django.apps import apps as django_apps
