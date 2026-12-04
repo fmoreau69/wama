@@ -302,17 +302,44 @@ _EXCEPT = re.compile(
 PERSONAL = ('my', 'mine', 'me', 'myself', 'i', 'our', 'ours', 'us', 'your', 'yours', 'you', 'his', 'him', 'her',
             'hers', 'their', 'theirs', 'them', 'son', 'daughter', 'wife', 'husband', 'mother', 'father', 'mom', 'dad',
             'brother', 'sister', 'friend', 'colleague', 'boss', 'named')
-#: Les objets qui sont des GENS : un nom propre y désigne quelqu'un (« face of Paul ») ; ailleurs, une marque
-#: que le modèle à description peut lire (« Renault logo »).
-PEOPLE = ('face', 'person', 'people', 'human', 'head', 'man', 'woman', 'body', 'pedestrian')
+#: Ce qui montre QUELQU'UN : les gens, dits par un nom commun, et ce qui les identifie.
+PEOPLE = ('face', 'head', 'body', 'person', 'human', 'man', 'woman', 'child', 'adult', 'kid', 'boy', 'girl', 'baby',
+          'toddler', 'teenager', 'lady', 'guy', 'pedestrian', 'driver', 'passenger', 'cyclist', 'biker', 'motorcyclist',
+          'rider', 'worker', 'officer', 'policeman', 'firefighter', 'soldier', 'guard', 'doctor', 'nurse', 'patient',
+          'teacher', 'professor', 'student', 'player', 'referee', 'runner', 'speaker', 'presenter', 'musician', 'singer',
+          'actor', 'crowd', 'audience', 'customer', 'plate', 'badge', 'tag', 'tattoo', 'signature')
+#: Les véhicules qu'aucune classe affichée ne nomme (`model_coverage.CLASS_LABELS` porte les autres).
+_VEHICLES = ('vehicle', 'van', 'taxi', 'ambulance', 'motorbike', 'scooter', 'bike', 'tractor')
+_PLURALS = {'men': 'man', 'women': 'woman', 'children': 'child', 'people': 'person', 'babies': 'baby', 'ladies': 'lady'}
+
+
+def _singular(word: str) -> str:
+    word = word.casefold()
+    return _PLURALS.get(word) or (word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith('ss')
+                                  else word)
 
 
 def names_somebody(spared: dict) -> bool:
     """Ce qu'une exception épargne (`read_request`, plus `source` : ce dont il sort) désigne-t-il une personne
-    PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée : tout est flouté, et c'est dit."""
-    words = [word for unit in ('phrase', 'of') for word in re.findall(r"[^\W\d_]+", spared.get(unit) or '')]
-    people = any(word.casefold() in PEOPLE for unit in ('phrase', 'source') for word in (spared.get(unit) or '').split())
-    return any(word.casefold() in PERSONAL for word in words) or (people and any(word[0].isupper() for word in words))
+    PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée : rien n'est épargné, et c'est dit.
+
+    Un mot personnel (`PERSONAL`) le dit toujours. Quand il s'agit de gens (`PEOPLE`), la prudence est celle de
+    l'exception : tout nom qui n'est pas un nom COMMUN connu (gens, véhicules, classes des détecteurs) est tenu
+    pour un nom propre — « face of paul », « person except Marie », « badge of Marie » ; une majuscule au milieu
+    d'un nom connu aussi (« person Marie »). Ailleurs, c'est une marque, qui se lit (« Renault logo »)."""
+    from wama.common.services.model_coverage import CLASS_LABELS
+    words = {unit: re.findall(r"[^\W\d_]+", spared.get(unit) or '') for unit in ('phrase', 'of', 'source')}
+    said = words['phrase'] + words['of']
+    if any(word.casefold() in PERSONAL and word != 'US' for word in said):
+        return True
+    if not any(_singular(word) in PEOPLE for word in words['phrase'] + words['source']):
+        return False
+    common = {*PEOPLE, *_VEHICLES, *(word for name in CLASS_LABELS for word in name.split())}
+    if any(words[unit] and not any(_singular(word) in common for word in words[unit]) for unit in ('phrase', 'of')):
+        return True
+    return any(word.istitle() and len(word) > 1 and _singular(word) not in common for word in said)
+
+
 #: « tout » : une demande qui ne nomme aucun objet (« tout sauf les visages »).
 EVERYTHING = ('everything', 'anything', 'all', 'everything else', 'image', 'whole image')
 _PRONOUNS = ('one', 'ones', 'that', 'those')
@@ -347,22 +374,26 @@ def read_exceptions(phrase: str) -> tuple:
     return asked, out
 
 
-def resolve_everything(understood: str, said: str, *, inverted: bool = False) -> str:
+def resolve_everything(understood: str, said: str) -> str:
     """La consigne comprise (`understood`), remise d'aplomb quand l'utilisateur a DIT « tout sauf… » (`said`, sa
     phrase) : mesuré le 2026-12-04 sur le vrai modèle de langue, « tout sauf les visages et les plaques » est
     compris « face, license plate » (4 fois sur 4) — l'inverse, et rien ne le disait. Ces mots-là se reconnaissent
     sans lui. Ce qu'il a nommé est ÉPARGNÉ : « everything except face except license plate », que le routeur
-    refuse en disant quoi faire ; ou, si la card INVERSE déjà (tout sauf la sélection), c'est la sélection :
-    « face, license plate ». Toute autre phrase : telle quelle."""
+    refuse en disant quoi faire. La phrase tapée prime : c'est elle qu'il faut reformuler, corriger le texte
+    compris n'y change rien. Toute autre phrase : telle quelle.
+
+    Le réglage « Inverser » n'y entre PAS (relecteur neuf, même jour) : il ne périme que le floutage, un plan qui
+    en dépendrait serait rejoué à l'envers ; et mettre à plat « person except red person » laissait tout le monde
+    net."""
     if not says(said, 'everything'):
         return understood
     from wama.common.backends.detection_base import prompt_concepts
-    named = [one for concept in prompt_concepts(understood)
-             for asked, spared in [read_exceptions(concept)] for one in (asked, *spared)]
+    named = []
+    for concept in prompt_concepts(understood):
+        asked, spared = read_exceptions(concept)
+        named += spared or [asked]
     units = list(dict.fromkeys(one for one in named if one and one.casefold() not in EVERYTHING))
-    if not units:
-        return understood
-    return ', '.join(units) if inverted else 'everything except ' + ' except '.join(units)
+    return 'everything except ' + ' except '.join(units) if units else understood
 
 
 def measures_of(step) -> set:
@@ -371,6 +402,8 @@ def measures_of(step) -> set:
     attributs, ceux de l'objet auquel il appartient, ou un rang ; `depth` en plus pour un plan
     demandé ou un rang de distance. Une relation sans attribut ne mesure rien : la boîte suffit.
     Chaque app traduit ces mesures en SES réglages (l'anonymizer : son étape « Qualification »)."""
+    if step.get('void'):
+        return set()                         # une exception qui n'épargnera rien ne mesure rien
     attrs = [step.get('attrs') or {}, (step.get('of') or {}).get('attrs') or {}]
     rank = RANKS.get(step.get('rank') or '')
     need = {'attributes'} if (any(attrs) or rank) else set()

@@ -768,7 +768,8 @@ def _spared(doc: dict, steps) -> list:
     La prudence s'INVERSE par rapport à une demande : dans le doute on floute, on n'épargne que ce qui est
     PROUVÉ.
       • un attribut : par OBJET, à la majorité de ses mesures, une couleur étant celle de l'objet et non du
-        décor (`color_sure`) ; démenti plusieurs images de suite (`SPARE_LASTING`), il ne vaut plus là ;
+        décor (`color_sure`) ; démenti plusieurs images de suite (`SPARE_LASTING`), il ne vaut plus là ; et une preuve qu'on ne REVOIT
+        pas d'une seconde non plus — la piste a pu passer à quelqu'un d'autre sans rien qui le démente ;
       • une relation : tous ceux qui contiennent l'objet le prouvent, trouvés avec assurance ;
       • un rang : sur TOUT le média (quand la plus proche sort du champ, la suivante ne devient pas épargnée),
         parmi tous ceux qui PEUVENT répondre — si le premier n'est pas prouvé, le second ne prend pas sa
@@ -777,6 +778,8 @@ def _spared(doc: dict, steps) -> list:
       • ce que rien ne mesure (« child », « police car ») et qui épargnerait TOUS les objets d'une scène n'y
         départage rien : rien n'est épargné.
     L'objet l'est quand il l'est sur plus de la moitié de ses images. Jamais une zone posée à la main."""
+    from bisect import bisect_left
+
     from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, compatible, proven
     from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
     names = set(VALUE_ATTRIBUTE.values())
@@ -784,9 +787,10 @@ def _spared(doc: dict, steps) -> list:
     video = doc.get('media') == 'video'
     object_of = object_keys(doc)
     measures = _object_measures(doc)
-    label_of, members, own = {}, {}, {}
-    for dets in frames:
+    label_of, members, own, at = {}, {}, {}, {}
+    for frame, dets in zip(doc.get('frames') or [], frames):
         for det in dets:
+            at[id(det)] = frame.get('i') or 0
             attrs = det.get('attrs') or {}
             label_of[id(det)] = common_label(det.get('label') or '')
             members.setdefault(object_of.get(id(det)), []).append(det)
@@ -822,6 +826,12 @@ def _spared(doc: dict, steps) -> list:
             return False
         holders = holders_of(det, dets, step) if step.get('of') else []
         return not holders or any(compatible(read(o), step['of'].get('attrs')) for o in holders)
+
+    def seen_here(det, dets, step):
+        """Ce qui prouve se lit-il sur CETTE image, et pas seulement sur l'objet entier ?"""
+        return (proven(own[id(det)], step.get('attrs'))
+                and (not step.get('of') or any(proven(own[id(o)], step['of'].get('attrs'))
+                                               for o in holders_of(det, dets, step))))
 
     def first_of(step, found, label):
         """Parmi ceux qui PEUVENT répondre, le premier selon le rang — `found` vide s'il n'est pas prouvé."""
@@ -870,14 +880,17 @@ def _spared(doc: dict, steps) -> list:
         if step.get('rank'):
             found = first_of(step, found, label)
         near = TWIN_IOU if same else SPARE_IOU
-        hits, against = set(), set()
+        hits, against, seen = set(), set(), {}
         for dets, answer in zip(frames, found):
             for det in dets:
                 if label_of[id(det)] not in targets or det.get('manual'):
                     continue
-                if any(det is a or (box_iou(det.get('box'), a.get('box')) >= near
-                                    and compatible(attrs_of(det), step.get('attrs'))) for a in answer):
+                said_by = [a for a in answer if det is a or (box_iou(det.get('box'), a.get('box')) >= near
+                                                             and compatible(attrs_of(det), step.get('attrs')))]
+                if said_by:
                     hits.add(id(det))
+                    if any(seen_here(a, dets, step) for a in said_by):
+                        seen.setdefault(object_of.get(id(det)), []).append(at[id(det)])
                 if not may_answer(det, dets, step, read=lambda d: own[id(d)]):
                     against.add(id(det))
                 elif not same and id(det) not in hits:
@@ -897,8 +910,16 @@ def _spared(doc: dict, steps) -> list:
                 run = []
                 if det is not None:
                     left.add(id(det))
+        reach = max(SPARE_LASTING, float(doc.get('fps') or 0))
+
+        def seen_near(det):
+            images, i = seen.get(object_of.get(id(det))) or [], at[id(det)]
+            k = bisect_left(images, i - reach)                 # les images se lisent dans l'ordre
+            return k < len(images) and images[k] <= i + reach
+
         left = {id(d) for dets in frames for d in dets
-                if id(d) in left and not d.get('manual') and label_of[id(d)] in targets}
+                if id(d) in left and not d.get('manual') and label_of[id(d)] in targets
+                and seen_near(d)}
         measured = step.get('attrs') or step.get('rank') or (step.get('of') or {}).get('attrs')
         if left and not measured:
             scene = [[d for d in dets if label_of[id(d)] in targets and not d.get('manual')] for dets in frames]

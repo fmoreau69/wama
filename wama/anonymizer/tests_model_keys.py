@@ -415,14 +415,14 @@ class ExceptionInADescriptionTest(TestCase):
 
     def test_only_what_is_spared_is_refused_with_the_way_to_do_it(self):
         # What the language model really wrote of « tout sauf les visages [et les plaques] » (2026-12-04).
-        for understood in ('everything except face', 'face', 'face except face', 'face, license plate'):
+        # « Inverser » changes nothing to it : it only stales the blur, a plan that depended on it would be replayed
+        # the wrong way round.
+        for understood in ('everything except face', 'face', 'face except face', 'face, license plate', 'face except my face'):
             for model in ('auto', PromptModelTest.LOCATE):
-                with self.subTest(understood=understood, model=model), \
-                        self.assertRaisesRegex(ValueError, 'sauf face.*épargner.*Inverser'):
-                    self._kwargs(understood, model, said='floute tout sauf les visages')
-        _media, kwargs, _switched = self._kwargs('face except face', said='tout sauf les visages', blur_invert=True)
-        self.assertEqual([('face', None)], [(s['concept'], s.get('except')) for s in kwargs['plan']],
-                         'the card already blurs all but the selection : the faces ARE the selection')
+                for inverted in (False, True):
+                    with self.subTest(understood=understood, model=model, inverted=inverted), \
+                            self.assertRaisesRegex(ValueError, 'sauf .*face.*épargner.*Inverser'):
+                        self._kwargs(understood, model, said='floute tout sauf les visages', blur_invert=inverted)
 
     def test_the_settings_window_is_told_what_is_spared(self):
         from wama.anonymizer import tasks
@@ -432,7 +432,7 @@ class ExceptionInADescriptionTest(TestCase):
             shown = tasks.description_plan(media)
         self.assertEqual([('face', None), ('face', True)], [(s['concept'], s.get('except')) for s in shown])
         self.assertEqual('sauf nearest face', tasks._said_step(shown[1]))
-        for understood, why in (('face except nearest face', None), ('face except face of Paul', 'personne précise'),
+        for understood, why in (('face except nearest face', None), ('face except face of Paul', 'qui ou quoi'),
                                 ('face except face', 'rien ne distingue'), ('everything except face', 'Inverser')):
             media.sam3_prompt_processed = understood
             with self.subTest(understood=understood), \

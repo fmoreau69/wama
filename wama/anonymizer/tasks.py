@@ -301,8 +301,8 @@ def _routed_description(prompt, precision_level, user, designated=''):
     (« face », « license plate ») va à la couverture de l'app — rappel mesuré, curseur, ensemble
     par classe, comme en mode Classes ; le reste à SAM3, qui ne reçoit que cette part. Rend
     `{'models', 'plan'}`, ou None quand la description ne porte aucun concept (le chemin d'avant
-    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence — une exception qui n'épargnera
-    rien non plus (`VOID_EXCEPTIONS`), et une consigne qui ne fait qu'épargner est refusée.
+    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence — une exception qui ne jouera
+    pas non plus (`VOID_EXCEPTIONS`), et une consigne qui ne fait qu'épargner est refusée.
 
     `designated` : le modèle à description de la card, quand la consigne porte une exception (« sauf… »,
     2026-12-03) — seul le plan la comprend, un modèle recevant la phrase entière chercherait « face
@@ -361,7 +361,7 @@ def description_plan(media) -> list:
     montrent (2026-11-24, décision de Fabien : « les réglages le reflètent »). Sous un modèle
     désigné, c'est lui qui cherche tout. `attrs` : ce que la qualification mesurera pour ce
     concept (« red car » cherché par un détecteur à classes, 2026-11-25). `why` : pourquoi une exception
-    n'épargnera rien, ou fera refuser le lancement (`VOID_EXCEPTIONS`)."""
+    ne jouera pas, ou fera refuser le lancement (`VOID_EXCEPTIONS`)."""
     from wama.common.services.detection_ensemble import VOID_EXCEPTIONS
     from wama.common.utils import card_chips
     plan = understood_plan(media)
@@ -380,8 +380,7 @@ def understood_plan(media, understood: str = None) -> list:
     if media.target_mode != 'description':
         return []
     concepts = prompt_concepts(resolve_everything(
-        understood or getattr(media, 'sam3_prompt_processed', '') or '', media.sam3_prompt,
-        inverted=media.blur_invert))
+        understood or getattr(media, 'sam3_prompt_processed', '') or '', media.sam3_prompt))
     if not concepts:
         # Rien de compris encore : une description faite des seuls termes PROPOSÉS (la palette,
         # le défaut) se comprend par la déclaration, sans LLM (`app_metadata.vocabulary_concepts`).
@@ -514,8 +513,7 @@ def _detection_kwargs(media, user, ensure_model=None):
     # SAM3 = concepts EN → pipeline commune (§16.6) ; KIND déclaré dans app_metadata.
     # Bug d'origine : « Floute les visages » (FR) → 0 masque. process_prompt_for est fail-safe.
     if use_sam3 and sam3_prompt and sam3_prompt.strip():
-        sam3_prompt = resolve_everything(understand_description(media, user), media.sam3_prompt,
-                                         inverted=media.blur_invert)
+        sam3_prompt = resolve_everything(understand_description(media, user), media.sam3_prompt)
 
     _console(user.id, f"[DEBUG] SAM3 settings: use_sam3={use_sam3}, prompt='{sam3_prompt[:30] if sam3_prompt else ''}'")
 
@@ -814,7 +812,7 @@ def _detect(media, ctx):
     # avant (✨, lancement passé), le départ de la tâche l'a déjà activée (`process_single_media`).
     if switch_requested_qualification(media, kwargs.get('plan') or []):
         _console(user.id, "Ce lancement ne qualifie pas encore les objets : tous ceux des concepts "
-                          "demandés seront floutés. ▶ qualifie puis floute de nouveau, sans "
+                          "demandés seront retenus. ▶ qualifie puis floute de nouveau, sans "
                           "redétecter.", 'warning')
     # Un modèle employé absent (désigné sur la card — déjà demandé ci-dessus, avant d'être lu —,
     # ou SAM3) : la route l'installe, la tâche attend — jamais un téléchargement par la librairie
@@ -1026,7 +1024,8 @@ def blur_selection(media, doc, say=None) -> tuple:
     if asked and not doc.get('qualified'):
         tell("Floutage : objets non qualifiés — tous les "
                                 + ', '.join(f"« {label} »" for label in asked)
-                                + " sont floutés.", 'warning')
+                                + (" restent nets (tout sauf la sélection)." if getattr(media, 'blur_invert', False)
+                                   else " sont floutés."), 'warning')
     # Le SEUIL de floutage, un par classe (2026-11-25, `ROADMAP §17quater`) : la détection est
     # descendue au plancher, ce qui est flouté se choisit ici — avant la demande, pour qu'un rang
     # (« la voiture la plus proche ») se juge parmi ce qui sera flouté.

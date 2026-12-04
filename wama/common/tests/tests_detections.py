@@ -1138,16 +1138,32 @@ class QualificationTest(SimpleTestCase):
 
     def test_everything_but_is_read_in_the_users_own_words(self):
         from wama.common.utils.detection_attributes import resolve_everything
+        from wama.common.utils.natural_logic import says
         for said, understood, expected in (
                 ('tout sauf les visages et les plaques', 'face, license plate', 'everything except face except license plate'),
                 ('floute tout, à part les visages', 'face except face', 'everything except face'),
                 ('blur everything but the faces', 'everything except human face', 'everything except human face'),
+                ('tout sauf la personne en rouge', 'person except red person', 'everything except red person'),
                 ('tout le monde sauf les enfants', 'person except child', 'person except child'),
                 ('tous les visages sauf le mien', 'face and plate', 'face and plate')):
             with self.subTest(said=said):
                 self.assertEqual(expected, resolve_everything(understood, said))
-        self.assertEqual('face, license plate', resolve_everything(
-            'face except face, license plate', 'tout sauf les visages et les plaques', inverted=True))
+        # The gesture, a relative clause or a word for the whole picture between « tout » and « sauf ».
+        for said, expected in {
+                'Tout flouter sauf les visages': True, 'tout doit être flouté, sauf les visages': True,
+                "floute toute l'image sauf les visages": True, "l'image entière sauf les visages": True,
+                'tout ce qui est visible sauf les visages': True, 'tout le reste sauf les visages': True,
+                'tout (sauf les visages)': True, 'tout  \n sauf les visages': True, 'tout mais pas les visages': True,
+                'tout en dehors des visages': True, 'blur everything in the image except faces': True,
+                'blur the whole image except faces': True, 'everything must be blurred except faces': True,
+                'everything besides faces': True, 'alles außer Gesichter': True, 'todo menos las caras': True,
+                'tutto tranne i volti': True,
+                'floute les visages avant tout, sauf celui du fond': False, 'surtout les visages sauf le mien': False,
+                'les visages dans toute la vidéo sauf le mien': False, 'the faces in the whole video except mine': False,
+                'tout le monde sauf les enfants': False, 'toutes les personnes sauf la plus proche': False,
+                'every face but the largest one': False, 'les visages sauf le mien': False}.items():
+            with self.subTest(said=said):
+                self.assertIs(expected, says(said, 'everything'))
 
     def _spared_boxes(self, doc, plan):
         """The x of the boxes left sharp among the faces."""
@@ -1284,6 +1300,20 @@ class QualificationTest(SimpleTestCase):
             dets.add(video, index, [{**dets.detection(box=[0, 0, 50, 100], label='person', track=1),
                                      'attrs': RED if index < 6 else BLUE}])
         self.assertEqual(list(range(6)), [i for i, _x in self._sharp(video, red)], 'the track changed person')
+
+        # A proof that is simply never SEEN again : nothing denies it, but the track may be somebody else's by now.
+        face = {'concept': 'face', 'by': ['k']}
+        child = [face, {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'of': {'concept': 'child'}}]
+        for name, plan, label in (('colour', red, 'person'), ('relation', child, 'face')):
+            gone = dets.new_document(media='video', width=300, height=200, fps=10)
+            for index in range(50):
+                seen = index < 30
+                one = dets.detection(box=[0, 0, 50, 100], label=label, track=1)
+                alone = dets.detection(box=[200, 0, 250, 100], label=label, track=2)
+                with_it = [dets.detection(box=[0, 0, 50, 100], label='child', track=3)] if name != 'colour' and seen else []
+                dets.add(gone, index, [{**one, **({'attrs': RED} if name == 'colour' and seen else {})}, alone, *with_it])
+            with self.subTest(proof=name):
+                self.assertEqual([(i, 0) for i in range(40)], self._sharp(gone, plan, label), 'one second after, no more')
 
         ranked = lambda rank: [{'concept': 'face', 'by': ['k']},                                # noqa: E731
                                {'concept': 'face', 'by': ['k'], 'except': True, 'from': 'face', 'rank': rank}]

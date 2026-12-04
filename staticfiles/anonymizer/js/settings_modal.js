@@ -36,14 +36,14 @@
     // l'objet auquel il appartient (`rank`, `of`), 2026-11-25 ; un objet cherché pour RELIER
     // seulement (`owner`) n'est pas flouté ; ce que la consigne ÉPARGNE (`except`, « sauf… »,
     // 2026-12-03) se dit avec sa règle : seulement ce qui est reconnu avec certitude — et, quand elle
-    // n'épargnera rien ou fera refuser le lancement, pourquoi (`why`).
+    // ne jouera pas ou fera refuser le lancement, pourquoi (`why`).
     function badge(values) {
       return values.length ? ' <span class="badge text-bg-secondary">' + esc(values.join(', ')) + '</span>' : '';
     }
     function part(p) { return '<b>' + esc(p.concept) + '</b>' + badge(Object.values(p.attrs || {})); }
     box.innerHTML = '<i class="fas fa-route"></i> Compris : ' + plan.map(function (step) {
-      return (step.except ? '<span class="badge text-bg-success" title="Laissé net seulement s’il est reconnu ' +
-        'avec certitude ; dans le doute, il est flouté">sauf</span> ' : '') +
+      return (step.except ? '<span class="badge text-bg-success" title="Mis à part seulement s’il est reconnu ' +
+        'avec certitude ; dans le doute, il suit le reste">sauf</span> ' : '') +
         (step.rank ? badge([step.rank]) + ' ' : '') + part(step) +
         (step.of ? ' de ' + part(step.of) : '') +
         (step.owner ? ' <i>(pour relier, non flouté)</i>' : '') + ' → ' +

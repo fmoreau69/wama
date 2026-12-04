@@ -97,15 +97,16 @@ class DetectorSet:
         return doc
 
 
-#: Pourquoi une exception n'épargnera RIEN (`void` d'un pas) — ce que l'interface et la console en disent, avant
-#: et pendant le traitement.
+#: Pourquoi une exception ne jouera PAS (`void` d'un pas) — ce que l'interface et la console en disent, dans les
+#: deux sens du floutage (« Inverser » compris).
 VOID_EXCEPTIONS = {
-    'alone': "la consigne dit seulement ce qu'il faut épargner : dites aussi ce qu'il faut flouter, ou décrivez ce "
-             "qui doit rester net et activez « Inverser : tout sauf la sélection »",
-    'somebody': "WAMA ne reconnaît pas une personne précise : aucune exception ne sera faite, retirez ensuite son "
-                "flou dans la page d'édition",
-    'same': "rien ne distingue ce qui doit rester net : aucune exception ne sera faite, dites sa couleur, sa taille "
-            "ou sa place, ou retirez ensuite son flou dans la page d'édition",
+    'alone': "la consigne dit seulement ce qu'il faut épargner : nommez dans votre phrase ce qu'il faut flouter "
+             "(« les visages sauf le plus proche »), ou n'y écrivez que ce qui doit rester net, sans « tout sauf », et "
+             "activez « Inverser : tout sauf la sélection »",
+    'somebody': "WAMA ne sait pas reconnaître précisément qui ou quoi : cette exception ne jouera pas, corrigez "
+                "ensuite dans la page d'édition",
+    'same': "rien ne distingue cette exception du reste : elle ne jouera pas, dites sa couleur, sa taille ou sa "
+            "place, ou corrigez ensuite dans la page d'édition",
 }
 
 
@@ -143,9 +144,10 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     est épargné a son pas marqué `except`, de la même forme, cherché comme tout concept et jamais
     flouté pour lui-même ; `from` dit le concept dont il sort (absent : il a été donné seul). Ses
     attributs se mesurent TOUJOURS, même sous un modèle à description. `void` dit pourquoi une exception
-    n'épargnera rien (`VOID_EXCEPTIONS`). La sélection n'en épargne que ce
+    ne jouera pas (`VOID_EXCEPTIONS`). La sélection n'en épargne que ce
     qui est PROUVÉ (`detections.within_request`)."""
     from wama.common.services.model_coverage import formes_equivalentes
+    from wama.common.utils.detections import common_label
     from wama.common.utils.detection_attributes import (EVERYTHING, names_somebody, read_concept, read_exceptions,
                                                         read_request)
     requests, read, wanted, seen, exceptions, everything = [], {}, [], set(), [], False
@@ -178,9 +180,8 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
                 if read[unit][0] not in wanted:
                     wanted.append(read[unit][0])
     phrases = list(read)
-    if not wanted:
-        return {'models': [], 'plan': [], 'unrouted': []}
-    covered = cover(wanted) or {}
+    # Rien à chercher (« tout sauf moi ») : le plan dit quand même ce qui a été compris.
+    covered = (cover(wanted) or {}) if wanted else {}
     models = [dict(m) for m in covered.get('models') or []]
     # Couvert = un modèle RETENU le déclare (alias compris) — lu sur les modèles eux-mêmes, pas sur
     # une liste rendue à côté : un concept que rien ne déclare n'est jamais tenu pour cherché.
@@ -229,7 +230,7 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
             step['void'] = 'alone'
         elif somebody:
             step['void'] = 'somebody'
-        elif step['concept'] == step.get('from') and not any(step.get(key) for key in ('attrs', 'rank', 'of')):
+        elif common_label(step['concept']) == common_label(step.get('from')) and not any(step.get(key) for key in ('attrs', 'rank', 'of')):
             step['void'] = 'same'
         plan.append(step)
     owners = []

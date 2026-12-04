@@ -398,16 +398,25 @@ class RouteConceptsTest(SimpleTestCase):
                          [spared[0]['of'], spared[1]['attrs']])
         # What the language model really writes of « sauf le mien / celui de Paul / de mon fils / Marie » (2026-12-04).
         for asked, spared in (('face', 'my face'), ('face', 'face of me'), ('face', 'face of Paul'), ('face', 'face of son'),
-                              ('person', 'face of Marie Dupont'), ('person', 'person named Marie Dupont')):
+                              ('person', 'face of Marie Dupont'), ('person', 'person named Marie Dupont'),
+                              ('face', 'face of paul'), ('faces', 'Paul'), ('child', 'paul'), ('badge', 'badge of Marie'),
+                              ('person', 'person Marie'), ('license plate', 'license plate of Paul')):
             with self.subTest(spared=spared):
                 somebody = ask(f'{asked} except {spared}')
                 self.assertEqual(asked, somebody['models'][0]['prompt'], 'never searched')
                 self.assertEqual({'concept': spared, 'by': [], 'except': True, 'from': asked, 'void': 'somebody'},
                                  somebody['plan'][1])
-        self.assertEqual('same', ask('person except person')['plan'][1]['void'])
-        for spared in ('logo except Renault logo', 'face except face of driver', 'person except child'):
+        for said in ('person except person', 'face except human face'):
+            self.assertEqual('same', ask(said)['plan'][1]['void'])
+        for spared in ('logo except Renault logo', 'face except face of driver', 'person except child', 'Person except Child',
+                       'Face except Face in the foreground', 'person except person in T-shirt', 'logo except US logo',
+                       'faces except faces of children', 'license plate except license plate of white van',
+                       'person except person wearing helmet'):
             with self.subTest(spared=spared):
                 self.assertNotIn('void', ask(spared)['plan'][1])
+        nobody = ask('everything except my face')
+        self.assertEqual(([], ['alone']), (nobody['models'], [s['void'] for s in nobody['plan']]), 'understood, and said')
+        self.assertEqual({'models': [], 'plan': [], 'unrouted': []}, ask())
 
     def test_the_open_model_of_a_detector_set_receives_its_own_part(self):
         from wama.common.services import detection_ensemble
