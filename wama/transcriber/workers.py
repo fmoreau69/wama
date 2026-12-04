@@ -773,11 +773,13 @@ def _transcribe_step(t, ctx):
             transcribe_kwargs['vad_filter'] = _vad_filter_for(t, cleaned_path, kept)
         language_mode, forced_language, fallback_language = _language_plan(
             t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept)
-        if language_mode == 'multi' and backend.name == 'whisper':
+        # Offerts à TOUT moteur, comme le texte édité : celui qui ne les lit pas les ignore (les noms
+        # `whisper` et `nemo` étaient écrits ici jusqu'au 2026-12-04).
+        if language_mode == 'multi':
             transcribe_kwargs['multilingual'] = True
         elif forced_language:
             transcribe_kwargs['language'] = forced_language
-        if backend.name == 'nemo' and fallback_language and not forced_language:
+        if fallback_language and not forced_language:
             transcribe_kwargs['fallback_language'] = fallback_language
 
         # Progression intermédiaire pendant l'ASR (32 → 85 % du process) → l'ETA peut s'estimer.

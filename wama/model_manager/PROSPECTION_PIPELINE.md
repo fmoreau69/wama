@@ -5979,10 +5979,12 @@ tiré le porte déjà ?*
 |---|---|---|
 | imager, image | un registre propre à l'app (quatre classes, un ordre de repli) | la porte commune `backend_instance_for_key` |
 | imager, vidéo | quatre familles aiguillées par le PRÉFIXE du nom du modèle, chacune avec ses règles d'images et de taille dans la tâche | la même porte ; le moteur DÉCLARE ses règles (`ImageGenerationBackend.video_params`) |
-| imager, faits du modèle | un if/elif sur le moteur | le module de la classe que le moteur désigne (`_engine_facts`) |
+| imager, faits du modèle | un if/elif sur le moteur | `_engine_facts` lit les faits dans le module du moteur — dont le nom reste écrit sur la ligne du modèle |
 | découverte du catalogue | transcriber (cinq branches sur le nom ou le moteur), describer, composer | `dir`, `name`, `format`, `inputs_optional`… déclarés par le modèle |
 | transcriber | quatre classes importées, une liste de priorité par nom | les moteurs des modèles que l'app déclare, dans leur ordre |
 | avatarizer | `engine == 'talkinghead'`, son propre cache d'instances | la NATURE de l'avatar fourni ; la porte commune |
+| transcriber, langues | `backend.name == 'whisper'` / `'nemo'` (trouvés à la relecture du 04/12) | les deux arguments sont offerts à tout moteur, qui ignore ce qu'il ne lit pas ; la garde voit désormais `backend.name` |
+| describer | un registre pour la seule instance de BLIP | la porte commune |
 
 Défauts réels trouvés en portant, réparés dans le même geste : FLUX.2 Klein ne se disait jamais
 chargé (aucun déchargement commun ne l'atteignait) ; `DiffusersBackend.unload()` ne libérait rien (le
@@ -6002,6 +6004,17 @@ les sondes de mesure d'UN moteur (`probe_fastwan`).
   main dans ses pages ; il tombe avec le passage de ses réglages au schéma ;
 - dictée en direct du transcriber (`views.py`) : le relevé étiquette « whisper » le moteur local ;
 - anonymizer (`tasks.py`) : une NOTE qui regarde quel détecteur a écrit le document — pas un choix.
+
+Hors de la garde, relevé à la relecture du 04/12 :
+- **cam_analyzer** (`tasks.py`, trois sites : `'yolopv2' in <nom du fichier de poids>`) choisit son
+  segmenteur de route au NOM DU FICHIER que porte le profil. Reste de portage réel, qui demande de
+  ranger les deux segmenteurs sous un contrat et de stocker une clé de catalogue au profil : à faire
+  avec le chantier du Cam Analyzer, sur une vraie session.
+- **Qwen-Image** (non installé à ce jour) : déchargé vers la mémoire de la machine, il n'annonce rien
+  au gouverneur et son instance est désormais partagée. À son retour, mesurer ce qu'il garde (38 Go
+  déclarés pour 47 Go de mémoire) ; seul un autre lancement de l'imager le libère.
+- **describer** (`image_backend._is_multilingual_vision`) : la langue du prompt se décide sur le NOM du
+  modèle de vision — une capacité que le modèle devrait déclarer.
 
 Hors de la garde (une clé de modèle, pas un moteur) : la card audio de l'enhancer affiche Force / NFE
 pour la seule clé `enhancer:resemble` et « Rapide » pour tout le reste, Voice Isolator compris

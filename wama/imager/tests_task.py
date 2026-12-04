@@ -288,6 +288,7 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
         PARAMS = _VideoParams
         FRAME_STEP = 4
         exported = None
+        released = 0
 
         @classmethod
         def is_available(cls):
@@ -297,7 +298,7 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
             return True
 
         def unload(self):
-            pass
+            VideoTaskOnSkeletonTest.Backend.released += 1
 
         def generate(self, params, progress):
             progress(50)
@@ -322,7 +323,10 @@ class VideoTaskOnSkeletonTest(_OnSkeleton):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+        VideoTaskOnSkeletonTest.Backend.released = 0
         tasks.generate_video_task.run(generation.pk)
+        self.assertEqual(1, VideoTaskOnSkeletonTest.Backend.released,
+                         'the instance is shared : a video engine gives its weights back')
         generation.refresh_from_db()
         self.assertEqual(('SUCCESS', 100), (generation.status, generation.progress),
                          generation.error_message)

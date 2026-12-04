@@ -795,11 +795,14 @@ class LaunchDispatchTest(TestCase):
     def test_one_generator_is_resident_the_one_that_serves(self):
         """The common door keeps every class loaded ; an offloading engine holds 12 to 40 GB of the
         MACHINE's memory, which the governor of the card does not measure."""
+        from wama.imager import tasks
         first, _ = self._dispatch('imager:a', self._engine('FirstEngine'))
         first.load('a')
-        self._dispatch('imager:a', type(first))
+        tasks._release_other_generators(self._dispatch('imager:a', type(first))[0])
         self.assertTrue(first.is_loaded, 'the same engine keeps its model from one task to the next')
         second, _ = self._dispatch('imager:b', self._engine('SecondEngine'))
+        self.assertTrue(first.is_loaded, 'choosing an engine frees nothing : its model may be waited for')
+        tasks._release_other_generators(second)
         self.assertFalse(first.is_loaded, 'another engine takes the place')
         self.assertIsNot(first, second)
 

@@ -367,6 +367,10 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
         """What a side of a comparison READS : a name, an attribute, the key of `x.get('…')` or of
         `x['…']` — '' for anything else."""
         import ast
+        if isinstance(side, ast.Attribute) and side.attr in ('name', 'key'):
+            # `backend.name` : what is read is the engine, through its name (2026-12-04 — two
+            # draws of the transcriber were written so, out of sight).
+            return f'{getattr(side.value, "id", getattr(side.value, "attr", ""))}.{side.attr}'
         if isinstance(side, (ast.Name, ast.Attribute)):
             return getattr(side, 'id', getattr(side, 'attr', ''))
         if (isinstance(side, ast.Call) and getattr(side.func, 'attr', '') == 'get' and side.args
@@ -398,11 +402,14 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
         seen = {source: self._named_engines(ast.parse(source).body[0].value) for source in (
             "engine == 'a'", "self.engine != 'b'", "doc.get('engine') != 'c'",
             "config['engine'] == 'd'", "backend in ('e', 'f')", "used_backend == 'g'",
-            "engine == 'auto'", "model == 'h'", "engine == other")}
+            "engine == 'auto'", "model == 'h'", "engine == other",
+            "backend.name == 'i'", "self.backend.name == 'j'", "file.name == 'k'")}
         self.assertEqual({"engine == 'a'": ['a'], "self.engine != 'b'": ['b'],
                           "doc.get('engine') != 'c'": ['c'], "config['engine'] == 'd'": ['d'],
                           "backend in ('e', 'f')": ['e', 'f'], "used_backend == 'g'": ['g'],
-                          "engine == 'auto'": [], "model == 'h'": [], "engine == other": []}, seen)
+                          "engine == 'auto'": [], "model == 'h'": [], "engine == other": [],
+                          "backend.name == 'i'": ['i'], "self.backend.name == 'j'": ['j'],
+                          "file.name == 'k'": []}, seen)
 
     def test_an_engine_is_never_compared_to_a_name_written_in_the_code(self):
         new = sorted(self._sites() - set(self.NOT_A_MODEL_ENGINE) - set(self.DECLARED_GAPS))

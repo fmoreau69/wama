@@ -134,7 +134,7 @@ class VideoParamsAreDeclaredByTheEngineTest(SimpleTestCase):
             (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled', 5, (1280, 720), (1280, 704, 113, 24)),
             (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled', 15, (832, 480), (832, 480, 353, 24)),
             (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled-fp8', 5, (1280, 720), (768, 416, 113, 24)),
-            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled-fp8', 5, (832, 480), (736, 416, 113, 24)),
+            (LTXVideoBackend, 'ltx-video-13b-0.9.8-distilled-fp8', 5, (832, 480), (768, 416, 113, 24)),
             (MochiBackend, 'mochi-1-preview', 2, (1280, 720), (848, 480, 60, 30)),
             (WanVideoBackend, 'fastwan-2.2-ti2v-5b', 5, (1280, 720), (1280, 720, 121, 24)),
         ]

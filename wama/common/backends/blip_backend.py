@@ -35,7 +35,7 @@ class BlipBackend(BaseModelBackend):
     recommended_vram_gb = 1.8
     description = "BLIP — légende d'image locale (repli quand Ollama vision est indisponible)."
 
-    # Singleton : via le `BackendManager` commun du paquet (`backends.get_blip()`) —
+    # Singleton : celui de la porte commune (`backend_instance`, par `describer.backends.get_blip()`) —
     # pas de mécanisme maison ici.
 
     def __init__(self):

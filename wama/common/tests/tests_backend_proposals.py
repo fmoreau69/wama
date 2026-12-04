@@ -662,7 +662,7 @@ class IdentifierIsNotTheCatalogueKeyTest(SimpleTestCase):
             with self.subTest(body=body):
                 self.assertEqual('', self._given(body))
 
-    def test_the_check_refuses_it_with_the_remedy(self):
+    def test_the_check_stops_it_with_the_remedy(self):
         bad = GOOD.replace('component_paths("huggingface:Org/Img-ONNX")',
                            'component_paths(model_name)')
         self.assertNotEqual(GOOD, bad)

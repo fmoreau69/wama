@@ -86,7 +86,7 @@ SUPPORTED_MODELS = {
         # Plafond MESURÉ sur la 4090 : le transformer fp8 prend ~12,5 Go, l'attention à 1280×720
         # déborde des ~11 Go qui restent (erreur du pilote CUDA). Vivait dans la tâche de l'imager,
         # sous une comparaison au nom du modèle. Le nombre d'images (161) est à sa déclaration.
-        "max_size": (768, 432),
+        "max_resolution": 768,
     },
 }
 

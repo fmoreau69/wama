@@ -62,7 +62,8 @@ class GlueInstallsItsModelTest(SimpleTestCase):
     def test_avatarizer_face_restorer(self):
         from wama.avatarizer import workers
         ctx, asked = _waiting_context()
-        with mock.patch.object(workers, '_backend') as backend, self.assertRaises(ServiceNotReady):
+        with mock.patch.object(workers, 'backend_instance_for_key') as backend, \
+                self.assertRaises(ServiceNotReady):
             workers._codeformer(mock.MagicMock(), '/x/animated.mp4', ctx)
         self.assertEqual(['avatarizer:codeformer'], asked)
         backend.assert_not_called()

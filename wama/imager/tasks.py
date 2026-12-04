@@ -59,12 +59,13 @@ def _image_backend_for(model_key: str, user=None):
         backend = backend_instance_for_key(model_key, user)
     except ModelNotServed as exc:
         return None, str(exc)
-    _release_other_generators(backend)
     return backend, None
 
 
 def _release_other_generators(kept) -> None:
-    """UN générateur résident dans ce process : celui qui va servir (`unload_live_backends`)."""
+    """UN générateur résident dans ce process : celui qui va servir (`unload_live_backends`). Appelé
+    juste avant de charger, donc APRÈS l'attente d'une installation : une card qui attend son modèle
+    ne vide pas celui des autres."""
     from wama.common.backends.base import unload_live_backends
     from wama.common.backends.image_generation_base import ImageGenerationBackend
     freed = unload_live_backends(contract=ImageGenerationBackend, keep=kept)
@@ -307,6 +308,7 @@ def _generate_image(generation, ctx):
         # Le modèle TIRÉ (« auto » résolu ici) absent : la route l'installe, la card le dit, la
         # tâche attend sans tenir le worker (brique commune, 2026-10-16 — ex-annonce du 2026-09-08).
         ctx.ensure_model(model_key)
+        _release_other_generators(backend)
 
         # Load the model — le backend reçoit l'identifiant qu'il connaît (sa clé de
         # SUPPORTED_MODELS / de déclaration), jamais la clé de catalogue.
@@ -617,6 +619,7 @@ def _generate_video(generation, ctx):
 
     task_start_time = time.time()
     generation_id = generation.id
+    to_release = None
     try:
         # Tirage « auto » AU LANCEMENT (pas au dépôt) : le choix dépend de la VRAM libre, qui
         # a pu changer pendant l'attente en file. APRÈS l'ingestion d'une URL (faite par le
@@ -679,9 +682,8 @@ def _generate_video(generation, ctx):
             logger.error(error_msg)
             raise RuntimeError(error_msg)
         _console(user_id, f"[Imager Video] Backend résolu par le catalogue : {backend_class.__name__}")
-        if not backend_class.is_available():
-            error_msg = (f"{backend_class.__name__} indisponible pour « {model_name} » "
-                         f"(CUDA/VRAM ou dépendances manquantes).")
+        backend, error_msg = _image_backend_for(model_key, generation.user)
+        if backend is None:
             logger.error(error_msg)
             raise RuntimeError(error_msg)
         _console(user_id, f"[Imager Video] ✓ {backend_class.__name__} disponible")
@@ -695,9 +697,6 @@ def _generate_video(generation, ctx):
 
         ctx.progress(5)
 
-        # Initialize backend
-        backend = backend_class()
-        _release_other_generators(backend)
         _console(user_id, f"[Imager Video] Loading model: {model_key}")
         # ⚠ Un avertissement EN DUR vivait ici (« ~5-10GB on first run »), affiché à CHAQUE
         # lancement — donc même quand les poids étaient déjà là, et avec un volume inventé.
@@ -706,6 +705,8 @@ def _generate_video(generation, ctx):
         # *Un avertissement permanent n'avertit plus de rien.* Depuis le 2026-10-16, la brique
         # INSTALLE par la route (et la tâche attend) au lieu d'annoncer un téléchargement.
         ctx.ensure_model(model_key)
+        _release_other_generators(backend)
+        to_release = backend
 
         model_load_start = time.time()
 
@@ -911,3 +912,9 @@ def _generate_video(generation, ctx):
     except Exception:
         _fail_stamp(generation, ctx)
         raise
+    finally:
+        # Un moteur vidéo ne reste pas résident d'une card à l'autre (12 à 25 Go, et la plupart
+        # rechargent tout à chaque `load`) : l'instance partagée rend ses poids ici, chargement raté
+        # compris — ce que faisait l'instance jetée en fin de tâche jusqu'au 2026-12-04.
+        if to_release is not None:
+            to_release.unload()

@@ -564,8 +564,7 @@ FLUX2_KLEIN_MODELS = {
                             "iterate on ideas before a final render on a heavy model.",
         'license': 'apache-2.0',
         # Pas et guidage du moteur qui le rend (`flux2_klein_backend`) ; ses bornes restent les
-        # siennes ici : ce moteur ne borne pas la taille, l'entrée de `diffusers_backend` à son
-        # nom ne sert qu'à l'affichage.
+        # siennes ici : ce moteur ne borne pas la taille.
         **_engine_facts('flux2-klein-4b', 'flux2_klein_backend'),
     },
 }

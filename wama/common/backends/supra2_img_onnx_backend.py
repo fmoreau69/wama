@@ -90,6 +90,9 @@ class Supra2OnnxBackend(ImageGenerationBackend):
         Le paramètre ``model_name`` est ignoré : le backend ne supporte qu’un
         seul modèle (celui du catalogue).
         """
+        if self._loaded:
+            return True                 # l'instance est partagée d'une tâche à l'autre
+
         from wama.common.utils.model_components import component_paths
         from wama.common.utils.onnx_utils import onnx_providers
 

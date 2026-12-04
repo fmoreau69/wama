@@ -60,11 +60,13 @@ SIZE_MULTIPLE = 16
 
 
 def size_following_reference(reference_size, requested_size, *, min_side=None, max_side=None,
-                             fixed_size=None, multiple: int = SIZE_MULTIPLE) -> tuple:
+                             fixed_size=None, multiple: int = SIZE_MULTIPLE,
+                             round_down: bool = False) -> tuple:
     """La taille de SORTIE d'une génération guidée par une image (img2img, style) : le RATIO de
     l'image d'entrée, le PLUS GRAND CÔTÉ de la taille demandée (borné par le modèle), arrondi au
     multiple du moteur. Un modèle à taille FIXE garde la sienne (`fixed_size`) : l'entrée y est
-    alors recadrée (`fit_reference`), jamais étirée.
+    alors recadrée (`fit_reference`), jamais étirée. `round_down` : jamais au-dessus de la borne (un
+    moteur vidéo, dont le plafond est celui de la mémoire).
 
     Jusqu'au 2026-11-02, l'image d'entrée était étirée à la largeur×hauteur de la card : une
     photo 4:3 générée en 896×512 sortait déformée, et Comparer la confrontait à une image d'un
@@ -89,19 +91,20 @@ def size_following_reference(reference_size, requested_size, *, min_side=None, m
         width, height = longest * ref_w / ref_h, longest
 
     def snap(value):
-        return max(multiple, int(round(value / multiple)) * multiple)
+        steps = value / multiple
+        return max(multiple, int(steps if round_down else round(steps)) * multiple)
     return snap(width), snap(height)
 
 
 def bounded_size(requested_size, *, min_side=None, max_side=None,
-                 multiple: int = SIZE_MULTIPLE) -> tuple:
+                 multiple: int = SIZE_MULTIPLE, round_down: bool = False) -> tuple:
     """La taille demandée, dans les bornes du modèle, SANS changer son ratio — la règle de
     `size_following_reference`, l'image demandée servant de référence (texte→image).
 
     Jusqu'au 2026-11-04, FLUX et HunyuanImage bornaient chaque côté séparément : 1920×1080 avec un
     maximum de 1024 sortait en 1024×1024."""
     return size_following_reference(requested_size, requested_size, min_side=min_side,
-                                    max_side=max_side, multiple=multiple)
+                                    max_side=max_side, multiple=multiple, round_down=round_down)
 
 
 def fit_reference(image: Image.Image, size) -> Image.Image:
@@ -198,21 +201,18 @@ class ImageGenerationBackend(BaseModelBackend):
     def video_size(cls, model: str, requested, native=None) -> tuple:
         """La taille que le moteur rendra pour `requested` : la native s'il n'en connaît pas d'autre
         (`NATIVE_SIZE_ONLY`, sinon le défaut de ses paramètres), alignée sur `SIZE_STEP`, et ramenée
-        sous le plafond que SA table donne à ce modèle (`SUPPORTED_MODELS[model]['max_size']`)."""
+        sous le plus grand côté que SA table donne à ce modèle (`max_resolution`, le mot du
+        vocabulaire) par la règle commune (`bounded_size`)."""
         import sys
         if cls.NATIVE_SIZE_ONLY:
             return tuple(native) if native else (cls.PARAMS.width, cls.PARAMS.height)
-        step = max(1, int(cls.SIZE_STEP))
-        width, height = (int(side) // step * step for side in requested)
         # La table vit sur la classe, ou au niveau du module (la double lecture de l'inventaire).
         table = (cls.SUPPORTED_MODELS
                  or getattr(sys.modules.get(cls.__module__), 'SUPPORTED_MODELS', None) or {})
         info = table.get(model)
-        ceiling = info.get('max_size') if isinstance(info, dict) else None
-        if ceiling and (width > ceiling[0] or height > ceiling[1]):
-            scale = min(ceiling[0] / width, ceiling[1] / height)
-            width, height = (int(side * scale) // step * step for side in (width, height))
-        return width, height
+        longest = info.get('max_resolution') if isinstance(info, dict) else None
+        return bounded_size(requested, max_side=longest, multiple=max(1, int(cls.SIZE_STEP)),
+                            round_down=True)
 
     @classmethod
     def video_params(cls, *, model: str, seconds: float, size, fps=None, native_size=None,

@@ -1,6 +1,4 @@
-"""Backends du describer — contrat commun + registre `BackendManager` (brique commune)."""
-from wama.common.backends.manager import BackendManager
-
+"""Backends du describer — le ROUTAGE nature → backend, et la porte commune pour BLIP."""
 #: ── ROUTAGE nature → backend : LA déclaration que la chaîne de génération COMPOSE ─────────
 #: (marche B1 describer, 2026-09-03 — 2ᵉ app routée, 1ʳᵉ à MODÈLES IA ; pilote converter.)
 #:
@@ -33,23 +31,13 @@ RESULT = {'kind': 'text', 'field': 'result_text'}
 #: `content_analyzer.normalize_detected_type` — la glu ET le corps composé normalisent).
 NATURE_FIELD = 'detected_type'
 
-#: Registre/singletons — brique commune (remplace le boilerplate de manager par-app).
-#: ⚠ Plus AUCUNE classe enregistrée à l'import (2026-09-07) : le MODÈLE porte son moteur, la
-#: classe s'en dérive par le catalogue (`describer:blip`), et l'enregistrement se fait au
-#: premier appel — un import de paquet ne doit ni toucher la base ni choisir un backend.
-MANAGER = BackendManager('describer')
-
 
 def get_blip():
-    """Instance singleton (keep_loaded) du backend BLIP, résolu par le catalogue."""
-    if 'blip' not in MANAGER.keys():
-        from wama.common.backends.manager import backend_for_key
-        classe = backend_for_key('describer:blip')
-        if classe is None:
-            raise RuntimeError("describer:blip : aucun backend résolu depuis le catalogue "
-                               "(ligne absente, ou sans moteur déclaré)")
-        MANAGER.register('blip', classe)
-    return MANAGER.get_backend('blip')
+    """L'instance de BLIP, gardée chargée : le modèle porte son moteur, la porte commune en rend
+    l'instance (2026-12-04 — l'app tenait un registre pour elle seule). Au premier APPEL : un import
+    de paquet ne doit ni toucher la base ni choisir un backend."""
+    from wama.common.backends.manager import backend_instance_for_key
+    return backend_instance_for_key('describer:blip')
 
 
-__all__ = ['MANAGER', 'get_blip', 'ROUTES', 'RESULT', 'NATURE_FIELD']
+__all__ = ['get_blip', 'ROUTES', 'RESULT', 'NATURE_FIELD']
