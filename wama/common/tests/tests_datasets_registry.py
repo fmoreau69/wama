@@ -70,6 +70,7 @@ class DatasetCardValidationTest(SimpleTestCase):
             'format': _body(annotations={'format': 'zzz'}), 'personal': _body(personal_data='zzz'),
             'evidence': _body(derived_from=[{'dataset': 'y', 'evidence': 'zzz'}]),
             'model': _body(trained_models=[{'model': 'm'}]), 'issue': _body(issues=['']),
+            'overlap': _body(overlaps=[{'dataset': 'y', 'photos': 2}]), 'name in weights': _body(cited_as=['']),
         }
         for name, body in wrong.items():
             with self.subTest(field=name):
@@ -112,6 +113,8 @@ class EffectiveLicenceTest(SimpleTestCase):
     def test_a_link_to_nothing_is_told(self):
         corpus = {'a': _dataset('mit', ['gone', 'b']), 'b': _dataset('mit', ['b'])}
         self.assertEqual([('a', 'gone'), ('b', 'b')], datasets.unresolved_links(corpus))
+        corpus = {'a': _dataset(overlaps=[{'dataset': 'gone', 'photos': 2}])}
+        self.assertEqual([('a', 'gone')], datasets.unresolved_links(corpus))
 
 
 class SeenInTrainingTest(SimpleTestCase):
@@ -124,6 +127,37 @@ class SeenInTrainingTest(SimpleTestCase):
         self.assertEqual({}, datasets.seen_in_training('c_v1', corpus))
         corpus['merged'] = _dataset(parents=['other'], trained_models=[{'model': 'app:n', 'evidence': 'w'}])
         self.assertEqual({'app:n': 'w'}, datasets.seen_in_training('c_v1', corpus), 'a merge that holds it')
+
+    def test_shared_photos_count_whichever_card_says_it(self):
+        for side in ('bench_set', 'trained_on'):
+            corpus = {'bench_set': _dataset(benchmarks=['b_v1']),
+                      'trained_on': _dataset(trained_models=[{'model': 'app:m', 'evidence': 'w'}])}
+            self.assertEqual({}, datasets.seen_in_training('b_v1', corpus))
+            other = {'bench_set': 'trained_on', 'trained_on': 'bench_set'}[side]
+            corpus[side]['body']['overlaps'] = [{'dataset': other, 'photos': 3, 'parts': {}}]
+            corpus['merged'] = _dataset(parents=['trained_on'],
+                                        trained_models=[{'model': 'app:merged', 'evidence': 'w'}])
+            with self.subTest(side=side):
+                self.assertEqual({'app:m': 'w', 'app:merged': 'w'}, datasets.seen_in_training('b_v1', corpus))
+
+    def test_weights_that_cite_a_dataset_must_be_on_its_card(self):
+        """2026-12-04: five plate models had been trained on the set that measures them, card silent."""
+        corpus = {'faces': _dataset(cited_as=['faces.yaml'], trained_models=[{'model': 'app:known', 'evidence': 'w'}]),
+                  'quiet': _dataset()}
+        trainings = {'app:known': '/x/Faces.yaml', 'app:new': '/y/Faces.yaml', 'app:other': 'coco.yaml'}
+        self.assertEqual([('faces', 'app:new', '/y/Faces.yaml')], datasets.unlisted_trainings(trainings, corpus))
+
+    def test_an_onnx_export_says_what_trained_it(self):
+        import onnx
+        from wama.model_manager.services.weights_metadata import read_metadata
+        read = []
+        for text in ('Ultralytics YOLO11l model trained on /d/Plates-11/data.yaml', 'A detector'):
+            model = onnx.helper.make_model(onnx.helper.make_graph([], 'g', [], []))
+            onnx.helper.set_model_props(model, {'description': text})
+            with tempfile.TemporaryDirectory() as folder:
+                onnx.save(model, f'{folder}/m.onnx')
+                read.append(read_metadata(f'{folder}/m.onnx')['train_data'])
+        self.assertEqual(['/d/Plates-11/data.yaml', None], read)
 
     def test_the_bench_says_it_next_to_the_score(self):
         from wama.model_manager.management.commands import bench
@@ -142,8 +176,8 @@ class SeenInTrainingTest(SimpleTestCase):
         self.assertIn('app:m', warned[0])
 
 
-class ShareControlTest(SimpleTestCase):
-    """`check_datasets`: the corpus against the share, read only, with three different answers."""
+class _FakeShare(SimpleTestCase):
+    """A share of two datasets and one bench, and `check_datasets` played on it."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -157,17 +191,21 @@ class ShareControlTest(SimpleTestCase):
         self.corpus['here']['body']['source']['ref'] = 'sources/here/v1'
         self.corpus['made']['body']['source']['ref'] = 'derived/made'
 
-    def check(self, *keys):
+    def check(self, *keys, options=()):
         out = StringIO()
         with mock.patch.object(datasets, 'manifests', return_value=self.corpus), \
                 mock.patch.object(datasets, 'share_root', return_value=str(self.root)), \
                 mock.patch.object(datasets, 'write_report') as written:
             try:
-                call_command('check_datasets', *(['--fingerprint', *keys] if keys else []), stdout=out)
+                call_command('check_datasets', *(['--fingerprint', *keys] if keys else []), *options, stdout=out)
                 code = 0
             except SystemExit as e:
                 code = e.code
         return code, out.getvalue(), written.called
+
+
+class ShareControlTest(_FakeShare):
+    """`check_datasets`: the corpus against the share, read only, with three different answers."""
 
     def test_everything_in_place(self):
         self.assertEqual((0, True), self.check()[::2])
@@ -198,11 +236,84 @@ class ShareControlTest(SimpleTestCase):
         (folder / 'a.jpg').write_bytes(b'1234')
         self.assertEqual(1, self.check('here')[0])
 
+    def test_weights_that_say_nothing_are_counted(self):
+        for trainings, told, expected in ((({}, ['app:m']), 'autre hôte', 1), (({'app:n': 'x'}, ['app:m']), 'app:m', 0)):
+            with mock.patch.object(datasets, 'trainings_in_weights', return_value=trainings):
+                code, text, _ = self.check(options=('--weights',))
+            self.assertEqual(expected, code)
+            self.assertIn(told, text)
+
     def test_the_fingerprint_is_the_one_written_when_the_share_was_tidied(self):
         """`path<TAB>size<NEWLINE>`, sorted: the records of 2026-12-01 are compared to it."""
         import hashlib
         self.assertEqual(hashlib.sha256(b'a.jpg\t5\n').hexdigest(),
                          datasets.listing_fingerprint(self.root / 'sources/here/v1')['listing_sha256'])
+
+
+class CommonImagesTest(_FakeShare):
+    """The same photo under another name, resized, mirrored or on a black band (2026-12-02)."""
+
+    def setUp(self):
+        super().setUp()
+        import numpy as np
+        from PIL import Image, ImageOps
+        (self.root / 'sources/here/v1/a.jpg').unlink()
+        (self.root / 'derived/made/test').mkdir()
+        noise = np.random.default_rng(4)
+        photo = lambda: Image.fromarray(noise.integers(40, 255, (9, 9), np.uint8)).resize((360, 270), 3)  # noqa: E731
+        small, mirrored, banded, alone = (photo() for _ in range(4))
+        for name, image in (('small.rf.0a1.jpg', small), ('small.rf.0b2.jpg', small), ('m.png', mirrored),
+                            ('b.png', banded), ('alone.png', alone)):
+            image.save(self.root / 'sources/here/v1' / name)
+        padded = Image.new('L', (360, 400))
+        padded.paste(banded, (0, 60))
+        for name, image in (('1.jpg', small.resize((200, 150))), ('2.jpg', ImageOps.mirror(mirrored)),
+                            ('3.png', padded), ('4.png', photo())):
+            image.save(self.root / 'derived/made/test' / name)
+        (self.root / 'derived/made/test/broken.jpg').write_bytes(b'no image')
+        for at, folder in enumerate(('sources/here/v1', 'derived/made/test')):    # flat images are no pair
+            flat = Image.new('L', (90, 90), 255)
+            flat.paste(90, (10 + 40 * at, 10, 30 + 40 * at, 30))
+            flat.save(self.root / folder / 'object-on-white.png')
+        self.corpus['made']['body']['derived_from'] = []
+
+    def compare(self):
+        return self.check(options=('--common-images', 'here', 'made'))[:2]
+
+    def test_photos_are_counted_once_and_the_card_must_say_them(self):
+        code, text = self.compare()
+        self.assertIn('3 photo(s) sur 4 (test : 3) ; sans empreinte : 1 et 2', text)
+        self.assertEqual(1, code, 'the card is silent')
+        link = {'dataset': 'made', 'photos': 3, 'parts': {'test': 3}}
+        self.corpus['here']['body']['overlaps'] = [link]
+        self.assertEqual(0, self.compare()[0])
+        link['parts'] = {'test': 2}
+        self.assertEqual(1, self.compare()[0], 'the card is wrong')
+
+    def test_a_photo_in_two_parts_is_told_for_both(self):
+        made = self.root / 'derived/made'
+        (made / 'train').mkdir()
+        (made / 'train/same.jpg').write_bytes((made / 'test/1.jpg').read_bytes())
+        self.assertIn('3 photo(s) sur 4 (test : 3, train : 1)', self.compare()[1])
+        code, text, _ = self.check(options=('--common-images', 'made', 'made'))
+        self.assertIn('(test : 2, train : 2)', text)                       # one photo, one file on each side
+        self.assertEqual(1, code)
+
+    def test_nothing_to_compare_is_not_a_green_light(self):
+        for image in (self.root / 'sources/here/v1').iterdir():
+            image.unlink()
+        code, text = self.compare()
+        self.assertEqual(1, code)
+        self.assertIn('aucune image à comparer', text)
+
+    def test_what_names_a_photo(self):
+        from wama.common.utils.image_overlap import photo_name
+        self.assertEqual(photo_name('train/images/a_jpg.rf.0a1b.jpg'), photo_name('valid/images/a_jpg.rf.9f.jpg'))
+        self.assertNotEqual(photo_name('s1/1.pgm'), photo_name('s2/1.pgm'))
+
+    def test_a_set_made_of_the_other_shares_its_photos_by_nature(self):
+        self.corpus['made']['body']['derived_from'] = [{'dataset': 'here', 'evidence': 'files'}]
+        self.assertEqual(0, self.compare()[0])
 
 
 class DatasetCorpusTest(SimpleTestCase):
@@ -215,6 +326,14 @@ class DatasetCorpusTest(SimpleTestCase):
             with self.subTest(dataset=key):
                 self.assertEqual([], validate(manifest))
         self.assertEqual([], datasets.unresolved_links(corpus))
+
+    def test_each_licence_has_its_family(self):
+        """A licence word the table does not know lands in « à qualifier », and nobody reads it."""
+        from wama.common.services.license_audit import A_QUALIFIER, qualifier
+        corpus = datasets.manifests()
+        unplaced = {key: datasets.license_expression(key, corpus) for key in corpus
+                    if qualifier(datasets.license_expression(key, corpus))['rang'] == A_QUALIFIER}
+        self.assertEqual({}, unplaced)
 
     def test_what_the_lab_made_says_what_it_is_made_of(self):
         """A set under `derived/` either has a public origin or cites the sets it is made of."""
@@ -275,9 +394,15 @@ class DatasetsPageTest(TestCase):
                 inside += '<' + piece
             said = html.unescape(inside)
             with self.subTest(dataset=card['key']):
-                for told in [card['location'], *card['issues'], *(s['name'] for s in card['splits'])]:
+                shared = [f"{o['photos']} photo" for o in card['overlaps']]
+                for told in [card['location'], *card['issues'], *(s['name'] for s in card['splits']), *shared]:
                     self.assertIn(told, said)
                 self.assertEqual(card['license_inherited'], 'héritée de ses sources' in said)
+
+    def test_shared_photos_are_told_on_both_cards(self):
+        told = {(c['key'], o['key']) for c in datasets.cards() for o in c['overlaps']}
+        self.assertTrue(told)
+        self.assertEqual(told, {(other, key) for key, other in told})
 
     def test_a_set_without_a_licence_of_its_own_says_it_inherits(self):
         made = [key for key, m in datasets.manifests().items()

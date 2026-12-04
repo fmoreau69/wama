@@ -466,7 +466,7 @@ ligne : WIDER FACE), `sources/wider_face/v1`, `sources/div2k/v1`, `archives/DIV2
 | `CAR_LICENCE_PLATES/License Plate Recognition.v11i.yolov11` | l'original Roboflow v11 (7 057 / 2 048 / 1 020), référence du banc des plaques | 0,5 | CC BY 4.0 |
 | `CAR_LICENCE_PLATES/~Archives` | 4 jeux Roboflow, CHACUN en original ET en copie `_CarLP_` (classes renumérotées à la main) | 0,1 | CC BY 4.0 ×2, CC BY 2.0, domaine public |
 | `CAR_LICENCE_PLATES/~Autres` | Kaggle « Car License Plate Detection », « License Plate Annotated Image Dataset » (Pascal VOC) | 0,2 | aucune |
-| `EMOTION_RECOGNITION/datasets/` | ~20 jeux de visages expressifs (CK, CK+, KDEF, JAFFE, BioID, Yale, AT&T, Essex, Aberdeen, Stirling, Utrecht, Nottingham, Iranian, HUMAINE…), extraits ET en archives dans `ZIPS/` ; `categories/` : une arborescence d'émotions VIDE | 10,8 | recherche / **non commerciale** (CK, JAFFE) ; le reste introuvable |
+| `EMOTION_RECOGNITION/datasets/` | ~20 jeux de visages expressifs (CK, CK+, KDEF, JAFFE, BioID, Yale, AT&T, Essex, Aberdeen, Stirling, Utrecht, Nottingham, Iranian, HUMAINE…), extraits ET en archives dans `ZIPS/` ; `categories/` : une arborescence d'émotions ~~VIDE~~ (elle ne l'est pas : `categories.txt`, une `.ppt`) — ✅ rangé le 2026-12-04 | 10,8 | recherche / **non commerciale** (CK, JAFFE) ; le reste introuvable |
 | `coco128` | 128 images COCO, format YOLO (Ultralytics) | 0,01 | `LICENSE` d'Ultralytics |
 | `utils/` | deux recettes : WIDER → YOLO (dépôt git) ; uniformisation des classes, chemin en dur vers un ancien disque `D:\LESCOT\…` | — | — |
 | racine | un `.txt` de 241 Ko au nom illisible (liens de téléchargement de SA-1B, expirés — relevé du 10/10) | — | — |
@@ -517,11 +517,11 @@ population, le jeu de test reste un manifeste `dataset`). Les corpus à venir �
 | `FACES/FACES_MERGED_OK`, `_NOK`, `FACES&PLATES/*` | `derived/faces_merged/`, `derived/faces_merged_rejected/`, `derived/faces_plates_*` — l'état dans le manifeste ; `FACES_MERGED_OK - Copie`, incomplète (décision 3) |
 | `FACES/~Archives/Face Recognition Dataset.v1i.yolov8` | `sources/face_recognition_dataset_kuixc/v1` |
 | `FACES/~Archives/face_detcetion.v3i.yolov8_640px` | `derived/violence_detection_640px/` (mal nommé : c'est un jeu de violence) |
-| `EMOTION_RECOGNITION/datasets/<jeu>` extrait | `sources/<jeu>/v1` (`ck`, `ck_plus`, `kdef`, `jaffe`, `bioid`, `cropped_yale`, `att_faces`, `essex_faces`, `aberdeen`, `stirling`, `utrecht`, `nottingham`, `iranian`, `humaine`…) ; `ZIPS/*` → `archives/<jeu>/v1` ; `ExtendedYaleB.tar.bz2` (non extrait) → `archives/extended_yale_b/v1` |
-| `EMOTION_RECOGNITION/categories/` (vide) | supprimé (décision 3) |
+| ✅ (2026-12-04, sous les noms donnés plus bas) `EMOTION_RECOGNITION/datasets/<jeu>` extrait | `sources/<jeu>/v1` (`ck`, `ck_plus`, `kdef`, `jaffe`, `bioid`, `cropped_yale`, `att_faces`, `essex_faces`, `aberdeen`, `stirling`, `utrecht`, `nottingham`, `iranian`, `humaine`…) ; `ZIPS/*` → `archives/<jeu>/v1` ; `ExtendedYaleB.tar.bz2` (non extrait) → `archives/extended_yale_b/v1` |
+| `EMOTION_RECOGNITION/categories/` (~~vide~~) | ✅ `recipes/emotion_categories` (2026-12-04 : la liste d'émotions du labo, pas un dossier vide) |
 | `coco128` | `sources/coco128/2017` |
 | `utils/WiderFace_to_YOLO`, `utils/Dataset_classes_uniformisation` | `recipes/widerface_to_yolo`, `recipes/classes_uniformisation` (son chemin en dur réécrit contre la racine) |
-| `.txt` de la racine (liens SA-1B expirés) | `archives/sa_1b/links_expired.txt`, ou supprimé (décision 3) |
+| `.txt` de la racine (liens SA-1B expirés) | ✅ `incoming/a_decider/` (2026-12-04), Fabien le garde ou le supprime |
 | `FACES/`, `FACES&PLATES/`, `CAR_LICENCE_PLATES/`, `EMOTION_RECOGNITION/`, `utils/` | retirés une fois VIDES |
 
 **Côté WAMA, dans le même chantier** (la route universelle des corpus, déjà décidée) : un manifeste
@@ -586,7 +586,7 @@ banc `benchmarks/depth_ddad_val_v1` (2026-12-03). ✅ Leurs manifestes `dataset`
    deux objets sur une ligne, `carplate_xuk6s`, `Cars261`). ⚠ Celle de `license_plates_f8vsn` étiquette
    donc les VÉHICULES comme des plaques, et aucun `data.yaml` n'a suivi. Proposition : supprimer les
    quatre ; on refait au besoin le bon dérivé (`--map 0:0,1:-` écarte les véhicules) ;
-5. 🔄 (licences relues à la source le 2026-12-04, §8quater) les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
+5. ✅ (licences relues à la source le 2026-12-04, §8quater ; trois restent non établies) les jeux sans licence trouvée (Kaggle ×2, VOC des plaques, DigiFace-1M, VGGFace2, la plupart des
    jeux d'émotions) : gardés et marqués « licence à établir », ou retirés de tout usage livrable —
    en attendant, rangés et marqués « ⚠ À ÉTABLIR » dans leur fichier de provenance (README.wama.md
    du jeu, sur le partage).
@@ -622,11 +622,24 @@ augmenté figé prend la place sans rien apporter de plus, et fausse une mesure 
 communs, les images en double écartées : des exports Roboflow partagent des images) s'écrira avec le
 premier entraînement qui en a besoin.
 
-**Restent en place** : les points 3 et 4 ; hors de la table (à décider) : `FACES/~Autres/MALF`,
-`cao18.pdf`, `Wider.DEPLACE.txt` (la note du 10/10), `FACE_DETECTION/~Archives` ; tout
-`EMOTION_RECOGNITION/` — archives et extractions mêlées dans `ZIPS/` (`CK/`, `KDEF/`… extraits À
-CÔTÉ de leur `.zip`), `faces/` et `faces.tar`, `mooney-*`, `pain_crops` : la correspondance jeu par
-jeu s'établit avant de déplacer.
+✅ **Exécuté le 2026-12-04 — `EMOTION_RECOGNITION/` et ce qui restait de `FACES/`** (Fabien : *« Tu peux
+terminer les restes, notamment le tri de EMOTION_RECOGNITION »*). Chaque dossier extrait a d'abord été
+comparé à son archive (chemin, taille, CRC32) : c'est ce qui a donné la correspondance jeu par jeu. Puis
+**60 déplacements** par renommage, vérifiés comme ceux du 01/12 (`MOVES.csv`,
+`MOVES_2026-12-04_verification.jsonl`). Les deux dossiers, devenus vides, sont retirés : la racine du partage
+ne porte plus que l'arborescence cible.
+- **Onze jeux** sous `sources/` et `archives/`, une fiche README.wama.md chacun : `pics` (la collection de
+  Stirling : Aberdeen, Iranian, Nottingham, Stirling, Utrecht, `pain_crops`, Mooney), `caltech_faces_1999`,
+  `jaffe`, `bioid_face`, `att_faces`, `extended_yale_b`, `essex_faces`, `kdef` (avec AKDEF), `cohn_kanade`,
+  `humaine` ; `cohn_kanade_plus` en archive seule.
+- **410 images d'Essex étaient VIDES** (0 octet) dans les dossiers extraits et intactes dans les archives :
+  remises depuis elles, puis chaque dossier relu identique à son archive. Une extraction se compare à son
+  archive avant de servir ; le nombre de fichiers était juste.
+- Ce que l'archive elle-même porte, et qu'on n'a donc pas touché : une image de KDEF au contrôle faux
+  (`BF28/BF28SAFL.JPG`) ; un fichier de HUMAINE (`draft layouts.ppt`) diffère, cause inconnue.
+- ⏳ **Fabien** : `incoming/a_decider/`, huit fichiers qui ne sont pas des jeux (article Eigenface, descriptif
+  SMIC, accord MALF vierge, adresses ImageNet, liens SA-1B expirés, deux journaux ownCloud de 2017, la note
+  `Wider.DEPLACE.txt`) ; et `cohn-kanade.tar`, qui est `cohn-kanade.tgz` décompressé (même SHA-256, 1,8 Go).
 
 ### 8quater. Licences relues, pratiques recommandées, et le REGISTRE des jeux (2026-12-04) ✅ *registre livré le jour même ; restes en fin de section*
 
@@ -645,9 +658,11 @@ jeu s'établit avant de déplacer.
 | VGGFace2-HQ | CC BY-NC 4.0 ; l'original n'est plus distribué par ses auteurs | non commercial, source retirée |
 | Kaggle plaques (433 images) | CC0 | libre |
 | Kaggle « Human Faces » | CC0 déclaré, origine des photos non dite | hors livrable |
-| KDEF, JAFFE | recherche non commerciale, redistribution interdite | à reporter quand `EMOTION_RECOGNITION` sera rangé |
-| BioID | « face detection research purposes » | idem |
-| FDDB ; « License Plate Annotated Image Dataset » | non lue (site en erreur 503) ; adresse inconnue | reste « à établir » |
+| KDEF, JAFFE, CK, CK+ | recherche non commerciale, redistribution interdite | non commercial ; CK et CK+ demandent un accord SIGNÉ, à retrouver au labo avant de s'en servir |
+| PICS, BioID, Extended Yale B, Essex | usage de recherche écrit par les auteurs, sans nom de licence | `research-only`, classé non commercial ; Essex relu par des extraits de moteur de recherche, son site ne répond plus |
+| Caltech Faces 1999 | MIT (dépôt de Caltech) | libre |
+| « License Plate Annotated Image Dataset » | CDLA-Sharing 1.0 (fiche Kaggle ; jeu reconnu à son nom, ses 848 fichiers et sa taille) | les données rediffusées gardent la licence |
+| FDDB, AT&T, HUMAINE | cherchée, aucune licence trouvée | reste « non établie » : hors livrable |
 
 **Deux étiquettes étaient FAUSSES, et seul le recoupement l'a vu.** `faces_merged` et
 `faces_merged_rejected` étaient dits CC BY 4.0 (README d'un des jeux fusionnés) alors qu'ils contiennent
@@ -683,11 +698,11 @@ montraient pas :
 | une fiche lisible par machine : licence, auteur, date, version, empreintes, splits, dérivation (`prov:wasDerivedFrom`) | Croissant 1.1 (MLCommons) | ✅ le kind `dataset` porte licence obligatoire, découpages et leur rôle, dérivation, empreinte de la liste ; ⏳ un EXPORT Croissant se dérivera du manifeste, jamais un second format saisi |
 | usage prévu, limites, biais, données personnelles, entretien | *Datasheets for Datasets* ; Croissant RAI (`dataUseCases`, `dataLimitations`, `dataBiases`, `personalSensitiveInformation`, `dataReleaseMaintenancePlan`) | ✅ limites connues (`issues`) et données personnelles ; ⏳ le reste |
 | remonter à la licence D'ORIGINE, l'étiquette de la plateforme étant souvent fausse | Data Provenance Initiative | ✅ démontré ci-dessus, et calculé (`datasets.license_expression`) |
-| séparer par SUJET ou par source, pas par image ; chercher les quasi-doublons avant de mesurer | Kapoor et Narayanan (fuites) ; FineVision (empreintes visuelles contre 66 jeux de test) | 🔄 mesuré une fois à la main (ci-dessus), écrit dans la fiche de chaque jeu ; ⏳ contrôle rejouable ; §8 le dit pour l'unité d'indépendance |
-| ne pas mesurer un modèle sur ce qu'il a vu | idem | ✅ la fiche nomme les modèles qui ont vu le jeu (`trained_models`, lu dans leurs poids), le banc le dit à côté du score ; ⏳ le lien est écrit à la main, pas encore dérivé de `weights_metadata.train_data` |
+| séparer par SUJET ou par source, pas par image ; chercher les quasi-doublons avant de mesurer | Kapoor et Narayanan (fuites) ; FineVision (empreintes visuelles contre 66 jeux de test) | ✅ contrôle rejouable (`check_datasets --common-images`, 2026-12-04), écrit dans la fiche de chaque jeu ; §8 le dit pour l'unité d'indépendance |
+| ne pas mesurer un modèle sur ce qu'il a vu | idem | ✅ la fiche nomme les modèles qui ont vu le jeu (`trained_models`), le banc le dit à côté du score ; ✅ chaque nuit, les poids installés sont confrontés aux fiches (`check_datasets --weights`, 2026-12-04) |
 | jeu de test figé, versionné, jamais utilisé pour régler ; ses étiquettes ont des erreurs (3,3 % en moyenne sur dix jeux connus) | Northcutt et al. | ✅ `benchmarks/<nom>_v1`, empreinte de la liste ; ⏳ relecture d'un échantillon |
 | un jeu retiré par ses auteurs survit par ses copies et ses dérivés | Peng et al., *Mitigating Dataset Harms* | ✅ champ `state`, valeur « retirée par ses auteurs » prévue ; aucun jeu ne la porte : l'original de VGGFace2 est dit dans les limites de VGGFace2-HQ |
-| réutiliser une base publique : sa description cite sa source ; ni délit ni condamnation manifestes ; conditions de collecte documentées ; pas de donnée sensible sans vérification de plus. Et base légale et information restent dues | CNIL, « Assurer que le traitement est licite — en cas de réutilisation des données » | ⏳ quatre réponses à porter par jeu ; visages → avis du DPO |
+| réutiliser une base publique : sa description cite sa source ; ni délit ni condamnation manifestes ; conditions de collecte documentées ; pas de donnée sensible sans vérification de plus. Celui qui DIFFUSE répond de la diffusion, celui qui réutilise répond de ce qu'il en FAIT | CNIL, « Assurer que le traitement est licite — en cas de réutilisation des données » | ✅ la fiche porte la source, son état et l'origine de la licence ; pas d'avis du DPO à demander pour un jeu public (ci-dessous) |
 
 **Les trois réponses, validées par Fabien le 2026-12-04** (*« Ok pour 1 et 2, lance le registre […] pour les
 licences, on a déjà un registre »* : aucune page de licences de plus, l'existante lit les jeux) :
@@ -709,7 +724,7 @@ licences, on a déjà un registre »* : aucune page de licences de plus, l'exist
 - le **kind** `dataset` (`manifests/builtin/dataset.py`) : vocabulaires fermés avec leur libellé ; une licence
   inconnue s'écrit (`''` + ce qui a été cherché), elle ne s'oublie pas ; un jeu d'images n'a plus besoin de
   signaux ni d'axes ;
-- le **corpus** : 40 fiches, dont les 36 jeux du partage (34 rangés, 2 archives). Tous les nombres sont
+- le **corpus** : 51 fiches, dont les 47 jeux du partage (40 fiches et 36 jeux avant le tri d'`EMOTION_RECOGNITION`). Tous les nombres sont
   mesurés ; la composition des cinq fusions du labo est établie par nom ET taille, aux totaux exacts ;
 - le **registre** `datasets` (dérivé, système) et sa **page** `/common/datasets/`, filtrable par usage, sujet,
   licence, rangement ; la **page des licences** et sa scène lisent les jeux, sous la licence calculée ;
@@ -724,11 +739,47 @@ licences, on a déjà un registre »* : aucune page de licences de plus, l'exist
 jeu d'un compte, et `common.Manifest` n'en porte aucun : « Mes jeux », privés ou partagés, viendront avec
 l'entrée personnelle de la datathèque (`WAMA_DATA_WORLD` point G).
 
-⏳ **Restes** : un contrôle rejouable des images communes (entre découpages et entre jeux) — le recouvrement de
-deux jeux sans lien de dérivation n'est aujourd'hui qu'une phrase (`issues`), que le banc ne lit pas ; dériver
-`trained_models` des poids ; licences de FDDB et de « License Plate Annotated Image Dataset » ;
-`EMOTION_RECOGNITION` (non rangé, donc sans fiche) ; l'avis du délégué à la protection des données sur les
-jeux de visages ; l'export Croissant. VGGFace2-HQ est GARDÉ (Fabien, 2026-12-04), il vérifie de quoi il s'agit.
+**Le délégué à la protection des données n'a pas d'avis à rendre sur un jeu PUBLIC** (Fabien, 2026-12-04 :
+*« si c'est un jeu de données rendu public ou open data, ce n'est pas à moi de gérer cette question, ni au DPO
+de mon université »*). C'est une DÉCISION, et les fiches de la CNIL sur l'IA (réutilisation de données publiées)
+l'appuient sur un point précis : celui qui diffuse et celui qui réutilise sont en principe deux responsables
+distincts, et les vérifications approfondies sur la COLLECTE et la mise en ligne relèvent d'abord du premier.
+Elles ne déchargent pas le second de tout : il ne prend pas une base manifestement illicite (d'où la fiche :
+source citée, état, licence), et il répond de SON traitement, base légale et information des personnes
+comprises — entraîner un modèle qui reconnaît des gens, ou le diffuser, en est un. Un corpus de participants du
+labo garde ses obligations entières.
+
+✅ **Restes soldés le 2026-12-04, le soir** :
+- **ce que les poids disent de leur entraînement** (`check_datasets --weights`, joué la nuit) : `cited_as` porte
+  le nom que les entraînements donnent au jeu (deux fiches l'ont : `wider_face` et le jeu des plaques), et un
+  modèle installé qui le cite doit être sur sa fiche. Un poids muet est nommé, jamais sauté. Le
+  lecteur (`weights_metadata`) le lit aussi dans un export ONNX. Premier passage : les **cinq
+  `license-plate-finetune-v1*`** ont été entraînés sur « License Plate Recognition » v11, **notre banc des
+  plaques**, et la fiche ne le disait pas. Leurs lignes de la mesure du 26/11 (`ROADMAP §17quater`) se lisent avec
+  cette réserve ; aucun choix de WAMA ne repose sur elles ;
+- **les photos communes à deux jeux, ou à deux découpages d'un même jeu** (`check_datasets --common-images
+  <jeu> <autre>`, le même nom deux fois pour les découpages ; brique `common/utils/image_overlap.py`) :
+  reconnues à l'image, redimensionnées, en miroir ou sur fond noir ; une photo exportée en trois variantes compte
+  une fois. Treize fiches les déclarent (`overlaps`, photos et découpages mesurés), la page les montre des DEUX
+  côtés, et le banc prévient pour un modèle entraîné sur un jeu qui recouvre celui qu'il mesure, ou sur une
+  fusion de ce jeu. Ce que la mesure a montré :
+  - **276 des 2 048 images du banc des plaques ont leur double dans l'entraînement du même jeu** (13 %), quand
+    les noms n'en montraient que 62, test compris. Le banc compare encore des modèles qui n'ont pas vu ce jeu ;
+    il flatte les cinq `finetune`. Un banc de plaques sans fuite demande d'autres images ;
+  - `licenta_gfx4j` (166 photos sur 182) et `face_detection1_zvr5m` (365 sur 724) sont des images successives de
+    quelques vidéos, réparties au hasard entre entraînement et évaluation : leur évaluation ne mesure rien ;
+  - le seuil d'abord pris (24 signes sur 256) confondait deux véhicules devant une caméra FIXE. Jugé à l'œil sur
+    des paires tirées au sort, il est à **14**.
+
+  CK+ reprend 482 des 488 séquences de CK (mêmes personnes, mêmes numéros) sans qu'aucune
+  image comparée soit identique au pixel : ce lien-là est une dérivation, pas un recouvrement.
+
+⏳ **Restes** : les licences non établies (FDDB, AT&T, HUMAINE, DIV2K, les images de COCO128), cherchées sans
+résultat ; l'export **Croissant**, NON
+commencé et sans destinataire aujourd'hui (il décrit un jeu qu'on PUBLIE, et WAMA n'en publie aucun) : à
+faire avec le premier jeu du labo qu'on dépose ; VGGFace2-HQ est GARDÉ (Fabien, 2026-12-04), qui vérifie de quoi
+il s'agit ; les jeux des comptes et des projets (`WAMA_DATA_WORLD` point G, proposition du 2026-12-04 : c'est là
+que la fiche `madison-simulateur`, posée au corpus contre la réponse 3, trouvera sa place).
 
 **Ordre qui était proposé** : (a) compléter le kind (emplacement sur le partage, licence obligatoire et son origine,
 dérivé de, tâche et classes, splits et leur rôle, données personnelles, état de la source, empreinte) ;

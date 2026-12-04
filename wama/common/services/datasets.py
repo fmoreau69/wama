@@ -90,26 +90,71 @@ def authors(key: str, corpus: dict) -> str:
     return ' ; '.join(dict.fromkeys(a for a in named if a))
 
 
+def _overlaps(manifest: dict) -> list:
+    return [link for link in (manifest.get('body') or {}).get('overlaps') or []
+            if isinstance(link, dict) and link.get('dataset')]
+
+
+def overlapping(key: str, corpus: dict) -> list:
+    """`[(autre jeu, lien, le lien vient de l'autre)]` : les jeux qui ont des photos en commun avec `key`.
+    Le lien s'écrit d'UN côté (la fiche du jeu dont on a cherché les photos) et se lit des deux."""
+    return ([(link['dataset'], link, False) for link in _overlaps(corpus.get(key) or {})]
+            + [(other, link, True) for other, m in sorted(corpus.items()) if other != key
+               for link in _overlaps(m) if link['dataset'] == key])
+
+
+def _family(key: str, corpus: dict) -> list:
+    """Le jeu, ceux dont il est fait, ceux qui sont faits de lui."""
+    return [key, *ancestors(key, corpus), *(k for k in corpus if key in ancestors(k, corpus))]
+
+
 def unresolved_links(corpus: dict = None) -> list:
-    """`[(jeu, source citée)]` pour chaque dérivation vers un jeu absent du corpus, ou vers soi."""
+    """`[(jeu, jeu cité)]` pour chaque dérivation ou recouvrement vers un jeu absent du corpus, ou vers soi."""
     corpus = corpus if corpus is not None else manifests()
-    return [(key, parent) for key, m in sorted(corpus.items()) for parent in _parents(m)
-            if parent not in corpus or parent == key]
+    return [(key, other) for key, m in sorted(corpus.items())
+            for other in _parents(m) + [link['dataset'] for link in _overlaps(m) if link['dataset'] != key]
+            if other not in corpus or other == key]
 
 
 def seen_in_training(benchmark: str, corpus: dict = None) -> dict:
     """`{clé de modèle: preuve}` : les modèles dont on SAIT qu'ils ont été entraînés sur le jeu que
-    mesure ce banc (`benchmarks/<nom>` du partage), sur un jeu dont il est fait, ou sur un jeu fait de lui
-    (une fusion qui le contient). Leur score s'y lit avec cette réserve : il ne dit pas ce qu'ils valent sur
-    des données jamais vues."""
+    mesure ce banc (`benchmarks/<nom>` du partage), sur un jeu dont il est fait, sur un jeu fait de lui
+    (une fusion qui le contient), ou sur un jeu qui partage des photos avec lui, ses fusions comprises.
+    Leur score s'y lit avec cette réserve : il ne dit pas ce qu'ils valent sur des données jamais vues."""
     corpus = corpus if corpus is not None else manifests()
     out = {}
     for key, manifest in corpus.items():
         if benchmark not in ((manifest.get('body') or {}).get('benchmarks') or []):
             continue
-        for name in [key, *ancestors(key, corpus), *(k for k in corpus if key in ancestors(k, corpus))]:
+        related = [key, *(other for other, _link, _reverse in overlapping(key, corpus))]
+        for name in dict.fromkeys(n for k in related for n in _family(k, corpus)):
             for link in (corpus.get(name, {}).get('body') or {}).get('trained_models') or []:
                 out.setdefault(link['model'], link['evidence'])
+    return out
+
+
+def trainings_in_weights() -> tuple:
+    """`({clé de modèle: jeu d'entraînement}, [modèles dont les poids n'ont rien dit])`, lu dans le fichier
+    de poids de chaque détecteur installé (`weights_metadata`). Seul Ultralytics l'inscrit : les autres
+    moteurs ne sont pas ouverts. Un poids muet est NOMMÉ — un chemin écrit pour l'autre hôte en est un."""
+    from wama.model_manager.models import AIModel
+    from wama.model_manager.services.weights_metadata import read_metadata
+    rows = AIModel.objects.filter(composition__runtime__engine='ultralytics', is_downloaded=True) \
+        .exclude(local_path='').values_list('model_key', 'local_path')
+    read = {key: read_metadata(path).get('train_data') for key, path in rows}
+    return ({key: str(stated) for key, stated in read.items() if stated},
+            sorted(key for key, stated in read.items() if not stated))
+
+
+def unlisted_trainings(trainings: dict, corpus: dict) -> list:
+    """`[(jeu, modèle, jeu écrit dans les poids)]` : les poids citent un jeu du registre (`cited_as`, le nom
+    que les entraînements lui donnent) et sa fiche ne nomme pas le modèle — le banc ne préviendrait pas."""
+    out = []
+    for key, manifest in sorted(corpus.items()):
+        body = manifest.get('body') or {}
+        listed = {link.get('model') for link in body.get('trained_models') or []}
+        out += [(key, model, stated) for model, stated in sorted(trainings.items()) if model not in listed
+                and any(name.lower() in stated.lower().replace('\\', '/') for name in body.get('cited_as') or [])]
     return out
 
 
@@ -258,6 +303,9 @@ def cards(report: dict = None) -> list:
                               'count': l.get('count'), 'evidence': EVIDENCE.get(l.get('evidence'), '')}
                              for l in body.get('derived_from') or []],
             'derivatives': [{'key': k, 'name': name_of(k)} for k in sorted(children.get(key, []))],
+            'overlaps': [{'key': other, 'name': name_of(other), 'photos': link.get('photos'),
+                          'parts': link.get('parts') or {}, 'itself': other == key, 'theirs': reverse}
+                         for other, link, reverse in overlapping(key, corpus)],
             'benchmarks': list(body.get('benchmarks') or []),
             'trained_models': list(body.get('trained_models') or []),
             'issues': list(body.get('issues') or []),

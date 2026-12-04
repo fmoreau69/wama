@@ -1,0 +1,49 @@
+{
+  "manifest_kind": "dataset",
+  "key": "bioid_face",
+  "schema_version": "1.0",
+  "name": "BioID Face",
+  "description": "Visages en conditions ordinaires de bureau, position des yeux relevée à la main.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://www.bioid.com/face-database/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/bioid_face/v1.2",
+      "license": "research-only",
+      "license_origin": "« Free to use for face detection research purposes », page du jeu lue le 2026-12-04, sans nom de licence",
+      "author": "BioID GmbH",
+      "version": "1.2",
+      "origin": "https://www.bioid.com/face-database/",
+      "archive": "archives/bioid_face/v1.2",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 1521,
+          "description": "23 personnes"
+        }
+      },
+      "fingerprint": {
+        "files": 3043,
+        "bytes": 167114404,
+        "listing_sha256": "a215ab54cd4268b3301c8004de823c1f4ce238ae8f938bb92085baf515fee2cc"
+      }
+    },
+    "tasks": [
+      "detect"
+    ],
+    "subjects": [
+      "face"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Les yeux sont relevés, pas le contour du visage."
+    ]
+  }
+}

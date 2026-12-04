@@ -37,6 +37,7 @@
     "subjects": ["face"],
     "annotations": {"format": "wider_face", "classes": ["face"]},
     "personal_data": "identifiable",
+    "cited_as": ["widerface.yaml"],
     "trained_models": [
       {
         "model": "anonymizer:yolo:yolo26n-face.pt",

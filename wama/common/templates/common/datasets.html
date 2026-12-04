@@ -82,6 +82,7 @@
         {% if d.files %}<br>{{ d.files }} fichiers, {{ d.bytes|filesizeformat }}{% endif %}
         {% if d.derived_from %}<br>fait de&nbsp;: {% for l in d.derived_from %}{{ l.name }}{% if l.evidence %} ({% if l.count %}{{ l.count }}, {% endif %}{{ l.evidence }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.derivatives %}<br>repris dans&nbsp;: {% for l in d.derivatives %}{{ l.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        {% for l in d.overlaps %}<div class="ds-issue"><i class="fas fa-clone me-1"></i> {% if l.itself %}{{ l.photos }} photo{{ l.photos|pluralize }} dans plusieurs découpages{% elif l.theirs %}contient {{ l.photos }} photo{{ l.photos|pluralize }} de {{ l.name }}{% else %}{{ l.photos }} photo{{ l.photos|pluralize }} aussi dans {{ l.name }}{% endif %} ({% for part, n in l.parts.items %}{{ part }}&nbsp;: {{ n }}{% if not forloop.last %}, {% endif %}{% endfor %}) </div>{% endfor %}
         {% if d.benchmarks %}<br>bancs de mesure&nbsp;: {{ d.benchmarks|join:', ' }}{% endif %}
         {% if d.trained_models %}<br>vu à l'entraînement par&nbsp;: {% for m in d.trained_models %}<span title="{{ m.evidence }}">{{ m.model }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% for issue in d.issues %}<div class="ds-issue"><i class="fas fa-triangle-exclamation me-1"></i> {{ issue }} </div>{% endfor %}

@@ -76,6 +76,9 @@ def _lire_onnx(chemin: str) -> dict:
     infos['toolkit_version'] = meta.get('version') or None
     infos['date'] = meta.get('date') or None
     infos['description'] = meta.get('description') or None
+    # Ultralytics écrit « Ultralytics YOLO11l model trained on <chemin du jeu> » : le même fait que le
+    # `train_args.data` d'un `.pt`, donc sous la même clé.
+    infos['train_data'] = (infos['description'] or '').partition(' model trained on ')[2].strip() or None
     infos['imgsz'] = meta.get('imgsz') or None
     infos['names'] = _parser_names(meta.get('names'))
     return infos

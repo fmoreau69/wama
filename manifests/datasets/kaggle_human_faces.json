@@ -29,6 +29,9 @@
     },
     "subjects": ["face"],
     "personal_data": "identifiable",
+    "overlaps": [
+      {"dataset": "wider_face", "photos": 3, "parts": {"WIDER_train": 3}}
+    ],
     "issues": [
       "La fiche ne dit pas d'où viennent les photos : celui qui les a déposées n'a peut-être pas les droits qu'il donne. Ne pas utiliser dans un livrable."
     ]

@@ -5226,3 +5226,41 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   les jeux que WAMA sait nommer (expérimentation, entraînement, évaluation), lus des manifestes
   `manifests/datasets/` (`WAMA_APPRENTISSAGE.md §8quater`). ⏳ Restent la recherche de données ouvertes et
   « mes données ».
+  ⏳ **« Mes données » et le PROJET — proposition du 2026-12-04, en attente du GO de Fabien.** Sa question :
+  *« qu'un utilisateur puisse travailler sur ses données sans forcément promouvoir au commun et versionner son
+  travail, mais de pouvoir le faire ou le partager avec d'autres utilisateurs pour travailler à plusieurs sur le
+  même jeu de données. […] le kind projet pourrait porter plusieurs expérimentations et les emplacements des
+  données (dossiers serveurs) et de porter les utilisateurs qui peuvent avoir accès au projet, etc ? »*
+  Réponse : oui, et l'essentiel existe. Trois niveaux, sur ce que `common.Manifest` porte déjà (`owner`,
+  `visibility`, `scope_project`, `visible_to`) :
+  1. **Une expérimentation est une fiche `dataset` en LIGNE, née privée**, à son auteur : ni au corpus du dépôt,
+     ni versionnée dans git. Le plan d'expérience y reste (D20 : les `axes[]` vont dans le `dataset`).
+  2. **La partager, c'est lui donner une portée** (projet, unité, tous), comme les autres objets
+     (`WAMA_COLLABORATION.md`). ⚠ La LECTURE par portée est câblée pour un manifeste, l'écriture ne l'est pas :
+     il porte des CODES (`Manifest.scope_project`), le geste commun écrit des identifiants (`sharing._poser`) et
+     enregistrerait aujourd'hui une portée sans projet, visible de personne. ⚠ Une portée donne la LECTURE ;
+     l'écriture se donne à des personnes NOMMÉES (E1, 2026-10-03). Travailler à plusieurs sur la fiche demande
+     donc des invitations nommées, ou une exception à E1 pour les membres d'un projet : à trancher.
+  3. **La promouvoir** (système, puis corpus) reste le geste d'un administrateur, que l'auteur demande
+     (`ROADMAP §29`) ; il vaut pour les jeux PUBLICS. Le dépôt est public : jamais un corpus de participants.
+
+  Et ce que porte le **projet** (`common.Project`, kind `project`) :
+  - ses **membres** et leur rôle : ✅ existe (`ProjectMembership`) ;
+  - ses **expérimentations** : DÉRIVÉES des fiches qui disent lui appartenir, jamais une liste recopiée.
+    Appartenir et être partagé sont deux choses : l'enveloppe a déjà `projects` pour la première, la portée
+    pour la seconde. Une expérimentation encore privée est donc déjà du projet, sans être lue par ses membres ;
+  - ses **emplacements de données** : ⏳ à ajouter, un serveur, un partage, un sous-chemin et un libellé. Le
+    `source.ref` d'une fiche devient relatif à l'un d'eux, ce qui répond au premier cas de D23 (`Data`, `Raw
+    data` : des emplacements du projet). Chacun s'y connecte avec SES identifiants (`filemanager.MountedFolder`,
+    par personne) : être membre ne DOIT jamais donner un dossier que le serveur refuse. WAMA désigne, le serveur
+    de fichiers autorise, et la donnée transite sans être stockée. ⚠ Vrai par le montage principal (rclone) ;
+    le montage de repli du noyau (cifs) réutilise un montage existant sans revérifier les identifiants
+    (`filemanager/views.py`, « Already mounted? ») : à fermer avant d'ouvrir des emplacements communs.
+
+  À construire, dans l'ordre : (0) deux verrous d'abord — le partage d'un manifeste (codes), et sa CLÉ, unique
+  pour toute l'instance : deux comptes qui nomment leur jeu pareil s'écraseraient (`ingest`, D16 en est déjà le
+  signalement) ; (a) le registre `datasets` lit le corpus ET les fiches visibles du compte (« Mes
+  jeux ») ; (b) une page pour créer et tenir un projet (aujourd'hui : l'administration Django seule,
+  `common/admin.py`) ; (c) les emplacements du projet ; (d) `madison-simulateur` quitte le corpus public pour une
+  fiche de projet. ⚠ Le fichier est déjà sur le dépôt public (`a3bebd9af`) : le retirer ne l'efface pas de
+  l'historique.

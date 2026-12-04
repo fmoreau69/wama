@@ -1,0 +1,51 @@
+{
+  "manifest_kind": "dataset",
+  "key": "cohn_kanade",
+  "schema_version": "1.0",
+  "name": "Cohn-Kanade (CK)",
+  "description": "Courtes séquences qui vont du visage neutre à une expression ; muscles du visage codés (FACS).",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://www.jeffcohn.net/Resources/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/cohn_kanade/v1",
+      "license": "non-commercial",
+      "license_origin": "page de l'auteur lue le 2026-12-04 : accord signé, « Commercial use is not permitted »",
+      "author": "T. Kanade, J. F. Cohn, Y. Tian",
+      "origin": "http://www.jeffcohn.net/Resources/",
+      "archive": "archives/cohn_kanade/v1",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 8795,
+          "description": "97 personnes, images extraites des séquences"
+        }
+      },
+      "fingerprint": {
+        "files": 8800,
+        "bytes": 1828283265,
+        "listing_sha256": "6f774547aa1d5ad7c5e6afe16c6ad4c52a0411d39ff92f7ac8c4034a4bc653d5"
+      }
+    },
+    "tasks": [
+      "face-analysis"
+    ],
+    "subjects": [
+      "face",
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Usage soumis à un accord signé par un enseignant-chercheur : à retrouver au labo avant de s'en servir.",
+      "Seules les personnes nommées dans « Consent-for-publication.doc » peuvent être montrées dans une publication.",
+      "Remplacé par CK+, qui reprend 482 de ses 488 séquences : ne pas mesurer sur l'un un modèle entraîné sur l'autre."
+    ]
+  }
+}

@@ -50,6 +50,9 @@
       ]
     },
     "personal_data": "possible",
+    "overlaps": [
+      {"dataset": "violence_detection", "photos": 133, "parts": {"test": 103, "train": 92, "valid": 112}}
+    ],
     "issues": [
       "461 images d'origine sur les 1182 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé."
     ]

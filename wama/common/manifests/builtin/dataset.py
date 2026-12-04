@@ -54,13 +54,15 @@ SPLIT_ROLES = {'train': 'Entraînement', 'validation': 'Validation', 'test': 'É
                'experiment': 'Expérimentation'}
 
 #: Ce que le jeu MONTRE ou fait entendre — sa catégorie, un champ et jamais un dossier.
-SUBJECTS = {'face': 'Visages', 'license plate': "Plaques d'immatriculation", 'vehicle': 'Véhicules',
+SUBJECTS = {'face': 'Visages', 'expression': 'Expressions et émotions',
+            'license plate': "Plaques d'immatriculation", 'vehicle': 'Véhicules',
             'road': 'Scènes de conduite', 'scene': 'Intérieurs et extérieurs',
             'everyday': 'Objets courants', 'violence': 'Scènes de violence',
             'speech': 'Parole', 'driving': 'Conduite en simulateur'}
 
 #: Le jeu porte-t-il des données personnelles ? Absent = pas encore regardé. Ne dit RIEN de la base
-#: légale ni de l'information des personnes : cela relève du délégué à la protection des données.
+#: légale ni de l'information des personnes : celui qui DIFFUSE un jeu public répond de sa diffusion, le labo
+#: de ses propres corpus et de ce qu'il FAIT d'un jeu public (`WAMA_APPRENTISSAGE §8quater`).
 PERSONAL_DATA = {'none': 'Aucune', 'possible': 'Possibles, non vérifiées',
                  'identifiable': 'Personnes identifiables'}
 
@@ -322,7 +324,13 @@ def _validate_card(body: dict, errs: list) -> None:
         if not isinstance(link, dict) or not link.get('model') or not link.get('evidence'):
             errs.append(f"trained_models[{i}] : {{model, evidence}} attendu — ce qui prouve que le "
                         f"modèle a vu ce jeu")
-    for field in ('benchmarks', 'issues'):
+    for i, link in enumerate(_as_list(body, 'overlaps', errs)):
+        if not isinstance(link, dict) or not link.get('dataset') or not isinstance(link.get('photos'), int) \
+                or not isinstance(link.get('parts'), dict):
+            errs.append(f"overlaps[{i}] : {{dataset, photos, parts}} attendu — les photos de ce jeu qu'on "
+                        f"retrouve dans l'autre, et par découpage de l'autre, telles que les rend "
+                        f"`check_datasets --common-images`")
+    for field in ('benchmarks', 'issues', 'cited_as'):
         for i, text in enumerate(_as_list(body, field, errs)):
             if not isinstance(text, str) or not text.strip():
                 errs.append(f"{field}[{i}] doit être un texte")

@@ -1,0 +1,45 @@
+{
+  "manifest_kind": "dataset",
+  "key": "caltech_faces_1999",
+  "schema_version": "1.0",
+  "name": "Caltech Faces 1999",
+  "description": "Visages de face, éclairages et fonds variés ; un rectangle par image.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://data.caltech.edu/records/6rjah-hdv18"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/caltech_faces_1999/v1",
+      "license": "mit",
+      "license_origin": "champ « licence » de la fiche CaltechDATA, lu le 2026-12-04",
+      "author": "Markus Weber (California Institute of Technology)",
+      "origin": "https://data.caltech.edu/records/6rjah-hdv18",
+      "archive": "archives/caltech_faces_1999/v1",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 450,
+          "description": "27 personnes environ"
+        }
+      },
+      "fingerprint": {
+        "files": 452,
+        "bytes": 74777186,
+        "listing_sha256": "c0d5e9a0e9d364e4d0675e9f28f2b8eae7dbd7b9e1550db75eb34e50399da510"
+      }
+    },
+    "tasks": [
+      "detect"
+    ],
+    "subjects": [
+      "face"
+    ],
+    "personal_data": "identifiable"
+  }
+}

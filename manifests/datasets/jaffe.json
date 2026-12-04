@@ -1,0 +1,50 @@
+{
+  "manifest_kind": "dataset",
+  "key": "jaffe",
+  "schema_version": "1.0",
+  "name": "JAFFE",
+  "description": "Dix Japonaises posent six émotions et le visage neutre ; chaque image notée par 60 personnes.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://zenodo.org/records/14974867"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/jaffe/v1",
+      "license": "non-commercial",
+      "license_origin": "fiche Zenodo lue le 2026-12-04 : recherche scientifique non commerciale, redistribution interdite, sans nom de licence",
+      "author": "M. J. Lyons, M. Kamachi, J. Gyoba",
+      "origin": "https://zenodo.org/records/14974867",
+      "archive": "archives/jaffe/v1",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 213,
+          "description": "10 personnes, 7 expressions"
+        }
+      },
+      "fingerprint": {
+        "files": 215,
+        "bytes": 14073697,
+        "listing_sha256": "1be49ee88f94d34b91874b3e2246c70dd907ce13890be3b3b2fa06dd89db27a4"
+      }
+    },
+    "tasks": [
+      "face-analysis"
+    ],
+    "subjects": [
+      "face",
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Aucune image ne sort du labo : redistribution interdite. Au plus dix images dans une publication.",
+      "C'est la première version ; ses auteurs l'ont remplacée par une deuxième."
+    ]
+  }
+}

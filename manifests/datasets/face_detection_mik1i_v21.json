@@ -36,6 +36,9 @@
     "subjects": ["face"],
     "annotations": {"format": "yolo", "classes": ["face"]},
     "personal_data": "identifiable",
+    "overlaps": [
+      {"dataset": "face_detection_mik1i_v21", "photos": 6, "parts": {"test": 6, "valid": 6}}
+    ],
     "issues": [
       "Les versions 18 et 21 viennent des mêmes 1 364 images d'origine : ne pas entraîner sur l'une et évaluer sur l'autre."
     ]

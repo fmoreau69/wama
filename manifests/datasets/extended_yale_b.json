@@ -1,0 +1,45 @@
+{
+  "manifest_kind": "dataset",
+  "key": "extended_yale_b",
+  "schema_version": "1.0",
+  "name": "Extended Yale B",
+  "description": "Visages sous 64 éclairages : reconnaître quelqu'un malgré la lumière. Images recadrées ; les images entières restent en archive.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://vision.ucsd.edu/~leekc/ExtYaleDatabase/ExtYaleB.html"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/extended_yale_b/v1",
+      "license": "research-only",
+      "license_origin": "« free to use […] for research purposes », copie enregistrée de la page d'origine (fermée), lue le 2026-12-04",
+      "author": "A. Georghiades, P. Belhumeur, D. Kriegman ; K.-C. Lee (images recadrées)",
+      "origin": "http://vision.ucsd.edu/~leekc/ExtYaleDatabase/ExtYaleB.html",
+      "archive": "archives/extended_yale_b/v1",
+      "state": "unknown",
+      "splits": {
+        "CroppedYale": {
+          "role": "whole",
+          "count": 2452,
+          "description": "38 personnes, de face, recadrées à 168 × 192"
+        }
+      },
+      "fingerprint": {
+        "files": 2547,
+        "bytes": 88242632,
+        "listing_sha256": "2177bfcdee002b4e278c75457a9ac98649338e1f14a82afac5bbb6606e74555e"
+      }
+    },
+    "subjects": [
+      "face"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "18 prises de plus sont abîmées : leurs auteurs les ont renommées « .bad »."
+    ]
+  }
+}

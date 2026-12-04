@@ -1,0 +1,79 @@
+{
+  "manifest_kind": "dataset",
+  "key": "pics",
+  "schema_version": "1.0",
+  "name": "PICS (Stirling)",
+  "description": "Sept ensembles de visages photographiés pour la psychologie : neutres, expressifs, douleur.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://pics.stir.ac.uk/2D_face_sets.htm"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/pics/v1",
+      "license": "research-only",
+      "license_origin": "« They are free for research use », page d'accueil de PICS lue le 2026-12-04, sans nom de licence",
+      "author": "University of Stirling (PICS)",
+      "origin": "http://pics.stir.ac.uk/2D_face_sets.htm",
+      "archive": "archives/pics/v1",
+      "state": "published",
+      "splits": {
+        "Aberdeen": {
+          "role": "whole",
+          "count": 687,
+          "description": "90 personnes, en couleur"
+        },
+        "Iranian": {
+          "role": "whole",
+          "count": 369,
+          "description": "34 femmes"
+        },
+        "Stirling": {
+          "role": "whole",
+          "count": 312,
+          "description": "35 personnes, trois expressions et trois angles"
+        },
+        "nottingham": {
+          "role": "whole",
+          "count": 100,
+          "description": "50 hommes et 50 femmes, de face"
+        },
+        "nottingham_originals": {
+          "role": "whole",
+          "count": 495,
+          "description": "71 personnes"
+        },
+        "utrecht": {
+          "role": "whole",
+          "count": 131,
+          "description": "49 hommes et 20 femmes"
+        },
+        "pain_crops": {
+          "role": "whole",
+          "count": 84,
+          "description": "12 femmes, sept expressions dont la douleur"
+        }
+      },
+      "fingerprint": {
+        "files": 2178,
+        "bytes": 210643713,
+        "listing_sha256": "31e1058682d8c91d2e0cd000d57184eb799f6edfafe62f29a3ed07c44b4c83f2"
+      }
+    },
+    "tasks": [
+      "face-analysis"
+    ],
+    "subjects": [
+      "face",
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Deux ensembles de « visages de Mooney » restent en archive, non extraits."
+    ]
+  }
+}

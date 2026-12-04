@@ -1,0 +1,61 @@
+{
+  "manifest_kind": "dataset",
+  "key": "essex_faces",
+  "schema_version": "1.0",
+  "name": "Essex Faces",
+  "description": "Vingt photos par personne, difficulté croissante : fond uni, distance, fond chargé, grimaces.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://cswww.essex.ac.uk/mv/allfaces/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/essex_faces/v1",
+      "license": "research-only",
+      "license_origin": "phrases de la page d'origine rendues par un moteur de recherche le 2026-12-04 (recherche seulement, images non diffusables) ; la page elle-même n'a pas pu être ouverte",
+      "author": "Libor Spacek (University of Essex)",
+      "origin": "https://cswww.essex.ac.uk/mv/allfaces/",
+      "archive": "archives/essex_faces/v1",
+      "state": "unknown",
+      "splits": {
+        "faces94": {
+          "role": "whole",
+          "count": 3078,
+          "description": "153 dossiers de personnes, fond uni"
+        },
+        "faces95": {
+          "role": "whole",
+          "count": 1440,
+          "description": "72 personnes, distance variable"
+        },
+        "faces96": {
+          "role": "whole",
+          "count": 3016,
+          "description": "151 dossiers de personnes, fond chargé"
+        },
+        "grimace": {
+          "role": "whole",
+          "count": 360,
+          "description": "18 personnes, grimaces"
+        }
+      },
+      "fingerprint": {
+        "files": 7894,
+        "bytes": 47459927,
+        "listing_sha256": "71974ad180a9dce24dc0e8d37f0ec6331f0c232c0cd6cb339c0555c3609ac71b"
+      }
+    },
+    "subjects": [
+      "face"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Aucune image ne sort du labo : redistribution interdite.",
+      "410 images étaient vides dans notre copie : remises depuis l'archive le 2026-12-04."
+    ]
+  }
+}

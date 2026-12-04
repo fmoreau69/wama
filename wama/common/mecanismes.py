@@ -2455,7 +2455,8 @@ MECHANISMS = (
               "le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, "
               "licences, banc et outil `list_datasets` lisent ce module",
               'wama/common/services/datasets.py', 'docs/construction/ia/WAMA_APPRENTISSAGE.md',
-              annexes=('wama/common/management/commands/check_datasets.py',),
+              annexes=('wama/common/management/commands/check_datasets.py',
+                       'wama/common/utils/image_overlap.py'),
               depends_on=('manifests', 'license_audit')),
     Mechanism('mechanisms_scan', 'Adoption des mécanismes',
               "Qui consomme quoi (imports + briques front), niveau APP vs infrastructure, et "

@@ -37,8 +37,10 @@
     "annotations": {"format": "yolo", "classes": ["licence"]},
     "personal_data": "possible",
     "derived_from": [{"dataset": "kaggle_car_license_plate_detection", "count": 300, "evidence": "names"}],
-    "issues": [
-      "Toutes ses images se retrouvent dans License Plate Recognition, dont 66 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    "overlaps": [
+      {"dataset": "license_plate_recognition_rxg4e", "photos": 300, "parts": {"test": 31, "train": 210, "valid": 66}},
+      {"dataset": "carplate_xuk6s", "photos": 190, "parts": {"test": 20, "train": 133, "valid": 37}},
+      {"dataset": "license_plates_f8vsn", "photos": 1, "parts": {"train": 1}}
     ]
   }
 }

@@ -169,7 +169,7 @@ def _run_redundancy(ctx):
 
 def _run_datasets(ctx):
     # Le partage des jeux n'est visible que de la machine qui le monte : injoignable (code 3) = SKIP.
-    return _run_security_command('check_datasets')
+    return _run_security_command('check_datasets', '--weights')
 
 
 def _run_media_integrity(ctx):
@@ -191,10 +191,10 @@ def _run_media_integrity(ctx):
     return not depassements, (' ; '.join(depassements) + ' — ' if depassements else '') + detail
 
 
-def _run_security_command(name):
+def _run_security_command(name, *args):
     # Les commandes sécurité utilisent le code 3 = « dépendance d'outillage/réseau absente »
     # → SKIP (ni succès ni échec), jamais un rouge trompeur.
-    code, out = _capture(name)
+    code, out = _capture(name, *args)
     last_line = (out.strip().splitlines() or ["?"])[-1]
     if code == 3:
         raise SkipScenario(last_line)
@@ -532,8 +532,9 @@ def register_scenarios():
              run=_run_media_integrity, timeout_s=300)
     register(id='common.consistency.datasets', app='common', stage='consistency',
              description='Jeux de données : le corpus et le partage disent la même chose (présence, '
-                         'bancs cités, sources des dérivés, dossiers sans fiche) — WAMA_APPRENTISSAGE §8quater',
-             run=_run_datasets, timeout_s=300)
+                         'bancs cités, sources des dérivés, dossiers sans fiche), et ce que les poids disent de leur '
+                         'entraînement — WAMA_APPRENTISSAGE §8quater',
+             run=_run_datasets, timeout_s=600)
     register(id='common.consistency.dep_vulns', app='common', stage='consistency',
              description='CVE des paquets installés vs baseline versionnée (OSV.dev — contrat : 0 nouvelle)',
              run=_run_dep_vulns, timeout_s=300)

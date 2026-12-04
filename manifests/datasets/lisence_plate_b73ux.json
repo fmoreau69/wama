@@ -36,6 +36,8 @@
     "subjects": ["license plate"],
     "annotations": {"format": "yolo", "classes": ["No.Plate"]},
     "personal_data": "possible",
-    "issues": ["2 des 66 photos de la validation et du test se retrouvent aussi à l'entraînement (comparées à l'image)."]
+    "overlaps": [
+      {"dataset": "lisence_plate_b73ux", "photos": 12, "parts": {"test": 10, "train": 2, "valid": 12}}
+    ]
   }
 }

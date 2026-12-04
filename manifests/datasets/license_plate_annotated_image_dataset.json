@@ -7,13 +7,19 @@
   "world": "media",
   "visibility": "private",
   "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://www.kaggle.com/datasets/aladdinss/license-plate-annotated-image-dataset"
+  },
   "body": {
     "source": {
       "type": "share",
       "ref": "sources/license_plate_annotated_image_dataset/v1",
-      "license": "",
-      "license_origin": "aucune dans le dossier (cherchée le 2026-11-28), adresse d'origine non conservée",
-      "state": "unknown",
+      "license": "cdla-sharing-1.0",
+      "license_origin": "fiche Kaggle lue le 2026-12-04 ; jeu reconnu à son nom, ses 848 fichiers et ses 21,41 Mo",
+      "author": "aladdinss (Jelal), Kaggle",
+      "origin": "https://www.kaggle.com/datasets/aladdinss/license-plate-annotated-image-dataset",
+      "state": "published",
       "splits": {"images": {"role": "whole", "count": 397}},
       "fingerprint": {
         "files": 848,
@@ -63,7 +69,6 @@
         "Z"
       ]
     },
-    "personal_data": "possible",
-    "issues": ["Ne pas utiliser dans un livrable tant que la licence n'est pas établie."]
+    "personal_data": "possible"
   }
 }

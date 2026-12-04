@@ -5644,7 +5644,8 @@ sont souvent les mêmes »*) ; puis B.
     copier ni la déplacer (le rangement sous `sources/` attend la réorganisation) ; le format YOLO
     entre au lecteur commun (`dataset_formats.read_yolo`, `READERS['yolo']`, empreinte d'un dossier
     d'étiquettes `annotations_digest`). ⚠ Jeu d'entraînement courant des détecteurs de plaques
-    publiés : biais à dire. Première passe arrêtée par le poste (mémoire pleine) ; ✅ **mesurée le
+    publiés : biais à dire (✅ établi le 2026-12-04 : les cinq `license-plate-finetune` ont été
+    entraînés dessus, leurs poids le disent ; la fiche et le banc aussi). Première passe arrêtée par le poste (mémoire pleine) ; ✅ **mesurée le
     2026-11-26 soir** (`bench --task detect-boxes --benchmark plates_lpr_v11_val_v1 --sweep
     --limit 500`, un processus par modèle, 8 détecteurs représentatifs, 543 plaques ; rien rangé) —
     rappel / précision / détections :

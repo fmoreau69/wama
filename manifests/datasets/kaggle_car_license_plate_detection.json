@@ -31,9 +31,11 @@
     "subjects": ["license plate"],
     "annotations": {"format": "voc", "classes": ["licence"]},
     "personal_data": "possible",
+    "overlaps": [
+      {"dataset": "license_plate_recognition_rxg4e", "photos": 433, "parts": {"test": 44, "train": 308, "valid": 93}}
+    ],
     "issues": [
-      "297 photos distinctes pour 433 fichiers : certaines y sont plusieurs fois, sous des noms différents.",
-      "Toutes ses images se retrouvent dans License Plate Recognition, dont 66 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+      "297 photos distinctes pour 433 fichiers : certaines y sont plusieurs fois, sous des noms différents."
     ]
   }
 }

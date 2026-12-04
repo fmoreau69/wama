@@ -1,0 +1,56 @@
+{
+  "manifest_kind": "dataset",
+  "key": "cohn_kanade_plus",
+  "schema_version": "1.0",
+  "name": "Extended Cohn-Kanade (CK+)",
+  "description": "CK complété : 593 séquences, 327 avec une émotion nommée, points du visage. Archives seules, rien d'extrait.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "http://www.jeffcohn.net/Resources/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "archives/cohn_kanade_plus/v1",
+      "license": "non-commercial",
+      "license_origin": "page de l'auteur lue le 2026-12-04 : accord signé, « Commercial use is not permitted »",
+      "author": "P. Lucey, J. F. Cohn, T. Kanade et al.",
+      "origin": "http://www.jeffcohn.net/Resources/",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 10708,
+          "description": "123 personnes, 593 séquences"
+        }
+      },
+      "fingerprint": {
+        "files": 7,
+        "bytes": 1680825231,
+        "listing_sha256": "e1e6572d648b95c5efac2c947d99d782bce2c4b540bbb51c4dc3789cfe4906fe"
+      }
+    },
+    "tasks": [
+      "face-analysis"
+    ],
+    "subjects": [
+      "face",
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "derived_from": [
+      {
+        "dataset": "cohn_kanade",
+        "evidence": "statement"
+      }
+    ],
+    "issues": [
+      "Usage soumis à un accord signé par un enseignant-chercheur : à retrouver au labo avant de s'en servir.",
+      "Seules les personnes nommées dans « Consent-for-publication.doc » peuvent être montrées dans une publication.",
+      "482 de ses 593 séquences sont celles de CK (mêmes personnes, mêmes numéros), mais leurs images diffèrent au pixel (779 comparées, aucune identique)."
+    ]
+  }
+}

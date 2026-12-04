@@ -36,10 +36,20 @@
     "subjects": ["license plate"],
     "annotations": {"format": "yolo", "classes": ["License_Plate"]},
     "personal_data": "possible",
+    "trained_models": [
+      {"model": "anonymizer:yolo:license-plate-finetune-v1n.onnx", "evidence": "lu dans les poids (License-Plate-Recognition-11/data.yaml)"},
+      {"model": "anonymizer:yolo:license-plate-finetune-v1s.onnx", "evidence": "lu dans les poids (License-Plate-Recognition-11/data.yaml)"},
+      {"model": "anonymizer:yolo:license-plate-finetune-v1m.onnx", "evidence": "lu dans les poids (License-Plate-Recognition-11/data.yaml)"},
+      {"model": "anonymizer:yolo:license-plate-finetune-v1l.onnx", "evidence": "lu dans les poids (License-Plate-Recognition-11/data.yaml)"},
+      {"model": "anonymizer:yolo:license-plate-finetune-v1x.onnx", "evidence": "lu dans les poids (License-Plate-Recognition-11/data.yaml)"}
+    ],
+    "cited_as": ["License-Plate-Recognition-11/"],
     "benchmarks": ["plates_lpr_v11_val_v1"],
+    "overlaps": [
+      {"dataset": "license_plate_recognition_rxg4e", "photos": 838, "parts": {"test": 322, "train": 769, "valid": 610}}
+    ],
     "issues": [
-      "62 images d'origine sur les 3063 de la validation et du test se retrouvent aussi à l'entraînement (mesuré sur les noms de fichiers) : un score y est surestimé.",
-      "Contient des images d'autres jeux du partage, reconnues à l'image : toutes celles de Car License Plate Detection (Kaggle), dont 66 dans le découpage qui sert de banc, et 108 de License Plates (Roboflow), dont 22. Un modèle entraîné sur ces jeux ou leurs copies ne se mesure pas ici."
+      "276 des 2 048 images de la validation, qui sert de banc, ont leur double dans l'entraînement, ou une vue presque identique (comparées à l'image, 2026-12-04 ; les noms de fichiers n'en montraient que 62, test compris) : un modèle entraîné ici y est surestimé."
     ]
   }
 }

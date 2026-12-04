@@ -35,6 +35,9 @@
     "tasks": ["detect"],
     "subjects": ["face"],
     "annotations": {"format": "yolo", "classes": ["Fake Face"]},
-    "personal_data": "identifiable"
+    "personal_data": "identifiable",
+    "overlaps": [
+      {"dataset": "faces_5ocbb", "photos": 2, "parts": {"train": 2, "valid": 2}}
+    ]
   }
 }

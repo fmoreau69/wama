@@ -35,6 +35,9 @@
     "tasks": ["detect"],
     "subjects": ["face"],
     "annotations": {"format": "yolo", "classes": ["face", "fake face"]},
-    "personal_data": "identifiable"
+    "personal_data": "identifiable",
+    "overlaps": [
+      {"dataset": "face_detection1_zvr5m", "photos": 365, "parts": {"test": 262, "train": 360, "valid": 334}}
+    ]
   }
 }

@@ -35,6 +35,9 @@
     "tasks": ["detect"],
     "subjects": ["face"],
     "annotations": {"format": "yolo", "classes": ["Face"]},
-    "personal_data": "identifiable"
+    "personal_data": "identifiable",
+    "overlaps": [
+      {"dataset": "licenta_gfx4j", "photos": 166, "parts": {"test": 154, "train": 166, "valid": 158}}
+    ]
   }
 }

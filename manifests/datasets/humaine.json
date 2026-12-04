@@ -1,0 +1,37 @@
+{
+  "manifest_kind": "dataset",
+  "key": "humaine",
+  "schema_version": "1.0",
+  "name": "HUMAINE",
+  "description": "Émotions dans la vie courante : annotations au fil du temps par plusieurs juges, programmes de saisie, un seul extrait vidéo.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/humaine/v1",
+      "license": "",
+      "license_origin": "aucune dans le dossier ni retrouvée en ligne (cherchée le 2026-12-04) ; l'adresse d'origine a été reprise par un site sans rapport",
+      "author": "E. Douglas-Cowie et al. (réseau HUMAINE)",
+      "archive": "archives/humaine/v1",
+      "state": "unknown",
+      "splits": {
+        "corpus": {"role": "whole", "description": "annotations, programmes de saisie et un extrait vidéo"}
+      },
+      "fingerprint": {
+        "files": 846,
+        "bytes": 116931218,
+        "listing_sha256": "ea7b6790bd0bbd748493740fc1a01247a9d09d58e3536298cb1e8df948a02d96"
+      }
+    },
+    "subjects": [
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Ne pas utiliser dans un livrable tant que la licence n'est pas établie.",
+      "Les vidéos annotées ne sont pas là, sauf une : les annotations ne se relisent pas contre leur source."
+    ]
+  }
+}

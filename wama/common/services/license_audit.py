@@ -116,7 +116,9 @@ _CATALOGUE = {
     'cc-by-nc-nd':            (NON_COMMERCIAL, True),  # WIDER FACE — version non dite par ses auteurs
     'r-uda-1.0':              (NON_COMMERCIAL, True),  # Research Use of Data Agreement v1.0 (Microsoft, DigiFace-1M)
     'non-commercial':         (NON_COMMERCIAL, True),  # usage non commercial écrit par les auteurs, sans nom de licence
+    'research-only':          (NON_COMMERCIAL, True),  # usage de recherche écrit par les auteurs, sans nom de licence (2026-12-04)
     'public-domain':          (PERMISSIVE, False),     # domaine public déclaré, sans acte CC0
+    'cdla-sharing-1.0':       (COPYLEFT_FAIBLE, True), # Community Data License Agreement – Sharing : les données rediffusées gardent la licence
     # Conditions d'usage d'un service distant : un texte maison, à lire service par service.
     SERVICE_TERMS:            (A_QUALIFIER, False),
 }

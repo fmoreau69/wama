@@ -36,8 +36,9 @@
     "subjects": ["license plate", "vehicle"],
     "annotations": {"format": "yolo", "classes": ["license-plate", "vehicle"]},
     "personal_data": "possible",
-    "issues": [
-      "108 de ses 350 photos se retrouvent dans License Plate Recognition, dont 22 photos dans le découpage qui sert de banc (comparées à l'image) : un modèle entraîné ici ne se mesure pas sur ce banc."
+    "overlaps": [
+      {"dataset": "license_plate_recognition_rxg4e", "photos": 108, "parts": {"test": 9, "train": 77, "valid": 22}},
+      {"dataset": "kaggle_car_license_plate_detection", "photos": 1, "parts": {"images": 1}}
     ]
   }
 }

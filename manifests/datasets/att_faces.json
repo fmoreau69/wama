@@ -1,0 +1,45 @@
+{
+  "manifest_kind": "dataset",
+  "key": "att_faces",
+  "schema_version": "1.0",
+  "name": "AT&T (ORL) Faces",
+  "description": "Dix photos de chacune de 40 personnes : reconnaître quelqu'un d'une photo à l'autre.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://cam-orl.co.uk/facedatabase.html"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/att_faces/v1",
+      "license": "",
+      "license_origin": "aucune condition écrite, sauf de créditer AT&T Laboratories Cambridge (page du jeu et README, lus le 2026-12-04)",
+      "author": "AT&T Laboratories Cambridge",
+      "origin": "https://cam-orl.co.uk/facedatabase.html",
+      "archive": "archives/att_faces/v1",
+      "state": "published",
+      "splits": {
+        "images": {
+          "role": "whole",
+          "count": 400,
+          "description": "40 personnes"
+        }
+      },
+      "fingerprint": {
+        "files": 401,
+        "bytes": 4128779,
+        "listing_sha256": "dff16e20182f9a2dc726440ac5ee005caada3ff3c5b5234ca18db41ac4e8badb"
+      }
+    },
+    "subjects": [
+      "face"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Ne pas utiliser dans un livrable tant que la licence n'est pas établie."
+    ]
+  }
+}

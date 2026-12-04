@@ -1,0 +1,55 @@
+{
+  "manifest_kind": "dataset",
+  "key": "kdef",
+  "schema_version": "1.0",
+  "name": "KDEF et AKDEF",
+  "description": "70 personnes posent sept expressions sous cinq angles, en deux séries ; AKDEF en donne le visage moyen.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://kdef.se/"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/kdef/v1",
+      "license": "non-commercial",
+      "license_origin": "kdef.se, lu le 2026-12-04 : chercheurs seulement, usage non commercial, redistribution interdite, sans nom de licence",
+      "author": "D. Lundqvist, A. Flykt, A. Öhman (Karolinska Institutet)",
+      "origin": "https://kdef.se/",
+      "archive": "archives/kdef/v1",
+      "state": "published",
+      "splits": {
+        "KDEF": {
+          "role": "whole",
+          "count": 4900,
+          "description": "70 personnes, 7 expressions, 5 angles, 2 séries"
+        },
+        "AKDEF": {
+          "role": "whole",
+          "count": 70,
+          "description": "visages moyens"
+        }
+      },
+      "fingerprint": {
+        "files": 10155,
+        "bytes": 513609946,
+        "listing_sha256": "943a795f6e647580263b6970da3580d1c1b1bdcbb7cdb185acc20c18ac32e6fa"
+      }
+    },
+    "tasks": [
+      "face-analysis"
+    ],
+    "subjects": [
+      "face",
+      "expression"
+    ],
+    "personal_data": "identifiable",
+    "issues": [
+      "Aucune image ne sort du labo : redistribution interdite. Ni dans une application ou un service en ligne ouvert.",
+      "Une image est abîmée, dans l'archive comme dans le dossier : BF28SAFL.JPG."
+    ]
+  }
+}
