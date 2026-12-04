@@ -789,6 +789,37 @@ commun). **Ce qui manque** (⏳) : l'app ; le défilement continu sur une ligne 
 voix ou d'un jeu contre un texte ou une partition connus ; l'entrée d'un clavier MIDI et des contrôleurs
 (§11.4) ; un temps réel du visage (§7.2).
 
+### 6.6.1 La frontière avec l'app d'enseignement, et ce que le prompteur montre — réflexion ouverte
+
+> 📜 **Fabien, 2026-12-04** : *« ça pourrait être un bon 1er test de création d'app à partir de briques UI via
+> la future page de création d'app »* ; *« j'imagine un domaine texte et un domaine musiques »* ; *« pouvoir non
+> seulement faire défiler la partition et les paroles, mais aussi d'avoir une acquisition vidéo temps réel
+> durant le défilement, la génération d'un avatar 3d jouant sur un instrument 3d »* ; *« il faut aussi faire
+> attention, car l'application Teacher aura aussi ce genre d'application »* ; *« peut-être que la réponse, c'est
+> le temps réel avec captation dans le prompteur et ce qui nécessite de la génération, plus long et se prépare
+> dans l'app Teacher »*. Ses préréglages de page par niveaux : `WAMA_VOLETS §3-ter`.
+
+**Avis du concile du 2026-12-04** (six chapeaux, modèles ILaaS et Albert ; le chapeau vert, tiré sur un petit
+modèle, approuvait tout : rejoué avec un agent design, donc deux arbitres) :
+- **Frontière : par le BUT**, cinq avis sur sept et les deux arbitres. Le Prompteur aide à dire, à jouer, à se
+  filmer, sans juger ; l'enseignement fait apprendre, suit une progression, évalue. Contre le seul critère du
+  temps : l'enseignement suivra lui aussi l'élève EN DIRECT (§6.4, §6.6), les deux apps auraient donc le même
+  code. Formule retenue du chapeau vert : *ce qui sort en MÉDIA est au prompteur, ce qui sort en PROGRESSION est
+  à l'enseignement*.
+- **La captation pendant le défilement : au prompteur. L'avatar jouant d'un instrument : préparé** par
+  l'enseignement ou un pipeline, et le prompteur le MONTRE comme une vidéo. L'idée de Fabien (le direct d'un
+  côté, le préparé de l'autre) décrit donc bien où va chaque chose ; elle ne suffit pas à séparer les deux apps.
+- **Premier essai de création d'app : oui, mais petit** — domaine texte, vitesse à la main ou média qui mène,
+  caméra ; ni MIDI, ni suivi de la voix, ni 3D. Et APRÈS la palette et l'ajout d'une brique : on n'éprouve pas
+  une page de composition qui n'existe pas.
+
+**Relu contre le code** : le concile tenait la caméra pour une brique prête. Elle est une capture commune
+(`common/js/wama-capture.js`) mais pas une brique du registre (`surfaces.BRICKS`) : à inscrire. La liste de
+segments suit déjà la lecture (`segment_list`, `wama-follow.js`). L'indicateur « est-ce Teacher ? » proposé par
+un arbitre est écarté : une app déclare ses briques, une brique ne connaît pas son app.
+
+⏳ Attendu de Fabien : la frontière par le but ; le périmètre du premier essai.
+
 ---
 
 # Partie 7 — Le monde Lab

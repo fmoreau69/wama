@@ -1313,6 +1313,24 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   (`added` : `{id: {brick, place, options}}`, la route de rendu d'une brique de page, la
   compatibilité) ; ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
   ⑤ la gestion par compte (ses pages disposées, tout rétablir) ; puis la page vierge.
+- 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
+  utilisateur peut ajuster son interface, on peut imaginer beaucoup de templates possibles […] ce qui manque
+  ce n'est pas justement un système de presets de template qui suive les niveaux. Un niveau système + unité,
+  permettrait d'avoir des presets de templates communs, par exemple un preset par instrument dans le domaine
+  musique »* (à propos du prompteur, `WAMA_VISION_COMPLET §6.6.1`).
+  **Ce qui existe** : UNE disposition par compte et par page, sans nom, non partageable (`volet.layout_of`,
+  `clean_layout`) ; les niveaux de partage et la promotion validée par un administrateur (`ScopedVisibility`,
+  `ROADMAP §29`), déjà portés par une personnalisation, le thème (`UserTheme`) ; les profils de réglages NOMMÉS,
+  décidés et non construits — gérés dans l'app, ceux du système déclarés dans le code (`ROADMAP §22.5`).
+  **Avis du concile** (même jour, deux passes) : partagé sur l'objet — un modèle de page neuf, plusieurs
+  dispositions nommées, ou UN objet qui porte réglages et disposition ; les deux arbitres ne disent pas la même
+  chose. D'accord sur le reste : un préréglage partagé n'écrase JAMAIS ce que quelqu'un a ajusté ; la liste ne
+  montre que ceux de la page et du domaine ouverts ; un instrument est une DONNÉE que lisent les briques.
+  **Recommandation de la session** : un seul objet, le profil nommé de `§22.5`, dont la disposition de la page
+  devient une partie facultative. Un préréglage « Violon » est fait des deux (les briques montrées ET leurs
+  réglages) ; deux objets feraient deux listes à choisir pour un même geste, la multiplication que Fabien
+  craint (`ROADMAP §31.7`). Qui n'a rien ajusté suit le préréglage quand il change ; qui a ajusté garde sa page,
+  et on lui propose de reprendre le nouveau. ⏳ Décision de Fabien.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

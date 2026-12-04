@@ -919,6 +919,7 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     import json
 
     from wama.common.services.acoustic_alignment import timed_words
+    from wama.common.services.revisions import text_fingerprint
     from wama.common.utils.media_probe import probe_media
     from wama.common.utils.model_keys import model_id
     from wama.common.utils.whisper_utils import transcribe_audio
@@ -957,6 +958,9 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
                    'note': timed['reason']}, handle, ensure_ascii=False)
     out['fields'][field] = rel
     out['output_ref'] = rel
+    # L'aval CHANTE les mots, il ne lit pas leurs heures : des heures mieux posées ne périment pas
+    # le rendu (2026-12-04 — une écoute rejouée, mêmes mots, demandait de refaire tout le morceau).
+    out['output_fingerprint'] = text_fingerprint(' '.join(w['word'] for w in timed['words']))
     out['label'] = f"{len(timed['words'])} mots" + ('' if timed['aligner'] else ' (heures estimées)')
     said = (f"[Composer] ✓ Paroles entendues ({timed['language'] or 'langue inconnue'}, "
             f"{len(timed['words'])} mots horodatés). {timed['said']}")

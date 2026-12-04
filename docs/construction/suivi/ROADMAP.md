@@ -1796,6 +1796,12 @@ panoramas) : la liste vit au §34.2, avec le dossier de l'app Editor.
   Les mots sont ceux du champ « Paroles », ligne par ligne, là où c'est ce qu'on entend
   (`subtitles.lyric_cues`) ; le reste garde les mots de l'écoute, et un refrain écrit une fois est sous-titré
   chaque fois qu'il est chanté. Un fichier déjà écrit garde ses heures estimées : relancer son étape.
+  **Joué sur la carte graphique le 2026-12-04, deux chansons en anglais** : n°1625 (« Let's Go To Work »), par
+  son ▶ d'étape en service — 458 mots aux heures toutes réparties avant, 349 exactes et 94 estimées après
+  (76 % retrouvés), 200 s ; n°2193 (« A Forest »), essai sans rien écrire — la seconde écoute n'a pas reconnu les
+  paroles, refusée et dite, les heures restent estimées. L'essai a montré que de meilleures heures sur les MÊMES
+  mots périmaient le rendu, qui ne lit pourtant que les mots : l'étape déclare désormais l'empreinte de ses mots
+  (`output_fingerprint`, `composer/tasks._heard_lyrics` ; garde `tests_lyrics`, contre-épreuve rouge).
   ⏳ ④ l'aligneur multilingue, seulement si les cas comme « A Forest » sont fréquents.
   **Prompteur et karaoké** 💡 → **§32.7** (intention de Fabien, même jour) : l'avis du concile ci-dessus
   (« pas de prompteur dans WAMA ») ne vaut pas décision.
@@ -10000,7 +10006,9 @@ formats et qualités.
 - **32.7 Prompteur intelligent** ⏳ → vision §6.6 : une app dédiée dont le texte ou la partition défile en
   suivant le média, ou l'UTILISATEUR (les notes qu'il joue, sa parole et ses lèvres), la vitesse restant
   réglable à la main. Une brique commune : l'app d'enseignement (32.1) l'emploiera pour suivre le rythme de
-  l'élève. Le contrôleur de vitesse attend le registre des contrôleurs (32.4).
+  l'élève. Le contrôleur de vitesse attend le registre des contrôleurs (32.4). Candidate au premier essai de
+  création d'app par briques : frontière avec 32.1, périmètre et avis du concile en vision §6.6.1 ; préréglages
+  de page par niveaux en `WAMA_VOLETS §3-ter` — décisions de Fabien attendues.
 
 ---
 

@@ -20,7 +20,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from wama.common.backends.yue2_3b_backend import YuE2Backend
-from wama.common.models import JOB_FAILURE, JOB_SUCCESS
+from wama.common.models import JOB_FAILURE, JOB_STALE, JOB_SUCCESS
 from wama.common.services import process_runs
 from wama.composer import tasks
 from wama.composer.function_specs import PIPELINE
@@ -210,13 +210,14 @@ class LyricsProcessesTest(TestCase):
                            side_effect=lambda value, model_id=None: value),
                 mock.patch('wama.model_manager.services.eta_estimator.record_run')]
 
-    def _run(self, gen):
+    def _run(self, gen, process=None):
         patches = self._patches()
         for patch in patches:
             patch.start()
         try:
             ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING')
-            tasks.compose_task.run.__func__(_celery_task(), gen.pk, None)
+            tasks.compose_task.run.__func__(_celery_task(), gen.pk, process)
+            PIPELINE.refresh(ComposerGeneration.objects.get(pk=gen.pk))
         finally:
             for patch in patches:
                 patch.stop()
@@ -330,6 +331,19 @@ class LyricsProcessesTest(TestCase):
         finally:
             for patch in patches:
                 patch.stop()
+
+    def test_better_times_on_the_same_words_do_not_ask_for_the_song_again(self):
+        """2026-12-04: the render sings the words, it never reads their times. Listening again to the
+        input gave the same words at better times, and the whole song was said to be out of date ;
+        OTHER words still say so."""
+        gen = self._run(self._cover(lyrics='mes paroles'))
+        first = (Path(self.tmp) / gen.input_lyrics_timed.name).read_bytes()
+        for words, out_of_date in ((WORDS, False), (WORDS + ' la la la', True)):
+            self.heard = [_segment(1, 4, words)]
+            gen = self._run(gen, 'extract_lyrics')
+            self.assertNotEqual(first, (Path(self.tmp) / gen.input_lyrics_timed.name).read_bytes())
+            with self.subTest(words=words):
+                self.assertEqual(out_of_date, self._states(gen)['render'] == JOB_STALE)
 
     def test_the_score_is_fitted_to_the_song_before_the_words_are_placed(self):
         """Le temps nominal d'une partition n'est pas celui du morceau : 5,5 s tombe dans l'intro
