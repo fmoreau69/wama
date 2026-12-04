@@ -123,9 +123,13 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (16) :
+- **API publique** (20) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
-  - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING')` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
+  - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
+  - `passes_of(item) -> dict` — `{number, total, user}` — le passage en cours d'une répétition ; `{}` hors d'une répétition.
+  - `end_passes(item) -> None` — Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise.
+  - `launch_next_pass(item) -> bool` — Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
+  - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', passes: dict | None=…` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
   - `stop_instance(instance, *, status_field: str='status', task_field: str='task_id', to_status: str='FAILURE', error_field: str | None=None, error_message: str="I…` — Stoppe le traitement d'un item : révoque la tâche Celery (SIGTERM) et le remet dans un état
   - `is_task_dead(task_id: str) -> bool` — True si la tâche Celery est dans un état terminal (finie/échouée/révoquée). NE classe PAS PENDING
   - `reconcile_if_stuck(instance, *, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', to_status: str='FAILURE', error_field: str…` — Si l'item est RUNNING mais que sa tâche Celery est dans un état TERMINAL
@@ -1717,7 +1721,7 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 ### Révisions d'un élément (historique DANS la card)
 
-Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une VERSION est une révision dont le contenu est gardé. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. ⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du volet, absente quand la card n'en a pas (`version_views.py`). Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la copie de travail de son DERNIER état. Les versions vivent autant que leur card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé. La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). 2026-12-04 : une version se REPREND en résultat présent (`restore_version`), se télécharge (`?version=N` de la route ⬇), se garde pour chaque card d'un lot (`keep_versions`) ; elle POINTE les fichiers que sa sortie désigne sans les posséder (`link_files` : les pistes séparées) ; chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion d'un modèle sur la ligne du lot
+Chaque résultat produit donne à l'élément une révision numérotée — réglages dérivés du schéma, fichiers et leur empreinte, instruction — rattachée au fait `produit` de `RunOutcome` (un journal, pas deux) ; une VERSION est une révision dont le contenu est gardé. Capture posée une fois dans le squelette de tâche : zéro ligne par app, la file ne voit rien. ⭐ 2026-12-03, règle ferme de Fabien : un passage ne laisse que sa TRACE ; garder le CONTENU est un choix EXPLICITE (`keep_version` : menu « … », case de la modale de réglages, outil `keep_item_version`), fichiers et sorties intermédiaires compris, pour toute card. `item_at` rend la card telle qu'elle était : l'aperçu, les infos et la mesure communs la lisent à `?version=N`, sans rendu à part ; section « Versions » du volet, absente quand la card n'en a pas (`version_views.py`). Une app qui le DÉCLARE (`keep_outputs`, le Writer d'abord, 2026-10-13) garde en plus la copie de travail de son DERNIER état. Les versions vivent autant que leur card (2026-12-02, décisions de Fabien) ; un contenu INCHANGÉ n'est pas recopié, la version pointe celui que la card garde déjà ; combien en garder est une limite du COMPTE (`account_limits`), au-delà la révision dit « fichier purgé » ; une card supprimée emporte ses versions (`forget`) (`KeptOutputsMixin`, liste déclarée à la rétention). Un champ de DONNÉE corrigé à la main sur une page d'édition (2026-11-16, la couche de corrections des détections) garde sa VALEUR dans la révision elle-même (`keep_values`, `kept_value` ; sans déclaration d'app) : la brique « Versions » la reprend comme un fichier gardé. La révision note le RÉSULTAT : les champs que la spec de détail nomme résultat, les champs CONTENU que la glu a écrits (jamais une date ni un nombre), et l'empreinte que chaque process déclare de sa sortie (`result_fields`, `fingerprint_references`). 2026-12-04 : une version se REPREND en résultat présent (`restore_version`), se télécharge (`?version=N` de la route ⬇), se garde pour chaque card d'un lot (`keep_versions`) ; elle POINTE les fichiers que sa sortie désigne sans les posséder (`link_files` : les pistes séparées) ; chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion d'un modèle sur la ligne du lot ; une version dit ce qui change depuis la précédente et se COMPARE à une autre (`version_compare`, deux Sorties dans la visionneuse commune) ; un lot mesuré se répète (`process_control.launch_next_pass`, menu « … »)
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
@@ -1863,7 +1867,8 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (23) :
+- **API publique** (24) :
+  - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
   - `evaluation_spec(surface: str) -> Optional[EvaluationSpec]`
@@ -2526,7 +2531,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (193) :
+- **API publique** (194) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2620,6 +2625,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
+  - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
   - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
@@ -2633,7 +2639,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
-  - `launch_batch(user, app: str, batch_id: int) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `launch_batch(user, app: str, batch_id: int, passes: int=1) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
@@ -2991,7 +2997,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
   - `queue_scopes(action: str) -> list` — Les entrées du menu ▾ d'une action de file (`start` | `clear`) : `{key, label, counter}` —
   - `class ItemStart` — Ce qu'une app déclare de son ▶ — lu par les vues ET par l'outil de l'assistant.
   - `declaration_for(work_model)` — La déclaration du ▶ de `work_model`, ou None. Inscrite au chargement des vues de son app :
-  - `start_one_item(declaration, pk, *, user, reset=None)` — Le ▶ d'UN élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP, message))`.
+  - `start_one_item(declaration, pk, *, user, reset=None, passes=None)` — Le ▶ d'UN élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP, message))`.
   - `start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None, scope: str='')` — « Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
   - `make_card_view(*, work_model, template: str, decorate=None, get_user=request_user)` — La vue `card_html(request, pk)` d'une app : la card d'UN élément rendue par le serveur
   - `discard_element(item, *, progress_key='', on_delete=None)` — Retirer UN élément de la file : révoquer sa tâche en file, ce que l'app sait de lui
@@ -5144,7 +5150,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (193) :
+- **API publique** (194) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5238,6 +5244,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int=None, at: float=None, count: int=None, values: dict=None, start: float=None, end:…` — Make one gesture on a track of an item's input media file — mask a segment (the item's
   - `set_card_active(user, app: str, pk, active: bool) -> dict` — Turn an item OFF (or back ON) in what composes it, without removing it: a separated track of
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
+  - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
   - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
@@ -5251,7 +5258,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
-  - `launch_batch(user, app: str, batch_id: int) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
+  - `launch_batch(user, app: str, batch_id: int, passes: int=1) -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
