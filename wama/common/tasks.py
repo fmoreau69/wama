@@ -372,21 +372,25 @@ def propose_thread_memories_task():
     §9` E2, décision de Fabien du 2026-12-01 ; `common/memory/thread_proposals.py`). Passe
     `thread-memory-proposals`, toutes les `IDLE` ; file GPU au palier le plus bas, comme la
     vectorisation : le modèle de conversation du compte peut être local, la passe attend derrière
-    tout traitement. Une passe en retard EXPIRE au lieu de s'empiler (`expires` du beat) : des
-    passes rejouées d'affilée reliraient les mêmes fils. Les fils d'un compte qui n'en veut pas
+    tout traitement. Une passe en retard EXPIRE au lieu de s'empiler (`expires` du beat) ; la
+    suivante reprend où la dernière s'est arrêtée (`read_through`), plafond compris. Les fils d'un compte qui n'en veut pas
     (réglage, compte de test) sont écartés AVANT le plafond. Un fil qui échoue n'arrête pas les
     autres."""
     from django.core.cache import cache
+    from django.utils import timezone
 
-    from wama.common.memory.thread_proposals import due_sessions, enabled_for, propose
+    from wama.common.memory.thread_proposals import (
+        IDLE, due_sessions, enabled_for, mark_read_through, propose)
 
     if not cache.add(THREAD_PROPOSALS_LOCK, 1, timeout=THREAD_PROPOSALS_LOCK_SECONDS):
         return {'skipped': 'en cours'}
     proposed = read = 0
     try:
-        for conversation, until in due_sessions():
+        now = timezone.now()
+        for conversation, until in due_sessions(now):
             if read >= THREAD_PROPOSALS_PER_PASS:
                 break
+            mark_read_through(until)        # avant la lecture : une passe coupée ne la refait pas
             if not enabled_for(conversation.user):
                 continue
             read += 1
@@ -394,6 +398,8 @@ def propose_thread_memories_task():
                 proposed += len(propose(conversation, until=until))
             except Exception:
                 logger.exception("[memory] propositions du fil #%s impossibles", conversation.pk)
+        else:
+            mark_read_through(now - IDLE)
     finally:
         cache.delete(THREAD_PROPOSALS_LOCK)
     if proposed:

@@ -316,7 +316,7 @@ class AccountReadingToolsTest(TestCase):
     def test_the_rag_listing_applies_the_pages_filters(self):
         from unittest import mock
         docs = [{'source_id': 'file:a', 'source_ref': 'users/1/rapport.pdf', 'fragments': 3,
-                 'vectorises': 2, 'niveau': 'user', 'ajoute_le': None}]
+                 'vectorises': 2, 'niveau': 'user', 'scope': '', 'persons': 0, 'ajoute_le': None}]
         with mock.patch('wama.common.memory.index.list_rag', return_value=docs) as listing:
             out = tool_api.list_my_rag(self.user, level='user', query='rapport')
         listing.assert_called_once_with(self.user, level='user', query='rapport')

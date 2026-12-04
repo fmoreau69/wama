@@ -247,6 +247,38 @@ class ApprovalMarkTest(SimpleTestCase):
                 self.assertEqual((True, False), (tool_api.needs_approval(name, held),
                                                  tool_api.needs_approval(name, direct)))
 
+    def test_an_account_default_that_shares_waits_too_and_is_shown(self):
+        """« Vide = privé » était faux : un niveau vide est celui du PROFIL (« Mon RAG »), qui peut être
+        l'unité — l'ajout partait au labo sans accord (relecture du 2026-12-04)."""
+        from types import SimpleNamespace
+        for default, expected in (('unit', {'path': 'a', 'level': 'unit'}), ('user', None)):
+            account = SimpleNamespace(profile=SimpleNamespace(rag_niveau_defaut=default))
+            with self.subTest(default=default):
+                self.assertEqual(expected, tool_api.held_args('add_file_to_rag', {'path': 'a'}, account))
+        self.assertIsNone(tool_api.held_args(
+            'add_file_to_rag', {'path': 'a', 'level': 'private'},
+            SimpleNamespace(profile=SimpleNamespace(rag_niveau_defaut='unit'))))
+
+    def test_a_boolean_written_as_text_means_the_same_to_the_gate_and_to_the_tool(self):
+        """`bool('false')` est vrai : la porte lisait « ne pas retirer la source », l'outil la retirait."""
+        for name, arg in (('convert_model_format', 'delete_source'), ('install_library', 'simulate')):
+            for text, meant in (('false', False), ('non', False), ('true', True), ('oui', True)):
+                with self.subTest(tool=name, text=text):
+                    self.assertIs(meant, tool_api.sanitize_tool_args(name, {arg: text})[0][arg])
+                    self.assertEqual(tool_api.needs_approval(name, {arg: meant}),
+                                     tool_api.needs_approval(name, {arg: text}))
+
+    def test_the_trace_never_calls_a_held_action_done_nor_a_granted_failure_twice(self):
+        from wama.common.services.assistant_engine import _done_notice, _refusals_notice
+        held = {'tool': 'delete_item', 'result': {'awaiting_user_approval': True, 'action': 'x'}}
+        failed = {'tool': 'delete_item', 'result': {'error': 'élément introuvable'}}
+        read = {'tool': 'list_my_items', 'result': {'items': []}}
+        self.assertEqual(' Actions exécutées : list_my_items.', _done_notice([read, held]))
+        self.assertEqual('', _done_notice([held]))
+        self.assertIn("rien n'a été fait", _refusals_notice([held, failed]))
+        self.assertEqual('', _refusals_notice([failed, held]), 'gardée ensuite : la demande la montre')
+        self.assertEqual('', _refusals_notice([{**failed, 'approved': True}]), '`report` l’a déjà dit')
+
     def test_only_a_closed_vocabulary_decides(self):
         from wama.common.services.pending_actions import decision
         for expected, answers in (('yes', ('Oui !', ' OK. ', 'Oui, vas-y.', 'je confirme', 'oui merci',
@@ -347,6 +379,61 @@ class ApprovalInTheLoopTest(TestCase):
         self.assertTrue({a.pk, b.pk} <= self._left())
         self._turn('oui', approval=new['approval']['token'])
         self.assertEqual((True, False), (a.pk in self._left(), b.pk in self._left()))
+        again, _ = self._turn('oui', approval=new['approval']['token'])
+        self.assertIn('déjà reçu une réponse', again['response'])
+        self.assertNotIn("rien n'a été exécuté", again['response'], 'la card EST supprimée')
+
+    def test_a_late_yes_is_told_so_and_its_buttons_come_back_only_while_it_counts(self):
+        from django.core.cache import cache
+
+        from wama.common.services import pending_actions
+        from wama.views import _chat_thread
+        a = self.jobs[0]
+        asked, _ = self._turn('supprime', self._delete(a))
+        self.assertIn('dans les 15 minutes', asked['response'])
+        self.assertEqual({'type': 'approval', **asked['approval']}, _chat_thread(self.user)[-1])
+        key = pending_actions._group_key(self.user, pending_actions.thread_of('web'))
+        group = cache.get(key)
+        cache.set(key, {**group, 'at': group['at'] - pending_actions.TTL_S - 1}, 60)
+        self.assertNotIn('approval', [e['type'] for e in _chat_thread(self.user)])
+        late, llm = self._turn('oui')
+        llm.assert_not_called()
+        self.assertIn('Trop tard', late['response'])
+        self.assertIn(f'pk : {a.pk}', late['response'])
+        self.assertIn(a.pk, self._left())
+        _, llm = self._turn('oui')
+        llm.assert_called()                             # dit une fois ; la suite est une conversation
+
+    def test_the_answer_to_a_request_is_told_even_when_the_turn_breaks(self):
+        from unittest import mock
+
+        from wama.common.services import assistant_engine
+        a, b, _c = self.jobs
+        engine = 'wama.common.services.assistant_engine.run_assistant_turn'
+        self._turn('supprime', self._delete(a))
+        with mock.patch(engine, side_effect=RuntimeError('coupure')):
+            done = assistant_engine.conversation_turn(self.user, 'oui')
+        self.assertNotIn(a.pk, self._left())
+        self.assertIn('Avec votre accord', done['response'])
+        self.assertIn('coupure', done['response'])
+        self._turn('supprime', self._delete(b))
+        with mock.patch(engine, return_value={'error': 'panne'}):
+            broken = assistant_engine.conversation_turn(self.user, 'plutôt la 3')
+        self.assertIn('panne', broken['error'])
+        self.assertIn('Annulé', broken['error'])
+        self.assertIn(f'pk : {b.pk}', broken['error'])
+        with mock.patch(engine, side_effect=RuntimeError('coupure')), self.assertRaises(RuntimeError):
+            assistant_engine.conversation_turn(self.user, 'bonjour')
+
+    def test_the_target_a_tool_worked_out_is_shown(self):
+        """« Pré-inscrire — unit : vision » ne disait ni qui ni combien (relecture du 2026-12-04)."""
+        from wama.common.services import pending_actions
+        turn = pending_actions.begin(self.user, 'web:')
+        shown = pending_actions.gate(
+            self.user, 'preregister_accounts', {'unit': 'vision'}, turn=turn,
+            run=lambda args: tool_api._unconfirmed('Pré-inscrire', count=2, usernames=['ada', 'alan'],
+                                                   unit='vision'))['action']
+        self.assertEqual('Pré-inscrire — unit : vision · count : 2 · usernames : ["ada", "alan"]', shown)
 
     def test_nothing_stays_armed_behind_a_failure_a_newer_message_or_a_cleared_thread(self):
         from unittest import mock

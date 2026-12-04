@@ -2191,8 +2191,8 @@ def _delegate(user, args: dict, *, provider, llm_model, depth, deadline,
              **({'cut': True} if sub.get('cut') else {})}, steps, usage)
 #: Si le modèle veut ENCORE un outil : la trace de ce qui a été exécuté, jamais l'appel brut.
 _TOOL_LIMIT_NOTICE = (
-    "⚠ J'ai atteint la limite d'actions pour ce tour sans pouvoir conclure. Actions exécutées : "
-    "{done}. Demandez-moi « quel est le statut ? » pour la suite.")
+    "⚠ J'ai atteint la limite d'actions pour ce tour sans pouvoir conclure.{done} Demandez-moi "
+    "« quel est le statut ? » pour la suite.")
 #: Ce qui remplace, dans l'historique, une réponse passée restée vide.
 _HISTORY_EMPTY_PLACEHOLDER = "(Ce tour s'est terminé sans réponse rédigée.)"
 #: Joint au nouvel essai d'une réponse VIDE : répondre, ou appeler l'outil par le format lu ici.
@@ -2235,6 +2235,14 @@ TOOL_RESULT_CHARS = 24_000
 _TOOL_RESULT_TAIL = 4_000
 
 
+def _done_notice(tool_steps: list) -> str:
+    """« Actions exécutées : … » par la trace — sans celles GARDÉES jusqu'à l'accord (`pending_actions`),
+    que la réponse montre elle-même comme n'étant pas faites."""
+    done = ', '.join(dict.fromkeys(step['tool'] for step in tool_steps or ()
+                                   if not tool_trace.step_held(step)))
+    return f" Actions exécutées : {done}." if done else ''
+
+
 def _refusals_notice(tool_steps: list) -> str:
     """L'échec d'un outil, par la TRACE du tour, jugé par APPEL : tout outil dont le DERNIER appel
     a rendu une erreur — '' sinon. Un outil qui a échoué puis réussi n'y figure pas. Deux phrases,
@@ -2247,9 +2255,18 @@ def _refusals_notice(tool_steps: list) -> str:
     sur la DONNÉE (le résultat des outils), jamais sur le sens du texte.
 
     Par APPEL depuis le 2026-11-28 (`WAMA_HARNESS §9`, C1) : la règle jugeait par OUTIL — un seul
-    succès taisait tous les échecs suivants du même outil (mesuré le 18/11 : 3 tours sur 332)."""
+    succès taisait tous les échecs suivants du même outil (mesuré le 18/11 : 3 tours sur 332).
+
+    Deux étapes n'y comptent pas (2026-12-04) : celle GARDÉE jusqu'à l'accord — elle remplace l'essai
+    refusé avant elle, sans être un succès —, et celle ACCORDÉE, dont `pending_actions.report` a déjà
+    dit l'échec en tête de la réponse."""
     last_error, succeeded = {}, set()
     for step in tool_steps or []:
+        if step.get('approved'):
+            continue
+        if tool_trace.step_held(step):
+            last_error.pop(step['tool'], None)
+            continue
         error = tool_trace.result_error(step.get('result'))
         if error:
             last_error[step['tool']] = str(error)
@@ -2460,9 +2477,9 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     # vieille demande, un autre onglet) n'exécute rien et n'annule rien.
     thread = pending_actions.thread_of(surface, thread_key)
     if approval and (pending_actions.waiting(user, thread) or {}).get('token') != approval:
-        return {'success': True, 'tool_steps': [],
-                'response': "Cette demande d'accord n'est plus en attente : rien n'a été exécuté."}
+        return {'success': True, 'tool_steps': [], 'response': pending_actions.stale_button(approval)}
     asked = pending_actions.take(user, thread)
+    late = None if asked else pending_actions.expired(user, thread)
     turn = pending_actions.begin(user, thread)
     command = run_command(user, typed, surface=surface, thread_key=thread_key)
     delegate = None
@@ -2523,36 +2540,54 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     # « Oui » exécute les actions montrées, PUIS le modèle continue avec leurs résultats (2026-12-03 :
     # le tour s'arrêtait à « Fait : install_library({…}) », d'une installation seulement lancée, et
     # l'utilisateur devait relancer l'assistant à chaque étape). Un fichier joint n'est pas un « oui ».
-    said = (pending_actions.decision(typed) if asked and command is None and not header else None)
+    said = (pending_actions.decision(typed) if (asked or late) and command is None and not header
+            else None)
     granted, opening, prefix = [], [], ''
     if asked and said == 'yes':
         granted = pending_actions.run_group(user, asked)
+        started = time.monotonic()      # l'attente apprise est celle du MODÈLE, pas des actions
         opening = [{'role': 'user', 'content': pending_actions.GRANTED_PROMPT}]
         prefix = pending_actions.report(granted)
     elif asked:
         prefix = pending_actions.cancelled_note(asked)
         opening = [{'role': 'user', 'content': pending_actions.CANCELLED_PROMPT.format(
             actions='\n'.join(f"- {a['summary']}" for a in asked['actions']))}]
+    elif late and said:
+        prefix = pending_actions.late_note(late)
     if prefix and on_event is not None:
         for step in granted:
             on_event({'type': 'step', 'step': step})
         on_event({'type': 'delta', 'text': f'{prefix}\n\n'})
 
-    with pending_actions.in_turn(turn):
+    def model_turn():
+        if said == 'no' or (late and said):
+            return {'success': True, 'response': '', 'tool_steps': []}
         # Les SOUS-AGENTS (`WAMA_HARNESS §7.4` étapes 3 et 5) : le réglage de l'utilisateur, « auto »
         # suivant son curseur (`delegation_wanted`) — non proposés, l'outil `delegate` n'est pas
         # annoncé. Un `/concile` les ouvre pour CE message, quel que soit le réglage.
-        resultat = {'success': True, 'response': '', 'tool_steps': []} if said == 'no' else \
-            run_assistant_turn(
+        try:
+            return run_assistant_turn(
                 user, message, provider=provider, model=model, history=historique, domain=domain,
                 surface=surface, on_event=listener, page=page, prior_steps=granted, opening=opening,
                 can_delegate=delegate or delegation_wanted(assistant_settings(user)))
+        except Exception as exc:
+            if not prefix:
+                raise
+            # Des actions viennent d'être exécutées ou annulées : le fil le garde, même si le tour
+            # s'effondre ensuite.
+            logger.exception("[ai_chat] tour interrompu après la réponse à une demande d'accord")
+            return {'error': f"Le tour s'est interrompu : {exc}"}
+
+    with pending_actions.in_turn(turn):
+        resultat = model_turn()
     if 'error' in resultat:
         pending_actions.drop_draft(user, turn)
         if granted:
             # Les actions accordées ONT eu lieu : le modèle en panne n'efface pas leur compte rendu.
             resultat.update(success=True, tool_steps=resultat.get('tool_steps') or granted,
                             response=f"⚠ {resultat.pop('error')}")
+        elif prefix:
+            resultat['error'] = f"{resultat['error']}\n\n{prefix}"
     armed = None if 'error' in resultat else pending_actions.arm(user, thread, turn)
     if 'error' not in resultat and (prefix or armed):
         resultat['response'] = '\n\n'.join(filter(None, (
@@ -3044,9 +3079,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
                     think = False
                     messages.append({"role": "user", "content": _EMPTY_ANSWER_RETRY_PROMPT})
                     continue
-                done = ', '.join(dict.fromkeys(step['tool'] for step in tool_steps))
-                clean_text = _EMPTY_ANSWER_NOTICE.format(
-                    done=f" Actions exécutées : {done}." if done else '')
+                clean_text = _EMPTY_ANSWER_NOTICE.format(done=_done_notice(tool_steps))
             cut = bool(result.get('cut')) and not unanswered
             if cut:
                 clean_text = f"{clean_text}\n\n{_CUT_NOTICE}"
@@ -3208,8 +3241,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     if unanswered:
         # Le modèle veut encore un outil, ou n'a rien rendu : on dit ce qui a été EXÉCUTÉ —
         # la trace, pas un récit, et jamais l'appel brut.
-        done = ', '.join(dict.fromkeys(step['tool'] for step in tool_steps))
-        final = _TOOL_LIMIT_NOTICE.format(done=done)
+        final = _TOOL_LIMIT_NOTICE.format(done=_done_notice(tool_steps))
     cut = text is not None and bool(result.get('cut')) and not unanswered
     if cut:
         final = f"{final}\n\n{_CUT_NOTICE}"

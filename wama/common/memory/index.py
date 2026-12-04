@@ -275,7 +275,7 @@ def _refusal(message, status=400):
     return {'erreur': message, 'fragments': 0, 'status': status}
 
 
-def _gesture_level(user, level, org_unit):
+def gesture_level(user, level, org_unit):
     """`(niveau, unité)` d'un geste : ceux du geste, sinon les défauts du profil (« Mon RAG »).
 
     L'unité n'a plus de défaut à lire : une personne n'a qu'UNE unité, la principale
@@ -330,7 +330,7 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
     text, origin = item_text(entry['adapter'](instance) or {})
     if not text:
         return _refusal("cet élément ne porte pas de texte à indexer")
-    level, unit = _gesture_level(user, level, org_unit)
+    level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text,
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
                      source_ref=f'{app_name}:{pk}', source_id=f'{app_name}:{pk}',
@@ -440,7 +440,7 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     if rejection:
         return rejection
 
-    level, unit = _gesture_level(user, level, org_unit)
+    level, unit = gesture_level(user, level, org_unit)
     # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom
     # ne diffère que par la casse sont deux documents).
     fingerprint = hashlib.sha256(rel.encode('utf-8')).hexdigest()[:16]
@@ -462,7 +462,7 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     d'`add_to_rag` (`adhoc:<uid>:<empreinte>`), donc le même texte re-ajouté ne se duplique pas."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return _refusal('utilisateur requis', 403)
-    level, unit = _gesture_level(user, level, org_unit)
+    level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
                      niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
@@ -496,7 +496,7 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     url = (url or '').strip()
     if not is_remote(url):
         return _refusal("une adresse web commence par http:// ou https://")
-    level, unit = _gesture_level(user, level, org_unit)
+    level, unit = gesture_level(user, level, org_unit)
     if parse_level(level)[0] not in write_levels():
         return _refusal(f"niveau non ouvert : {level}")
     try:

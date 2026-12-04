@@ -59,7 +59,8 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
   décision réservée (valider une proposition) dit le droit AVANT de demander l'accord. Un outil
   SANS `confirm` qui détruit ou écrit durablement (installer, partager, donner un droit) déclare
   le geste montré à l'utilisateur : `@tool_effect(WRITE, approval='Installer la librairie')`, et
-  `when=` si cela dépend des arguments. Une écriture qui reste directe s'inscrit, avec sa raison,
+  `when=lambda args, user: …` si cela dépend de l'appel — un défaut du COMPTE compris : la condition
+  rend alors les arguments qu'il remplirait, ils sont montrés (`_shares_in_rag`). Une écriture qui reste directe s'inscrit, avec sa raison,
   dans `tests_tool_effects.DIRECT_WRITES` — la garde rougit sinon.
 
 ## 3. Vérifier

@@ -240,8 +240,8 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > des briques) : tout compte connecté lit la page, le visiteur jamais. Garde générique
 > `RegistriesAccessTests.test_what_the_account_menu_calls_its_own_is_opened_by_every_account`
 > (toute page de la section « à moi » du menu du compte, sous une politique des Registres
-> réservée à un rôle). ⏳ « Mon RAG », la jumelle, est dans le même cas et reste fermée :
-> décision de Fabien (écart listé dans la garde, `OWN_PAGES_STILL_CLOSED`).
+> réservée à un rôle). ✅ « Mon RAG », la jumelle, ouverte de même le 2026-12-04 (décision de
+> Fabien) : la garde n'a plus d'écart listé.
 >
 > ✅ **2026-12-01 — un second producteur `assistant` : les propositions de fin d'échange (E2,
 > `WAMA_HARNESS §9`).** Décision de Fabien : oui, *« si ce n'est pas trop énervant à l'usage et pas
@@ -275,6 +275,12 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > les derniers tours : elle part de la fin. Et une séance reprise 30 à 60 min plus tard n'était
 > jamais relue (20 silences réels sur 105) : la passe juge désormais la SÉANCE (`due_sessions`),
 > plus le dernier tour du fil.
+>
+> ✅ **Vu en service le 2026-12-04 : la première proposition réelle** (passe de 01:36, une séance relue,
+> un souvenir proposé). Le même jour, la passe tient un REPÈRE (`read_through`, la fin de la dernière
+> séance relue) au lieu d'une fenêtre d'horloge : une passe expirée derrière un long traitement, WAMA
+> arrêté ou plus de cinq séances d'un coup en perdaient sans trace. Une réponse du modèle illisible se
+> dit au journal. Une lecture en ÉCHEC n'est pas refaite (journalisée).
 >
 > ✅ **Décidé et appliqué le 2026-12-01 — la file d'un administrateur ne montre plus le souvenir
 > PRIVÉ d'un autre compte.** Elle était non scopée (E1, pour les souvenirs sans propriétaire) : un
@@ -1280,11 +1286,10 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > fichiers gardés au RAG, « Depuis mon RAG ».
 > ⏳ **Ce qui reste** : le rappel AUTOMATIQUE du RAG déclaré par point d'usage (§7septies) — le contexte
 > choisi en est le geste manuel ; griser BLIP quand un contexte est joint (`WamaInputMatch` juge ce que
-> les modèles déclarent, et aucun ne déclare lire un contexte). 🔴 **Décision de Fabien** : la page
-> « Mon RAG » reste fermée aux comptes sans le rôle qu'exige la politique d'accès des Registres
-> (`tests_access_points.OWN_PAGES_STILL_CLOSED = {'rag'}`) ; depuis le partage à une personne, un tel
-> compte reçoit une proposition dont il ne peut pas ouvrir la page. « Mes souvenirs » a été ouverte de
-> cette façon le 2026-11-29 (`Registry.account_page=True`).
+> les modèles déclarent, et aucun ne déclare lire un contexte). ✅ **Décidé et appliqué le 2026-12-04**
+> (Fabien) : « Mon RAG » est ouverte à tout compte connecté (`Registry.account_page`, comme « Mes
+> souvenirs » le 2026-11-29). Elle était fermée sans le rôle qu'exige la politique des Registres : un tel
+> compte recevait un partage dont il ne pouvait pas ouvrir la page.
 > Un port tient des fichiers OU des désignations : « Depuis mon RAG » remplace des documents de la
 > médiathèque en le DISANT, la médiathèque remplace des documents choisis au RAG comme elle le fait sur
 > tout port.

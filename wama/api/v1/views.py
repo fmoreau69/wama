@@ -94,6 +94,9 @@ class AssistantChatView(APIView):
     Un client qui fournit `history` garde le chemin SANS ÉTAT (`run_assistant_turn`) : il tient
     lui-même sa trace — cas légitime et documenté du moteur (script, harnais). Dans les deux cas
     l'historique est assaini par le moteur (rôles user/assistant seulement).
+
+    Accord : une réponse qui porte `approval` (`{token, actions}`) attend « oui » ou « non » sur le
+    même `thread_key` ; `"approval": "<token>"` joint au « oui » n'exécute que ces actions-là.
     """
     authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
@@ -132,6 +135,7 @@ class AssistantChatView(APIView):
         else:
             result = conversation_turn(request.user, message, surface='api',
                                        thread_key=str(request.data.get("thread_key") or ''),
+                                   approval=str(request.data.get("approval") or '') or None,
                                        **common)
         # Les fins de tâche arrivées pendant le tour sont racontées par les surfaces qui ont un
         # fil à relever (web, canaux) ; un client de l'API suit ses éléments par leur statut.

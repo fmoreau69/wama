@@ -354,6 +354,13 @@ class ThreadProposalsTest(TestCase):
             return answer, None
         return chat, seen
 
+    def _forget_the_passes(self):
+        from django.core.cache import cache
+
+        from ..memory.thread_proposals import READ_THROUGH
+        cache.delete(READ_THROUGH)
+        self.addCleanup(cache.delete, READ_THROUGH)
+
     def _propose(self, answer):
         from ..memory.thread_proposals import propose
         chat, seen = self._chat(answer)
@@ -383,6 +390,11 @@ class ThreadProposalsTest(TestCase):
         for answer in ('Rien à retenir.', '[]', '[{"content": "x"'):
             with self.subTest(answer=answer):
                 self.assertEqual([], self._propose(answer)[0])
+        # Illisible n'est pas « rien à proposer » : le journal les distingue.
+        with self.assertLogs('wama.common.memory.thread_proposals', 'WARNING'):
+            self._propose('Rien à retenir.')
+        with self.assertNoLogs('wama.common.memory.thread_proposals', 'WARNING'):
+            self._propose('[]')
 
     def test_only_the_current_session_is_read_and_known_memories_are_shown(self):
         MemoryItem.objects.create(content='Préfère les exports PDF.', content_hash='k1',
@@ -411,12 +423,13 @@ class ThreadProposalsTest(TestCase):
         self.assertEqual([], seen)
 
     def test_each_finished_session_is_due_once_even_when_the_thread_went_on(self):
-        """Une séance est relue UNE fois, 30 à 60 min après son dernier tour — même si le fil a
-        repris entre-temps : jugée au dernier tour du FIL, une séance reprise 45 min plus tard ne
-        l'était jamais (20 silences réels sur 105, 2026-12-03)."""
+        """Une séance est due 30 min après son dernier tour — même si le fil a repris entre-temps :
+        jugée au dernier tour du FIL, une séance reprise 45 min plus tard ne l'était jamais (20
+        silences réels sur 105, 2026-12-03). Sans repère de passe : la dernière période."""
         from ..memory.thread_proposals import IDLE, due_sessions, session_turns
         from ..models import ConversationTurn
         end = self.conversation.turns.latest('created_at').created_at
+        self._forget_the_passes()
 
         def due(minutes):
             return [(c.pk, until) for c, until in due_sessions(end + timezone.timedelta(minutes=minutes))]
@@ -481,6 +494,7 @@ class ThreadProposalsTest(TestCase):
         from ..models import Conversation, ConversationTurn
         User = get_user_model()
         now = timezone.now()
+        self._forget_the_passes()
         for i in range(tasks.THREAD_PROPOSALS_PER_PASS + 2):
             tester = User.objects.create_user(f'wama_proposals_pass_{i}', password='x')
             ConversationTurn.objects.create(
@@ -498,6 +512,32 @@ class ThreadProposalsTest(TestCase):
                 self.assertEqual({'skipped': 'en cours'}, tasks.propose_thread_memories_task())
             finally:
                 cache.delete(tasks.THREAD_PROPOSALS_LOCK)
+
+    def test_a_late_pass_or_a_full_one_loses_no_session_and_reads_none_twice(self):
+        """La fenêtre d'horloge perdait les séances d'une passe expirée derrière un traitement, et
+        celles au-delà du plafond (relecture du 2026-12-04)."""
+        from unittest import mock
+
+        from .. import tasks
+        from ..memory.thread_proposals import mark_read_through
+        from ..models import Conversation, ConversationTurn
+        self._forget_the_passes()
+        now = timezone.now()
+        ConversationTurn.objects.all().delete()
+        threads = []
+        for i in range(tasks.THREAD_PROPOSALS_PER_PASS + 2):
+            thread = Conversation.objects.create(user=self.owner, surface='web', thread_key=f'late{i}')
+            turn = ConversationTurn.objects.create(conversation=thread, role='user', content='bonjour')
+            ConversationTurn.objects.filter(pk=turn.pk).update(
+                created_at=now - timezone.timedelta(hours=4, minutes=-i))
+            threads.append(thread.pk)
+        mark_read_through(now - timezone.timedelta(hours=5))        # aucune passe depuis cinq heures
+        read = []
+        with mock.patch('wama.common.memory.thread_proposals.propose',
+                        lambda conversation, until=None: read.append(conversation.pk) or []):
+            passes = [tasks.propose_thread_memories_task()['read'] for _ in range(3)]
+        self.assertEqual([tasks.THREAD_PROPOSALS_PER_PASS, 2, 0], passes)
+        self.assertEqual(threads, read)
 
     def test_a_late_pass_expires_instead_of_piling_up(self):
         from django.conf import settings

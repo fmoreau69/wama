@@ -49,6 +49,11 @@ def _chat_thread(user) -> list:
         jobs = turn_jobs(user, entries[i]['steps'])
         if jobs and entries[i + 1]['type'] == 'assistant':
             entries[i + 1]['jobs'] = jobs
+    # Une demande d'accord survit à la page aussi : ses boutons reviennent tant qu'elle vaut.
+    from wama.common.services import pending_actions
+    waiting = pending_actions.public(pending_actions.waiting(user, pending_actions.thread_of('web')))
+    if waiting:
+        entries.append({'type': 'approval', **waiting})
     return entries
 
 

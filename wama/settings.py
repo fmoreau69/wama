@@ -1065,12 +1065,12 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=1, minute=45),
         },
         # Les échanges retombés relus pour proposer des souvenirs (2026-12-01, E2) : la période EST
-        # le silence qui clôt un échange (`thread_proposals.IDLE`), d'où chaque fil relu une fois.
+        # le silence qui clôt un échange (`thread_proposals.IDLE`).
         'thread-memory-proposals': {
             'task': 'common.propose_thread_memories',
             'schedule': 30 * 60.0,
-            # Une passe restée en file derrière un traitement EXPIRE avant la suivante : rejouées
-            # d'affilée, elles reliraient les mêmes fils.
+            # Une passe restée en file derrière un traitement EXPIRE avant la suivante, qui reprend
+            # où la dernière s'est arrêtée (`thread_proposals.read_through`).
             'options': {'expires': 25 * 60},
         },
         # …puis les images des éléments de file (2026-10-19, `WAMA_MEMORY §7sexies`) : ce qu'une

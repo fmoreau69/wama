@@ -377,12 +377,16 @@
     var full = this.full;
     (steps || []).forEach(function (step) {
       var icon = TOOL_ICONS[step.tool] || '🔧';
-      var failed = !!(step.result && step.result.error);
+      // `ok` : la règle du serveur (`tool_trace.result_error`). Une action gardée jusqu'à l'accord de
+      // l'utilisateur n'est ni faite ni refusée.
+      var failed = step.ok === false || !!(step.result && step.result.error);
+      var held = !!(step.result && step.result.awaiting_user_approval);
+      var why = failed ? String((step.result && (step.result.error || step.result.reason)) || '') : '';
       if (!full) {
         var line = document.createElement('div');
         line.className = failed ? 'wama-assistant-step-ko' : '';
-        line.textContent = icon + ' ' + step.tool + (failed ? ' ❌' : ' ✅');
-        if (failed) line.title = String(step.result.error);
+        line.textContent = icon + ' ' + step.tool + (failed ? ' ❌' : held ? ' ⏳' : ' ✅');
+        if (failed) line.title = why;
         div.appendChild(line);
         return;
       }
@@ -391,8 +395,8 @@
       var summary = document.createElement('summary');
       summary.className = failed ? 'wama-assistant-step-ko' : '';
       summary.textContent = failed
-        ? icon + ' ' + step.tool + ' → ❌ ' + step.result.error
-        : icon + ' ' + step.tool + ' → ✅';
+        ? icon + ' ' + step.tool + ' → ❌ ' + why
+        : icon + ' ' + step.tool + (held ? ' → ⏳' : ' → ✅');
       var pre = document.createElement('pre');
       pre.textContent = JSON.stringify(step.result, null, 2);
       details.appendChild(summary);
@@ -807,6 +811,8 @@
         // et l'on ne savait plus à qui l'on parlait (2026-11-12).
         if (!entry.notice) lastModel = entry.model || lastModel;
       } else if (entry.type === 'error') self.feed.appendChild(self.bubble(entry.content, 'error'));
+      // Une demande d'accord encore valable retrouve ses boutons au rechargement de la page.
+      else if (entry.type === 'approval') self.offerApproval(entry);
     });
     if (!entries || !entries.length) this.showGreeting();
     if (lastModel) this.setStatus(lastModel);

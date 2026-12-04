@@ -99,6 +99,14 @@ class HistoriqueApiTest(TestCase):
         self.assertEqual('avant', moteur.call_args.kwargs['history'][0]['content'])
         self.assertFalse(Conversation.objects.filter(user=self.user).exists())
 
+    def test_the_token_of_a_request_reaches_the_engine(self):
+        """La réponse de l'API rendait `approval.token`, mais un « oui » ne pouvait pas le rejoindre."""
+        with mock.patch('wama.common.services.assistant_engine.conversation_turn',
+                        return_value=_reponse()) as turn:
+            for body in ({'message': 'oui', 'approval': 'jeton7'}, {'message': 'oui'}):
+                self.client.post(self.URL, data=json.dumps(body), content_type='application/json')
+        self.assertEqual(['jeton7', None], [c.kwargs['approval'] for c in turn.call_args_list])
+
 
 class AssistantModelApiTest(TestCase):
     """Changer de modèle par l'API ne touche pas au fil : le moteur résout son modèle à chaque tour."""

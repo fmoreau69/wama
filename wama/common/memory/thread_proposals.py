@@ -14,11 +14,13 @@ retenir, `store.merge` fusionne des souvenirs qui existent déjà. Ici, une fois
   - un compte de test ne déclenche rien (`accounts.permissions.account_kind`).
 
 QUAND : une passe périodique (`common.propose_thread_memories`, toutes les `IDLE`) prend les SÉANCES
-finies depuis `IDLE` à `2 × IDLE` — un tour de cet âge que rien n'a suivi pendant `IDLE` : chaque
-échange retombé est relu UNE fois, sans marque à tenir en base, même si le fil a repris depuis
-(2026-12-03 : jugée au dernier tour du FIL, une séance reprise entre 30 et 60 min plus tard n'était
-jamais relue — 20 silences réels sur 105). Ce qu'elle relit : la séance seule, donc un fil repris
-des jours plus tard n'est pas relu en entier.
+retombées — un tour que rien n'a suivi pendant `IDLE`, même si le fil a repris depuis (2026-12-03 :
+jugée au dernier tour du FIL, une séance reprise entre 30 et 60 min plus tard n'était jamais relue —
+20 silences réels sur 105) — DEPUIS la dernière séance relue (`read_through`). Ce repère remplace une
+fenêtre d'horloge (2026-12-04) : une passe en retard ou expirée derrière un long traitement, WAMA
+arrêté, ou plus de séances que le plafond d'une passe, et des séances étaient perdues ou relues deux
+fois. Ce qu'elle relit : la séance seule, donc un fil repris des jours plus tard n'est pas relu en
+entier.
 """
 from __future__ import annotations
 
@@ -99,23 +101,44 @@ def session_turns(conversation, until=None) -> list:
     return list(reversed(session))
 
 
-def due_sessions(now=None):
-    """`(fil, fin de séance)` des séances retombées depuis la passe précédente : leur dernier tour
-    date de `IDLE` à `2 × IDLE`, et aucun ne l'a suivi pendant `IDLE`. Chacune relue une fois."""
+#: Le repère des passes (cache) : la fin de la dernière séance relue. Perdu avec le cache, il repart
+#: d'une période ; un arrêt plus long que `MAX_LATE` ne fait pas relire des semaines d'échanges.
+READ_THROUGH = 'common.propose_thread_memories.read_through'
+MAX_LATE = timedelta(days=1)
+
+
+def read_through(now=None):
+    """L'instant jusqu'où les séances ont été relues."""
+    from django.core.cache import cache
+    from django.utils import timezone
+    now = now or timezone.now()
+    return max(cache.get(READ_THROUGH) or now - 2 * IDLE, now - MAX_LATE)
+
+
+def mark_read_through(moment) -> None:
+    from django.core.cache import cache
+    cache.set(READ_THROUGH, moment, None)
+
+
+def due_sessions(now=None) -> list:
+    """`(fil, fin de séance)` des séances retombées depuis `read_through`, dans l'ordre de leur fin :
+    un tour que rien n'a suivi pendant `IDLE`."""
     from django.utils import timezone
 
     from wama.common.models import ConversationTurn
     now = now or timezone.now()
-    ends = {}
-    for turn in (ConversationTurn.objects
-                 .filter(created_at__lte=now - IDLE, created_at__gt=now - 2 * IDLE)
-                 .select_related('conversation__user').order_by('created_at', 'pk').iterator()):
-        ends[turn.conversation_id] = turn          # le dernier de la fenêtre, par fil
-    for turn in ends.values():
-        followed = turn.conversation.turns.filter(created_at__gt=turn.created_at,
-                                                  created_at__lte=turn.created_at + IDLE)
-        if not followed.exists():
-            yield turn.conversation, turn.created_at
+    ends, previous = [], None
+    for turn in (ConversationTurn.objects.filter(created_at__gt=read_through(now), created_at__lte=now)
+                 .select_related('conversation__user')
+                 .order_by('conversation_id', 'created_at', 'pk').iterator()):
+        if previous is not None and (previous.conversation_id != turn.conversation_id
+                                     or turn.created_at - previous.created_at > IDLE):
+            ends.append(previous)
+        previous = turn
+    if previous is not None:
+        ends.append(previous)
+    return sorted(((turn.conversation, turn.created_at) for turn in ends
+                   if turn.created_at <= now - IDLE), key=lambda due: due[1])
 
 
 def _known(user) -> list:
@@ -150,11 +173,14 @@ def parse(answer: str) -> list:
     kinds = set(_kinds())
     text = answer or ''
     start, end = text.find('['), text.rfind(']')
-    if start < 0 or end <= start:
-        return []
     try:
-        data = json.loads(text[start:end + 1])
+        data = json.loads(text[start:end + 1]) if 0 <= start < end else None
     except ValueError:
+        data = None
+    if data is None:
+        # Dit, comme un échec d'appel : un modèle qui ne rend jamais de liste se confondrait avec un
+        # modèle qui n'a rien à proposer (sans le texte : c'est l'échange de quelqu'un).
+        logger.warning("[memory] propositions illisibles : pas de liste JSON (%s caractères)", len(text))
         return []
     out = []
     for entry in data if isinstance(data, list) else ():

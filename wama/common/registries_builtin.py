@@ -625,6 +625,10 @@ register(Registry(
     key='rag', label='Mon RAG', nature=DERIVED,
     source="Ce que l'utilisateur a confié au RAG (`common/memory/`, Postgres + pgvector)",
     url_name='common:rag', permission='auth',
+    # Comme « Mes souvenirs » : ce que le compte a confié, et ce qu'on lui PARTAGE (la notification y
+    # mène) — lu par tout compte connecté, quelle que soit la politique des Registres (décision de
+    # Fabien, 2026-12-04).
+    account_page=True,
     provenance=OWNED, owner_model='common.RagDocument', access_kind='rag_scope',
     # Un document se partage par la modale des cards (2026-12-01) : en lecture, jusqu'au projet,
     # et à l'unité PRINCIPALE seule — décision de Fabien le jour même : « on peut les laisser

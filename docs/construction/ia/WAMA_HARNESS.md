@@ -1222,8 +1222,28 @@ aucune migration, aucun changement de contrat de surface.
 >   écriture qui n'est ni gardée ni dans la liste des écritures directes (`DIRECT_WRITES`).
 > ✅ 2026-12-04 : `answer_share_offer` attend l'accord, comme `decide_pending` (Fabien : *« oui
 > l'accord partout, on aligne parfaitement »*, `ROADMAP §29` 6c).
-> ⏳ À trancher si l'usage le demande : `sync_model_catalog` retire du catalogue les lignes dont les
-> poids ont disparu du disque, sans accord (comme la page).
+> ✅ Tranché le 2026-12-04 (Fabien) : `sync_model_catalog`, qui retire du catalogue les lignes dont les
+> poids ont disparu du disque, reste SANS accord — comme le bouton de la page.
+> ✅ **VU EN SERVICE et relu à neuf le 2026-12-04.** Essai réel au navigateur (trois cards fabriquées,
+> « supprime les deux premières ») : deux actions montrées, un clic « Confirmer », les deux cards
+> supprimées et pas la troisième, le modèle conclut. Le relecteur a trouvé, et c'est corrigé :
+> - 🔴 **un ajout au RAG pouvait être partagé au labo sans accord** : la condition lisait « niveau vide =
+>   privé », alors qu'un niveau vide est celui du PROFIL, qui peut être l'unité. `when` reçoit
+>   désormais le compte, et peut rendre les arguments qu'un défaut remplirait : montrés, puis exécutés
+>   tels quels (`tool_api.held_args`) ;
+> - un booléen écrit en texte (« false ») valait vrai pour l'outil et faux pour la porte : une seule
+>   lecture, pour tous les outils (`decode_structured_args`) ;
+> - la cible CALCULÉE par l'outil (quels comptes, combien) est montrée, plus seulement ses arguments ;
+> - un « oui » qui arrive après 15 minutes se l'entend dire, et la demande dit son délai ; un bouton déjà
+>   répondu ne dit plus « rien n'a été exécuté » ; l'annulation se dit même quand le tour échoue, et un
+>   tour qui s'effondre après « oui » garde la trace de ce qui a été fait ;
+> - une action GARDÉE n'est plus comptée « exécutée » ni « réussie » (texte et icône ⏳), un échec
+>   accordé ne se dit plus deux fois ; les boutons reviennent au rechargement de la page ; l'API prend
+>   `approval`.
+>
+> ⏳ Restent : un geste réservé aux administrateurs demandé par un autre compte attend un accord qui
+> sera refusé ensuite (le refus est dit) ; le geste par l'abonnement Claude n'a pas encore été vu en
+> service.
 >
 > 🔄 **LA MARQUE est livrée le 2026-10-28** (étape 0 bis du §7.4) ; **l'approbation ne l'est pas.**
 > *(État du 2026-10-28 — l'approbation est livrée depuis, ci-dessus.)*

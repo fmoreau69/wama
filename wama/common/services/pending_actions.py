@@ -28,8 +28,8 @@ que l'écran ne montrait pas) :
      entier, « non » l'annule, toute autre demande l'annule et le dit. Un bouton porte le jeton de
      SON groupe : périmé, il n'exécute rien et n'annule rien.
 
-LE MAGASIN : le cache (aucune migration — même parti que la progression des files), `TTL_S` au
-plus ; la prise est atomique (`cache.add`) : deux « oui » simultanés n'exécutent qu'une fois.
+LE MAGASIN : le cache (aucune migration — même parti que la progression des files), `TTL_S` pour
+répondre, `KEPT_S` pour s'entendre dire qu'il est trop tard ; la prise est atomique (`cache.add`) : deux « oui » simultanés n'exécutent qu'une fois.
 """
 from __future__ import annotations
 
@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 #: Durée de garde d'un groupe d'actions (secondes) : au-delà, « oui » ne l'exécute plus.
 TTL_S = 15 * 60
+#: Le groupe reste LISIBLE plus longtemps : un « oui » tardif s'entend dire qu'il arrive trop tard, au
+#: lieu d'aller au modèle sans contexte (relecture du 2026-12-04).
+KEPT_S = 24 * 3600
 #: Un tour ne dure pas plus : son brouillon et sa marque de « dernier tour » s'effacent ensuite.
 TURN_TTL_S = 2 * 3600
 #: Actions gardées au plus dans un tour.
@@ -140,22 +143,25 @@ def _shown(value) -> str:
     return text if len(text) <= VALUE_CHARS else f"{text[:VALUE_CHARS]}… ({len(text)} caractères)"
 
 
-def summary_of(tool: str, args: dict, gesture: str = '') -> str:
+def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None) -> str:
     """Ce que l'utilisateur APPROUVE, en une ligne : le geste, PUIS les arguments exacts qui seront
     exécutés. Le geste seul (« Désinstaller le modèle ») laissait au modèle le soin de nommer la
-    cible — et sa phrase peut différer de ce qui part (relecture du 2026-12-03)."""
-    target = ' · '.join(f"{k} : {_shown(v)}" for k, v in (args or {}).items()
-                        if v not in (None, '', [], {}))
+    cible — et sa phrase peut différer de ce qui part (relecture du 2026-12-03). `found` : la cible
+    que l'outil a CALCULÉE (les comptes d'une unité, leur nombre), moins ce que disent les arguments."""
+    args = args or {}
+    told = {str(v) for v in args.values()}
+    shown = {**args, **{k: v for k, v in (found or {}).items() if str(v) not in told}}
+    target = ' · '.join(f"{k} : {_shown(v)}" for k, v in shown.items() if v not in (None, '', [], {}))
     return f"{gesture or tool} — {target}" if target else (gesture or tool)
 
 
 def hold(user, tool: str, args: dict, *, turn: str | None, relay: str = 'registry',
-         gesture: str = '') -> dict:
+         gesture: str = '', found: dict = None) -> dict:
     """GARDE l'action au brouillon du tour, sans l'exécuter, et rend ce que le modèle lit. `relay` :
     'registry' (la porte `execute_tool`) ou 'dev' (la surface de développement)."""
     from django.core.cache import cache
 
-    summary = summary_of(tool, args, gesture)
+    summary = summary_of(tool, args, gesture, found)
     if not _known(user) or not turn or turn == NO_TURN:
         return {'error': NOBODY_TO_ASK.format(what=summary)}
     action = {'tool': tool, 'args': dict(args or {}), 'relay': relay, 'summary': summary}
@@ -182,16 +188,20 @@ def gate(user, tool: str, args, run, *, turn: str | None, relay: str = 'registry
     args = _without_confirm(args)
     if relay == 'registry':
         from wama.accounts.permissions import tool_accessible
-        from wama.tool_api import TOOL_REGISTRY, effect_of, needs_approval, takes_confirm
+        from wama.tool_api import TOOL_REGISTRY, effect_of, held_args, takes_confirm
         # Un outil que le compte ne peut pas appeler n'attend aucun accord : la porte commune le
         # refuse tout de suite, en disant pourquoi.
-        if (needs_approval(tool, args) and not takes_confirm(TOOL_REGISTRY.get(tool))
-                and tool_accessible(user, tool)):
-            return hold(user, tool, args, turn=turn, relay=relay,
-                        gesture=(effect_of(tool) or {}).get('gesture') or '')
+        if not takes_confirm(TOOL_REGISTRY.get(tool)) and tool_accessible(user, tool):
+            held = held_args(tool, args, user)
+            if held is not None:
+                return hold(user, tool, held, turn=turn, relay=relay,
+                            gesture=(effect_of(tool) or {}).get('gesture') or '')
     result = run(args)
     if isinstance(result, dict) and result.get('awaiting_confirmation'):
-        return hold(user, tool, args, turn=turn, relay=relay, gesture=result.get('gesture') or '')
+        found = {k: v for k, v in result.items()
+                 if k not in ('error', 'awaiting_confirmation', 'gesture')}
+        return hold(user, tool, args, turn=turn, relay=relay, gesture=result.get('gesture') or '',
+                    found=found)
     return result
 
 
@@ -222,7 +232,7 @@ def arm(user, thread: str, turn: str | None) -> dict | None:
     if cache.get(_latest_key(user, thread)) != turn:
         return {'overtaken': True, 'actions': actions}
     group = {'token': uuid.uuid4().hex, 'actions': actions, 'at': time.time()}
-    cache.set(_group_key(user, thread), group, TTL_S)
+    cache.set(_group_key(user, thread), group, KEPT_S)
     return group
 
 
@@ -243,7 +253,8 @@ def notice(group: dict) -> str:
         return ("_Non exécuté (vous aviez envoyé un autre message entre-temps) :_\n"
                 + _lines(group['actions']))
     return ("⏳ **En attente de votre accord** — rien n'est fait tant que vous n'avez pas répondu "
-            f"« oui » (« non » ou toute autre demande l'annule) :\n{_lines(group['actions'])}")
+            f"« oui » dans les {TTL_S // 60} minutes (« non » ou toute autre demande l'annule) :\n"
+            f"{_lines(group['actions'])}")
 
 
 def public(group: dict | None) -> dict | None:
@@ -279,12 +290,37 @@ def waiting(user, thread: str) -> dict | None:
     return group
 
 
+def expired(user, thread: str) -> dict | None:
+    """Le groupe resté SANS réponse au-delà de `TTL_S`, retiré du magasin, ou None."""
+    from django.core.cache import cache
+    group = cache.get(_group_key(user, thread)) if _known(user) else None
+    if not group or time.time() - group.get('at', 0) <= TTL_S:
+        return None
+    cache.delete(_group_key(user, thread))
+    return group
+
+
+def late_note(group: dict) -> str:
+    return (f"_Trop tard : votre accord était attendu dans les {TTL_S // 60} minutes. Rien n'a été fait ; "
+            f"redemandez-le si vous le voulez toujours :_\n{_lines(group['actions'])}")
+
+
+def stale_button(token: str) -> str:
+    """Ce que lit l'utilisateur d'un bouton qui ne vaut plus. Une demande DÉJÀ RÉPONDUE (un autre
+    onglet, un message) a pu être exécutée : « rien n'a été exécuté » y serait faux."""
+    from django.core.cache import cache
+    if cache.get(f'assistant_answered:{token}'):
+        return ("Cette demande d'accord n'est plus en attente, elle a déjà reçu une réponse : ce clic "
+                "n'a rien ajouté. Le fil dit ce qui a été fait ou annulé.")
+    return "Cette demande d'accord n'est plus en attente : rien n'a été exécuté."
+
+
 def take(user, thread: str) -> dict | None:
     """PREND le groupe en attente : il ne servira plus, quoi que dise le message. Une seule prise
     réussit (`cache.add` sur son jeton), deux réponses simultanées n'exécutent donc qu'une fois."""
     from django.core.cache import cache
     group = waiting(user, thread)
-    if group is None or not cache.add(f"assistant_answered:{group['token']}", 1, TTL_S):
+    if group is None or not cache.add(f"assistant_answered:{group['token']}", 1, KEPT_S):
         return None
     cache.delete(_group_key(user, thread))
     return group

@@ -459,8 +459,9 @@ class RegistriesAccessTests(TestCase):
         # 2026-11-16 (Fabien) : the applications page too — each account manages its subscriptions
         # there.
         # 2026-11-29 : « Mes souvenirs » — the account validates its own private memory there (E1).
+        # 2026-12-04 : « Mon RAG » — what it entrusted to the recall, and what others share with it.
         self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog'),
-                          reverse('common:memories')}, set(own))
+                          reverse('common:memories'), reverse('common:rag')}, set(own))
         self.assertEqual(sorted(p.strip('/') for p in own), sorted(account_page_prefixes()))
         bricks, other = reverse('common:ui_bricks_catalog'), reverse('common:sources_catalog')
         visitor = self.client.get(bricks)
@@ -475,10 +476,6 @@ class RegistriesAccessTests(TestCase):
         self.assertEqual(200, self.client.get(bricks).status_code)
         self.assertEqual(200, self.client.get(reverse('common:apps_catalog')).status_code)
         self.assertNotEqual(200, self.client.get(other).status_code)
-
-    #: Pages of the account's OWN section that the policy of the Registries still closes — left to
-    #: a decision of Fabien (« Mon RAG », the twin of « Mes souvenirs »). Can only shrink.
-    OWN_PAGES_STILL_CLOSED = {'rag'}
 
     def test_what_the_account_menu_calls_its_own_is_opened_by_every_account(self):
         """A page the account menu files under what is the account's (`section='mine'`) is read by
@@ -495,9 +492,10 @@ class RegistriesAccessTests(TestCase):
         own = [p for p in account_pages() if p['section'] == 'mine' and p.get('url_name')]
         self.assertGreaterEqual(len(own), 5, 'too few pages: the test would measure nothing')
         closed = {p['key'] for p in own if refused_app(account, reverse(p['url_name']))}
-        self.assertEqual(self.OWN_PAGES_STILL_CLOSED, closed)
+        self.assertEqual(set(), closed)
         self.client.force_login(account)
-        self.assertEqual(200, self.client.get(reverse('common:memories')).status_code)
+        for page in ('common:memories', 'common:rag'):
+            self.assertEqual(200, self.client.get(reverse(page)).status_code, page)
 
     def test_an_ordinary_account_opens_the_edit_page_of_every_surface(self):
         """2026-11-16 (Fabien : « les utilisateurs simples doivent pouvoir accéder aux pages

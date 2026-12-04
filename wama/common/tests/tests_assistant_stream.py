@@ -666,6 +666,18 @@ class ApprovalButtonsTest(SimpleTestCase):
                      f"chat.{transport}('oui', null);")
             self.assertEqual('jeton7', ctx.eval('body.approval'), transport)
 
+    def test_a_reloaded_page_offers_the_buttons_again_and_marks_a_held_step(self):
+        ctx = self._chat()
+        ctx.eval("delete chat.toolSteps;")                  # la vraie, pas celle du faux
+        ctx.eval("chat.render([{type: 'assistant', content: 'Je supprime ?'},"
+                 " {type: 'approval', token: 'jeton7', actions: ['x']}]);")
+        self.assertEqual(1, ctx.eval('boxes().length'))
+        marks = ctx.eval(
+            "chat.toolSteps([{tool: 'a', ok: true, result: {awaiting_user_approval: true}},"
+            " {tool: 'b', ok: false, result: {done: false, reason: 'non'}}, {tool: 'c', ok: true,"
+            " result: {}}]).children.map(function (c) { return c.textContent.split(' ').pop(); }).join('|')")
+        self.assertEqual('⏳|❌|✅', marks)
+
     def test_no_held_action_no_button(self):
         ctx = self._chat()
         self._answer(ctx, 'blocking', "tool_steps: [{tool: 'list_my_items', result: {items: []}}]")

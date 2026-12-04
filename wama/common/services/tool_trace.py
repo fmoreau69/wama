@@ -61,6 +61,12 @@ def result_error(result) -> str:
     return ''
 
 
+def step_held(entry: dict) -> bool:
+    """L'étape attend-elle l'accord de l'utilisateur (`pending_actions.hold`) ? Ni faite, ni refusée."""
+    result = entry.get('result')
+    return isinstance(result, dict) and bool(result.get('awaiting_user_approval'))
+
+
 def step(tool: str, args, result, *, started: float | None = None, **extra) -> dict:
     """Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds]}` et ce
     que l'écrivain y ajoute (`automatic`, `sub_agents`…). `started` : l'instant `time.monotonic()`

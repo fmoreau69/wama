@@ -109,8 +109,9 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
     le déclare ; une lecture jamais. Sa valeur est le GESTE montré à l'utilisateur (« Installer la
     librairie ») — obligatoire pour un outil sans `confirm`, que la boucle garde avant l'appel ;
     `True` suffit à un outil qui nomme lui-même son geste dans son refus (`_unconfirmed`).
-    `when(args)` : l'accord dépend des ARGUMENTS — simuler une installation n'en demande pas, ranger
-    un document dans son propre RAG non plus, le partager si."""
+    `when(args, user)` : l'accord dépend de l'APPEL — simuler une installation n'en demande pas, ranger
+    un document dans son propre RAG non plus, le partager si. Il rend faux, vrai, ou les arguments
+    qu'un DÉFAUT DU COMPTE remplirait : ils sont alors montrés, et exécutés tels que montrés."""
     if effect not in TOOL_EFFECTS:
         raise ValueError(f"effet d'outil inconnu : {effect!r} (connus : {', '.join(TOOL_EFFECTS)})")
     if not sub_agent and not reason:
@@ -128,17 +129,33 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
     return mark
 
 
-def needs_approval(tool_name: str, args: dict = None) -> bool:
-    """Cet outil attend-il l'accord de l'utilisateur ? Sa marque le dit (`tool_effect(approval=…)`)
-    — avec `args`, pour CET appel (`when`) ; sans, « peut-il en demander un ? »."""
+def held_args(tool_name: str, args: dict, user=None) -> dict | None:
+    """Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
+    (`tool_effect(approval=…, when=…)`). Lus comme l'outil les lira (`decode_structured_args`)."""
     effect = effect_of(tool_name) or {}
+    if not effect.get('approval'):
+        return None
+    args = decode_structured_args(TOOL_REGISTRY.get(tool_name), args)
     when = effect.get('when')
-    return bool(effect.get('approval')) and (args is None or when is None or bool(when(args)))
+    verdict = True if when is None else when(args, user)
+    return {**args, **(verdict if isinstance(verdict, dict) else {})} if verdict else None
 
 
-def _shares_in_rag(args: dict) -> bool:
-    """Le niveau demandé sort-il du RAG PRIVÉ du compte (unité, projet) ? Vide = privé."""
-    return str(args.get('level') or 'user').strip().lower() not in ('user', 'private')
+def needs_approval(tool_name: str, args: dict = None, user=None) -> bool:
+    """Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
+    sans, « peut-il en demander un ? »."""
+    if args is None:
+        return bool((effect_of(tool_name) or {}).get('approval'))
+    return held_args(tool_name, args, user) is not None
+
+
+def _shares_in_rag(args: dict, user=None):
+    """Le niveau EFFECTIF sort-il du RAG privé du compte ? Un niveau vide est celui du profil
+    (`gesture_level`), qui peut être l'unité : lu « vide = privé », un ajout partait au labo sans
+    accord (relecture du 2026-12-04). Le niveau rempli est rendu, pour être montré."""
+    from wama.common.memory.index import gesture_level, parse_level
+    level, _unit = gesture_level(user, str(args.get('level') or ''), '')
+    return {'level': level} if parse_level(level)[0] != 'user' else False
 
 
 def takes_confirm(fn) -> bool:
@@ -2004,7 +2021,7 @@ def _library_action_answer(res: dict) -> dict:
 
 
 @tool_effect(WRITE, approval='Installer la librairie',
-             when=lambda args: not _truthy(args.get('simulate')))
+             when=lambda args, user: not args.get('simulate'))
 def install_library(user, key: str, simulate: bool = False) -> dict:
     """
     INSTALL a Python library of the WAMA library registry into the reference environment — the
@@ -2135,7 +2152,7 @@ def get_model_formats(user, model_key: str = '') -> dict:
 
 
 @tool_effect(WRITE, approval='Convertir le modèle et retirer sa source locale',
-             when=lambda args: _truthy(args.get('delete_source')))
+             when=lambda args, user: args.get('delete_source'))
 def convert_model_format(user, model_key: str, target_format: str = 'safetensors',
                          backup: bool = True, delete_source: bool = False) -> dict:
     """
@@ -5717,7 +5734,7 @@ def get_my_directory_data(user) -> dict:
 
 
 @tool_effect(WRITE, approval='Effacer des données de mon profil',
-             when=lambda args: bool(args.get('remove')))
+             when=lambda args, user: args.get('remove'))
 def set_my_directory_data(user, add: list = None, remove: list = None) -> dict:
     """
     Add to your own profile, or remove from it, data of the institution's directory. A removed
@@ -8325,7 +8342,8 @@ def decode_structured_args(fn, args: dict) -> dict:
     """Les arguments d'un outil dont la signature annonce un OBJET ou une LISTE (`dict`/`list`, le
     `type` que `input_schema_for` en dérive) et qu'un modèle a écrits en TEXTE JSON, décodés —
     le reste tel quel, un texte qui ne décode pas vers le type annoncé aussi (l'outil dit alors
-    lui-même ce qu'il attend).
+    lui-même ce qu'il attend). Un BOOLÉEN écrit en texte se lit par `_truthy` (2026-12-04) : pour
+    `bool()`, « false » est vrai — la source d'un modèle converti se retirait sans être demandée.
 
     Vécu le 2026-11-07 (ACE-Step par l'assistant) : `dev_run_role(args='{"catalog": "…"}')` au
     premier appel, refusé, corrigé au second — à chaque intégration. Le schéma disait `object` ;
@@ -8338,6 +8356,9 @@ def decode_structured_args(fn, args: dict) -> dict:
     for name, value in args.items():
         param = sig.parameters.get(name)
         expected = getattr(param, 'annotation', None) if param is not None else None
+        if expected is bool and isinstance(value, str):
+            out[name] = _truthy(value)
+            continue
         if expected not in (dict, list) or not isinstance(value, str):
             continue
         try:
