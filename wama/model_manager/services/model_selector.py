@@ -303,6 +303,7 @@ STAGE_LABELS = {
     'benchmark': 'banc tiers',
     'common_scale': 'banc tiers (échelle commune)',
     'percentile': 'rang centile des bancs',
+    'shared_scale': 'banc tiers (échelle la plus partagée)',
     'prior': 'a priori déclaré',
     'vram': 'taille seule, aucune note',
     'none': 'aucune note',
@@ -335,7 +336,7 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
     lot en a plusieurs (`_internal_values`)."""
     from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale,
-                                 orderable_value, scale_population_bounds,
+                                 most_shared_scale, orderable_value, scale_population_bounds,
                                  shared_percentile_values)
 
     def _family_score(m):
@@ -434,6 +435,15 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     ranked = stage(shared_percentile_values(batch), 'percentile', (0.0, 100.0))
     if ranked:
         return ranked
+
+    # Étage ÉCHELLE LA PLUS PARTAGÉE (2026-12-04) : des bancs différents et aucun rang centile, mais
+    # une échelle qui note plusieurs modèles du lot. Elle passe devant l'a priori déclaré : un
+    # modèle noté ailleurs ne fait plus perdre leur note aux autres (`most_shared_scale`).
+    shared_name, shared_values = most_shared_scale(batch)
+    ladder = stage(shared_values, 'shared_scale',
+                   scale_population_bounds(batch, shared_name) if shared_name else None)
+    if ladder:
+        return ladder
 
     rated = stage({id(m): m.quality_index for m in batch if m.quality_index is not None}, 'prior')
     if rated:
@@ -794,6 +804,7 @@ def select_model(
     downloaded_only: bool = True,
     vram_budget_gb: Optional[float] = None,
     candidates: Optional[List[str]] = None,
+    exclude: Optional[List[str]] = None,
     name_contains: Optional[str] = None,
     priority: Optional[List[str]] = None,
     availability_probe=None,
@@ -819,6 +830,8 @@ def select_model(
         downloaded_only: ne considérer que les modèles téléchargés.
         vram_budget_gb:  budget VRAM explicite ; si None, lecture de la VRAM libre live.
         candidates:      restreindre à une liste de model_key.
+        exclude:         les model_key à ÉCARTER — ceux qui viennent d'échouer sur cet élément
+                         (`auto_model.play_drawn_model`) : un modèle résident serait retiré d'office.
         name_contains:   sous-chaîne (model_key ou name), insensible à la casse.
         priority:        ordre de préférence (sous-chaînes de model_key/name). Si fourni,
                          DOMINE la VRAM : le 1er palier de priorité ayant des candidats
@@ -892,6 +905,8 @@ def select_model(
         qs = qs.filter(**_type_filter(model_type))
     if candidates:
         qs = qs.filter(model_key__in=candidates)
+    if exclude:
+        qs = qs.exclude(model_key__in=list(exclude))
 
     models = list(qs)
     if name_contains:

@@ -1327,7 +1327,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
         _revision(model, item_id, app_id, outcome, res, measures)
         _place_outputs(model, item_id)
-        _notify(item, label_app, nom, True, app_id=app_id)
+        # La notification nomme la CARD, pas le dernier process (2026-12-04 : « Reader — « Markdown »
+        # terminé », deux fois, pour deux images) ; sans nom à elle, ce que le process a rendu.
+        from wama.common.utils.batch_views import element_label
+        _notify(item, label_app, element_label(item) or nom, True, app_id=app_id)
     except LaunchSuperseded:
         # L'utilisateur a ARRÊTÉ ou RELANCÉ l'élément (`process_control.begin_processing`, après
         # confirmation) : ce lancement se retire sans rien écrire — le statut, les lignes et la

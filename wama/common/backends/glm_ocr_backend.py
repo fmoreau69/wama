@@ -13,6 +13,7 @@ No local model files or VRAM management required — Ollama handles everything.
 
 import base64
 import logging
+import re
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -21,21 +22,48 @@ from wama.common.utils.pdf_pages import pdf_page_images
 
 logger = logging.getLogger(__name__)
 
-def _image_to_b64(image_path: str) -> str:
-    """Read an image file and return its base64-encoded content.
+def _image_to_b64(image_path: str, max_side: int = 0) -> str:
+    """Read an image file and return its base64-encoded content — its longest side brought down to
+    `max_side` when the model's family declares one (0 = the file as it is).
 
     ⚠ Le décodeur d'Ollama ignore l'EXIF : l'image doit arriver DÉJÀ droite — c'est le rôle du
     contrat OCR, qui redresse le document avant tout `run` (`ocr_base._reads_upright`)."""
+    if max_side:
+        import io
+
+        from PIL import Image
+        with Image.open(image_path) as source:
+            if max(source.size) > max_side:
+                image = source.convert('RGB')
+                image.thumbnail((max_side, max_side), Image.LANCZOS)
+                buffer = io.BytesIO()
+                image.save(buffer, format='JPEG', quality=95)
+                return base64.b64encode(buffer.getvalue()).decode('utf-8')
     with open(image_path, 'rb') as fh:
         return base64.b64encode(fh.read()).decode('utf-8')
 
 
-def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None) -> str:
+#: En deçà, ce qu'un modèle arrêté a rendu n'est pas une lecture.
+MIN_KEPT_WORDS = 5
+#: Plafond de la réponse pour UNE page ; l'atteindre se DIT (`unfinished_pages`).
+PAGE_TOKENS = 4096
+
+
+def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None,
+               on_unfinished=None) -> str:
     """Le texte d'UNE image, par le modèle Ollama `model` — appel par le client COMMUN
     (`llm_utils.llm_chat`, fournisseur `ollama`), qui porte l'adresse de l'hôte et le proxy.
     Jusqu'au 2026-10-07 ce module tenait son propre client HTTP vers `/api/chat`.
-    `on_cut()` est appelé quand la lecture a été coupée au premier passage (pastille de la card)."""
+    `on_cut()` est appelé quand la lecture a été coupée au premier passage (pastille de la card),
+    `on_unfinished()` quand la réponse a atteint sa limite de longueur.
+
+    La CONSIGNE est celle de la FAMILLE (`model_registry.FAMILLES_OLLAMA[…]['reading']`, 2026-12-04) :
+    un modèle d'OCR est entraîné sur la sienne, et la nôtre, commune, faisait boucler PaddleOCR-VL
+    (470 % d'erreurs par caractère, 37 % avec `OCR:`, mesuré sur une note manuscrite). Sans
+    déclaration, la consigne commune."""
     from wama.common.utils.llm_utils import llm_chat
+    from wama.model_manager.services.model_registry import ollama_declaration
+    reading = ollama_declaration(model).get('reading') or {}
 
     lang_note = f" The document language is {language_hint}." if language_hint else ""
     prompt = (
@@ -44,10 +72,12 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
         f"{lang_note} "
         "Output only the extracted text, nothing else."
     )
-    text, error = llm_chat([{'role': 'user', 'content': prompt,
-                             'images': [_image_to_b64(image_path)]}],
-                           model=model, provider='ollama', num_predict=4096, think=False,
-                           timeout=180.0, temperature=0.0)
+    outcome = {}
+    text, error = llm_chat([{'role': 'user', 'content': reading.get('prompt', prompt),
+                             'images': [_image_to_b64(image_path, reading.get('max_side') or 0)]}],
+                           model=model, provider='ollama', num_predict=PAGE_TOKENS, think=False,
+                           timeout=180.0, temperature=reading.get('temperature', 0.0),
+                           top_p=reading.get('top_p'), outcome=outcome)
     # ⚠⚠ L'ÉCHEC N'EST PLUS AVALÉ (2026-10-12, card reader #1335). L'erreur était journalisée
     # puis la page rendait '' : un OCR EN ÉCHEC devenait un SUCCÈS à 0 caractère, et l'assistant,
     # interrogé sur le texte, ne pouvait que dire qu'il n'y en avait pas — l'utilisateur y a lu
@@ -55,11 +85,23 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
     # une note manuscrite de 1848×4000. ⚠ PAS de nouvel essai : échantillonné (0,2) ou découpé en
     # bandes, le modèle ne lève plus d'erreur mais rend le même paragraphe en boucle (mesuré) —
     # un faux succès pire que l'échec. Le remède est un AUTRE moteur, et l'erreur le dit.
+    from wama.common.backends.ocr_base import (is_degenerate_output, strip_stuck_tail,
+                                               trim_repetition, unwrap_format_fences)
+    from wama.common.backends.ocr_markup import markup_to_markdown
     if error:
-        raise RuntimeError(f"OCR {model} en échec : {error} — essayer un autre moteur.")
-    text = (text or '').strip()
-    from wama.common.backends.ocr_base import (is_degenerate_output, trim_repetition,
-                                               unwrap_format_fences)
+        # Ce qui est PERDU n'est que la fin (2026-12-04) : Ollama arrête un modèle qui ne sait pas
+        # s'arrêter, APRÈS qu'il a lu la page entière (mesuré sur glm-ocr, deux notes). Le texte déjà
+        # reçu est la lecture ; la pastille dit de la vérifier. Rien de lisible reçu : l'échec, dit.
+        kept = strip_stuck_tail(outcome.get('partial') or '')
+        if len(re.findall(r'\w{2,}', kept)) < MIN_KEPT_WORDS:
+            raise RuntimeError(f"OCR {model} en échec : {error} — essayer un autre moteur.")
+        logger.warning(f"[GlmOcr] {error} — la lecture reçue est gardée ({len(kept)} caractères) : "
+                       f"{image_path}")
+        text = kept
+    text, looped = (text or '').strip(), bool(error)
+    if outcome.get('cut'):
+        kept = strip_stuck_tail(text)
+        looped, text = kept != text, kept
     if is_degenerate_output(text):
         # Une boucle APRÈS une lecture juste est le cas mesuré : on garde le premier passage, et
         # on ne déclare l'échec que si ce qui reste tourne encore en boucle.
@@ -67,13 +109,18 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
         if trimmed:
             logger.warning(f"[GlmOcr] sortie en boucle coupée au premier passage "
                            f"({len(text)} caractères gardés) : {image_path}")
-            if on_cut and not is_degenerate_output(text):
-                on_cut()
+            looped = True
         if is_degenerate_output(text):
             raise RuntimeError(f"OCR {model} : la sortie tourne en boucle (le même passage "
                                f"répété) — le modèle ne lit pas ce document ; essayer un autre "
                                f"moteur.")
-    return unwrap_format_fences(text)
+    # La limite de longueur atteinte par une BOUCLE n'a rien retranché de la page : c'est la coupe qui
+    # se dit. Atteinte en lisant, elle a perdu la fin.
+    if looped and on_cut:
+        on_cut()
+    elif outcome.get('cut') and not looped and on_unfinished:
+        on_unfinished()
+    return markup_to_markdown(unwrap_format_fences(text))
 
 
 class GlmOcrBackend(OCRBackend):
@@ -110,13 +157,19 @@ class GlmOcrBackend(OCRBackend):
         du tirage « auto » de TOUTE app.
 
         ⚠ Jusqu'au 2026-10-10 : « Ollama répond ET sert GLM-OCR ». Ce backend sert TOUT modèle
-        OCR tenu par Ollama (le modèle arrive par sa clé, la consigne est commune) — PaddleOCR-VL,
+        OCR tenu par Ollama (le modèle arrive par sa clé, la consigne est celle de sa famille) — PaddleOCR-VL,
         Chandra, LightOnOCR… tirés du Hub en GGUF : sans GLM-OCR, tous auraient été grisés. La
         présence d'UN modèle est son `is_downloaded`, pas une propriété du backend. Sonde commune
         du démon : `ollama_host._MoteurOllama` (refus de connexion = éteint ; tout autre échec ne
         condamne pas)."""
         from wama.common.utils.ollama_host import _MoteurOllama
         return not _MoteurOllama.missing_packages()
+
+    @classmethod
+    def renders_structure(cls, key: str) -> bool:
+        from wama.common.utils.model_keys import model_id
+        from wama.model_manager.services.model_registry import ollama_declaration
+        return bool((ollama_declaration(model_id(key)).get('reading') or {}).get('structured'))
 
     def load(self, model: Optional[str] = None) -> bool:
         """Rien à charger ici : Ollama tient le modèle."""
@@ -198,7 +251,8 @@ class GlmOcrBackend(OCRBackend):
                     progress_callback(pct_start, msg)
 
                 text = _ocr_image(model, img_path, language,
-                                  on_cut=lambda page=i + 1: self.cut_pages.append(page))
+                                  on_cut=lambda page=i + 1: self.cut_pages.append(page),
+                                  on_unfinished=lambda page=i + 1: self.unfinished_pages.append(page))
                 texts.append(text)
                 if on_partial:
                     try:

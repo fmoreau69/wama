@@ -260,6 +260,33 @@ class TheCallSendsThemOnlyWhenSetTest(SimpleTestCase):
         self.assertNotIn('seed', sent)
         self.assertNotIn('top_p', sent)
 
+    def _streamed(self, *chunks, status=200):
+        """`ollama_chat(outcome=…)` over a daemon that answers these lines."""
+        import json
+        reply = mock.MagicMock(status_code=status, text='refused')
+        reply.__enter__.return_value = reply
+        reply.iter_lines.return_value = [json.dumps(c) for c in chunks]
+        client = mock.MagicMock()
+        client.__enter__.return_value.stream.return_value = reply
+        outcome = {}
+        with mock.patch('httpx.Client', return_value=client),                 mock.patch(MEASURE, side_effect=lambda name, call, keep_alive=None: call()):
+            answer = llm_utils.llm_chat([{'role': 'user', 'content': 'x'}], model='m',
+                                        provider='ollama', outcome=outcome)
+        return answer, outcome
+
+    def test_the_text_received_before_an_ollama_error_is_handed_over(self):
+        """2026-12-04: without the stream, the daemon answers its error alone and the page that the
+        model had read whole was lost."""
+        said = {'message': {'content': 'read '}}, {'message': {'content': 'text'}}
+        (text, error), outcome = self._streamed(*said, {'error': 'token repeat limit reached'})
+        self.assertEqual((None, {'partial': 'read text'}), (text, outcome))
+        self.assertIn('token repeat limit', error)
+        self.assertEqual((('read text', None), {}),
+                         self._streamed(*said, {'done': True, 'done_reason': 'stop'}))
+        self.assertEqual((('read text', None), {'cut': True}),
+                         self._streamed(*said, {'done': True, 'done_reason': 'length'}))
+        self.assertIn('500', self._streamed(status=500)[0][1])
+
     def _cloud_kwargs(self, provider, compatible):
         reply = mock.Mock()
         reply.choices = [mock.Mock(message=mock.Mock(content='ok', tool_calls=None))]

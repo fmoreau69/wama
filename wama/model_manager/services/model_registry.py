@@ -52,10 +52,14 @@ FAMILLES_OLLAMA = {
     # 2026-10-10 (décision de Fabien : « ajouter les meilleurs ») — OCR documentaires servis par
     # Ollama depuis leur GGUF du Hub (`hf.co/<org>/<dépôt>`, `prospector.spec_for_choice`) : la
     # famille se lit sur le NOM DU DÉPÔT (`_ollama_family`), quel que soit le publieur du GGUF.
-    # Le seul réglage lu est la langue (consigne commune de `GlmOcrBackend`).
-    'paddleocr-vl':   {'task': 'ocr', 'params': ['language']},
-    'chandra-ocr':    {'task': 'ocr', 'params': ['language']},
-    'lightonocr':     {'task': 'ocr', 'params': ['language']},
+    # `reading` (2026-12-04) : ce que la FICHE du modèle demande à qui l'appelle — sa consigne
+    # (`prompt`, '' = aucune), le plus grand côté de l'image (`max_side`), l'échantillonnage. Lu par
+    # `glm_ocr_backend._ocr_image`. Un modèle dont la consigne est figée ne lit PAS la langue.
+    # `structured` : il rend la mise en page (titres, tableaux, ratures) — le Reader ne la refait pas.
+    'paddleocr-vl':   {'task': 'ocr', 'params': [], 'reading': {'prompt': 'OCR:'}},
+    'chandra-ocr':    {'task': 'ocr', 'params': ['language'], 'reading': {'structured': True}},
+    'lightonocr':     {'task': 'ocr', 'params': [], 'reading': {
+        'prompt': '', 'max_side': 2048, 'temperature': 0.2, 'top_p': 0.9, 'structured': True}},
     'dots.mocr':      {'task': 'ocr', 'params': ['language']},
 }
 
@@ -79,6 +83,13 @@ def _ollama_family(name: str) -> str:
     d'une quantification ne dit rien du modèle, son nom de dépôt si."""
     base = (name or '').split(':')[0].lower()
     return base.rsplit('/', 1)[-1] if base.startswith('hf.co/') else base
+
+
+def ollama_declaration(name: str) -> dict:
+    """Ce que `FAMILLES_OLLAMA` déclare du modèle `name`, {} hors de toute famille déclarée."""
+    family = _ollama_family(name)
+    return next((declared for prefix, declared in FAMILLES_OLLAMA.items()
+                 if family and family.startswith(prefix)), {})
 
 
 def transformers_class_known(class_name) -> bool:
@@ -3362,9 +3373,7 @@ class ModelRegistry:
         # ⚠ Lue AVANT les entrées depuis le 2026-10-07 : elle était appliquée APRÈS, si bien que
         # `glm-ocr` devenait `ocr` en gardant les entrées d'un modèle de CHAT
         # (`inputs_required: ['prompt']`, modalité `text`) — un OCR qui ne prend pas de page.
-        declaration = next((d for prefix, d in FAMILLES_OLLAMA.items()
-                            if nom_modele and _ollama_family(nom_modele).startswith(prefix)),
-                           {})
+        declaration = ollama_declaration(nom_modele)
         task = declaration.get('task') or task
         # Modalités et entrées : ce que la tâche IMPLIQUE (`TASK_DEFAULT_INPUTS`, la table
         # commune à toutes les découvertes depuis le 2026-09-19), puis ce que le modèle

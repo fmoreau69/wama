@@ -186,6 +186,91 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
             self.assertEqual([], engine.cut_pages, 'a clean reading forgets the last cut')
         self.assertIn('(pages 1, 3)', loop_cut_notice([3, 1, 1])['title'])
 
+    def _ask(self, model, text='page', error=None, outcome=None):
+        """The reading of one page by `model`, and what was asked of Ollama."""
+        from unittest import mock
+
+        from wama.common.backends import glm_ocr_backend
+        asked, events = {}, []
+
+        def fake_chat(messages, **kwargs):
+            asked.update(kwargs, prompt=messages[0]['content'])
+            kwargs['outcome'].update(outcome or {})
+            return text, error
+        with mock.patch.object(glm_ocr_backend, '_image_to_b64',
+                               side_effect=lambda path, side=0: asked.update(side=side) or 'AAAA'), \
+                mock.patch('wama.common.utils.llm_utils.llm_chat', side_effect=fake_chat):
+            result = glm_ocr_backend._ocr_image(
+                model, '/x.jpg', 'fr', on_cut=lambda: events.append('cut'),
+                on_unfinished=lambda: events.append('unfinished'))
+        return result, asked, events
+
+    def test_the_text_received_before_the_error_is_the_reading(self):
+        """2026-12-04, two handwritten notes: glm-ocr had read the WHOLE page, then did not stop;
+        Ollama answered « token repeat limit reached » and the reading was thrown away."""
+        reading = 'Réunion du mardi\n- prévoir la salle\n- relire le rapport'
+        result, _, events = self._ask('glm-ocr:latest', None, 'Ollama : token repeat limit reached',
+                                      {'partial': reading + '\n```\n' * 30})
+        self.assertEqual((reading, ['cut']), (result, events), 'kept, and said on the card')
+        with self.assertRaisesRegex(RuntimeError, 'token repeat limit'):
+            self._ask('glm-ocr:latest', None, 'Ollama : token repeat limit reached',
+                      {'partial': 'le ' * 400})
+
+    def test_a_page_that_reaches_the_length_limit_is_said(self):
+        self.assertEqual(['unfinished'], self._ask('glm-ocr:latest', outcome={'cut': True})[2])
+        self.assertEqual([], self._ask('glm-ocr:latest')[2])
+        looped = self._ask('glm-ocr:latest', 'Une ligne lue\n' + '```\n' * 40, outcome={'cut': True})
+        self.assertEqual(('Une ligne lue', ['cut']), (looped[0], looped[2]),
+                         'reached by looping, the limit took nothing from the page')
+
+    def test_each_family_is_asked_in_its_own_words(self):
+        """One prompt for every engine made PaddleOCR-VL loop (470 % errors, 37 % with its own)."""
+        paddle = self._ask('hf.co/org/PaddleOCR-VL-1.6-GGUF:Q8_0')[1]
+        light = self._ask('hf.co/org/LightOnOCR-3-4B-GGUF:Q6_K')[1]
+        default = self._ask('glm-ocr:latest')[1]
+        self.assertEqual(('OCR:', 0, 0.0), (paddle['prompt'], paddle['side'], paddle['temperature']))
+        self.assertEqual(('', 2048, 0.2, 0.9), tuple(light[k] for k in ('prompt', 'side', 'temperature',
+                                                                       'top_p')))
+        self.assertIn('fr', default['prompt'])
+
+    def test_only_a_family_that_reads_the_language_says_so(self):
+        from wama.model_manager.services.model_registry import FAMILLES_OLLAMA
+        for family, declared in FAMILLES_OLLAMA.items():
+            if declared.get('task') == 'ocr':
+                asked = self._ask(family + ':latest')[1]['prompt']
+                with self.subTest(family=family):
+                    self.assertEqual('fr' in asked.replace('from', ''),
+                                     'language' in (declared.get('params') or ()))
+
+    def test_a_page_rendered_as_html_becomes_markdown_with_its_struck_out_words(self):
+        page = ('<div data-bbox="1 2 3 4" data-label="Title"><h2>Points</h2></div>\n'
+                '<div data-label="Text"><p>le <del>lundi</del> mardi<br/>à <b>neuf</b> heures</p></div>\n'
+                '<div data-label="List"><ul><li>un</li><li>deux<ul><li>bis</li></ul></li></ul></div>\n'
+                '<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>x|y</td></tr></table>')
+        self.assertEqual('## Points\n\nle ~~lundi~~ mardi\nà **neuf** heures\n\n- un\n- deux\n  - bis'
+                         '\n\n| A | B |\n| --- | --- |\n| 1 | x\\|y |',
+                         self._ask('chandra-ocr:latest', page)[0])
+        mixed = 'Un titre\n<table><tr><td>1</td></tr></table>\nla suite'
+        self.assertEqual(mixed, self._ask('chandra-ocr:latest', mixed)[0], 'a Markdown page is kept')
+
+    def test_a_thumbnail_is_said_and_a_real_page_or_a_cropped_line_is_not(self):
+        import tempfile
+
+        from PIL import Image
+        from wama.common.backends.ocr_base import reading_notices, small_image_size
+        with tempfile.TemporaryDirectory() as folder:
+            sizes = {}
+            for size in ((355, 768), (1240, 1754), (900, 60)):
+                path = str(Path(folder) / f'{size[0]}.png')
+                Image.new('RGB', size, 'white').save(path)
+                sizes[size] = small_image_size(path)
+        self.assertEqual({(355, 768): (355, 768), (1240, 1754): None, (900, 60): None}, sizes)
+        from types import SimpleNamespace
+        notices = reading_notices(SimpleNamespace(cut_pages=[2], unfinished_pages=[3],
+                                                  small_image=(355, 768)))
+        self.assertEqual(['ocr_loop_cut', 'ocr_length_cut', 'ocr_small_image'],
+                         [n['key'] for n in notices])
+
     def test_a_code_block_of_the_page_is_kept(self):
         """Contre-épreuve : un bloc de CODE annoncé peut rendre la structure d'une page imprimée."""
         page = "Exemple :\n```python\nprint('x')\n```\nFin."

@@ -417,6 +417,47 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     return select_model_id(source, requested=AUTO, fallback=fallback, **domain)
 
 
+#: Moteurs essayés au plus pour un élément en « auto » : le premier tiré et deux suivants.
+MAX_DRAWN_MODELS = 3
+
+
+def play_drawn_model(draw, play, console=None):
+    """Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
+
+    `draw(failed)` → la clé tirée en écartant `failed` (`resolve_model_choice(exclude=failed)`), ou
+    vide ; `play(key)` → le résultat du process. Rend ce que `play` rend.
+
+    2026-12-04 : « auto » tirait glm-ocr, qui échouait sur une note manuscrite, et la card s'arrêtait
+    là — pendant que trois autres moteurs installés la lisaient. L'utilisateur avait laissé WAMA
+    choisir : c'est à WAMA d'essayer le suivant, et de le DIRE. ⚠ Jamais pour un modèle que
+    l'utilisateur a choisi lui-même : celui-là échoue en le disant.
+
+    Une attente (`ServiceNotReady`), la durée maximale et un arrêt demandé ne sont pas des échecs du
+    modèle : ils remontent. Quand tous échouent, l'erreur rendue est celle du PREMIER — le modèle que
+    WAMA tenait pour le meilleur —, suivie du nom des autres."""
+    from wama.common.utils.task_skeleton import ServiceNotReady, TaskTimeLimitExceeded
+    failed, first = [], None
+    while True:
+        key = draw(list(failed)) if len(failed) < MAX_DRAWN_MODELS else None
+        if not key or key in failed:
+            if first is None:
+                raise RuntimeError("Aucun modèle installé ne convient à cet élément.")
+            if len(failed) > 1:
+                raise RuntimeError(f"{first} (essayés aussi, en échec : "
+                                   f"{', '.join(failed[1:])})") from first
+            raise first
+        try:
+            return play(key)
+        except (ServiceNotReady, TaskTimeLimitExceeded):
+            raise
+        except Exception as exc:
+            first = first or exc
+            failed.append(key)
+            logger.warning("[auto_model] %s en échec, modèle suivant : %s", key, exc)
+            if console:
+                console(f"« {key} » a échoué ({exc}) — essai du modèle suivant.", level='warning')
+
+
 def model_for_task(task: str, requested=None, item=None, **refinements) -> str:
     """Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
     la card DÉSIGNE pour ce process (`requested`, son réglage de modèle), sinon le tirage du

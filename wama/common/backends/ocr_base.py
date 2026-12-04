@@ -249,6 +249,64 @@ def loop_cut_notice(pages) -> dict:
                      f"gardée. Si le texte semble incomplet, relancez avec un autre moteur."}
 
 
+def length_cut_notice(pages) -> dict:
+    """La REMARQUE d'une page que le modèle n'a pas finie : sa réponse a atteint la limite de longueur
+    (2026-12-04). La suite de la page manque, et rien d'autre ne le dirait."""
+    pages = sorted({int(p) for p in pages or ()})
+    return {'key': 'ocr_length_cut', 'label': 'Lecture incomplète', 'icon': 'fa-scissors',
+            'title': f"La réponse du moteur a atteint sa limite de longueur"
+                     f" (page{'s' if len(pages) > 1 else ''} {', '.join(map(str, pages))}) : la fin "
+                     f"de la page manque. Relancez avec un autre moteur."}
+
+
+#: En deçà, une image de PAGE est une vignette : mesuré le 2026-12-04, deux photos de notes de
+#: 4000×1848 arrivées en 355×768 — le moteur y lisait mal et bouclait, et rien ne le disait.
+SMALL_PAGE_PIXELS = 600_000
+#: Sous cette largeur ou cette hauteur, ce n'est pas une page mais une ligne découpée : rien à dire.
+SMALL_PAGE_MIN_SIDE = 250
+
+
+def small_image_size(path: str):
+    """`(largeur, hauteur)` d'une image trop petite pour une page, None sinon (ou pour un PDF)."""
+    if Path(path).suffix.lower() == '.pdf':
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            width, height = image.size
+    except Exception:
+        return None
+    small = width * height < SMALL_PAGE_PIXELS and min(width, height) >= SMALL_PAGE_MIN_SIDE
+    return (width, height) if small else None
+
+
+def small_image_notice(size) -> dict:
+    return {'key': 'ocr_small_image', 'label': 'Image petite', 'icon': 'fa-compress',
+            'title': f"Cette image ne fait que {size[0]}×{size[1]} pixels, sans doute une vignette : "
+                     f"la lecture risque d'être mauvaise. Déposez la photo d'origine si vous l'avez."}
+
+
+def reading_notices(engine) -> list:
+    """TOUT ce que la dernière lecture d'un moteur a à dire sur la card — ce que sa glu rend au
+    squelette (`notices`)."""
+    cut, unfinished = (list(getattr(engine, name, None) or ())
+                       for name in ('cut_pages', 'unfinished_pages'))
+    small = getattr(engine, 'small_image', None)
+    return ([loop_cut_notice(cut)] if cut else []) + (
+        [length_cut_notice(unfinished)] if unfinished else []) + (
+        [small_image_notice(small)] if small else [])
+
+
+#: Un motif court répété jusqu'à la coupe, en FIN de sortie : ce sur quoi un modèle tourne quand il ne
+#: sait pas s'arrêter (« ``` ``` ``` », « 20 20 20 »). Le texte d'avant est la lecture.
+_STUCK_TAIL = re.compile(r'(\S{1,24}\s*?)(?:\s*\1){7,}\s*$')
+
+
+def strip_stuck_tail(text: str) -> str:
+    """La sortie sans le motif sur lequel le modèle est resté bloqué."""
+    return _STUCK_TAIL.sub('', text or '').rstrip()
+
+
 #: Une balise de bloc qui annonce du TEXTE (« ```markdown », « ```text ») : un modèle de vision
 #: l'ajoute par habitude de format, aucune page ne la porte à l'encre. Un bloc de CODE annoncé
 #: (« ```python ») est gardé — il peut rendre la structure d'une page imprimée.
@@ -292,6 +350,7 @@ def _reads_upright(run):
     @functools.wraps(run)
     def wrapper(self, work_file, *args, **kwargs):
         from wama.common.utils.work_dir import work_dir
+        self.unfinished_pages, self.small_image = [], small_image_size(work_file)
         with work_dir('ocr_upright') as folder:
             return run(self, upright_document(work_file, str(folder)), *args, **kwargs)
     return wrapper
@@ -304,6 +363,17 @@ class OCRBackend(BaseModelBackend):
     #: lors du DERNIER `run` — remis à vide au début de chaque `run` d'un moteur qui coupe, lu par l'appelant après lui
     #: (`loop_cut_notice`). Un moteur qui ne coupe jamais n'a rien à faire.
     cut_pages: tuple = ()
+
+    @classmethod
+    def renders_structure(cls, key: str) -> bool:
+        """Le modèle `key` rend-il la MISE EN PAGE (titres, tableaux, ratures) et pas le seul texte ?
+        Sa lecture n'a alors pas à être remise en forme par un modèle qui ne voit pas la page."""
+        return False
+
+    #: Pages dont la réponse a atteint la limite de longueur : la fin manque (`length_cut_notice`).
+    unfinished_pages: tuple = ()
+    #: La taille de l'image lue quand c'est une vignette (`small_image_size`), posée par le contrat.
+    small_image: Optional[tuple] = None
 
     #: Le classifieur que le redressement charge (`_orientation_backend`) : demandé à la route
     #: avec le moteur, quel que soit l'appelant (2026-11-10 — la glu du Reader le demandait seule).

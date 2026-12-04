@@ -47,7 +47,7 @@ def _count_pdf_pages(file_path: str) -> int:
     return 0
 
 
-def _select_best_backend(item=None) -> str:
+def _select_best_backend(item=None, failed=()) -> str:
     """Choisit le moteur OCR — la CLÉ de catalogue — par la brique COMMUNE de tirage
     (`resolve_model_choice`, celle des autres apps), sur le domaine que le schéma DÉCLARE
     (`params.py`, `utils/model_config.OCR_SPEC`).
@@ -69,6 +69,8 @@ def _select_best_backend(item=None) -> str:
     avec le `vram_gb` déclaré par olmOCR au catalogue : les deux pouvaient diverger
     silencieusement.
 
+    `failed` (2026-12-04) : les moteurs qui viennent d'échouer sur cette page, écartés du tirage.
+
     Le REPLI reste intégral : catalogue vide ou injoignable → docTR, sur CPU, toujours
     disponible (`OCR_FALLBACK`). Une app ne doit jamais devenir intraitable parce que le
     catalogue n'a pas été synchronisé.
@@ -78,7 +80,7 @@ def _select_best_backend(item=None) -> str:
     return resolve_model_choice(
         AUTO, app_id='reader', item=item,
         # `prefer_loaded` : réutiliser un moteur déjà RÉSIDENT (olmOCR, ~10 min de chargement).
-        prefer_loaded=True, downloaded_only=True,
+        prefer_loaded=True, downloaded_only=True, exclude=list(failed) or None,
         fallback=OCR_FALLBACK) or OCR_FALLBACK
 
 
@@ -113,7 +115,8 @@ def _try_direct_extraction(file_path: str) -> str:
 
 
 def _extract_natural_text(text: str) -> str:
-    """Extract natural_text from olmOCR JSON output, or return text as-is."""
+    """Extract natural_text from olmOCR JSON output, or return text as-is — a page rendered as HTML
+    by its engine (a card read before 2026-12-04) becomes the Markdown it would be today."""
     if not text:
         return text
     stripped = text.strip()
@@ -124,7 +127,8 @@ def _extract_natural_text(text: str) -> str:
                 return data['natural_text']
         except Exception:
             pass
-    return text
+    from wama.common.backends.ocr_markup import markup_to_markdown
+    return markup_to_markdown(text)
 
 
 def _format_as_markdown(text: str, language: str = '', model: str = '',
@@ -239,16 +243,9 @@ def _read(item, ctx):
                 }
 
         # Le modèle : sa CLÉ de catalogue (route F4b ⑤, 2026-10-07), tirée si « auto ».
-        from wama.common.utils.auto_model import is_auto
-        backend = item.backend
-        if not backend or is_auto(backend):
-            backend = _select_best_backend(item)
-            from wama.common.utils.auto_model import quality_intent_of
-            ctx.console(f"[Reader] Backend auto-sélectionné : {backend} "
-                        f"(curseur qualité {quality_intent_of(item, 'reader')}/100)")
-
-        ctx.progress(5, f"Backend : {backend}")
-        ctx.ensure_model(backend)          # absent : la route l'installe, la tâche attend
+        # « auto » : si le moteur tiré échoue sur cette page, le SUIVANT la lit (2026-12-04) ; un
+        # moteur choisi par l'utilisateur échoue en le disant.
+        from wama.common.utils.auto_model import is_auto, play_drawn_model, quality_intent_of
 
         # Aperçu « PENDANT » (brique COMMUNE preview_utils, servi par `?side=during`) :
         # le texte OCR se CONSTRUIT page à page dans l'inspecteur (olmocr/glm). Best-effort.
@@ -266,17 +263,30 @@ def _read(item, ctx):
         # Le document arrive redressé par le CONTRAT OCR (`ocr_base._reads_upright`), et le
         # classifieur qu'il charge a été demandé à la route avec le moteur, plus haut
         # (`OCRBackend.OPTIONAL_MODELS`, 2026-11-10 : la glu faisait les deux, une jumelle aucun).
-        engine = backend_instance_for_key(backend, user=item.user)
-        raw_text = run_contract(engine, work_file=item.input_file.path, mode=item.mode,
-                                language=item.language, progress_callback=ctx.progress,
-                                on_partial=_partial)
+        def _play(key):
+            ctx.progress(5, f"Backend : {key}")
+            ctx.ensure_model(key)          # absent : la route l'installe, la tâche attend
+            engine = backend_instance_for_key(key, user=item.user)
+            return key, engine, run_contract(
+                engine, work_file=item.input_file.path, mode=item.mode, language=item.language,
+                progress_callback=ctx.progress, on_partial=_partial)
+
+        def _draw(failed):
+            key = _select_best_backend(item, failed)
+            ctx.console(f"[Reader] Backend auto-sélectionné : {key} "
+                        f"(curseur qualité {quality_intent_of(item, 'reader')}/100)")
+            return key
+
+        if not item.backend or is_auto(item.backend):
+            backend, engine, raw_text = play_drawn_model(_draw, _play, console=ctx.console)
+        else:
+            backend, engine, raw_text = _play(item.backend)
 
         result_text = _extract_natural_text(raw_text)
-        # Une lecture coupée au premier passage (boucle du moteur) se DIT sur la card : la coupe
-        # peut se tromper, l'utilisateur doit savoir qu'il faut vérifier (2026-10-29).
-        from wama.common.backends.ocr_base import loop_cut_notice
-        cut_pages = list(getattr(engine, 'cut_pages', None) or ())
-        notices = [loop_cut_notice(cut_pages)] if cut_pages else []
+        # Ce que la lecture a à dire se DIT sur la card : coupée au premier passage (2026-10-29),
+        # incomplète, ou faite sur une image trop petite (2026-12-04).
+        from wama.common.backends.ocr_base import reading_notices
+        notices = reading_notices(engine)
 
         # La mise en forme Markdown est le process `format` (2026-10-13) : ici, le texte LU.
         clear_partial('reader', item.pk)   # la face SORTIE prend le relais
@@ -523,6 +533,11 @@ def _format(item, ctx):
     text = _extract_natural_text(item.raw_result or '')
     if not (text or '').strip():
         return {'label': 'rien à mettre en forme'}
+    if _renders_structure(item.used_backend):
+        # Le moteur a rendu la mise en page qu'il VOIT ; un modèle qui ne voit que le texte ne peut
+        # que l'abîmer (2026-12-04 : les mots RATURÉS d'une note devenus du **gras**).
+        return {'fields': {'result_text': text}, 'label': 'mise en page du moteur, gardée',
+                'output_fingerprint': _fingerprint(text)}
     from wama.common.utils.llm_utils import ollama_catalog_key
     model, provider = _llm(item)
     ctx.progress(10, "Mise en forme…")
@@ -532,6 +547,15 @@ def _format(item, ctx):
     return {'fields': {'result_text': result}, 'label': 'Markdown',
             'models': [ollama_catalog_key(model)] if provider == 'ollama' else [],
             'output_fingerprint': _fingerprint(result), 'eta': format_eta(item)[:3]}
+
+
+def _renders_structure(key: str) -> bool:
+    """Le moteur `key` rend-il lui-même la mise en page (`OCRBackend.renders_structure`) ?"""
+    from wama.common.backends.manager import backend_for_key
+    try:
+        return bool(backend_for_key(key).renders_structure(key))
+    except Exception:
+        return False
 
 
 def _analyze(item, ctx):

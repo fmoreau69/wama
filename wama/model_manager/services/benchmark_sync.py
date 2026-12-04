@@ -1322,6 +1322,40 @@ def benchmarks_comparable(pool) -> bool:
             and all(getattr(m, 'benchmark_index', None) is not None for m in batch))
 
 
+def _carried_scales(m) -> list:
+    """`[(échelle, valeur, sens)]` : toutes les échelles qui notent un modèle, sa priorité d'abord."""
+    meta = getattr(m, 'benchmark_meta', None) or {}
+    return [(e.get('scale'), e.get('value'), e.get('direction') or 'higher')
+            for e in meta.get('scales') or [] if e.get('value') is not None]
+
+
+def most_shared_scale(pool) -> tuple:
+    """`(échelle, valeurs ordonnables)` de l'échelle qui note le PLUS de modèles du lot — au moins
+    deux, et plus que toute autre ; `(None, {})` sinon (à égalité, rien ne dit laquelle croire).
+
+    Le dernier étage de banc (2026-12-04) : ni échelle unique, ni échelle commune, ni rang centile.
+    Mesuré sur l'OCR : chandra, olmOCR et glm-ocr notés par olmOCR-bench, PaddleOCR-VL par un autre
+    banc. Installer ce quatrième modèle retirait leur note aux trois premiers, le tirage retombait
+    sur l'a priori, et « auto » changeait de modèle (chandra → glm-ocr) sans que rien ne le dise.
+    Les modèles que cette échelle ne note pas sont « sans note » : `unrated_verdicts` les juge."""
+    found = {}
+    for m in pool:
+        entries = _carried_scales(m)
+        if not entries and getattr(m, 'benchmark_index', None) is not None:
+            meta = getattr(m, 'benchmark_meta', None) or {}
+            if meta.get('scale'):
+                entries = [(meta['scale'], m.benchmark_index, meta.get('direction') or 'higher')]
+        for scale, value, direction in entries:
+            found.setdefault((scale, direction), {})[id(m)] = (
+                -float(value) if direction == 'lower' else float(value))
+    ranked = sorted(found.items(), key=lambda entry: len(entry[1]), reverse=True)
+    if not ranked or len(ranked[0][1]) < 2 or (len(ranked) > 1
+                                               and len(ranked[1][1]) == len(ranked[0][1])):
+        return None, {}
+    (scale, _direction), values = ranked[0]
+    return scale, values
+
+
 def common_scale_values(pool) -> dict:
     """`{id(m): valeur ordonnable}` sur la première échelle (priorité des sources) que TOUT le lot
     porte — `{}` s'il n'y en a aucune, ou moins de deux modèles.
@@ -1343,15 +1377,10 @@ def common_scale(pool) -> tuple:
     if len(batch) < 2:
         return None, None, {}
 
-    def carried(m):
-        meta = getattr(m, 'benchmark_meta', None) or {}
-        return [(e.get('scale'), e.get('value'), e.get('direction') or 'higher')
-                for e in meta.get('scales') or [] if e.get('value') is not None]
-
-    for scale, _value, direction in carried(batch[0]):
+    for scale, _value, direction in _carried_scales(batch[0]):
         values = {}
         for m in batch:
-            hit = next((v for s, v, d in carried(m) if s == scale and d == direction), None)
+            hit = next((v for s, v, d in _carried_scales(m) if s == scale and d == direction), None)
             if hit is None:
                 break
             values[id(m)] = -float(hit) if direction == 'lower' else float(hit)

@@ -8679,8 +8679,62 @@ def relay_quality_intent(user, tool_name: str, result: dict) -> dict:
 _LEGACY_QUEUED = 'QUEUED'
 
 
-def relay_next_step(tool_name: str, result: dict) -> dict:
-    """Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement.
+def _never_launched(app: str, batch) -> list:
+    """Les ids des éléments d'un lot que PERSONNE n'a lancés : encore au dépôt. Un élément qui
+    attend des ressources est lancé ; « en cours » est posé avant l'envoi (`begin_processing`)."""
+    from django.utils.module_loading import import_string
+
+    from wama.common.models import JOB_PENDING, normalize_job_status
+    from wama.common.utils.batch_common import batch_elements
+    from wama.common.utils.state_presentation import DRAFT
+    spec = TRIAD_SPECS.get(app)
+    if batch is None or spec is None:
+        return []
+    return [item.pk for item in batch_elements(batch, import_string(spec['model']))
+            if normalize_job_status(getattr(item, 'status', '')) in (JOB_PENDING, DRAFT)]
+
+
+def _relay_batch_left_behind(tool_name: str, args, result: dict) -> dict:
+    """Dit au modèle que des éléments d'un LOT n'ont jamais été lancés — après une fusion, et après
+    le lancement d'UN élément dont les voisins attendent au dépôt.
+
+    Le défaut mesuré (2026-12-04, fil web n° 46) : deux images réunies en lot, `start_reader` sur la
+    première, le tour coupé avant la seconde ; puis, deux tours de suite, « la seconde suivra juste
+    derrière ». Rien ne la lançait, et `merge_items_into_batch` ne nommait aucun geste."""
+    from django.utils.module_loading import import_string
+
+    from wama.common.utils.batch_common import batch_model_for, batch_of
+    try:
+        if tool_name == 'merge_items_into_batch':
+            app, batch_id = result.get('app'), result.get('batch_id')
+            model = import_string(TRIAD_SPECS[app]['model'])
+            batch = batch_model_for(model).objects.filter(pk=batch_id).first()
+            waiting = _never_launched(app, batch)
+        else:
+            items = items_of_step(tool_name, args or {}, result)
+            if len(items) != 1:
+                return result
+            (app, pk), = items
+            item = import_string(TRIAD_SPECS[app]['model']).objects.filter(pk=pk).first()
+            batch = batch_of(item) if item is not None else None
+            waiting = [i for i in _never_launched(app, batch) if i != item.pk] if batch else []
+    except Exception:
+        logger.debug('[tool_api] lot de %s illisible', tool_name, exc_info=True)
+        return result
+    if not waiting:
+        return result
+    result['not_launched'] = waiting
+    result['next_step'] = 'launch_batch'
+    result['next_step_hint'] = (
+        f"Élément(s) {', '.join(map(str, waiting))} du lot {batch.pk} : jamais lancé(s), et rien ne "
+        f"les lancera tout seul. `launch_batch(app='{app}', batch_id={batch.pk})` lance le lot "
+        f"entier. N'annonce jamais qu'un élément « suivra » ou « partira automatiquement ».")
+    return result
+
+
+def relay_next_step(tool_name: str, result: dict, args: dict = None) -> dict:
+    """Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement — et qu'un lot a des
+    éléments que personne n'a lancés (`_relay_batch_left_behind`, `args` = ceux de l'appel).
 
     ⚠⚠ LE DÉFAUT MESURÉ (2026-09-23, conversation Discord #11 du 22/09). Le modèle a appelé
     `add_to_anonymizer`, a lu `{"status": "queued"}` et a annoncé « la tâche a été lancée »,
@@ -8696,6 +8750,8 @@ def relay_next_step(tool_name: str, result: dict) -> dict:
     if not isinstance(result, dict) or 'error' in result:
         return result
     role, app_id = _split_triad(tool_name)
+    if role == 'start' or tool_name == 'merge_items_into_batch':
+        return _relay_batch_left_behind(tool_name, args, result)
     if role != 'add' or not app_id:
         return result
     # L'état est lu dans le VOCABULAIRE COMMUN (`normalize_job_status` + `JOB_STATUS_NOT_STARTED`,

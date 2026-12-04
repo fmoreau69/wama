@@ -966,3 +966,36 @@ class RequiredCapabilitiesTest(TestCase):
             return r.json()['auto_preview']['id']
         self.assertEqual(self.LIGHT, preview())
         self.assertEqual(self.METRIC, preview(requires='metric_depth'))
+
+
+class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
+    """`play_drawn_model` (2026-12-04): WAMA chose the model, so WAMA tries the next one."""
+
+    def _play(self, order, failing, **kwargs):
+        from wama.common.utils.auto_model import play_drawn_model
+        played = []
+
+        def play(key):
+            played.append(key)
+            if key in failing:
+                raise failing[key]
+            return key
+        result = play_drawn_model(lambda failed: next((k for k in order if k not in failed), None),
+                                  play, **kwargs)
+        return result, played
+
+    def test_the_next_model_plays_and_the_failure_is_said(self):
+        said = []
+        self.assertEqual(('b', ['a', 'b']), self._play(
+            'ab', {'a': RuntimeError('broken')}, console=lambda text, level=None: said.append(text)))
+        self.assertIn('broken', said[0])
+
+    def test_when_all_fail_the_first_error_is_kept_and_the_others_are_named(self):
+        with self.assertRaisesRegex(RuntimeError, 'first .*b, c'):
+            self._play('abcde', {k: RuntimeError('first' if k == 'a' else 'later') for k in 'abcde'})
+
+    def test_a_wait_or_a_time_limit_is_not_a_failure_of_the_model(self):
+        from wama.common.utils.task_skeleton import ServiceNotReady, TaskTimeLimitExceeded
+        for signal in (ServiceNotReady('loading'), TaskTimeLimitExceeded(60)):
+            with self.subTest(signal=type(signal).__name__), self.assertRaises(type(signal)):
+                self._play('ab', {'a': signal})

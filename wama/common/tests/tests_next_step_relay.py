@@ -54,3 +54,48 @@ class NextStepRelayTest(TestCase):
                               ('get_anonymizer_status', {'jobs': [], 'status': 'queued'}),
                               ('list_user_files', {'status': 'queued'})):
             self.assertNotIn('next_step', relay_next_step(tool, payload), tool)
+
+
+class BatchLeftBehindTest(TestCase):
+    """2026-12-04, web thread no. 46: two images gathered into a batch, one launched, and « the second
+    will follow » said twice — nothing was going to launch it, and nothing in the results said so."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from wama.converter.models import ConversionBatch, ConversionJob
+        self.user = User.objects.create_user('left_behind', 'left@test.local', 'x')
+        self.batch = ConversionBatch.objects.create(user=self.user, total=2, media_type='image')
+        self.first, self.second = [
+            ConversionJob.objects.create(user=self.user, media_type='image', batch=self.batch,
+                                         batch_row_index=row) for row in range(2)]
+
+    def _merge(self):
+        return relay_next_step('merge_items_into_batch', {
+            'merged': True, 'app': 'converter', 'batch_id': self.batch.pk, 'count': 2})
+
+    def _start(self, item):
+        return relay_next_step('start_converter', {'started': True, 'item_id': item.pk},
+                               self._start_args(item))
+
+    @staticmethod
+    def _start_args(item):
+        from wama.tool_api import primary_arg_name
+        return {primary_arg_name('start_converter'): item.pk}
+
+    def test_a_merge_names_the_launch_of_the_whole_batch(self):
+        result = self._merge()
+        self.assertEqual('launch_batch', result['next_step'])
+        self.assertIn('launch_batch', TOOL_REGISTRY)
+        self.assertEqual([self.first.pk, self.second.pk], result['not_launched'])
+        self.assertIn(f'batch_id={self.batch.pk}', result['next_step_hint'])
+
+    def test_launching_one_item_says_its_neighbour_was_never_launched(self):
+        type(self.first).objects.filter(pk=self.first.pk).update(status='RUNNING')
+        self.assertEqual([self.second.pk], self._start(self.first)['not_launched'])
+
+    def test_a_batch_whose_items_are_all_launched_gets_no_reminder(self):
+        for status in ('RUNNING', 'AWAITING_RESOURCES', 'SUCCESS'):
+            type(self.first).objects.filter(batch=self.batch).update(status=status)
+            self.assertNotIn('not_launched', self._merge(), status)
+            self.assertNotIn('not_launched', self._start(self.first), status)

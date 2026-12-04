@@ -132,6 +132,42 @@ class ReadingRunTest(_Cards):
         self.assertEqual([], process_runs.line(card, 'read').output_summary.get('notices'))
         self.assertNotIn('Lecture coupée', client.get(reverse('reader:index')).content.decode())
 
+    def test_auto_reads_with_the_next_engine_when_the_first_one_fails(self):
+        """2026-12-04: « auto » had drawn an engine that failed on a handwritten note, and the card
+        stopped there while others were installed. An engine the USER chose fails and says so."""
+        from wama.reader import tasks
+
+        class Broken(_FakeOCR):
+            def run(self, work_file, **kwargs):
+                raise RuntimeError('token repeat limit')
+        self._engine = lambda key, user=None: Broken() if key == 'ollama:first:1b' else _FakeOCR()
+        asked = []
+
+        def draw(item=None, failed=()):
+            asked.append(list(failed))
+            return 'ollama:second:1b' if failed else 'ollama:first:1b'
+        with mock.patch.object(tasks, '_select_best_backend', side_effect=draw):
+            card = self._run(self._card(backend='auto'))
+        self.assertEqual([[], ['ollama:first:1b']], asked, 'the failed engine is set aside')
+        self.assertEqual(('SUCCESS', 'ollama:second:1b'), (card.status, card.used_backend))
+        chosen = self._run(self._card(backend='ollama:first:1b'))
+        self.assertEqual('FAILURE', chosen.status)
+        self.assertIn('token repeat limit', chosen.error_message)
+
+    def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
+        """Measured on a real note: the struck-out words came back in bold."""
+        class Structured(_FakeOCR):
+            @classmethod
+            def renders_structure(cls, key):
+                return True
+
+            def run(self, work_file, **kwargs):
+                return 'le ~~lundi~~ mardi'
+        self._engine = lambda key, user=None: Structured()
+        with mock.patch('wama.common.backends.manager.backend_for_key', return_value=Structured):
+            card = self._run(self._card())
+        self.assertEqual(('le ~~lundi~~ mardi', []), (card.result_text, self.formats))
+
     def test_a_failed_formatting_shows_on_its_line_and_keeps_the_read_text(self):
         self.format_error = 'Ollama is down'
         card = self._run(self._card())

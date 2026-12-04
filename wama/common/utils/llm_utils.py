@@ -222,6 +222,7 @@ def ollama_chat(
     temperature: Optional[float] = None,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
+    outcome: Optional[dict] = None,
 ) -> tuple[Optional[str], Optional[str]]:
     """
     Send a chat request to the local Ollama server.
@@ -249,6 +250,12 @@ def ollama_chat(
                      `STEADY_TEMPERATURE`.
         seed, top_p: la graine et le top_p de la card (2026-10-22) — None = rien n'est
                      envoyé (un tirage neuf ; celui du fichier de modèle).
+        outcome:     Un dict que l'appel REMPLIT (même contrat que `llm_chat`) : `cut` quand la
+                     réponse a atteint `num_predict`, `partial` = le texte DÉJÀ REÇU quand Ollama
+                     rend une erreur en cours de route. L'appel se fait alors en FLUX : sans flux,
+                     Ollama ne rend que l'erreur, et tout ce que le modèle avait écrit est perdu
+                     (2026-12-04, glm-ocr arrêté APRÈS avoir lu la page entière). `timeout` mesure
+                     alors un silence, pas la génération entière.
         messages[i]['images']: images base64 d'un message (modèle qui voit) — la sonde de
                      vision passe par ici (`vision_probe`, 2026-10-21).
 
@@ -302,6 +309,8 @@ def ollama_chat(
 
     def post():
         with httpx.Client(timeout=timeout, trust_env=False) as client:
+            if outcome is not None:
+                return _stream_chat(client, url, payload, outcome)
             return client.post(url, json=payload)
 
     try:
@@ -309,6 +318,9 @@ def ollama_chat(
         # (`measure_ollama_load`, 2026-10-20) : `/api/ps` sous-compte, et le pilote vu de WSL ne
         # voit rien de l'hôte.
         resp = measured_load(model, post, keep_alive=keep_alive)
+        if outcome is not None:
+            text, error = resp
+            return (text, None) if not error else (None, error)
         if resp.status_code != 200:
             return None, f"Ollama HTTP {resp.status_code}: {resp.text[:200]}"
         text = resp.json().get("message", {}).get("content", "") or ""
@@ -319,6 +331,35 @@ def ollama_chat(
     except Exception as e:
         logger.error(f"[llm_utils] Ollama error: {e}")
         return None, str(e)
+
+
+def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
+    """`(texte, erreur)` d'un appel à Ollama reçu au fil de l'eau ; remplit `outcome` (`ollama_chat`).
+    Une erreur — du démon ou de la liaison — garde dans `outcome['partial']` ce qui était arrivé."""
+    pieces, error = [], None
+    try:
+        with client.stream('POST', url, json={**payload, 'stream': True}) as resp:
+            if resp.status_code != 200:
+                resp.read()
+                return None, f"Ollama HTTP {resp.status_code}: {resp.text[:200]}"
+            for line in resp.iter_lines():
+                if not line.strip():
+                    continue
+                data = json.loads(line)
+                if data.get('error'):
+                    error = f"Ollama : {str(data['error'])[:200]}"
+                    break
+                pieces.append((data.get('message') or {}).get('content') or '')
+                if data.get('done'):
+                    _note_finish(outcome, data.get('done_reason'))
+    except Exception as exc:
+        error = str(exc) or type(exc).__name__
+    text = ''.join(pieces).strip()
+    if error:
+        logger.error(f"[llm_utils] Ollama error after {len(text)} characters: {error}")
+        outcome['partial'] = text
+        return None, error
+    return (text, None) if text else (None, "Ollama returned empty response")
 
 
 def declared_llm_source(provider: str):
@@ -606,8 +647,9 @@ def llm_chat(
                     ou la fonction sans argument qui la calcule. Chaque appel servi est COMPTÉ
                     pour elle (étape 3) ; un échec qui dit le fournisseur saturé le NOTE pour
                     elle, et le tirage automatique l'écarte le temps de la note (étape 2).
-        outcome:    Cloud only. Un dict que l'appel REMPLIT de ce que le contrat (texte, erreur) ne
-                    dit pas : `{'cut': True}` quand le fournisseur a arrêté la réponse à la limite de
+        outcome:    Un dict que l'appel REMPLIT de ce que le contrat (texte, erreur) ne dit pas —
+                    chez Ollama aussi depuis le 2026-12-04, avec `partial` (`ollama_chat`) :
+                    `{'cut': True}` quand le fournisseur a arrêté la réponse à la limite de
                     longueur (`finish_reason == 'length'` — `num_predict` atteint, réflexion
                     comprise). Mesuré le 2026-11-04 (council) : deux rapports coupés au plafond de
                     4 096 jetons de l'assistant passaient pour des avis complets.
@@ -635,6 +677,7 @@ def llm_chat(
             temperature=temperature,
             seed=seed,
             top_p=top_p,
+            outcome=outcome,
         )
 
     # ── Phase 2: cloud provider via LiteLLM ───────────────────────────────────

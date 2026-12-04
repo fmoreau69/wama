@@ -319,6 +319,53 @@ class CommonScaleTest(TestCase):
                          [m.model_key for m in AIModel.best_installed('llm', limit=2)])
 
 
+class MostSharedScaleTest(TestCase):
+    """2026-12-04, the OCR draw: chandra, olmOCR and glm-ocr rated by one bench, PaddleOCR-VL by
+    another, no percentile. Installing the fourth took their rating away from the first three: the
+    draw fell back to the declared prior and silently changed model."""
+
+    def _lot(self, with_outsider=True):
+        lot = [_row('chandra', benchmark_index=85.8, scale='ocr_bench', vram=4.8),
+               _row('olmocr', benchmark_index=82.3, scale='ocr_bench', vram=14.0),
+               _row('glm', benchmark_index=75.2, scale='ocr_bench', vram=2.2)]
+        for m, prior in zip(lot, (10.0, 5.0, 90.0)):
+            m.quality_index = prior                # the prior ranks the other way round
+        if with_outsider:
+            outsider = _row('paddle', benchmark_index=78.9, scale='other_bench', vram=1.0)
+            outsider.quality_index = 1.0
+            lot.append(outsider)
+        return lot
+
+    def test_a_model_rated_elsewhere_does_not_take_the_rating_of_the_others(self):
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = self._lot()
+        ladder = _quality_ladder(lot)
+        self.assertEqual('shared_scale', ladder.stage)
+        self.assertEqual([85.8, 82.3, 75.2], [ladder.values[id(m)] for m in lot[:3]])
+        self.assertNotIn(id(lot[3]), ladder.values, 'another bench is never read on this scale')
+        for intent in (50, 100):
+            self.assertEqual('chandra', _best_by_vram(lot, budget_gb=None,
+                                                      quality_intent=intent).model_key)
+
+    def test_without_the_outsider_the_single_scale_decides_as_before(self):
+        from wama.model_manager.services.model_selector import _quality_ladder
+        self.assertEqual('benchmark', _quality_ladder(self._lot(with_outsider=False)).stage)
+
+    def test_two_scales_covering_as_many_models_leave_the_prior(self):
+        from wama.model_manager.services.model_selector import _quality_ladder
+        lot = self._lot()
+        lot[2].benchmark_meta['scale'] = 'other_bench'
+        self.assertEqual('prior', _quality_ladder(lot).stage, 'nothing says which bench to believe')
+
+    def test_an_error_rate_reads_lower_is_better(self):
+        from wama.model_manager.services.benchmark_sync import most_shared_scale
+        lot = self._lot()
+        for m in lot[:3]:
+            m.benchmark_meta['direction'] = 'lower'
+        _scale, values = most_shared_scale(lot)
+        self.assertEqual(id(lot[2]), max(values, key=values.get))
+
+
 class SharedPopulationRankTest(TestCase):
     """2026-11-06, demande de Fabien : l'étage du rang centile lisait le seul rang du PORTEUR. Le cas
     mesuré sur le tirage de l'assistant : Gemma 4 31B portée par AA v5 (93 modèles, surtout
