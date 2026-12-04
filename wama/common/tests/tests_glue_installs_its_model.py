@@ -81,6 +81,7 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         ctx, asked = _waiting_context()
         with mock.patch.object(workers, '_options',
                                return_value={'vision_model': 'describer:blip', 'llm_model': 'auto'}), \
+                mock.patch.object(workers, '_context_of', return_value=''), \
                 mock.patch('wama.describer.function_specs.nature_of', return_value='image'), \
                 mock.patch('wama.common.backends.manager.route_for_nature') as route, \
                 self.assertRaises(ServiceNotReady):
@@ -93,6 +94,7 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         from wama.describer.backends import image_backend
         with mock.patch.object(workers, '_options',
                                return_value={'vision_model': 'auto', 'llm_model': 'auto'}), \
+                mock.patch.object(workers, '_context_of', return_value=''), \
                 mock.patch('wama.describer.function_specs.nature_of', return_value='image'), \
                 mock.patch.object(image_backend, '_best_ollama_vision_model', return_value=best), \
                 mock.patch.object(image_backend, '_gpu_safe_mode', return_value=False), \
