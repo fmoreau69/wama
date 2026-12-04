@@ -69,6 +69,18 @@ class AppRoleChecksTest(SimpleTestCase):
         # Contre-épreuve : une faute de FORME du brouillon reste une erreur.
         self.assertTrue(any('ports.inputs' in e for e in errors), errors)
 
+    def test_a_model_no_selector_reaches_is_said_to_the_judge(self):
+        """The app draws by itself among the models in place of its declared domains : a cited model
+        outside all of them is an internal step, or a selector that is missing."""
+        refs = [{'kind': 'library', 'key': 'l'}, {'kind': 'model', 'key': 'a:in'},
+                {'kind': 'model', 'key': 'a:out'}]
+        from unittest import mock
+        with mock.patch('wama.model_manager.services.model_installer.app_needs',
+                        return_value=[{'models': ['a:in']}]):
+            said = self.role.models_out_of_reach({'requires': refs})
+        self.assertEqual(1, len(said))
+        self.assertIn('a:out', said[0])
+
     def test_the_generators_judge_the_draft_before_any_birth(self):
         """Vécu le 2026-10-16 : un brouillon « clean » portait la surface d'édition du Writer
         (`draft_file`) ; seule la naissance l'a refusé. Le rôle passe désormais le brouillon dans

@@ -3374,40 +3374,48 @@ def plan_app_integration(user, target: str) -> dict:
             'human_gesture': ("juger le brouillon (`decisions`, `concerns`) puis l'app née dans "
                               "le bac à sable ; sa PROMOTION hors du bac à sable reste humaine"),
         }
-    from wama.common.manifests.corpus import app_requires
-    from wama.model_manager.services.model_installer import requirements_left
+    from wama.common.manifests.corpus import app_manifest
+    from wama.model_manager.services.model_installer import app_needs, requirements_left
     manifeste = extract_app(target)
     if manifeste is None:
         return {'target': target, 'state': {'known_app': False},
                 'next_step': f"'{target}' n'est ni un dépôt 'owner/name' ni une app connue",
                 'human_gesture': None}
-    besoins = app_requires(target) or []
+    manifest = app_manifest(target) or {}
+    besoins = manifest.get('requires') or []
     resolus, pendantes = resolve_requires({**manifeste, 'requires': besoins})
     # RÉSOLUE n'est pas UTILISABLE (2026-12-04) : une référence peut nommer un modèle du catalogue sans
     # poids ni backend. « Composition complète » se disait d'une app dont rien n'était installé.
-    reste = requirements_left(besoins)
+    # Et DUE seulement là où aucun modèle en place ne sert le besoin de l'app (`app_needs`).
+    needs = app_needs(manifest, user)
+    reste = requirements_left(manifest, user, needs)
     return {
         'target': target,
         'state': {'known_app': True, 'requires': besoins,
-                  'resolved': len(resolus), 'dangling': pendantes, 'left': reste},
+                  'resolved': len(resolus), 'dangling': pendantes, 'left': reste,
+                  'needs': needs},
         'next_step': (f"{len(pendantes)} référence(s) PENDANTE(S) — le manifeste est invalide "
                       "tant qu'elles ne résolvent pas" if pendantes
-                      else f"{len(reste)} des {len(besoins)} briques requises ne servent pas encore"
-                      if reste else f"complète : {len(resolus)} briques requises, toutes utilisables"),
+                      else f"{len(reste)} chose(s) due(s) ne sert/servent pas encore"
+                      if reste else "complète : chaque besoin de l'application est servi par un modèle "
+                                    "en place"),
         'human_gesture': ("semer les manifestes manquants (plan_library_integration / "
                           "plan_model_integration)" if pendantes
-                          else f"install_app_requirements(app='{target}') : installe ce qui manque et "
-                               "mène la route de chaque modèle" if reste else None),
+                          else f"install_app_requirements(app='{target}') : installe ce que rien en "
+                               "place ne sert et mène la route de chaque modèle" if reste else None),
     }
 
 
 @tool_effect(WRITE, approval="Installer ce que l'application requiert")
 def install_app_requirements(user, app: str) -> dict:
     """
-    INSTALL everything an app REQUIRES — the libraries and models its manifest declares — and LEAD the
-    route of each model that does not serve yet (follow_model_route). Works for a real app and for a
-    sandbox app born from a manifest. Read plan_app_integration first and tell the user what is
-    missing: models may weigh tens of GB (the disk guard still refuses what does not fit).
+    INSTALL what an app REQUIRES and nothing in WAMA serves yet: its libraries, and for each NEED of the
+    app (a model selector it declares) that no installed or allowed remote model answers, ONE model —
+    then LEAD the route of each model that does not serve yet (follow_model_route). A need already served
+    installs nothing: the app draws by itself among the models in place. The other models it can use come
+    on demand, when someone picks them. Works for a real app and for a sandbox app born from a manifest.
+    Read plan_app_integration first and tell the user what is missing: models may weigh tens of GB (the
+    disk guard still refuses what does not fit).
 
     Nothing is downloaded twice. A library is installed only for an administrator; for a developer the
     administrators are told. Developers and administrators only.
@@ -3416,7 +3424,8 @@ def install_app_requirements(user, app: str) -> dict:
         app: app id ('composer', 'translator_01').
 
     Returns:
-        {"ok", "app", "libraries": [{"key", "state"}], "models": [{"key", "state", "usable"?, "led"?}],
+        {"ok", "app", "needs": [{"label", "task", "served_by", "install"}],
+         "libraries": [{"key", "state"}], "models": [{"key", "state", "usable"?, "led"?, "on_demand"?}],
          "led": keys whose route is now led, "said": the same in clear} | {"error"}
     """
     if refusal := _registry_management_refusal(user):

@@ -196,6 +196,19 @@ def enforce_envelope(manifest: dict, key: str, refs: list, concerns: list) -> di
             'projects': manifest.get('projects') or [], 'body': body}
 
 
+def models_out_of_reach(manifest: dict) -> list:
+    """Les modèles cités qu'AUCUN sélecteur du brouillon n'atteint par sa tâche (2026-12-04, Fabien :
+    « l'app doit tirer par elle-même tous les modèles en place en fonction de ses capacités déclarées »).
+    Légitime pour une étape interne, qui nomme son modèle ; sinon le sélecteur manque ou vise une autre
+    tâche, et l'app ne saurait employer que ce modèle-là. Dit au juge du brouillon, jamais refusé."""
+    from wama.model_manager.services.model_installer import app_needs
+    reached = {key for need in app_needs(manifest) for key in need['models']}
+    return [f"modèle {ref['key']} : aucun sélecteur du brouillon ne l'atteint par sa tâche — étape "
+            "interne, ou sélecteur à déclarer (`options_query`)"
+            for ref in manifest.get('requires') or []
+            if ref.get('kind') == 'model' and ref.get('key') not in reached]
+
+
 _DANGLING = re.compile(r'^requires: référence pendante (?P<ref>.+?) \(')
 
 
@@ -272,6 +285,7 @@ def main():
     concerns += list(answer.get('concerns') or [])
     manifest = enforce_envelope(manifest, args.key, refs, concerns)
     checks, pending = split_checks(manifest)
+    concerns += models_out_of_reach(manifest)
 
     out = write_output('app', args.key, {
         'need': args.need, 'like': args.like, 'requires': refs,

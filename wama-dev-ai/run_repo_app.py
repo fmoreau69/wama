@@ -194,7 +194,7 @@ def draft_requirements_left(draft: dict) -> list:
     except (OSError, ValueError):
         return []
     from wama.model_manager.services.model_installer import requirements_left
-    return requirements_left(manifest.get('requires'))
+    return requirements_left(manifest)
 
 
 def finish(args, summary: dict, log: list, outcome: str):

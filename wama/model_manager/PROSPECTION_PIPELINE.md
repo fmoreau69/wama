@@ -1124,6 +1124,8 @@ pip), pas de rejeu des patches venv, pas de marcheur `requires`→drivers.
   (« 15, dont les LLM d'Ollama ») surestimait l'effet. Question pour Fabien, inchangée sur le
   fond : le `--apply` installe-t-il TOUT ce que l'app sait employer, ou un modèle par select (le
   tirage, le défaut du schéma) plus ses étapes internes ?
+  ✅ *Tranché le 2026-12-04* : ni l'un ni l'autre d'office, besoin par besoin (« Session du
+  2026-12-04 », « Un modèle en place d'abord »).
 
 **Chaîne complète désormais** : librarian/extraction → manifeste `library` → ingest →
 registre `Library` → (`--allow` humain) → `install_requires <app> --apply` → pip verrouillé
@@ -6143,14 +6145,14 @@ l'autorisation que donnerait le bouton de la page (décision du 2026-11-08).
 
 **L'installation d'une app hérite de la route de ses modèles** (Fabien : « l'installation d'une
 application qui demande des modèles doit aussi en hériter »). Le marcheur `install_requirements` prend ce
-que l'app REQUIERT là où elle le déclare (`corpus.app_requires` : le manifeste d'où elle est née, celui du
+que l'app REQUIERT là où elle le déclare (`corpus.app_manifest` : le manifeste d'où elle est née, celui du
 corpus — de sa source pour une jumelle —, sinon son extraction) et, demandé par un compte :
 
 | ce qui est requis | ce qui se passe |
 |---|---|
 | une librairie absente | la demande de la page des librairies ; pour un développeur, les administrateurs sont prévenus |
-| un modèle pas encore téléchargé, candidat compris | `request_install`, avec ses gardes (disque, doublon) |
-| un modèle qui ne sert pas encore (manifeste, moteur, backend) | sa route est MENÉE (`route_run.follow`) |
+| un modèle DÛ (tableau suivant) pas encore téléchargé, candidat compris | `request_install`, avec ses gardes (disque, doublon) |
+| un modèle DÛ qui ne sert pas encore (manifeste, moteur, backend) | sa route est MENÉE (`route_run.follow`) |
 | tout est là | rien |
 
 Qui l'appelle : la naissance d'une app au bac à sable demandée par un compte (`app_sandbox create
@@ -6159,9 +6161,35 @@ l'assistant, `manage.py install_requires <app> --user <compte> --apply`. `plan_a
 « composition complète » d'une app dont rien n'était installé : il dit maintenant ce qui ne sert pas encore.
 Mesuré sur les dix apps : toutes leurs librairies sont là ; restent `synthesizer:bark`,
 `composer:musicgen-melody` et cinq modèles de l'imager non téléchargés, et un modèle installé sans moteur
-(`huggingface:lightx2v/Minimax-h3-Turbo-SLA`). ⏳ La question du 2026-11-02 reste ouverte : tout ce que l'app
-sait employer, ou un modèle par sélecteur ?
+(`huggingface:lightx2v/Minimax-h3-Turbo-SLA`).
 Tenu par `tests_install_history.TheAppWalkerTakesTheRouteTest`.
+
+**Un modèle en place d'abord** (décision de Fabien, 2026-12-04, qui tranche la question du 2026-11-02) :
+*« Une nouvelle app peut hériter des modèles déjà en place dans le model manager de wama. Dans ce cas, l'app
+doit tirer par elle-même tous les modèles en place en fonction de ses capacités déclarées. La question dépend
+aussi du pipeline de process généré pour l'application. Si aucun modèle dans wama ne répond au besoin du
+pipeline de l'app, ok pour ta proposition »* (un modèle par sélecteur). Le manifeste cite TOUT ce que l'app sait
+employer : ce n'est pas une liste de courses. Le marcheur lit donc ses BESOINS (`model_installer.app_needs`) :
+chaque select de catalogue de ses schémas (`options_query`, affiné par `options_resolution`), un par tâche quand
+« auto » se tire par groupe.
+
+| le besoin | ce qui s'installe |
+|---|---|
+| un modèle en place y répond (tirage « auto » du compte, distant autorisé compris, route finie) | rien ; l'app propose et tire elle-même tous les modèles de son domaine, qu'elle les cite ou non |
+| rien n'y répond | UN modèle cité : le défaut du select, sinon celui que le sélecteur préfère pour la carte, sinon le premier cité ; sa route est menée |
+| rien n'y répond et l'app n'en cite aucun | rien ; le besoin est DIT (« chercher un modèle de cette tâche »), WAMA ne devine pas |
+| un modèle cité hors de tout select (une étape le demande par sa clé : CodeFormer, pyannote…) | lui, comme avant (`due_models`) |
+| les autres modèles cités | « à la demande » : `model_readiness.ensure_installed` les installe quand quelqu'un les choisit |
+
+La même lecture sert la naissance d'une app, l'outil, la commande, `plan_app_integration` et le rapport de la
+chaîne « dépôt → app » (`requirements_left(manifeste)`). Le rôle `app` dit au juge du brouillon tout modèle cité
+qu'aucun sélecteur n'atteint (`run_app_manifest.models_out_of_reach`). Mesuré, plan seul, sur les dix apps et les
+deux apps nées d'un manifeste (Writer, Translator) : chaque besoin est servi, plus rien n'est dû ; les sept
+modèles non téléchargés et le modèle sans moteur ne partent plus.
+Trouvé en mesurant : « décrire une image » (describer, `captioning,text-generation`) n'était servi par RIEN. Ses
+deux tâches tombent dans deux catégories, `select_model` exigeait une catégorie et levait, le tirage rendait
+toujours son repli. Des candidats nommés bornent désormais autant qu'une catégorie.
+Tenu par `tests_install_history.TheAppTakesTheModelsInPlaceTest`.
 
 **imaginairy, regardée avant d'y toucher** (Fabien : « vérifie ce qu'elle apporte à WAMA »). Version 15.0.0,
 MIT. L'appel de notre backend (`from imaginairy import imagine`) ne s'importe plus, la colorisation et la

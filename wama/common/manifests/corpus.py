@@ -86,11 +86,11 @@ def corpus_manifests(kind: str):
             continue
 
 
-def app_requires(app_id: str):
-    """Ce que l'app `app_id` REQUIERT (`[{kind, key}]`), ou None si WAMA ne la connaît pas — lu au
-    manifeste qui la DÉCLARE : celui d'où elle est née (bac à sable), sinon celui du corpus (la source,
-    pour une jumelle), sinon son extraction. Le marcheur d'app ne lisait que le corpus : une app née
-    d'un manifeste n'avait aucune route vers ce qu'elle requiert."""
+def app_manifest(app_id: str):
+    """Le manifeste qui DÉCLARE l'app `app_id`, ou None si WAMA ne la connaît pas : celui d'où elle est
+    née (bac à sable), sinon celui du corpus (la source, pour une jumelle), sinon son extraction. Le
+    marcheur d'app ne lisait que le corpus : une app née d'un manifeste n'avait aucune route vers ce
+    qu'elle requiert. Il y lit ses `requires` ET ses selects de modèle (ses besoins)."""
     import json
     from pathlib import Path
 
@@ -105,9 +105,8 @@ def app_requires(app_id: str):
             manifest = json.loads((Path(settings.BASE_DIR) / path).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        return manifest.get('requires') or []
-    manifest = extract_app(app_id)
-    return None if manifest is None else manifest.get('requires') or []
+        return manifest
+    return extract_app(app_id)
 
 
 def apps_offering(model_key: str) -> list:

@@ -1306,20 +1306,20 @@ class Command(BaseCommand):
 
     def _ask_for_what_it_requires(self, label: str, manifest: dict, owner: str):
         """L'app née HÉRITE de la route de ses modèles et de ses librairies (2026-12-04) : pour le
-        compte qui l'a demandée, ce qu'elle requiert s'installe et sa route est menée. Sans demandeur
+        compte qui l'a demandée, ce qu'elle requiert et que rien en place ne sert s'installe, et sa
+        route est menée. Sans demandeur
         (un essai de génération), rien ne part : ce qui manque est dit. Jamais un échec de naissance."""
         from django.contrib.auth import get_user_model
 
         from wama.model_manager.services.model_installer import (install_requirements,
                                                                  requirements_left,
                                                                  requirements_said)
-        requires = manifest.get('requires') or []
         user = get_user_model().objects.filter(username=owner).first() if owner else None
         try:
-            lines = (requirements_said(install_requirements(label, apply=True, requires=requires,
+            lines = (requirements_said(install_requirements(label, apply=True, manifest=manifest,
                                                             user=user)) if user is not None
                      else [f"{left['kind']} {left['key']} : {left['next_step']}"
-                           for left in requirements_left(requires)])
+                           for left in requirements_left(manifest)])
         except Exception as exc:
             lines = [f'ce que {label} requiert ne se lit pas : {type(exc).__name__}: {exc}']
         for text in lines:

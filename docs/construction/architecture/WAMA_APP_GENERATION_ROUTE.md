@@ -5078,8 +5078,11 @@ n'est écrit que par `manifests/builtin/app.py` (l'extraction d'une app EXISTANT
 > le brouillon et l'app née au bac à sable, la PROMOUVOIR. Gardes : `tests_dev_ai_app_role`.
 > - ✅ **2026-12-04 — l'app née HÉRITE de la route de ses modèles** : `app_sandbox create --from-manifest`,
 >   demandé par un compte (`--owner`), installe ce que le manifeste REQUIERT et mène la route de chaque
->   modèle qui ne sert pas encore. Une seule lecture de ces `requires` (`corpus.app_requires`), un seul
+>   modèle qui ne sert pas encore. Une seule lecture du manifeste (`corpus.app_manifest`), un seul
 >   marcheur (`install_requirements`) : `PROSPECTION_PIPELINE.md`, « Session du 2026-12-04 ».
+>   **Un modèle en place d'abord** (Fabien, même jour) : l'app tire elle-même tous les modèles en place de
+>   ses domaines déclarés ; un modèle ne s'installe que pour un besoin que rien ne sert, un par sélecteur
+>   (`app_needs`). D'où la règle d'un brouillon : un sélecteur déclare une TÂCHE, jamais une liste de modèles.
 
 **Et ce n'est pas un oubli — c'est une difficulté réelle, mesurée.** Deux raisons :
 

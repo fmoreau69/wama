@@ -33,8 +33,9 @@ les étapes machine et attend les « Valider », qui font partir la suivante (`r
 `dev_routes.py` exécute). Pendant qu'elle est menée (`followed` du plan), ne lancer aucun rôle à la main
 sur ce modèle. Elle s'arrête en disant pourquoi : c'est là que commencent les §2 et §3 ci-dessous.
 Pour TOUT ce qu'une app requiert (modèles et librairies), l'outil `install_app_requirements(app)` ou `manage.py
-install_requires <app> --user <compte> --apply` installe ce qui manque et mène la route de chacun ; lire
-`plan_app_integration(app)` d'abord — les modèles d'une app d'image pèsent des dizaines de Go.
+install_requires <app> --user <compte> --apply` installe ce que rien en place ne sert et mène la route de
+chacun. Besoin par besoin (chaque sélecteur de modèle de l'app) : un modèle en place y répond → rien ; sinon UN
+modèle ; les autres viennent à la demande (`needs` de `plan_app_integration(app)`, à lire d'abord).
 
 ## 1. Les étapes, et qui fait quoi
 

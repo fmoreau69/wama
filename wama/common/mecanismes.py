@@ -899,7 +899,10 @@ MECHANISMS = (
               "et ce qui reste dû (`remaining`), dit AVANT le clic « Installer », à la fin d'une "
               "installation, après un « Valider », par le marcheur d'app (`not_usable`) et par la "
               "chaîne « dépôt → app » sur son brouillon (`requirements_left`) ; un rôle lancé sur "
-              "un modèle reçoit sa clé exacte (`dev_tools.catalog_argument`)",
+              "un modèle reçoit sa clé exacte (`dev_tools.catalog_argument`). Les BESOINS d'une "
+              "app (2026-12-04, `app_needs`) : chaque sélecteur de modèle qu'elle déclare, et le "
+              "modèle EN PLACE qui y répond — un modèle ne s'installe pour une app que là où rien ne "
+              "répond, un par sélecteur",
               'wama/model_manager/services/model_installer.py', '',
               # Route `library` (install_library) : voie pip ici, voie VENDOR (dépôt épinglé au
               # commit + correctif, ROADMAP D-a, 2026-09-30) dans son exécuteur délégué.

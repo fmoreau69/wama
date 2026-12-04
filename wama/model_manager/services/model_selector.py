@@ -882,7 +882,10 @@ def select_model(
     # ⚠ `model_type` devient alors OBLIGATOIRE : sans app pour borner le lot, c'est la
     # CATÉGORIE qui empêche de charger un modèle de vision pour parler. On lève plutôt que
     # de deviner — cette fonction va faire CHARGER le modèle choisi.
-    if not source and not model_type:
+    # Des `candidates` nommés bornent autant qu'une catégorie (2026-12-04) : un domaine dont les
+    # tâches tombent dans deux catégories (« décrire une image » : captioning, text-generation) n'a
+    # pas de `model_type`, et le tirage y rendait toujours son repli.
+    if not source and not model_type and not candidates:
         raise ValueError(
             "select_model : préciser `source` (une app) ou `model_type` (une catégorie). "
             "Une sélection sans borne piocherait dans tout le catalogue.")
@@ -1133,11 +1136,13 @@ def select_model_id(source: Optional[str] = None, requires=None,
             # préfixer (on fabriquerait « None:kokoro »).
             if source:
                 cand = [f'{source}:{i}' for i in cand]
+        # Un appelant peut nommer SON budget : le choix d'un modèle à INSTALLER se juge sur la carte,
+        # pas sur la VRAM libre du moment (2026-12-04, les besoins d'une app).
+        kwargs.setdefault('vram_budget_gb', full_gpu_budget_gb() if avoid_offload else None)
         chosen = select_model(
             source=source,
             requires=requires,
             candidates=cand,
-            vram_budget_gb=full_gpu_budget_gb() if avoid_offload else None,
             **kwargs,
         )
     except Exception as exc:

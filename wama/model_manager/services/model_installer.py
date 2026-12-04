@@ -3656,34 +3656,128 @@ def library_action_state(key: str) -> dict:
     return state
 
 
-def requirements_left(requires) -> list:
-    """Ce qui reste à faire pour que ce qu'une app REQUIERT serve — une entrée par référence qui
-    n'est pas prête, `[{kind, key, next_step, human_gesture, remaining}]` ; vide quand tout sert.
-    Lecture seule, sur n'importe quelle liste `requires` : le manifeste du corpus (le marcheur) ou
-    un BROUILLON (la chaîne « dépôt → app », qui annonçait la seule librairie de son dépôt).
+def _required_keys(manifest, kind: str) -> list:
+    return [ref['key'] for ref in (manifest or {}).get('requires') or ()
+            if isinstance(ref, dict) and ref.get('kind') == kind and ref.get('key')]
+
+
+def app_needs(manifest, user=None) -> list:
+    """Les BESOINS de modèle d'une app et ce qui y répond DÉJÀ (2026-12-04).
+
+    Fabien : « une nouvelle app peut hériter des modèles déjà en place dans le model manager de WAMA.
+    Dans ce cas, l'app doit tirer par elle-même tous les modèles en place en fonction de ses capacités
+    déclarées. » Un besoin est ce que l'app déclare : un select de catalogue (`options_query`, affiné
+    par `options_resolution`) — un par TÂCHE quand « auto » se tire par groupe (composer : musique,
+    ambiances). `manifest` : celui de l'app, ou un brouillon ; rien n'y nomme une app.
+
+    Une entrée par besoin : `field`, `label`, `task`, `models` (ce que l'app cite dans ce domaine),
+    `served_by` (le modèle en place que « auto » tirerait pour `user`, distant autorisé compris — tiré
+    par `resolve_model_choice`, et dont la route est finie), sinon `install` (UN des modèles cités : le
+    défaut du select, sinon celui que le sélecteur préfère pour cette carte, sinon le premier cité), ou
+    '' quand l'app n'en cite aucun : le besoin reste à pourvoir, WAMA ne devine pas."""
+    from wama.common.services.resource_governor import total_vram_gb
+    from wama.common.utils.auto_model import AUTO, RESOLUTION_KEYS, resolve_model_choice
+    from wama.common.utils.model_keys import catalog_key
+    from wama.model_manager.models import AIModel
+
+    from .model_selector import domain_q
+    schemas = (((manifest or {}).get('body') or {}).get('params') or {}).get('schemas') or {}
+    cited, out, seen = _required_keys(manifest, 'model'), [], []
+    for field in (f for schema in schemas.values() for f in schema or ()
+                  if f.get('options_source') == 'catalog'):
+        query = dict(field.get('options_query') or {})
+        # `needs` et `voice` se lisent sur un élément : sans lui, rien à exiger.
+        query.update({k: v for k, v in (field.get('options_resolution') or {}).items()
+                      if k in RESOLUTION_KEYS and k not in ('needs', 'voice') and v})
+        tasks = ([t.strip() for t in str(query.get('task') or '').split(',') if t.strip()]
+                 if field.get('options_auto') == 'group' else [])
+        for spec in [{**query, 'task': task} for task in tasks] or [query]:
+            identity = (field.get('name'), spec)
+            if identity in seen:                      # le même select, porté par deux schémas
+                continue
+            seen.append(identity)
+            domain = domain_q(spec)
+            source = spec.get('source') or ''
+            inside = set(AIModel.objects.filter(domain, model_key__in=cited)
+                         .values_list('model_key', flat=True)) if domain is not None else set()
+            models = [key for key in cited if key in inside]
+
+            def draw(**more):
+                key = resolve_model_choice(AUTO, spec={**spec, 'user': user, **more}, fallback='')
+                return catalog_key(key, source) if key and source else key or ''
+
+            cloud = None
+            if field.get('options_cloud') and user is not None:
+                from .cloud_models import allowed_cloud_keys
+                cloud = allowed_cloud_keys(user, automatic=True) or None
+            # Curseur au plus haut : la question est « lequel est en place ? », pas « lequel tient dans
+            # la mémoire libre à cet instant ? ».
+            served, unfinished = '', []
+            while not served:
+                key = draw(quality_intent=100, cloud_keys=cloud, exclude=list(unfinished))
+                if not key or key in unfinished:
+                    break
+                if any(step.get('usable') is False for step in integration_steps([key])):
+                    unfinished.append(key)            # téléchargé, sa route n'est pas finie
+                else:
+                    served = key
+            install = ''
+            if not served and models:
+                default = catalog_key(str(field.get('default') or ''), source)
+                install = (default if default in models else
+                           draw(candidates=models, downloaded_only=False, prefer_loaded=False,
+                                vram_budget_gb=total_vram_gb() or None) or models[0])
+            out.append({'field': field.get('name'), 'label': field.get('label') or field.get('name'),
+                        'task': spec.get('task') or '', 'models': models,
+                        'served_by': served, 'install': install})
+    return out
+
+
+def due_models(manifest, needs) -> list:
+    """Les modèles que l'app attend POUR FONCTIONNER, dans l'ordre de son manifeste : un par besoin que
+    rien en place ne sert (`app_needs`), et chaque modèle cité hors de tout besoin — une étape le
+    demande par sa clé exacte, aucun autre ne le remplace. Les autres s'installent à la demande, quand
+    quelqu'un les choisit (`model_readiness.ensure_installed`)."""
+    chosen = {need['install'] for need in needs if need['install']}
+    elective = {key for need in needs for key in need['models']}
+    return [key for key in _required_keys(manifest, 'model') if key in chosen or key not in elective]
+
+
+def requirements_left(manifest, user=None, needs=None) -> list:
+    """Ce qui reste à faire pour que ce qu'une app REQUIERT serve — une entrée par chose DUE
+    (`due_models` : un besoin qu'un modèle en place sert ne doit rien) qui n'est pas prête,
+    `[{kind, key, next_step, human_gesture, remaining}]` ; vide quand l'app peut tourner.
+    Lecture seule, sur n'importe quel manifeste d'app : celui du corpus (le marcheur) ou un BROUILLON
+    (la chaîne « dépôt → app », qui annonçait la seule librairie de son dépôt).
 
     Les lectures sont celles de la route, jamais une seconde : `plan_library_integration` pour une
     librairie (semée ? installée ?), `integration_steps` pour un modèle (manifeste, librairie du
     moteur, backend, essai)."""
-    out, model_keys = [], []
+    out = []
     try:
         from wama.tool_api import plan_library_integration
-        for ref in requires or ():
-            kind, key = (ref.get('kind'), ref.get('key')) if isinstance(ref, dict) else (None, None)
-            if kind == 'library' and key:
-                plan = plan_library_integration(None, key)
-                if plan.get('human_gesture'):
-                    out.append({'kind': 'library', 'key': key, 'next_step': plan['next_step'],
-                                'human_gesture': plan['human_gesture'], 'remaining': []})
-            elif kind == 'model' and key:
-                model_keys.append(key)
+        for key in _required_keys(manifest, 'library'):
+            plan = plan_library_integration(None, key)
+            if plan.get('human_gesture'):
+                out.append({'kind': 'library', 'key': key, 'next_step': plan['next_step'],
+                            'human_gesture': plan['human_gesture'], 'remaining': []})
     except Exception:
         logger.warning("état des librairies requises illisible", exc_info=True)
-    for step in integration_steps(model_keys):
+    needs = app_needs(manifest, user) if needs is None else needs
+    for need in needs:
+        if not need['served_by'] and not need['install']:
+            out.append({'kind': 'need', 'key': need['label'], 'next_step': NEED_UNMET,
+                        'human_gesture': NEED_GESTURE, 'remaining': []})
+    for step in integration_steps(due_models(manifest, needs)):
         out.append({'kind': 'model', 'key': step['model'], 'next_step': step['next_step'],
                     'human_gesture': step['human_gesture'], 'usable': bool(step.get('usable')),
                     'remaining': step.get('remaining') or []})
     return out
+
+
+#: Un besoin que rien en place ne sert et pour lequel l'app ne cite aucun modèle.
+NEED_UNMET = "aucun modèle en place n'y répond, et l'application n'en cite aucun"
+NEED_GESTURE = "chercher un modèle de cette tâche (recherche du model manager), puis l'installer"
 
 
 def ask_administrators_to_install(key: str, why: str) -> int:
@@ -3703,7 +3797,7 @@ def ask_administrators_to_install(key: str, why: str) -> int:
 def _request_required_library(key: str, app_key: str, user) -> dict:
     """La librairie `key` qu'une app requiert, demandée POUR `user` par la route de la page des
     librairies (`request_library_action`) — rien à demander quand elle est là."""
-    if not requirements_left([{'kind': 'library', 'key': key}]):
+    if not requirements_left({'requires': [{'kind': 'library', 'key': key}]}):
         return {'key': key, 'state': 'installée'}
     res = request_library_action(key, 'install', user=user, via='app_requirements')
     if res.get('ok'):
@@ -3715,11 +3809,11 @@ def _request_required_library(key: str, app_key: str, user) -> dict:
     return {'key': key, 'ok': False, 'state': f"REFUSÉE ({res.get('reason')})", 'error': res.get('error')}
 
 
-def install_requirements(app_key: str, apply: bool = False, *, requires=None, user=None) -> dict:
+def install_requirements(app_key: str, apply: bool = False, *, manifest=None, user=None) -> dict:
     """
     Le MARCHEUR d'app (« application = modèles + librairies ») : lit ce que l'app REQUIERT
-    (`corpus.app_requires` : son manifeste du corpus, celui d'où elle est née au bac à sable —
-    ou la liste `requires` d'un brouillon) et DISPATCHE chaque référence vers son driver EXISTANT :
+    (`corpus.app_manifest` : son manifeste du corpus, celui d'où elle est née au bac à sable —
+    ou un brouillon, `manifest`) et DISPATCHE chaque référence vers son driver EXISTANT :
 
       • kind=library → `install_library` (plan/apply — allowlist `is_allowed` par lib) ; demandée
         par un compte (`user`), la demande de la page (`request_library_action`) : un administrateur
@@ -3739,23 +3833,31 @@ def install_requirements(app_key: str, apply: bool = False, *, requires=None, us
     application qui demande des modèles doit aussi en hériter ») : demandée par un compte, la route
     de chacun est MENÉE (`route_run.follow`), celle de la case « Mener jusqu'à l'usage ».
 
+    BESOIN PAR BESOIN, pas modèle par modèle (2026-12-04, décision de Fabien) : le manifeste cite TOUT
+    ce que l'app sait employer. Un besoin qu'un modèle en place sert n'installe rien — l'app propose et
+    tire d'elle-même les modèles en place de son domaine ; là où rien ne répond, UN modèle s'installe
+    (`app_needs`, `due_models`). Le reste vient à la demande (`on_demand`).
+
     ⚠ Jusqu'au 2026-10-10, l'exécution enfilait la tâche ELLE-MÊME (`install_catalog_task`,
     puis `dispatch_install`) : la garde d'espace disque, qui vivait alors dans la vue du bouton
     puis dans `request_install` (route unique du 19/09), ne l'a jamais couverte.
     """
-    from wama.common.manifests.corpus import app_requires
+    from wama.common.manifests.corpus import app_manifest
     from wama.model_manager.models import AIModel
     from wama.tool_api import MODEL_ROUTE
 
     from . import route_run
-    if requires is None:
-        requires = app_requires(app_key)
-    if requires is None:
+    from .model_selector import is_cloud
+    if manifest is None:
+        manifest = app_manifest(app_key)
+    if manifest is None:
         return {'ok': False, 'app': app_key,
                 'error': f"« {app_key} » n'est ni une app connue ni un manifeste d'app du corpus"}
 
+    needs = app_needs(manifest, user)
+    due = set(due_models(manifest, needs))
     libraries, models, autres = [], [], []
-    for ref in requires:
+    for ref in manifest.get('requires') or []:
         kind, key = ref.get('kind'), ref.get('key')
         if kind == 'library' and apply and user is not None:
             libraries.append(_request_required_library(key, app_key, user))
@@ -3768,6 +3870,10 @@ def install_requirements(app_key: str, apply: bool = False, *, requires=None, us
                 models.append({'key': key, 'state': 'ABSENT du catalogue — sync_models ?'})
             elif row.is_downloaded:
                 models.append({'key': key, 'state': 'téléchargé'})
+            elif is_cloud(row):
+                models.append({'key': key, 'state': 'servi à distance'})     # rien à télécharger
+            elif key not in due:
+                models.append({'key': key, 'state': 'à la demande', 'on_demand': True})
             else:
                 spec = None if row.is_proposed else spec_for_catalog_row(row)
                 if spec is None and not row.is_proposed:
@@ -3795,7 +3901,8 @@ def install_requirements(app_key: str, apply: bool = False, *, requires=None, us
             autres.append(ref)   # function/dataset… : hors périmètre du marcheur, signalés
 
     # Ce qui reste de la route de chaque modèle que le catalogue connaît (une lecture par clé).
-    known = [m['key'] for m in models if not str(m.get('state', '')).startswith('ABSENT')]
+    known = [m['key'] for m in models
+             if m['key'] in due and not str(m.get('state', '')).startswith('ABSENT')]
     left = {step['model']: step for step in integration_steps(known)}
     weights = dict(MODEL_ROUTE)['weights']
     for entry in models:
@@ -3814,7 +3921,7 @@ def install_requirements(app_key: str, apply: bool = False, *, requires=None, us
     not_usable = [m['key'] for m in models if m.get('usable') is False]
     ok = all(r.get('ok', True) for r in libraries + models)
     return {'ok': ok, 'app': app_key, 'apply': apply,
-            'libraries': libraries, 'models': models,
+            'needs': needs, 'libraries': libraries, 'models': models,
             **({'not_usable': not_usable} if not_usable else {}),
             **({'led': [m['key'] for m in models if m.get('led')]} if apply and user else {}),
             **({'ignored': autres} if autres else {})}
@@ -3827,11 +3934,21 @@ def requirements_said(res: dict) -> list:
         return [res['error']]
     out = [f"librairie {lib['key']} : {lib.get('state') or lib.get('error')}"
            for lib in res.get('libraries') or [] if lib.get('state') not in (None, 'installée')]
+    for need in res.get('needs') or []:
+        out.append(f"« {need['label']} »" + (f" ({need['task']})" if need['task'] else '') + ' : ' + (
+            f"déjà servi par {need['served_by']}, rien à installer" if need['served_by']
+            else f"rien en place, {need['install']} est le modèle à installer" if need['install']
+            else f'{NEED_UNMET} — {NEED_GESTURE}'))
+    if later := [m['key'] for m in res.get('models') or [] if m.get('on_demand')]:
+        out.append(f"{len(later)} autre(s) modèle(s) à la demande, quand quelqu'un les choisira : "
+                   + ', '.join(later))
     for model in res.get('models') or []:
+        if model.get('on_demand'):
+            continue
         due = model.get('error') or (
             'sa route est menée par WAMA' if model.get('led')
             else f"{model['next_step']} — étape suivante : {model['human_gesture']}"
             if model.get('human_gesture') else '')
-        if due or model.get('state') != 'téléchargé':
+        if due or model.get('state') not in ('téléchargé', 'servi à distance'):
             out.append(f"modèle {model['key']} : {model.get('state')}" + (f' ; {due}' if due else ''))
     return out

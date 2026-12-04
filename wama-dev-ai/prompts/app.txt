@@ -25,7 +25,8 @@ Rules — an app manifest is a WAMA DECISION, not a copy of the repository:
   ENGLISH; labels, help texts and descriptions shown to users are in FRENCH;
 - `params.schemas.PARAMS_JSON` declares every user setting (same field shape as the example);
   a model selector is a `select` with `options_source: catalog`, `options_auto: true` and an
-  `options_query` on the task; add the `quality_intent` slider exactly as in the example;
+  `options_query` on the task — NEVER a list of model names: the app then offers and draws by
+  itself every model WAMA already has for that task, whatever REQUIRES cites; add the `quality_intent` slider exactly as in the example;
 - `processing.model_spec.item.params_fields` lists the param names stored on the item;
   `processing.tasks` declares ONE Celery task `<verb>_<noun>_task` with `lifecycle: true`;
   `processing.statuses` = the canonical list given in VOCABULARIES;

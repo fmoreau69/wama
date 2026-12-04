@@ -450,8 +450,8 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
     def _walk(self, request_result, left=(), **kwargs):
         from wama.model_manager.services import model_installer as mi
         row = _catalog_row('test:walker-model')
-        manifest = [{'kind': 'model', 'key': row.model_key}]
-        with mock.patch('wama.common.manifests.corpus.app_requires', return_value=manifest), \
+        manifest = {'requires': [{'kind': 'model', 'key': row.model_key}]}
+        with mock.patch('wama.common.manifests.corpus.app_manifest', return_value=manifest), \
                 mock.patch.object(mi, 'spec_for_catalog_row',
                                   return_value={'kind': 'hf', 'ref': 'o/x'}), \
                 mock.patch.object(mi, 'request_install', return_value=request_result) as req, \
@@ -496,10 +496,11 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
                                     ({'ok': False, 'reason': 'forbidden'}, 'administrateur', True)):
             with self.subTest(state=state), \
                     mock.patch.object(mi, 'requirements_left',
-                                      lambda refs: [r for r in refs if r['key'] == 'absent']), \
+                                      lambda m: [r for r in m['requires'] if r['key'] == 'absent']), \
                     mock.patch.object(mi, 'request_library_action', return_value=answer) as asked, \
                     mock.patch.object(mi, 'ask_administrators_to_install') as ask:
-                res = mi.install_requirements('walkertest', apply=True, requires=requires, user=object())
+                res = mi.install_requirements('walkertest', apply=True, user=object(),
+                                              manifest={'requires': requires})
                 self.assertEqual(['absent'], [c.args[0] for c in asked.call_args_list])
                 self.assertIn(state, res['libraries'][1]['state'])
                 self.assertEqual(told, ask.called)
@@ -516,11 +517,11 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
                     'from_manifest': drafts[0].relative_to(settings.BASE_DIR).as_posix()},
                    {'label': 'twin_01', 'generated_from': path.stem}]
         with mock.patch.object(sandbox, 'load_registry', return_value=entries):
-            self.assertEqual(json.loads(drafts[0].read_text(encoding='utf-8')).get('requires'),
-                             corpus.app_requires('born_01'))
-            self.assertEqual(real['requires'], corpus.app_requires('twin_01'))
-            self.assertEqual(real['requires'], corpus.app_requires(path.stem))
-            self.assertIsNone(corpus.app_requires('no_such_app'))
+            self.assertEqual(json.loads(drafts[0].read_text(encoding='utf-8')),
+                             corpus.app_manifest('born_01'))
+            self.assertEqual(real, corpus.app_manifest('twin_01'))
+            self.assertEqual(real, corpus.app_manifest(path.stem))
+            self.assertIsNone(corpus.app_manifest('no_such_app'))
 
     def test_a_disk_refusal_is_said_and_fails_the_walk(self):
         _row, res, _req = self._walk({'ok': False, 'reason': 'insufficient_storage',
@@ -549,7 +550,7 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
     def test_what_a_draft_requires_is_read_with_the_readings_of_the_route(self):
         """The chain « repository → app » announced the library of its repository only : a
         required model without a validated backend, a second library not installed, went unsaid.
-        One reading for any `requires` list, the draft included."""
+        One reading for any app manifest, the draft included."""
         from wama.model_manager.services import model_installer as mi
         requires = [{'kind': 'library', 'key': 'ready-lib'}, {'kind': 'library', 'key': 'absent-lib'},
                     {'kind': 'model', 'key': 'test:m'}, {'kind': 'function', 'key': 'f'}, 'noise']
@@ -560,12 +561,100 @@ class TheAppWalkerTakesTheRouteTest(TestCase):
         with mock.patch('wama.tool_api.plan_library_integration',
                         lambda user, dist: plans[dist]), \
                 mock.patch.object(mi, 'integration_steps', return_value=[step]) as steps:
-            left = mi.requirements_left(requires)
+            left = mi.requirements_left({'requires': requires})
         steps.assert_called_once_with(['test:m'])
         self.assertEqual([('library', 'absent-lib', []),
                           ('model', 'test:m', ['backend du moteur validé'])],
                          [(e['kind'], e['key'], e['remaining']) for e in left])
         self.assertEqual([], mi.requirements_left(None))
+
+
+class TheAppTakesTheModelsInPlaceTest(TestCase):
+    """Fabien, 2026-12-04 : a new app « tire par elle-même tous les modèles en place en fonction de ses
+    capacités déclarées » ; a model is installed only for a need nothing in place answers."""
+
+    TASK = 'audio-to-midi'
+
+    def _row(self, key, downloaded, task=TASK, **more):
+        return AIModel.objects.create(model_key=key, name=key, model_type='music', source='huggingface',
+                                      is_downloaded=downloaded, is_available=True,
+                                      capabilities={'task': task}, **more)
+
+    def _manifest(self, *cited, **field):
+        select = {'name': 'model', 'label': 'Modèle', 'options_source': 'catalog', 'options_auto': True,
+                  'options_query': {'task': self.TASK}, 'default': 'auto', **field}
+        return {'requires': [{'kind': 'model', 'key': key} for key in cited],
+                # The same select carried by two schemas is ONE need.
+                'body': {'params': {'schemas': {'A': [select], 'B': [dict(select)]}}}}
+
+    def _walk(self, manifest, unfinished=()):
+        from wama.model_manager.services import model_installer as mi
+        steps = lambda keys: [{'model': k, 'usable': False, 'next_step': 's', 'human_gesture': 'g',
+                               'remaining': []} for k in keys if k in unfinished]
+        with mock.patch.object(mi, 'integration_steps', side_effect=steps), \
+                mock.patch('wama.common.backends.manager.backend_missing', return_value=None), \
+                mock.patch.object(mi, 'spec_for_catalog_row', return_value={'kind': 'hf', 'ref': 'o/x'}), \
+                mock.patch.object(mi, 'request_install',
+                                  return_value={'ok': True, 'started': True, 'task_id': 't'}) as asked:
+            res = mi.install_requirements('walkertest', apply=True, manifest=manifest)
+        return res, [call.args[0] for call in asked.call_args_list]
+
+    def test_a_need_a_model_in_place_answers_installs_nothing(self):
+        """The app does not even CITE the model in place : its declared domain finds it."""
+        self._row('huggingface:o/in-place', True)
+        self._row('huggingface:o/cited', False)
+        res, asked = self._walk(self._manifest('huggingface:o/cited'))
+        self.assertEqual([], asked)
+        self.assertEqual(['huggingface:o/in-place'], [n['served_by'] for n in res['needs']])
+        self.assertTrue(res['models'][0]['on_demand'])
+
+    def test_a_need_nothing_answers_installs_one_model(self):
+        self._row('huggingface:o/elsewhere', True, task='lip-sync')
+        cited = ['huggingface:o/a', 'huggingface:o/b']
+        for key in cited:
+            self._row(key, False)
+        res, asked = self._walk(self._manifest(*cited))
+        self.assertEqual(1, len(asked))
+        self.assertIn(asked[0], cited)
+        # The default the select declares decides when it names one of them.
+        for key in cited:
+            self.assertEqual([key], self._walk(self._manifest(*cited, default=key))[1])
+
+    def test_a_downloaded_model_whose_route_is_not_finished_answers_nothing(self):
+        self._row('huggingface:o/unfinished', True)
+        self._row('huggingface:o/a', False)
+        res, asked = self._walk(self._manifest('huggingface:o/a'), unfinished=['huggingface:o/unfinished'])
+        self.assertEqual(['huggingface:o/a'], asked)
+
+    def test_a_draw_by_group_is_one_need_per_task(self):
+        self._row('huggingface:o/in-place', True)
+        self._row('huggingface:o/other', False, task='text-to-music')
+        res, asked = self._walk(self._manifest('huggingface:o/other', options_auto='group',
+                                               options_query={'task': f'{self.TASK},text-to-music'}))
+        self.assertEqual([self.TASK, 'text-to-music'], [n['task'] for n in res['needs']])
+        self.assertEqual(['huggingface:o/other'], asked)
+
+    def test_a_model_of_a_step_is_due_whatever_the_needs(self):
+        """Asked by its exact key, outside any selector : no other model replaces it."""
+        self._row('huggingface:o/in-place', True)
+        self._row('huggingface:o/step', False, task='lip-sync')
+        self.assertEqual(['huggingface:o/step'], self._walk(self._manifest('huggingface:o/step'))[1])
+
+    def test_a_need_no_cited_model_answers_is_said(self):
+        from wama.model_manager.services import model_installer as mi
+        res, asked = self._walk(self._manifest())
+        self.assertEqual(([], 1), (asked, len(res['needs'])))
+        self.assertIn(mi.NEED_UNMET, ' '.join(mi.requirements_said(res)))
+        self.assertEqual(['need'], [left['kind'] for left in mi.requirements_left(self._manifest())])
+
+    def test_a_domain_over_two_model_types_is_drawn(self):
+        """« Describe an image » (captioning, text-generation) has no single category : the draw raised
+        and always gave its fallback, a described app looked unserved."""
+        from wama.common.utils.auto_model import resolve_model_choice
+        self._row('huggingface:o/vlm', True, task='captioning')
+        with mock.patch('wama.common.backends.manager.backend_missing', return_value=None):
+            self.assertEqual('huggingface:o/vlm', resolve_model_choice(
+                'auto', spec={'task': 'captioning,text-to-music'}, fallback='none'))
 
 
 class CalendarLayerTest(TestCase):
