@@ -1736,18 +1736,53 @@ quand l'app Converter sera reprise.
   des mots retrouvés sur quatre, 81 % sur une, 8 % sur la dernière (son champ dit autre chose) — le
   taux dit donc quand retomber sur les paroles entendues ; et les lignes sont alors celles de
   l'utilisateur, pas un découpage à 14 mots.
-  (2) 🔴 *le vrai préalable, que personne n'a vu* : les heures de ces six fichiers sont toutes
-  ESTIMÉES (1 437 mots, tous `interpolated`) — le modèle d'écoute ne date que des tranches de 30 s et
-  le catalogue n'a qu'un aligneur FRANÇAIS (`ALIGNMENT_MODELS`), quand ces chansons sont en anglais et
-  en chinois. Un SRT fait aujourd'hui serait lisible, pas calé. Un aligneur d'une autre langue est une
-  entrée de `model_config` (la sœur anglaise du français, même auteur, même moteur) ; sa justesse sur
-  du CHANT n'est mesurée nulle part, français compris.
+  (2) 🔴 *le préalable : les heures* — celles de ces six fichiers sont toutes ESTIMÉES (1 437 mots,
+  tous `interpolated`) : un SRT fait de ces fichiers serait lisible, pas calé. ⚠ **Corrigé le même
+  jour** : j'avais écrit « ces chansons sont en anglais et en chinois, il faut d'abord un aligneur
+  anglais ». Faux, conclu de l'ÉTIQUETTE de langue et non des mots : trois sont en FRANÇAIS
+  (« Plus d'eau », dite « en »), trois en anglais (dites « zh »). L'aligneur français, installé, n'était
+  donc jamais appelé sur une chanson française.
   (3) `words_segments` (le découpage de l'aperçu) rend des lignes jusqu'à 57 s à l'écran, par ces
   heures estimées ; aucune ne dépasse deux lignes de 42 caractères.
-  **Ordre proposé** : l'aligneur anglais par la route et une mesure sur une chanson réelle → le rendu
-  commun de lignes datées (SRT, VTT ; le Transcriber porté dessus) → l'entrée de menu du ⬇ (la forme
-  `variants` d'une partition), depuis le champ « Paroles » quand il s'ancre, sinon l'entendu, en le
-  disant.
+
+  **Ce que WAMA a DÉJÀ pour caler un texte sur un audio** (demande de Fabien, 2026-12-04 : *« regardes
+  déjà tout ce qu'on a déjà dans wama […] Les paroles ne seront pas forcément en anglais »*) :
+  | brique | ce qu'elle fait | langues |
+  |---|---|---|
+  | `word_anchoring.anchor_turns` (étage A) | prend l'heure des mots d'une AUTRE écoute, sans modèle | toutes |
+  | `acoustic_alignment.refine` (étage B) | l'aligneur du catalogue réécoute les mots incertains | français seul |
+  | écoutes qui datent chaque mot | Whisper ; Parakeet, Canary, Fluid Speech ; Kyutai | ~100 ; 25 européennes ; fr, en |
+  | repères de mesure d'une partition (`score_timing.sync_of`) | l'heure de chaque mesure | sans objet |
+  | ACE-Step, code déjà embarqué (`lyric_timestamp.py`) | l'heure des paroles QU'IL CHANTE, rendue en LRC ; notre backend ne l'appelle pas | toutes les siennes |
+
+  **Mesuré sur trois chansons réelles** (2026-12-04, lecture seule ; mots du texte de Qwen3-ASR à moins
+  de 0,5 s d'une écoute datée INDÉPENDANTE — un accord entre deux moteurs, pas une vérité relue) :
+  | chanson | heures estimées | avec l'existant |
+  |---|---|---|
+  | n°1859, français | 20 % (écart médian 1,3 s) | **94 %** (0,08 s) : aligneur français, contre Parakeet |
+  | n°1625, anglais | 21 % (1,2 à 1,4 s) | **74 à 81 %** (0,3 s) : texte ancré sur l'écoute de Whisper, contre Parakeet |
+  | n°2192 « A Forest », anglais | aucune référence | aucune : Whisper y invente (4 mots distincts sur 36), Parakeet n'entend que 28 mots |
+
+  La voix ISOLÉE n'aide pas l'écoute, au contraire (n°1859 : Whisper passe de 141 mots distincts à 4,
+  Parakeet de 134 à 3) et ne change rien pour l'aligneur (91 % contre 94 %) : on écoute le morceau entier.
+  ✅ **Corrigé** : l'aligneur se choisit sur la langue du TEXTE, sinon sur celle que l'écoute a dite
+  (`acoustic_alignment.language_to_align`, pour les trois appelants) — Qwen3-ASR disait « en » à chacune
+  des huit tranches d'une chanson française ; et la langue d'une écoute découpée est la plus PARLÉE, plus
+  celle du premier passage (`_transcribe_passes`, la règle qu'avait déjà le Transcriber). Un fichier de
+  paroles déjà écrit garde ses heures : il se refait en relançant son étape.
+
+  **Ordre proposé** : ① ancrer le texte entendu sur une écoute datée quand la langue n'a pas d'aligneur
+  (rien à installer ; le taux d'ancrage dit quand s'y fier — 0,76 sur le n°1625) → ② le rendu commun de
+  lignes datées (SRT, VTT), le Transcriber porté dessus : il écrit du SRT à quatre endroits et déclare un
+  VTT que rien ne rend → ③ l'entrée de menu du ⬇ (la forme `variants` d'une partition), depuis le champ
+  « Paroles » quand il s'ancre, sinon l'entendu, en le disant → ④ seulement si « A Forest » n'est pas un
+  cas rare : UN aligneur multilingue par la route, Qwen3-ForcedAligner-0.6B (11 langues dont français,
+  anglais, chinois ; Apache-2.0 ; sa librairie est installée depuis le 2026-09-28, pas ses poids) plutôt
+  qu'un aligneur par langue.
+  **Prompteur et karaoké** 💡 : prospectif (Fabien, 2026-12-04 : *« un prompteur pourrait être intégré
+  directement dans wama ultérieurement »*) — l'avis du concile ci-dessus (« pas de prompteur dans WAMA »)
+  ne vaut donc pas décision. Ce qu'il lui faudrait est le rendu commun de ② et l'axe temporel commun
+  (`ROUTE §10.7`).
 
 ---
 
@@ -9429,9 +9464,10 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        l'assistant ayant rendu la main (elle porte `answer_share_offer`, celle-ci le registre).
        (c) **DÉCIDÉ : l'accord partout** — `answer_share_offer` attend l'accord comme `decide_pending`,
        et sort de `DIRECT_WRITES` (`tests_tool_effects`), où la session de l'assistant l'avait listé
-       exprès (« sa réponse à ce qu'on LUI offre ; elle se retire »). Gardé par la DÉCLARATION : une
-       nature nomme l'outil de son domaine (`PendingKind.tool`), et `tests_supervision` exige que
-       chacun attende l'accord — une nature neuve y entre sans une ligne de test.
+       exprès (« sa réponse à ce qu'on LUI offre ; elle se retire »). Gardé par `tests_tool_effects` :
+       un outil dont le nom commence par `answer_` ou `decide_` n'est jamais listé comme direct
+       (la garde passait d'abord par un champ `PendingKind.tool` que rien d'autre ne lisait :
+       retiré à la revérification du même jour).
        (a) **Mesuré** : *librairie* — il n'y a RIEN qui attende, le constat du 02/12 était faux :
        `is_allowed=False` est l'état de 111 lignes sur 143, Django compris, et c'est le bouton
        « Installer » d'un administrateur qui le pose (`model_installer.request_library_action`) ; une
@@ -9446,10 +9482,27 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        *Relevé au passage* : la page d'une sortie de rôle relisait la déclaration des rôles dans
        `common/views.py` (garde `tests_operations` rouge depuis `e110aefe8`) — une seule lecture
        désormais, `supervision_builtin.role_output_reading`.
-       (d) **Proposé : laisser la section aux administrateurs** — mesuré, aucune ligne n'attend chez les
+       (d) ✅ **DÉCIDÉ (Fabien, 2026-12-04 : « Ok pour 3 ») : la section reste aux administrateurs** — mesuré, aucune ligne n'attend chez les
        15 comptes actifs non administrateurs, et ce qui les concerne (demande sur leur card, partage
        proposé) se tranche déjà à la cloche (`notification_panel.ACTIONS_BY_KIND`), sur « Mes
-       partages » et par l'assistant. Décision de Fabien attendue.
+       partages » et par l'assistant.
+       **Un geste, une fonction** — Fabien, le même jour : *« Les modèles candidats sont aussi visibles
+       dans le modèle manager. Pour les comptes en attente, ils sont activables aussi depuis la page
+       users. Ce n'est pas forcément gênant, mais j'aimerais éviter d'avoir trop de chemins pour les
+       mêmes gestes. »* Relevé, écran par écran : les CANDIDATS n'ont qu'un lieu de décision, le Model
+       Manager — la supervision n'en montre que le nombre, et son lien ouvre désormais cette page déjà
+       filtrée (`?filter=proposed`). Un COMPTE s'ouvre depuis la page Utilisateurs (ligne, sélection),
+       la supervision et l'assistant ; le bouton de la ligne réécrivait l'ouverture à la main et ne
+       protégeait pas les comptes de visiteur : tous passent par `moderation.activate_accounts`,
+       qui note aussi QUI a ouvert. Les autres natures ont plusieurs écrans mais une seule fonction
+       finale chacune.
+       ⏳ **À trancher par Fabien** : (1) l'assistant a DEUX outils pour le même geste —
+       `decide_pending` et les outils de domaine `answer_share_offer`, `answer_app_access`,
+       `answer_role_request`, `decide_model_proposal` ; proposé : ne garder que `decide_pending`
+       (change l'API REST et MCP) ; `activate_accounts` reste, il sert aussi la sélection ; (2) un
+       compte refermé dont le titulaire revient (`PROFILES_PERMISSIONS §1.8`).
+       🔒 La ligne d'un compte en attente ne donne que son IDENTIFIANT : l'assistant peut la lire avec
+       un modèle distant (nom et adresse y étaient, retirés le même jour ; gardé, `tests_directory`).
 
 Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à « qui a le droit »,
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne

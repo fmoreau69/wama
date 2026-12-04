@@ -498,6 +498,15 @@ class AccountsPageTests(TestCase):
             self.assertNotIn(private, told)
         self.assertIn('au moins 3', tool_api.list_directory_accounts(self.admin, 'LA')['error'])
 
+        # The line of a WAITING account reaches a model too (2026-12-04): its username, nothing else.
+        came = User.objects.create(username='zoe.martin', first_name='Zoé', last_name='Martin',
+                                   email='zoe.martin@univ.test', is_active=False)
+        moderation.pending_login(came)
+        told = tool_api.list_pending_decisions(self.admin)['waiting']
+        self.assertEqual([str(came.pk)], [row['id'] for row in told if row['kind'] == 'account'])
+        for private in ('@univ.test', 'Zoé', 'Martin'):
+            self.assertNotIn(private, json.dumps(told, ensure_ascii=False, default=str))
+
     def test_the_assistant_prepares_and_activates_accounts_only_once_confirmed(self):
         from wama import tool_api
         before = User.objects.count()

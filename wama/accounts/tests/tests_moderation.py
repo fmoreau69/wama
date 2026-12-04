@@ -165,6 +165,25 @@ class FirstLoginModerationTests(TestCase):
             self.assertEqual(302, entered.status_code)
             self.assertTrue(User.objects.get(pk=newcomer.pk).is_active)
 
+    def test_the_button_of_a_row_opens_an_account_by_the_common_gesture_and_spares_the_same(self):
+        """One gesture, one function (Fabien, 2026-12-04: « éviter d'avoir trop de chemins pour les
+        mêmes gestes ») — the row rewrote it, and would have opened a visitor's service account."""
+        from wama.accounts.permissions import VISITOR_ACCOUNT_PREFIX
+        self.client.force_login(self.admin)
+        waiting = self._first_login()
+        visitor = User.objects.create_user(f'{VISITOR_ACCOUNT_PREFIX}abc', is_active=False)
+
+        def press(user):
+            return self.client.post(reverse('accounts:user-toggle-active', args=[user.pk])).json()
+
+        with mock.patch.object(moderation, 'activate_accounts',
+                               side_effect=moderation.activate_accounts) as gesture:
+            self.assertTrue(press(waiting)['is_active'])
+            self.assertFalse(press(visitor)['success'])
+        self.assertEqual([waiting], [u for call in gesture.call_args_list for u in call.args[0]])
+        self.assertFalse(User.objects.get(pk=visitor.pk).is_active)
+        self.assertFalse(press(waiting)['is_active'])              # the same button closes it
+
     def test_an_account_created_before_the_fix_is_asked_for_at_its_next_attempt(self):
         """Les comptes qui attendaient sans que personne le sache (13 et 15/10) : leur prochaine
         tentative repose la demande, qu'aucune notification n'attendait."""

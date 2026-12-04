@@ -44,6 +44,15 @@ def aligner_model(language: str):
     return select_model(source='transcriber', candidates=keys, downloaded_only=False) if keys else None
 
 
+def language_to_align(turns, language: str) -> str:
+    """La langue du TEXTE à aligner, sinon celle que l'écoute a dite : un aligneur cale des mots
+    écrits, et l'oreille se trompe sur du chant (mesuré le 2026-12-04 : une chanson française dite
+    « en » par Qwen3-ASR à chacune de ses tranches, son texte pourtant en français — l'aligneur
+    français, installé, n'était jamais appelé). Un texte court ou peu sûr garde l'écoute."""
+    from wama.common.utils.text_language import detect_text_language
+    return detect_text_language(' '.join(t.get('text') or '' for t in turns or ())) or language
+
+
 def alignment_said(report: dict, model_name: str) -> str:
     """La phrase de la console après l'étage B — la même pour tous les appelants."""
     said = (f"Alignement acoustique ({model_name}) : {report['aligned']} mot(s) recalé(s) sur "
@@ -100,7 +109,8 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
     puis l'aligneur du catalogue réécoute les mots incertains (`refine`, installé par la route si
     `ctx`). Sans aligneur pour la langue, ou s'il échoue, les heures de l'étage A restent, et c'est
     DIT dans le rapport (`aligned`, `reason`). Rend `{'words': [{word, start, end, timing}],
-    'aligner': clé ou '', 'report': {...}, 'reason': '', 'said': la phrase de la console}`."""
+    'language': celle du texte (`language_to_align`), 'aligner': clé ou '', 'report': {...},
+    'reason': '', 'said': la phrase de la console}`."""
     from wama.common.services.word_anchoring import turn_words
 
     def read(segment, name):
@@ -117,7 +127,8 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
             for word in words:
                 word.setdefault('timing', 'exact')
             turns.append({**turn, 'words': words})
-    out = {'words': [], 'aligner': '', 'report': {}, 'reason': '', 'said': ''}
+    language = language_to_align(turns, language)
+    out = {'words': [], 'language': language or '', 'aligner': '', 'report': {}, 'reason': '', 'said': ''}
     if not turns:
         out['reason'] = 'aucun mot'
         return out
@@ -153,7 +164,7 @@ def refine(turns: List[dict], audio_path: str, language: str, *, audio_end: Opti
     from wama.common.services.word_anchoring import refine_turns
     from wama.common.utils.audio_decode import decode_window
 
-    model = aligner_model(language)
+    model = aligner_model(language_to_align(turns, language))
     if model is None:
         return None
     if ctx is not None:                   # absent : la route l'installe, la tâche attend

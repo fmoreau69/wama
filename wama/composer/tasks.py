@@ -937,13 +937,13 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     rel, abs_path = ctx.output_place('.json', nature='lyrics', model=model_id(key),
                                      source_name=source_name)
     with open(abs_path, 'w', encoding='utf-8') as handle:
-        json.dump({'words': timed['words'], 'language': heard.language or '', 'duration': duration,
+        json.dump({'words': timed['words'], 'language': timed['language'], 'duration': duration,
                    'aligner': timed['aligner'], 'alignment': timed['report'],
                    'note': timed['reason']}, handle, ensure_ascii=False)
     out['fields'][field] = rel
     out['output_ref'] = rel
     out['label'] = f"{len(timed['words'])} mots" + ('' if timed['aligner'] else ' (heures estimées)')
-    said = (f"[Composer] ✓ Paroles entendues ({heard.language or 'langue inconnue'}, "
+    said = (f"[Composer] ✓ Paroles entendues ({timed['language'] or 'langue inconnue'}, "
             f"{len(timed['words'])} mots horodatés). {timed['said']}")
     if _lyrics_field_open(gen):
         out['fields']['lyrics'] = lyrics

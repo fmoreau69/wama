@@ -2577,6 +2577,15 @@ document.addEventListener('DOMContentLoaded', function() {
      'filter-origin', 'filter-cost', 'filter-mine'].forEach(id => {
         document.getElementById(id).addEventListener('change', applyFilters);
     });
+    // L'état demandé par l'adresse (`?filter=`, le mot des files) : la supervision mène aux candidats.
+    (function () {
+        const asked = new URLSearchParams(location.search).get('filter');
+        const select = document.getElementById('filter-status');
+        if (asked && [...select.options].some(o => o.value === asked)) {
+            select.value = asked;
+            applyFilters();
+        }
+    })();
 
     // Tri : le choix est retenu d'une visite à l'autre (confort de ce navigateur seulement).
     (function () {

@@ -31,7 +31,9 @@ def pending_role_requests(user) -> list:
 
 def pending_accounts(user) -> list:
     """Les comptes EN ATTENTE, pour un administrateur — l'état de la page des utilisateurs
-    (`moderation.waiting_accounts`). Un compte pré-inscrit n'y est pas : personne n'attend."""
+    (`moderation.waiting_accounts`). Un compte pré-inscrit n'y est pas : personne n'attend.
+    L'identifiant SEUL : la ligne part aussi dans la réponse d'un outil, qu'un modèle distant peut
+    lire — jamais un nom ni une adresse (`tool_api`, « LES COMPTES ET L'ANNUAIRE »)."""
     from .permissions import is_admin_tier
     if not is_admin_tier(user):
         return []
@@ -39,9 +41,8 @@ def pending_accounts(user) -> list:
 
     from .moderation import waiting_accounts
     page = reverse('accounts:user-management')
-    return [{'id': found.pk, 'inspect_url': page, 'detail': found.email or '',
-             'label': f"{found.get_full_name() or found.get_username()} attend l'ouverture de son "
-                      f"compte ({found.get_username()})"}
+    return [{'id': found.pk, 'inspect_url': page,
+             'label': f"{found.get_username()} attend l'ouverture de son compte"}
             for found in waiting_accounts()]
 
 
@@ -86,14 +87,12 @@ def register_kinds() -> None:
     from wama.common.supervision import WORD, PendingKind, register
     register(PendingKind('app_access', "Accès à une app du bac à sable", 'fa-flask', WORD,
                          'wama.accounts.supervision:pending_app_access',
-                         'wama.accounts.supervision:decide_app_access',
-                         tool='answer_app_access'))
+                         'wama.accounts.supervision:decide_app_access'))
     register(PendingKind('role_request', 'Rôle métier demandé', 'fa-id-badge', WORD,
                          'wama.accounts.supervision:pending_role_requests',
-                         'wama.accounts.supervision:decide_role_request',
-                         tool='answer_role_request'))
+                         'wama.accounts.supervision:decide_role_request'))
     register(PendingKind('account', 'Compte en attente', 'fa-user-clock', WORD,
                          'wama.accounts.supervision:pending_accounts',
                          'wama.accounts.supervision:decide_account',
-                         accept_label='Activer', refuse_label='', tool='activate_accounts',
+                         accept_label='Activer', refuse_label='',
                          how="un compte qu'on n'active pas reste en attente (page des utilisateurs)"))

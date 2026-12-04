@@ -1457,7 +1457,11 @@ def user_edit(request, user_id):
 
 @admin_required
 def user_toggle_active(request, user_id):
-    """Toggle user active status."""
+    """Le bouton « Activer » / « Désactiver » d'une ligne. OUVRIR un compte passe par
+    `moderation.activate_accounts`, la fonction de la sélection, de la supervision et de l'assistant
+    (2026-12-04) : elle était réécrite ici, avec une protection plus étroite."""
+    from .moderation import activate_accounts
+    from .permissions import is_guest_account
     if request.method == 'POST':
         try:
             user = get_object_or_404(User, id=user_id)
@@ -1466,12 +1470,16 @@ def user_toggle_active(request, user_id):
             if user == request.user:
                 return JsonResponse({'success': False, 'error': 'Vous ne pouvez pas vous désactiver vous-même'})
 
-            # Prevent changing anonymous status
-            if user.username == 'anonymous':
-                return JsonResponse({'success': False, 'error': 'L\'utilisateur anonymous ne peut pas être modifié'})
+            # Un compte de service pour visiteur (`anonymous`, une identité de session) ne se touche pas
+            if is_guest_account(user):
+                return JsonResponse({'success': False,
+                                     'error': f"Le compte {user.username} ne peut pas être modifié"})
 
-            user.is_active = not user.is_active
-            user.save()
+            if user.is_active:
+                user.is_active = False
+                user.save()
+            else:
+                activate_accounts([user], protected=[request.user])
 
             status = 'activé' if user.is_active else 'désactivé'
             return JsonResponse({
@@ -1534,7 +1542,6 @@ def users_activate(request):
         return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
     chosen = User.objects.filter(pk__in=[i for i in ids if isinstance(i, int)]).order_by('username')
     report = activate_accounts(chosen, protected=[request.user])
-    logger.info('[comptes] %s a activé %s compte(s)', request.user, len(report['activated']))
     return JsonResponse({'success': True, **report,
                          'message': f"{len(report['activated'])} compte(s) activé(s)"})
 

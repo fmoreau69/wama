@@ -20,7 +20,7 @@
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (data.done) {
-          app.toast(accept ? 'Validé' : 'Refusé', 'success');
+          app.toast(accept ? 'Fait' : 'Refusé', 'success');
           card.remove();
           if (!host.querySelector('.wama-cat-card')) {
             var empty = document.createElement('p');

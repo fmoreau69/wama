@@ -66,10 +66,7 @@ class PendingKind:
     geste EXISTANT du domaine ; vide pour une vitesse qui ne se tranche pas ici ; `how` : ce qu'il
     faut faire alors (la commande, la page) ; `accept_label` : le mot du bouton qui accepte
     (« Valider » ; « Appliquer » pour une glu) ; `refuse_label` : celui qui refuse, VIDE quand le
-    domaine n'a aucun geste de refus (un compte en attente) — pas de bouton, et `decide` le dit ;
-    `tool` : l'outil de l'assistant qui tranche CETTE nature dans son domaine, quand il existe —
-    il attend l'accord de l'utilisateur comme `decide_pending` (décision de Fabien, 2026-12-04 :
-    « l'accord partout » ; tenu par `tests_supervision`)."""
+    domaine n'a aucun geste de refus (un compte en attente) — pas de bouton, et `decide` le dit."""
     key: str
     label: str
     icon: str
@@ -79,7 +76,6 @@ class PendingKind:
     how: str = ''
     accept_label: str = 'Valider'
     refuse_label: str = 'Refuser'
-    tool: str = ''
 
 
 KINDS: dict = {}

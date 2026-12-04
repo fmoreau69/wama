@@ -142,6 +142,18 @@ class RefineWithCatalogueAlignerTest(TestCase):
         self.assertTrue(got['said'].startswith('Alignement acoustique (aligneur) : 3 mot(s) recalé(s)'),
                         'the sentence of every caller of the stage B (`alignment_said`)')
 
+    def test_the_aligner_is_the_one_of_the_text_not_of_what_the_ear_called_it(self):
+        """2026-12-04, measured : a French song, its text heard in French, every slice of it called
+        « en » by the listening model — the French aligner, installed, was never asked."""
+        from wama.common.services import acoustic_alignment
+        self._aligner_in_catalogue()
+        text = 'Les champs ont pris la couleur du sable et les sources reviennent à moitié'
+        got, _events = self._refine(None, heard={'sable': (3.0, 3.4)}, call=lambda: acoustic_alignment.timed_words(
+            [SimpleNamespace(start=0.0, end=6.0, text=text, words=[])], 'song.wav', 'en'))
+        self.assertEqual(('fr', 'transcriber:wav2vec2-fr-aligner'), (got['language'], got['aligner']))
+        # Too short to judge : the ear's word stays.
+        self.assertEqual('en', acoustic_alignment.language_to_align([{'text': 'la mer'}], 'en'))
+
     def test_without_an_aligner_the_estimate_stays_and_says_why(self):
         from wama.common.services import acoustic_alignment
         segments = [SimpleNamespace(start=0.0, end=3.0, text='la mer revient', words=None)]

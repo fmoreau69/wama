@@ -828,6 +828,10 @@ morceau d'audio quels mots du texte lui reviennent.
   français) exige `qwen-asr` — simulation : `accelerate` 1.6 → 1.12, `nvidia-nccl-cu12` déplacé,
   + DyNet/nagisa/soynlp — et sa variante `-hf` un transformers installé depuis les sources ;
   MMS_FA (torchaudio) : licence CC-BY-NC 4.0.
+  ⚠ **La raison donnée pour Qwen3-ForcedAligner ne tient plus** (relu le 2026-12-04) : `qwen-asr`
+  0.0.6 est installé depuis le 2026-09-28 en `--no-deps` (patch n°7), sans rien déplacer ; restent
+  ses poids et un moteur `ForcedAlignmentBackend`. 11 langues, 5 min par appel. Le besoin vient des
+  paroles d'une chanson : mesures et ordre en `ROADMAP §8`, « Les PAROLES d'une chanson ».
   ⚠ Relevé au passage : `nvidia-nccl-cu12` est en 2.30.4 dans `venv_linux` quand torch exige 2.27.5
   — dérive préexistante, signalée, non corrigée.
 

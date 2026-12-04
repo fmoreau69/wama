@@ -212,6 +212,10 @@ class ApprovalMarkTest(SimpleTestCase):
         self.assertEqual(set(), writes - held - DIRECT_WRITES, 'écriture sans accord ni raison')
         self.assertEqual(set(), DIRECT_WRITES - writes, 'outil disparu ou devenu une lecture')
         self.assertEqual(set(), DIRECT_WRITES & held, 'gardé désormais : le retirer de la liste')
+        # Fabien, 2026-12-04 : « l'accord partout » — ce qui TRANCHE ne se liste jamais comme direct.
+        deciding = {n for n in writes if n.startswith(('answer_', 'decide_'))}
+        self.assertTrue({'decide_pending', 'answer_share_offer'} <= deciding)
+        self.assertEqual(set(), deciding & DIRECT_WRITES)
         from wama.common.services.dev_tools import DEV_TOOLS
         dev = {n for n, fn in DEV_TOOLS.items() if fn.wama_effect['effect'] != READ}
         self.assertEqual(DIRECT_DEV_WRITES,

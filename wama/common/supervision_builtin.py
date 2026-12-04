@@ -214,7 +214,7 @@ register(PendingKind('access_request', "Demande d'accès", 'fa-user-lock', INSPE
                      'wama.common.supervision_builtin:decide_grant'))
 register(PendingKind('share_offer', 'Partage proposé', 'fa-share-nodes', WORD,
                      'wama.common.supervision_builtin:pending_share_offers',
-                     'wama.common.supervision_builtin:decide_grant', tool='answer_share_offer'))
+                     'wama.common.supervision_builtin:decide_grant'))
 register(PendingKind('memory', 'Souvenirs à valider', 'fa-brain', PAGE,
                      'wama.common.supervision_builtin:pending_memories',
                      how='la page « Mes souvenirs » (valider, rejeter, décider de la portée)'))

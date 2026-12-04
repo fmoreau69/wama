@@ -90,7 +90,8 @@ def pending_candidates(user) -> list:
     if not kinds:
         return []
     updates = kinds.count('update')
-    return [{'id': 'candidates', 'can_decide': False, 'inspect_url': reverse('model_manager:index'),
+    return [{'id': 'candidates', 'can_decide': False,
+             'inspect_url': f"{reverse('model_manager:index')}?filter=proposed",
              'label': ('1 modèle candidat à examiner' if len(kinds) == 1
                        else f'{len(kinds)} modèles candidats à examiner'),
              'detail': f'{updates} mise(s) à jour, {len(kinds) - updates} nouveauté(s)'}]
@@ -119,12 +120,10 @@ def register_kinds() -> None:
     from wama.common.supervision import INSPECT, PAGE, PendingKind, register
     register(PendingKind('manifest', 'Manifeste proposé', 'fa-clipboard-check', INSPECT,
                          'wama.model_manager.supervision:pending_manifests',
-                         'wama.model_manager.supervision:decide_manifest',
-                         tool='decide_model_proposal'))
+                         'wama.model_manager.supervision:decide_manifest'))
     register(PendingKind('backend', 'Backend proposé', 'fa-code', INSPECT,
                          'wama.model_manager.supervision:pending_backends',
-                         'wama.model_manager.supervision:decide_backend',
-                         tool='decide_model_proposal'))
+                         'wama.model_manager.supervision:decide_backend'))
     register(PendingKind('candidate', 'Modèles candidats', 'fa-wand-magic-sparkles', PAGE,
                          'wama.model_manager.supervision:pending_candidates',
                          how='la page des modèles, filtre « Proposés par IA » : installer ou écarter'))

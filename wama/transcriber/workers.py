@@ -256,7 +256,13 @@ def _transcribe_passes(kwargs: dict, passes):
     de son `décalage` (`_offset_segments`) ; s'il hésite, il reprend la langue du précédent (plus
     proche que la langue majoritaire de la sonde : une bascule dure plusieurs phrases). Un passage
     qui rend None (rien à entendre) compte dans l'avancement et se saute ; le premier en échec
-    fait l'échec."""
+    fait l'échec.
+
+    La langue du tout est la plus PARLÉE (`dominant_language`), pas celle du premier passage
+    (2026-12-04) : l'intro de deux chansons anglaises, entendue « zh », les disait chinoises. La
+    card du transcriber faisait déjà ce calcul ensuite ; les appelants de `transcribe_audio`
+    (paroles du composer) ne l'avaient pas."""
+    from wama.common.utils.spoken_language import dominant_language
     base_progress = kwargs.pop('progress_callback', None)
     total = sum(share for _, _, share in passes) or 1.0
     merged, texts, lang, done = [], [], '', 0.0
@@ -282,7 +288,7 @@ def _transcribe_passes(kwargs: dict, passes):
         if r.text:
             texts.append(r.text)
     return TranscriptionResult(success=True, text='\n'.join(texts),
-                               language=lang, segments=merged)
+                               language=dominant_language(merged, fallback=lang), segments=merged)
 
 
 def _transcribe_kept(backend, audio_path: str, kwargs: dict, kept):

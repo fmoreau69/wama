@@ -283,7 +283,10 @@ s'affiche en lecture seule. **Silence total si le prompt part tel quel.**
   une estimation — que l'aligneur du catalogue corrige depuis le 2026-11-08 pour les paroles
   horodatées (ci-dessus). **Le tirage Qwen3-ASR est GARDÉ** (revu le 2026-11-08 avec Fabien) : il est
   mesuré, Whisper ne l'est pas sur du chant ; Whisper donnerait des heures de mots, mais sur des mots
-  inventés — l'aligneur donne les heures aux mots ENTENDUS. Langue : en tête du style
+  inventés — l'aligneur donne les heures aux mots ENTENDUS. *(Mesuré le 2026-12-04 sur trois chansons :
+  Whisper en entend deux, avec la bonne langue et chaque mot daté, et invente sur la troisième — le
+  tirage ne change pas, mais son écoute peut DATER le texte de Qwen : `ROADMAP §8`. Qwen3-ASR se trompe
+  de langue sur du chant : l'aligneur se choisit donc sur celle du texte, `language_to_align`.)* Langue : en tête du style
   (`vocals.sung_in`, `generation.md`).
   ⏳ **Non mesuré** : la justesse mot à mot (relire dans ⚙), et YuE2 chantant en français (catalogue :
   `zh`, `en`). `demucs` est dans le venv par audiocraft, sans poids ni ligne de catalogue : la

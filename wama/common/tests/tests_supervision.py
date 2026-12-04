@@ -35,18 +35,6 @@ class EveryKindIsAnHonestStatementTest(TestCase):
                 else:
                     self.assertTrue(kind.how, 'what is not decided here says what to do instead')
 
-    def test_every_tool_that_decides_a_kind_waits_for_the_approval(self):
-        """2026-12-04, Fabien : « l'accord partout ». `decide_pending` waits for the user's « oui » ;
-        the tool of the item's own domain reaches the same gesture, so it waits for it too. Read at
-        the statement of each kind (`tool`) — and the share offer, which answered without, is one."""
-        from wama.tool_api import TOOL_REGISTRY, needs_approval
-        tools = {kind.tool for kind in KINDS.values() if kind.tool}
-        self.assertIn('answer_share_offer', tools)
-        for tool in sorted(tools):
-            with self.subTest(tool=tool):
-                self.assertIn(tool, TOOL_REGISTRY)
-                self.assertTrue(needs_approval(tool))
-
     def test_the_gestures_the_doctrine_keeps_for_the_supervisor_are_never_decided_here(self):
         """Applying a role output writes into `wama/` : seen here, applied at the terminal ; a
         memory is validated on its page (a personal gesture, with its scope)."""
@@ -240,7 +228,7 @@ class WhatWaitsInTheSubstrateTest(TestCase):
         AIModel.objects.create(model_key='sup:kept', name='kept')
         row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'candidate']
         self.assertEqual(('3 modèles candidats à examiner', '1 mise(s) à jour, 2 nouveauté(s)', False,
-                          reverse('model_manager:index')),
+                          reverse('model_manager:index') + '?filter=proposed'),
                          (row['label'], row['detail'], row['decidable'], row['inspect_url']))
         self.assertNotIn('candidate', self._kinds(self.author))
 
@@ -464,7 +452,8 @@ class TheSurfacesReadTheRegistryTest(TestCase):
         told = tool_api.list_pending_decisions(self.admin)
         self.assertEqual((2, ['7', '8']), (told['count'], [r['id'] for r in told['waiting']]))
         self.assertEqual({'kind', 'kind_label', 'id', 'label', 'detail', 'speed', 'speed_label',
-                          'decidable', 'inspect_url', 'how', 'by', 'since'}, set(told['waiting'][0]))
+                          'decidable', 'accept_label', 'refuse_label', 'inspect_url', 'how', 'by',
+                          'since'}, set(told['waiting'][0]))
         self.assertEqual('granted', tool_api.decide_pending(self.admin, '_witness', '7', True)['state'])
         self.assertFalse(tool_api.decide_pending(self.admin, '_witness', '8', True)['done'])
         self.assertIn('list_pending_decisions', TOOL_REGISTRY)

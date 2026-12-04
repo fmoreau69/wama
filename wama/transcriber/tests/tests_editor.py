@@ -399,7 +399,7 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
             seen.append(kwargs.get('fallback_language'))
             lang = ['en', 'fr'][len(seen) - 1]
             return TranscriptionResult(True, 'x', language=lang,
-                                       segments=[TranscriptionSegment('', 0.0, 1.0, 'x')])
+                                       segments=[TranscriptionSegment('', 0.0, float(len(seen)), 'x')])
         backend = SimpleNamespace(max_audio_seconds=30, transcribe=transcribe)
         with mock.patch.object(workers, '_split_audio_chunks',
                                return_value=[('a.wav', 0.0), ('b.wav', 30.0)]):
@@ -407,6 +407,9 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
                                                        {'fallback_language': 'de'})
         self.assertEqual(['de', 'en'], seen, "le 2ᵉ passage reprend la langue du 1ᵉʳ")
         self.assertEqual(['en', 'fr'], [s.language for s in result.segments])
+        # 2026-12-04 : the whole speaks its MOST SPOKEN language, not its first pass's (two
+        # English songs whose intro was heard « zh » were filed as Chinese).
+        self.assertEqual('fr', result.language)
 
     def test_under_the_card_cut_only_the_kept_ranges_are_heard_and_dated_on_the_source(self):
         """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card keeps [1, 2.5] and [4, 5] of a 6 s sound —

@@ -191,7 +191,8 @@ def activate_accounts(users, *, protected=()) -> dict:
         user.save()
         report['activated'].append(user.get_username())
     if report['activated']:
-        logger.info('activation en lot : %s compte(s)', len(report['activated']))
+        logger.info('[comptes] activé(s) : %s (par %s)', ', '.join(report['activated']),
+                    ', '.join(str(u) for u in protected) or '?')
     return report
 
 
