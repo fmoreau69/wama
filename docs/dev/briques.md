@@ -501,7 +501,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (24) :
+- **API publique** (25) :
   - `models_for_task(task: str, *, installed_only: bool=True)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -516,6 +516,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `match_boxes(found, truth, ignore, iou: float=0.5) -> dict` — Comptes d'UNE image : `found` = [(box, conf)], `truth`/`ignore` = [box]. Les doublons de
   - `read_image_reference(sample: str) -> dict` — Une référence « dossier d'images nettes » : `images` (dossier, relatif au fichier de
   - `lpips_folder() -> Path`
+  - `noisy(image, name: str, sigma: int=DENOISE_SIGMA)` — `image` avec un bruit gaussien d'écart-type `sigma` (sur 255), le même à chaque appel pour
   - `depth_order_pairs(boxes, *, min_height: float=DEPTH_ORDER_MIN_HEIGHT, ratio: float=DEPTH_ORDER_RATIO) -> list` — Les paires JUGEABLES d'une image — `[(proche, lointain)]` d'indices dans `boxes` : deux
   - `misordered(depths: dict, pairs) -> tuple` — `(mal classées, jugées)` : une paire dont l'un des deux n'a pas de profondeur n'est pas
   - `depth_order_candidates(sample: str) -> list` — Les modèles de profondeur installés — l'échantillon ne choisit pas les candidats.
@@ -2822,7 +2823,7 @@ Source commune des formats+qualités de fichier par domaine (réutilise le vocab
   - `output_quality_param(contexts=None, dom_id=None, group: str | None=None, help: str='Appliquée à la conversion vers le format choisi.', default: str | None=None…` — Le réglage COMMUN « Qualité » d'une sortie (Rapide / Équilibré / Qualité), celui que
   - `output_format_params_for_app(app_name: str, contexts=None, dom_id_format=None, dom_id_quality=None, include_quality: bool=True, group: str | None=None, domain:…` — AUTO depuis APP_CATALOG : lit `multi_format_download` (early/late) + déduit le domaine des
   - `upscale_factor(value) -> int` — `'x4'` → 4, `'x2'` → 2 ; 0 pour « aucun » (`none`, ou le vide d'une ligne d'avant) ou une
-  - `upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise: bool=False, progress_callback=None) -> tuple` — Agrandit l'image `path` EN PLACE par un upscaler TIRÉ du catalogue ; rend `(largeur,
+  - `upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise='', progress_callback=None) -> tuple` — Agrandit l'image `path` EN PLACE par un upscaler TIRÉ du catalogue ; rend `(largeur,
   - `wanted_format(item, output_format: str | None=None) -> str` — Le format de sortie DEMANDÉ, en minuscules ('original' = inchangé). `output_format` : la
   - `keep_size_target(item, domain: str, input_size=None)` — Les dimensions `(largeur, hauteur)` auxquelles ramener la sortie, ou None : le réglage
   - `apply_output_settings(paths, item, *, domain: str, app_id: str | None=None, console=None, output_format: str | None=None, input_size=None) -> list` — Les réglages de SORTIE de l'item appliqués aux fichiers produits, dans l'ordre du
