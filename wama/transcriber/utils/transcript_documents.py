@@ -30,12 +30,13 @@ label entre crochets n'est reconnu que suivi d'une plage de temps (la forme des 
 """
 from __future__ import annotations
 
+import html
 import os
 import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from wama.transcriber.utils.speakers import normalize_speaker_label
+from wama.transcriber.utils.speakers import display_speaker, normalize_speaker_label
 
 #: Extensions lues. Les formats texte passent par l'extracteur de documents COMMUN.
 TIMED_EXTENSIONS = ('.srt', '.vtt')
@@ -43,6 +44,9 @@ TEXT_EXTENSIONS = ('.txt', '.md', '.docx', '.pdf')
 SUPPORTED_EXTENSIONS = TIMED_EXTENSIONS + TEXT_EXTENSIONS
 
 _TIME = r'\d{1,2}(?::\d{2}){1,2}(?:[.,]\d{1,3})?'
+
+#: La fin d'une réplique dont on ne sait pas l'heure (99:59:59).
+_UNTIMED_END = 359999
 
 _SEPARATOR = re.compile(r'^\s*([=*_~#-])\1{4,}\s*$')
 
@@ -164,6 +168,8 @@ def parse_cues(content: str, fmt: str) -> TranscriptDocument:
             speaker, body = prefix.group(1), prefix.group(2)
         language = _VTT_LANGUAGE.search(body)
         body = _MARKUP.sub('', body).strip()
+        if fmt == 'vtt':                                # WebVTT écrit « & » et « < » en entités
+            speaker, body = html.unescape(speaker), html.unescape(body)
         if body:
             segment = _segment(speaker, body, parse_timecode(match.group(1)),
                                parse_timecode(match.group(2)))
@@ -229,6 +235,18 @@ def parse_speaker_turns(content: str) -> TranscriptDocument:
             doc.outside_speech.append(line.strip())
     close_turn()
     return doc
+
+
+def subtitle_cues(transcript) -> List[dict]:
+    """Les répliques d'une transcription, pour `subtitles.render_subtitles` : ses tours, sous le nom que
+    l'utilisateur a donné au locuteur — ce que `parse_cues` relit. Sans tour horodaté, son texte entier en
+    une réplique (aucune heure n'est inventée)."""
+    cues = [{'start': s.start_time, 'end': s.end_time, 'text': s.text,
+             'speaker': display_speaker(s.speaker_id, transcript.speaker_map)}
+            for s in transcript.segments.all()]
+    if cues or not transcript.text:
+        return cues
+    return [{'start': 0, 'end': _UNTIMED_END, 'text': transcript.text}]
 
 
 # ── L'export TXT ENRICHI de WAMA — l'écriture du format que `parse_speaker_turns` relit ─────────

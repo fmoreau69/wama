@@ -212,7 +212,6 @@ class OneWritingOfADurationTest(SimpleTestCase):
         """The writing of `asr_eval_corpus` (rounded to the millisecond) — the transcriber wrote two
         others, cut, one of them wrong on a float (0.29 s gave « 289 »)."""
         from wama.common.utils.durations import srt_timestamp
-        from wama.transcriber.management.commands.asr_eval_corpus import srt_time
 
         def reference(seconds):                      # the writing of asr_eval_corpus, before
             ms = int(round(max(seconds, 0.0) * 1000))
@@ -223,7 +222,6 @@ class OneWritingOfADurationTest(SimpleTestCase):
         for value in (0, 0.29, 1.9996, 59.9999, 95.4, 3725.004, 36000.5):
             with self.subTest(value=value):
                 self.assertEqual(reference(value), srt_timestamp(value))
-                self.assertEqual(reference(value), srt_time(value))
         self.assertEqual('00:00:00,290', srt_timestamp(0.29))
 
     #: A duration written by hand (minutes from seconds) : `divmod(…, 60)` or `x // 60` in Python,

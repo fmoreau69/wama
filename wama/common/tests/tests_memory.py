@@ -1271,8 +1271,10 @@ class RagSharingTest(TestCase):
         self.assertEqual(ObjectGrant.STATE_REVOKED, third.state)
         # L'assistant répond aussi, pour son destinataire seul.
         fourth = self._offer(self.outsider)
-        self.assertIn('error', tool_api.answer_share_offer(self.member, fourth.pk, True))
-        self.assertEqual('granted', tool_api.answer_share_offer(self.outsider, fourth.pk, True)['state'])
+        self.assertFalse(tool_api.decide_pending(self.member, 'share_offer', fourth.pk, True)['done'])
+        self.assertEqual('granted',
+                         tool_api.decide_pending(self.outsider, 'share_offer', fourth.pk, True,
+                                                 confirm=True)['state'])
         self.assertEqual({'doc:share:1'}, self._recalled(self.outsider))
 
     def test_the_dialog_offers_my_main_unit_and_no_ancestor(self):

@@ -1692,7 +1692,7 @@ quand l'app Converter sera reprise.
 > (`TRANSCRIBER_CORRECTION §2a`) ; ⏳ le surlignage par MOT et les homophones.
 - Highlight automatique des mots à faible confiance (probability < seuil → fond orange)
 - Suggestions d'homophones pour les erreurs détectées (LLM local)
-- ⏳ Export WebVTT (sous-titres web) *(relevé du 2026-11-10 : le VTT est lu à l'import, aucun rendu ne le produit)*
+- ✅ Export WebVTT (sous-titres web) *(2026-12-04, `common/utils/subtitles.py` : offert au ⬇ à côté du SRT)*
 - Mode "révision rapide" : navigation clavier entre segments à corriger
 
 ### Phase 4 — Vidéo sous-titrée et transcription traduite ⏳ *(décisions de Fabien du 2026-11-25)*
@@ -1715,10 +1715,10 @@ quand l'app Converter sera reprise.
   `transcriber/function_specs.py`) : une étape qui emprunte la brique de traduction
   (`common/utils/translator.translate_text`) et le choix de langues de l'utilisateur. Préalable :
   la langue d'une lecture (`WAMA_QUALITE §2` M4, ordre texte → profil → autre).
-- **Les PAROLES d'une chanson en sous-titres** ⏳ *(question de Fabien, 2026-12-04 : « exporter les
+- **Les PAROLES d'une chanson en sous-titres** ✅ *(question de Fabien, 2026-12-04 : « exporter les
   paroles en srt pour sous-titrer un clip musical […] ou pour permettre de les afficher sur un
-  prompteur […] Ou bien vaut-il mieux laisser ça au Transcriber » — décision attendue, rien de codé)*.
-  Aujourd'hui les paroles horodatées du Composer sortent du ⬇ en JSON brut.
+  prompteur […] Ou bien vaut-il mieux laisser ça au Transcriber » — tranché et livré le même jour, plus bas)*.
+  Elles sortaient du ⬇ en JSON brut.
   **Avis du concile du 2026-12-04** (six chapeaux, Albert + ILaaS, dossier neutre ; les cinq ont
   répondu, le vert — `llama-3.1-8b` — sans idée neuve ; arbitre `mistral-small-4-119b`). *Unanimes* :
   oui, depuis le Composer — il a déjà les mots, une seconde écoute par le Transcriber n'y ajoute rien
@@ -1779,10 +1779,23 @@ quand l'app Converter sera reprise.
   cas rare : UN aligneur multilingue par la route, Qwen3-ForcedAligner-0.6B (11 langues dont français,
   anglais, chinois ; Apache-2.0 ; sa librairie est installée depuis le 2026-09-28, pas ses poids) plutôt
   qu'un aligneur par langue.
-  **Prompteur et karaoké** 💡 : prospectif (Fabien, 2026-12-04 : *« un prompteur pourrait être intégré
-  directement dans wama ultérieurement »*) — l'avis du concile ci-dessus (« pas de prompteur dans WAMA »)
-  ne vaut donc pas décision. Ce qu'il lui faudrait est le rendu commun de ② et l'axe temporel commun
-  (`ROUTE §10.7`).
+  ✅ **① ② ③ décidés par Fabien (« Ok pour toutes tes propositions ») et livrés le 2026-12-04** :
+  ① dans une langue sans aligneur, les mots entendus prennent les heures d'une SECONDE écoute par Whisper,
+  le modèle de transcription par défaut (`acoustic_alignment._anchored_on_listening`) ; le texte reste celui
+  de la première. Rejoué sur les écoutes réelles des trois chansons : 20 → 78 % et 21 → 74 % des mots à
+  moins de 0,5 s de Parakeet, aucun mot perdu ; sur « A Forest », l'écoute en boucle n'est PAS crue
+  (4 % de mots communs, seuil `SAME_TEXT` 0,5) et les heures restent estimées, ce que la card dit.
+  ② `common/utils/subtitles.py` : UNE écriture SRT et VTT, que le Transcriber prend partout (⬇, fichier rangé,
+  références des corpus) — 482 transcriptions réelles, SRT identique à l'octet près — et son ⬇ offre enfin le
+  VTT. ③ les paroles horodatées s'offrent en SRT · VTT · JSON sur une ligne du ⬇, comme une partition : la
+  card, le lot, le dossier connecté et l'assistant les lisent à la même déclaration
+  (`ProcessSpec.result_format='timed_words'` → `export_formats.file_formats`, aucun nom d'app).
+  Les mots sont ceux du champ « Paroles », ligne par ligne, là où c'est ce qu'on entend
+  (`subtitles.lyric_cues`) ; le reste garde les mots de l'écoute, et un refrain écrit une fois est sous-titré
+  chaque fois qu'il est chanté. Un fichier déjà écrit garde ses heures estimées : relancer son étape.
+  ⏳ ④ l'aligneur multilingue, seulement si les cas comme « A Forest » sont fréquents.
+  **Prompteur et karaoké** 💡 → **§32.7** (intention de Fabien, même jour) : l'avis du concile ci-dessus
+  (« pas de prompteur dans WAMA ») ne vaut pas décision.
 
 ---
 
@@ -9576,11 +9589,17 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        protégeait pas les comptes de visiteur : tous passent par `moderation.activate_accounts`,
        qui note aussi QUI a ouvert. Les autres natures ont plusieurs écrans mais une seule fonction
        finale chacune.
-       ⏳ **À trancher par Fabien** : (1) l'assistant a DEUX outils pour le même geste —
-       `decide_pending` et les outils de domaine `answer_share_offer`, `answer_app_access`,
-       `answer_role_request`, `decide_model_proposal` ; proposé : ne garder que `decide_pending`
-       (change l'API REST et MCP) ; `activate_accounts` reste, il sert aussi la sélection ; (2) un
-       compte refermé dont le titulaire revient (`PROFILES_PERMISSIONS §1.8`).
+       ✅ **Tranché par Fabien le même jour (« Ok pour toutes tes propositions ») et livré** : (1) l'assistant
+       n'a plus qu'UN outil pour trancher, `decide_pending` — `answer_share_offer`, `answer_app_access`,
+       `answer_role_request` et `decide_model_proposal` sont retirés (`REMOVAL_LEDGER R284` ; l'API REST et le
+       MCP en dérivent) ; `activate_accounts` reste, il sert aussi la sélection. ⚠ Le retrait nu aurait fait
+       PERDRE quelque chose : `decide_model_proposal` disait l'étape suivante de la route, que
+       `decide_pending` filtrait. Le geste vit désormais à un seul endroit
+       (`model_manager/supervision.decide_proposal`, appelé par les boutons de la file, la supervision et
+       l'assistant) et son compte-rendu arrive ENTIER. (2) un compte FERMÉ dont la titulaire revient a son
+       état, « Fermé, demande à revenir », lu par la page Utilisateurs et listé ici
+       (`PROFILES_PERMISSIONS §1.8`). ⏳ Une ligne de compte n'a toujours pas de refus : celle d'une personne
+       qu'on ne veut pas rouvrir reste listée.
        🔒 La ligne d'un compte en attente ne donne que son IDENTIFIANT : l'assistant peut la lire avec
        un modèle distant (nom et adresse y étaient, retirés le même jour ; gardé, `tests_directory`).
 
@@ -9914,6 +9933,10 @@ formats et qualités.
   qu'elles en sont ; la relation n'a pas de profondeur (film, séquences, plans). Dossiers dans les
   files : rejetés. ⏳ Rendre le lot dérivé sous une source qui est la fille d'un vrai lot ; les
   familles d'avant passent par `manage.py split_family_lots --apply`.
+- **32.7 Prompteur intelligent** ⏳ → vision §6.6 : une app dédiée dont le texte ou la partition défile en
+  suivant le média, ou l'UTILISATEUR (les notes qu'il joue, sa parole et ses lèvres), la vitesse restant
+  réglable à la main. Une brique commune : l'app d'enseignement (32.1) l'emploiera pour suivre le rythme de
+  l'élève. Le contrôleur de vitesse attend le registre des contrôleurs (32.4).
 
 ---
 

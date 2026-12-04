@@ -61,8 +61,8 @@
 - **Post-traitement LLM** : `enrich` (résumé/cohérence). Pilier prompts : rien par app.
 
 ### Sorties
-- **Export LATE-binding multi-format** (`download` txt/srt/vtt/json, `download_srt`,
-  `build_transcript_bytes`/`_srt_ts` : le master est stocké, le format se choisit AU
+- **Export LATE-binding multi-format** (`download` txt/srt/vtt/pdf/docx, `download_srt`, `build_transcript_bytes`, les
+  sous-titres par la brique commune `common/utils/subtitles.py` depuis le 2026-12-04 : le master est stocké, le format se choisit AU
   téléchargement) ; `save_meta` (titre/locuteurs).
 
 ### Éditeur dédié (`edit.html` — bespoke LÉGITIME sur briques)

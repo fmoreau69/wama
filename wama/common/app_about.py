@@ -584,7 +584,7 @@ ABOUT: dict = {
             # verified: wama/transcriber/params.py:187
             {'title': "Référence et transcription existante",
              'text': "Elles se joignent à une card existante par son menu « … ». "
-                     "Téléchargements : TXT, SRT (sous-titres avec locuteurs), PDF, DOCX."},
+                     "Téléchargements : TXT, SRT et VTT (sous-titres avec locuteurs), PDF, DOCX."},
             # verified: wama/common/app_registry.py:1823
         ],
         'links': [],

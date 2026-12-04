@@ -1972,57 +1972,19 @@ def api_manifest_proposals(request):
 @require_POST
 def api_manifest_proposal_decide(request):
     """VALIDER ou REJETER une proposition — le geste humain du cycle sandbox → promu
-    (`WAMA_MANIFEST_ARCHITECTURE §4`). Corps JSON : `{"id": <pk>, "decision": "apply"|"reject"}`.
-
-    Réservé à un ADMINISTRATEUR (Fabien, 2026-10-20 : « les devs proposent, les admins valident,
-    les utilisateurs utilisent » — `ROADMAP §29`, décision b). Il était ouvert aux développeurs
-    depuis le 2026-09-29 par la garde commune des vues du model manager ; « administrateur » se lit
-    au lieu unique des décisions du chantier (`permissions.is_admin_tier`)."""
+    (`WAMA_MANIFEST_ARCHITECTURE §4`). Corps JSON : `{"id": <pk>, "decision": "apply"|"reject"}`, ou
+    `{"file": "backend_….json", …}` pour un backend. Le geste, et qui peut le faire :
+    `supervision.decide_proposal`, celui de la section « Supervision » et de l'assistant."""
     import json as _json
 
-    import wama.common.manifests.proposals as proposals
-    from wama.accounts.permissions import is_admin_tier
-    if not is_admin_tier(request.user):
-        return JsonResponse({'success': False, 'error': "Valider ou rejeter une proposition est "
-                             "réservé à un administrateur."}, status=403)
+    from .supervision import decide_proposal
     try:
         data = _json.loads(request.body or '{}')
     except ValueError:
         return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
-    decision = data.get('decision')
-    if data.get('file'):
-        # Backend proposé (`{"file": "backend_….json"}`) : Valider ÉCRIT le module — la règle
-        # « l'agent n'écrit jamais dans wama/ » est levée pour CE geste (Fabien, 2026-09-29).
-        import wama.common.services.backend_proposals as backend_proposals
-        try:
-            if decision == 'reject':
-                return JsonResponse({'success': backend_proposals.reject(data['file'],
-                                                                          request.user)})
-            if decision == 'apply':
-                res = backend_proposals.apply(data['file'], request.user)
-                if res.get('applied'):
-                    res.update(_integration_next_step(res.get('model_key')))
-                return JsonResponse({'success': bool(res.get('applied')), **res},
-                                    status=200 if res.get('applied') else 400)
-        except FileNotFoundError:
-            return JsonResponse({'success': False, 'error': 'proposition introuvable'},
-                                status=404)
-        return JsonResponse({'success': False, 'error': f"décision inconnue : {decision!r}"},
-                            status=400)
-    # Une DEMANDE en cours, pas « un manifeste privé » : privé est une portée (`ROADMAP §29`).
-    obj = proposals.pending().filter(pk=data.get('id')).first()
-    if obj is None:
-        return JsonResponse({'success': False, 'error': 'proposition introuvable'}, status=404)
-    if decision == 'reject':
-        return JsonResponse({'success': proposals.reject(obj)})
-    if decision != 'apply':
-        return JsonResponse({'success': False, 'error': f"décision inconnue : {decision!r}"},
-                            status=400)
-    res = proposals.apply(obj, user=request.user)
-    if res.get('applied') and obj.manifest_kind == 'model':
-        res.update(_integration_next_step(obj.key))
-    return JsonResponse({'success': bool(res.get('applied')), **res},
-                        status=200 if res.get('applied') else 400)
+    report, status = decide_proposal(request.user, data.get('decision'), data.get('id'),
+                                     data.get('file') or '')
+    return JsonResponse(report, status=status)
 
 
 def _integration_next_step(model_key) -> dict:

@@ -289,15 +289,6 @@ class TranscriptSegment(models.Model):
         from wama.common.utils.durations import format_clock
         return f"{format_clock(self.start_time, 3)} - {format_clock(self.end_time, 3)}"
 
-    def to_srt_entry(self, index: int) -> str:
-        """Generate SRT entry for this segment — l'horodatage SRT commun (`durations.srt_timestamp`,
-        2026-11-19 ; il était réécrit ici, tronqué)."""
-        from wama.common.utils.durations import srt_timestamp
-        start = srt_timestamp(self.start_time)
-        end = srt_timestamp(self.end_time)
-        speaker_prefix = f"[{self.speaker_id}] " if self.speaker_id else ""
-        return f"{index}\n{start} --> {end}\n{speaker_prefix}{self.text}\n\n"
-
 
 from wama.common.models import QueueOrderMixin, BatchMixin
 

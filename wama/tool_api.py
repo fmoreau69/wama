@@ -2386,7 +2386,8 @@ def list_model_proposals(user, kind: str = '') -> dict:
     The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
     manifests proposed by the development roles, each with its plan (fields filled, divergences,
     errors), and BACKENDS proposed by the `backend` role, each with what « Valider » would say
-    now (`checks.errors`). `can_decide` says whether the caller may decide (administrators only).
+    now (`checks.errors`). `can_decide` says whether the caller may decide (administrators only),
+    with decide_pending: kind 'manifest' and the proposal's id, or kind 'backend' and its file.
     Reserved to developers and administrators.
 
     Args:
@@ -2838,43 +2839,6 @@ def set_model_task_limit(user, model_key: str, minutes: int) -> dict:
         return unknown
     return _model_manager_answer(user, 'api_model_task_limit', 'Durée max',
                                  data={'model_id': key, 'minutes': minutes})
-
-
-@tool_effect(WRITE, approval=True)
-def decide_model_proposal(user, decision: str, proposal_id: int = 0, file: str = '',
-                          confirm: bool = False) -> dict:
-    """
-    VALIDATE ('apply') or REJECT ('reject') a proposal of the model manager — an ADMINISTRATOR's
-    decision, never yours: act only when an administrator asks for it. Show them the proposal
-    first (list_model_proposals: its plan, or for a backend its code checks), get their explicit
-    go, then call with confirm=true. Validating a backend WRITES its module into WAMA; nothing is
-    committed.
-
-    Args:
-        decision: 'apply' or 'reject'.
-        proposal_id: id of a manifest proposal (list_model_proposals → proposals[].id).
-        file: for a proposed backend, its file (list_model_proposals → backends[].file).
-        confirm: true once the administrator agreed.
-    """
-    if refusal := _registry_management_refusal(user):
-        return refusal
-    # Dit AVANT la confirmation : demander l'accord pour un geste qui sera refusé égarerait. La
-    # vue garde le même prédicat (`is_admin_tier`) et reste celle qui tranche.
-    from wama.accounts.permissions import is_admin_tier
-    if not is_admin_tier(user):
-        return {'error': 'forbidden',
-                'detail': "Valider ou rejeter une proposition est réservé à un administrateur."}
-    verdict = (decision or '').strip().lower()
-    if verdict not in ('apply', 'reject'):
-        return {'error': f"decision « {decision} » : 'apply' ou 'reject'."}
-    if not (file or proposal_id):
-        return {'error': "proposal_id (manifeste) ou file (backend) requis : list_model_proposals."}
-    target = {'file': file} if file else {'id': int(proposal_id)}
-    if not _truthy(confirm):
-        return _unconfirmed('Valider' if verdict == 'apply' else 'Rejeter', decision=verdict,
-                            **target)
-    return _model_manager_answer(user, 'api_manifest_proposal_decide', 'Décision',
-                                 data={'decision': verdict, **target})
 
 
 @tool_effect(READ)
@@ -5609,7 +5573,8 @@ def list_app_access(user) -> dict:
     """
     Sandbox apps and who may use them: the ones you open to developers (creator or
     administrator) with each developer's access, the ones opened to you, the requests waiting
-    for your answer, your own pending requests, and the sandbox apps you may request.
+    for your answer (decide_pending, kind 'app_access'), your own pending requests, and the sandbox
+    apps you may request.
 
     Returns:
         {"opened_by_me", "opened_to_me", "to_answer", "my_requests", "requestable"}
@@ -5666,61 +5631,6 @@ def grant_app_access(user, app: str, username: str) -> dict:
         grant = app_access.grant_access(user, app, beneficiary)
         return {'granted': True, 'app': app, 'username': username, 'grant_id': grant.pk}
     return _app_access_call(user, run)
-
-
-@tool_effect(WRITE, approval="Répondre à la demande d'accès")
-def answer_app_access(user, request_id: int, accept: bool) -> dict:
-    """
-    Accept or refuse a developer's request to use a sandbox app — for its creator or an
-    administrator (`list_app_access` lists the requests to answer).
-
-    Args:
-        request_id: the request id.
-        accept:     true to open the app, false to refuse.
-
-    Returns:
-        {"answered": true, "request_id", "state"} or {"error"}
-    """
-    from wama.accounts import app_access
-    from wama.accounts.models import AccessGrant
-
-    def run():
-        grant = AccessGrant.objects.filter(pk=request_id).first()
-        if grant is None:
-            return {'error': f"Demande #{request_id} introuvable."}
-        return {'answered': True, 'request_id': grant.pk,
-                **app_access.answer(user, grant, _truthy(accept))}
-    return _app_access_call(user, run)
-
-
-@tool_effect(WRITE, approval='Répondre au partage proposé')
-def answer_share_offer(user, request_id: int, accept: bool) -> dict:
-    """
-    Accept or refuse a share PROPOSED to the user — a RAG document another account offers them.
-    Nothing enters the user's recall before they accept (`list_my_shares` → incoming lists the
-    proposals to answer).
-
-    Call it only when the user says to accept or refuse.
-
-    Args:
-        request_id: the proposal id.
-        accept:     true to accept, false to refuse.
-
-    Returns:
-        {"answered": true, "request_id", "state"} or {"error"}
-    """
-    if refusal := _signed_in_refusal(user):
-        return refusal
-    from wama.common.models import ObjectGrant
-    from wama.common.services.access_requests import AccessRequestRefused, answer_offer
-    grant = ObjectGrant.objects.filter(pk=request_id, beneficiary=user).first()
-    if grant is None or not getattr(grant, 'offered', False):
-        return {'error': f"Proposition #{request_id} introuvable."}
-    try:
-        return {'answered': True, 'request_id': grant.pk,
-                **answer_offer(user, grant, _truthy(accept))}
-    except AccessRequestRefused as exc:
-        return {'error': str(exc)}
 
 
 @tool_effect(WRITE, approval="Retirer l'accès à l'app du bac à sable")
@@ -5787,7 +5697,7 @@ def list_directory_accounts(user, unit: str) -> dict:
     """
     List the people of a unit of the institution's directory (a laboratory, a department, a team
     and its sub-units) with the state of each one's WAMA account: absent, preregistered, pending,
-    active or disabled. Read-only, reserved to administrators.
+    active, disabled, or returning (closed, and asking to come back). Read-only, reserved to administrators.
 
     Args:
         unit: text contained in the unit's name or code (at least 3 characters).
@@ -5851,7 +5761,7 @@ def preregister_accounts(user, unit: str = '', usernames: list = None,
 @tool_effect(WRITE, approval=True)
 def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
     """
-    Activate inactive WAMA accounts (preregistered, pending or disabled) so that their holders can
+    Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
     sign in; each one receives the welcome message. Reserved to administrators.
 
     Args:
@@ -6107,20 +6017,21 @@ def list_pending_decisions(user) -> dict:
     return _local_times({'waiting': rows, 'count': len(rows)})
 
 
-@tool_effect(WRITE, approval='Trancher ce qui attend une décision')
-def decide_pending(user, kind: str, item_id: str, accept: bool) -> dict:
+@tool_effect(WRITE)
+def decide_pending(user, kind: str, item_id: str, accept: bool, confirm: bool = False) -> dict:
     """
     VALIDATE or REFUSE one item of list_pending_decisions — the user's decision, never yours: call
     it only when they say so, after showing them what it is. For an item of speed 'inspect' (a
     manifest, a backend) show its `detail` and its `inspect_url` first. An item of speed 'page' or
     'terminal' is refused here, with what to do instead, and so is a refusal when `refuse_label` is
-    empty. One registry, whatever the domain: it reaches the gesture the item's own page makes, and
-    always waits for the user's « oui ».
+    empty. One registry, whatever the domain: it reaches the gesture the item's own page makes
+    (validating a backend WRITES its module into WAMA) and needs the user's explicit agreement.
 
     Args:
         kind:    the item's `kind` (list_pending_decisions).
         item_id: the item's `id`.
         accept:  true to validate, false to refuse.
+        confirm: true once the user agreed.
 
     Returns:
         {"done": true, ...} or {"done": false, "reason"}
@@ -6128,45 +6039,28 @@ def decide_pending(user, kind: str, item_id: str, accept: bool) -> dict:
     if refusal := _signed_in_refusal(user):
         return refusal
     from wama.common import supervision
-    return supervision.decide(user, str(kind or ''), str(item_id or ''), _truthy(accept))
+    asked = (user, str(kind or ''), str(item_id or ''), _truthy(accept))
+    if not _truthy(confirm):
+        # Le refus se dit AVANT l'accord, et l'accord porte sur ce que la ligne EST, pas sur son numéro.
+        row, why = supervision.decidable_row(*asked)
+        if row is None:
+            return {'done': False, 'reason': why}
+        return _unconfirmed(f"{row['accept_label'] if asked[3] else row['refuse_label']} « {row['label']} »",
+                            detail=row['detail'], inspect_url=row['inspect_url'])
+    return supervision.decide(*asked)
 
 
 @tool_effect(READ)
 def list_role_requests(user) -> dict:
     """
     List the requests for a business role: your own with their state, and for an administrator
-    the ones waiting for an answer.
+    the ones waiting for an answer (decide_pending, kind 'role_request').
 
     Returns:
         {"mine": [{"id", "role", "state", ...}], "to_answer": [...]} or {"error"}
     """
     from wama.accounts import role_requests
     return _local_times(_app_access_call(user, lambda: role_requests.overview(user)))
-
-
-@tool_effect(WRITE, approval='Répondre à la demande de rôle')
-def answer_role_request(user, request_id: int, accept: bool) -> dict:
-    """
-    Accept or refuse a person's request for a business role — for an administrator
-    (`list_role_requests` lists the requests to answer). Accepting gives the role at once.
-
-    Args:
-        request_id: the request id.
-        accept:     true to give the role, false to refuse.
-
-    Returns:
-        {"answered": true, "request_id", "state"} or {"error"}
-    """
-    from wama.accounts import role_requests
-    from wama.accounts.models import AccessGrant
-
-    def run():
-        grant = AccessGrant.objects.filter(pk=request_id, kind=role_requests.KIND_ROLE).first()
-        if grant is None:
-            return {'error': f"Demande de rôle #{request_id} introuvable."}
-        return {'answered': True, 'request_id': grant.pk,
-                **role_requests.answer(user, grant, _truthy(accept))}
-    return _app_access_call(user, run)
 
 
 @tool_effect(DESTROY)
@@ -6876,7 +6770,8 @@ def list_my_shares(user) -> dict:
     """
     What the user shared and what was shared with them ("Mes partages"): for each entry its
     scope and the people it is shared with (or who shared it, and with which access), plus the
-    access requests waiting in both directions — the same as their shares page.
+    access requests waiting in both directions — the same as their shares page. What waits for
+    THEIR answer is answered with decide_pending (list_pending_decisions gives its kind and id).
 
     Use it for "what have I shared?", "who can see my work?", "what did others share with me?".
     Removing a share is done on the page itself (`open_page('Mes partages')`).
@@ -7170,8 +7065,6 @@ TOOL_REGISTRY = {
     'list_app_access':    list_app_access,
     'request_app_access': request_app_access,
     'grant_app_access':   grant_app_access,
-    'answer_app_access':  answer_app_access,
-    'answer_share_offer': answer_share_offer,
     'revoke_app_access':  revoke_app_access,
     # Les comptes et l'annuaire (2026-11-25) : lire une unité, pré-inscrire, activer — réservés
     # aux administrateurs, garde dans le corps (`_account_admin_refusal`).
@@ -7191,7 +7084,6 @@ TOOL_REGISTRY = {
     'list_pending_decisions':  list_pending_decisions,
     'decide_pending':          decide_pending,
     'list_role_requests':      list_role_requests,
-    'answer_role_request':     answer_role_request,
     # Ranger une SORTIE d'app en médiathèque — 3ᵉ surface du même geste (menu « … » + route
     # d'app + ici). Transverse : c'est la médiathèque DE L'APPELANT, garde = ownership.
     'add_item_to_media_library': add_item_to_media_library,
@@ -7298,7 +7190,6 @@ TOOL_REGISTRY = {
     'reject_proposed_model':         reject_proposed_model,
     'uninstall_model':               uninstall_model,
     'set_model_task_limit':          set_model_task_limit,
-    'decide_model_proposal':         decide_model_proposal,
     'plan_model_integration':   plan_model_integration,
     'follow_model_route':       follow_model_route,
     'plan_app_integration':     plan_app_integration,
@@ -7475,7 +7366,6 @@ TOOL_APP_OVERRIDE = {
     'reject_proposed_model':         'registries',
     'uninstall_model':               'registries',
     'set_model_task_limit':          'registries',
-    'decide_model_proposal':         'registries',
     'follow_model_route':            'registries',
     # Ouverts à tout compte identifié, comme leurs routes (`login_required` seul) : la liste d'un
     # sélecteur de modèle (refus des non-identifiés au corps), et l'accord de libérer la carte pour
@@ -9477,7 +9367,7 @@ ROUTE_TOOLS = {
     'model_manager:api_prospect_reject': 'reject_proposed_model',
     'model_manager:api_model_uninstall': 'uninstall_model',
     'model_manager:api_model_task_limit': 'set_model_task_limit',
-    'model_manager:api_manifest_proposal_decide': 'decide_model_proposal',
+    'model_manager:api_manifest_proposal_decide': 'decide_pending',
     # The OPTION SOURCES of an app's settings (2026-11-17, conformity criterion `tool_routes`) :
     # each tool calls the route's own view, or reads what it reads.
     'converter:api_presets': 'get_converter_presets',

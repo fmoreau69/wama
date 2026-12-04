@@ -259,7 +259,7 @@ def accounts_named(usernames) -> dict:
 def with_account_state(people) -> list:
     """Chaque personne avec l'état de son compte WAMA (`state`) : `STATE_ABSENT` sans compte,
     sinon l'état que la page des utilisateurs lit (`moderation.account_states` : actif,
-    pré-inscrit, en attente, désactivé). Un identifiant se compare sans la casse, comme à la
+    pré-inscrit, en attente, désactivé, fermé et qui demande à revenir). Un identifiant se compare sans la casse, comme à la
     connexion."""
     from .moderation import account_states
     accounts = accounts_named(p['username'] for p in people)

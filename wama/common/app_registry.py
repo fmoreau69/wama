@@ -2079,7 +2079,7 @@ APP_CATALOG = {
         'conventions': _conv(
             settings_modal_item=True,
             export_binding='late',
-            export_formats=('txt', 'srt', 'pdf', 'docx'),  # §6.3 — ⚠ diffère d'`output_types` ('txt','srt','vtt','json') : ce sont deux choses
+            export_formats=('txt', 'srt', 'vtt', 'pdf', 'docx'),  # §6.3 — ⚠ diffère d'`output_types` ('txt','srt','vtt','json') : ce sont deux choses
             tool_api=True,
             during_preview=True,  # texte partiel qui se construit (workers._set_partial_text →
                                   #   brique publish_partial_text → face ?side=during, 2026-08-13)

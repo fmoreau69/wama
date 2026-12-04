@@ -120,22 +120,13 @@ def reference_name(corpus: str, split: str, recording_id: str) -> str:
     return f'{asset_name(corpus, split, recording_id)}_reference'
 
 
-def srt_time(seconds: float) -> str:
-    """L'horodatage SRT commun (`durations.srt_timestamp`, 2026-11-19) : la brique a repris CETTE
-    écriture à l'identique — les références SRT de la médiathèque en dépendent à l'octet."""
-    from wama.common.utils.durations import srt_timestamp
-    return srt_timestamp(seconds)
-
-
 def merged_srt(tracks: dict) -> str:
     """Les segments de toutes les pistes, triés par début, étiquetés `[Locuteur NNN]` — la forme
     que lit `transcript_documents.parse_cues` (l'étiquette n'entre pas dans le texte mesuré)."""
     cues = sorted(
         (seg['start'], seg['end'], speaker, ' '.join((seg.get('transcript') or '').split()))
         for speaker, (_, segments) in tracks.items() for seg in segments)
-    blocks = [f'{i}\n{srt_time(start)} --> {srt_time(end)}\n[Locuteur {speaker}] {text}\n'
-              for i, (start, end, speaker, text) in enumerate((c for c in cues if c[3]), 1)]
-    return '\n'.join(blocks)
+    return cues_srt([cue for cue in cues if cue[3]])
 
 
 def is_masked_transcript(text: str) -> bool:
@@ -159,11 +150,9 @@ def tagged_spans(tagged: str) -> list:
 
 def language_vtt(spans: list) -> str:
     """Les répliques d'un enregistrement multilingue en WebVTT, langue marquée `<lang xx>`."""
-    blocks = ['WEBVTT\n']
-    for i, (start, end, lang, text) in enumerate((s for s in spans if s[3]), 1):
-        blocks.append(f"{i}\n{srt_time(start).replace(',', '.')} --> "
-                      f"{srt_time(end).replace(',', '.')}\n<lang {lang}>{text}</lang>\n")
-    return '\n'.join(blocks)
+    from wama.common.utils.subtitles import render_subtitles
+    return render_subtitles([{'start': start, 'end': end, 'language': lang, 'text': text}
+                             for start, end, lang, text in spans if text], 'vtt')
 
 
 def languages_by_time(spans: list) -> list:
@@ -252,8 +241,9 @@ def trs_cues(content: bytes) -> list:
 
 def cues_srt(cues: list) -> str:
     """Répliques `(début, fin, n°, texte)` → SRT étiqueté `[Locuteur N]` (lu par `parse_cues`)."""
-    return '\n'.join(f'{i}\n{srt_time(start)} --> {srt_time(end)}\n[Locuteur {who}] {text}\n'
-                     for i, (start, end, who, text) in enumerate(cues, 1))
+    from wama.common.utils.subtitles import render_subtitles
+    return render_subtitles([{'start': start, 'end': end, 'speaker': f'Locuteur {who}', 'text': text}
+                             for start, end, who, text in cues], 'srt')
 
 
 def select_by_languages(candidates: list, require: set, exact: bool, count: int = None) -> list:

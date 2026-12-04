@@ -387,14 +387,32 @@ class AccountsPageTests(TestCase):
         # demandé, son compte reste pré-inscrit.
         AccessLog.objects.create(username='tom.blanc', event='login_denied', reason='inactive')
         gone = User.objects.create_user('gone.away', is_active=False, last_login=timezone.now())
+        # 2026-12-04 : turned away BEFORE entering, that is the past ; since their last login, they ask.
+        AccessLog.objects.filter(pk=AccessLog.objects.create(
+            user=gone, username='gone.away', event='login_denied', reason='inactive').pk).update(
+            timestamp=timezone.now() - timezone.timedelta(days=9))
+        back = User.objects.create_user('came.back', is_active=False,
+                                        last_login=timezone.now() - timezone.timedelta(days=3))
+        moderation.pending_login(back)
         local = User.objects.create_user('local.closed', password='x', is_active=False)
         service = User.objects.create_user('anonymous', is_active=False)
-        states = moderation.account_states([zoe, lea, tom, gone, local, service, self.admin])
+        states = moderation.account_states([zoe, lea, tom, gone, back, local, service, self.admin])
         self.assertEqual({zoe.pk: 'preregistered', lea.pk: 'pending', tom.pk: 'preregistered',
-                          gone.pk: 'disabled', local.pk: 'disabled', service.pk: 'disabled',
+                          gone.pk: 'disabled', back.pk: 'returning', local.pk: 'disabled', service.pk: 'disabled',
                           self.admin.pk: 'active'}, states)
         self.assertEqual(set(states.values()), set(moderation.ACCOUNT_STATES))
         self.assertEqual('pending', moderation.account_state(lea))
+        # The administrators read why this one is told, and the supervision lists it, marked.
+        told = Notification.objects.filter(kind=moderation.ACCOUNT_PENDING_KIND,
+                                           object_id=str(back.pk)).first()
+        self.assertIn('demande à revenir', told.title)
+        self.assertEqual([('came.back', 'returning'), ('lea.roux', 'pending')],
+                         [(u.username, u.account_state) for u in moderation.waiting_accounts()])
+        from wama.accounts.supervision import decide_account, pending_accounts
+        row = next(r for r in pending_accounts(self.admin) if r['id'] == back.pk)
+        self.assertEqual('Fermé, demande à revenir', row['detail'])
+        self.assertTrue(decide_account(self.admin, back.pk, True)['done'])
+        self.assertEqual('active', moderation.account_state(User.objects.get(pk=back.pk)))
 
     def test_the_page_shows_each_account_state_and_unit_and_offers_the_directory(self):
         directory.preregister(['zoe.martin'])

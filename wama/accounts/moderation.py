@@ -75,14 +75,18 @@ def request_moderation(user) -> dict:
         return {'in_app': 0, 'email': False}
     name = user.get_full_name() or user.get_username()
     url = reverse('accounts:user-management')
-    body = (f"Un nouvel utilisateur s'est connecté et attend votre validation.\n\n"
+    back = user.last_login is not None                  # il a servi : un administrateur l'a fermé
+    title = f"Compte fermé, demande à revenir : {name}" if back else f'Nouveau compte à valider : {name}'
+    came = ("La personne dont le compte a été fermé s'est présentée de nouveau et demande à revenir."
+            if back else "Un nouvel utilisateur s'est connecté et attend votre validation.")
+    body = (f"{came}\n\n"
             f"Identifiant : {user.get_username()}\n"
             f"Nom : {name}\nEmail : {user.email or '—'}\n\n"
             f"Activez le compte depuis la page Utilisateurs de WAMA ({url}).")
     created = notify_in_app(account_moderators(), ACCOUNT_PENDING_KIND,
-                            f'Nouveau compte à valider : {name}', body=body, url=url,
+                            title, body=body, url=url,
                             object_type='User', object_id=user.pk)
-    sent = notify_emails(_moderator_emails(), f'[WAMA] Nouveau compte à valider : {name}', body)
+    sent = notify_emails(_moderator_emails(), f'[WAMA] {title}', body)
     logger.info('modération de %s demandée : %s notification(s), email %s',
                 user.get_username(), created, 'parti' if sent else 'NON parti')
     return {'in_app': created, 'email': sent}
@@ -110,46 +114,50 @@ def pending_login(user, request=None) -> None:
 #: l'annuaire par unité (`directory.with_account_state`) et de la constellation. Un compte
 #: inactif n'est pas « inactif » tout court : PRÉ-INSCRIT, personne n'a rien demandé (un
 #: administrateur l'a préparé depuis l'annuaire) ; EN ATTENTE, sa titulaire est venue et attend ;
-#: DÉSACTIVÉ, il a servi et un administrateur l'a fermé (2026-11-25).
-STATE_ACTIVE, STATE_PENDING, STATE_PREREGISTERED, STATE_DISABLED = (
-    'active', 'pending', 'preregistered', 'disabled')
+#: DÉSACTIVÉ, il a servi et un administrateur l'a fermé (2026-11-25) ; FERMÉ, DEMANDE À REVENIR, sa
+#: titulaire s'est présentée depuis (décision de Fabien, 2026-12-04).
+STATE_ACTIVE, STATE_PENDING, STATE_PREREGISTERED, STATE_RETURNING, STATE_DISABLED = (
+    'active', 'pending', 'preregistered', 'returning', 'disabled')
 ACCOUNT_STATES = {STATE_ACTIVE: 'Actif', STATE_PENDING: 'En attente',
-                  STATE_PREREGISTERED: 'Pré-inscrit', STATE_DISABLED: 'Désactivé'}
+                  STATE_PREREGISTERED: 'Pré-inscrit', STATE_RETURNING: 'Fermé, demande à revenir',
+                  STATE_DISABLED: 'Désactivé'}
 
 
 def accounts_that_asked(user_ids) -> set:
-    """Parmi `user_ids`, les comptes dont la titulaire est VENUE sans pouvoir entrer : une demande
-    de modération existe (lue ou non), ou le journal garde un refus où elle avait prouvé son
-    identité (`pending_login` — la ligne porte le compte ; un mot de passe faux, lui, ne laisse
-    qu'un nom, et ne fait pas d'un compte pré-inscrit un compte en attente)."""
+    """Parmi `user_ids`, les comptes dont la titulaire est VENUE sans pouvoir entrer DEPUIS sa dernière
+    connexion, s'il y en a eu une : une demande de modération existe (lue ou non), ou le journal
+    garde un refus où elle avait prouvé son identité (`pending_login` — la ligne porte le compte ;
+    un mot de passe faux, lui, ne laisse qu'un nom, et ne fait pas d'un compte pré-inscrit un compte
+    en attente)."""
     from wama.common.models import Notification
 
     from .models import AccessLog
     ids = list(user_ids)
     if not ids:
         return set()
-    asked = {int(pk) for pk in Notification.objects.filter(
-        kind=ACCOUNT_PENDING_KIND, object_type='User', object_id__in=[str(pk) for pk in ids],
-    ).values_list('object_id', flat=True) if str(pk).isdigit()}
-    asked.update(AccessLog.objects.filter(user_id__in=ids, event='login_denied')
-                 .values_list('user_id', flat=True))
-    return asked
+    entered = {str(pk): last for pk, last in
+               User.objects.filter(pk__in=ids).values_list('pk', 'last_login')}
+    traces = list(Notification.objects.filter(
+        kind=ACCOUNT_PENDING_KIND, object_type='User', object_id__in=list(entered),
+    ).values_list('object_id', 'created_at'))
+    traces += AccessLog.objects.filter(user_id__in=ids, event='login_denied').values_list(
+        'user_id', 'timestamp')
+    return {int(pk) for pk, when in traces if entered[str(pk)] is None or when > entered[str(pk)]}
 
 
 def account_states(users) -> dict:
-    """`{pk: état}` pour `users` — deux lectures en base pour toute la liste, quel que soit son
+    """`{pk: état}` pour `users` — trois lectures en base pour toute la liste, quel que soit son
     nombre. Pré-inscrit : un compte d'ANNUAIRE (`permissions.is_directory_account`), inactif,
     jamais entré, et que personne n'a demandé."""
     from .permissions import is_directory_account
     users = list(users)
-    never_came = [u for u in users if not u.is_active and u.last_login is None]
-    asked = accounts_that_asked(u.pk for u in never_came)
+    asked = accounts_that_asked(u.pk for u in users if not u.is_active)
     states = {}
     for user in users:
         if user.is_active:
             states[user.pk] = STATE_ACTIVE
         elif user.last_login is not None:
-            states[user.pk] = STATE_DISABLED
+            states[user.pk] = STATE_RETURNING if user.pk in asked else STATE_DISABLED
         elif user.pk in asked:
             states[user.pk] = STATE_PENDING
         elif is_directory_account(user):
@@ -165,13 +173,17 @@ def account_state(user) -> str:
 
 
 def waiting_accounts() -> list:
-    """Les comptes EN ATTENTE (`STATE_PENDING`) qu'« Activer » ouvrirait — un compte de service pour
-    visiteur ne se touche pas (`activate_accounts`), il n'attend donc personne."""
+    """Les comptes dont la titulaire ATTEND d'entrer, et qu'« Activer » ouvrirait : jamais entrée
+    (`STATE_PENDING`), ou revenue devant un compte fermé (`STATE_RETURNING`). Chacun porte son
+    `account_state`. Un compte de service pour visiteur ne se touche pas (`activate_accounts`), il
+    n'attend donc personne."""
     from .permissions import is_guest_account
-    closed = [u for u in User.objects.filter(is_active=False, last_login__isnull=True)
-              .order_by('username') if not is_guest_account(u)]
+    closed = [u for u in User.objects.filter(is_active=False).order_by('username')
+              if not is_guest_account(u)]
     states = account_states(closed)
-    return [u for u in closed if states[u.pk] == STATE_PENDING]
+    for user in closed:
+        user.account_state = states[user.pk]
+    return [u for u in closed if u.account_state in (STATE_PENDING, STATE_RETURNING)]
 
 
 def activate_accounts(users, *, protected=()) -> dict:

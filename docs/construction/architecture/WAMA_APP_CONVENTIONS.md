@@ -1918,9 +1918,16 @@ contient les sorties telles quelles).
   Enhancer ✅ (image/vidéo + audio) | Composer ✅ (WAV) | Synthesizer ✅ |
   Avatarizer ✅ (MP4)
 - **Menu multi-formats** : Reader ✅ (`txt/md/pdf/docx/json`) | Transcriber ✅
-  (`txt/srt/pdf/docx`) | Describer ✅ (`txt/pdf/docx`)
+  (`txt/srt/vtt/pdf/docx`) | Describer ✅ (`txt/pdf/docx`)
   — chaque app ENREGISTRE son rendu `build_<obj>_bytes(obj, fmt)` (`register_export_builder`) ;
   le ZIP de lot l'appelle par la fabrique, `batch_download?format=<ext>` (GET).
+
+**Le fichier d'une ÉTAPE s'emporte aussi dans ses formats (`export_formats.file_formats`)** — une partition
+en PDF, MusicXML, MIDI, ABC (2026-12-02, `score_export`) ; des mots horodatés
+(`ProcessSpec.result_format='timed_words'`, les paroles du Composer) en SRT, VTT, puis JSON tel quel
+(2026-12-04, `common/utils/subtitles.py`), avec les mots que l'utilisateur a relus. Une ligne du ⬇, ses formats
+à côté ; la card, le lot, le dossier connecté et l'assistant lisent la même fonction : une nature de fichier
+de plus s'ajoute là, jamais dans une app. Des sous-titres s'écrivent par `render_subtitles`, et par elle seule.
 
 **Variante « contenu au choix » — ✅ 2026-11-27 (demandes de Fabien : « la card de lot qui porte
 les pistes séparées ne propose pas le zip […] c'est indispensable », puis « laisser le choix à

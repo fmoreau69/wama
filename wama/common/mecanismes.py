@@ -1359,7 +1359,8 @@ MECHANISMS = (
               "ne charge aucun modèle : il reçoit le geste d'alignement — le CHARGEMENT (choix au "
               "catalogue, installation par la route, fenêtres d'audio) est la brique "
               "`acoustic_alignment`, commune au transcriber et à l'avatar 3D, qui met aussi en "
-              "doute un mot daté à cheval sur une pause de la voix (2026-11-03). Bornes "
+              "doute un mot daté à cheval sur une pause de la voix (2026-11-03) et, dans une langue "
+              "sans aligneur, prend les heures d'une seconde écoute (2026-12-04). Bornes "
               "(`move_boundary`, `split_turn`) : déplacer la jonction de deux tours ou couper un "
               "tour, toujours ENTRE deux mots et sans en perdre un — un texte corrigé se réancre "
               "d'abord sur la référence ASR. Plage (`replace_span`) : une plage retranscrite "
@@ -2979,7 +2980,9 @@ MECHANISMS = (
               "card a REÇU — le fichier de chacun de ses ports et sa consigne en `.txt` "
               "(`port_fields.card_inputs`) —, le ⬇ d'UNE card offre les mêmes contenus "
               "(`card_content_entries`, `download?content=`), et une sortie d'étape JSON qu'une "
-              "surface montre comme texte est offerte (`surfaces.text_fields` : paroles horodatées)",
+              "surface montre comme texte est offerte (`surfaces.text_fields` : paroles horodatées). "
+              "`file_formats` dit en quoi se rend le fichier d'une étape : une partition "
+              "(`score_export`), des mots horodatés (`subtitles`, 2026-12-04)",
               'wama/common/utils/export_formats.py', 'docs/construction/architecture/WAMA_APP_CONVENTIONS.md §6.3',
               annexes=('wama/common/templates/common/_download_button.html',
                        'wama/common/templatetags/wama_actions.py')),
@@ -4316,7 +4319,7 @@ MECHANISMS = (
     Mechanism('directory_accounts', "Annuaire lu par unité et comptes pré-inscrits",
               "Retrouve les personnes d'une unité de l'annuaire, avec l'état de leur compte "
               "(sans compte, ou l'état lu par `moderation.account_states` : actif, pré-inscrit, "
-              "en attente, désactivé), et PRÉ-INSCRIT celles qui n'en ont pas : compte inactif, "
+              "en attente, désactivé, fermé et qui demande à revenir), et PRÉ-INSCRIT celles qui n'en ont pas : compte inactif, "
               "sans mot de passe local ni rôle, créé par le moteur de connexion lui-même — un "
               "administrateur peut l'activer avant la première venue. Lecture seule côté "
               "annuaire, liste FERMÉE d'attributs, le minimum sur le compte (identité, unité "
@@ -4344,7 +4347,7 @@ MECHANISMS = (
               "Un rôle métier se DEMANDE (`role_requests`, ligne `AccessGrant` de famille "
               "`role`, page et réponse communes aux demandes d'accès) ; le droit reste le groupe "
               "`role:<clé>`. Outils : `get_my_directory_data`, `set_my_directory_data`, "
-              "`request_role`, `list_role_requests`, `answer_role_request`",
+              "`request_role`, `list_role_requests`, `decide_pending`",
               'wama/accounts/directory_consent.py',
               'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/accounts/role_requests.py',
@@ -4608,6 +4611,17 @@ MECHANISMS = (
               'wama/common/utils/score_export.py',
               'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
               depends_on=('musicxml_score', 'midi_reading')),
+    Mechanism('subtitles', "Des lignes datées en sous-titres : SRT, WebVTT",
+              "UNE écriture des sous-titres (2026-12-04, décision de Fabien) : `render_subtitles` pour le "
+              "Transcriber (téléchargement, fichier rangé, références des corpus) ET pour les paroles "
+              "horodatées d'une étape (`ProcessSpec.result_format='timed_words'`, aucun nom d'app), que le "
+              "⬇ d'une card, d'un lot, le dossier connecté et l'assistant offrent en SRT et VTT "
+              "(`export_formats.file_formats`). `lyric_cues` y met les mots que l'utilisateur a corrigés, "
+              "aux heures entendues, un refrain écrit une fois à chacun de ses passages ; le "
+              "reste garde les mots de l'écoute",
+              'wama/common/utils/subtitles.py',
+              'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
+              depends_on=('text_metrics',)),
     Mechanism('score_page', 'La page de partition : portées, aplomb, texte à rôles',
               "Compte les PORTÉES d'une page — cinq lignes horizontales longues et régulièrement "
               "espacées, mesurées par la part d'encre de chaque rangée de pixels — sur une image ou "

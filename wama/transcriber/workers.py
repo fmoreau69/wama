@@ -92,20 +92,15 @@ def _save_output_files(transcript: Transcript, backend_name: str) -> None:
         stem = _get_output_stem(transcript, backend_name)
 
         # ── SRT (diarization-aware) ────────────────────────────────────────
-        segments = TranscriptSegment.objects.filter(transcript=transcript).order_by('order')
-        if segments.exists():
-            srt_content = ''
-            for i, seg in enumerate(segments, 1):
-                srt_content += seg.to_srt_entry(i)
-        elif transcript.text:
-            srt_content = f"1\n00:00:00,000 --> 00:00:00,000\n{transcript.text}\n\n"
-        else:
-            srt_content = ''
-
-        if srt_content:
+        # Le MÊME rendu que le téléchargement (2026-12-04) : il avait le sien, sans les noms donnés
+        # aux locuteurs, et une réplique de durée nulle pour un texte sans heures.
+        from wama.common.utils.subtitles import render_subtitles
+        from .utils.transcript_documents import subtitle_cues
+        cues = subtitle_cues(transcript)
+        if cues:
             srt_path = os.path.join(output_dir, f"{stem}.srt")
             with open(srt_path, 'w', encoding='utf-8') as f:
-                f.write(srt_content)
+                f.write(render_subtitles(cues, 'srt'))
 
         # ── TXT (enriched — called AFTER summary + coherence) ─────────────
         txt_path = os.path.join(output_dir, f"{stem}.txt")

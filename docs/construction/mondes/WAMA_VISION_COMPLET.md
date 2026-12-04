@@ -761,6 +761,34 @@ lecture à notes qui tombent, le défilement sur une ligne, le volume par piste 
   l'objet 3D et à l'avatar 3D existants (§6.1) et au mode « main » des scènes 3D (les mains qui
   manipulent la scène, `common/scenes.py`, `navigation.scene_pages`).
 
+## 6.6 Prompteur intelligent ⏳ `[INGÉNIERIE→RECHERCHE]`
+
+> 📜 **Intention de Fabien (2026-12-04)** : *« j'imagine un prompteur intelligent. En général, un prompteur a
+> un rythme défini à l'avance que l'on peut éventuellement faire évoluer en modifiant la vitesse de
+> défilement. J'imagine un prompteur multimodal, sous forme d'une app dédiée qui se synchronise
+> automatiquement. »* Rien n'est construit, aucun ordre n'est décidé.
+
+Trois façons de mener le défilement :
+- **Le média mène** : *« si le défilement doit suivre une chanson, une vidéo, etc, le défilement suit le
+  media »*.
+- **L'utilisateur mène**, en option. Musique : *« on suit les notes jouées par l'utilisateur (clavier midi
+  par exemple, audio analysé en temps réel, etc) »*. Texte : *« on pourrait synchroniser le prompteur aux
+  mouvements de bouche + parole analysée, pour se synchroniser au rythme de l'utilisateur »*.
+- **La main**, toujours possible : *« réguler manuellement la vitesse de défilement avec un contrôleur,
+  quand le registre des contrôleurs sera construit et les contrôleurs ajoutés »* (§11.4).
+
+**Du commun réutilisable** — *« ça pourra servir dans l'application Teacher multidomaines pour s'adapter au
+rythme de l'élève »* (§6.4) : ce qui suit l'utilisateur est une brique, l'app de prompteur en est un
+premier emploi.
+
+**Ce sur quoi il s'appuierait** (✅, à vérifier au moment de construire) : l'axe de temps commun, seule
+horloge (`ROUTE §10.7`) — suivre un média, c'est le lire ; suivre l'utilisateur, c'est le PILOTER ; les
+lignes datées d'un texte (`common/utils/subtitles.py`, `word_anchoring` qui retrouve un texte dans ce qu'on
+entend) ; la brique partition et ses repères de mesure ; les points du visage (Face Landmarker, au contrat
+commun). **Ce qui manque** (⏳) : l'app ; le défilement continu sur une ligne (§6.4) ; le suivi EN DIRECT d'une
+voix ou d'un jeu contre un texte ou une partition connus ; l'entrée d'un clavier MIDI et des contrôleurs
+(§11.4) ; un temps réel du visage (§7.2).
+
 ---
 
 # Partie 7 — Le monde Lab

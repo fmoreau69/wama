@@ -1107,6 +1107,8 @@ pip), pas de rejeu des patches venv, pas de marcheur `requires`→drivers.
   dispatche vers les drivers EXISTANTS — `library` → `install_library`, `model` → état
   catalogue + `install_catalog_task` si spec dérivable (sinon « premier usage », signalé).
   Le marcheur n'invente rien et n'ajoute aucune garde à lui : celles des drivers valent.
+  ✅ *2026-12-04* : il lit aussi une app née d'un manifeste, et MÈNE la route de chaque modèle qui ne
+  sert pas encore quand un compte le demande (« Session du 2026-12-04 »).
   Surface : `manage.py install_requires <app> [--apply]`. Dry-run RÉEL vérifié sur
   synthesizer : 9 librairies (versions constatées, `already_satisfied`), 4 modèles
   téléchargés.
@@ -4343,7 +4345,7 @@ qui restaient sans outil (mémoire et carte, disque, nettoyeur, surveillance, sa
   `list_model_proposals`, `list_model_choices` ; gestes `free_memory`, `free_gpu_for_item`,
   `control_memory_cleaner`, `control_model_watcher`, `start_backup`, `sync_model_catalog`,
   `assess_proposed_models`, `sync_model_benchmarks`, `reject_proposed_model`, `uninstall_model`,
-  `set_model_task_limit`, `decide_model_proposal`. La garde de gestion des registres passe AVANT la
+  `set_model_task_limit`, `decide_model_proposal` *(retiré le 2026-12-04, R284 : `decide_pending`, qui dit le refus avant l'accord comme lui)*. La garde de gestion des registres passe AVANT la
   vue (`user_passes_test` redirige, ce que `_verdict` lirait comme un succès) ; un geste que la page
   fait confirmer exige `confirm=true` ; valider ou rejeter une proposition reste une décision
   d'ADMINISTRATEUR, dite avant de demander l'accord (décision de Fabien : « validation avec
@@ -6071,5 +6073,55 @@ upscale_div2k_val_v1 --record`, bruit gaussien σ = 25 ajouté à une image nett
 | IRCNN fort | 0,279 | 0,25 s | 0 |
 
 ⚠ Un bruit gaussien d'intensité connue n'est pas une photo bruitée réelle : la mesure classe, elle ne
-prédit pas le rendu d'une photo de nuit. Et la bascule « Débruitage » de l'Enhancer est sans effet sur
-une VIDÉO : la route vidéo n'a pas cette passe — à cacher ou à écrire.
+prédit pas le rendu d'une photo de nuit. La route vidéo n'a pas de passe de débruitage : pour une vidéo,
+la bascule « Débruitage » de l'Enhancer est GRISÉE, raison dite (décision de Fabien, 2026-12-04 : « on ne
+le cache pas, on le désactive » — `Param.applies_if`, `INPUT_MODEL_MATCHING §2`). Une image débruitée
+apprend sa durée à part (clé d'ETA `…:denoise`).
+
+**Revérification du même jour — ce qu'un relecteur neuf a trouvé, corrigé**
+
+| constat | remède |
+|---|---|
+| une tâche morte se lisait « en cours » quand un autre processus portait son numéro (deux fiches réelles), et tenait toutes les routes | `dev_tools._job_alive` : la ligne de commande doit nommer la tâche ; une fiche illisible n'arrête plus la ronde |
+| « Ne plus mener », demandé pendant que la ronde lisait le plan, était effacé par son écriture | `route_run.keep` : la ronde n'écrit que sur une route encore menée |
+| redemander une route déjà menée changeait son demandeur et effaçait ce qu'elle avait joué | la demande la REJOINT (`already_followed`) |
+| une librairie connue du seul corpus (`demucs`) : le plan disait « installer », la demande « absente du registre » | un administrateur qui la demande la projette au registre (`model_installer._register_from_corpus`) |
+| une simulation en cours était prise pour l'installation | l'étape repart, elle ne compte pas comme jouée |
+| la fin n'était pas racontée au fil de l'assistant, et disait « il sert » d'un modèle qu'aucune app ne propose | une route menée est une famille suivie (`job_families`, `model_route`) ; sa fin dit l'app, ou son absence |
+| rien ne disait aux administrateurs qu'une librairie les attendait | prévenus une fois (`ask_administrators_to_install`) |
+| « Installer » d'une ligne du catalogue n'offrait pas de mener la suite | même dialogue que pour un candidat ; ce qui restera dû est MESURÉ |
+
+⚠ Une route menée pour un ADMINISTRATEUR installe la librairie du moteur en son nom : sa demande vaut
+l'autorisation que donnerait le bouton de la page (décision du 2026-11-08).
+
+**L'installation d'une app hérite de la route de ses modèles** (Fabien : « l'installation d'une
+application qui demande des modèles doit aussi en hériter »). Le marcheur `install_requirements` prend ce
+que l'app REQUIERT là où elle le déclare (`corpus.app_requires` : le manifeste d'où elle est née, celui du
+corpus — de sa source pour une jumelle —, sinon son extraction) et, demandé par un compte :
+
+| ce qui est requis | ce qui se passe |
+|---|---|
+| une librairie absente | la demande de la page des librairies ; pour un développeur, les administrateurs sont prévenus |
+| un modèle pas encore téléchargé, candidat compris | `request_install`, avec ses gardes (disque, doublon) |
+| un modèle qui ne sert pas encore (manifeste, moteur, backend) | sa route est MENÉE (`route_run.follow`) |
+| tout est là | rien |
+
+Qui l'appelle : la naissance d'une app au bac à sable demandée par un compte (`app_sandbox create
+--from-manifest … --owner`, donc `dev_sandbox` et la chaîne `repo_app`), l'outil `install_app_requirements` de
+l'assistant, `manage.py install_requires <app> --user <compte> --apply`. `plan_app_integration` disait
+« composition complète » d'une app dont rien n'était installé : il dit maintenant ce qui ne sert pas encore.
+Mesuré sur les dix apps : toutes leurs librairies sont là ; restent `synthesizer:bark`,
+`composer:musicgen-melody` et cinq modèles de l'imager non téléchargés, et un modèle installé sans moteur
+(`huggingface:lightx2v/Minimax-h3-Turbo-SLA`). ⏳ La question du 2026-11-02 reste ouverte : tout ce que l'app
+sait employer, ou un modèle par sélecteur ?
+Tenu par `tests_install_history.TheAppWalkerTakesTheRouteTest`.
+
+**imaginairy, regardée avant d'y toucher** (Fabien : « vérifie ce qu'elle apporte à WAMA »). Version 15.0.0,
+MIT. L'appel de notre backend (`from imaginairy import imagine`) ne s'importe plus, la colorisation et la
+description d'image non plus ; le backend est `DEPRECATED`, sans appelant. Seule à exiger
+`click-help-colors`, `click-shell`, `jaxtyping`, `kornia`, `open-clip-torch`, `optimum-quanto`, `spandrel` et
+`torchdiffeq`, qu'aucun code de WAMA n'importe.
+Ce qu'elle fait et que WAMA fait déjà avec des modèles plus récents : image depuis un texte ou une image,
+agrandissement, visages, description, masques par texte, profondeur, vidéo. Ce que WAMA n'a pas : la liste est
+au `ROADMAP §7b`, à reprendre par Diffusers (déjà installé, ses pipelines de retouche et de ControlNet
+compris), pas par elle. ⏳ **Retrait du backend et de la librairie : décision de Fabien.**

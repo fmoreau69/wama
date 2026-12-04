@@ -4,9 +4,10 @@ rôle, une mesure ou un auteur), les backends proposés par le rôle `backend`, 
 la prospection (2026-12-04).
 
 UNE lecture : `waiting_proposals`, celle de la file « Propositions à valider » de chaque page de
-registre (`views.api_manifest_proposals` l'appelle). UN geste : l'outil de l'assistant
-(`tool_api.decide_model_proposal`), qui passe par la vue de décision — les mêmes contrôles refaits,
-la même suite annoncée. Ces deux natures s'INSPECTENT : chaque ligne porte son plan.
+registre (`views.api_manifest_proposals` l'appelle). UN geste : `decide_proposal`, celui de ses
+boutons (`views.api_manifest_proposal_decide`), de la section « Supervision » et de l'assistant
+(`decide_pending`) — les mêmes contrôles refaits, la même suite annoncée. Ces deux natures
+s'INSPECTENT : chaque ligne porte son plan.
 
 Les CANDIDATS, eux, tiennent en UNE ligne qui mène à leur page (la forme des souvenirs) : 223 en
 base le jour où ils y sont entrés, et en installer un demande souvent de choisir sa variante ou de
@@ -59,7 +60,8 @@ def pending_manifests(user) -> list:
                      'detail': (f"{len(found.get('filled') or [])} champ(s) comblé(s), "
                                 f"{len(found.get('divergences') or [])} divergence(s), "
                                 f"{len(found.get('errors') or [])} erreur(s)"),
-                     'inspect_url': proposals_page(kind), 'can_decide': is_admin_tier(user)})
+                     'inspect_url': proposals_page(kind), 'can_decide': is_admin_tier(user),
+                     'decided_by': 'un administrateur'})
     return rows
 
 
@@ -74,7 +76,8 @@ def pending_backends(user) -> list:
         rows.append({'id': found['file'], 'label': f"le backend de « {found.get('model_key') or '?'} »",
                      'detail': (f"{len(errors)} refus des contrôles" if errors else 'contrôles verts')
                                + f" — module {found.get('module') or '?'}",
-                     'inspect_url': proposals_page('model'), 'can_decide': is_admin_tier(user)})
+                     'inspect_url': proposals_page('model'), 'can_decide': is_admin_tier(user),
+                     'decided_by': 'un administrateur'})
     return rows
 
 
@@ -97,15 +100,59 @@ def pending_candidates(user) -> list:
              'detail': f'{updates} mise(s) à jour, {len(kinds) - updates} nouveauté(s)'}]
 
 
+def decide_proposal(user, decision: str, proposal_id=None, file: str = '') -> tuple:
+    """VALIDER (`apply`) ou REJETER (`reject`) une proposition, un manifeste par son id ou un backend
+    par son fichier : `(compte-rendu, code HTTP)`. Réservé à un ADMINISTRATEUR (Fabien, 2026-10-20 :
+    « les devs proposent, les admins valident, les utilisateurs utilisent » — `ROADMAP §29`,
+    décision b), lu au lieu unique des décisions du chantier (`permissions.is_admin_tier`)."""
+    import wama.common.manifests.proposals as proposals
+    import wama.common.services.backend_proposals as backend_proposals
+    from wama.accounts.permissions import is_admin_tier
+
+    from .views import _integration_next_step
+    if not is_admin_tier(user):
+        return {'success': False, 'error': "Valider ou rejeter une proposition est "
+                                           "réservé à un administrateur."}, 403
+    unknown = {'success': False, 'error': f"décision inconnue : {decision!r}"}, 400
+    if file:
+        # Backend proposé (`{"file": "backend_….json"}`) : Valider ÉCRIT le module — la règle
+        # « l'agent n'écrit jamais dans wama/ » est levée pour CE geste (Fabien, 2026-09-29).
+        try:
+            if decision == 'reject':
+                return {'success': backend_proposals.reject(file, user)}, 200
+            if decision != 'apply':
+                return unknown
+            res = backend_proposals.apply(file, user)
+        except FileNotFoundError:
+            return {'success': False, 'error': 'proposition introuvable'}, 404
+        model_key = res.get('model_key')
+    else:
+        # Une DEMANDE en cours, pas « un manifeste privé » : privé est une portée (`ROADMAP §29`).
+        obj = proposals.pending().filter(pk=proposal_id).first()
+        if obj is None:
+            return {'success': False, 'error': 'proposition introuvable'}, 404
+        if decision == 'reject':
+            return {'success': proposals.reject(obj)}, 200
+        if decision != 'apply':
+            return unknown
+        res = proposals.apply(obj, user=user)
+        model_key = obj.key if obj.manifest_kind == 'model' else None
+    applied = bool(res.get('applied'))
+    if applied and (file or model_key):
+        res.update(_integration_next_step(model_key))
+    return {'success': applied, **res}, 200 if applied else 400
+
+
 def _decide(user, accept: bool, **target) -> dict:
-    from wama import tool_api
-    report = tool_api.decide_model_proposal(user, 'apply' if accept else 'reject', confirm=True,
-                                            **target) or {}
-    done = not report.get('error') and report.get('success', True) is not False
-    reason = report.get('error') or report.get('detail') or '; '.join(
-        str(e) for e in report.get('errors') or [])
-    return {'done': done, **({'reason': str(reason)} if reason and not done else {}),
-            **{k: v for k, v in report.items() if k in ('written', 'next', 'note')}}
+    """Le compte-rendu ENTIER de `decide_proposal` — ce qui a été comblé ou écrit, et l'étape suivante
+    de la route (`next_step`, `human_gesture`, `route_remaining`) —, sous la forme du registre."""
+    report, _status = decide_proposal(user, 'apply' if accept else 'reject', **target)
+    done = report.pop('success')
+    if done:
+        return {'done': True, **report}
+    reason = (report.pop('error', '') or '; '.join(str(e) for e in report.get('errors') or [])
+              or "cette proposition n'attendait plus de décision")
+    return {'done': False, 'reason': str(reason), **report}
 
 
 def decide_manifest(user, item_id, accept: bool) -> dict:

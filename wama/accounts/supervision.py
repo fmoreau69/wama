@@ -31,7 +31,8 @@ def pending_role_requests(user) -> list:
 
 def pending_accounts(user) -> list:
     """Les comptes EN ATTENTE, pour un administrateur — l'état de la page des utilisateurs
-    (`moderation.waiting_accounts`). Un compte pré-inscrit n'y est pas : personne n'attend.
+    (`moderation.waiting_accounts`), et un compte FERMÉ dont la titulaire revient, marqué comme tel
+    (décision de Fabien, 2026-12-04). Un compte pré-inscrit n'y est pas : personne n'attend.
     L'identifiant SEUL : la ligne part aussi dans la réponse d'un outil, qu'un modèle distant peut
     lire — jamais un nom ni une adresse (`tool_api`, « LES COMPTES ET L'ANNUAIRE »)."""
     from .permissions import is_admin_tier
@@ -39,10 +40,11 @@ def pending_accounts(user) -> list:
         return []
     from django.urls import reverse
 
-    from .moderation import waiting_accounts
+    from .moderation import ACCOUNT_STATES, waiting_accounts
     page = reverse('accounts:user-management')
     return [{'id': found.pk, 'inspect_url': page,
-             'label': f"{found.get_username()} attend l'ouverture de son compte"}
+             'label': f"{found.get_username()} attend l'ouverture de son compte",
+             'detail': ACCOUNT_STATES[found.account_state]}
             for found in waiting_accounts()]
 
 

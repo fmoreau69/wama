@@ -6,8 +6,7 @@ la file ne sont pas rejoués ici (ils sont la chaîne existante : `designate`, `
 from django.test import SimpleTestCase
 
 from wama.transcriber.management.commands.asr_eval_corpus import (
-    cues_srt, merged_srt, mix_tracks, reference_name, resampled, srt_time,
-    trs_cues,
+    cues_srt, merged_srt, mix_tracks, reference_name, resampled, trs_cues,
 )
 
 #: Un fichier Transcriber inventé, de la forme de ceux de CFPP2000 (noms fictifs).
@@ -47,9 +46,14 @@ depuis vingt ans à peu près
 
 class ReferenceTest(SimpleTestCase):
 
-    def test_the_timecode_is_srt_shaped(self):
-        self.assertEqual('01:02:03,450', srt_time(3723.45))
-        self.assertEqual('00:00:00,000', srt_time(-1))
+    def test_the_references_keep_their_bytes_through_the_common_rendering(self):
+        """The measures compare with files this command wrote (2026-12-04 : `subtitles`)."""
+        from wama.transcriber.management.commands.asr_eval_corpus import language_vtt
+        self.assertEqual('1\n00:00:00,500 --> 00:00:01,500\n[Locuteur 1] alors euh\n\n'
+                         '2\n01:02:03,450 --> 01:02:04,000\n[Locuteur 2] oui\n',
+                         cues_srt([(.5, 1.5, 1, 'alors euh'), (3723.45, 3724, 2, 'oui')]))
+        self.assertEqual('WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n<lang fr>oui</lang>\n',
+                         language_vtt([(0, 1, 'fr', 'oui'), (1, 2, 'fr', '')]))
 
     def test_segments_of_all_tracks_are_merged_by_start_time(self):
         tracks = {

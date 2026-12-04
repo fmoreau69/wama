@@ -1221,7 +1221,8 @@ aucune migration, aucun changement de contrat de surface.
 >   (`when=`) : simuler une installation n'en demande plus. Une garde générique refuse désormais toute
 >   écriture qui n'est ni gardée ni dans la liste des écritures directes (`DIRECT_WRITES`).
 > ✅ 2026-12-04 : `answer_share_offer` attend l'accord, comme `decide_pending` (Fabien : *« oui
-> l'accord partout, on aligne parfaitement »*, `ROADMAP §29` 6c).
+> l'accord partout, on aligne parfaitement »*, `ROADMAP §29` 6c) — puis retiré le même jour avec les trois
+> autres outils de domaine : un seul outil TRANCHE, `decide_pending` (`REMOVAL_LEDGER R284`).
 > ✅ Tranché le 2026-12-04 (Fabien) : `sync_model_catalog`, qui retire du catalogue les lignes dont les
 > poids ont disparu du disque, reste SANS accord — comme le bouton de la page.
 > ✅ **VU EN SERVICE et relu à neuf le 2026-12-04.** Essai réel au navigateur (trois cards fabriquées,

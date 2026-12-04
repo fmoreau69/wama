@@ -601,9 +601,6 @@ VIEW_CALLS = {
     'model_manager:api_model_uninstall': ('uninstall_model', {'model_key': 'a:b', 'confirm': True}),
     'model_manager:api_model_task_limit': ('set_model_task_limit', {'model_key': 'a:b',
                                                                     'minutes': 90}),
-    'model_manager:api_manifest_proposal_decide': ('decide_model_proposal',
-                                                   {'decision': 'reject', 'file': 'backend_x.json',
-                                                    'confirm': True}),
 }
 #: The tools that post a view of the page. The route `api_unload_model_by_id` shares the unload
 #: body : the tool posts `api_unload_model`, the page's « Décharger ».
@@ -727,16 +724,34 @@ class ModelManagerToolsOnTheRealViewsTest(TestCase):
         self.dev = _account('mm_tools_dev', 'developpeur')
         self.user = _account('mm_tools_user')
 
-    def test_a_proposal_is_decided_by_an_administrator_only_and_said_before_the_agreement(self):
+    def test_a_proposal_is_decided_by_an_administrator_only_and_says_the_rest_of_the_route(self):
+        """The common tool (`decide_pending`) through the gesture of the page : the whole report."""
         import wama.common.services.backend_proposals as B
-        with mock.patch.object(B, 'reject', return_value=True) as reject:
-            refused = T.decide_model_proposal(self.dev, 'reject', file='backend_x.json')
-            self.assertEqual('forbidden', refused.get('error'), 'a developer proposes, never decides')
-            asked = T.decide_model_proposal(self.admin, 'reject', file='backend_x.json')
-            self.assertIn('confirm=true', asked['error'])
+        waiting = [{'file': 'backend_x.json', 'model_key': 'a:b', 'module': 'x', 'checks': {}}]
+        step = {'next_step': 'trial', 'human_gesture': 'validate', 'route_remaining': ['trial', 'app']}
+        with mock.patch.object(B, 'pending', return_value=waiting), \
+                mock.patch.object(B, 'refusals', return_value=[]), \
+                mock.patch.object(B, 'reject', return_value=True) as reject, \
+                mock.patch.object(B, 'apply', return_value={'applied': True, 'written': 'w',
+                                                            'model_key': 'a:b'}) as applied, \
+                mock.patch('wama.model_manager.views._integration_next_step', return_value=step):
+            told = T.decide_pending(self.dev, 'backend', 'backend_x.json', False)
+            self.assertIs(False, told['done'], 'a developer proposes, never decides')
+            self.assertIn('un administrateur', told['reason'], 'said before any agreement is asked for')
+            asked = T.decide_pending(self.admin, 'backend', 'backend_x.json', True)
+            self.assertIn('confirm=true', asked['error'], 'it WRITES a module')
+            self.assertTrue(asked['inspect_url'])
             reject.assert_not_called()
-            done = T.decide_model_proposal(self.admin, 'reject', file='backend_x.json', confirm=True)
-        self.assertEqual({'success': True}, done)
+            applied.assert_not_called()
+
+            def decide(accept):
+                return T.decide_pending(self.admin, 'backend', 'backend_x.json', accept, confirm=True)
+            self.assertEqual({'done': True}, decide(False))
+            done = decide(True)
+            applied.return_value = {'applied': False, 'errors': ['does not compile']}
+            failed = decide(True)
+        self.assertEqual((True, 'w', step), (done['done'], done['written'], {k: done[k] for k in step}))
+        self.assertEqual((False, 'does not compile'), (failed['done'], failed['reason']))
         reject.assert_called_once_with('backend_x.json', self.admin)
 
     def test_shared_weights_ask_a_second_agreement_with_what_they_carry(self):

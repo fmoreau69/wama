@@ -468,7 +468,7 @@ class TranscriberFacesTest(_MediaRootMixin, TestCase):
 
     def test_its_speakers_evaluation_and_downloads_reach_the_viewer(self):
         """What the transcriber's own modal showed besides its texts (retired 2026-10-13, R126) :
-        the speaker turns, the measure against a reference AFTER the Output, TXT/SRT."""
+        the speaker turns, the measure against a reference AFTER the Output, its downloads."""
         from django.urls import reverse
         from wama.transcriber.models import TranscriptSegment
         t = self._transcript(reference_result=self._file('transcriber/reference/ref.txt'))
@@ -478,7 +478,7 @@ class TranscriberFacesTest(_MediaRootMixin, TestCase):
         self.assertEqual([{'key': 'evaluation', 'label': 'Évaluation', 'icon': 'fa-scale-balanced'}],
                          sides['after'])
         url = reverse('transcriber:download', args=[t.pk])
-        self.assertEqual([f'{url}?format={f}' for f in ('txt', 'srt', 'pdf', 'docx')],
+        self.assertEqual([f'{url}?format={f}' for f in ('txt', 'srt', 'vtt', 'pdf', 'docx')],
                          [d['url'] for d in sides['downloads']])
         self.assertEqual('SPEAKER_00', self._preview(t, 'diarize')['segments'][0]['speaker'])
         measure = self._preview(t, 'evaluation')

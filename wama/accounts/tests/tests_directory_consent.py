@@ -402,13 +402,13 @@ class DirectoryConsentTests(TestCase):
         self.assertEqual([], tool_api.list_role_requests(zoe)['to_answer'])
         self.assertEqual([asked['request_id']],
                          [row['id'] for row in tool_api.list_role_requests(self.admin)['to_answer']])
-        self.assertIn('administrateur', tool_api.answer_role_request(lea, asked['request_id'], True)['error'])
+        self.assertFalse(tool_api.decide_pending(lea, 'role_request', asked['request_id'], True)['done'])
         self.assertEqual(set(), set(user_roles(User.objects.get(pk=zoe.pk))))
-        done = tool_api.answer_role_request(self.admin, asked['request_id'], True)
-        self.assertEqual((True, 'granted'), (done['answered'], done['state']))
+        done = tool_api.decide_pending(self.admin, 'role_request', asked['request_id'], True, confirm=True)
+        self.assertEqual((True, 'granted'), (done['done'], done['state']))
         self.assertEqual({'administratif'}, set(user_roles(User.objects.get(pk=zoe.pk))))
-        self.assertIn('error', tool_api.answer_role_request(self.admin, 999999, True))
+        self.assertFalse(tool_api.decide_pending(self.admin, 'role_request', 999999, True)['done'])
         for name in ('get_my_directory_data', 'set_my_directory_data', 'request_role',
-                     'list_role_requests', 'answer_role_request'):
+                     'list_role_requests', 'decide_pending'):
             self.assertIn(name, tool_api.TOOL_REGISTRY)
         self.assertTrue(Group.objects.filter(name=GROUP_PREFIX + 'administratif').exists())

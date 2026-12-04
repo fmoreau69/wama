@@ -19,7 +19,7 @@ from django.utils.http import content_disposition_header
 
 import datetime
 from .models import Transcript, BatchTranscript, BatchTranscriptItem
-from .utils.speakers import normalize_speaker_label, normalize_segments_speakers, unique_speakers, display_speaker
+from .utils.speakers import normalize_speaker_label, normalize_segments_speakers, unique_speakers
 from wama.common.utils.console_utils import get_console_lines
 from wama.common.utils.input_match import input_labels as _input_labels, select_match_meta
 from wama.accounts.views import get_or_create_anonymous_user
@@ -29,8 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 # Sonde média + formatage durée : brique commune (extraction A5-18, 2026-07-06).
-# L'horodatage SRT commun (2026-11-19, `durations.srt_timestamp`) — il était écrit ici, tronqué.
-from wama.common.utils.durations import srt_timestamp
+from wama.common.utils.subtitles import SUBTITLE_FORMATS, render_subtitles
 
 
 def _describe_audio(transcript: Transcript) -> None:
@@ -936,24 +935,16 @@ def _output_stem(t: Transcript) -> str:
 
 
 def build_transcript_bytes(t: Transcript, fmt: str):
-    """Return (ext, bytes) for a transcript in `fmt` (txt/srt/pdf/docx), or None.
+    """Return (ext, bytes) for a transcript in `fmt` (txt/srt/vtt/pdf/docx), or None.
 
     Shared by single download and batch ZIP so format options stay in sync.
     """
     fmt = (fmt or 'txt').lower()
     if not t.text:
         return None
-    if fmt == 'srt':
-        segments = t.segments.all()
-        srt_lines = []
-        if segments.exists():
-            for i, seg in enumerate(segments, 1):
-                speaker = f'[{display_speaker(seg.speaker_id, t.speaker_map)}] ' if seg.speaker_id else ''
-                srt_lines += [str(i), f"{srt_timestamp(seg.start_time)} --> {srt_timestamp(seg.end_time)}",
-                              speaker + seg.text, '']
-        else:
-            srt_lines = ['1', '00:00:00,000 --> 99:59:59,000', t.text, '']
-        return ('srt', '\n'.join(srt_lines).encode('utf-8'))
+    if fmt in SUBTITLE_FORMATS:
+        from .utils.transcript_documents import subtitle_cues
+        return fmt, render_subtitles(subtitle_cues(t), fmt).encode('utf-8')
     if fmt == 'pdf':
         try:
             from wama.common.utils.document_export import generate_transcript_pdf

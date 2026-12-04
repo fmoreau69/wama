@@ -454,11 +454,16 @@ class TheSurfacesReadTheRegistryTest(TestCase):
         self.assertEqual({'kind', 'kind_label', 'id', 'label', 'detail', 'speed', 'speed_label',
                           'decidable', 'accept_label', 'refuse_label', 'inspect_url', 'how', 'by',
                           'since'}, set(told['waiting'][0]))
-        self.assertEqual('granted', tool_api.decide_pending(self.admin, '_witness', '7', True)['state'])
-        self.assertFalse(tool_api.decide_pending(self.admin, '_witness', '8', True)['done'])
+        # The agreement bears on WHAT the row is ; a client of the API or the MCP needs it as well.
+        asked = tool_api.decide_pending(self.admin, '_witness', '7', True)
+        self.assertEqual((True, 'Valider « un »'), (asked['awaiting_confirmation'], asked['gesture']))
+        self.assertEqual('granted',
+                         tool_api.decide_pending(self.admin, '_witness', '7', True, confirm=True)['state'])
+        # What would be turned down says so BEFORE an agreement is asked for.
+        self.assertIs(False, tool_api.decide_pending(self.admin, '_witness', '8', True)['done'])
         self.assertIn('list_pending_decisions', TOOL_REGISTRY)
         # A decision waits for the user's « oui » : the model never approves it itself.
-        self.assertTrue(needs_approval('decide_pending'))
+        self.assertTrue(tool_api.takes_confirm(tool_api.decide_pending))
         self.assertFalse(needs_approval('list_pending_decisions'))
 
     def test_the_served_script_parses_and_posts_what_the_row_says(self):
@@ -490,3 +495,13 @@ class TheSurfacesReadTheRegistryTest(TestCase):
         """)
         self.assertEqual({'url': '/decide/', 'body': 'kind=promotion&id=12&accept=0'},
                          dict(ctx.eval('posted')))
+        # The domain says the rest of its route : the section repeats it, as the queue of its page does.
+        ctx.eval("""
+            fetch = function () { return { then: function () { return { then: function (told) {
+                told({ done: true, next_step: 'trial', human_gesture: 'validate it' });
+                return { catch: function () {} }; } }; } }; };
+            card.remove = function () {};
+            window.WamaSupervision._decide({ dataset: {}, querySelector: function () { return card; } },
+                                           card, true, null);
+        """)
+        self.assertIn('trial → validate it', ctx.eval('toasts[toasts.length - 1]'))

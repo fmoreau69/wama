@@ -9,7 +9,8 @@ sa durée de vie est celle du profil. La copie de travail de l'ENTRÉE, elle, s'
 réussi (`light_inputs`, 2026-12-04) : l'utilisateur a déjà ce fichier. Rien n'est déclaré par app : la source se lit dans la provenance
 (`InputProvenance`, nature `mount` ; une card dérivée suit sa card d'origine), les résultats par
 l'écrivain d'archive du bouton ⬇ (`batch_views.ResultArchive`), les fichiers des étapes par
-`export_formats.step_outputs` — une partition dans les formats qu'on emporte (`score_export`) — et les
+`export_formats.step_outputs` — une partition, des paroles dans les formats qu'on emporte
+(`export_formats.file_formats`) — et les
 cards dérivées (les pistes séparées) par leur entrée.
 
 CE QUI EST GARANTI
@@ -132,11 +133,11 @@ def _outputs(item) -> tuple:
                          SimpleNamespace(GET={'format': formats[0]} if formats else {}, user=item.user))
     results = {PurePosixPath(name).name: data for name, data in archive.entries}
     taken = {data.resolve() for data in results.values() if isinstance(data, Path)}
-    steps = {}
-    for name, path in [(found['name'], Path(found['path'])) for found in step_outputs(item)] + _parts(item):
-        if path.resolve() not in taken:
-            steps.setdefault(name, path)
-    return _with_scores(item, results), _with_scores(item, steps)
+    steps, founds = {}, {}
+    for found in step_outputs(item) + [{'name': name, 'path': path} for name, path in _parts(item)]:
+        if Path(found['path']).resolve() not in taken and found['name'] not in steps:
+            steps[found['name']], founds[found['name']] = Path(found['path']), found
+    return _with_formats(item, results), _with_formats(item, steps, founds)
 
 
 def _parts(item) -> list:
@@ -157,17 +158,18 @@ def _parts(item) -> list:
     return out
 
 
-def _with_scores(item, entries: dict) -> dict:
-    """Une PARTITION se dépose aussi sous les formes qu'on lit et qu'on importe (PDF, MusicXML, MIDI) ;
-    un fichier écrit tel quel prime sur sa conversion, une forme qui ne se rend pas manque seule."""
+def _with_formats(item, entries: dict, founds: dict | None = None) -> dict:
+    """Une PARTITION se dépose aussi sous les formes qu'on lit et qu'on importe (PDF, MusicXML, MIDI), des
+    paroles horodatées en sous-titres (SRT, VTT) ; un fichier écrit tel quel prime sur sa conversion, une
+    forme qui ne se rend pas manque seule. `founds` : les sorties d'étapes, par nom (`step_outputs`)."""
     from wama.common.utils.batch_common import card_label_of
-    from wama.common.utils.export_formats import step_output_file
-    from wama.common.utils.score_export import SCORE_FORMATS, is_score
+    from wama.common.utils.export_formats import file_formats, step_output_file
     out = dict(entries)
     for name, data in entries.items():
-        if isinstance(data, Path) and is_score(name):
-            for fmt in SCORE_FORMATS:
-                built = step_output_file({'name': name, 'path': data}, fmt, title=card_label_of(item))
+        if isinstance(data, Path):
+            found = (founds or {}).get(name) or {'name': name, 'path': data}
+            for fmt in file_formats(found):
+                built = step_output_file(found, fmt, title=card_label_of(item))
                 if built is not None:
                     out.setdefault(*built)
     return out

@@ -23,6 +23,10 @@ from typing import List, Optional
 #: occlusion de consonne (« apprendre ») en fait une au plus, une pause de la voix davantage
 #: (#1532 : six trames dans « faisant », aucun autre mot plus d'une).
 UNSURE_GAP_SECONDS = 0.2
+#: La part des mots d'un texte qu'une seconde écoute doit avoir reconnus pour qu'on croie ses heures.
+#: Mesuré le 2026-12-04 sur trois chansons : 0,76 et 0,85 quand elle a entendu les paroles, 0,04 quand
+#: elle tourne en boucle sur la musique.
+SAME_TEXT = 0.5
 
 
 def aligner_model(language: str):
@@ -107,10 +111,11 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
     mots s'ils sont datés (Whisper) ; sinon ils sont répartis dans son intervalle
     (`word_anchoring.turn_words`, `interpolated` — Qwen3-ASR ne date que des tranches de 30 s) ;
     puis l'aligneur du catalogue réécoute les mots incertains (`refine`, installé par la route si
-    `ctx`). Sans aligneur pour la langue, ou s'il échoue, les heures de l'étage A restent, et c'est
-    DIT dans le rapport (`aligned`, `reason`). Rend `{'words': [{word, start, end, timing}],
-    'language': celle du texte (`language_to_align`), 'aligner': clé ou '', 'report': {...},
-    'reason': '', 'said': la phrase de la console}`."""
+    `ctx`). Sans aligneur pour la langue, ces mots s'ancrent sur une seconde écoute, qui DATE les siens
+    (`_anchored_on_listening`, 2026-12-04) ; à défaut les heures de l'étage A restent, et c'est DIT
+    (`reason`). Rend `{'words': [{word, start, end, timing}], 'language': celle du texte
+    (`language_to_align`), 'aligner': la clé du modèle qui a donné les heures, aligneur ou écoute, ''
+    quand elles sont estimées, 'report': {...}, 'reason': '', 'said': la phrase de la console}`."""
     from wama.common.services.word_anchoring import turn_words
 
     def read(segment, name):
@@ -141,7 +146,15 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
         refined, out['reason'] = None, f"aligneur en échec : {exc}"
     if refined is None:
         out['reason'] = out['reason'] or f"aucun aligneur pour la langue « {language or '?'} »"
-        out['said'] = f"Alignement acoustique : {out['reason']} — les heures restent estimées."
+        anchored, why = _anchored_on_listening(turns, audio_path, audio_end, ctx)
+        if anchored is None:
+            out['reason'] += f" ; {why}" if why else ''
+            out['said'] = f"Alignement acoustique : {out['reason']} — les heures restent estimées."
+        else:
+            turns, out['report'], out['aligner'] = anchored
+            out['said'] = (f"Heures des mots : {out['reason']} ; prises d'une seconde écoute "
+                           f"({out['aligner']}), {out['report']['exact_ratio']:.0%} des mots retrouvés.")
+            out['reason'] = ''
     else:
         turns, out['report'], model = refined
         out['aligner'] = model.model_key
@@ -150,6 +163,43 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
                      'timing': w.get('timing', 'exact')}
                     for turn in turns for w in turn['words'] if (w.get('word') or '').strip()]
     return out
+
+
+def _anchored_on_listening(turns: List[dict], audio_path: str, audio_end, ctx) -> tuple:
+    """`((tours, rapport, clé du modèle), '')` : les mots de `turns` aux heures d'une SECONDE écoute du
+    même audio, ou `(None, pourquoi)`. Le geste que font déjà le transcriber (« Whisper transcrit d'abord
+    pour fournir des repères ») et l'avatar 3D : le modèle de transcription par défaut date chaque mot,
+    le texte reste celui de `turns` (`word_anchoring.anchor_turns`). Mesuré le 2026-12-04 sur une chanson
+    anglaise : 74 % des mots à moins de 0,5 s d'une troisième écoute, contre 21 % répartis.
+
+    Rien à gagner quand tous les mots sont déjà datés. Une écoute qui n'a pas reconnu ce texte (elle tourne
+    en boucle sur de la musique) n'est pas crue (`SAME_TEXT`). Sans filtre de parole, qui écarte le chant ;
+    le modèle est déchargé aussitôt. La langue est celle du TEXTE quand elle est sûre, jamais celle que la
+    première oreille a dite. Une écoute en échec, ou impossible, garde l'estimation."""
+    from wama.common.services.word_anchoring import UNSURE_TIMINGS, anchor_turns
+    from wama.common.utils.task_skeleton import ServiceNotReady
+    from wama.common.utils.whisper_utils import transcribe_audio
+    from wama.model_manager.services.memory_manager import MemoryManager
+    from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
+
+    if ctx is None or not any(w.get('timing') in UNSURE_TIMINGS for t in turns for w in t['words']):
+        return None, ''
+    try:
+        ctx.ensure_model(DEFAULT_MODEL_KEY)
+        try:
+            heard = transcribe_audio(audio_path, model_key=DEFAULT_MODEL_KEY, vad_filter=False,
+                                     language=language_to_align(turns, '') or None,
+                                     duration=audio_end or 0)
+        finally:
+            MemoryManager.unload_model(DEFAULT_MODEL_KEY)
+    except ServiceNotReady:
+        raise                             # la route installe le modèle : la tâche attend
+    except Exception as exc:
+        return None, f"seconde écoute en échec : {exc}"
+    found = anchor_turns(turns, [w for s in heard.segments for w in s.words or () if isinstance(w, dict)])
+    if found is None or (found[1]['exact_ratio'] or 0) < SAME_TEXT:
+        return None, "la seconde écoute n'a pas reconnu ces paroles"
+    return (*found, DEFAULT_MODEL_KEY), ''
 
 
 def refine(turns: List[dict], audio_path: str, language: str, *, audio_end: Optional[float] = None,

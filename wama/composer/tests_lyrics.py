@@ -199,6 +199,9 @@ class LyricsProcessesTest(TestCase):
                 mock.patch('wama.model_manager.services.memory_manager.MemoryManager.unload_model',
                            side_effect=lambda key: self.unloaded.append(key) or True),
                 mock.patch('wama.common.utils.model_readiness.ensure_installed', return_value=True),
+                # The second listening that dates the words is `tests_acoustic_alignment`'s matter.
+                mock.patch('wama.common.services.acoustic_alignment._anchored_on_listening',
+                           return_value=(None, '')),
                 mock.patch('wama.common.utils.task_skeleton.close_old_connections'),
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
                            side_effect=lambda app, field, text, **kw: text),

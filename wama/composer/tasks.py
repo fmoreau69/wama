@@ -908,9 +908,10 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
 
     Deux sorties : les paroles HORODATÉES AU MOT (`field`, un JSON `{words, language, duration,
     aligner, …}`) par la brique commune du transcriber (`acoustic_alignment.timed_words` : les mots
-    du modèle d'écoute, recalés par l'aligneur du catalogue — Qwen3-ASR ne date pas ses mots), que
-    la partition pose sous ses notes ; et le champ « Paroles », en sections, s'il est VIDE — une
-    correction ne se réécrit jamais. Rien d'entendu n'est pas un échec : c'est dit.
+    du modèle d'écoute, recalés par l'aligneur du catalogue, ou ancrés sur une seconde écoute dans une
+    langue sans aligneur — Qwen3-ASR ne date pas ses mots), que la partition pose sous ses notes ; et
+    le champ « Paroles », en sections, s'il est VIDE — une correction ne se réécrit jamais. Rien
+    d'entendu n'est pas un échec : c'est dit.
 
     `marks` : les REPÈRES de la partition sur CET audio (`_score_marks`) — donnés seulement quand
     la partition en est tirée (l'entrée) ; le rendu suit le temps écrit, ses sections se posent à

@@ -1019,7 +1019,7 @@ def user_management(request):
     users = list(User.objects.all().order_by('username').select_related('profile')
                  .prefetch_related('groups'))
     groups = Group.objects.all().order_by('name')
-    # L'ÉTAT de chaque compte — actif, pré-inscrit, en attente, désactivé : une lecture pour
+    # L'ÉTAT de chaque compte — actif, pré-inscrit, en attente, désactivé, revenu : une lecture pour
     # toute la page (`moderation.account_states`, 2026-11-25).
     states = account_states(users)
     # Les rôles métier DEMANDÉS et en attente (`role_requests`) : montrés sur la ligne, où le

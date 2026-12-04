@@ -75,28 +75,12 @@ def _clock(seconds) -> str:
 
 def words_segments(words, gap: float = 1.2, longest: int = 14) -> list:
     """Des MOTS HORODATÉS (`[{word, start, end}]`, les paroles d'une chanson, un alignement) en
-    LIGNES lisibles, à la forme des tours de parole (`[{speaker, time_range, text}]`) : une ligne
-    s'arrête à une ponctuation de fin de phrase, à un silence de plus de `gap` secondes, ou à
-    `longest` mots. Pure."""
-    lines, current = [], []
-
-    def close():
-        if current:
-            lines.append({'speaker': '', 'text': ' '.join(w['word'] for w in current),
-                          'time_range': f"{_clock(current[0]['start'])} - {_clock(current[-1]['end'])}"})
-            current.clear()
-    for item in words or ():
-        word = str((item or {}).get('word') or '').strip()
-        if not word:
-            continue
-        start, end = float(item.get('start') or 0), float(item.get('end') or item.get('start') or 0)
-        if current and (start - current[-1]['end'] > gap or len(current) >= longest):
-            close()
-        current.append({'word': word, 'start': start, 'end': end})
-        if word[-1] in '.!?…':
-            close()
-    close()
-    return lines
+    LIGNES lisibles (`subtitles.word_lines`, la coupe des sous-titres), à la forme des tours de parole
+    (`[{speaker, time_range, text}]`). Pure."""
+    from wama.common.utils.subtitles import word_lines
+    return [{'speaker': '', 'text': ' '.join(w['word'] for w in line),
+             'time_range': f"{_clock(line[0]['start'])} - {_clock(line[-1]['end'])}"}
+            for line in word_lines(words, gap, longest)]
 
 
 def segments_text(segments) -> str:

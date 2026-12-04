@@ -61,8 +61,8 @@ class PendingKind:
     """Une NATURE de décision en attente, déclarée par son domaine.
 
     `pending` : `'module:fonction'` — `(user) -> [ {id, label, detail?, since?, by?, inspect_url?,
-    can_decide?} ]`, ce que CE compte voit attendre (la fonction porte la règle de lecture du
-    domaine) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
+    can_decide?, decided_by?} ]`, ce que CE compte voit attendre (la fonction porte la règle de lecture
+    du domaine ; `decided_by` dit à qui la décision revient quand ce n'est pas à lui) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
     geste EXISTANT du domaine ; vide pour une vitesse qui ne se tranche pas ici ; `how` : ce qu'il
     faut faire alors (la commande, la page) ; `accept_label` : le mot du bouton qui accepte
     (« Valider » ; « Appliquer » pour une glu) ; `refuse_label` : celui qui refuse, VIDE quand le
@@ -129,25 +129,36 @@ def waiting(user, kind: str = '') -> list:
     return rows
 
 
-def decide(user, kind_key: str, item_id, accept: bool) -> dict:
-    """TRANCHE un élément en attente par le geste que son domaine déclare. Refuse — en le disant —
-    une nature inconnue, une nature qui ne se tranche pas ici (sa page, le terminal), et un élément
-    que la lecture de `user` ne porte pas comme décidable : la file dit ce qu'on peut trancher (la
-    règle de `memory.store.review_queue`)."""
+def decidable_row(user, kind_key: str, item_id, accept: bool) -> tuple:
+    """`(la ligne que `user` peut trancher, '')` ou `(None, pourquoi il ne le peut pas)` — sans rien
+    trancher : on ne demande pas un accord pour un geste qui sera refusé (`tool_api.decide_pending`).
+    Pas de ligne : une nature inconnue, une nature qui ne se tranche pas ici (sa page, le terminal), et
+    un élément que la lecture de `user` ne porte pas comme décidable : la file dit ce qu'on peut trancher
+    (la règle de `memory.store.review_queue`)."""
     kind = KINDS.get(kind_key)
     if kind is None:
-        return {'done': False, 'reason': f"nature inconnue : {kind_key!r} ({', '.join(KINDS)})"}
+        return None, f"nature inconnue : {kind_key!r} ({', '.join(KINDS)})"
+    how = f" : {kind.how}" if kind.how else ''
     if kind.speed not in DECIDABLE:
-        return {'done': False, 'reason': f"« {kind.label} » {SPEEDS[kind.speed]}"
-                                         + (f" : {kind.how}" if kind.how else '')}
+        return None, f"« {kind.label} » {SPEEDS[kind.speed]}{how}"
     if not accept and not kind.refuse_label:
-        return {'done': False, 'reason': f"« {kind.label} » ne se refuse pas d'ici"
-                                         + (f" : {kind.how}" if kind.how else '')}
+        return None, f"« {kind.label} » ne se refuse pas d'ici{how}"
     row = next((r for r in waiting(user, kind_key) if r['id'] == str(item_id)), None)
+    if row is not None and not row.get('can_decide', True) and row.get('decided_by'):
+        return None, f"« {kind.label} » : décision réservée à {row['decided_by']}"
     if row is None or not row['decidable']:
-        return {'done': False, 'reason': "rien de tel n'attend votre décision"}
+        return None, "rien de tel n'attend votre décision"
+    return row, ''
+
+
+def decide(user, kind_key: str, item_id, accept: bool) -> dict:
+    """TRANCHE un élément en attente par le geste que son domaine déclare ; refuse, en le disant, ce que
+    `decidable_row` refuse."""
+    row, why = decidable_row(user, kind_key, item_id, accept)
+    if row is None:
+        return {'done': False, 'reason': why}
     try:
-        report = dict(_resolve(kind.decide)(user, row['id'], bool(accept)) or {})
+        report = dict(_resolve(KINDS[kind_key].decide)(user, row['id'], bool(accept)) or {})
     except Exception as exc:
         logger.warning('[supervision] décision %s #%s impossible', kind_key, item_id, exc_info=True)
         return {'done': False, 'reason': f'{type(exc).__name__}: {exc}'}

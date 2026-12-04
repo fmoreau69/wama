@@ -163,3 +163,64 @@ class RefineWithCatalogueAlignerTest(TestCase):
         self.assertIn('les heures restent estimées', got['said'])
         self.assertEqual(['interpolated'] * 3, [w['timing'] for w in got['words']])
         self.assertTrue(all(0.0 <= w['start'] <= w['end'] <= 3.0 for w in got['words']))
+
+    def _listened_again(self, heard, segments=None, language='xx'):
+        """`timed_words` inside a task, the second listening giving `heard` (`[(word, start)]`)."""
+        from wama.common.services import acoustic_alignment
+        asked, unloaded = [], []
+
+        def transcribe(path, **kwargs):
+            asked.append(kwargs)
+            if isinstance(heard, Exception):
+                raise heard
+            return SimpleNamespace(segments=[SimpleNamespace(
+                words=[{'word': ' ' + w, 'start': at, 'end': at + .5} for w, at in heard])])
+        ctx = SimpleNamespace(ensure_model=lambda key: key)
+        with mock.patch('wama.common.utils.whisper_utils.transcribe_audio', transcribe), \
+                mock.patch('wama.model_manager.services.memory_manager.MemoryManager.unload_model',
+                           side_effect=unloaded.append):
+            got = acoustic_alignment.timed_words(
+                segments or [SimpleNamespace(start=0.0, end=30.0, text='la mer revient', words=None)],
+                'song.wav', language, audio_end=30.0, ctx=ctx)
+        return got, asked, unloaded
+
+    def test_in_a_language_without_an_aligner_the_words_take_the_times_of_a_second_listening(self):
+        """2026-12-04, measured on an English song : 74 % of the words within 0.5 s of an independent
+        listening, 21 % when spread over a slice of 30 s. The TEXT stays the one of the first ear."""
+        got, asked, unloaded = self._listened_again([('la', 7.0), ('mère', 8.0), ('revient', 9.0)])
+        self.assertEqual([('la', 7.0, 'exact'), ('mer', 8.0, 'estimated'), ('revient', 9.0, 'exact')],
+                         [(w['word'], w['start'], w['timing']) for w in got['words']])
+        self.assertEqual((1, unloaded[0], ''), (len(unloaded), got['aligner'], got['reason']))
+        self.assertIn('seconde écoute', got['said'])
+        self.assertFalse(asked[0]['vad_filter'], 'a speech filter drops what is SUNG')
+        self.assertIsNone(asked[0]['language'], "a text too short to judge : never the first ear's word")
+        sung = SimpleNamespace(start=0.0, end=30.0, words=None,
+                               text='the rain keeps pouring down on the city and nobody is going home tonight')
+        self.assertEqual('en', self._listened_again([('the', 1.0)], [sung], language='zh')[1][0]['language'])
+
+    def test_a_listening_that_did_not_recognise_the_text_is_not_believed(self):
+        for heard, why in (([('thank', 1.0), ('you', 2.0)], "n'a pas reconnu"), ([], "n'a pas reconnu"),
+                           (RuntimeError('full'), 'en échec : full')):
+            with self.subTest(why=why):
+                got, _asked, unloaded = self._listened_again(heard)
+                self.assertEqual(['interpolated'] * 3, [w['timing'] for w in got['words']])
+                self.assertIn(why, got['reason'])
+                self.assertEqual(('', 1), (got['aligner'], len(unloaded)))
+
+    def test_a_second_listening_that_cannot_be_installed_keeps_the_estimate_one_on_its_way_waits(self):
+        from wama.common.services import acoustic_alignment
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        turns = [SimpleNamespace(start=0.0, end=3.0, text='la mer revient', words=None)]
+
+        def heard(error):
+            ctx = SimpleNamespace(ensure_model=mock.Mock(side_effect=error))
+            return acoustic_alignment.timed_words(turns, 'song.wav', 'xx', ctx=ctx)
+        got = heard(RuntimeError('no room'))
+        self.assertEqual((3, ''), (len(got['words']), got['aligner']))
+        self.assertIn('no room', got['reason'])
+        with self.assertRaises(ServiceNotReady):
+            heard(ServiceNotReady('installing'))
+
+    def test_words_already_dated_are_not_listened_to_again(self):
+        dated = [{'start': 0.0, 'end': 1.0, 'text': 'la', 'words': [{'word': 'la', 'start': .2, 'end': .5}]}]
+        self.assertEqual([], self._listened_again([], segments=dated)[1])

@@ -214,9 +214,10 @@ class SurfacesTest(_Sandbox):
         self.assertTrue(asked.get('requested'), asked)
         listed = T.execute_tool('list_app_access', {}, self.creator)
         self.assertEqual([asked['request_id']], [r['id'] for r in listed['to_answer']])
-        answered = T.execute_tool('answer_app_access',
-                                  {'request_id': asked['request_id'], 'accept': 'true'}, self.creator)
-        self.assertEqual('granted', answered.get('state'), answered)
+        given = {'kind': 'app_access', 'item_id': str(asked['request_id']), 'accept': 'true'}
+        self.assertFalse(T.execute_tool('decide_pending', given, self.dev)['done'], 'not their own request')
+        answered = T.execute_tool('decide_pending', {**given, 'confirm': True}, self.creator)
+        self.assertEqual((True, 'granted'), (answered['done'], answered.get('state')), answered)
         refused = T.execute_tool('grant_app_access', {'app': APP, 'username': 'access_plain'},
                                  self.creator)
         self.assertIn('error', refused)

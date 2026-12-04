@@ -211,6 +211,9 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
                                         {% elif item.state == 'pending' %}
                                         <span class="badge bg-warning text-dark status-badge"
                                               title="La personne s'est connectée et attend d'être activée">{{ item.state_label }}</span>
+                                        {% elif item.state == 'returning' %}
+                                        <span class="badge bg-warning text-dark status-badge"
+                                              title="Compte fermé par un administrateur ; la personne s'est présentée depuis">{{ item.state_label }}</span>
                                         {% elif item.state == 'preregistered' %}
                                         <span class="badge bg-info text-dark status-badge"
                                               title="Compte préparé depuis l'annuaire : la personne n'est pas encore venue et n'a rien demandé">{{ item.state_label }}</span>

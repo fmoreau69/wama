@@ -214,7 +214,9 @@ class ApprovalMarkTest(SimpleTestCase):
         self.assertEqual(set(), DIRECT_WRITES & held, 'gardé désormais : le retirer de la liste')
         # Fabien, 2026-12-04 : « l'accord partout » — ce qui TRANCHE ne se liste jamais comme direct.
         deciding = {n for n in writes if n.startswith(('answer_', 'decide_'))}
-        self.assertTrue({'decide_pending', 'answer_share_offer'} <= deciding)
+        # … et ce qui ATTEND une réponse n'a qu'UN outil, quel que soit le domaine (le même jour) ;
+        # l'autre corrige le texte de l'utilisateur lui-même, personne n'attend sa réponse.
+        self.assertEqual({'decide_pending', 'decide_text_proposals'}, deciding)
         self.assertEqual(set(), deciding & DIRECT_WRITES)
         from wama.common.services.dev_tools import DEV_TOOLS
         dev = {n for n, fn in DEV_TOOLS.items() if fn.wama_effect['effect'] != READ}
@@ -481,7 +483,9 @@ class ApprovalInTheLoopTest(TestCase):
     def test_a_failure_after_the_yes_is_a_failure(self):
         from unittest import mock
         refused = {'done': False, 'reason': 'demande introuvable'}
-        with mock.patch('wama.common.supervision.decide', return_value=refused):
+        row = {'label': 'un rôle', 'detail': '', 'inspect_url': '', 'accept_label': 'Valider'}
+        with mock.patch('wama.common.supervision.decide', return_value=refused), \
+                mock.patch('wama.common.supervision.decidable_row', return_value=(row, '')):
             self._turn('valide', [('decide_pending', {'kind': 'role', 'item_id': '9', 'accept': True})])
             answer, _ = self._turn('oui')
         self.assertIn('refusé ou en échec', answer['response'])

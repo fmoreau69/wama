@@ -20,7 +20,9 @@
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (data.done) {
-          app.toast(accept ? 'Fait' : 'Refusé', 'success');
+          // La suite de la route d'un modèle, quand le domaine la dit (`decide_proposal`).
+          app.toast(!accept ? 'Refusé' : 'Fait' + (data.human_gesture
+            ? '. Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : ''), 'success');
           card.remove();
           if (!host.querySelector('.wama-cat-card')) {
             var empty = document.createElement('p');

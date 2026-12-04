@@ -156,10 +156,10 @@ class BoutonTelechargerTests(SimpleTestCase):
 
     def test_les_formats_offerts_viennent_du_CATALOGUE_pas_d_une_liste_recopiee(self):
         html = _rendu("'transcriber' '/dl/' True split=False")
-        for fmt in ('txt', 'srt', 'pdf', 'docx'):
+        for fmt in ('txt', 'srt', 'vtt', 'pdf', 'docx'):
             self.assertIn(f'/dl/?format={fmt}', html)
-        self.assertNotIn('format=vtt', html,
-                         "`vtt` est un `output_types`, pas un `export_formats` — les deux diffèrent")
+        self.assertNotIn('format=json', html,
+                         "`json` est un `output_types`, pas un `export_formats` — les deux diffèrent")
 
     def test_le_menu_existe_MEME_desactive_sinon_le_JS_ne_peut_plus_l_activer(self):
         """⚠ Trois apps basculent `disabled` au runtime : la branche doit se rendre quand même."""
@@ -394,6 +394,174 @@ class AScoreIsTakenAwayInReadableFormatsTest(TheCardOffersTheOutputsOfItsStepsTe
         out = tool_api.get_item_result(self.user, 'composer', gen.pk)
         score = next(d for d in out['downloads'] if 'output=extracted_score' in d['url'])
         self.assertEqual(['pdf', 'musicxml', 'mid', 'abc'], list(score['formats']))
+
+
+class TimedLyricsAreTakenAwayAsSubtitlesTest(TheCardOffersTheOutputsOfItsStepsTest):
+    """2026-12-04 (Fabien : « exporter les paroles en srt pour sous-titrer un clip musical ») — a step
+    that writes DATED WORDS (`ProcessSpec.result_format='timed_words'`, the declaration its face already
+    reads) is taken away as subtitles, with the words the user corrected."""
+
+    WORDS = [{'word': w, 'start': i, 'end': i + .8} for i, w in enumerate(
+        'one morning the see came back. one morning the see came back.'.split())]
+    TEXT = '[Chorus]\nOne morning\nthe sea came back.'
+
+    def _card(self, text=TEXT):
+        import json
+        gen = super()._card()
+        name = 'users/x/composer/output/lyrics_1.json'
+        (Path(self.media) / name).write_text(json.dumps({'words': self.WORDS}), encoding='utf-8')
+        gen.input_lyrics_timed, gen.lyrics = name, text
+        gen.save(update_fields=['input_lyrics_timed', 'lyrics'])
+        return gen
+
+    def test_every_step_of_dated_words_is_offered_as_subtitles_by_the_card_and_the_lot(self):
+        """Every app, every step that says so, no app named."""
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.utils import export_formats
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.subtitles import TIMED_WORDS_FORMATS
+        told = 0
+        for surface in DetailRegistry.registered_apps():
+            model = (DetailRegistry.get(surface) or {}).get('model')
+            try:
+                pipeline = pipeline_of(model()) if model is not None else None
+            except Exception:
+                pipeline = None
+            for spec in (pipeline.ordered() if pipeline is not None else ()):
+                if spec.result_format != 'timed_words':
+                    continue
+                for field in spec.outputs:
+                    card = model()
+                    rel = f'users/x/{surface}/output/{field}.json'
+                    (Path(self.media) / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (Path(self.media) / rel).write_bytes(b'{}')
+                    setattr(card, field, rel)
+                    for entries in (export_formats.step_output_entries(card, '/x/'),
+                                    export_formats.lot_content_entries('/x/', [card])):
+                        entry = next(e for e in entries if e['value'] == f'output:{field}')
+                        with self.subTest(surface=surface, field=field):
+                            self.assertEqual(list(TIMED_WORDS_FORMATS), [v['value'] for v in entry['variants']])
+                            self.assertEqual(entry['variants'][0]['url'], entry['url'])
+                            told += 1
+        self.assertGreater(told, 0)
+
+    def test_the_card_serves_the_corrected_words_at_the_heard_times_and_the_file_as_it_is(self):
+        gen = self._card()
+        url = reverse('composer:download', args=[gen.pk])
+        self.client.force_login(self.user)
+
+        def get(**query):
+            answer = self.client.get(url, {'output': 'input_lyrics_timed', **query})
+            self.assertEqual(200, answer.status_code, query)
+            return answer, (b''.join(answer.streaming_content) if answer.streaming else answer.content).decode()
+        answer, srt = get(format='srt')
+        self.assertIn('lyrics_1.srt', answer['Content-Disposition'])
+        self.assertIn('00:00:00,000 --> 00:00:01,800\nOne morning\n', srt, 'the line of the user')
+        self.assertIn('the sea came back.', srt, 'the word of the user')
+        self.assertEqual(2, srt.count('the sea came back.'), 'a chorus written once is sung twice')
+        self.assertNotIn('see', srt)
+        self.assertNotIn('[Chorus]', srt)
+        answer, vtt = get(format='vtt')
+        self.assertTrue(vtt.startswith('WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.800\n'))
+        self.assertIn('text/vtt', answer['Content-Type'])
+        self.assertEqual(get()[1], get(format='json')[1], 'the data, as it is')
+        self.assertEqual(422, self.client.get(url, {'output': 'input_lyrics_timed', 'format': 'pdf'}).status_code)
+
+    def test_the_lot_and_the_connected_folder_take_them_too(self):
+        from types import SimpleNamespace
+        from wama.common.services.output_placement import _outputs
+        from wama.common.utils.batch_views import ResultArchive
+        gen = self._card()
+        archive = ResultArchive()
+        archive.add_contents(type(gen), [gen], SimpleNamespace(user=self.user, GET={'format': 'vtt'}),
+                             'output:input_lyrics_timed')
+        self.assertEqual(['lyrics_1.vtt'], [name for name, _d in archive.entries])
+        steps = _outputs(gen)[1]
+        self.assertLessEqual({'lyrics_1.json', 'lyrics_1.srt', 'lyrics_1.vtt'}, set(steps))
+        self.assertIn(b'the sea came back.', steps['lyrics_1.srt'])
+
+
+class DatedLinesAreWrittenAsSubtitlesTest(SimpleTestCase):
+    """`subtitles` : one writing of SRT and WebVTT for the whole of WAMA, read back by the reader of the
+    transcriber (the only one)."""
+
+    CUES = [{'start': 0, 'end': 1.5, 'text': 'R&D <3', 'speaker': 'Camille'},
+            {'start': 2, 'end': 3, 'text': 'un\n\ndeux'}]
+
+    def test_what_is_written_is_read_back(self):
+        from wama.common.utils.subtitles import SUBTITLE_FORMATS, render_subtitles
+        from wama.transcriber.utils.transcript_documents import parse_cues
+        for fmt in SUBTITLE_FORMATS:
+            with self.subTest(fmt=fmt):
+                read = parse_cues(render_subtitles(self.CUES, fmt), fmt).segments
+                self.assertEqual([('Camille', 0, 1.5), ('', 2, 3)],
+                                 [(s['speaker_id'], s['start_time'], s['end_time']) for s in read])
+                self.assertEqual('un deux', read[1]['text'], 'an empty line would close the cue')
+        self.assertEqual('R&D <3', parse_cues(render_subtitles(self.CUES, 'vtt'), 'vtt').segments[0]['text'])
+        # A player reads « < » as a tag and « & » as an entity : WebVTT wants them written so.
+        self.assertIn('<v Camille>R&amp;D &lt;3</v>', render_subtitles(self.CUES, 'vtt'))
+        with self.assertRaises(ValueError):
+            render_subtitles(self.CUES, 'ass')
+
+    def test_a_text_that_is_not_what_was_heard_gives_no_line(self):
+        """The lyrics rewritten for a cover, a listening that loops on music : the heard words stay."""
+        from wama.common.utils.subtitles import lyric_cues
+        heard = [{'word': w, 'start': i, 'end': i + 1} for i, w in enumerate('thank you for watching'.split())]
+        self.assertEqual(['thank you for watching'],
+                         [c['text'] for c in lyric_cues(heard, 'La mer est revenue\nau matin pour toi')])
+        self.assertEqual([], lyric_cues([], 'La mer'))
+
+    def test_what_the_text_does_not_say_is_still_sung(self):
+        """Nothing heard is lost, and a short written line does not cut the heard ones to pieces."""
+        from wama.common.utils.subtitles import lyric_cues
+        sung = 'put your hands up. the rain keeps pouring dawn. put your hands up. go home now.'
+        heard = [{'word': w, 'start': i, 'end': i + 1} for i, w in enumerate(sung.split())]
+        self.assertEqual(['put your hands up.', 'The rain keeps pouring down', 'put your hands up.', 'go home now.'],
+                         [c['text'] for c in lyric_cues(heard, 'Put your\nThe rain keeps pouring down')])
+
+    def test_two_lines_are_never_on_the_screen_together(self):
+        from wama.common.utils.subtitles import lyric_cues
+        heard = [{'word': w, 'start': i, 'end': i + 3} for i, w in enumerate('a b c d e f'.split())]
+        cues = lyric_cues(heard, 'a b c\nd e f')
+        self.assertEqual(['a b c', 'd e f'], [c['text'] for c in cues])
+        self.assertLessEqual(cues[0]['end'], cues[1]['start'])
+
+    def test_every_cue_ends_after_it_begins(self):
+        """WebVTT demands it : a word without a time, a word without a length, two lines at one instant."""
+        from wama.common.utils.subtitles import lyric_cues
+        for words in ([('a.', 5, 6), ('b', None, None)], [('a.', 5, 5)], [('a.', 5, 5), ('b.', 5, 5), ('c', 6, 7)]):
+            cues = lyric_cues([{'word': w, 'start': s, 'end': e} for w, s, e in words])
+            with self.subTest(words=words):
+                self.assertTrue(all(c['start'] < c['end'] for c in cues), cues)
+                self.assertTrue(all(a['end'] <= b['start'] for a, b in zip(cues, cues[1:])), cues)
+                self.assertEqual([w for w, *_ in words], ' '.join(c['text'] for c in cues).split())
+
+    def test_a_line_does_not_stay_on_the_screen_through_a_long_silence(self):
+        from wama.common.utils.subtitles import lyric_cues
+        heard = [{'word': w, 'start': at, 'end': at + 1}
+                 for w, at in (('put', 1), ('your', 2), ('hands', 60), ('up', 61))]
+        self.assertEqual([(1, 3), (60, 62)],
+                         [(c['start'], c['end']) for c in lyric_cues(heard, 'Put your hands up')])
+
+    def test_a_tag_is_not_sung_and_a_script_without_spaces_is_corrected_too(self):
+        from wama.common.utils.subtitles import lyric_cues
+        heard = [{'word': w, 'start': at, 'end': at + 1} for at, w in enumerate('the see is blue'.split())]
+        self.assertEqual(['The sea is blue'], [c['text'] for c in lyric_cues(heard, '[Verse 1] The sea is blue')])
+        heard = [{'word': '我爱', 'start': 0, 'end': 2}, {'word': '你', 'start': 2, 'end': 3},
+                 {'word': '中过。', 'start': 3, 'end': 5}]
+        self.assertEqual([('我爱你中国。', 0, 5)],
+                         [(c['text'], c['start'], c['end']) for c in lyric_cues(heard, '我爱你中国。')])
+        self.assertEqual(['我爱你中过。'], [c['text'] for c in lyric_cues(heard)], 'no space of ours')
+
+    def test_a_file_that_is_not_dated_words_is_not_rendered_and_breaks_nothing(self):
+        import tempfile
+        from wama.common.utils.subtitles import render_timed_words
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'words.json'
+            for content in ('{"words": ["a", "b"]}', '[1]', '{}', 'not json'):
+                path.write_text(content, encoding='utf-8')
+                with self.subTest(content=content):
+                    self.assertIsNone(render_timed_words(path, 'srt'))
 
 
 class AScoreConvertsWithoutTheServerLeakingTest(SimpleTestCase):

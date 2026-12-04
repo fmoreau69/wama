@@ -294,7 +294,7 @@ _LOT_BUILDERS: dict = {}
 _LOT_FORMATS: dict = {}
 #: Le format du lot fait de PAGES.
 PAGES_FORMAT = 'pdf'
-#: Les formats qui se réunissent, parmi ceux que l'app déclare : pas les sous-titres (`srt`, dont
+#: Les formats qui se réunissent, parmi ceux que l'app déclare : pas les sous-titres (`srt`, `vtt`, dont
 #: les temps repartent de zéro à chaque élément), ni le brut d'un moteur (`json`).
 TEXT_JOINS = ('txt', 'md', 'pdf', 'docx')
 
@@ -337,7 +337,11 @@ def step_outputs(item, on_disk=True) -> list:
     `INPUT_MODEL_MATCHING §6.13` range parmi ses fichiers ; elles étaient écartées avec les index
     par la seule extension — relevé du 2026-12-02, demande de Fabien : « la partition et les
     paroles d'une nouvelle chanson rendue »). `[]` sans pipeline. `on_disk=False` : les champs
-    remplis seuls, sans lire le disque (le menu d'un lot, rendu à chaque affichage de la file)."""
+    remplis seuls, sans lire le disque (le menu d'un lot, rendu à chaque affichage de la file).
+
+    Un fichier de MOTS HORODATÉS (`ProcessSpec.result_format='timed_words'`) porte en plus `timed_text` :
+    le texte du contenu de la card (`port_fields.typed_content_cache`, le champ « Paroles ») — il se
+    rend en sous-titres aux mots que l'utilisateur a relus (`file_formats`, 2026-12-04)."""
     import os
     from pathlib import Path
     from django.conf import settings
@@ -364,8 +368,13 @@ def step_outputs(item, on_disk=True) -> list:
                     continue
             path = Path(settings.MEDIA_ROOT) / name
             if on_disk is False or path.is_file():
-                out.append({'field': field, 'label': spec.label or spec.key,
-                            'name': os.path.basename(name), 'path': path})
+                found = {'field': field, 'label': spec.label or spec.key,
+                         'name': os.path.basename(name), 'path': path}
+                if spec.result_format == 'timed_words' and path.suffix.lower() == '.json':
+                    from wama.common.utils.port_fields import typed_content_cache
+                    cache = typed_content_cache(item)
+                    found['timed_text'] = str(getattr(item, cache, '') or '') if cache else ''
+                out.append(found)
     return out
 
 
@@ -460,48 +469,65 @@ def card_content_entries(item, url: str) -> list:
 LOT_PDF_LIMIT = 30
 
 
+def file_formats(found: dict) -> tuple:
+    """Les formats dans lesquels le fichier `found` (`step_outputs`) s'emporte, le plus lisible d'abord :
+    ceux d'une PARTITION (`score_export.SCORE_FORMATS`), ceux de MOTS HORODATÉS
+    (`subtitles.TIMED_WORDS_FORMATS`). () : il se télécharge tel quel."""
+    from wama.common.utils.score_export import SCORE_FORMATS, is_score
+    from wama.common.utils.subtitles import TIMED_WORDS_FORMATS
+    if is_score(found['name']):
+        return SCORE_FORMATS
+    return TIMED_WORDS_FORMATS if 'timed_text' in found else ()
+
+
 def _labels(founds: list, with_names: bool = False) -> list:
     """Le libellé de chaque sortie d'étape. Deux partitions d'une même étape (le Reader : l'ABC et le
     MusicXML lu) se distinguent par leur format ; un autre fichier porte son nom sur une card."""
     from collections import Counter
     from pathlib import Path
-    from wama.common.utils.score_export import is_score
     seen = Counter(found['label'] for found in founds)
-    return [f"{o['label']} ({Path(o['name']).suffix.lstrip('.')})" if is_score(o['name']) and seen[o['label']] > 1
-            else o['label'] if is_score(o['name']) or not with_names else f"{o['label']} — {o['name']}"
+    return [f"{o['label']} ({Path(o['name']).suffix.lstrip('.')})" if file_formats(o) and seen[o['label']] > 1
+            else o['label'] if file_formats(o) or not with_names else f"{o['label']} — {o['name']}"
             for o in founds]
 
 
 def _step_entry(found: dict, url: str, label: str, pdf: bool = True) -> dict:
-    """L'entrée de menu d'UNE sortie d'étape, d'une card ou d'un lot. Une PARTITION s'offre dans les
-    formats qu'on peut emporter (`score_export.SCORE_FORMATS`, 2026-12-02) : le clic donne le premier
-    (le PDF, lisible), `variants` les autres, sur la même ligne — une card en porte jusqu'à cinq."""
-    from wama.common.utils.score_export import SCORE_FORMATS, is_score
+    """L'entrée de menu d'UNE sortie d'étape, d'une card ou d'un lot. Une PARTITION, des paroles
+    horodatées s'offrent dans les formats qu'on peut emporter (`file_formats`, 2026-12-02) : le clic donne
+    le premier (le PDF, le SRT), `variants` les autres, sur la même ligne — une card en porte jusqu'à
+    cinq."""
     address = f"{url}{'&' if '?' in url else '?'}output={found['field']}"
     out = {'value': f"output:{found['field']}", 'label': label, 'icon': 'fas fa-file-arrow-down',
            'url': address}
-    if is_score(found['name']):
-        variants = [{'value': fmt, 'label': entry(fmt)['label'], 'url': f'{address}&format={fmt}'}
-                    for fmt in SCORE_FORMATS if pdf or fmt != 'pdf']
-        out.update(url=variants[0]['url'], icon='fas fa-music', variants=variants)
+    variants = [{'value': fmt, 'label': entry(fmt)['label'], 'url': f'{address}&format={fmt}'}
+                for fmt in file_formats(found) if pdf or fmt != 'pdf']
+    if variants:
+        out.update(url=variants[0]['url'], variants=variants,
+                   icon='fas fa-closed-captioning' if 'timed_text' in found else 'fas fa-music')
     return out
 
 
 def step_output_file(found: dict, fmt: str = '', title: str = ''):
     """`(nom, donnée)` d'une sortie d'étape (`step_outputs`) : le fichier tel quel (son chemin), ou
-    RENDU quand un format est demandé (`?format=`) — une partition seulement, `title` au-dessus de
-    celle qui n'en écrit pas. None : ce format ne se rend pas pour ce fichier."""
+    RENDU quand un format est demandé (`?format=`) — une partition (`title` au-dessus de celle qui
+    n'en écrit pas) ou des mots horodatés. None : ce format ne se rend pas pour ce fichier."""
     if not fmt:
         return found['name'], found['path']
     import os
-    from wama.common.utils.score_export import is_score, rendered_or_none
-    built = rendered_or_none(found['path'], fmt, title) if is_score(found['name']) else None
+    from wama.common.utils.score_export import rendered_or_none
+    from wama.common.utils.subtitles import render_timed_words
+    fmt = str(fmt).lower().lstrip('.')
+    if fmt not in file_formats(found):
+        return None
+    built = (render_timed_words(found['path'], fmt, found['timed_text']) if 'timed_text' in found
+             else rendered_or_none(found['path'], fmt, title))
     return None if built is None else (f"{os.path.splitext(found['name'])[0]}.{built[0]}", built[1])
 
 
 def download_links(app_name: str, item) -> list:
     """Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
-    résultat, puis ses sorties d'étapes, une partition avec ses formats (`variants`). Ce que
+    résultat, puis ses sorties d'étapes, une partition ou des paroles avec leurs formats
+    (`variants`). Ce que
     l'assistant rend à qui demande « le PDF de ma partition » (`tool_api.get_item_result`)."""
     from django.urls import NoReverseMatch, reverse
     try:
