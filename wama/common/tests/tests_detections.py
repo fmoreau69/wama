@@ -168,6 +168,8 @@ class InterpolationTest(SimpleTestCase):
                          'deduced : the blur brings it back into the image')
 
     def test_prolonging_stops_at_the_ends_of_the_video_and_zero_means_never(self):
+        self.assertEqual({}, dets.by_frame(dets.new_document(media='video', width=9, height=9, fps=5), max_extrapolation=3),
+                         'nothing kept : nothing to prolong, the blur does not stop on it')
         frames = dets.by_frame(self._moving(frame_count=7), max_extrapolation=10)
         self.assertEqual([0, 1, 2, 3, 4, 5, 6], sorted(frames))
         self.assertEqual([4, 5], sorted(dets.by_frame(self._moving(), max_extrapolation=0)))
@@ -1171,6 +1173,19 @@ class QualificationTest(SimpleTestCase):
                 'every face but the largest one': False, 'les visages sauf le mien': False}.items():
             with self.subTest(said=said):
                 self.assertIs(expected, says(said, 'everything'))
+
+    def test_what_is_already_english_is_never_translated_again(self):
+        """Seen on a real video : « car except red car », understood, went through the translation again with the
+        language of the profile — « car » came back « because », and SAM3 looked for it."""
+        from wama.common.utils import prompt_pipeline
+        translate = lambda _self, _routing, text, *_a, **_k: {'ok': True, 'text': f'<{text}>'}      # noqa: E731
+        for text, enrich, expected in (
+                ('car except red car', False, 'car except red car'), ('person, car', True, 'person, car'),
+                ('car, tableau blanc', False, 'car, <tableau blanc>'), ('les voitures', False, '<les voitures>'),
+                ('les voitures et les visages', True, '<les voitures et les visages>')):
+            with self.subTest(text=text),                     mock.patch('wama.common.utils.translator.TranslatorService.translate_input', translate),                     mock.patch('wama.common.utils.prompt_skills.resolve_skill', return_value=('x', '')):
+                self.assertEqual(expected, prompt_pipeline.process_prompt(
+                    text, kind='concept', input_lang='fr', enrich=enrich)['prompt'])
 
     def test_an_exception_the_language_model_lost_is_seen_whatever_the_wording(self):
         from wama.common.utils.detection_attributes import lost_exception

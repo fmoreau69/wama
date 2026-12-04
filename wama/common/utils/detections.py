@@ -1356,7 +1356,7 @@ def by_frame(doc: dict, *, interpolate: bool = False, max_gap: int = 0,
             # La forme : celle de la détection relevée la plus PROCHE dans le temps.
             deduced.setdefault(gap_index, []).append(
                 _deduced(det, box, source=det if ratio <= 0.5 else other))
-    if max_extrapolation > 0:
+    if max_extrapolation > 0 and seen:                     # rien de retenu à flouter : rien à prolonger
         # Longueur INCONNUE (OpenCV rend 0 pour certains flux) : pas de borne — une image
         # prolongée au-delà de la fin n'est jamais lue par le rendu.
         last = int(doc.get('frame_count') or 0) - 1

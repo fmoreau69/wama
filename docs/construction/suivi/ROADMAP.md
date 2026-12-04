@@ -5313,7 +5313,14 @@ sont souvent les mêmes »*) ; puis B.
         chaque semaine (`common.prompt_understanding`).
       Une consigne qui dit SEULEMENT quoi épargner (« tout sauf les visages ») est refusée, en renvoyant à
       « Inverser ». ⚠ Éprouvé : vraies photos annotées, vraie qualification, vrai floutage, vrai modèle de
-      langue ; ⏳ pas encore sur une vraie vidéo ni par la file en service (workers à relancer).
+      langue, et de bout en bout sur deux vraies vidéos (2026-12-04, extraits de 5 s, code de l'arbre) : « toutes les
+      personnes sauf celle en rouge » ne laisse nette que la personne en rouge, « tous les visages sauf celui de Paul »
+      floute tout en le disant. Cet essai a trouvé deux défauts plus anciens, corrigés :
+      · **une consigne déjà comprise était retraduite du français** — « car » (la voiture) devenait « because », que
+        SAM3 cherchait : depuis le 2026-11-25, « les voitures » pouvait ne rien flouter (`already_english`) ;
+      · rien de retenu à flouter sur une vidéo faisait échouer l'étape (`by_frame`, prolongement des objets).
+      ⏳ Vu sans être traité : sur la rue, des traînées floues fines sur les façades (contours de segmentation de
+      faible confiance, seuil 0,15). ⏳ Pas encore par la file en service (gunicorn et workers à relancer).
     - ⏳ **LES OPÉRATEURS LOGIQUES EN LANGAGE NATUREL** (rapprochement demandé par Fabien le 2026-12-03) —
       la LOGIQUE est commune (`core/conditions`, monde Data), les MOTS aussi (`common/utils/natural_logic.py`,
       l'exception et « tout sauf » seuls). Il reste à dire « et », « ou », « mais pas » dans une chaîne de conditions du

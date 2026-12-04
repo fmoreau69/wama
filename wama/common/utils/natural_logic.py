@@ -60,7 +60,7 @@ _SAID = {
     'everything': re.compile(rf"^\W*(?:{_ASKING}\W+)*{_any(*WORDS['everything'].values())}{_GESTURE}\W{{1,5}}"
                              rf"{_any(*WORDS['except'].values(), _AFTER_EVERYTHING)}(?!\w)", re.IGNORECASE),
 }
-_WHOLE = re.compile(_any(WORDS['everything']['en']) + r"|all|image|whole image", re.IGNORECASE)
+_WHOLE = re.compile(_any(WORDS['everything']['en']) + r"|all|image|(?:all |any |every )?(?:visible )?(?:objects?|things?|areas?)", re.IGNORECASE)
 
 
 def is_everything(text: str) -> bool:

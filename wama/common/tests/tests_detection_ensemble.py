@@ -424,7 +424,8 @@ class RouteConceptsTest(SimpleTestCase):
         for said in (['face', 'except Paul'], ['face', 'car', 'except paul'], ['car', 'face', 'except paul']):
             self.assertEqual('somebody', ask(*said)['plan'][-1]['void'], 'given alone, it goes for each request beside it')
         self.assertNotIn('void', ask('logo', 'except Renault')['plan'][-1], 'a brand, beside a logo')
-        self.assertEqual(['alone'], [s['void'] for s in ask('the whole image except face')['plan']])
+        for whole in ('the whole image', 'visible object'):
+            self.assertEqual(['alone'], [s['void'] for s in ask(f'{whole} except face')['plan']])
         nobody = ask('everything except my face')
         self.assertEqual(([], ['alone']), (nobody['models'], [s['void'] for s in nobody['plan']]), 'understood, and said')
         self.assertEqual({'models': [], 'plan': [], 'unrouted': []}, ask())

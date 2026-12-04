@@ -163,11 +163,25 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
         result['routing'] = routing
         result['reason'] = routing.get('reason', 'direct')
 
-        if routing.get('input_translate'):
-            tr = TranslatorService().translate_input(routing, prompt, lang,
-                                                     glossary=glossary, timeout=timeout)
-            if tr.get('ok') and tr.get('text'):
-                result['prompt'] = tr['text']
+        # Des concepts DÉJÀ en anglais (compris au lancement précédent, ou tapés ainsi) ne se traduisent pas ; d'un
+        # texte déjà compris (`enrich` faux) puis corrigé à la main, seuls ceux qui ne le sont pas.
+        parts = [str(prompt)]
+        if kind == 'concept' and routing.get('input_translate'):
+            from wama.common.backends.detection_base import prompt_concepts
+            from .detection_attributes import already_english
+            concepts = prompt_concepts(prompt)
+            if concepts and all(already_english(one) for one in concepts):
+                parts = []
+            elif not enrich:
+                parts = concepts
+
+        if routing.get('input_translate') and parts:
+            service = TranslatorService()
+            done = [one if len(parts) > 1 and already_english(one) else
+                    service.translate_input(routing, one, lang, glossary=glossary, timeout=timeout) for one in parts]
+            said = [one if isinstance(one, str) else (one.get('text') if one.get('ok') else '') for one in done]
+            if all(said):
+                result['prompt'] = ', '.join(said)
                 result['translated'] = True
                 if console:
                     pivot = routing['input_pivot']

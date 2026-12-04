@@ -340,6 +340,24 @@ def _singular(word: str) -> str:
                                   else word)
 
 
+def _vocabulary() -> tuple:
+    """`(objets, noms, mots admis)` : les mots anglais, au singulier, que WAMA connaît dans une consigne."""
+    from wama.common.services.model_coverage import CLASS_LABELS
+    classes = {_singular(word) for name in CLASS_LABELS for word in name.split()} | set(_SUPPORTS)
+    nouns = classes | set(PEOPLE)
+    return classes - set(PEOPLE), nouns, nouns | {
+        _singular(word) for word in (*_DESCRIBING, *VALUE_ATTRIBUTE, *_SYNONYMS, *_RANK_WORDS)}
+
+
+def already_english(concept: str) -> bool:
+    """`concept` n'est-il fait que de mots anglais connus ? Il ne se traduit alors pas : « car » (la voiture) relu
+    comme du français devenait « because », que SAM3 cherchait (mesuré sur une vidéo le 2026-12-04). La langue
+    d'un mot seul ne se détecte pas (`text_language` n'est jamais sûre à cette longueur)."""
+    words = re.findall(r"[^\W\d_]+", str(concept or ''))
+    common = _vocabulary()[2] | {'except'}
+    return bool(words) and all(_singular(word) in common for word in words)
+
+
 def names_somebody(spared: dict) -> bool:
     """Ce qu'une exception épargne (`read_request`, plus `source` : ce dont il sort, ou les demandes voisines
     quand il est donné seul) désigne-t-il une personne PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée :
@@ -349,19 +367,15 @@ def names_somebody(spared: dict) -> bool:
     marque, qui se lit (« Renault logo »). Ailleurs la prudence est celle de l'exception : chaque mot doit être un
     mot commun connu, et chaque groupe nommer quelque chose — « face of paul », « paul's face », « person
     Marie » ne passent pas ; une majuscule ailleurs que sur un nom de gens non plus (« face of Brown »)."""
-    from wama.common.services.model_coverage import CLASS_LABELS
     words = {unit: [w for w in re.findall(r"[^\W\d_]+", spared.get(unit) or '') if len(w) > 1 or w in 'iI']
              for unit in ('phrase', 'of', 'source')}
     said = words['phrase'] + words['of']
     if any(word.casefold() in PERSONAL and word != 'US' for word in said):
         return True
-    classes = {_singular(word) for name in CLASS_LABELS for word in name.split()} | set(_SUPPORTS)
-    things = classes - set(PEOPLE)
+    things, nouns, common = _vocabulary()
     about = [_singular(word) for word in words['source'] or words['phrase']]
     if about and about[-1] in things:
         return False
-    nouns = classes | set(PEOPLE)
-    common = nouns | {_singular(word) for word in (*_DESCRIBING, *VALUE_ATTRIBUTE, *_SYNONYMS, *_RANK_WORDS)}
     for unit in ('phrase', 'of'):
         read = [_singular(word) for word in words[unit]]
         if (spared.get(unit) and not any(word in nouns for word in read)) or any(word not in common for word in read):

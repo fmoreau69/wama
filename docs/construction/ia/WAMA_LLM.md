@@ -45,7 +45,7 @@ et la méta-app.
 | KIND | Usage | Traduction | Enrichissement |
 |------|-------|-----------|----------------|
 | `generative` | génération image/audio (SDXL/Flux/MusicGen) | si modèle EN-only | oui (si `enrich=True` + flag ON) |
-| `concept` | concepts pour segmentation (SAM3) | vers concepts EN | non |
+| `concept` | concepts pour segmentation (SAM3) | vers concepts EN — sauf ce qui est déjà fait de mots anglais connus (`detection_attributes.already_english`, 2026-12-04 : « car » relu comme du français devenait « because ») | non |
 | `intent` | intention assistant (LLM) | rarement (modèle multilingue → direct) | non |
 | `text` | texte brut | non | non |
 
