@@ -33501,7 +33501,7 @@ lot à 30 pas, trois gardes génériques aveugles au type neuf) ; les deux ouver
 température, top P, graine d'une image) se retient sur la ligne de son étape, se lit au volet (« Du modèle →
 20 steps ») et dans une version, pour toutes les apps (`process_pipeline.applied_settings`) ; le compte qui
 gardait 30 / 7,5 pour ses vidéos est revenu à « du modèle », les cards générées gardent leurs valeurs.
-Éprouvé sur de vraies générations (image, voix, vidéo : 8 pas et guidage 1 sur LTX distillé). 🔴 relancer gunicorn + workers.
+Éprouvé sur de vraies générations (image, voix, vidéo : 8 pas et guidage 1 sur LTX distillé). ✅ En service (relance de 17:27).
 
 ## §PALIER — 2026-11-28, ZONE TEMPORELLE : concile, maquette, décisions de Fabien ; la boucle suit la sélection
 
@@ -33793,7 +33793,8 @@ rien : la valeur n'a pas été retenue.
 **Restes plus anciens du même chantier** : corpus des manifestes (facette `tool_api`), corpus voix, 3D de
 l'avatarizer, routes sans outil, Lab et Studio à l'API ; `DECLARED_GAPS` de l'enhancer et du reader.
 
-**Pendings système** : 🔴 relancer gunicorn ET les workers (`cde7d9a72`) ; commits locaux non poussés.
+**Pendings système** : commits locaux non poussés. ✅ WAMA relancé le 2026-12-04 à 17:27 (gunicorn 17:32, workers 17:36),
+donc après `cde7d9a72`.
 
 **Contrôles mesurés** (arbre propre, 940 tests de ce périmètre) : 11 rouges sur `ed367c888` (ce travail), les MÊMES 11
 sur son parent `53d786845` ; aucun à ce palier. Sur `cde7d9a72`, 374 tests rejoués, 6 rouges : les pipelines du corpus
