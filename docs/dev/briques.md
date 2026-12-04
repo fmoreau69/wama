@@ -2421,7 +2421,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
-- **API publique** (47) :
+- **API publique** (52) :
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
@@ -2459,12 +2459,17 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `with_object_conf(doc: dict, *, window: int=None) -> dict` — Le document où chaque détection d'un OBJET vu plus d'une fois porte `object_conf`, la
   - `found_confidences(doc: dict, *, window: int=None) -> dict` — `{libellé: {cran: objets}}` — les objets trouvés rangés par cran de leur meilleure
   - `found_above(confidences: dict, threshold: float, floors: dict | None=None) -> dict` — `{libellé: objets}` de `found_confidences` à partir du seuil de floutage de chaque classe
-  - `mask_to_polygons(mask, epsilon: float=1.0, min_area: float=4.0) -> list` — Contours d'un masque (H×W, 0-1 ou 0-255) en polygones entiers, simplifiés à `epsilon`
+  - `mask_to_polygons(mask, epsilon: float=1.0, min_area: float=4.0, offset=(0, 0)) -> list` — Contours d'un masque (H×W, 0-1 ou 0-255) en polygones entiers, simplifiés à `epsilon`
   - `polygons_to_mask(polygons, shape) -> 'object'` — Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`.
   - `box_of_polygons(polygons) -> list` — Le rectangle englobant de polygones (x1, y1, x2, y2).
   - `valid_box(box, shape, min_size: int=5)` — Le rectangle ramené dans l'image ; None s'il est vide ou plus petit que `min_size`.
   - `fit_polygons(polygons, from_box, to_box) -> list` — Des polygones posés dans `from_box`, portés dans `to_box` (déplacés, mis à l'échelle, en
   - `by_frame(doc: dict, *, interpolate: bool=False, max_gap: int=0, max_extrapolation: int=0, min_iou: float=0.2, sharp_from: dict=None) -> dict` — {indice de frame: [détections]} — détections RELEVÉES, plus, si `interpolate`, celles que
+  - `taken_out_by_hand(doc: dict, corrected: dict) -> dict` — `{image: [détections]}` du détecteur que l'utilisateur a RETIRÉES (`apply_corrections`).
+  - `painted_box(box, reach: float=0, enlargement: float=1.0) -> tuple` — Tout ce que la peinture d'une zone peut atteindre : sa boîte, agrandie, plus ses finitions
+  - `left_out_over(frames: dict, seen: dict, by_hand: dict, *, plan=None, reach: float=0, enlargement: float=1.0, **fill) -> dict` — `frames` (`by_frame`, ce qui RESTE NET sous « Inverser »), plus ce qui en a été ÉCARTÉ et le touche — marqué
+  - `sharp_objects(found, reach: float=0, enlargement: float=1.0) -> list` — Ce qui reste net sur une image inversée, et ce qui le RECOUVRE : `[(objet net, écartés par-dessus)]`. Chaque objet net est jugé contre chaque écarté (`left_out`) — des couches peintes l'une sur
+  - `ranked_among(doc: dict, seen: dict, threshold: float, floors: dict, labels) -> dict` — Les objets parmi lesquels un RANG (« la plus proche ») se prouve sous « Inverser » : `seen` (au seuil), plus ceux
   - `object_keys(doc: dict, *, max_gap: int=None, min_iou: float=0.2) -> dict` — {id(détection): clé de son OBJET} — le même objet d'une image à l'autre : sa piste quand le
   - `object_chain(doc: dict, frame: int, box, *, max_gap: int=0, min_iou: float=0.2) -> list` — L'OBJET sur toute la séquence (2026-11-15, la page de correction d'une vidéo : « un clic
   - `max_gap_for(fps: float, wanted: int) -> int` — Le trou le plus long que l'on comble : le RÉGLAGE, tel quel.

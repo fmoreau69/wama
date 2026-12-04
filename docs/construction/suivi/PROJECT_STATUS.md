@@ -33805,3 +33805,45 @@ et le téléchargement d'adresses) tiennent à la base de test à part, dont le 
 modules ; `composer.tests_pipeline.test_auto_stays_auto_…` est rouge sur le parent aussi, cause non cherchée.
 `check_docs` : 1 cassée et 2 périmées, aucune de cette session. `check_redundancy` : 136 trouvailles, aucune dans ses
 fichiers. `check_skills` : aucun défaut franc.
+
+## §CLÔTURE — 2026-12-04, « ANONYMIZER » (« sauf… », « Inverser », clic, traînées, revérification) — en service — 🔚 les décisions de Fabien ci-dessous
+
+**Livré du 3 au 4** (domicile : `ROADMAP §17quater`) : ce qu'une consigne ÉPARGNE (« sauf… »), `7826f973c` → `009ad6704` ;
+« Inverser » ne laisse net que ce qui est prouvé, « Désigner un objet » dans les outils de l'image, `ad6390f76` ; les
+traînées floues sur les façades (des morceaux d'une même forme reliés par un trait), `4e2d953fb`. Le soir,
+revérification par deux relecteurs au contexte neuf : `7aee67bd3` (ce qu'on écarte recouvre ce qui reste net) et
+`15308ac19` (une correction d'affichage du 24/11, documentée, jamais commitée).
+
+**Éprouvé en service** (WAMA relancé à 23:28, après la dernière écriture de code ; compte de test, cards et fichiers
+retirés ensuite) : une exception (« tous les visages sauf celui du premier plan ») et une inversion (voitures nettes,
+plaques décochées) par la file, images regardées. La plaque de la voiture nette est couverte.
+
+**🔚 Point d'entrée : trois décisions de Fabien, rien n'est commencé.**
+1. **Dire OÙ sont les objets** (`ROADMAP §17bis`, son idée du 04/12) : curseurs largeur et hauteur, « la 2ᵉ plus à
+   droite ». Trois choix y sont posés (vidéo, bord de la zone, sens de « à droite »).
+2. **Le seuil sous « Inverser »** (`ROADMAP §17quater`) : un seuil bas laisse net davantage.
+3. **Les miettes de masque** sous « Inverser » (petites taches nettes), même paragraphe.
+
+**Limites de ce palier, à lui** : une plaque ou un visage que le détecteur n'a pas vu reste net sur un objet gardé net (une
+plaque blanche, sur l'essai, invisible aux deux détecteurs même au seuil plancher) ; avec des rectangles, deux
+personnes qui se recoupent se floutent sur la partie commune ; un visage décoché dans une zone posée à la main reste net
+(✕ dedans pour le flouter) ; une card déjà détectée garde ses traînées jusqu'à une nouvelle détection. Le clic
+« Désigner un objet » n'a été joué que sur un serveur jetable, pas sur le service.
+
+**Restes plus anciens du même chantier** : filtre par forme (« on verra plus tard », Fabien) · étape 5 de la page
+d'édition (image peinte en direct, page pendant le traitement, versions, `compareView`) · jumelle `anonymizer_01` à
+régénérer · étalonnage ③ (plaques du labo) · plaques du fond et « le logo bleu sur le camion » (remèdes mesurés, aucun
+gardé) · « tout l'arrière-plan » par la seule profondeur · les opérateurs logiques en langage naturel, partagés avec le
+Segmenter (`ROADMAP §17quater`) · le manifeste du modèle Depth Pro à réexporter · la pastille des classes devrait suivre
+`show_if` · la même lecture `masks.xy` au segmenteur de chaussée du
+cam_analyzer.
+
+**Pendings système** : commits locaux non poussés (toutes les sessions). Un `swap.vhdx` orphelin de 8 Go dans `%TEMP%`,
+laissé en place faute de réponse (`/crash-residus`).
+
+**Contrôles mesurés** sur l'arbre final : périmètre et gardes transverses, 961 tests, 4 échecs et 1 erreur, les mêmes qu'avant
+ce palier et hors de ses fichiers — manifestes du describer, du transcriber et du reader à réexporter par leurs sessions ;
+un fichier partagé compté deux fois (`accounts`) ; `test_a_launch_backfills_a_card_no_page_has_read`, dont le faux modèle
+n'a pas de `_meta.label_lower` que lit `process_control._passes_key`. cam_analyzer : 407 sur 407. 26 mutations, toutes
+rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 périmée, aucune de cette session.
+`check_redundancy` : trois trouvailles dans ces fichiers, toutes antérieures. `check_skills` : aucun défaut franc.

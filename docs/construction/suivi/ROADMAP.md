@@ -5409,7 +5409,11 @@ sont souvent les mêmes »*) ; puis B.
         ⚠ Avec un détecteur à RECTANGLES, deux personnes qui se recoupent se floutent sur la partie commune : c'est le
         prix, les contours le réduisent. ⏳ Les miettes d'un masque (quelques pixels isolés) font de petites taches NETTES
         sous « Inverser » : sans risque, disgracieux — n'y garder que les morceaux d'une taille utile, à voir avec Fabien.
-      ⏳ Pas encore par la file en service (gunicorn et workers à relancer).
+        ⏳ **Le seuil sous « Inverser », à trancher par Fabien** (vu en service le 2026-12-05) : un seuil bas est prudent quand
+        on floute ce qu'on trouve, et l'inverse ici. Sur la rue, une « voiture » à 0,20 — notre propre habitacle, de la
+        moitié de l'image — a laissé net tout ce côté. Proposé : sous « Inverser », un seuil plus haut par défaut
+        (0,5 ?), toujours réglable ; en attendant, le relever à la main suffit, sans redétecter.
+      ✅ Par la file en service le 2026-12-05 (une exception et une inversion, images regardées).
     - ⏳ **LES OPÉRATEURS LOGIQUES EN LANGAGE NATUREL** (rapprochement demandé par Fabien le 2026-12-03) —
       la LOGIQUE est commune (`core/conditions`, monde Data), les MOTS aussi (`common/utils/natural_logic.py`,
       l'exception et « tout sauf » seuls). Il reste à dire « et », « ou », « mais pas » dans une chaîne de conditions du
