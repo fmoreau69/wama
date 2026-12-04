@@ -454,7 +454,7 @@ class WholeVersionTest(TestCase):
                 continue
             app = DetailRegistry.surface_of(model) or model._meta.app_label
             with self.subTest(app=app):
-                self.user = SuppressionDansChaqueAppTest._compte_pour(self, app)
+                self.user = SuppressionDansChaqueAppTest._compte_pour(self, model._meta.app_label)
                 lot, (card, idle) = _lot_de(model, self.user, 2)
                 card = self._pass(app, card, 'first', True)
                 partager_lot(self.user, lot, model, 'public')
