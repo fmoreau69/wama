@@ -215,7 +215,7 @@ class WebThreadTellsTheEndOfItsTasksTest(TestCase):
         self.assertEqual([], self._relay(note.pk))
 
     def test_a_task_from_another_web_thread_is_told_there_not_in_the_chat(self):
-        """Le chat montre LE fil web (clé vide) : une tâche lancée d'un fil de vérification y est
+        """Le chat montre UNE discussion (ici la première, clé vide) : une tâche lancée d'un fil de vérification y est
         enregistrée, sans s'afficher dans une conversation où elle n'a pas été demandée."""
         conversation = self.store.thread(self.user, surface='web', thread_key='verif-api')
         self.store.record_exchange(conversation, 'décris', {
@@ -290,7 +290,8 @@ class ChatListensToTheBellTest(TestCase):
         ctx = MiniRacer()
         ctx.eval(FAKE_BROWSER + source)
         ctx.eval("WamaAssistantChat.instances.push(fakeChat('accueil', '/api/ai-chat/follow-ups/'),"
-                 " fakeChat('volet', '/api/ai-chat/follow-ups/'));")
+                 " fakeChat('volet', '/api/ai-chat/follow-ups/'));"
+                 "WamaAssistantChat.instances.forEach(function (c) { c.threadKey = ''; });")
         return ctx
 
     def _ring(self, ctx, items):
@@ -314,6 +315,15 @@ class ChatListensToTheBellTest(TestCase):
         ctx.eval("WamaAssistantChat.instances[1].threadKey = 'autre';")
         self._ring(ctx, [{'id': 7, 'kind': 'job_done'}])
         self.assertEqual([['accueil', '✅ fini', True]], self._read(ctx, 'told'))
+
+    def test_a_chat_still_loading_its_discussion_is_waited_for(self):
+        ctx = self._ctx()
+        ctx.eval("var loaded, first = WamaAssistantChat.instances[0];"
+                 "first.loading = new Promise(function (r) { loaded = r; });")
+        self._ring(ctx, [{'id': 7, 'kind': 'job_done'}])
+        self.assertEqual([], self._read(ctx, 'posted'))
+        ctx.eval("first.threadKey = 'k5'; first.loading = null; loaded();")
+        self.assertEqual({'ids': [7], 'thread': 'k5'}, self._read(ctx, 'posted[0].body'))
 
     def test_the_ends_carried_by_a_reply_are_written_after_it_and_said_with_it(self):
         """Fin de tâche rendue avec la réponse du tour : écrite à sa suite, sans voix propre (elle

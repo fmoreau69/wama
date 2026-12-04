@@ -931,9 +931,10 @@ passe en tête** : elle charge d'un coup les modules que le tour importait à la
 code, `turn_modules()` ; 19 sur 35 restaient à charger dans un processus neuf). Vécu : le bot, lancé à
 01:58, a importé à 12:55 une porte d'accord modifiée entre-temps à côté de son ancien `tool_api` —
 « Une erreur interne est survenue » à chaque outil, jusqu'à la relance (déjà le 03/12 à 17:44). Un
-processus qui vit des jours tient désormais UN état du code ; une modification attend sa relance. ⚠ Ce
-que les OUTILS importent à leur tour (`tool_api`, une centaine de modules d'apps) n'est pas chargé
-d'avance : là, un écart de version fait échouer l'outil, pas l'échange.
+processus qui vit des jours tient désormais UN état du code ; une modification attend sa relance.
+Le soir même, ce que les OUTILS, la passerelle et les fins de tâche importent à la demande s'y ajoute
+(`_TURN_CODE`) : 46 modules restaient à charger après le préchauffage, pour 0,8 s et 32 Mo mesurés. ⚠ Ce que
+ces modules importent à leur tour dans leurs propres fonctions n'est pas chargé d'avance.
 ✅ **2026-10-26 — les PIPELINES des apps entrent au préchauffage, en tête** (étape `app_pipelines`,
 `process_pipeline._load_declarations`). Plainte de Fabien : la correction d'une transcription
 « charge mais ne s'affiche jamais ». Mesuré : la 1ʳᵉ demande de ses données par un worker neuf

@@ -64,7 +64,10 @@ class UnboundedTurnTest(TestCase):
         self.assertIsNone(params['deadline'].default)
         self.assertEqual(0, params['depth'].default)
         _, seen, _ = _turn()
-        self.assertIn(tool_api.build_tools_list(), _system(seen))
+        # Tous les outils que CE compte peut exécuter (2026-11-18), sans autre borne.
+        from wama.accounts.permissions import accessible_tools
+        user = User.objects.get(username__startswith='bounds_')
+        self.assertIn(tool_api.build_tools_list(accessible_tools(user, tool_api.TOOL_REGISTRY)), _system(seen))
         self.assertIn('charger_competence', _system(seen))
 
     def test_the_whole_development_relay_is_offered_only_to_an_unbounded_turn(self):
@@ -145,11 +148,15 @@ class LoopEndTest(TestCase):
         self.assertEqual(['search_docs'], executed)
         self.assertEqual(_DEADLINE_PROMPT, seen[-1][-1]['content'])
 
-    def test_without_deadline_nothing_reads_the_clock_in_the_loop(self):
+    def test_without_deadline_no_amount_of_time_ends_the_turn(self):
+        """L'horloge se lit aussi pour la durée de chaque outil (`tool_trace.step`, 2026-11-16) : ce
+        qui est gardé, c'est qu'elle n'arrête rien."""
         clock = mock.Mock()
+        clock.monotonic.side_effect = itertools.count(0, 10 ** 6)
         with mock.patch.object(assistant_engine, 'time', clock):
-            _turn(['search_docs'])
-        clock.monotonic.assert_not_called()
+            _, seen, executed = _turn(['search_docs'] * 3)
+        self.assertEqual(['search_docs'] * 3, executed)
+        self.assertNotIn(_DEADLINE_PROMPT, [m['content'] for m in seen[-1]])
 
 
 class SubAgentDepthTest(TestCase):

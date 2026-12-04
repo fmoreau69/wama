@@ -111,7 +111,9 @@
     this.waitTimer = null;
     this.deposits = [];               // fichiers GLISSÉS sur le chat, en attente d'envoi
     this.turn = Promise.resolve();    // le dernier tour lancé : le suivant l'attend (`send`)
-    this.threadKey = root.dataset.threadKey || '';        // la discussion affichée ('' = la première)
+    // La discussion affichée : '' = la première, null = pas encore connue (le volet la demande) — un
+    // message part alors SANS la nommer, et le serveur l'écrit dans celle qui est ouverte.
+    this.threadKey = root.dataset.threadKey === undefined ? null : root.dataset.threadKey;
     this.threadTitle = root.dataset.threadTitle || '';
     this.bind();
     this.loadThread();
@@ -181,7 +183,7 @@
   Chat.prototype.listThreads = function () {
     var self = this;
     return fetch(this.cfg.threadsUrl, { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json(); })
+      .then(threadJson)
       .then(function (d) { self.renderThreads(d.threads || []); })
       .catch(function () { self.renderThreads([]); });
   };
@@ -197,7 +199,7 @@
       list.appendChild(none);
     }
     threads.forEach(function (thread) {
-      if (thread.key === self.threadKey && !self.threadTitle) {      // nommée par le serveur depuis
+      if (thread.key === self.threadKey && self.threadTitle !== thread.title) {   // nommée depuis
         self.threadTitle = thread.title;
         self.paintThread();
       }
@@ -207,6 +209,7 @@
       open.type = 'button';
       open.className = 'dropdown-item';
       open.title = thread.title;
+      if (thread.key === self.threadKey) open.setAttribute('aria-current', 'true');
       var name = document.createElement('span');
       name.className = 'wama-assistant-thread-name';
       name.textContent = thread.title;
@@ -294,6 +297,7 @@
   Chat.prototype.showThread = function (data) {
     var self = this;
     if (this.isBusy()) this.abort();
+    this.pendingThread = null;          // celle-ci est choisie : plus aucune autre à suivre
     if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
     return Promise.resolve(this.turn).then(function () {
       self.takeThread(data);
@@ -302,6 +306,14 @@
       self.input.focus();
     });
   };
+
+  /** La réponse d'une route de discussion. Un refus (session expirée, panne) n'est PAS un fil vide. */
+  function threadJson(r) {
+    return r.json().then(function (data) {
+      if (!r.ok || data.error) throw new Error(data.error || 'HTTP ' + r.status);
+      return data;
+    });
+  }
 
   Chat.prototype.takeThread = function (data) {
     this.threadKey = data.thread || '';
@@ -312,9 +324,10 @@
   /** Un tour COURT ENCORE dans cette discussion (quittée en pleine réponse, ou page rechargée) : sa
    *  question et l'attente s'y remontrent, jusqu'à ce que le serveur ait écrit la réponse. */
   var RUNNING_POLL_MS = 4000;
+  var RUNNING_MAX_FAILS = 15;        // une minute sans réponse du serveur : on cesse d'attendre
   Chat.prototype.followRunning = function (running) {
     if (!this.cfg.threadUrl) return;
-    var self = this, key = this.threadKey;
+    var self = this, key = this.threadKey || '', fails = 0;
     var watch = this.running = {};
     this.feed.appendChild(this.bubble(running.content, 'user'));
     this.startWaiting();
@@ -322,15 +335,20 @@
       if (self.running !== watch) return;
       fetch(self.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
             { headers: { Accept: 'application/json' } })
-        .then(function (r) { return r.json(); })
+        .then(threadJson)
         .then(function (d) {
           if (self.running !== watch) return;
+          fails = 0;
           var still = (d.entries || []).some(function (e) { return e.type === 'running'; });
           if (still) { setTimeout(again, RUNNING_POLL_MS); return; }
           self.takeThread(d);
           self.render(d.entries || []);
         })
-        .catch(function () { setTimeout(again, RUNNING_POLL_MS); });
+        .catch(function () {
+          if (self.running !== watch) return;
+          if (++fails >= RUNNING_MAX_FAILS) { self.stopRunning(); return; }
+          setTimeout(again, RUNNING_POLL_MS);
+        });
     }
     setTimeout(again, RUNNING_POLL_MS);
   };
@@ -1040,10 +1058,12 @@
       return;
     }
     if (!this.cfg.threadUrl) { this.render([]); return; }
-    fetch(this.cfg.threadUrl, { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json(); })
+    // Un message envoyé avant la réponse l'attend (`send`) : elle redessine le fil, et l'effacerait.
+    this.loading = fetch(this.cfg.threadUrl, { headers: { Accept: 'application/json' } })
+      .then(threadJson)
       .then(function (d) { self.takeThread(d); self.render(d.entries || []); })
-      .catch(function () { self.render([]); });
+      .catch(function () { self.render([]); })
+      .then(function () { self.loading = null; });
   };
 
   /** L'écran d'un fil vierge — après « Effacer », ou la commande `/oublier` du serveur. */
@@ -1134,6 +1154,10 @@
     // Les fichiers déposés partent avec CE message (un relais garde ceux du message relayé).
     var files = relay ? (relay.files || []) : this.deposits.map(function (d) { return d.path; });
     if (!message && !files.length) return Promise.resolve(false);
+    if (this.loading) {
+      var late = this;
+      return this.loading.then(function () { return late.send(relay); });
+    }
     // La saisie reste ouverte pendant un tour (2026-10-27, Fabien : « quand l'assistant
     // réfléchit, je ne peux plus lui écrire ») : un message envoyé pendant qu'il réfléchit ou
     // parle le REPREND — le tour en cours s'interrompt et celui-ci le remplace, la règle de la
@@ -1154,7 +1178,7 @@
       this.autoGrow();
     }
     if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
-    var self = this;
+    var self = this, failed = false;
     var model = relay ? relay.model : null;
     this.turn = Promise.resolve(this.turn).then(function () {
       self.lastFiles = files;
@@ -1163,11 +1187,15 @@
       self.startWaiting();
       self.controller = global.AbortController ? new AbortController() : null;
       self.pendingPage = null;        // une page retenue par un tour précédent ne se suit plus
+      self.pendingThread = null;      // ni une discussion : on a repris la parole ici
+      self.spoken = null;
       return self.cfg.streamUrl ? self.sendStreaming(message, model)
         : self.sendBlocking(message, model);
     }).catch(function (e) {
       self.stopWaiting();
       self.pendingPage = null;        // tour interrompu ou en échec : on ne quitte pas la page
+      self.pendingThread = null;
+      failed = true;
       // Interrompu par l'utilisateur (`abort`, il a repris la parole) : pas une panne.
       if (e && e.name === 'AbortError') return;
       self.feed.appendChild(self.bubble('Erreur réseau : ' + e.message, 'error'));
@@ -1176,7 +1204,7 @@
       self.busy(false);
       self.scrollToEnd();
       self.input.focus();
-      self.nameThread(shown);
+      if (!failed) self.nameThread(message);
       self.followPendingThread();
       return true;
     });
@@ -1184,25 +1212,33 @@
   };
 
   /** Le titre d'une discussion neuve : son premier message, comme le serveur le pose
-   *  (`Conversation.titre_auto`). Une commande qui répond seule n'ouvre pas de discussion. */
+   *  (`Conversation.titre_auto`). Une commande qui répond seule n'ouvre pas de discussion ; un
+   *  message sans texte (fichiers seuls) laisse le menu dire le titre que le serveur a donné. */
   Chat.prototype.nameThread = function (message) {
-    if (!this.threadBar || this.threadTitle || /^[\/!]\w/.test(message)) return;
+    if (!message || !this.threadBar || this.threadTitle || /^[\/!]\w/.test(message)) return;
     this.threadTitle = message.replace(/\s+/g, ' ').trim().slice(0, 80);
     this.paintThread();
   };
 
-  /** La discussion que l'assistant a ouverte (`manage_my_discussion`), une fois sa réponse écrite :
-   *  elle s'écrit là où la demande a été faite. */
+  /** La discussion que l'assistant a ouverte (`manage_my_discussion`), une fois sa réponse écrite ET
+   *  dite, comme une page (`followPendingPage`) : elle s'écrit là où la demande a été faite. Reprendre
+   *  la parole entre-temps l'annule (`send` remet `pendingThread` à null). */
   Chat.prototype.followPendingThread = function () {
-    var key = this.pendingThread;
-    this.pendingThread = null;
+    var key = this.pendingThread, self = this;
     if (key == null || !this.cfg.threadUrl) return null;
-    var self = this;
-    return fetch(this.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
-                 { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json(); })
-      .then(function (d) { return self.showThread(d); })
-      .catch(function () {});
+    return Promise.resolve(this.spoken).catch(function () { return false; }).then(function (said) {
+      return new Promise(function (ready) { setTimeout(ready, said ? 0 : NAVIGATE_DELAY_MS); });
+    }).then(function () {
+      if (self.pendingThread !== key || self.isBusy()) return null;
+      return fetch(self.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
+                   { headers: { Accept: 'application/json' } })
+        .then(threadJson)
+        .then(function (d) {
+          if (self.pendingThread !== key || self.isBusy()) return null;
+          self.pendingThread = null;
+          return self.showThread(d);
+        });
+    }).catch(function () { self.pendingThread = null; });
   };
 
   /** Interrompt le tour EN COURS (requête et lecture du flux) — l'utilisateur reprend la
@@ -1238,6 +1274,10 @@
       if (r.action === 'navigate' && isLocalPath(r.url)) self.pendingPage = r.url;
       if (r.action === 'hands') wishHands(!!r.on);
       if (r.action === 'discussion') self.pendingThread = r.thread;
+      if (r.action === 'rename' && r.thread != null && r.thread === self.threadKey) {
+        self.threadTitle = r.title;
+        self.paintThread();
+      }
     });
   };
 
@@ -1297,6 +1337,7 @@
    *  finie) ; sans voix, après un court délai pour laisser lire la réponse. Le fil serveur
    *  suit : le chat de la nouvelle page le recharge (`threadUrl`). */
   Chat.prototype.followPendingPage = function (spoken) {
+    this.spoken = spoken;             // une discussion ouverte attend la même voix
     var url = this.pendingPage;
     this.pendingPage = null;
     if (!url) return;
@@ -1502,7 +1543,11 @@
       if (item && JOB_NOTICE_KINDS.indexOf(item.kind) !== -1) ids.push(item.id);
     });
     if (!ids.length) return;
-    var thread = chat.threadKey || '';
+    if (chat.loading) {                 // sa discussion n'est pas encore connue : l'attendre
+      chat.loading.then(function () { onNotifications(evt); });
+      return;
+    }
+    var thread = chat.threadKey;         // null : le serveur raconte dans celle qui est ouverte
     fetch(chat.cfg.followUpsUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
@@ -1511,7 +1556,7 @@
       ((data && data.follow_ups) || []).forEach(function (followUp) {
         instances.forEach(function (c) {
           // La discussion a pu changer pendant la relève : la fin de tâche est au fil, elle s'y relira.
-          if ((c.threadKey || '') === thread) c.tellFollowUp(followUp, c === chat);
+          if (c.threadKey === thread) c.tellFollowUp(followUp, c === chat);
         });
       });
     }).catch(function () { /* hors ligne : le fil serveur l'a gardé, il se relira */ });

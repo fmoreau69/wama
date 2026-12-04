@@ -297,7 +297,7 @@ class ResultPortsAreLaidByTheCardGestureTest(TestCase):
                            side_effect=lambda p, u: disk[p]), \
                 mock.patch.object(tool_api, '_poster_vue',
                                   return_value=(200, {'id': 5, 'status': 'DRAFT'})) as post, \
-                mock.patch.object(tool_api, '_result_gesture', return_value=None) as gesture:
+                mock.patch.object(tool_api, '_result_gesture', return_value=(None, {})) as gesture:
             out = creator(user, work_audio='users/1/a.wav', work_result='users/1/r.txt')
         self.assertNotIn('error', out, out)
         posted = post.call_args.args[4]

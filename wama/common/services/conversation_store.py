@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import contextmanager
 
 from django.db import transaction
 
@@ -165,9 +166,9 @@ def display_entries(conversation, limite: int = 60) -> list:
     return entries
 
 
-def conversations_of(user, limite: int = 50, surface: str = '') -> list:
+def conversations_of(user, limite: int | None = 50, surface: str = '') -> list:
     """Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
-    est nommée. Un fil sans titre n'a encore reçu aucun message : il ne se liste pas."""
+    est nommée ; `limite=None` : tous. Un fil sans titre n'a encore reçu aucun message : il ne se liste pas."""
     threads = Conversation.objects.filter(user=user).exclude(title='')
     return list((threads.filter(surface=surface) if surface else threads)[:limite])
 
@@ -207,6 +208,40 @@ def remember_open(user, thread_key: str, surface: str = 'web') -> str:
 def title_of(user, thread_key: str = '', surface: str = 'web') -> str:
     return (Conversation.objects.filter(user=user, surface=surface, thread_key=thread_key)
             .values_list('title', flat=True).first() or '')
+
+
+# ── Le tour EN COURS d'une discussion ─────────────────────────────────────────────────────────
+
+#: Au-delà, un tour resté marqué « en cours » n'est plus attendu (serveur relancé en pleine réponse).
+#: Ce n'est pas la durée permise d'un tour (`pending_actions.TURN_TTL_S`) : c'est ce qu'on laisse
+#: l'écran attendre une réponse qui ne viendra peut-être pas.
+RUNNING_TTL_S = 15 * 60
+
+
+def _running_key(user, thread_key: str, surface: str) -> str:
+    return f'assistant_running:{user.pk}:{surface}:{thread_key}'
+
+
+def running_message(user, thread_key: str = '', surface: str = 'web') -> str | None:
+    """La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None."""
+    from django.core.cache import cache
+    return (cache.get(_running_key(user, thread_key, surface)) or {}).get('message')
+
+
+@contextmanager
+def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
+    """Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
+    réponse, la page y remontre la question et l'attente — le fil n'est écrit qu'à la fin du tour. Un
+    tour qui en remplace un autre garde sa marque ; un serveur relancé la laisse expirer."""
+    from django.core.cache import cache
+    key = _running_key(user, thread_key, surface)
+    mark = {'message': message, 'turn': uuid.uuid4().hex}
+    cache.set(key, mark, RUNNING_TTL_S)
+    try:
+        yield
+    finally:
+        if (cache.get(key) or {}).get('turn') == mark['turn']:
+            cache.delete(key)
 
 
 #: Les gestes sur ses discussions : le menu du chat et l'outil de l'assistant, une seule fonction.
@@ -263,9 +298,12 @@ def clear_thread(user, surface: str = 'web', thread_key: str = '') -> bool:
     à la portée de l'utilisateur, pas seulement d'un administrateur en base.
     ⚠ La trace part avec le fil : c'est ce que fait déjà « Effacer » côté web. Et ce qui attendait un
     accord sur ce fil (`pending_actions`) : un « oui » tapé ensuite exécuterait une action dont la
-    demande a disparu de l'écran.
+    demande a disparu de l'écran. Et la marque du tour en cours : sa question reviendrait au fil vidé.
     """
+    from django.core.cache import cache
+
     from wama.common.services import pending_actions
+    cache.delete(_running_key(user, thread_key or '', surface))
     pending_actions.forget(user, pending_actions.thread_of(surface, thread_key))
     n, _ = Conversation.objects.filter(
         user=user, surface=surface, thread_key=(thread_key or '')[:255]).delete()

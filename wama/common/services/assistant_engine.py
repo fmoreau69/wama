@@ -1035,22 +1035,28 @@ def native_tool_list(user, dev_tools: list = (), names=None) -> list:
 _NEVER_PRELOADED = {'wama.common.services.dev_tools'}
 
 
+#: Ce qu'un message traverse : le tour, sa porte d'accord, les outils, la passerelle, les fins de tâche.
+_TURN_CODE = ('wama.common.services.assistant_engine', 'wama.common.services.pending_actions',
+              'wama.tool_api', 'wama.gateway.core', 'wama.common.services.job_follow_ups')
+
+
 def turn_modules() -> list:
-    """Les modules de WAMA que le tour et sa porte d'accord importent À LA DEMANDE (dans une fonction),
-    lus dans leur code : une liste tenue à la main aurait oublié le prochain."""
+    """Les modules de WAMA que le code d'un tour (`_TURN_CODE`) importe À LA DEMANDE (dans une fonction),
+    lus dans ce code : une liste tenue à la main aurait oublié le prochain. Les outils en ajoutent une
+    quarantaine, pour 0,8 s et 32 Mo (mesuré le 2026-12-04)."""
     import ast
     import importlib.util
 
-    from wama.common.services import pending_actions
     names = {}
-    for path in (__file__, pending_actions.__file__):
-        with open(path, encoding='utf-8') as source:
+    for module_name in _TURN_CODE:
+        spec = importlib.util.find_spec(module_name)
+        with open(spec.origin, encoding='utf-8') as source:
             tree = ast.parse(source.read())
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom):
                 continue
-            module = importlib.util.resolve_name('.' * node.level + (node.module or ''), __package__)
-            if module.split('.')[0] == 'wama' and module not in _NEVER_PRELOADED:
+            module = importlib.util.resolve_name('.' * node.level + (node.module or ''), spec.parent)
+            if module.split('.')[0] in ('wama', 'wama_lab', 'wama_data') and module not in _NEVER_PRELOADED:
                 names.setdefault(module, set()).update(alias.name for alias in node.names)
     return sorted(names.items())
 

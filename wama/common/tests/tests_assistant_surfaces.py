@@ -198,6 +198,23 @@ class DiscussionsTest(TestCase):
             self._post('ai_chat', message='encore', thread='')
         self.assertNotIn('running', [e['type'] for e in self._raw('')], 'un tour en panne ne court plus')
 
+    def test_a_cleared_discussion_does_not_bring_its_question_back(self):
+        def engine(*args, **kwargs):
+            self._post('ai_chat_clear', thread='')
+            return _reponse()
+        seen = []
+        with mock.patch(MOTEUR, side_effect=lambda *a, **k: (engine(), seen.extend(self._raw('')))[0]):
+            self._post('ai_chat', message='longue question', thread='')
+        self.assertEqual([], seen)
+
+    def test_the_menu_lists_every_discussion(self):
+        Conversation.objects.bulk_create([
+            Conversation(user=self.user, surface='web', thread_key=f'k{i}', title=f'sujet {i}') for i in range(53)])
+        self.assertEqual(53, len(self._menu()['threads']))
+        from wama import tool_api
+        told = tool_api.list_my_discussions(self.user, limit=2)
+        self.assertEqual((53, 2), (told['total'], len(told['discussions'])))
+
     def _raw(self, key):
         return self.client.get(reverse('ai_chat_thread'), {'thread': key}).json()['entries']
 
@@ -210,7 +227,7 @@ class DiscussionsTest(TestCase):
             self.assertEqual('approval', _chat_thread(self.user, 'k')[-1]['type'])
             self.assertEqual([], _chat_thread(self.user, ''))
 
-    def test_home_and_the_panel_declare_the_menu_on_the_open_discussion(self):
+    def test_home_and_the_panel_carry_the_menu_on_the_open_discussion(self):
         self._say('un')
         key = self._post('ai_chat_threads', action='new').json()['thread']
         self._say('<b>deux</b>', thread=key)
@@ -223,6 +240,7 @@ class DiscussionsTest(TestCase):
 
     def test_the_assistant_lists_opens_renames_and_deletes_them_like_the_menu(self):
         from wama import tool_api
+        from wama.common.services import conversation_store
         self._say('un')
         key = self._post('ai_chat_threads', action='new').json()['thread']
         self._say('deux', thread=key)
@@ -231,18 +249,26 @@ class DiscussionsTest(TestCase):
         two, one = rows
         self.assertIn('error', tool_api.manage_my_discussion(self.user, 'delete', two['id']),
                       'celle où ce tour s’écrit ne s’efface pas sous lui')
+        def asks(action, row):
+            return tool_api.needs_approval('manage_my_discussion',
+                                           {'action': action, 'discussion_id': row['id']}, self.user)
+        self.assertEqual([False, True, False, False],
+                         [asks('delete', two), asks('delete', one), asks('open', one), asks('new', one)],
+                         "un accord ne se demande que pour ce qui peut se faire")
+        with conversation_store.turn_running(self.user, '', 'question'):
+            self.assertIn('error', tool_api.manage_my_discussion(self.user, 'delete', one['id']),
+                          "une réponse s'y écrit, même si une autre est ouverte")
+            self.assertFalse(asks('delete', one))
         opened = tool_api.manage_my_discussion(self.user, 'open', one['id'])
         self.assertEqual(('discussion', ''), (opened['action'], opened['thread']))
         self.assertEqual('', self._menu()['open'])
-        tool_api.manage_my_discussion(self.user, 'rename', one['id'], 'renommée')
+        renamed = tool_api.manage_my_discussion(self.user, 'rename', one['id'], 'renommée')
+        self.assertEqual(('rename', '', 'renommée'), (renamed['action'], renamed['thread'], renamed['title']))
         self.assertTrue(tool_api.manage_my_discussion(self.user, 'delete', two['id'])['done'])
         self.assertEqual(['renommée'], [t['title'] for t in self._menu()['threads']])
         other = get_user_model().objects.create_user('discussions_tiers', password='x')
         self.assertIn('error', tool_api.manage_my_discussion(other, 'delete', one['id']))
         self.assertIn('error', tool_api.manage_my_discussion(self.user, 'vider', one['id']))
-        self.assertEqual([True, False, False], [
-            tool_api.needs_approval('manage_my_discussion', {'action': a}, self.user)
-            for a in ('delete', 'open', 'new')])
 
 
 class HistoriqueApiTest(TestCase):
@@ -916,13 +942,16 @@ class WarmUpTest(TestCase):
             "django.setup(); from wama.common.services import assistant_engine as e; "
             "e._warm_turn_modules(); names = [m for m, _ in e.turn_modules()]; "
             "print(len(names), [m for m in names if m not in sys.modules], "
-            "'wama.common.services.pending_actions' in sys.modules, 'wama.tool_api' in names, "
+            "'wama.common.services.pending_actions' in sys.modules, "
+            # ce qu'un OUTIL importe à la demande, et la passerelle
+            "{'wama.tool_api', 'wama.common.services.datasets', 'wama.model_manager.services.prospector'}"
+            " <= set(names), "
             "'wama.common.services.dev_tools' in sys.modules)")
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                              cwd=str(settings.BASE_DIR), timeout=300)
         self.assertEqual(0, out.returncode, out.stderr[-800:])
         count, rest = out.stdout.strip().splitlines()[-1].split(' ', 1)
-        self.assertGreater(int(count), 25)
+        self.assertGreater(int(count), 90)
         self.assertEqual('[] True True False', rest)
 
     def test_every_long_lived_process_of_the_assistant_warms_up(self):

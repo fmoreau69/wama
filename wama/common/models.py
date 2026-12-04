@@ -2250,7 +2250,7 @@ class Conversation(models.Model):
     L'IDENTITÉ D'UN FIL est `(user, surface, thread_key)` : c'est ce qui permet à un DM
     Discord, un salon Matrix et un onglet de navigateur d'être trois conversations
     distinctes sans que le moteur ait à le savoir. La passerelle a déjà cette clé
-    (`gateway/core.py::_thread_key`) ; le web fournit un identifiant d'onglet.
+    (`gateway/core.py::_thread_key`) ; au web, une clé par DISCUSSION (`conversation_store`).
     """
 
     SURFACES = [
@@ -2264,8 +2264,8 @@ class Conversation(models.Model):
                              related_name='conversations')
     surface = models.CharField(max_length=16, choices=SURFACES, default='web',
                                verbose_name='Surface')
-    #: Identifiant du fil DANS sa surface (id de salon Discord, id d'onglet web…).
-    #: Vide = fil unique de cette surface pour cet utilisateur.
+    #: Identifiant du fil DANS sa surface (id de salon Discord, discussion du web…).
+    #: Vide = le premier fil de cette surface pour cet utilisateur.
     thread_key = models.CharField(max_length=255, blank=True, default='',
                                   verbose_name='Clé de fil')
     #: Titre lisible — dérivé du premier message si personne ne le fixe.

@@ -756,10 +756,75 @@ class DiscussionMenuTest(SimpleTestCase):
         ctx = self._chat()
         ctx.eval("chat.applyActions([{tool: 'manage_my_discussion', result: {action: 'discussion', thread: 'k7'}}]);")
         self.assertEqual(['k1', []], self._read(ctx, '[chat.threadKey, asked]'))
-        ctx.eval("answer = {thread: 'k7', title: 'Sept', entries: []}; chat.followPendingThread();")
+        ctx.eval("answer = {thread: 'k7', title: 'Sept', entries: []}; var spoken;"
+                 "chat.spoken = new Promise(function (r) { spoken = r; }); chat.followPendingThread();")
+        self.assertEqual([0, []], self._read(ctx, '[timers.length, asked]'), 'la réponse se dit encore')
+        ctx.eval("spoken(true);")
+        ctx.eval("timers.shift()();")
         self.assertEqual(['k7', '/thread/?thread=k7'], self._read(ctx, '[chat.threadKey, asked[0][0]]'))
         ctx.eval("asked = []; chat.followPendingThread();")
-        self.assertEqual([], self._read(ctx, 'asked'), 'une seule fois')
+        self.assertEqual([0, []], self._read(ctx, '[timers.length, asked]'), 'une seule fois')
+
+    def test_talking_again_cancels_the_change_the_assistant_asked_for(self):
+        ctx = self._chat()
+        ctx.eval("answer = {thread: 'k7', entries: []}; chat.pendingThread = 'k7'; chat.followPendingThread();")
+        self.assertEqual(1, ctx.eval('timers.length'))
+        ctx.eval("chat.pendingThread = null; timers.shift()();")          # ce que fait `send`
+        self.assertEqual(['k1', []], self._read(ctx, '[chat.threadKey, asked]'))
+
+    def test_sending_drops_what_the_previous_turn_asked_for(self):
+        ctx = self._chat()
+        ctx.eval("chat.deposits = []; chat.renderDeposits = chat.autoGrow = chat.closeApproval = function () {};"
+                 "chat.busy = function () {}; chat.followPendingPage = function () {};"
+                 "chat.root = element(); chat.pendingThread = 'k7'; chat.input.value = 'encore';"
+                 "fetch = function () { return new Promise(function () {}); }; chat.send();")
+        self.assertIsNone(self._read(ctx, 'chat.pendingThread'))
+
+    def test_a_message_sent_before_the_discussion_is_known_waits_for_it(self):
+        """2026-12-04 : le volet demande sa discussion au serveur ; envoyé avant la réponse, un message
+        partait dans la PREMIÈRE discussion, puis la réponse l'effaçait de l'écran."""
+        ctx = self._chat()
+        ctx.eval("chat.threadKey = null; chat.deposits = []; chat.root = element(); chat.busy = function () {};"
+                 "chat.renderDeposits = chat.autoGrow = chat.closeApproval = function () {};"
+                 "var loaded; fetch = function (url, o) { asked.push(o && o.body ? JSON.parse(o.body) : url);"
+                 "  return o && o.body ? new Promise(function () {}) : new Promise(function (r) { loaded = r; }); };"
+                 "chat.loadThread(); chat.input.value = 'bonjour'; chat.send();")
+        self.assertEqual(['/thread/'], self._read(ctx, 'asked'))
+        ctx.eval("loaded({ ok: true, json: function () { return Promise.resolve("
+                 "  {thread: 'k5', title: 'Cinq', entries: [{type: 'user', content: 'avant'}]}); } });")
+        self.assertEqual(['k5', 'bonjour', 'avant|bonjour'],
+                         self._read(ctx, '[asked[1].thread, asked[1].message, said()]'))
+
+    def test_an_unknown_discussion_is_left_to_the_server(self):
+        for transport in ('sendBlocking', 'sendStreaming'):
+            ctx = self._chat()
+            ctx.eval("chat.threadKey = null; fetch = function (u, o) { asked.push(JSON.parse(o.body));"
+                     f"  return new Promise(function () {{}}); }}; chat.{transport}('x', null);")
+            self.assertFalse(ctx.eval("'thread' in asked[0]"), transport)
+
+    def test_a_refused_answer_is_not_an_empty_discussion(self):
+        """Session expirée : le serveur répond 401 en JSON, sans discussion — le fil affiché et sa clé
+        ne doivent pas s'effacer."""
+        ctx = self._chat()
+        ctx.eval("chat.render([{type: 'running', content: 'q'}]);"
+                 "fetch = function () { return Promise.resolve({ ok: false, status: 401, json: function () {"
+                 "  return Promise.resolve({error: 'Authentification requise'}); } }); };")
+        for _ in range(14):
+            ctx.eval("timers.shift()();")
+            self.assertEqual(['k1', 'q', 1, 1], self._read(ctx, '[chat.threadKey, said(), chat.waitingEl, timers.length]'))
+        ctx.eval("timers.shift()();")
+        self.assertEqual(['q', None, 0], self._read(ctx, '[said(), chat.waitingEl, timers.length]'),
+                         "l'attente a une fin")
+        ctx.eval("chat.pendingThread = 'k7'; chat.followPendingThread();")
+        ctx.eval("timers.shift()();")
+        self.assertEqual(['k1', 'q'], self._read(ctx, '[chat.threadKey, said()]'))
+
+    def test_the_assistant_s_renaming_shows_in_the_bar(self):
+        ctx = self._chat()
+        ctx.eval("chat.applyActions([{result: {action: 'rename', thread: 'k9', title: 'Neuf'}}]);")
+        self.assertEqual('Un', ctx.eval('chat.threadTitle'))
+        ctx.eval("chat.applyActions([{result: {action: 'rename', thread: 'k1', title: 'Premier'}}]);")
+        self.assertEqual('Premier', ctx.eval('chat.threadTitle'))
 
 
 class ModelLabelTest(SimpleTestCase):

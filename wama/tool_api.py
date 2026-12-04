@@ -6632,7 +6632,8 @@ def list_my_discussions(user, limit: int = 25) -> dict:
         limit: how many (1-50, default 25).
 
     Returns:
-        {"discussions": [{"id", "title", "updated_at", "open"}]} — `open`: the one the browser shows.
+        {"total", "discussions": [{"id", "title", "updated_at", "open"}]} — `open`: the one the browser
+        shows; `total`: how many they have, listed or not.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -6642,14 +6643,36 @@ def list_my_discussions(user, limit: int = 25) -> dict:
     except (TypeError, ValueError):
         limit = 25
     current = conversation_store.open_key(user)
-    return {'discussions': [
+    mine = conversation_store.conversations_of(user, None, surface='web')
+    return {'total': len(mine), 'discussions': [
         {'id': c.pk, 'title': c.title, 'updated_at': c.updated_at.isoformat(),
          'open': c.thread_key == current}
-        for c in conversation_store.conversations_of(user, limit, surface='web')]}
+        for c in mine[:limit]]}
 
 
-@tool_effect(WRITE, approval='Supprimer la discussion',
-             when=lambda args, user: args.get('action') == 'delete')
+def _discussion_in_use(user, key: str) -> bool:
+    """Ouverte au navigateur, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse."""
+    from wama.common.services import conversation_store
+    return (key == conversation_store.open_key(user)
+            or conversation_store.running_message(user, key) is not None)
+
+
+def _my_discussion(user, discussion_id):
+    from wama.common.models import Conversation
+    return Conversation.objects.filter(
+        user=user, surface='web', pk=discussion_id if str(discussion_id).isdigit() else 0).first()
+
+
+def _discussion_to_delete(args: dict, user) -> bool:
+    """Un accord se demande pour ce qui peut se FAIRE : une discussion inconnue ou en cours est refusée
+    par le geste lui-même, tout de suite — pas après un « oui »."""
+    if args.get('action') != 'delete' or not getattr(user, 'is_authenticated', False):
+        return False
+    row = _my_discussion(user, args.get('discussion_id') or 0)
+    return row is not None and not _discussion_in_use(user, row.thread_key)
+
+
+@tool_effect(WRITE, approval='Supprimer la discussion', when=_discussion_to_delete)
 def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str = '') -> dict:
     """
     Start, open, rename or delete one of the user's browser discussions with you. A new one starts
@@ -6665,19 +6688,16 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
     """
     if refusal := _signed_in_refusal(user, "Action"):
         return refusal
-    from wama.common.models import Conversation
     from wama.common.services import conversation_store
     key, name = '', ''
     if action != 'new':
-        row = Conversation.objects.filter(
-            user=user, surface='web', pk=discussion_id if str(discussion_id).isdigit() else 0).first()
+        row = _my_discussion(user, discussion_id)
         if row is None:
             return {'error': f"Aucune discussion {discussion_id} : list_my_discussions les liste."}
         key, name = row.thread_key, row.title
-        if action == 'delete' and key == conversation_store.open_key(user):
-            # Ce tour s'y écrit : l'effacer sous lui perdrait la réponse qui l'annonce.
-            return {'error': f"« {name} » est la discussion ouverte dans le navigateur : elle s'efface "
-                             "par le bouton « Effacer » ou la commande /oublier."}
+        if action == 'delete' and _discussion_in_use(user, key):
+            return {'error': f"« {name} » est ouverte dans le navigateur, ou une réponse s'y écrit : elle "
+                             "s'efface par le bouton « Effacer » ou la commande /oublier."}
     try:
         opened = conversation_store.act_on_thread(user, action, key, title)
     except ValueError as exc:
@@ -6685,7 +6705,7 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
     done = {'done': True, 'title': title if action == 'rename' else name}
     # `action: discussion` : le chat web suit, sa réponse écrite (`applyActions`).
     return ({**done, 'action': 'discussion', 'thread': opened} if action in ('new', 'open')
-            else {**done, 'action': action})
+            else {**done, 'action': action, 'thread': key})
 
 
 # ── Les pages du COMPTE, lues (2026-10-14, demande de Fabien) ──────────────────────────────

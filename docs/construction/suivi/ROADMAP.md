@@ -6432,6 +6432,12 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >   - Fins de tâche et accord en attente : dans la discussion d'où ils viennent, elle seule.
 >   - Vu au navigateur (serveur à part, moteur remplacé) : les gestes à l'accueil et au volet, le menu
 >     sur un téléphone.
+>   - **Relecture du même jour, corrigé** : au volet, un message envoyé avant que la discussion soit connue
+>     partait dans la PREMIÈRE (il attend maintenant la réponse du serveur) ; une session expirée vidait le
+>     fil affiché ; une discussion ouverte par l'assistant coupait sa voix (elle attend « écrit et dit », comme
+>     une page, et reprendre la parole l'annule) ; « Effacer » pendant une réponse faisait revenir la question ;
+>     l'accord pour supprimer se demandait même quand le geste serait refusé ; le menu s'arrêtait à 50
+>     discussions sans le dire. La marque du tour en cours vit dans le magasin (`conversation_store.turn_running`).
 > - **Marche 2 — le même fil partout** : le menu montre aussi les fils nés sur Discord, et le message
 >   privé Discord peut reprendre un fil du web, par des commandes déclarées une fois
 >   (`assistant_commands.COMMANDS` : lister, nouveau, reprendre). Les fins de tâche et l'accord en

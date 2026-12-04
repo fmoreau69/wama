@@ -8,8 +8,6 @@ import logging
 import os
 import re
 import threading
-import uuid
-from contextlib import contextmanager
 
 from django.shortcuts import render
 from django.http import JsonResponse
@@ -28,10 +26,6 @@ logger = logging.getLogger(__name__)
 # (/api/v1/assistant/chat/), et les adaptateurs de canaux à venir.
 # ---------------------------------------------------------------------------
 from wama.common.services.assistant_engine import run_assistant_turn  # noqa: E402
-
-
-#: Au-delà, un tour resté marqué « en cours » n'est plus attendu (serveur relancé en pleine réponse).
-RUNNING_TTL_S = 15 * 60
 
 
 def _thread_key(user, data) -> str:
@@ -79,31 +73,10 @@ def _chat_thread(user, thread_key: str = '') -> list:
         pending_actions.waiting(user, pending_actions.thread_of('web', thread_key)))
     if waiting:
         entries.append({'type': 'approval', **waiting})
-    from django.core.cache import cache
-    running = cache.get(_running_key(user, thread_key))
-    if running:
-        entries.append({'type': 'running', 'content': running['message']})
+    running = conversation_store.running_message(user, thread_key)
+    if running is not None:
+        entries.append({'type': 'running', 'content': running})
     return entries
-
-
-def _running_key(user, thread_key: str) -> str:
-    return f'assistant_running:{user.pk}:{thread_key}'
-
-
-@contextmanager
-def _turn_running(user, thread_key: str, message: str):
-    """Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
-    réponse, la page y remontre la question et l'attente — le fil n'est écrit qu'à la fin du tour. Un
-    tour qui en remplace un autre garde sa marque ; un serveur relancé la laisse expirer."""
-    from django.core.cache import cache
-    key = _running_key(user, thread_key)
-    mark = {'message': message, 'turn': uuid.uuid4().hex}
-    cache.set(key, mark, RUNNING_TTL_S)
-    try:
-        yield
-    finally:
-        if (cache.get(key) or {}).get('turn') == mark['turn']:
-            cache.delete(key)
 
 
 def home(request):
@@ -386,7 +359,7 @@ def ai_chat(request):
         provider = data.get('provider') or None
         model = data.get('model') or None
         # L'historique n'est PLUS fourni par le navigateur (2026-09-15) : il est tenu côté
-        # SERVEUR, comme pour Discord et l'API (`conversation_turn`, fil `web` de l'utilisateur).
+        # SERVEUR, comme pour Discord et l'API (`conversation_turn`, la discussion affichée).
         # Domaine d'intervention (`assistant_skills.DOMAINES`). Facultatif : sans lui,
         # l'assistant part en `general` et charge lui-même la compétence dont il a besoin
         # via l'outil `charger_competence`. Le passer ne sert qu'à l'AMORCER dans un
@@ -409,11 +382,11 @@ def ai_chat(request):
         # Moteur commun (assistant_engine) : cette vue n'est plus qu'une surface
         # cliente parmi N — même boucle à outils pour local ET cloud, même store.
         from wama.common.services.assistant_engine import conversation_turn
-        from wama.common.services.conversation_store import remember_open
+        from wama.common.services.conversation_store import remember_open, turn_running
         thread_key = remember_open(request.user, _thread_key(request.user, data))
         # La page où se trouve l'utilisateur (le chat la poste, 2026-11-28) : le tour s'en sert
         # pour préciser, jamais pour restreindre (`assistant_engine._page_line`).
-        with _turn_running(request.user, thread_key, message):
+        with turn_running(request.user, thread_key, message):
             result = conversation_turn(request.user, message, surface='web', thread_key=thread_key,
                                        provider=provider, model=model, domain=domain,
                                        page=data.get('page'), approval=data.get('approval') or None)
@@ -672,14 +645,14 @@ def ai_chat_stream(request):
     model = data.get('model') or None
     page = data.get('page')       # où se trouve l'utilisateur — même paramètre que le tour synchrone
     approval = data.get('approval') or None       # le bouton d'une demande d'accord (son jeton)
-    from wama.common.services.conversation_store import remember_open
+    from wama.common.services.conversation_store import remember_open, turn_running
     thread_key = remember_open(user, _thread_key(user, data))      # la discussion que la page affiche
     events: 'queue.Queue' = queue.Queue()
 
     def engine():
         from wama.common.services.assistant_engine import conversation_turn
         try:
-            with _turn_running(user, thread_key, message):
+            with turn_running(user, thread_key, message):
                 result = conversation_turn(user, message, surface='web', thread_key=thread_key,
                                            domain=domain, model=model, on_event=events.put,
                                            page=page, approval=approval)
@@ -740,7 +713,7 @@ def ai_chat_threads(request):
         return JsonResponse({
             'open': conversation_store.open_key(request.user),
             'threads': [{'key': c.thread_key, 'title': c.title, 'updated_at': c.updated_at.isoformat()}
-                        for c in conversation_store.conversations_of(request.user, surface='web')]})
+                        for c in conversation_store.conversations_of(request.user, None, surface='web')]})
     try:
         data = json.loads(request.body or '{}')
         opened = conversation_store.act_on_thread(
