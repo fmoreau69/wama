@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**266 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**267 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -471,7 +471,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (22) :
+- **API publique** (23) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -490,6 +490,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
+  - `play_drawn_model(draw, play, console=None)` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `model_for_task(task: str, requested=None, item=None, **refinements) -> str` — Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
   - `task_installed(task: str) -> bool` — Un modèle de `task` est-il INSTALLÉ ? Requête simple, sans tirage : la disponibilité
   - `predict_model_choice(spec)` — PRÉVISION : le modèle qui serait retenu MAINTENANT pour ce domaine, ou None.
@@ -534,7 +535,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (21) :
+- **API publique** (22) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
@@ -546,6 +547,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `load_published_tables()` — {catégorie: [entrées]} des tableaux DÉCLARÉS (`PUBLISHED_TABLES`). Une entrée porte son
   - `load_mteb()` — {'embedding': [{'nom','slug','score','identite','taches','revision'}]} depuis le dépôt
   - `benchmarks_comparable(pool) -> bool` — Vrai si les `benchmark_index` du lot peuvent être ORDONNÉS entre eux.
+  - `most_shared_scale(pool) -> tuple` — `(échelle, valeurs ordonnables)` de l'échelle qui note le PLUS de modèles du lot — au moins
   - `common_scale_values(pool) -> dict` — `{id(m): valeur ordonnable}` sur la première échelle (priorité des sources) que TOUT le lot
   - `common_scale(pool) -> tuple` — `(échelle, sens, valeurs)` de `common_scale_values` — l'échelle retenue dite avec ses valeurs,
   - `scale_population_bounds(pool, scale=None)` — Bornes ORDONNABLES (plus haut = meilleur) de la population d'une échelle, lues sur le lot :
@@ -640,7 +642,8 @@ Découverte unifiée des modèles (apps + sources externes), synchronisée vers 
 
 - **Domicile** : `wama/model_manager/services/model_registry.py`
 - **Module** : Model Registry - Unified model discovery across all WAMA apps and external sources.
-- **API publique** (8) :
+- **API publique** (9) :
+  - `ollama_declaration(name: str) -> dict` — Ce que `FAMILLES_OLLAMA` déclare du modèle `name`, {} hors de toute famille déclarée.
   - `transformers_class_known(class_name) -> bool` — Vrai si `class_name` est exporté par le `transformers` INSTALLÉ — lecture paresseuse
   - `snapshot_engine_verdict(path) -> Optional[tuple]` — Ce que le SNAPSHOT d'un modèle dit de son moteur : `(prouvé, classe lue, réfuté)`, ou None
   - `refuted_engine(path, model_key: str, engine: str, task: str='') -> str` — La RAISON pour laquelle `engine` n'est PAS un fait pour ce modèle, ou '' s'il en est un.
@@ -899,6 +902,23 @@ Identité chez l'éditeur (licence, auteur, plateforme, publications arXiv de la
   - `identity_for_spec(spec: dict) -> Optional[dict]` — Identité déductible du descripteur d'installation (`install_from_spec`).
   - `set_identity(model_key: str, identity: dict, *, capabilities: dict=None, engine: str=None, composition: dict=None, apply: bool=True, export: bool=True) -> dict` — Pose l'identité — et les capacités DÉCLARÉES — sur un modèle DU CATALOGUE, en passant
   - `record_after_install(spec: dict, appeared_keys, owner=None) -> dict` — Après installation + sync : pose l'identité sur les modèles qui viennent d'APPARAÎTRE.
+
+### Route d'un modèle menée de bout en bout
+
+Une demande, et WAMA enchaîne les étapes machine de la route d'un modèle (rôle `model`, librairie du moteur, rôle `backend`) jusqu'à ce qu'il serve ; un « Valider », d'où qu'il vienne, fait partir la suivante (2026-12-04). Le plan rend le geste en donnée (`plan_model_integration` → `action`), ce module garde la demande et décide (`next_move` : lancer, attendre, s'arrêter, finir), la ronde du serveur de développement exécute (`dev_routes.advance_model_routes`). Jamais une validation, jamais une étape rejouée sans effet, une étape à la fois
+
+- **Domicile** : `wama/model_manager/services/route_run.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
+- **Module** : La route d'un modèle MENÉE de bout en bout : la demande, et la décision de l'étape suivante.
+- **API publique** (9) :
+  - `follow(model_key: str, user, via: str='') -> dict` — Demande de MENER la route de `model_key` jusqu'à ce que le modèle serve. Reprend la ligne du
+  - `stop(model_key: str, user) -> dict` — Arrête de mener la route. Le rôle déjà lancé finit : ce qu'il propose reste à décider.
+  - `as_dict(run) -> dict` — Ce que la fiche du modèle et l'assistant montrent d'une route menée.
+  - `state_of(model_key: str)` — La route menée de ce modèle, ou None. Annexe d'une lecture : elle ne la fait pas tomber.
+  - `active() -> list`
+  - `settle_key(run) -> tuple` — Suit l'INSTALLATION d'un candidat : `(WAIT | STOP | DONE | '', texte)`, '' quand la route peut
+  - `signature(action: dict) -> str` — Ce qui fait que deux étapes sont LA MÊME.
+  - `label_of(action: dict) -> str`
+  - `next_move(run, plan: dict) -> tuple` — `(LAUNCH | WAIT | STOP | DONE, texte)` : ce que la route menée fait du plan qu'on vient de
 
 ### Service TensorFlow — les modèles TensorFlow, seuls sur la carte
 
@@ -2089,7 +2109,7 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
 
 - **Domicile** : `wama/common/services/assistant_engine.py`
 - **Module** : Moteur de l'assistant IA — boucle agentique multi-surface (chantier « passerelle de canaux », étape 0).
-- **API publique** (16) :
+- **API publique** (18) :
   - `web_voice_prompt(user, surface: str) -> str` — La consigne de voix et d'avatar de la surface web, avec l'état de CET utilisateur —
   - `surface_attaches_files(surface: str) -> bool` — La réponse de cette surface est-elle publiée par un ADAPTATEUR qui joint les fichiers ?
   - `turn_model_key(provider, llm_model) -> str` — Clé de CATALOGUE du modèle d'un tour (`albert:…`, `ollama:…`) — '' sans modèle nommé.
@@ -2101,7 +2121,9 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
   - `thinking_wanted(quality_intent) -> bool` — La réflexion du modèle est-elle demandée pour ce réglage de curseur ?
   - `delegation_wanted(settings: dict) -> bool` — Les sous-agents sont-ils proposés au modèle ? Le geste commun « auto + curseur + manuel » :
   - `native_tool_list(user, dev_tools: list=(), names=None) -> list` — La liste des outils au format standard (`tools=`) que reçoit un modèle déclaré
-  - `warm_up() -> dict` — Remplit les caches de processus du tour d'assistant — `{étape: secondes | 'erreur : …'}`.
+  - `turn_modules() -> list` — Les modules de WAMA que le tour et sa porte d'accord importent À LA DEMANDE (dans une fonction),
+  - `warm_up_in_background(log=logger, who: str='', only=None) -> None` — `warm_up` dans un fil démon, dit au journal — pour un processus qui sert tout de suite (bot
+  - `warm_up(only=None) -> dict` — Remplit les caches de processus du tour d'assistant — `{étape: secondes | 'erreur : …'}`.
   - `message_with_deposits(text: str, paths) -> str` — Le message d'un tour qui DÉPOSE des fichiers dans l'espace de l'utilisateur — UNE graphie
   - `split_deposits(message: str) -> tuple` — `(en-tête, texte)` d'un message écrit par `message_with_deposits` — `('', message)` sans
   - `conversation_turn(user, message: str, *, surface: str='web', thread_key: str='', provider: str=None, model: str=None, domain: str=None, on_event=None, page: st…` — UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
@@ -2455,7 +2477,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (190) :
+- **API publique** (191) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2532,7 +2554,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `decide_model_proposal(user, decision: str, proposal_id: int=0, file: str='', confirm: bool=False) -> dict` — VALIDATE ('apply') or REJECT ('reject') a proposal of the model manager — an ADMINISTRATOR's
   - `plan_model_integration(user, model: str) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
-  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `follow_model_route(user, model_key: str, stop: bool=False) -> dict` — LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its
   - `plan_app_integration(user, target: str) -> dict` — PLAN for integrating a GitHub project as a WAMA app (UI + models + libraries).
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
@@ -2630,7 +2653,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `tool_arg_names(tool_name: str) -> set` — Les arguments NOMMÉS d'un outil (hors `user`, `*args`, `**params`) — dérivés de la signature.
   - `sanitize_tool_args(tool_name: str, args: dict)` — Prépare les arguments d'un appel d'outil : coercition par le SCHÉMA de l'app puis
   - `relay_quality_intent(user, tool_name: str, result: dict) -> dict` — Relaie le curseur Rapide ↔ Qualité de l'ASSISTANT vers l'élément qu'un outil `add_to_<app>`
-  - `relay_next_step(tool_name: str, result: dict) -> dict` — Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement.
+  - `relay_next_step(tool_name: str, result: dict, args: dict=None) -> dict` — Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement — et qu'un lot a des
   - `execute_tool(tool_name: str, args: dict, user, *, model_call: bool=False) -> dict` — Dispatch a tool call from the agentic loop.
   - `action_routes() -> dict` — `{route key: view}` of every action route — a path with an `api/` segment — outside the API's
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
@@ -5048,7 +5071,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (190) :
+- **API publique** (191) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5125,7 +5148,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `decide_model_proposal(user, decision: str, proposal_id: int=0, file: str='', confirm: bool=False) -> dict` — VALIDATE ('apply') or REJECT ('reject') a proposal of the model manager — an ADMINISTRATOR's
   - `plan_model_integration(user, model: str) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
-  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `follow_model_route(user, model_key: str, stop: bool=False) -> dict` — LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its
   - `plan_app_integration(user, target: str) -> dict` — PLAN for integrating a GitHub project as a WAMA app (UI + models + libraries).
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
@@ -5223,7 +5247,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `tool_arg_names(tool_name: str) -> set` — Les arguments NOMMÉS d'un outil (hors `user`, `*args`, `**params`) — dérivés de la signature.
   - `sanitize_tool_args(tool_name: str, args: dict)` — Prépare les arguments d'un appel d'outil : coercition par le SCHÉMA de l'app puis
   - `relay_quality_intent(user, tool_name: str, result: dict) -> dict` — Relaie le curseur Rapide ↔ Qualité de l'ASSISTANT vers l'élément qu'un outil `add_to_<app>`
-  - `relay_next_step(tool_name: str, result: dict) -> dict` — Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement.
+  - `relay_next_step(tool_name: str, result: dict, args: dict=None) -> dict` — Dit au modèle, DANS LE RÉSULTAT, qu'un ajout n'a lancé AUCUN traitement — et qu'un lot a des
   - `execute_tool(tool_name: str, args: dict, user, *, model_call: bool=False) -> dict` — Dispatch a tool call from the agentic loop.
   - `action_routes() -> dict` — `{route key: view}` of every action route — a path with an `api/` segment — outside the API's
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
