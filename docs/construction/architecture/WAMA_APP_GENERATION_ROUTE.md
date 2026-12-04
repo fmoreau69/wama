@@ -5071,6 +5071,10 @@ n'est écrit que par `manifests/builtin/app.py` (l'extraction d'une app EXISTANT
 >   (skill de l'assistant `assistant-dev.md`) tiennent sa place.
 > Restent humains : valider et installer la librairie (route `library`, `ROADMAP §16.7`), juger
 > le brouillon et l'app née au bac à sable, la PROMOUVOIR. Gardes : `tests_dev_ai_app_role`.
+> - ✅ **2026-12-04 — l'app née HÉRITE de la route de ses modèles** : `app_sandbox create --from-manifest`,
+>   demandé par un compte (`--owner`), installe ce que le manifeste REQUIERT et mène la route de chaque
+>   modèle qui ne sert pas encore. Une seule lecture de ces `requires` (`corpus.app_requires`), un seul
+>   marcheur (`install_requirements`) : `PROSPECTION_PIPELINE.md`, « Session du 2026-12-04 ».
 
 **Et ce n'est pas un oubli — c'est une difficulté réelle, mesurée.** Deux raisons :
 

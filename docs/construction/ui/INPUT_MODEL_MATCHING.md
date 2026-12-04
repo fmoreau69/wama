@@ -40,6 +40,12 @@ Ni (A) pur ni (B) pur — les deux directions se rencontrent, avec une dominante
 
 ### Invariants UX (les garde-fous du « guidé sans bloquer »)
 1. **Ne jamais cacher, désactiver + expliquer** (statut visible, pas d'impasse).
+   Trois déclarations du schéma, une par CAUSE : le MODÈLE choisi ne lit pas le réglage → `cap_from`
+   (`mode: 'reads'`) ; l'ÉLÉMENT n'en relève pas → `applies_if` (2026-12-04 : le débruitage d'une vidéo —
+   condition de la grammaire `show_if` sur une colonne de l'élément, et sa `reason`) ; un AUTRE RÉGLAGE le
+   commande → `show_if`, qui cache. `applies_if` se juge au serveur (`param_schema.unserved_settings`) : la ⚙
+   et le volet grisent la ligne et disent la raison (`data-unserved`), celle d'un lot seulement si AUCUNE
+   fille ne le sert ; ni pastille ni ligne de détail ; la valeur de l'utilisateur est gardée.
 2. **Cause → effet visible** : chaque restriction pointe l'entrée qui la cause ; le ✕ de la chip
    est l'annulation évidente.
 3. **Divulgation progressive** : la card montre les *affordances* (prompt, + fichier, référence,

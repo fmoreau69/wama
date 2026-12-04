@@ -11,6 +11,7 @@ Rien ne datait une installation : la progression vivait en cache le temps de la 
 - le calendrier montre la couche à qui a accès au model_manager, et à personne d'autre.
 """
 import ast
+import json
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -281,7 +282,7 @@ class PullModelOllamaTakesTheRouteTest(TestCase):
         with mock.patch.object(mi, 'request_install',
                                return_value={'ok': True, 'started': True, 'task_id': 't'}) as req, \
                 mock.patch.object(mi, 'pull_ollama_model') as driver, \
-                mock.patch.object(reg, 'existe', return_value=exists), \
+                mock.patch.object(reg, 'existe', return_value=exists),                 mock.patch.object(reg, 'search', return_value=()), \
                 mock.patch.object(reg, 'size_gb', return_value=size):
             call_command('pull_model', name, stdout=StringIO())
         driver.assert_not_called()
@@ -446,33 +447,80 @@ class ThePageReadsTheServerRulesTest(SimpleTestCase):
 class TheAppWalkerTakesTheRouteTest(TestCase):
     """`install_requirements(apply=True)` : chaque modèle requis passe par `request_install`."""
 
-    def _walk(self, request_result, left=()):
-        import json
-        import tempfile
-
+    def _walk(self, request_result, left=(), **kwargs):
         from wama.model_manager.services import model_installer as mi
         row = _catalog_row('test:walker-model')
-        manifest = {'requires': [{'kind': 'model', 'key': row.model_key}]}
-        with tempfile.TemporaryDirectory() as root:
-            apps = Path(root) / 'manifests' / 'apps'
-            apps.mkdir(parents=True)
-            (apps / 'walkertest.json').write_text(json.dumps(manifest), encoding='utf-8')
-            fake_module = Path(root) / 'a' / 'b' / 'c' / 'model_installer.py'
-            with mock.patch.object(mi, '__file__', str(fake_module)), \
-                    mock.patch.object(mi, 'spec_for_catalog_row',
-                                      return_value={'kind': 'hf', 'ref': 'o/x'}), \
-                    mock.patch.object(mi, 'request_install',
-                                      return_value=request_result) as req,                     mock.patch.object(mi, 'integration_steps', return_value=[
-                        dict(step, model=row.model_key) for step in left]) as steps:
-                res = mi.install_requirements('walkertest', apply=True)
+        manifest = [{'kind': 'model', 'key': row.model_key}]
+        with mock.patch('wama.common.manifests.corpus.app_requires', return_value=manifest), \
+                mock.patch.object(mi, 'spec_for_catalog_row',
+                                  return_value={'kind': 'hf', 'ref': 'o/x'}), \
+                mock.patch.object(mi, 'request_install', return_value=request_result) as req, \
+                mock.patch.object(mi, 'integration_steps', return_value=[
+                    dict(step, model=row.model_key) for step in left]) as steps:
+            res = mi.install_requirements('walkertest', apply=True, **kwargs)
         steps.assert_called_once_with([row.model_key])
         return row, res, req
 
     def test_each_model_is_requested_on_the_walker_way(self):
         row, res, req = self._walk({'ok': True, 'started': True, 'task_id': 't-9'})
-        req.assert_called_once_with(row.model_key, via='app_requirements')
+        req.assert_called_once_with(row.model_key, user=None, via='app_requirements')
         self.assertTrue(res['ok'])
         self.assertEqual('t-9', res['models'][0]['task_id'])
+
+    def test_an_app_inherits_the_route_of_its_models(self):
+        """Fabien, 2026-12-04 : « l'installation d'une application qui demande des modèles doit aussi en
+        hériter ». Asked by an account, what a required model still lacks is LED — not when only its
+        weights are missing, not without a requester, not when its installation was refused."""
+        from wama.model_manager.services import route_run
+        started = {'ok': True, 'started': True, 'task_id': 't-9'}
+        refused = {'ok': False, 'reason': 'insufficient_storage', 'blocked': {'error': 'plein'}}
+        step = {'next_step': 's', 'human_gesture': 'g'}
+        more = {**step, 'remaining': ['poids installés', 'backend du moteur validé']}
+        user = object()
+        for request, left, who, led in ((started, more, user, True),
+                                        (started, {**step, 'remaining': ['poids installés']}, user, False),
+                                        (started, {**more, 'usable': True}, user, False),
+                                        (started, more, None, False), (refused, more, user, False)):
+            with self.subTest(left=left, who=who), \
+                    mock.patch.object(route_run, 'follow', return_value={'ok': True}) as follow:
+                row, res, req = self._walk(request, left=[left], user=who)
+                req.assert_called_once_with(row.model_key, user=who, via='app_requirements')
+                self.assertEqual(led, follow.called)
+                self.assertEqual([row.model_key] if led else [], res.get('led') or [])
+            AIModel.objects.filter(pk=row.pk).delete()
+
+    def test_the_libraries_of_an_app_are_asked_for_the_account(self):
+        from wama.model_manager.services import model_installer as mi
+        requires = [{'kind': 'library', 'key': 'there'}, {'kind': 'library', 'key': 'absent'}]
+        for answer, state, told in (({'ok': True, 'started': True}, 'enfilée', False),
+                                    ({'ok': False, 'reason': 'forbidden'}, 'administrateur', True)):
+            with self.subTest(state=state), \
+                    mock.patch.object(mi, 'requirements_left',
+                                      lambda refs: [r for r in refs if r['key'] == 'absent']), \
+                    mock.patch.object(mi, 'request_library_action', return_value=answer) as asked, \
+                    mock.patch.object(mi, 'ask_administrators_to_install') as ask:
+                res = mi.install_requirements('walkertest', apply=True, requires=requires, user=object())
+                self.assertEqual(['absent'], [c.args[0] for c in asked.call_args_list])
+                self.assertIn(state, res['libraries'][1]['state'])
+                self.assertEqual(told, ask.called)
+                self.assertEqual(1, len(mi.requirements_said(res)))
+
+    def test_what_an_app_requires_is_read_where_it_is_declared(self):
+        """The walker read the corpus alone : an app BORN in the sandbox had no way to what it needs.
+        A twin requires what its source requires."""
+        from wama.common import sandbox
+        from wama.common.manifests import corpus
+        drafts = sorted((Path(settings.BASE_DIR) / 'manifests' / 'app_drafts').glob('*.json'))
+        path, real = next(corpus.corpus_manifests('app'))
+        entries = [{'label': 'born_01', 'generated_from': '',
+                    'from_manifest': drafts[0].relative_to(settings.BASE_DIR).as_posix()},
+                   {'label': 'twin_01', 'generated_from': path.stem}]
+        with mock.patch.object(sandbox, 'load_registry', return_value=entries):
+            self.assertEqual(json.loads(drafts[0].read_text(encoding='utf-8')).get('requires'),
+                             corpus.app_requires('born_01'))
+            self.assertEqual(real['requires'], corpus.app_requires('twin_01'))
+            self.assertEqual(real['requires'], corpus.app_requires(path.stem))
+            self.assertIsNone(corpus.app_requires('no_such_app'))
 
     def test_a_disk_refusal_is_said_and_fails_the_walk(self):
         _row, res, _req = self._walk({'ok': False, 'reason': 'insufficient_storage',

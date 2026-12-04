@@ -41,7 +41,8 @@ class NextMoveTest(SimpleTestCase):
     """The decision alone : what is done of the plan just read."""
 
     def _move(self, plan, *played, admin=True):
-        run = SimpleNamespace(history=[{'signature': s, 'outcome': 'terminé'} for s in played],
+        run = SimpleNamespace(history=[{'signature': route_run.signature(a), 'outcome': 'terminé'}
+                                       for a in played],
                               requested_by=object())
         with mock.patch('wama.accounts.permissions.is_admin_tier', return_value=admin):
             return route_run.next_move(run, plan)[0]
@@ -53,27 +54,39 @@ class NextMoveTest(SimpleTestCase):
                                  ({'do': 'code'}, route_run.STOP),
                                  ({'do': 'weights'}, route_run.STOP), (None, route_run.DONE)):
             with self.subTest(action=action):
-                self.assertEqual(expected, self._move(_plan(action)))
+                self.assertEqual(expected, self._move(_plan(action, usable=action is None)))
 
     def test_a_step_that_changed_nothing_is_not_played_again(self):
-        self.assertEqual(route_run.STOP, self._move(_plan(_role('model')), 'role:model'))
-        self.assertEqual(route_run.STOP, self._move(_plan(INSTALL), 'install_library:probelib'))
-        # Counter-proof : another step of the same nature is not the same step.
-        self.assertEqual(route_run.LAUNCH, self._move(_plan(_role('backend')), 'role:model'))
+        self.assertEqual(route_run.STOP, self._move(_plan(_role('model')), _role('model')))
+        self.assertEqual(route_run.STOP, self._move(_plan(INSTALL), INSTALL))
+        # Counter-proof : another step of the same nature is not the same step — another role, or
+        # the same role on something else (the library of another engine).
+        self.assertEqual(route_run.LAUNCH, self._move(_plan(_role('backend')), _role('model')))
+        one, other = ({'do': 'role', 'role': 'librarian', 'args': {'dist': d}} for d in 'ab')
+        self.assertEqual(route_run.LAUNCH, self._move(_plan(other), one))
 
     def test_a_step_the_route_itself_asks_to_replay_runs_once_more(self):
         again = _plan(_role('backend', retry=True))
-        self.assertEqual(route_run.LAUNCH, self._move(again, 'role:backend'))
-        self.assertEqual(route_run.STOP, self._move(again, 'role:backend', 'role:backend'))
+        self.assertEqual(route_run.LAUNCH, self._move(again, again['action']))
+        self.assertEqual(route_run.STOP, self._move(again, again['action'], again['action']))
 
     def test_a_library_is_installed_for_an_administrator_only(self):
         self.assertEqual(route_run.WAIT, self._move(_plan(INSTALL), admin=False))
 
     def test_a_model_that_serves_after_its_steps_ends_the_route(self):
         due = _plan(_role('backend'), usable=True)
-        self.assertEqual(route_run.DONE, self._move(due, 'role:backend'))
+        self.assertEqual(route_run.DONE, self._move(due, due['action']))
         due['state'] = {'awaiting_decision': {'backend': {'backend_x.json': []}}}
-        self.assertEqual(route_run.WAIT, self._move(due, 'role:backend'))
+        self.assertEqual(route_run.WAIT, self._move(due, due['action']))
+
+    def test_the_end_says_whether_an_app_offers_the_model(self):
+        """« Terminée : il sert » was said of a model no app draws."""
+        run = SimpleNamespace(history=[], requested_by=object())
+        for app, said in (({'done': True, 'detail': 'composer'}, '(app : composer)'),
+                          ({'done': None, 'detail': "aucun select d'app ne le tire"}, 'aucun select')):
+            plan = _plan(None, usable=True, route=[{'key': 'app', **app}])
+            with self.subTest(app=app):
+                self.assertIn(said, route_run.next_move(run, plan)[1])
 
 
 class LedRouteTest(TestCase):
@@ -88,7 +101,7 @@ class LedRouteTest(TestCase):
                                is_downloaded=True)
 
     def setUp(self):
-        self.jobs, self.launched, self.told = {}, [], []
+        self.jobs, self.launched, self.told, self.gesture = {}, [], [], 'install'
 
         def launch(user, role, args):
             job_id = f'job{len(self.launched)}'
@@ -108,7 +121,7 @@ class LedRouteTest(TestCase):
                  lambda job_id, with_log=True: {'status': self.jobs[job_id]}),
                 ('wama.model_manager.services.model_installer.request_library_action', library),
                 ('wama.model_manager.services.model_installer.library_action_state',
-                 lambda key: {'state': self.jobs[key], 'error': ''}),
+                 lambda key: {'state': self.jobs[key], 'error': '', 'action': self.gesture}),
                 ('wama.tool_api.plan_model_integration', lambda user, key: self.plan),
                 ('wama.common.services.dev_routes._role_running', lambda: False),
                 ('wama.common.utils.notifications.notify_in_app',
@@ -191,6 +204,85 @@ class LedRouteTest(TestCase):
         self.assertEqual([], self.launched)
         self.assertEqual(ModelRouteRun.STATUS_DONE, run.status)
 
+    def test_a_stop_asked_while_the_plan_is_read_is_kept(self):
+        """The round reads the plan for seconds ; its own writing used to erase the stop."""
+        def stopped_meanwhile(user, key):
+            route_run.stop(KEY, self.admin)
+            return _plan(_role('model'))
+        for plan in (stopped_meanwhile,
+                     lambda user, key: stopped_meanwhile(user, key) and _plan(None, usable=True)):
+            route_run.follow(KEY, self.admin)
+            with mock.patch('wama.tool_api.plan_model_integration', plan):
+                run = self._round()
+            self.assertEqual(ModelRouteRun.STATUS_STOPPED, run.status)
+            self.assertIn('arrêtée par', run.step)
+        self.assertEqual(([], []), (self.launched, self.told))
+
+    def test_a_route_taken_up_again_does_not_count_the_role_of_before(self):
+        route_run.follow(KEY, self.admin)
+        self._round()
+        route_run.stop(KEY, self.admin)
+        route_run.follow(KEY, self.admin)
+        self._round()
+        self.assertEqual(1, len(self.launched), 'the role launched before the stop is waited for')
+        self.jobs['job0'] = 'failed'
+        self._round()
+        self.assertEqual(2, len(self.launched), 'asking again allows the step to be played')
+
+    def test_a_second_request_joins_the_route_already_led(self):
+        route_run.follow(KEY, self.admin)
+        self._round()
+        self.jobs['job0'] = 'done'
+        self._round(_plan(WAITING_MANIFEST))
+        other = get_user_model().objects.create_user('route_other', password='x')
+        set_account_tier(other, 'developpeur')
+        joined = route_run.follow(KEY, other)
+        self.assertTrue(joined['already_followed'])
+        run = ModelRouteRun.objects.get(model_key=KEY)
+        self.assertEqual((self.admin, 1), (run.requested_by, len(run.history)))
+
+    def test_another_gesture_on_the_library_is_not_its_installation(self):
+        """The request JOINS whatever runs on that library : a simulation that ends installed nothing,
+        and the route read it as « installation : done », then stopped."""
+        route_run.follow(KEY, self.admin)
+        self.gesture = 'plan'
+        self._round(_plan(INSTALL))
+        self.jobs['probelib'] = 'SUCCESS'
+        self._round()
+        self.assertEqual(2, len(self.launched), 'the installation is asked again')
+        self.gesture, self.jobs['probelib'] = 'install', 'SUCCESS'
+        self.assertEqual(1, len(self._round(_plan(WAITING_BACKEND)).history))
+
+    def test_the_administrators_are_told_once_that_a_library_waits_for_them(self):
+        dev = get_user_model().objects.create_user('route_dev', password='x')
+        set_account_tier(dev, 'developpeur')
+        route_run.follow(KEY, dev)
+        self._round(_plan(INSTALL))
+        self._round()
+        (users, kind, body), = self.told
+        self.assertEqual(([self.admin], 'promotion_requested'), (list(users), kind))
+        self.assertIn(KEY, body)
+        self.assertEqual([], self.launched)
+
+    def test_the_route_is_an_element_the_assistant_follows_to_its_end(self):
+        """Its end was notified under the family of the INSTALLATIONS : never told in the thread."""
+        from wama.common.services import job_families
+        from wama.common.services.job_follow_ups import family_model
+        from wama.tool_api import follow_model_route, items_of_step
+        said = follow_model_route(self.admin, KEY)
+        run = ModelRouteRun.objects.get(model_key=KEY)
+        self.assertEqual([(route_run.FAMILY, run.pk)],
+                         items_of_step('follow_model_route', {'model_key': KEY}, said))
+        self.assertIs(ModelRouteRun, family_model(route_run.FAMILY))
+        family = job_families.get(route_run.FAMILY)
+        self.assertFalse(family.read(self.admin, run.pk)['terminal'])
+        self._round(_plan(None, usable=True))
+        line = family.read(self.admin, run.pk)
+        self.assertEqual((True, True, KEY), (line['terminal'], line['ok'], line['model_key']))
+        mock.patch.stopall()                    # the real reading, by the number of the route
+        from wama.tool_api import plan_model_integration
+        self.assertEqual(KEY, plan_model_integration(self.admin, route_id=run.pk)['model'])
+
     def test_one_step_at_a_time_over_all_the_routes(self):
         AIModel.objects.create(model_key='routeprobe:n', name='n', model_type='speech',
                                source='routeprobe', is_downloaded=True)
@@ -264,7 +356,28 @@ class LedRouteTest(TestCase):
             self.client.post(url, {'model_id': KEY}, content_type='application/json')
             self.assertFalse(ModelRouteRun.objects.exists())
             self.client.post(url, {'model_id': KEY, 'follow': True}, content_type='application/json')
-        self.assertTrue(ModelRouteRun.objects.filter(model_key=KEY, status='active').exists())
+            self.assertTrue(ModelRouteRun.objects.filter(model_key=KEY, status='active').exists())
+            # The installation is under way : a route that cannot be led is SAID, never an error 500.
+            for broken in ({'return_value': {'ok': False, 'error': 'refus'}},
+                           {'side_effect': RuntimeError('refus')}):
+                with mock.patch.object(route_run, 'follow', **broken):
+                    answer = self.client.post(url, {'model_id': KEY, 'follow': True},
+                                              content_type='application/json').json()
+                self.assertTrue(answer['success'])
+                self.assertIn('refus', answer['follow_error'])
+
+    def test_the_dialog_offers_to_lead_a_catalogue_line_as_well(self):
+        """Only a candidate offered it ; a line of the catalogue not downloaded was installed without
+        a word of what comes next. What is due is MEASURED : nothing, when its engine is there."""
+        AIModel.objects.filter(model_key=KEY).update(is_downloaded=False)
+        self.client.force_login(self.admin)
+        url = reverse('model_manager:api_prospect_install_options')
+        for due, expected in ((False, ['backend du moteur validé']), (True, [])):
+            self.plan = _plan({'do': 'weights'}, route=[
+                {'key': 'weights', 'label': 'poids installés', 'done': False},
+                {'key': 'backend', 'label': 'backend du moteur validé', 'done': due}])
+            answer = self.client.get(url, {'model_id': KEY}).json()
+            self.assertEqual((expected, bool(expected)), (answer['after_install'], answer['can_follow']))
 
     def test_the_assistant_leads_for_the_account_that_asks(self):
         from wama.tool_api import follow_model_route

@@ -72,6 +72,22 @@ class OneRequestBodyTest(TestCase):
         self.assertTrue(again['already_running'])
         self.assertEqual(1, delay.call_count)
 
+    def test_a_library_of_the_corpus_the_registry_lacks_enters_it_on_the_administrators_request(self):
+        """The plan of a model says « install the library » of any library WAMA knows — registry or
+        corpus — and the request answered « absent from the registry » (demucs, 2026-12-04)."""
+        from wama.common.manifests.corpus import corpus_manifests
+        _path, manifest = next(corpus_manifests('library'))
+        key = manifest['key']
+        Library.objects.filter(key=key).delete()
+        with _dispatched() as delay:
+            for user, action in ((self.dev, 'install'), (self.admin, 'plan')):
+                self.assertFalse(mi.request_library_action(key, action, user=user)['ok'])
+                self.assertFalse(Library.objects.filter(key=key).exists())
+            delay.assert_not_called()
+            self.assertTrue(mi.request_library_action(key, 'install', user=self.admin)['started'])
+        self.addCleanup(cache.delete, tasks.LIBRARY_CACHE_PREFIX + key)
+        self.assertTrue(Library.objects.get(key=key).is_allowed)
+
     def test_unknown_gesture_and_unknown_library_are_refused(self):
         with _dispatched() as delay:
             self.assertEqual('unknown_action', mi.request_library_action(

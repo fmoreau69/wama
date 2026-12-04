@@ -227,6 +227,56 @@ class CapFromTest(SimpleTestCase):
         self.assertEqual([['none', 'shown', 'none'], ['shown', 'shown', 'shown'], False],
                          json.loads(out))
 
+    def test_a_setting_the_element_does_not_serve_is_greyed_with_its_reason_then_given_back(self):
+        """2026-12-04 (Fabien : « on ne le cache pas, on le désactive simplement »). The card says what it
+        does not serve (`data-unserved`, `Param.applies_if`) ; its gear, the side panel and the ⚙ of a
+        batch whose children ALL say so grey the row, the reason written. The next card gives it back,
+        the user's value untouched. Counter-proof : a row nobody names never moves."""
+        out = self.v8.eval("""(function () {
+            function el(attrs) {
+                var a = Object.assign({}, attrs);
+                return {style: {}, classList: classList(), getAttribute: function (n) { return n in a ? a[n] : null; },
+                        setAttribute: function (n, v) { a[n] = String(v); },
+                        removeAttribute: function (n) { delete a[n]; },
+                        hasAttribute: function (n) { return n in a; }};
+            }
+            function row(name) {
+                var r = el({'data-param-row': name});
+                r.input = {type: 'checkbox', checked: true, disabled: false, title: ''};
+                r.querySelector = function () { return r.note || null; };
+                r.querySelectorAll = function () { return [r.input]; };
+                r.appendChild = function (n) { r.note = n; n.remove = function () { r.note = null; }; };
+                return r;
+            }
+            var served = row('blend'), denoise = row('denoise');
+            var box = el({});
+            box.addEventListener = function () {};
+            box.querySelectorAll = function (sel) {
+                return sel === '[data-param-row]' ? [served, denoise] : []; };
+            var create = document.createElement;
+            document.createElement = function () { return {}; };
+            function card(unserved) {
+                var gear = {dataset: unserved ? {unserved: unserved} : {}};
+                return {dataset: {}, querySelectorAll: function () { return [gear]; }};
+            }
+            var state = function () { return [served, denoise].map(function (r) {
+                return [r.input.disabled, r.input.checked, r.classList.contains('opacity-50'),
+                        r.note ? r.note.textContent : '', r.style.display || 'shown']; }); };
+            var out = [], raw = JSON.stringify({denoise: 'images seulement'});
+            window.WamaParams.setInapplicable(box, card(raw)); out.push(state());
+            window.WamaParams.setInapplicable(box, card('')); out.push(state());
+            [{unserved: raw}, {}].forEach(function (shared) {
+                window.WamaInspector = {sharedGearValues: function () { return shared; }};
+                window.WamaParams.greyBatchUnserved(box, {}); out.push(state());
+            });
+            delete window.WamaInspector;
+            document.createElement = create;
+            return JSON.stringify(out);
+        })()""")
+        free = [False, True, False, '', 'shown']
+        greyed = [free, [True, True, True, 'images seulement', 'shown']]
+        self.assertEqual([greyed, [free, free], greyed, [free, free]], json.loads(out))
+
     def test_a_carrier_holding_a_list_means_one_of_on_both_sides(self):
         """A carrier whose value is not known yet — the nature a Studio node will receive, image OR
         video — is a LIST (2026-10-18, `studio/services/graph_flow`): a condition holds if ONE of

@@ -41,15 +41,22 @@ def advance_model_routes() -> int:
 
 def _role_running() -> bool:
     """Un rôle tourne-t-il déjà, lancé par qui que ce soit (l'assistant, un développeur) ?"""
-    from wama.common.services.dev_tools import job_state, jobs_dir
-    return any(state['status'] == 'running' and str(state.get('tool', '')).startswith('role:')
-               for state in (job_state(path.stem, with_log=False)
-                             for path in jobs_dir().glob('*.json')
-                             if not path.with_suffix('.rc').exists()))
+    from wama.common.services.dev_tools import DevToolError, job_state, jobs_dir
+    for path in jobs_dir().glob('*.json'):
+        if path.with_suffix('.rc').exists():
+            continue
+        try:
+            state = job_state(path.stem, with_log=False)
+        except (DevToolError, OSError):
+            continue                        # une fiche illisible n'arrête pas les routes
+        if state['status'] == 'running' and str(state.get('tool', '')).startswith('role:'):
+            return True
+    return False
 
 
 def _still_running(run) -> bool:
     """L'étape en cours de `run` tourne-t-elle encore ? Finie, son issue passe à l'historique."""
+    from wama.model_manager.services import route_run as rr
     current = run.current
     if not current:
         return False
@@ -68,11 +75,17 @@ def _still_running(run) -> bool:
         state = library_action_state(current.get('library'))
         if state.get('state') == 'RUNNING':
             return True
+        if state.get('action') not in (None, 'install'):
+            # La demande a REJOINT un autre geste sur la même librairie (une simulation lancée de la
+            # page) : fini, il n'a rien installé. L'étape repart, elle n'est pas « jouée ».
+            run.current, run.step_ended = {}, True
+            rr.keep(run, current={})
+            return False
         outcome = 'terminée' if state.get('state') == 'SUCCESS' else (
             f"en échec : {state.get('error') or 'voir la page des librairies'}")
     run.history = [*run.history, {**current, 'outcome': outcome}]
     run.current, run.step_ended = {}, True
-    run.save(update_fields=['history', 'current'])
+    rr.keep(run, history=run.history, current={})
     return False
 
 
@@ -104,6 +117,8 @@ def _advance(run, busy: bool) -> int:
         return 0
     if move == rr.LAUNCH and busy:
         move, text = rr.WAIT, f"{text} : attend la fin d'un rôle déjà en cours"
+    if move == rr.LAUNCH and not rr.keep(run, checked_at=run.checked_at):
+        return 0                    # « Ne plus mener » demandé pendant qu'on lisait le plan
     if move == rr.LAUNCH:
         started = _launch(run, plan['action'])
         if started.get('error'):
@@ -111,8 +126,11 @@ def _advance(run, busy: bool) -> int:
             return 0
         run.current = {'signature': rr.signature(plan['action']), 'label': text,
                        'at': run.checked_at.isoformat(), **started}
-    run.step = f'{text} en cours' if move == rr.LAUNCH else text
-    run.save(update_fields=['checked_at', 'step', 'current'])
+    step = f'{text} en cours' if move == rr.LAUNCH else text
+    if move == rr.WAIT and plan.get('action') and step != run.step:
+        rr.call_administrators(run, plan['action'], step)
+    run.step = step
+    rr.keep(run, checked_at=run.checked_at, step=step, current=run.current)
     return int(move == rr.LAUNCH)
 
 
@@ -144,17 +162,19 @@ def _launch(run, action: dict) -> dict:
 
 
 def _end(run, status: str, text: str) -> None:
-    """Clôt la route et le DIT à qui l'a demandée, avec ce qui reste à relancer."""
-    from django.urls import reverse
+    """Clôt la route et le DIT à qui l'a demandée, avec ce qui reste à relancer — par LA fin commune
+    des traitements (`notify_job_end`), qui désigne l'élément : l'assistant la raconte au fil d'où la
+    route a été demandée. Une route que son demandeur vient d'arrêter n'est pas close à sa place."""
     from django.utils import timezone
 
-    from wama.common.utils.notifications import notify_in_app
-    from wama.model_manager.services.route_run import RELOAD_NOTE
-    run.status, run.step, run.current, run.checked_at = status, text, {}, timezone.now()
-    run.save(update_fields=['status', 'step', 'current', 'checked_at'])
+    from wama.common.utils.notifications import notify_job_end
+    from wama.model_manager.services import route_run as rr
+    run.step, run.current, run.checked_at = text, {}, timezone.now()
+    if not rr.keep(run, status=status, step=text, current={}, checked_at=run.checked_at):
+        return
+    run.status = status
     done = status == run.STATUS_DONE
     played = [f"{entry.get('label')} : {entry.get('outcome')}" for entry in run.history]
-    body = '\n'.join([text, *played, *([RELOAD_NOTE] if done and played else [])])
-    notify_in_app([run.requested_by], 'job_done' if done else 'job_failed',
-                  f"Route du modèle {run.model_key} {'terminée : il sert' if done else 'arrêtée'}",
-                  body=body, url=reverse('model_manager:index'), app='model_manager', item=run)
+    body = '\n'.join([text, *played, *([rr.RELOAD_NOTE] if done and played else [])])
+    notify_job_end(run, rr.FAMILY, rr.FAMILY_LABEL, run.model_key, done, detail=body,
+                   user=run.requested_by)

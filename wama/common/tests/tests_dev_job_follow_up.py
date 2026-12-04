@@ -68,6 +68,32 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
         meta = json.loads((self.tmp / '20261011-080000-bbbbbb.json').read_text(encoding='utf-8'))
         self.assertTrue(meta['notified'], "une fin trop ancienne est marquée sans être annoncée")
 
+    def test_a_number_given_to_another_process_is_not_the_job(self):
+        """After a stop of the machine, a job without its return code read « running » as soon as any
+        process bore its number (two real cards, 2026-12-04) — and held every model route."""
+        import subprocess
+        job_id = '20261012-150000-dddddd'
+        _job(self.tmp, job_id, 'dev_follow', rc=None)
+        card = self.tmp / f'{job_id}.json'
+
+        def status(pid):
+            meta = json.loads(card.read_text(encoding='utf-8'))
+            card.write_text(json.dumps({**meta, 'pid': pid}), encoding='utf-8')
+            return dev_tools.job_state(job_id)['status']
+        self.assertEqual('interrupted', status(os.getpid()), 'a live process, not this job')
+        running = subprocess.Popen(['bash', '-c', f'sleep 30; echo $? > {job_id}.rc'],
+                                   cwd=self.tmp, start_new_session=True)
+        self.addCleanup(running.wait)
+        self.addCleanup(os.killpg, running.pid, 9)
+        self.assertEqual('running', status(running.pid))
+
+    def test_an_unreadable_card_does_not_stop_the_round_of_the_routes(self):
+        from wama.common.services import dev_routes
+        (self.tmp / '20261012-160000-eeeeee.json').write_text('{"id": ', encoding='utf-8')
+        self.assertFalse(dev_routes._role_running())
+        with self.assertRaises(dev_tools.DevToolError):
+            dev_tools.job_state('20261012-160000-eeeeee')
+
     def test_a_claude_code_job_announces_its_answer_not_its_raw_log(self):
         answer = json.dumps({'result': 'Le builder du reader est déclaré dans apps.py.',
                              'total_cost_usd': 0.04, 'modelUsage': {}})

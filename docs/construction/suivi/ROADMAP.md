@@ -1635,6 +1635,15 @@ quand l'app Converter sera reprise.
 - ProPainter : référence open source pour l'outpainting vidéo
 - Paramètres : direction d'extension (gauche/droite/haut/bas), ratio, prompt optionnel
 
+⏳ **Capacités d'image encore absentes de WAMA** (relevées le 2026-12-04 en regardant ce qu'apportait la
+librairie imaginairy — intentions, à reprendre par Diffusers, déjà installé) :
+- retoucher une ZONE d'une image (le masque vient déjà de SAM3 ou d'un texte) ;
+- guider une image par une pose, des contours ou une profondeur (ControlNet ; la profondeur est déjà
+  calculée par l'anonymizer) ;
+- coloriser une photo en noir et blanc ;
+- panoramas et motifs qui se répètent sans raccord.
+L'interpolation d'images (ralenti) est déjà prévue plus haut (phase 10, RIFE).
+
 ---
 
 ## 8. Transcriber — Correction assistée

@@ -1012,6 +1012,7 @@
           return (ph || document).querySelector('input[type="radio"][name="' + radioKey(p) + '"]')
             || fieldEl(panelKey(p));
         });
+        if (WP.greyBatchUnserved && ph) WP.greyBatchUnserved(ph, group);
       },
       releaseHolds: function () {
         if (WP && WP.releaseFields && ph) WP.releaseFields(ph, 'batch');

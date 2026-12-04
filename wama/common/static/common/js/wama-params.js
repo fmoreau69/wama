@@ -2256,6 +2256,14 @@
 
   const BATCH_DIVERGENT_NOTE = "Pas de valeur commune aux éléments : inchangé si vous n'y touchez pas.";
 
+  /** Grise dans `host` les réglages qu'AUCUNE fille de `group` ne sert (un lot de vidéos) ; un lot mêlé
+   *  les garde — ils agissent sur les filles qui les servent. */
+  function greyBatchUnserved(host, group) {
+    const common = (group && global.WamaInspector && global.WamaInspector.sharedGearValues)
+      ? global.WamaInspector.sharedGearValues(group, ['unserved']) : {};
+    setUnserved(host, common.unserved || '');
+  }
+
   /** Tient, parmi `params`, chaque réglage que les filles de `group` ne partagent pas — le geste
    *  commun à la ⚙ d'un lot et au volet qui l'inspecte. `fieldOf(p)` : son champ. Rend ce qu'elles
    *  partagent. Un porteur (`hidden`, la nature du lot) n'est pas un réglage : il part toujours. */
@@ -2292,6 +2300,7 @@
       return host.querySelector('[name="' + p.name + '"],[data-param="' + p.name + '"]');
     });
     apply(host, shared);
+    greyBatchUnserved(host, group);
     bindBatchOwn(host, group, params);
     batchAlignment(host, group, null);
     return shared;
@@ -3253,6 +3262,7 @@
         const shown = Array.prototype.some.call(rows, function (r) { return r.style.display !== 'none'; });
         group.style.display = (rows.length && !shown) ? 'none' : '';
       });
+      _greyUnserved(container);
     }
     apply();
     // Un seul écouteur délégué, lié UNE fois par conteneur (apply re-interroge le DOM vivant →
@@ -3264,19 +3274,56 @@
     }
   }
 
+  // Les réglages que l'élément montré ne SERT pas (`Param.applies_if`, 2026-12-04, Fabien : « on ne le
+  // cache pas, on le désactive simplement ») : `data-unserved` = {nom: raison}, calculé au serveur. Grisé,
+  // raison dite — l'idiome de `cap_from` « reads » ; la valeur reste celle de l'utilisateur, `read()`
+  // l'envoie toujours. L'élément suivant, qui le sert, le retrouve.
+  function _greyUnserved(container) {
+    const raw = container.getAttribute && container.getAttribute('data-unserved');
+    const reasons = raw ? JSON.parse(raw) : {};
+    container.querySelectorAll('[data-param-row]').forEach(function (row) {
+      if (!row.querySelectorAll || !row.classList) return;
+      const why = reasons[row.getAttribute('data-param-row')] || '';
+      let note = row.querySelector('.wama-param-unserved');
+      if (!why && !note) return;                       // rien à griser ni à rendre
+      if (why && !note) {
+        note = document.createElement('div');
+        note.className = 'wama-cap-note wama-param-unserved small mt-1';
+        row.appendChild(note);
+      }
+      row.classList.toggle('opacity-50', !!why);
+      row.querySelectorAll('input, select, textarea').forEach(function (el) {
+        el.disabled = !!why;
+        el.title = why;
+      });
+      if (why) note.textContent = why;
+      else note.remove();
+    });
+  }
+
+  /** Pose sur `container` les réglages non servis (`raw` : le JSON de `data-unserved`, '' pour aucun). */
+  function setUnserved(container, raw) {
+    if (!container || !container.setAttribute) return;
+    if (raw) container.setAttribute('data-unserved', raw);
+    else container.removeAttribute('data-unserved');
+    _greyUnserved(container);
+  }
+
   // Les réglages SANS OBJET pour une card (2026-11-17) : lus sur la card (`data-inapplicable` de son
   // ⚙, `card_gear`), posés sur le conteneur qui la montre — sa ⚙, le volet quand elle y est
   // choisie —, puis la visibilité rejugée (`_bindConditional`). Sans card (le volet sur le dépôt,
   // le lot) : rien n'est retiré.
   function setInapplicable(container, card) {
     if (!container || !container.setAttribute) return;
-    let names = '';
+    let names = '', unserved = '';
     if (card && card.querySelectorAll) {
       const gear = Array.prototype.find.call(
         card.querySelectorAll('.settings-btn, [data-action="settings"]'),
         function (b) { return !(b.dataset && b.dataset.process); });
       names = (gear && gear.dataset.inapplicable) || (card.dataset && card.dataset.inapplicable) || '';
+      unserved = (gear && gear.dataset.unserved) || (card.dataset && card.dataset.unserved) || '';
     }
+    setUnserved(container, unserved);
     if (names) container.setAttribute('data-inapplicable', names);
     else container.removeAttribute('data-inapplicable');
     _bindConditional(container);
@@ -3691,7 +3738,7 @@
                         // jumeau serveur `param_schema._show_if_met` (`tests_cap_from_js`).
                         bindConditional: _bindConditional,
                         // Les réglages sans objet pour une card, retirés de sa ⚙ et du volet.
-                        setInapplicable: setInapplicable,
+                        setInapplicable: setInapplicable, greyBatchUnserved: greyBatchUnserved,
                         // Libellé d'une valeur (`display_format`) — appelé par l'`oninput` du
                         // curseur rendu ; `proposedValue`/`bindDefaultFrom` : la règle de
                         // `default_from`, exposée pour sa garde V8.

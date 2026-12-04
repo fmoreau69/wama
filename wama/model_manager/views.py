@@ -1882,10 +1882,17 @@ def api_prospect_install(request):
             # Ses poids étaient là : il est seulement rendu aux choix (`AIModel.is_restorable`).
             return JsonResponse({'success': True, 'model_id': res['model_key'], 'restored': True,
                                  'note': res.get('note', '')})
+        follow = {}
         if data.get('follow'):        # « mener jusqu'à l'usage » : la route part des poids posés
             from .services import route_run
-            route_run.follow(res['model_key'], request.user, via='model_manager')
-        return JsonResponse({'success': True, 'model_id': res['model_key'],
+            try:
+                led = route_run.follow(res['model_key'], request.user, via='model_manager')
+            except Exception as e:    # l'installation, elle, est partie : elle ne se dit pas en échec
+                logger.exception("route de %s non menée", res['model_key'])
+                led = {'ok': False, 'error': f'{type(e).__name__}: {e}'}
+            if not led['ok']:
+                follow = {'follow_error': led['error']}
+        return JsonResponse({'success': True, 'model_id': res['model_key'], **follow,
                              **({'already_running': True, 'progress': res['progress']}
                                 if res.get('already_running')
                                 else {'started': True, 'task_id': res['task_id']})})
@@ -1901,13 +1908,21 @@ def api_prospect_install(request):
 def api_prospect_install_options(request):
     """Options d'installation d'un candidat HF (poids pleins + variantes quantisées, tailles
     disque/VRAM) — à montrer AVANT d'installer. `?model_id=<model_key>`. Relevés réseau payés
-    une fois (persistés au candidat). Candidat Ollama → {'choice': false} (pas de variantes)."""
+    une fois (persistés au candidat). Candidat Ollama → {'choice': false} (pas de variantes).
+    Une ligne du CATALOGUE non téléchargée aussi (2026-12-04) : ses poids sont déclarés, sans choix ;
+    ce que la route demandera ensuite se MESURE (souvent rien : son moteur est déjà là)."""
     from .models import AIModel
     from .services.prospector import install_options
     model_id = request.GET.get('model_id') or ''
-    cand = AIModel.objects.filter(model_key=model_id, is_proposed=True).first()
+    cand = AIModel.objects.filter(model_key=model_id).first()
     if not cand:
-        return JsonResponse({'success': False, 'error': 'Candidat introuvable'}, status=404)
+        return JsonResponse({'success': False, 'error': 'Modèle introuvable'}, status=404)
+    if not cand.is_proposed:
+        from wama.tool_api import plan_model_integration
+        due = [step['label'] for step in plan_model_integration(request.user, model_id)['route']
+               if step['done'] is False and step['key'] != 'weights']
+        return JsonResponse({'success': True, 'choice': False, 'options': [],
+                             'can_follow': bool(due), 'after_install': due})
     try:
         # Ce que le téléchargement NE fait pas, dit AVANT le clic (2026-12-02) : les étapes de la
         # route après les poids (`tool_api.MODEL_ROUTE`, la table que le plan mesure ensuite).

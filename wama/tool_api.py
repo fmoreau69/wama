@@ -2842,7 +2842,7 @@ def set_model_task_limit(user, model_key: str, minutes: int) -> dict:
 
 
 @tool_effect(READ)
-def plan_model_integration(user, model: str) -> dict:
+def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     """
     PLAN for integrating an AI model — read-only, executes nothing.
 
@@ -2858,14 +2858,20 @@ def plan_model_integration(user, model: str) -> dict:
     Args:
         model: catalogue key ('huggingface:org/name', 'synthesizer:kokoro') or a Hub repository
             ('org/name').
+        route_id: instead of `model`, the number of a route being led (`item_id` of
+            follow_model_route).
     """
     from wama.common.backends.manager import (backend_missing, engine_backends,
                                               engine_missing_packages)
     from wama.common.external_sources import hf_platform_ref
     from wama.model_manager.models import AIModel
 
+    if route_id and not model:
+        from wama.model_manager.models import ModelRouteRun
+        model = (ModelRouteRun.objects.filter(pk=route_id).values_list('model_key', flat=True)
+                 .first() or '')
     row = (AIModel.objects.filter(model_key=model).first()
-           or AIModel.objects.filter(platform_ref=hf_platform_ref(model)).first())
+           or AIModel.objects.filter(platform_ref=hf_platform_ref(model)).first()) if model else None
     if row is None:
         return {'model': model, 'state': {'catalogued': False}, 'action': None,
                 'next_step': "modèle inconnu du catalogue : un modèle se DÉCOUVRE (des poids "
@@ -3204,13 +3210,16 @@ def follow_model_route(user, model_key: str, stop: bool = False) -> dict:
         stop: true to stop leading it. A role already running ends; its proposal stays to decide.
 
     Returns:
-        {"followed": {"status", "step", "running", "played", "by", "since"}} | {"error", "reason"}
+        {"followed": {"id", "status", "step", "running", "played", "by", "since"}, "item_id"} —
+        `already_followed` true when somebody's request already leads it (joined, not restarted) |
+        {"error", "reason"}
     """
     from wama.model_manager.services import route_run
     res = (route_run.stop(model_key, user) if _truthy(stop)
            else route_run.follow(model_key, user, via='assistant'))
     res.pop('ok', None)
-    return res
+    # L'élément suivi (`job_families`) — pas pour un arrêt : rien ne reste à suivre.
+    return {**res, 'item_id': res['followed']['id']} if res.get('followed') and not _truthy(stop) else res
 
 
 def _engine_library_due(engine: str):
@@ -3239,7 +3248,10 @@ def _engine_library_due(engine: str):
             return {'do': 'decide', 'what': 'library'}
         return {'do': 'role', 'role': 'librarian', 'args': {'dist': engine}, 'retry': True}
     if known or state['seeded_in_corpus']:
-        return {'do': 'install_library', 'library': known.key if known else engine}
+        # Sous la clé CANONIQUE du corpus (`pyannote-audio`), la seule que la route sait installer.
+        from wama.common.services.library_index import seeded_libraries
+        key = known.key if known else next(iter(seeded_libraries(distributions=[engine])), engine)
+        return {'do': 'install_library', 'library': key}
     return {'do': 'role', 'role': 'librarian', 'args': {'dist': engine}, 'retry': False}
 
 
@@ -3351,23 +3363,56 @@ def plan_app_integration(user, target: str) -> dict:
             'human_gesture': ("juger le brouillon (`decisions`, `concerns`) puis l'app née dans "
                               "le bac à sable ; sa PROMOTION hors du bac à sable reste humaine"),
         }
+    from wama.common.manifests.corpus import app_requires
+    from wama.model_manager.services.model_installer import requirements_left
     manifeste = extract_app(target)
     if manifeste is None:
         return {'target': target, 'state': {'known_app': False},
                 'next_step': f"'{target}' n'est ni un dépôt 'owner/name' ni une app connue",
                 'human_gesture': None}
-    resolus, pendantes = resolve_requires(manifeste)
-    besoins = manifeste.get('requires') or []
+    besoins = app_requires(target) or []
+    resolus, pendantes = resolve_requires({**manifeste, 'requires': besoins})
+    # RÉSOLUE n'est pas UTILISABLE (2026-12-04) : une référence peut nommer un modèle du catalogue sans
+    # poids ni backend. « Composition complète » se disait d'une app dont rien n'était installé.
+    reste = requirements_left(besoins)
     return {
         'target': target,
         'state': {'known_app': True, 'requires': besoins,
-                  'resolved': len(resolus), 'dangling': pendantes},
+                  'resolved': len(resolus), 'dangling': pendantes, 'left': reste},
         'next_step': (f"{len(pendantes)} référence(s) PENDANTE(S) — le manifeste est invalide "
                       "tant qu'elles ne résolvent pas" if pendantes
-                      else f"composition complète : {len(resolus)} référence(s) résolue(s)"),
+                      else f"{len(reste)} des {len(besoins)} briques requises ne servent pas encore"
+                      if reste else f"complète : {len(resolus)} briques requises, toutes utilisables"),
         'human_gesture': ("semer les manifestes manquants (plan_library_integration / "
-                          "plan_model_integration)" if pendantes else None),
+                          "plan_model_integration)" if pendantes
+                          else f"install_app_requirements(app='{target}') : installe ce qui manque et "
+                               "mène la route de chaque modèle" if reste else None),
     }
+
+
+@tool_effect(WRITE, approval="Installer ce que l'application requiert")
+def install_app_requirements(user, app: str) -> dict:
+    """
+    INSTALL everything an app REQUIRES — the libraries and models its manifest declares — and LEAD the
+    route of each model that does not serve yet (follow_model_route). Works for a real app and for a
+    sandbox app born from a manifest. Read plan_app_integration first and tell the user what is
+    missing: models may weigh tens of GB (the disk guard still refuses what does not fit).
+
+    Nothing is downloaded twice. A library is installed only for an administrator; for a developer the
+    administrators are told. Developers and administrators only.
+
+    Args:
+        app: app id ('composer', 'translator_01').
+
+    Returns:
+        {"ok", "app", "libraries": [{"key", "state"}], "models": [{"key", "state", "usable"?, "led"?}],
+         "led": keys whose route is now led, "said": the same in clear} | {"error"}
+    """
+    if refusal := _registry_management_refusal(user):
+        return refusal
+    from wama.model_manager.services.model_installer import install_requirements, requirements_said
+    res = install_requirements((app or '').strip(), apply=True, user=user)
+    return {**res, 'said': requirements_said(res)}
 
 
 @tool_effect(READ)
@@ -7193,6 +7238,7 @@ TOOL_REGISTRY = {
     'plan_model_integration':   plan_model_integration,
     'follow_model_route':       follow_model_route,
     'plan_app_integration':     plan_app_integration,
+    'install_app_requirements': install_app_requirements,
     # Claude Code sur l'ABONNEMENT du titulaire (ROADMAP §19.3) — surface DÉVELOPPEUR.
     # ⚠ Sa garde n'est PAS le gating d'app (un outil sans app est autorisé à tous) : elle
     # est écrite DANS la fonction, cf. son corps.
@@ -7367,6 +7413,7 @@ TOOL_APP_OVERRIDE = {
     'uninstall_model':               'registries',
     'set_model_task_limit':          'registries',
     'follow_model_route':            'registries',
+    'install_app_requirements':      'registries',
     # Ouverts à tout compte identifié, comme leurs routes (`login_required` seul) : la liste d'un
     # sélecteur de modèle (refus des non-identifiés au corps), et l'accord de libérer la carte pour
     # SON élément (garde d'app au corps, `_refus_app` ; la vue refait l'appartenance).
@@ -8495,6 +8542,8 @@ def _arg_text(entry, sig_param):
         # (Un réglage AUTO-PORTÉ, montré dès qu'il a une valeur, ne dépend d'aucun autre.)
         if set(condition_fields(entry.get('show_if'))) - {entry.get('name')}:
             bits.append(f"(n'agit que si {condition_text(entry['show_if'])})")
+        if entry.get('applies_if'):                   # grisé à l'écran pour les autres éléments
+            bits.append(f"(n'agit que si l'élément a {condition_text(entry['applies_if'])})")
         default = entry.get('default')
     else:
         ann = getattr(sig_param, 'annotation', inspect.Parameter.empty) if sig_param else None

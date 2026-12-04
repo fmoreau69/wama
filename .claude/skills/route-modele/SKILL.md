@@ -32,6 +32,9 @@ bouton « Mener jusqu'à l'usage » de la fiche du modèle, ou la case du dialog
 les étapes machine et attend les « Valider », qui font partir la suivante (`route_run.py` décide,
 `dev_routes.py` exécute). Pendant qu'elle est menée (`followed` du plan), ne lancer aucun rôle à la main
 sur ce modèle. Elle s'arrête en disant pourquoi : c'est là que commencent les §2 et §3 ci-dessous.
+Pour TOUT ce qu'une app requiert (modèles et librairies), l'outil `install_app_requirements(app)` ou `manage.py
+install_requires <app> --user <compte> --apply` installe ce qui manque et mène la route de chacun ; lire
+`plan_app_integration(app)` d'abord — les modèles d'une app d'image pèsent des dizaines de Go.
 
 ## 1. Les étapes, et qui fait quoi
 

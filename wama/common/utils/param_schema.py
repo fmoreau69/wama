@@ -192,6 +192,14 @@ class Param:
                                                 # si L'UNE des conditions l'est (2026-10-28 : la qualité
                                                 # de sortie, sous un format choisi OU la résolution
                                                 # d'origine gardée). Réévalué au change de n'importe quel champ.
+    applies_if: Optional[dict] = None           # le réglage n'est SERVI que pour certains éléments
+                                                # (2026-12-04, Fabien : « on ne le cache pas, on le
+                                                # désactive simplement ») : une condition de la grammaire
+                                                # `show_if`, jugée sur l'ÉLÉMENT (sa nature, qu'aucun
+                                                # champ ne porte), et sa "reason". Ailleurs, la ⚙ et le
+                                                # volet le GRISENT, raison dite ; ni pastille ni ligne de
+                                                # détail. La valeur reste celle de l'utilisateur
+                                                # (`unserved_settings`).
     advanced: bool = False                      # repliable sous « Avancé »
     help_source: Optional[str] = None           # select de MODÈLE : source catalogue (model_manager)
                                                  # → WamaParams affiche desc courte/longue + VRAM sous le select
@@ -750,6 +758,23 @@ def condition_met(cond, values) -> bool:
     modèle qu'un process exige (`ProcessSpec.needs`, 2026-11-05). Une grammaire, deux lecteurs
     (ici et `wama-params.js::conditionMet`), une garde de parité."""
     return _show_if_met(cond, values or {})
+
+
+def unserved_settings(instance, schema, values=None) -> dict:
+    """`{nom: raison}` des réglages que cet ÉLÉMENT ne sert pas (`Param.applies_if`) — la lecture de la
+    ⚙ et du volet (`card_gear` → `data-unserved`, qui les grisent), des pastilles et du détail.
+    `values` prime sur l'attribut, comme chez `gear_data`. Une nature inconnue ou vide ne juge rien :
+    on ne grise jamais sur une absence d'information."""
+    out = {}
+    for p in schema or ():
+        cond = _pget(p, 'applies_if')
+        if not cond:
+            continue
+        read = {name: (values or {}).get(name, getattr(instance, name, None))
+                for name in condition_fields(cond)}
+        if all(v not in (None, '') for v in read.values()) and not _show_if_met(cond, read):
+            out[_pget(p, 'name')] = cond.get('reason') or 'Sans effet sur cet élément.'
+    return out
 
 
 def condition_fields(cond) -> List[str]:

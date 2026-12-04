@@ -3595,6 +3595,8 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '') -
         return {'ok': False, 'reason': 'unknown_action',
                 'error': f"geste inconnu « {action} » (attendus : {', '.join(LIBRARY_ACTIONS)})"}
     lib = Library.objects.filter(key=key).first()
+    if lib is None and action == 'install' and is_admin_tier(user):
+        lib = _register_from_corpus(key)
     if lib is None:
         return {'ok': False, 'reason': 'not_found',
                 'error': f"« {key} » absente du registre des librairies"}
@@ -3613,6 +3615,27 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '') -
                         {'library': key, 'action': action, 'status': 'en attente d’un worker'},
                         INSTALL_TTL)
     return {'ok': True, 'started': True, 'library': key, 'action': action, 'task_id': task.id}
+
+
+def _register_from_corpus(key: str):
+    """La ligne de registre d'une librairie que le CORPUS déclare et que cette instance n'a pas encore
+    projetée, ou None. Le plan d'un modèle dit « installer la librairie » de toute librairie connue —
+    du registre ou du corpus — et la demande répondait « absente du registre » (2026-12-04, demucs).
+    L'administrateur qui demande l'installation fait le geste : la projection est celle de la route
+    (`ingest.write_back`, ses pertes refusées), et ne pose jamais `is_allowed`."""
+    from wama.common.manifests.corpus import corpus_manifests
+    from wama.common.manifests.ingest import write_back
+    from wama.common.models import Library
+    manifest = next((m for path, m in corpus_manifests('library')
+                     if (m.get('key') or path.stem) == key), None)
+    if manifest is None:
+        return None
+    try:
+        write_back(manifest, apply=True)
+    except Exception:
+        logger.warning("librairie %s du corpus non projetée", key, exc_info=True)
+        return None
+    return Library.objects.filter(key=key).first()
 
 
 def library_action_state(key: str) -> dict:
@@ -3663,18 +3686,48 @@ def requirements_left(requires) -> list:
     return out
 
 
-def install_requirements(app_key: str, apply: bool = False) -> dict:
-    """
-    Le MARCHEUR d'app (« application = modèles + librairies », reste ③ de la route
-    PROSPECTION_PIPELINE — câblé le 2026-08-31) : lit les `requires` du manifeste d'app AU
-    CORPUS (`manifests/apps/<app>.json` — la déclaration validée, qui porte les jambes
-    `library` semées) et DISPATCHE chaque référence vers son driver EXISTANT :
+def ask_administrators_to_install(key: str, why: str) -> int:
+    """Prévient les administrateurs qu'une LIBRAIRIE attend leur geste : celui qui en a besoin n'a pas
+    le droit d'écrire le venv, et rien ne le leur disait (une PROPOSITION s'annonce,
+    `proposals.announce`). `why` : pour quoi, en une phrase."""
+    from django.urls import reverse
 
-      • kind=library → `install_library` (plan/apply — allowlist `is_allowed` par lib) ;
+    from wama.common.services.access_requests import promotion_validators
+    from wama.common.utils.notifications import notify_in_app
+    return notify_in_app(promotion_validators(), 'promotion_requested',
+                         f"Librairie à installer : « {key} »", body=why,
+                         url=reverse('model_manager:libraries_catalog'),
+                         object_type='library', object_id=key)
+
+
+def _request_required_library(key: str, app_key: str, user) -> dict:
+    """La librairie `key` qu'une app requiert, demandée POUR `user` par la route de la page des
+    librairies (`request_library_action`) — rien à demander quand elle est là."""
+    if not requirements_left([{'kind': 'library', 'key': key}]):
+        return {'key': key, 'state': 'installée'}
+    res = request_library_action(key, 'install', user=user, via='app_requirements')
+    if res.get('ok'):
+        return {'key': key, 'state': 'installation déjà en cours' if res.get('already_running')
+                else 'installation enfilée (Celery)'}
+    if res.get('reason') == 'forbidden':
+        ask_administrators_to_install(key, f"L'application « {app_key} », demandée par {user}, en a besoin.")
+        return {'key': key, 'state': 'attend un administrateur (prévenu)'}
+    return {'key': key, 'ok': False, 'state': f"REFUSÉE ({res.get('reason')})", 'error': res.get('error')}
+
+
+def install_requirements(app_key: str, apply: bool = False, *, requires=None, user=None) -> dict:
+    """
+    Le MARCHEUR d'app (« application = modèles + librairies ») : lit ce que l'app REQUIERT
+    (`corpus.app_requires` : son manifeste du corpus, celui d'où elle est née au bac à sable —
+    ou la liste `requires` d'un brouillon) et DISPATCHE chaque référence vers son driver EXISTANT :
+
+      • kind=library → `install_library` (plan/apply — allowlist `is_allowed` par lib) ; demandée
+        par un compte (`user`), la demande de la page (`request_library_action`) : un administrateur
+        l'installe, sinon les administrateurs sont prévenus ;
       • kind=model   → état du catalogue (plan) ; à l'exécution, la DEMANDE du bouton
         (`request_install`, voie `app_requirements`) : garde d'espace disque, idempotence,
         tâche Celery. Sans spec dérivable, le modèle reste au « téléchargement au premier
-        usage » — signalé, jamais silencieux.
+        usage » — signalé, jamais silencieux. Un CANDIDAT de prospection s'installe de même.
 
     Le marcheur n'invente RIEN : il n'installe que ce que les drivers savent installer,
     sous leurs propres gardes. `apply=False` (défaut) = plan complet sans effet.
@@ -3682,53 +3735,57 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
     « Téléchargé » n'est pas « utilisable » (2026-12-03) : chaque modèle requis porte ce qui RESTE
     de sa route (`integration_steps`, la lecture de la fin d'une installation et d'un « Valider » —
     manifeste, librairie du moteur, backend, essai), et `not_usable` nomme ceux qui ne servent
-    pas encore (`usable` faux). Une app née d'un manifeste dont un modèle n'a pas son backend s'installait
-    « ok » et ne tournait pas.
+    pas encore (`usable` faux). Et l'app en HÉRITE (2026-12-04, Fabien : « l'installation d'une
+    application qui demande des modèles doit aussi en hériter ») : demandée par un compte, la route
+    de chacun est MENÉE (`route_run.follow`), celle de la case « Mener jusqu'à l'usage ».
 
     ⚠ Jusqu'au 2026-10-10, l'exécution enfilait la tâche ELLE-MÊME (`install_catalog_task`,
     puis `dispatch_install`) : la garde d'espace disque, qui vivait alors dans la vue du bouton
     puis dans `request_install` (route unique du 19/09), ne l'a jamais couverte.
     """
+    from wama.common.manifests.corpus import app_requires
     from wama.model_manager.models import AIModel
+    from wama.tool_api import MODEL_ROUTE
 
-    chemin = Path(__file__).resolve().parents[3] / 'manifests' / 'apps' / f'{app_key}.json'
-    if not chemin.exists():
+    from . import route_run
+    if requires is None:
+        requires = app_requires(app_key)
+    if requires is None:
         return {'ok': False, 'app': app_key,
-                'error': f"manifeste d'app absent du corpus : {chemin.name} "
-                         "(manifest_export --kind app d'abord)"}
-    try:
-        manifeste = json.loads(chemin.read_text(encoding='utf-8'))
-    except Exception as e:
-        return {'ok': False, 'app': app_key, 'error': f"manifeste illisible : {e}"}
+                'error': f"« {app_key} » n'est ni une app connue ni un manifeste d'app du corpus"}
 
     libraries, models, autres = [], [], []
-    for ref in (manifeste.get('requires') or []):
+    for ref in requires:
         kind, key = ref.get('kind'), ref.get('key')
-        if kind == 'library':
+        if kind == 'library' and apply and user is not None:
+            libraries.append(_request_required_library(key, app_key, user))
+        elif kind == 'library':
             libraries.append({'key': key, **install_library(key, apply=apply,
                                                              via='app_requirements')})
         elif kind == 'model':
-            row = AIModel.objects.filter(model_key=key, is_proposed=False).first()
+            row = AIModel.objects.filter(model_key=key).first()
             if row is None:
                 models.append({'key': key, 'state': 'ABSENT du catalogue — sync_models ?'})
             elif row.is_downloaded:
                 models.append({'key': key, 'state': 'téléchargé'})
             else:
-                spec = spec_for_catalog_row(row)
-                if spec is None:
+                spec = None if row.is_proposed else spec_for_catalog_row(row)
+                if spec is None and not row.is_proposed:
                     models.append({'key': key,
                                    'state': "non téléchargé — pas de spec dérivable "
                                             "(téléchargement au premier usage)"})
                 elif not apply:
                     models.append({'key': key, 'state': 'non téléchargé',
-                                   'would_install': spec.get('ref')})
+                                   'would_install': (spec or {}).get('ref') or key})
                 else:
-                    res = request_install(key, via='app_requirements')
+                    res = request_install(key, user=user, via='app_requirements')
                     if res.get('started'):
                         models.append({'key': key, 'state': 'installation enfilée (Celery)',
                                        'task_id': res['task_id']})
                     elif res.get('already_running'):
                         models.append({'key': key, 'state': 'installation déjà en cours'})
+                    elif res.get('ok'):
+                        models.append({'key': key, 'state': 'rendu aux choix des applications'})
                     else:
                         blocked = res.get('blocked') or {}
                         models.append({'key': key, 'ok': False,
@@ -3740,15 +3797,41 @@ def install_requirements(app_key: str, apply: bool = False) -> dict:
     # Ce qui reste de la route de chaque modèle que le catalogue connaît (une lecture par clé).
     known = [m['key'] for m in models if not str(m.get('state', '')).startswith('ABSENT')]
     left = {step['model']: step for step in integration_steps(known)}
+    weights = dict(MODEL_ROUTE)['weights']
     for entry in models:
         step = left.get(entry['key'])
         if step:
             entry.update(usable=bool(step.get('usable')), next_step=step['next_step'],
                          human_gesture=step['human_gesture'],
                          route_remaining=step.get('remaining') or [])
+            # Les poids seuls manquent : leur installation suffit, il n'y a pas de route à mener.
+            if (apply and user is not None and not entry['usable'] and entry.get('ok', True)
+                    and [r for r in entry['route_remaining'] if r != weights]):
+                led = route_run.follow(entry['key'], user, via='app_requirements')
+                entry['led'] = led['ok']
+                if not led['ok']:
+                    entry['not_led'] = led['error']
     not_usable = [m['key'] for m in models if m.get('usable') is False]
     ok = all(r.get('ok', True) for r in libraries + models)
     return {'ok': ok, 'app': app_key, 'apply': apply,
             'libraries': libraries, 'models': models,
             **({'not_usable': not_usable} if not_usable else {}),
+            **({'led': [m['key'] for m in models if m.get('led')]} if apply and user else {}),
             **({'ignored': autres} if autres else {})}
+
+
+def requirements_said(res: dict) -> list:
+    """Une ligne par chose que le marcheur vient de demander ou qui reste due, en clair — la commande,
+    la naissance d'une app et la chaîne « dépôt → app » la disent de même."""
+    if res.get('error'):
+        return [res['error']]
+    out = [f"librairie {lib['key']} : {lib.get('state') or lib.get('error')}"
+           for lib in res.get('libraries') or [] if lib.get('state') not in (None, 'installée')]
+    for model in res.get('models') or []:
+        due = model.get('error') or (
+            'sa route est menée par WAMA' if model.get('led')
+            else f"{model['next_step']} — étape suivante : {model['human_gesture']}"
+            if model.get('human_gesture') else '')
+        if due or model.get('state') != 'téléchargé':
+            out.append(f"modèle {model['key']} : {model.get('state')}" + (f' ; {due}' if due else ''))
+    return out

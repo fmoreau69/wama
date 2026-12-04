@@ -270,6 +270,44 @@ class ShownSettingsTest(SimpleTestCase):
                          self._settings(_element(model='named', intent=50, far=1), schema),
                          'a condition on a field this schema does not carry hides nothing')
 
+    def test_a_setting_the_element_does_not_serve_is_said_nowhere_as_applied(self):
+        """`Param.applies_if` (2026-12-04) : the denoising of a video is greyed in its gear with the
+        reason, and neither its card nor its details say it as a setting that plays — its value stays
+        the user's. Judged on the ELEMENT ; an unknown nature judges nothing."""
+        from wama.common.utils.card_chips import chips_for, common_chips_for_items
+        from wama.common.utils.card_gear import gear_data
+        schema = [{'name': 'denoise', 'label': 'Débruitage', 'type': 'toggle', 'chip': True,
+                   'contexts': ('item',),
+                   'applies_if': {'field': 'nature', 'equals': 'image', 'reason': 'images seulement'}}]
+        for nature, served in (('image', True), ('video', False), ('', True), (None, True)):
+            card = _element(denoise=True, nature=nature)
+            with self.subTest(nature=nature):
+                gear = gear_data(card, schema)
+                self.assertEqual('true', gear['denoise'], 'the value is kept')
+                self.assertEqual(None if served else {'denoise': 'images seulement'},
+                                 json.loads(gear['unserved']) if 'unserved' in gear else None)
+                self.assertEqual(served, bool(chips_for(card, schema)))
+                self.assertEqual(served, bool(common_chips_for_items([card, card], schema)))
+                self.assertEqual(served, bool(self._settings(card, schema)))
+
+    def test_what_a_setting_applies_to_is_read_on_a_column_of_its_element(self):
+        """A condition on a name the element does not carry would judge nothing, for ever."""
+        from django.apps import apps as django_apps
+
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import condition_fields, schema_for_app
+        for app in APP_CATALOG:
+            for p in schema_for_app(app) or ():
+                if not p.get('applies_if'):
+                    continue
+                with self.subTest(app=app, setting=p['name']):
+                    self.assertTrue(p['applies_if'].get('reason'), 'the reason is shown')
+                    columns = [{f.name for f in model._meta.fields}
+                               for model in django_apps.get_app_config(app).get_models()]
+                    holders = [names for names in columns if p['name'] in names]
+                    self.assertTrue(any(set(condition_fields(p['applies_if'])) <= names
+                                        for names in holders))
+
     def test_a_compound_value_reads_plainly_and_an_empty_one_is_not_set(self):
         schema = [{'name': 'classes', 'label': 'Classes'}, {'name': 'levels', 'label': 'Niveaux'}]
         self.assertEqual({}, self._settings(_element(classes=[''], levels={}), schema))

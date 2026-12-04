@@ -311,12 +311,19 @@ def start_job(user, tool: str, argv: list, env: dict = None, shown: list = None)
     return {'job_id': job_id, 'status': 'running', 'tool': tool, 'next_step': JOB_STARTED_NOTICE}
 
 
-def _pid_alive(pid) -> bool:
+def _job_alive(pid, job_id: str) -> bool:
+    """Le processus `pid` est-il encore CELUI de la tâche ? Un numéro se réattribue : après un arrêt
+    de la machine, une tâche morte sans code de retour se lisait « en cours » dès qu'un autre
+    processus portait le sien (deux fiches réelles, 2026-12-04) — et tenait toutes les routes. Sa
+    ligne de commande nomme son fichier de retour (`start_job`) ; sans `/proc`, le numéro seul."""
     try:
         os.kill(int(pid), 0)
-        return True
     except (OSError, ValueError, TypeError):
         return False
+    try:
+        return f'{job_id}.rc'.encode() in Path(f'/proc/{int(pid)}/cmdline').read_bytes()
+    except OSError:
+        return not Path('/proc').is_dir()
 
 
 def job_state(job_id: str, with_log: bool = True) -> dict:
@@ -326,7 +333,10 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
     meta_path = directory / f'{job_id}.json'
     if not meta_path.exists():
         raise DevToolError(f"tâche inconnue : {job_id}")
-    state = json.loads(meta_path.read_text(encoding='utf-8'))
+    try:
+        state = json.loads(meta_path.read_text(encoding='utf-8'))
+    except ValueError as exc:
+        raise DevToolError(f"fiche illisible : {job_id} ({exc})") from exc
     rc_path, log_path = directory / f'{job_id}.rc', directory / f'{job_id}.log'
     if rc_path.exists():
         code = rc_path.read_text(encoding='utf-8').strip()
@@ -334,7 +344,7 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
         state['returncode'] = int(code) if code.lstrip('-').isdigit() else code
     else:
         # Sans code de retour : vivant = en cours ; mort = interrompu (serveur ou machine arrêtés).
-        state['status'] = 'running' if _pid_alive(state.get('pid')) else 'interrupted'
+        state['status'] = 'running' if _job_alive(state.get('pid'), job_id) else 'interrupted'
     if with_log and log_path.exists():
         text = log_path.read_text(encoding='utf-8', errors='replace')
         state['log_tail'] = text[-LOG_TAIL_CHARS:]

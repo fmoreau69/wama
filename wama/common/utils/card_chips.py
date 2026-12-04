@@ -152,8 +152,9 @@ def chips_for(instance, params_json, extra=None, values=None):
     """
     chips = []
     src = values or {}
+    unserved = _unserved(instance, params_json, src)
     for field in params_json or []:
-        if not field.get('chip'):
+        if not field.get('chip') or field.get('name') in unserved:
             continue
         name = field.get('name')
         value = src[name] if name in src else getattr(instance, name, None)
@@ -200,6 +201,14 @@ def chips_for(instance, params_json, extra=None, values=None):
             c.setdefault('section', 'settings')
         chips.extend(extra)
     return chips
+
+
+def _unserved(instance, params_json, values) -> dict:
+    """Les réglages que l'élément ne sert pas (`param_schema.unserved_settings`) : une pastille dit ce
+    qui s'applique. Lu par `getattr` sur le module, comme `card_gear` (service lancé avant elle)."""
+    from wama.common.utils import param_schema
+    unserved_of = getattr(param_schema, 'unserved_settings', None)
+    return unserved_of(instance, params_json, values) if unserved_of and instance is not None else {}
 
 
 def auto_choice_label(value) -> str:
@@ -432,15 +441,16 @@ def _chip_values(items, params_json, values_of=None):
     qui vit dans un conteneur JSON se lit par `values_of`). Une liste et non un ensemble : une
     valeur JSON (liste, dict) n'est pas hachable."""
     items = list(items or [])
+    unserved = [_unserved(it, params_json, values_of(it) if values_of else {}) for it in items]
     out = {}
     for f in params_json or []:
         n = f.get('name')
         if not (f.get('chip') and n) or not items:
             continue
         seen = []
-        for it in items:
+        for it, idle in zip(items, unserved):
             src = values_of(it) if values_of else {}
-            v = src[n] if n in src else getattr(it, n, None)
+            v = None if n in idle else src[n] if n in src else getattr(it, n, None)
             if all(v != s for s, _ in seen):
                 seen.append((v, it))
         out[n] = seen

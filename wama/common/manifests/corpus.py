@@ -86,6 +86,30 @@ def corpus_manifests(kind: str):
             continue
 
 
+def app_requires(app_id: str):
+    """Ce que l'app `app_id` REQUIERT (`[{kind, key}]`), ou None si WAMA ne la connaît pas — lu au
+    manifeste qui la DÉCLARE : celui d'où elle est née (bac à sable), sinon celui du corpus (la source,
+    pour une jumelle), sinon son extraction. Le marcheur d'app ne lisait que le corpus : une app née
+    d'un manifeste n'avait aucune route vers ce qu'elle requiert."""
+    import json
+    from pathlib import Path
+
+    from wama.common.manifests.builtin.app import extract_app
+    from wama.common.sandbox import declaring_app, load_registry
+    entry = next((e for e in load_registry() if e.get('label') == app_id), {})
+    declared = declaring_app(app_id)
+    for path in (entry.get('from_manifest'), corpus_folder('app') / f'{declared}.json'):
+        if not path:
+            continue
+        try:
+            manifest = json.loads((Path(settings.BASE_DIR) / path).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        return manifest.get('requires') or []
+    manifest = extract_app(app_id)
+    return None if manifest is None else manifest.get('requires') or []
+
+
 def apps_offering(model_key: str) -> list:
     """Les apps RÉELLES qui TIRENT `model_key` aujourd'hui — la facette `models` de leur manifeste
     à l'extraction (`builtin.app._models`). Lu par `apps_concerned` (le corpus à tenir d'accord) et

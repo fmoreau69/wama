@@ -225,6 +225,9 @@ class CatalogueKeysTest(TestCase):
         self.assertEqual('enhancer:img:RealESR_Gx4:x4', enhancer_eta_key_size(e)[0])
         self.assertEqual('enhancer:img:RealESR_Gx4:x4',
                          enhancer_eta_key_size(e, model='RealESR_Gx4')[0], 'bare id, same key')
+        e.denoise = True
+        self.assertEqual('enhancer:img:RealESR_Gx4:x4:denoise', enhancer_eta_key_size(e)[0],
+                         'a denoised image learns its own duration')
 
     def test_the_item_modal_finds_the_stored_model_among_its_options(self):
         """The ⚙ modal (WamaParams) is built on the SAME schema: it fetches the options endpoint

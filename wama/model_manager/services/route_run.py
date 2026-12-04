@@ -26,9 +26,10 @@ logger = logging.getLogger(__name__)
 #: elle-même (`retry` : « Valider » refuserait la proposition, la reprise lit ce verdict).
 MAX_RETRIED = 2
 
-#: Ce que l'on attend de chaque décision, en clair.
-DECISIONS = {'manifest': 'le manifeste proposé', 'backend': 'le backend proposé',
-             'library': 'la librairie proposée'}
+#: La famille suivie d'une route menée (`job_families`, inscrite par `apps.ready`) et son nom : sa
+#: ligne dans l'échange de l'assistant, sa fin racontée au fil d'où elle a été demandée.
+FAMILY = 'model_route'
+FAMILY_LABEL = 'Route de modèle'
 
 LAUNCH, WAIT, STOP, DONE = 'launch', 'wait', 'stop', 'done'
 
@@ -38,9 +39,10 @@ RELOAD_NOTE = ("Relancer gunicorn et les workers : les processus en service ne c
 
 
 def follow(model_key: str, user, via: str = '') -> dict:
-    """Demande de MENER la route de `model_key` jusqu'à ce que le modèle serve. Reprend la ligne du
-    modèle s'il en a une : redemander après un arrêt EST le geste humain qui autorise à rejouer.
-    `{'ok', 'followed'}` ou `{'ok': False, 'error'}`."""
+    """Demande de MENER la route de `model_key` jusqu'à ce que le modèle serve. Déjà menée, la demande
+    la REJOINT : ni son demandeur ni ce qu'elle a joué ne changent. Finie ou arrêtée, elle reprend :
+    redemander EST le geste humain qui autorise à rejouer. `{'ok', 'followed'}` ou `{'ok': False,
+    'error'}`."""
     from django.utils import timezone
 
     from wama.accounts.permissions import is_developer
@@ -57,10 +59,16 @@ def follow(model_key: str, user, via: str = '') -> dict:
         return {'ok': False, 'reason': 'not_downloaded',
                 'error': f"« {row.name} » n'est pas installé : l'installer d'abord — la route part "
                          "de ses poids."}
+    run = ModelRouteRun.objects.filter(model_key=key).first()
+    if run is not None and run.status == ModelRouteRun.STATUS_ACTIVE:
+        return {'ok': True, 'already_followed': True, 'followed': as_dict(run)}
+    # Un rôle lancé avant l'arrêt finit peut-être encore : on l'attend, mais son issue appartient à la
+    # demande d'avant — sans signature, elle ne compte pas comme un passage de celle-ci.
+    left = {k: v for k, v in (run.current if run else {}).items() if k != 'signature'}
     run, _created = ModelRouteRun.objects.update_or_create(
         model_key=key, defaults={'requested_by': user, 'status': ModelRouteRun.STATUS_ACTIVE,
-                                 'step': '', 'history': [], 'created_at': timezone.now(),
-                                 'checked_at': None})
+                                 'step': '', 'history': [], 'current': left,
+                                 'created_at': timezone.now(), 'checked_at': None})
     logger.info('[route_run] %s menée à la demande de %s (%s)', key, user, via or '?')
     return {'ok': True, 'followed': as_dict(run)}
 
@@ -82,10 +90,52 @@ def stop(model_key: str, user) -> dict:
     return {'ok': True, 'followed': as_dict(run)}
 
 
+def keep(run, **fields) -> bool:
+    """Écrit ce que la ronde a fait de `run`, tant qu'elle est encore MENÉE — faux si son demandeur l'a
+    arrêtée entre-temps : la ronde lit un plan pendant des secondes, et son écriture effaçait l'arrêt."""
+    from ..models import ModelRouteRun
+    return bool(ModelRouteRun.objects.filter(pk=run.pk, status=ModelRouteRun.STATUS_ACTIVE)
+                .update(**fields))
+
+
+def call_administrators(run, action: dict, text: str) -> None:
+    """Prévient les administrateurs que la route attend d'EUX l'installation d'une librairie : son
+    demandeur est développeur, et rien ne le leur disait (une proposition, elle, s'annonce :
+    `proposals.announce`)."""
+    if action.get('do') == 'install_library':
+        from .model_installer import ask_administrators_to_install
+        ask_administrators_to_install(
+            action['library'],
+            f"La route du modèle {run.model_key}, menée pour {run.requested_by}, {text}.")
+
+
+def job_row(user, pk):
+    """La ligne de suivi de la route n° `pk` pour `user` (`job_families`) — None hors du droit de voir
+    le model manager, la garde des installations."""
+    from wama.accounts.permissions import accessible
+    from wama.common.models import JOB_FAILURE, JOB_PENDING, JOB_RUNNING, JOB_SUCCESS
+    from wama.common.services.job_families import line
+
+    from ..models import ModelRouteRun
+    try:
+        run = (ModelRouteRun.objects.filter(pk=int(pk)).first()
+               if accessible(user, 'app', 'model_manager') else None)
+    except (TypeError, ValueError):
+        return None
+    if run is None:
+        return None
+    status = {run.STATUS_DONE: JOB_SUCCESS, run.STATUS_STOPPED: JOB_FAILURE}.get(
+        run.status, JOB_RUNNING if run.checked_at else JOB_PENDING)
+    shown = as_dict(run)
+    return line(FAMILY, run.pk, label=f'{FAMILY_LABEL} : {run.model_key}', status=status,
+                progress=None, model_key=run.model_key, started_at=run.created_at,
+                **{'error' if status == JOB_FAILURE else 'step': shown['step']})
+
+
 def as_dict(run) -> dict:
     """Ce que la fiche du modèle et l'assistant montrent d'une route menée."""
     waiting_server = run.status == run.STATUS_ACTIVE and run.checked_at is None
-    return {'status': run.status, 'status_label': run.get_status_display(),
+    return {'id': run.pk, 'status': run.status, 'status_label': run.get_status_display(),
             'step': run.step or ('demande enregistrée : le serveur de développement la prend à sa '
                                  'prochaine ronde' if waiting_server else ''),
             'running': bool(run.current), 'played': [entry.get('label') for entry in run.history],
@@ -156,13 +206,30 @@ def settle_key(run) -> tuple:
 
 
 def signature(action: dict) -> str:
-    """Ce qui fait que deux étapes sont LA MÊME."""
-    return ':'.join(filter(None, (action.get('do'), action.get('role'), action.get('library'))))
+    """Ce qui fait que deux étapes sont LA MÊME : le geste, et ce sur quoi il porte (le rôle
+    `librarian` d'une librairie n'est pas celui d'une autre)."""
+    args = [f'{k}={v}' for k, v in sorted((action.get('args') or {}).items())]
+    return ':'.join(filter(None, (action.get('do'), action.get('role'), action.get('library'), *args)))
 
 
 def label_of(action: dict) -> str:
     return (f"rôle « {action['role']} »" if action.get('do') == 'role'
             else f"installation de la librairie « {action.get('library')} »")
+
+
+def _awaited(what: str) -> str:
+    """« le backend proposé » : ce qu'un administrateur a à Valider, au nom des propositions."""
+    from wama.common.manifests.proposals import PROPOSAL_NOUNS
+    noun = PROPOSAL_NOUNS.get(what)
+    return (f"attend qu'un administrateur Valide la proposition ({noun})" if noun
+            else "attend qu'un administrateur Valide le manifeste proposé")
+
+
+def _served(plan: dict) -> str:
+    """La fin d'une route, telle qu'elle est : servi par son moteur, et proposé — ou non — par une app."""
+    app = next((s for s in plan.get('route') or [] if s.get('key') == 'app'), {})
+    return (f"le modèle sert (app : {app['detail']})" if app.get('done')
+            else "son moteur le sert" + (f" ; {app['detail']}" if app.get('detail') else ''))
 
 
 def next_move(run, plan: dict) -> tuple:
@@ -172,15 +239,15 @@ def next_move(run, plan: dict) -> tuple:
     action = plan.get('action')
     step, gesture = plan.get('next_step') or '', plan.get('human_gesture') or ''
     if action is None:
-        return DONE, step
+        return (DONE, _served(plan)) if plan.get('usable') else (STOP, f'{step} — {gesture}')
     if plan.get('usable') and run.history:
         # Il sert ; seul un essai restait dû, et la proposition qui le rejoue attend peut-être.
         if 'backend' in ((plan.get('state') or {}).get('awaiting_decision') or {}):
-            return WAIT, f"attend qu'un administrateur Valide {DECISIONS['backend']}"
-        return DONE, "le modèle sert"
+            return WAIT, _awaited('backend')
+        return DONE, _served(plan)
     do = action.get('do')
     if do == 'decide':
-        return WAIT, f"attend qu'un administrateur Valide {DECISIONS.get(action.get('what'), 'la proposition')}"
+        return WAIT, _awaited(action.get('what'))
     if do not in ('role', 'install_library'):
         return STOP, f"{step} — {gesture}"          # une modification de code : jamais automatique
     played = [entry for entry in run.history if entry.get('signature') == signature(action)]

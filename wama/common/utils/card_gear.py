@@ -56,7 +56,8 @@ def _flat(v):
 
 def gear_data(instance, params, values=None, extra=None) -> dict:
     """dict {nom-a-tirets: valeur aplatie} pour les data-* du bouton ⚙ (voir docstring)."""
-    from wama.common.utils.param_schema import _pget
+    from wama.common.utils import param_schema
+    _pget = param_schema._pget
     out = {}
     src = values or {}
     for p in params:
@@ -83,4 +84,10 @@ def gear_data(instance, params, values=None, extra=None) -> dict:
         idle = idle_of(instance, rows) if idle_of else ()
         if idle:
             out['inapplicable'] = ' '.join(idle)
+    # Les réglages que cet élément ne SERT pas (`Param.applies_if`, 2026-12-04) : grisés, leur raison
+    # dite — même règle de lecture tolérante que ci-dessus.
+    unserved_of = getattr(param_schema, 'unserved_settings', None)
+    unserved = unserved_of(instance, params, src) if unserved_of else {}
+    if unserved:
+        out['unserved'] = json.dumps(unserved, ensure_ascii=False)
     return out

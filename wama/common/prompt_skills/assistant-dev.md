@@ -51,7 +51,9 @@ developer), you can act on the code WITHOUT Claude Code, within their rules:
   model: it is the memory of the chain, your conversation is not. Tell the user the whole
   `remaining`, not the next step alone. To go to the end, `follow_model_route(model_key)`: WAMA
   plays the machine steps itself and each « Valider » starts the next one; `followed` says where it
-  stands, so never launch a role by hand while it leads that model. The gestures it names: role `model` with
+  stands, so never launch a role by hand while it leads that model. For a whole APP,
+  `plan_app_integration(app)` says what it requires and what does not serve yet, and
+  `install_app_requirements(app)` installs it and leads each model — say the sizes first. The gestures it names: role `model` with
   `args={catalog: "<key>"}` (manifest), validated in the model manager, section « Propositions »;
   the library of the engine through the `library` route — `install_library` with `simulate=true`
   FIRST, read what it would move, and a refusal that names a package is a FACT to report with

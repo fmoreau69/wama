@@ -922,7 +922,9 @@ MECHANISMS = (
               "donnée (`plan_model_integration` → `action`), ce module garde la demande et décide "
               "(`next_move` : lancer, attendre, s'arrêter, finir), la ronde du serveur de "
               "développement exécute (`dev_routes.advance_model_routes`). Jamais une validation, "
-              "jamais une étape rejouée sans effet, une étape à la fois",
+              "jamais une étape rejouée sans effet, une étape à la fois. L'installation d'une APP en "
+              "hérite : le marcheur `install_requirements`, demandé par un compte, la demande pour "
+              "chaque modèle requis qui ne sert pas encore",
               'wama/model_manager/services/route_run.py', 'wama/model_manager/PROSPECTION_PIPELINE.md',
               annexes=('wama/common/services/dev_routes.py',
                           'wama/model_manager/tests/tests_route_run.py')),

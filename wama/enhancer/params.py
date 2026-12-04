@@ -125,7 +125,11 @@ MEDIA_PARAMS = [
           contexts=PANEL_ITEM_BATCH, stales=('generate',),
           **intent_param(show_if={'field': 'ai_model', 'equals': 'auto'})),
     Param(name='denoise', type='toggle', label='Débruitage', icon='fa-broom',
-          chip=True, chip_label='Débruitage', default=False, help='Appliqué avant l’agrandissement',
+          chip=True, chip_label='Débruitage', default=False,
+          help='Images seulement — appliqué avant l’agrandissement',
+          # Une vidéo se traite trame par trame, sans débruiteur (`tasks.py` : `nature == 'image'`).
+          applies_if={'field': 'media_type', 'equals': 'image',
+                      'reason': 'Le débruitage ne s’applique qu’aux images.'},
           dom_id={'panel': 'defaultDenoise', 'item': 'settingsDenoise'}, contexts=PANEL_ITEM_BATCH,
           stales=('generate',)),
     Param(name='blend_factor', type='range', label='Blend', icon='fa-sliders-h', chip=True,

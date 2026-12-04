@@ -1432,6 +1432,13 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         mmInstallPoller.start('installs');
     }
+    // Partie : sa barre est sur la card. La route qu'on a demandé de mener et qui ne l'est pas se dit.
+    function mmInstallStarted(data) {
+        if (data.follow_error) {
+            WamaApp.toast('Installation lancée ; la route ne sera pas menée : ' + data.follow_error, 'warning');
+        }
+        mmFollowInstalls();
+    }
     // POST d'installation (avec le choix de variante éventuel), 507-forçage et suivi compris.
     async function mmProspectInstallPost(id, extra) {
         showLoading('Installation…');
@@ -1442,7 +1449,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 body: JSON.stringify(Object.assign({ model_id: id }, extra || {}))
             });
             const data = await r.json();
-            if (data.success) { hideLoading(); mmFollowInstalls(); return; }   // la barre est sur la card
+            if (data.success) { hideLoading(); mmInstallStarted(data); return; }
             // 507 = garde d'espace disque. On propose le forçage plutôt que de laisser
             // l'utilisateur devant un échec sec, mais JAMAIS par défaut : sur un volume
             // presque plein, remplir le disque casse aussi les journaux et Postgres.
@@ -1456,7 +1463,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         body: JSON.stringify(Object.assign({ model_id: id, force: true }, extra || {}))
                     });
                     const d2 = await r2.json();
-                    if (d2.success) { hideLoading(); mmFollowInstalls(); return; }
+                    if (d2.success) { hideLoading(); mmInstallStarted(d2); return; }
                     alert('Échec : ' + (d2.error || 'inconnu'));
                 }
                 hideLoading();
@@ -1491,7 +1498,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 mmVariantDialog(id, [], null, after, true);
                 return;
             }
-            if (!confirm('Installer ce modèle proposé ? Le téléchargement se fait en tâche de fond.'
+            if (!confirm('Installer ce modèle ? Le téléchargement se fait en tâche de fond.'
                     + (after.length ? '\n\nIl apporte les POIDS. Pour que le modèle serve dans une app, '
                         + 'la route demande ensuite : ' + after.join(' ; ') + '. La fin de l’installation '
                         + 'dit l’étape suivante.' : ''))) return;
@@ -1895,7 +1902,7 @@ document.addEventListener('DOMContentLoaded', function() {
         (2026-10-10 : la page recopiait `hf_id` + `install_dir`). {% endcomment %}
         { label: 'Installer', icon: 'fas fa-download', cls: 'btn btn-sm btn-primary',
           when: function (m) { return !!m.installable; },
-          onClick: function (m) { mmCatalogInstall(m); } },
+          onClick: function (m) { mmProspectInstall(m.model_key || m.id); } },
         // Ses poids sont là, WAMA l'a retiré des choix (réinstallé comme dorsale d'un autre modèle,
         // remplacé) : le geste explicite qui l'y rend, par la même route (2026-11-11).
         { label: 'Rendre aux choix', icon: 'fas fa-rotate-left', cls: 'btn btn-sm btn-outline-success',
@@ -1910,40 +1917,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         } },
     ].filter(function (action) { return CAN_MANAGE || !!action.href; });
-
-    async function mmCatalogInstall(m) {
-        if (!confirm(`Télécharger « ${m.name} » maintenant ?\n\n`
-            + 'Le modèle sera installé dans le dossier déclaré par son app '
-            + '(téléchargement en tâche de fond).')) return;
-        showLoading('Installation…');
-        try {
-            const key = m.model_key || m.id;
-            const r = await fetch('{% url "model_manager:api_prospect_install" %}', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                body: JSON.stringify({ catalog_key: key })
-            });
-            const data = await r.json();
-            if (data.success) { hideLoading(); mmFollowInstalls(); return; }
-            if (r.status === 507 && data.force_possible) {
-                if (confirm((data.error || 'Espace insuffisant.')
-                    + '\n\nInstaller quand même ? Le disque risque la saturation.')) {
-                    const r2 = await fetch('{% url "model_manager:api_prospect_install" %}', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                        body: JSON.stringify({ catalog_key: key, force: true })
-                    });
-                    const d2 = await r2.json();
-                    if (d2.success) { hideLoading(); mmFollowInstalls(); return; }
-                    alert('Échec : ' + (d2.error || 'inconnu'));
-                }
-                hideLoading();
-                return;
-            }
-            hideLoading();
-            alert('Échec : ' + (data.error || 'inconnu'));
-        } catch (err) { hideLoading(); alert('Erreur : ' + err.message); }
-    }
 
     async function mmCatalogRestore(m) {
         if (!confirm(`Rendre « ${m.name} » aux choix des applications ?\n\n`

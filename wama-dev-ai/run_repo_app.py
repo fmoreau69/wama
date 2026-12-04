@@ -11,9 +11,11 @@ DÉTERMINISTE — chacune est le rôle existant, lancé tel quel, avec ses propr
 pilote n'ajoute aucun jugement, il passe la sortie de l'un à l'entrée du suivant.
 
 Ce qu'il ne fait pas, délibérément :
-  - VALIDER ou INSTALLER la librairie : c'est le geste « Valider » du model manager puis la route
+  - VALIDER la librairie : c'est le geste « Valider » du model manager, puis la route
     `install_library` (verrous `ROADMAP §16.7`) — la chaîne le DIT, et n'attend pas : le brouillon
-    d'app ne dépend que du manifeste, seule la glu attendra la brique ;
+    d'app ne dépend que du manifeste, seule la glu attendra la brique. Ce que l'app NÉE requiert et que
+    WAMA connaît déjà, lui, s'installe, et la route de ses modèles est menée (`app_sandbox create
+    --owner`, 2026-12-04) ;
   - le rôle `integrator` : il ne juge que des manifestes `model` (`run_integrator.py`) — le
     catalogue d'apps est montré au rôle `app`, qui dit dans `concerns` si une app existante fait déjà
     le besoin ;

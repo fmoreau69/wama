@@ -343,7 +343,8 @@ def settings_from_schema(instance, schema, *, skip=(), carrier=None):
     l'option choisie, une durée en horloge, un nombre avec son unité ; une case cochée reste `True`
     (le volet écrit « Oui » en regard de son libellé)."""
     from wama.common.utils.card_chips import display_value
-    from wama.common.utils.param_schema import EMPTY_IS_NONE_TYPES, _show_if_met, empty_choice_label
+    from wama.common.utils.param_schema import (EMPTY_IS_NONE_TYPES, _show_if_met, empty_choice_label,
+                                                unserved_settings)
 
     def read(name):
         value = carrier.get(name) if carrier is not None else None
@@ -367,7 +368,7 @@ def settings_from_schema(instance, schema, *, skip=(), carrier=None):
         return kept['settings']
 
     out = {}
-    excluded = set(skip) | set(RENDERED_BY_BACKBONE)
+    excluded = set(skip) | set(RENDERED_BY_BACKBONE) | set(unserved_settings(instance, schema, carrier))
     names = {(p if isinstance(p, dict) else p.to_dict()).get('name') for p in schema}
     for p in schema:
         field = p if isinstance(p, dict) else p.to_dict()

@@ -1279,6 +1279,28 @@ class Command(BaseCommand):
             f'App {label} créée DE ZÉRO : /{label}/ (dev-only) — {total} trou(s) de glu à '
             f'confier au rôle codegen{" ; " + " ; ".join(details) if details else ""}. '
             '⚠ Redémarrer gunicorn/workers pour la servir.'))
+        self._ask_for_what_it_requires(label, manifest, owner)
+
+    def _ask_for_what_it_requires(self, label: str, manifest: dict, owner: str):
+        """L'app née HÉRITE de la route de ses modèles et de ses librairies (2026-12-04) : pour le
+        compte qui l'a demandée, ce qu'elle requiert s'installe et sa route est menée. Sans demandeur
+        (un essai de génération), rien ne part : ce qui manque est dit. Jamais un échec de naissance."""
+        from django.contrib.auth import get_user_model
+
+        from wama.model_manager.services.model_installer import (install_requirements,
+                                                                 requirements_left,
+                                                                 requirements_said)
+        requires = manifest.get('requires') or []
+        user = get_user_model().objects.filter(username=owner).first() if owner else None
+        try:
+            lines = (requirements_said(install_requirements(label, apply=True, requires=requires,
+                                                            user=user)) if user is not None
+                     else [f"{left['kind']} {left['key']} : {left['next_step']}"
+                           for left in requirements_left(requires)])
+        except Exception as exc:
+            lines = [f'ce que {label} requiert ne se lit pas : {type(exc).__name__}: {exc}']
+        for text in lines:
+            self.stdout.write(self.style.WARNING(f'  ⏳ {text}'))
 
     # ── glue : APPLIQUER une glu validée (sortie du rôle `codegen`) ────────────
     def _apply_glue(self, label: str, output_path: str, applied_by: str = ''):

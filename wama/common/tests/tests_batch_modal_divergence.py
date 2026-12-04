@@ -49,9 +49,9 @@ var host = {
 var SCHEMA = [{name: 'duration', contexts: ['batch']}, {name: 'quality', contexts: ['batch']},
               {name: 'model'}, {name: 'media_type', type: 'hidden'},
               {name: 'prompt', contexts: ['item']}];
-var seenNames = null, sharedByDaughters = {quality: 'max', model: ''};
+var asked = [], sharedByDaughters = {quality: 'max', model: ''};
 window.WamaInspector = {sharedGearValues: function (group, names) {
-  seenNames = names; return JSON.parse(JSON.stringify(sharedByDaughters)); }};
+  asked.push(names); return JSON.parse(JSON.stringify(sharedByDaughters)); }};
 var GROUP = {};
 """
 
@@ -118,7 +118,9 @@ class BatchModalTest(SimpleTestCase):
 
     def test_only_what_a_batch_can_set_is_asked_of_the_daughters(self):
         ctx = self._open()
-        self.assertEqual(['duration', 'quality', 'model'], json.loads(ctx.eval('JSON.stringify(seenNames)')))
+        settings, unserved = json.loads(ctx.eval('JSON.stringify(asked)'))
+        self.assertEqual(['duration', 'quality', 'model'], settings)
+        self.assertEqual(['unserved'], unserved, 'what they all say they do not serve, not a setting')
 
     def test_a_gesture_on_the_setting_posts_it_for_the_whole_lot(self):
         ctx = self._open()
