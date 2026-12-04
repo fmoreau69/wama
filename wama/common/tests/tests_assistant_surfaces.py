@@ -734,8 +734,36 @@ class WarmUpTest(TestCase):
         from wama.common.services import backend_inventory
         self.assertTrue(callable(backend_inventory.resolvable_entries))
         self.assertEqual([name for name, _ in engine.WARM_UP_STEPS],
-                         ['app_pipelines', 'litellm', 'backend_catalog', 'backend_inventory',
-                          'tools_prompt', 'dev_client'])
+                         ['turn_modules', 'app_pipelines', 'litellm', 'backend_catalog',
+                          'backend_inventory', 'tools_prompt', 'dev_client'])
+
+    def test_a_process_that_lives_for_days_holds_one_state_of_the_code(self):
+        """2026-12-04 : le bot Discord importait la porte d'accord au PREMIER outil, donc telle que le
+        disque la portait ce jour-là, à côté d'un `tool_api` chargé onze heures plus tôt. Dans un
+        processus NEUF : après l'étape, plus rien de ce que le tour importe ne reste à charger."""
+        import subprocess
+        import sys
+        code = (
+            "import django, os, sys; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings'); "
+            "django.setup(); from wama.common.services import assistant_engine as e; "
+            "e._warm_turn_modules(); names = [m for m, _ in e.turn_modules()]; "
+            "print(len(names), [m for m in names if m not in sys.modules], "
+            "'wama.common.services.pending_actions' in sys.modules, 'wama.tool_api' in names, "
+            "'wama.common.services.dev_tools' in sys.modules)")
+        out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                             cwd=str(settings.BASE_DIR), timeout=300)
+        self.assertEqual(0, out.returncode, out.stderr[-800:])
+        count, rest = out.stdout.strip().splitlines()[-1].split(' ', 1)
+        self.assertGreater(int(count), 25)
+        self.assertEqual('[] True True False', rest)
+
+    def test_every_long_lived_process_of_the_assistant_warms_up(self):
+        from pathlib import Path
+        for command in ('wama/gateway/management/commands/run_gateway.py',
+                        'wama/common/management/commands/run_mcp_server.py'):
+            with self.subTest(command=command):
+                self.assertIn('warm_up_in_background(',
+                              (Path(settings.BASE_DIR) / command).read_text(encoding='utf-8'))
 
     def test_the_pipelines_step_loads_the_app_declarations(self):
         """2026-10-26 : la 1ʳᵉ ouverture d'une page par un worker neuf payait 25 s de chargement

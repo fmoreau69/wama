@@ -97,6 +97,11 @@ class Command(BaseCommand):
         attach_dedicated_log('discord', 'gateway-discord.log', level=logging.INFO,
                              fmt='%(asctime)s [%(levelname)s] [%(name)s] %(message)s')
 
+        # Ce processus vit des jours : il charge le code du tour MAINTENANT, jamais au premier message
+        # (2026-12-04, `assistant_engine._warm_turn_modules`) — et la première réponse ne l'attend plus.
+        from wama.common.services.assistant_engine import warm_up_in_background
+        warm_up_in_background(logger, '[gateway/discord] ')
+
         self.stdout.write(self.style.SUCCESS("Connexion à Discord…  (Ctrl+C pour arrêter)"))
         try:
             client.run(bot_token, log_handler=None)   # log_handler=None : garder les logs WAMA

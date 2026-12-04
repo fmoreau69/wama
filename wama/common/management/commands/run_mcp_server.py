@@ -57,6 +57,10 @@ class Command(BaseCommand):
             # (notification relayée dans le fil d'origine — `dev_tools.notify_finished_jobs`).
             from wama.common.services.dev_tools import start_job_watcher
             start_job_watcher()
+        # Le code des outils et de la porte d'accord, chargé au démarrage comme le bot Discord : un
+        # processus qui vit des jours ne doit pas importer un fichier modifié depuis (2026-12-04).
+        from wama.common.services.assistant_engine import warm_up_in_background
+        warm_up_in_background(who=f'[mcp/{surface}] ', only=('turn_modules', 'tools_prompt'))
         host, port = mcp_server.http_address(options['host'], options['port'], surface)
         self.stderr.write(f"Serveur MCP {surface} → http://{host}:{port}{mcp_server.MCP_PATH}")
         uvicorn.run(mcp_server.build_http_app(host, port, surface), host=host, port=port,

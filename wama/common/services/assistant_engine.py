@@ -1029,6 +1029,52 @@ def native_tool_list(user, dev_tools: list = (), names=None) -> list:
 # `post_worker_init`) : le site sert tout de suite, et un tour arrivé pendant le préchauffage
 # attend au pire ce qu'il aurait attendu sans lui (verrou d'import), jamais plus.
 
+#: Le seul module que le tour importe à la demande et qu'un processus de PRODUCTION ne charge pas
+#: d'avance (`ROADMAP §16` : les outils de développement vivent dans leur propre processus).
+_NEVER_PRELOADED = {'wama.common.services.dev_tools'}
+
+
+def turn_modules() -> list:
+    """Les modules de WAMA que le tour et sa porte d'accord importent À LA DEMANDE (dans une fonction),
+    lus dans leur code : une liste tenue à la main aurait oublié le prochain."""
+    import ast
+    import importlib.util
+
+    from wama.common.services import pending_actions
+    names = {}
+    for path in (__file__, pending_actions.__file__):
+        with open(path, encoding='utf-8') as source:
+            tree = ast.parse(source.read())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            module = importlib.util.resolve_name('.' * node.level + (node.module or ''), __package__)
+            if module.split('.')[0] == 'wama' and module not in _NEVER_PRELOADED:
+                names.setdefault(module, set()).update(alias.name for alias in node.names)
+    return sorted(names.items())
+
+
+def _warm_turn_modules():
+    # UN SEUL ÉTAT DU CODE par processus (2026-12-04). Un module importé au premier besoin se lit sur le
+    # disque de CE moment-là : le bot Discord, lancé à 01:58, a chargé à 12:55 un `pending_actions`
+    # modifié entre-temps, à côté de son ancien `tool_api` → « Une erreur interne est survenue » à
+    # chaque outil (et déjà le 03/12 à 17:44). Chargés ensemble au démarrage, ils s'accordent.
+    import importlib
+    import pkgutil
+    failed = []
+    for module, names in turn_modules():
+        try:
+            loaded = importlib.import_module(module)
+            inside = {m.name for m in pkgutil.iter_modules(getattr(loaded, '__path__', []))}
+            for name in names & inside:
+                if f'{module}.{name}' not in _NEVER_PRELOADED:
+                    importlib.import_module(f'{module}.{name}')
+        except Exception as e:
+            failed.append(f'{module} ({e})')
+    if failed:
+        raise ImportError(' ; '.join(failed))
+
+
 def _warm_app_pipelines():
     # Les PIPELINES déclarés des apps (`process_pipeline._load_declarations`) : toute page d'app
     # (bande des process) et toute surface d'édition les lisent, l'assistant aussi (nœuds du
@@ -1074,9 +1120,10 @@ def _warm_dev_client():
 
 
 #: Étapes du préchauffage, dans l'ordre du gain mesuré. Ajouter un cache de processus que le
-#: premier tour remplit = ajouter une ligne ici. Les pipelines d'abord : chaque PAGE d'app les
-#: lit, quand un tour d'assistant est plus rare.
+#: premier tour remplit = ajouter une ligne ici. Les modules du tour d'abord (un seul état du code),
+#: puis les pipelines : chaque PAGE d'app les lit, quand un tour d'assistant est plus rare.
 WARM_UP_STEPS = (
+    ('turn_modules', _warm_turn_modules),
     ('app_pipelines', _warm_app_pipelines),
     ('litellm', _warm_litellm),
     ('backend_catalog', _warm_backend_catalog),
@@ -1086,7 +1133,22 @@ WARM_UP_STEPS = (
 )
 
 
-def warm_up() -> dict:
+def warm_up_in_background(log=logger, who: str = '', only=None) -> None:
+    """`warm_up` dans un fil démon, dit au journal — pour un processus qui sert tout de suite (bot
+    Discord, serveurs MCP) ; `only` : les seules étapes utiles à celui-ci. Le worker web a son propre
+    fil (`gunicorn_conf.py`) : il ne doit pas importer ce module avant d'avoir rendu la main."""
+    import threading
+
+    def warm():
+        from django.db import connections
+        try:
+            log.info('%sassistant préchauffé : %s', who, warm_up(only))
+        finally:
+            connections.close_all()                 # celle de CE fil : personne d'autre ne la rendrait
+    threading.Thread(target=warm, name='wama-assistant-warm-up', daemon=True).start()
+
+
+def warm_up(only=None) -> dict:
     """Remplit les caches de processus du tour d'assistant — `{étape: secondes | 'erreur : …'}`.
 
     Ne lève JAMAIS : un préchauffage qui échoue laisse le premier tour payer comme avant, il ne
@@ -1097,6 +1159,8 @@ def warm_up() -> dict:
     import time
     summary = {}
     for name, step in WARM_UP_STEPS:
+        if only and name not in only:
+            continue
         started = time.monotonic()
         try:
             step()
@@ -3161,7 +3225,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             # lit `status: queued` comme « c'est parti » et annonce une tâche qui dort.
             try:
                 from wama.tool_api import relay_next_step
-                tool_result = relay_next_step(tool_name, tool_result)
+                tool_result = relay_next_step(tool_name, tool_result, tool_args)
             except Exception:
                 logger.debug("[ai_chat] relais de l'étape suivante impossible", exc_info=True)
 

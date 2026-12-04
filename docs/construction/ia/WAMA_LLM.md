@@ -925,6 +925,14 @@ worker et non dans le maître : Django n'y est pas chargé, et l'ouverture du po
 retardée de 20 s à chaque relance. Gardes : `tests_assistant_surfaces.WarmUpTest`.
 ⚠ Le profil a montré que le poste n'était pas le seul import : le premier tirage « auto »
 importe TOUS les modules de backends (index du catalogue) — un coût de processus, pas de tour.
+✅ **2026-12-04 — le bot Discord et les deux serveurs MCP préchauffent aussi, et l'étape `turn_modules`
+passe en tête** : elle charge d'un coup les modules que le tour importait à la demande (lus dans son
+code, `turn_modules()` ; 19 sur 35 restaient à charger dans un processus neuf). Vécu : le bot, lancé à
+01:58, a importé à 12:55 une porte d'accord modifiée entre-temps à côté de son ancien `tool_api` —
+« Une erreur interne est survenue » à chaque outil, jusqu'à la relance (déjà le 03/12 à 17:44). Un
+processus qui vit des jours tient désormais UN état du code ; une modification attend sa relance. ⚠ Ce
+que les OUTILS importent à leur tour (`tool_api`, une centaine de modules d'apps) n'est pas chargé
+d'avance : là, un écart de version fait échouer l'outil, pas l'échange.
 ✅ **2026-10-26 — les PIPELINES des apps entrent au préchauffage, en tête** (étape `app_pipelines`,
 `process_pipeline._load_declarations`). Plainte de Fabien : la correction d'une transcription
 « charge mais ne s'affiche jamais ». Mesuré : la 1ʳᵉ demande de ses données par un worker neuf
