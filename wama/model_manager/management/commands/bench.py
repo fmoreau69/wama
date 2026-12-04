@@ -33,6 +33,11 @@ facteur du modele, agrandie, puis comparee a l'original (LPIPS, plus bas = mieux
 range (`ResultEvaluation`) ; la vitesse va dans la boucle d'ETA (secondes par megapixel).
     python manage.py bench --task upscale --benchmark upscale_div2k_val_v1 --record
 
+`denoise` (2026-12-04) : le meme geste pour les debruiteurs d'image — l'image nette recoit un bruit
+CONNU (`bench.DENOISE_SIGMA`, le meme pour chaque modele), le modele la restaure, LPIPS contre
+l'original. La mesure departage ceux que le selecteur tire par leur tache.
+    python manage.py bench --task denoise --benchmark upscale_div2k_val_v1 --record
+
 `depth-order` (2026-12-01) : l'ORDRE en profondeur des modeles de profondeur installes — de deux
 visages annotes d'une meme image dont l'un est nettement plus grand, le plus grand est le plus
 proche (`bench.DEPTH_ORDER_PROTOCOL`). `--record` range la part de paires mal classees, image par
@@ -77,10 +82,10 @@ class Command(BaseCommand):
                             help="Generation de texte : passes mesurees par modele (defaut 3, "
                                  "apres une passe de chauffe non comptee).")
         parser.add_argument('--record', action='store_true',
-                            help="detect-recall / detect-boxes / upscale / depth-order / depth-metric : "
+                            help="detect-recall / detect-boxes / upscale / denoise / depth-order / depth-metric : "
                                  "range chaque mesure (ResultEvaluation).")
         parser.add_argument('--limit', type=int, default=0,
-                            help="detect-boxes / upscale : echantillon regulier de N images (0 = tout "
+                            help="detect-boxes / upscale / denoise : echantillon regulier de N images (0 = tout "
                                  "le jeu) ; "
                                  "detect-speed : idem, 0 = SPEED_SAMPLE images ; "
                                  "depth-order : 0 = DEPTH_ORDER_SAMPLE images ; "
@@ -140,7 +145,7 @@ class Command(BaseCommand):
         def _order(x):
             if generation:
                 return (x['error'] is not None, -(x.get('tokens_per_s') or 0))
-            if task == 'upscale':                       # LPIPS : plus bas = mieux, par facteur
+            if task in ('upscale', 'denoise'):          # LPIPS : plus bas = mieux, par facteur
                 return (x['error'] is not None, x.get('scale') or 0, x.get('lpips') or 9)
             if task == 'depth-order':
                 return (x['error'] is not None, -(x.get('ordered') or 0))
@@ -164,7 +169,7 @@ class Command(BaseCommand):
                 line += (f" {str(m.get('tokens_per_s') or '—'):>9s} "
                           f"{str(m.get('prefill_ms')) + ' ms':>9s} "
                           f"{(str(load) + ' s') if load else 'résid.':>7s}")
-            if task == 'upscale':
+            if task in ('upscale', 'denoise'):
                 line += f"  ×{m.get('scale')}  LPIPS {m.get('lpips')}  {m.get('ms_per_frame')} ms/img"
             elif task == 'detect-speed':
                 line += f"  {m.get('ms_per_frame')} ms/img (temps propre)"

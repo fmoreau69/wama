@@ -48,7 +48,7 @@ def apply_cross_app_options(job, output_path: str, console, progress, ensure_mod
         return
 
     if job.media_type == 'image':
-        _enhance_image(xa, output_path, console, progress, job=job)
+        _enhance_image(xa, output_path, console, progress, job=job, ensure_model=ensure_model)
     elif job.media_type == 'audio':
         _enhance_audio_file(job, xa, output_path, console, progress, ensure_model)
     elif job.media_type == 'video':
@@ -62,33 +62,36 @@ def _ensure_denoiser(ensure_model) -> None:
         ensure_model(DEEPFILTERNET_KEY)
 
 
-def _enhance_image(xa, output_path, console, progress, job=None):
+def _enhance_image(xa, output_path, console, progress, job=None, ensure_model=None):
     """Upscale et/ou débruitage IA (ONNX) : l'agrandissement par la brique COMMUNE de sortie
-    (upscaler tiré du catalogue), le débruitage seul par l'IRCNN."""
-    from wama.common.backends.ai_upscaler import IMAGE_DENOISER_KEY, upscale_image_file
+    (upscaler tiré du catalogue), le débruiteur tiré par sa tâche (`image_denoiser`, 2026-12-04),
+    demandé à la route avant d'être chargé."""
+    from wama.common.backends.ai_upscaler import image_denoiser, upscale_image_file
     from wama.common.utils.output_formats import upscale_factor, upscale_output_image
 
     factor = xa.get('upscale') or ''
+    denoiser = image_denoiser(item=job, app_id='converter') if xa.get('denoise') else ''
+    if denoiser and ensure_model is not None:
+        ensure_model(denoiser)
     if upscale_factor(factor) > 1:
         console(f"Post-traitement IA : upscaling {factor}"
-                f"{' + débruitage' if xa.get('denoise') else ''}…")
+                f"{f' + débruitage ({denoiser})' if denoiser else ''}…")
         w, h = upscale_output_image(
-            output_path, factor, item=job, app_id='converter', denoise=bool(xa.get('denoise')),
+            output_path, factor, item=job, app_id='converter', denoise=denoiser,
             progress_callback=lambda p: progress(90 + int(p * 0.08)))
         console(f"Post-traitement IA terminé : {w}×{h}")
         return
-    if not xa.get('denoise'):
+    if not denoiser:
         return
-    model = IMAGE_DENOISER_KEY           # débruitage pur ×1 (débruitage coché SANS agrandissement)
-    denoise = False                # le modèle choisi EST le débruiteur
-    console(f"Post-traitement IA : débruitage ({model})…")
+    # Débruitage coché SANS agrandissement : le modèle passé EST le débruiteur (×1).
+    console(f"Post-traitement IA : débruitage ({denoiser})…")
 
     suffix = os.path.splitext(output_path)[1] or '.png'
     fd, tmp = tempfile.mkstemp(prefix='wama_xa_', suffix=suffix)
     os.close(fd)
     try:
         w, h = upscale_image_file(
-            output_path, tmp, model_name=model, denoise=denoise,
+            output_path, tmp, model_name=denoiser,
             progress_callback=lambda p: progress(90 + int(p * 0.08)))
         os.replace(tmp, output_path)
         console(f"Post-traitement IA terminé : {w}×{h}")

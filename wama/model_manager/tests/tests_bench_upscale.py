@@ -104,6 +104,46 @@ class UpscaleBenchTest(TestCase):
         self.model.save(update_fields=['capabilities'])
         self.assertIn('scale', self._run()['error'])
 
+    def test_a_denoiser_is_measured_on_the_same_known_noise_whatever_the_model(self):
+        """2026-12-04: what separates the denoisers the selector draws by their task. One that
+        returns its input scores the noise itself; one that restores scores less."""
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        received = []
+
+        class Untouched(_ResizeUpscaler):
+            def upscale_image(self, image, blend_factor=0.0):
+                received.append(image.copy())
+                return image
+
+        class Blurred(Untouched):
+            def upscale_image(self, image, blend_factor=0.0):
+                import cv2
+                return cv2.blur(image, (5, 5))
+
+        flat = np.full((50, 66, 3), 128, dtype=np.uint8)
+        import cv2
+        for name in ('a.png', 'b.png'):
+            cv2.imwrite(os.path.join(self.folder, 'images', name), flat)
+        self.model.capabilities = {'task': 'denoise', 'scale': 1}
+        self.model.save(update_fields=['capabilities'])
+
+        def run(upscaler, **options):
+            with mock.patch('wama.common.backends.manager.backend_for_key', return_value=upscaler), \
+                    mock.patch.object(bench, '_quality_metric', return_value=_MeanAbsMetric()), \
+                    mock.patch('wama.common.services.resource_governor.gpu_safe_mode',
+                               return_value=False):
+                return bench.run_bench('denoise', self.sample, **options)[0]
+
+        noise, restored = run(Untouched, record=True), run(Blurred)
+        self.assertIsNone(noise['error'])
+        self.assertGreater(noise['lpips'], 2 * restored['lpips'])
+        row = ResultEvaluation.objects.get(object_type=bench.DENOISE_OBJECT)
+        self.assertEqual('gaussian25_v1', row.protocol)
+        first, again = received[1], received[:]        # the warm-up is the first image too
+        run(Untouched)
+        np.testing.assert_array_equal(first, received[len(again) + 1])
+
     def test_a_sample_is_another_population_than_the_whole_set(self):
         from wama.common.models import ResultEvaluation
         self._run(record=True)

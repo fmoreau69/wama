@@ -174,12 +174,11 @@ class CatalogueKeysTest(TestCase):
         with mock.patch('wama.common.backends.manager.backend_for_key',
                         side_effect=lambda key: FakeUpscaler if key in (
                             'enhancer:IRCNN_Mx1', SWIN2SR_KEY) else None) as resolve:
-            from wama.common.backends.ai_upscaler import IMAGE_DENOISER_KEY, upscaler_for_key
+            from wama.common.backends.ai_upscaler import upscaler_for_key
             upscaler_for_key(SWIN2SR_KEY)
             upscaler_for_key('IRCNN_Mx1')                    # a bare id of before the keys
             with self.assertRaises(RuntimeError):
                 upscaler_for_key('enhancer:unknown')
-            self.assertEqual('enhancer:IRCNN_Mx1', IMAGE_DENOISER_KEY, 'the denoise pass, declared once')
         self.assertEqual([SWIN2SR_KEY, 'enhancer:IRCNN_Mx1', 'enhancer:unknown'],
                          [c.args[0] for c in resolve.call_args_list])
         self.assertEqual(['onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX',
@@ -188,7 +187,8 @@ class CatalogueKeysTest(TestCase):
     def test_an_image_upscaled_without_a_factory_takes_its_class_from_the_catalogue(self):
         """The converter's denoise-only pass calls the brick WITHOUT a factory : it built
         `AIUpscaler` directly. Its default is the catalogue door, and the denoise pass goes
-        through the same door whatever factory the caller gave."""
+        through the same door whatever factory the caller gave — with the key the glue drew, or
+        the one drawn here when the caller only says « denoise »."""
         import tempfile
 
         import cv2
@@ -211,13 +211,13 @@ class CatalogueKeysTest(TestCase):
             source, target = os.path.join(root, 'in.png'), os.path.join(root, 'out.png')
             cv2.imwrite(source, np.zeros((4, 4, 3), dtype='uint8'))
             with mock.patch.object(ai_upscaler, 'upscaler_for_key',
-                                   side_effect=lambda model, tile_size=0: Same(model)):
+                                   side_effect=lambda model, tile_size=0: Same(model)), \
+                    mock.patch.object(ai_upscaler, 'image_denoiser', return_value='drawn'):
                 ai_upscaler.upscale_image_file(source, target, model_name='enhancer:BSRGANx2',
-                                               denoise=True)
+                                               denoise='given:key')
                 ai_upscaler.upscale_image_file(source, target, model_name='given', denoise=True,
                                                factory=lambda name: Same('factory:' + name))
-        self.assertEqual([ai_upscaler.IMAGE_DENOISER_KEY, 'enhancer:BSRGANx2',
-                          ai_upscaler.IMAGE_DENOISER_KEY, 'factory:given'], built)
+        self.assertEqual(['given:key', 'enhancer:BSRGANx2', 'drawn', 'factory:given'], built)
 
     def test_the_eta_keeps_learning_under_the_identifier(self):
         from wama.enhancer.tasks import enhancer_eta_key_size
@@ -701,6 +701,36 @@ class GlueTest(TestCase):
         self.assertEqual(res['eta'][0], 'enhancer:img:RealESRGANx4:x4')
         self.assertTrue(any('Auto' in line for line in ctx.lines))
         self.assertEqual(max(ctx.progress_values), 95)
+
+    def test_the_denoiser_of_an_image_is_asked_from_the_route_and_handed_over(self):
+        """2026-12-04: the route drew nothing and loaded a NAMED denoiser the skeleton never knew.
+        A video has no denoising pass: nothing is drawn for it."""
+        from wama.enhancer import tasks
+        for nature, expected in (('image', 'enhancer:drawn'), ('video', '')):
+            with self.subTest(nature=nature), override_settings(MEDIA_ROOT=self.tmp):
+                e = Enhancement.objects.create(user=self.user, media_type=nature, denoise=True,
+                                               ai_model='enhancer:RealESRGANx4', upscale_factor=4)
+                e.input_file.save('photo.png', ContentFile(b'0' * 16), save=True)
+                seen = {}
+
+                def fake_route(input_path, output_path, output_format=None, options=None, **_):
+                    seen.update(options)
+                    open(output_path, 'wb').close()
+                    return {}
+
+                ctx = _Ctx(e)
+                asked = mock.patch.object(ctx, 'ensure_model', create=True)
+                with asked as ensure, \
+                        mock.patch(f'wama.enhancer.backends.media_backend.enhance_{nature}',
+                                   fake_route), \
+                        mock.patch('wama.common.backends.ai_upscaler.image_denoiser',
+                                   return_value='enhancer:drawn'):
+                    res = tasks._enhance_media(e, ctx)
+                self.assertEqual(expected, seen['denoise'])
+                self.assertEqual([expected] if expected else [],
+                                 [c.args[0] for c in ensure.call_args_list])
+                self.assertEqual(['enhancer:RealESRGANx4'] + ([expected] if expected else []),
+                                 res['models'])
 
     def test_the_audio_glue_declines_the_nfe_from_the_slider_when_the_engine_was_auto(self):
         from wama.enhancer import tasks

@@ -271,7 +271,7 @@ def upscale_factor(value) -> int:
         return 0
 
 
-def upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise: bool = False,
+def upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise='',
                          progress_callback=None) -> tuple:
     """Agrandit l'image `path` EN PLACE par un upscaler TIRÉ du catalogue ; rend `(largeur,
     hauteur)`. Lève si aucun upscaler ne rend ce facteur : l'agrandissement a été DEMANDÉ, un
@@ -281,7 +281,9 @@ def upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise: 
     `scale` = facteur) filtrent, le curseur qualité de l'item classe (`resolve_model_choice`),
     la classe se dérive du moteur déclaré (`backend_for_key`). ⚠ Le contrat d'appel est celui
     des upscalers ONNX du substrat (`AIUpscaler(model_name=…)`), le seul que le catalogue
-    serve aujourd'hui pour cette tâche."""
+    serve aujourd'hui pour cette tâche.
+
+    `denoise` : la clé du débruiteur passé avant (`ai_upscaler.image_denoiser`), vide = aucun."""
     import os
     import tempfile
 

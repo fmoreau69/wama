@@ -439,14 +439,21 @@ class AIUpscaler(BaseModelBackend):
             self.session = None
 
 
-#: Le débruiteur de la passe « débruitage » d'une image (avant un agrandissement, ou seule) — une
-#: CLÉ de catalogue, déclarée UNE fois. Elle était écrite deux fois en identifiant nu
-#: (`upscale_image_file`, le converter). ⏳ Décision ouverte (2026-12-03) : la TIRER du catalogue
-#: par sa tâche (`denoise`) comme l'agrandisseur de sortie l'est par son facteur — mesuré, le
-#: sélecteur tirerait un autre modèle que celui-ci à tout curseur, sans qu'aucun des trois
-#: candidats ne porte de mesure de qualité : ce changement de résultat ne se fait pas en silence.
-#: (`IMAGE_…` : le transcriber nomme déjà `DENOISER_KEY` son débruiteur AUDIO, DeepFilterNet.)
+#: Le débruiteur d'image de REPLI : celui que la route installe quand aucun n'est installé — une CLÉ
+#: de catalogue, déclarée une fois. (`IMAGE_…` : le transcriber nomme déjà `DENOISER_KEY` son
+#: débruiteur AUDIO, DeepFilterNet.)
 IMAGE_DENOISER_KEY = 'enhancer:IRCNN_Mx1'
+
+
+def image_denoiser(item=None, app_id=None) -> str:
+    """Clé de catalogue du débruiteur de la passe « débruitage » d'une image (avant un
+    agrandissement, ou seule) : TIRÉ par sa tâche parmi les installés, selon le curseur de la card
+    `item`, comme l'agrandisseur de sortie l'est par son facteur. Décision de Fabien, 2026-12-04 —
+    il était nommé en dur ; ce qui départage les candidats est la mesure du banc (`bench --task
+    denoise`). La glu demande cette clé à la route (`ctx.ensure_model`) avant de la passer."""
+    from wama.common.utils.auto_model import model_for_task
+    return (model_for_task('denoise', item=item, app_id=app_id, model_type='upscaling')
+            or IMAGE_DENOISER_KEY)
 
 
 def upscaler_for_key(model: str, tile_size: int = 0):
@@ -475,7 +482,7 @@ def upscale_image_file(
     input_path: str,
     output_path: str,
     model_name: str = 'RealESR_Gx4',
-    denoise: bool = False,
+    denoise='',
     blend_factor: float = 0.0,
     progress_callback=None,
     factory=None,
@@ -487,7 +494,8 @@ def upscale_image_file(
         input_path: Path to input image
         output_path: Path to save output image
         model_name: AI model to use
-        denoise: Apply denoising before upscaling
+        denoise: clé du débruiteur passé AVANT l'agrandissement (`image_denoiser(item)`, que la glu
+                 tire et demande à la route) ; True = tiré ici, sans card ; vide = aucun
         blend_factor: Blend factor with original
         progress_callback: Optional callback(progress_percent)
         factory: callable(model_name) -> upscaler, pour un appelant qui a DÉJÀ résolu la
@@ -511,8 +519,9 @@ def upscale_image_file(
 
     # Apply denoising if requested
     if denoise:
-        logger.info("Applying denoising")
-        denoiser = upscaler_for_key(IMAGE_DENOISER_KEY)
+        denoiser_key = denoise if isinstance(denoise, str) else image_denoiser()
+        logger.info("Applying denoising with %s", denoiser_key)
+        denoiser = upscaler_for_key(denoiser_key)
         image = denoiser.upscale_image(image)
         denoiser.close()
 

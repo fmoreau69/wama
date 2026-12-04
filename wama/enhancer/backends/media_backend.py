@@ -27,7 +27,7 @@ def _model_of(options: dict) -> str:
 def enhance_image(input_path: str, output_path: str, output_format=None, options=None,
                   progress_callback=None) -> dict:
     """Upscale (et débruitage optionnel) d'UNE image. Options : `ai_model` (résolu),
-    `denoise` (passe IRCNN avant), `blend_factor` (0 = tout IA, 1 = original).
+    `denoise` (la clé du débruiteur passé avant, que la glu a tirée ; vide = aucun), `blend_factor` (0 = tout IA, 1 = original).
     Écrit `output_path` (même format que l'entrée) ; rend {'width', 'height'}."""
     from wama.common.backends.ai_upscaler import upscale_image_file
     opts = dict(options or {})
@@ -36,7 +36,7 @@ def enhance_image(input_path: str, output_path: str, output_format=None, options
         input_path=input_path,
         output_path=output_path,
         model_name=_model_of(opts),
-        denoise=bool(opts.get('denoise')),
+        denoise=opts.get('denoise') or '',
         blend_factor=float(opts.get('blend_factor') or 0.0),
         progress_callback=progress_callback,
     )

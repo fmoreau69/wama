@@ -758,6 +758,13 @@ def _bench_speed(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
 UPSCALE_PROTOCOL = 'bicubic_x{scale}_v1'
 UPSCALE_OBJECT = 'UpscaleBench'
 UPSCALE_METRIC = 'lpips'
+# Le DÉBRUITAGE se mesure par le même geste (2026-12-04) : l'image nette reçoit un bruit CONNU, le
+# modèle (facteur 1) la restaure, et sa sortie se compare à l'original. C'est ce qui départage les
+# débruiteurs que le sélecteur tire par leur tâche (`ai_upscaler.image_denoiser`). Le bruit est tiré
+# du NOM de l'image : chaque modèle restaure exactement la même.
+DENOISE_SIGMA = 25
+DENOISE_PROTOCOL = 'gaussian{sigma}_v1'
+DENOISE_OBJECT = 'DenoiseBench'
 #: Unité de la vitesse d'un agrandisseur : un mégapixel d'ENTRÉE.
 MEGAPIXEL_UNIT = 'megapixel'
 #: Extensions lues comme images d'une référence « dossier d'images » — celles des jeux publiés
@@ -819,9 +826,20 @@ def _quality_metric():
     return metric
 
 
+def noisy(image, name: str, sigma: int = DENOISE_SIGMA):
+    """`image` avec un bruit gaussien d'écart-type `sigma` (sur 255), le même à chaque appel pour
+    un même nom d'image."""
+    import zlib
+
+    import numpy as np
+    rng = np.random.default_rng(zlib.crc32(name.encode('utf-8')))
+    return np.clip(image + rng.normal(0, sigma, image.shape), 0, 255).round().astype(image.dtype)
+
+
 def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
                    **_) -> dict:
-    """LPIPS d'UN agrandisseur sur une référence d'images nettes, réduites de SON facteur."""
+    """LPIPS d'UN modèle de restauration d'image sur une référence d'images nettes : un agrandisseur
+    reçoit l'image réduite de SON facteur, un débruiteur l'image bruitée (`noisy`)."""
     import hashlib
 
     import cv2
@@ -832,16 +850,20 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
     from wama.model_manager.services.eta_estimator import record_run
 
     if gpu_safe_mode():
-        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un agrandisseur refusé")
-    scale = int((entry.capabilities or {}).get('scale') or 0)
-    if scale < 2:
+        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement du modèle refusé")
+    denoising = (entry.capabilities or {}).get('task') == ModelTask.DENOISE.value
+    scale = 1 if denoising else int((entry.capabilities or {}).get('scale') or 0)
+    if scale < 2 and not denoising:
         raise ValueError(f"capacité `scale` absente ou < 2 ({scale}) : rien à agrandir")
+    object_type = DENOISE_OBJECT if denoising else UPSCALE_OBJECT
+    protocol = (DENOISE_PROTOCOL.format(sigma=DENOISE_SIGMA) if denoising
+                else UPSCALE_PROTOCOL.format(scale=scale))
     backend_class = backend_for_key(entry.model_key)
     if backend_class is None:
         raise RuntimeError(f"{entry.model_key} : aucun backend résolu depuis le catalogue")
     ref = read_image_reference(sample)
     if record:
-        keep_other_set(entry, UPSCALE_OBJECT, UPSCALE_METRIC, ref.get('name'))
+        keep_other_set(entry, object_type, UPSCALE_METRIC, ref.get('name'))
     entries = _sampled(ref['entries'], limit)
     metric = _quality_metric()
     upscaler = backend_class(model_name=backend_model_id(entry.model_key))
@@ -853,7 +875,8 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
                 raise ValueError(f"image illisible : {name}")
             h, w = (hr.shape[0] // scale) * scale, (hr.shape[1] // scale) * scale
             hr = hr[:h, :w]
-            lr = cv2.resize(hr, (w // scale, h // scale), interpolation=cv2.INTER_CUBIC)
+            lr = (noisy(hr, name) if denoising else
+                  cv2.resize(hr, (w // scale, h // scale), interpolation=cv2.INTER_CUBIC))
             if warm:                      # chauffe : chargement de la session, non comptée
                 upscaler.upscale_image(lr)
                 warm = False
@@ -879,9 +902,9 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
             digest.update(f.read())
         digest.update('\n'.join(entries).encode('utf-8'))
         ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=UPSCALE_OBJECT, object_id=entry.pk, metric=UPSCALE_METRIC,
+            app=RECALL_APP, object_type=object_type, object_id=entry.pk, metric=UPSCALE_METRIC,
             defaults={'model_key': entry.model_key, 'value': mean, 'direction': metric.direction,
-                      'protocol': UPSCALE_PROTOCOL.format(scale=scale),
+                      'protocol': protocol,
                       'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(sample),
                       'detail': {'errors': round(total, 4), 'reference_length': count,
@@ -1232,8 +1255,10 @@ PROTOCOLS: dict[str, Callable] = {
     'detect-boxes': _bench_boxes,
     # Le temps propre seul, sur la référence d'un banc « vraies boîtes » — cf. `_bench_speed`.
     'detect-speed': _bench_speed,
-    # Agrandissement par construction (LPIPS contre l'original) — cf. `_bench_upscale`.
+    # Agrandissement et débruitage par construction (LPIPS contre l'original) — cf.
+    # `_bench_upscale`.
     ModelTask.UPSCALE.value: _bench_upscale,
+    ModelTask.DENOISE.value: _bench_upscale,
     # L'ORDRE en profondeur, arbitre = taille de visages annotés — cf. `_bench_depth_order`.
     'depth-order': _bench_depth_order,
     # Les MÈTRES, arbitre = une profondeur mesurée (laser, lidar) — cf. `_bench_depth_metric`.
@@ -1247,13 +1272,14 @@ CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidat
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
-             'depth-order', 'depth-metric')
-SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, 'depth-order', 'depth-metric')
+             ModelTask.DENOISE.value, 'depth-order', 'depth-metric')
+SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
+            'depth-order', 'depth-metric')
 #: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
 #: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
 #: mesure, mais sans vérité : `RECORDING` ne le dit pas).
-GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, 'depth-order',
-                'depth-metric')
+GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
+                'depth-order', 'depth-metric')
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 

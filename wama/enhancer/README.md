@@ -23,7 +23,8 @@ Elle exploite la librairie **[QualityScaler](https://github.com/Djdefrag/Quality
   (`ROUTE §F4b`, bloc du 14/10). Le curseur classe sur une mesure WAMA : le banc par construction
   `manage.py bench --task upscale --benchmark upscale_div2k_val_v1 --record` (DIV2K val, LPIPS —
   `WAMA_QUALITE §3`), relu au tri (étage 3) ; la vitesse mesurée y sert de coût. Un agrandisseur
-  installé ensuite n'entre dans le classement qu'une fois passé au banc.
+  installé ensuite n'entre dans le classement qu'une fois passé au banc. Le débruiteur suit la même
+  route (`--task denoise`, 2026-12-04).
 
 ## ✨ Fonctionnalités
 
@@ -308,7 +309,9 @@ celery -A wama worker -l info --pool=solo
 - **Anime** : `RealESR_Animex4`
 - **Qualité Max** : `RealESRGANx4` (lent mais excellent)
 - **Léger** : `BSRGANx2` ou `BSRGANx4`
-- **Photos bruitées** : Activer le débruitage avec `IRCNN_Mx1`
+- **Photos bruitées** : activer le débruitage. Son modèle est tiré par sa tâche, au curseur de la card
+  (2026-12-04, `ai_upscaler.image_denoiser`) : IRCNN par défaut, GaterV3 vers « Qualité » — deux fois
+  plus fidèle au banc, une vingtaine de fois plus lent. ⚠ Sans effet sur une vidéo.
 
 ## ⚙️ Configuration Avancée
 

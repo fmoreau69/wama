@@ -217,6 +217,33 @@ class TheDenoiserIsAskedFromTheRouteTest(SimpleTestCase):
         from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
         self.assertEqual([DEEPFILTERNET_KEY, 'denoise'], self._apply({'audio_enhance': True}))
 
+    def test_the_image_denoiser_drawn_by_its_task_is_asked_then_loaded(self):
+        """2026-12-04: the image branch loaded a named denoiser without asking the route."""
+        from types import SimpleNamespace
+
+        from wama.converter.utils import cross_app
+        for options, loaded in (({'denoise': True}, 'model_name'),
+                                ({'denoise': True, 'upscale': 'x2'}, 'denoise')):
+            with self.subTest(options=options):
+                calls = []
+                job = SimpleNamespace(media_type='image', cross_app_options=options,
+                                      output_format='png', options={})
+
+                def run(*args, **kwargs):
+                    calls.append(kwargs[loaded])
+                    return 4, 4
+
+                with mock.patch('wama.common.backends.ai_upscaler.image_denoiser',
+                                return_value='enhancer:drawn'), \
+                        mock.patch('wama.common.backends.ai_upscaler.upscale_image_file',
+                                   side_effect=run), \
+                        mock.patch('wama.common.utils.output_formats.upscale_output_image',
+                                   side_effect=run), \
+                        mock.patch.object(cross_app.os, 'replace'):
+                    cross_app.apply_cross_app_options(job, '/x/out.png', lambda *a: None,
+                                                      lambda p: None, ensure_model=calls.append)
+                self.assertEqual(['enhancer:drawn', 'enhancer:drawn'], calls)
+
     def test_counter_proof_nothing_is_asked_when_no_post_processing_is(self):
         self.assertEqual([], self._apply({}))
 

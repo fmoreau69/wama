@@ -174,11 +174,19 @@ def _enhance_media(enhancement, ctx):
         ctx.console(f"[Enhancer] 🧠 Auto → {model} (×{enhancement.upscale_factor}, VRAM libre au "
                     f"lancement, curseur qualité {quality_intent_of(enhancement, 'enhancer')}/100)")
     ctx.console(f"Processing {nature}: {enhancement.get_input_filename()} ({model})")
+    # Le débruiteur d'une image : tiré par sa tâche selon le curseur de la card, demandé à la route
+    # (la route vidéo n'a pas de passe de débruitage).
+    denoiser = ''
+    if enhancement.denoise and nature == 'image':
+        from wama.common.backends.ai_upscaler import image_denoiser
+        denoiser = image_denoiser(item=enhancement, app_id='enhancer')
+        ctx.ensure_model(denoiser)
+        ctx.console(f"[Enhancer] Débruitage : {denoiser}")
     ctx.progress(5)
 
     options = {
         'ai_model': model,
-        'denoise': bool(enhancement.denoise),
+        'denoise': denoiser,
         'blend_factor': float(enhancement.blend_factor or 0.0),
         'tile_size': int(enhancement.tile_size or 0),
     }
@@ -230,7 +238,7 @@ def _enhance_media(enhancement, ctx):
         },
         eta=enhancer_eta_key_size(enhancement, model=model),
         label=output_filename,
-        models=[model])
+        models=[model] + ([denoiser] if denoiser else []))
 
 
 def _partial_frames(enhancement):

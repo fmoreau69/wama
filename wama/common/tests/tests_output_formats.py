@@ -91,11 +91,20 @@ class UpscalerDrawnFromCatalogueTest(TestCase):
 
         with mock.patch('wama.common.backends.manager.backend_for_key', return_value=FakeUpscaler), \
                 mock.patch('wama.common.backends.ai_upscaler.upscale_image_file', fake_run):
-            size = of.upscale_output_image(self.path, 'x4', denoise=True)
+            size = of.upscale_output_image(self.path, 'x4', denoise='enhancer:denoise-x1')
         self.assertEqual((1024, 1024), size)
-        self.assertEqual({'src': self.path, 'model': 'up-x4', 'denoise': True, 'built': 'up-x4'},
+        self.assertEqual({'src': self.path, 'model': 'up-x4', 'denoise': 'enhancer:denoise-x1',
+                          'built': 'up-x4'},
                          seen, 'the catalogue key is handed over as the id the backend knows')
         self.assertEqual(b'upscaled', open(self.path, 'rb').read(), 'replaced IN PLACE')
+
+    def test_the_denoiser_is_drawn_by_its_task_never_named(self):
+        """2026-12-04: `IRCNN_Mx1` was named; an installed denoiser that restores better never
+        served. None installed: the fallback key, which the glue asks the route to install."""
+        from wama.common.backends.ai_upscaler import IMAGE_DENOISER_KEY, image_denoiser
+        self.assertEqual('enhancer:denoise-x1', image_denoiser())
+        AIModel.objects.filter(model_key='enhancer:denoise-x1').update(is_downloaded=False)
+        self.assertEqual(IMAGE_DENOISER_KEY, image_denoiser())
 
 
 class ApplyOutputSettingsTest(SimpleTestCase):
