@@ -41,7 +41,7 @@ Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur (enve
 - **Module** : Contrat de backend de modèle COMMUN à WAMA — extrait de l'app de référence (Transcriber).
 - **API publique** (6) :
   - `class LoadPrecision` — Une précision de CHARGEMENT qu'un moteur sait appliquer à un modèle (`ROADMAP §Gouvernance`,
-  - `unload_live_backends(model_key: Optional[str]=None, exclude_sources=None) -> int` — Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
+  - `unload_live_backends(model_key: Optional[str]=None, exclude_sources=None, *, contract=None, keep=None) -> int` — Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
   - `refresh_live_reservations() -> int` — Rafraîchit le TTL de la ligne de registre de chaque backend résident de CE process.
   - `start_reservation_heartbeat() -> bool` — Lance, UNE fois par process, le battement qui garde vivantes les lignes des résidents.
   - `class BaseModelBackend(ABC)` — Backend de modèle local (chargement/déchargement + traitement).
@@ -497,7 +497,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 ### Banc de comparaison
 
-Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
+Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
@@ -618,10 +618,11 @@ Choisit un ENSEMBLE de modèles couvrant des classes (couverture ou spécialisat
 
 - **Domicile** : `wama/common/services/model_coverage.py`
 - **Module** : Couverture multi-modèles : quelle COMBINAISON de modèles couvre un ensemble de classes.
-- **API publique** (12) :
+- **API publique** (13) :
   - `normaliser_classe(nom: str) -> str` — 'License_Plate' → 'license plate' · 'FACE' → 'face'.
   - `formes_equivalentes(nom: str) -> set` — Toutes les écritures normalisées équivalentes à `nom` (lui-même si aucun alias connu).
   - `canonical_class(name: str) -> str` — Le nom COMMUN d'une classe, quelle que soit son écriture : celui de son groupe d'alias
+  - `class_label(name: str) -> str` — Le nom AFFICHÉ d'une classe (`CLASS_LABELS`), quelle que soit son écriture (`License_Plate`,
   - `canonical_names() -> dict` — `{écriture normalisée: nom commun}` de chaque groupe d'alias — la table que lit un dessin
   - `reads_prompt(m) -> bool` — Le modèle LIT-IL une description (`inputs_required` porte `prompt` : SAM3, LocateAnything) ?
   - `classes_couvertes(m, voulues) -> set` — Accès PUBLIC à l'appariement d'alias : sous-ensemble de `voulues` (vocabulaire de
@@ -1765,7 +1766,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (20) :
+- **API publique** (22) :
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
   - `evaluation_spec(surface: str) -> Optional[EvaluationSpec]`
@@ -2166,9 +2167,10 @@ Un worker publie plusieurs vues du même instant (`publish_partial(variant=, lab
 
 - **Domicile** : `wama/common/utils/preview_utils.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common - Preview Utilities
-- **API publique** (20) :
+- **API publique** (22) :
   - `get_or_create_anonymous_user()` — Get or create the anonymous user.
   - `file_face(url, path=None, name=None)` — Payload d'aperçu d'UN fichier : `{name, url, mime_type}`, plus `content` (le texte
+  - `needs_server_peaks(rel) -> bool` — Un audio de MEDIA (chemin relatif) trop lourd pour que le navigateur en dessine l'onde.
   - `server_peaks(url: str)` — `{peaks, duration}` de l'audio servi à `url` quand il est trop lourd pour le navigateur —
   - `is_work_input(app_name, name) -> bool` — Le fichier `name` (chemin ou URL) peut-il être l'ENTRÉE de la card ? LA règle de la face
   - `work_input_name(app_name, instance) -> str` — Le fichier d'ENTRÉE de la card (relatif à MEDIA_ROOT) : la clé `source_file` de sa spec de
@@ -2257,7 +2259,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (27) :
+- **API publique** (33) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
@@ -2268,27 +2270,33 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `replacing_loaders(engine: str, entry: str) -> str` — Ce qu'un backend appelle À LA PLACE de `entry`, une fonction du moteur vendorisé qui
   - `import_name(name) -> bool` — `name` peut-il être un nom d'IMPORT (`paquet` ou `paquet.sous_module`) ? Un nom de
   - `check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> dict` — Contrôles de FORME d'un module de backend proposé. `ok` = aucune erreur.
+  - `identifier_given_to_component_paths(cls) -> str` — Le nom de l'argument de `load()` que la classe passe TEL QUEL à `component_paths`, ou ''.
   - `simulate_resolution(code: str, *, module: str, engine: str, model_id: str, task: str='') -> dict` — La résolution que l'inventaire fera APRÈS écriture : le vivier réel + cette entrée.
   - `smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: Path) -> dict` — Exécute le backend proposé SUR CPU, sans l'écrire dans le paquet — un essai par CONTRAT
+  - `off_scale_progress(progress) -> list` — Les valeurs qu'un rappel de progression a reçues et qui ne sont PAS un pourcentage (0-100) —
   - `failure_text(error, module: str='', code: str='') -> str` — Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
   - `smoke_speech_clip()` — `(SystemAsset de parole, chemin de sa référence | None)` de l'extrait du smoke, ou
   - `restored_audio_verdict(output_path, asked_path, duration: float) -> dict` — Ce qu'on peut DIRE d'un son restauré sans juger sa qualité (le smoke ne juge jamais une
+  - `duration_mismatch(seconds: float, duration: float) -> str` — Ce qu'il y a à dire d'une sortie qui ne dure pas ce que durait l'entrée — '' dans la
   - `trial_refusal(proposal: dict) -> str` — Pourquoi l'ESSAI de cette proposition interdit de la valider — '' quand il ne l'interdit pas.
   - `restored_under_cut(backend, extract, wanted, module: str='', code: str='') -> dict` — La restauration de `extract` sous la coupe de l'essai (`SMOKE_RESTORE_CUT`) : le verdict de
   - `smoke_score_clip(path, rate: int=22050) -> str` — Écrit la mélodie du smoke dans `path` (WAV) et rend ses NOMS de notes attendus (`CDEF…`).
   - `abc_note_names(abc: str) -> str` — Noms des notes d'un texte ABC, dans l'ordre et sans octave (`C4D4|c2` → `CDC`) — en-têtes,
+  - `separated_verdict(stems, out_dir, duration: float) -> dict` — Ce qu'on peut DIRE de pistes séparées sans juger la séparation : un dictionnaire
   - `smoke_face_image()` — Le chemin d'un PORTRAIT de la médiathèque système (`SystemAsset`, type `avatar` — ceux de
   - `smoke_orientation_page()` — (page droite, page tournée de `SMOKE_ORIENTATION_TURN`) — des lignes de texte dessinées, la
-  - `pending() -> list` — Propositions de backend en attente : `outputs/backend_*.json` au statut PENDING — UNE par
+  - `proposals_by_recency() -> list` — Chaque sortie `backend_*.json` LISIBLE, de la plus récente à la plus ancienne :
+  - `pending(read=None) -> list` — Propositions de backend en attente : `outputs/backend_*.json` au statut PENDING — UNE par
+  - `written_at(name: str) -> str` — L'horodatage qu'une sortie de rôle porte dans son nom (`…_2026-12-03_12-17.json`, ou suivi
   - `applied(model_key: str)` — La proposition de backend VALIDÉE la plus récente pour `model_key` (son contenu), ou None :
-  - `route_written(module: str)` — La proposition VALIDÉE qui a écrit `wama/common/backends/<module>.py` (son nom de fichier),
+  - `route_written(module: str, read=None)` — La proposition VALIDÉE qui a écrit `wama/common/backends/<module>.py` (son nom de fichier),
   - `refusals(name: str) -> list` — Ce que « Valider » refuserait de ce backend proposé MAINTENANT — les contrôles qu'`apply`
   - `apply(name: str, user=None) -> dict` — ÉCRIT le backend validé dans `wama/common/backends/<module>.py` — contrôles REFAITS,
   - `reject(name: str, user=None) -> bool`
 
 ### Document de détections (type `detections` sur disque)
 
-Les objets détectés d'un média, frame par frame (boîte, contour en polygones, piste) — le type de donnée commun `detections` écrit sur disque (2026-10-04, décision de Fabien : détection et floutage séparés dans l'anonymizer). Écrit par un process « Détection », relu par le floutage (`blur_utils.blur_detections` ; les formes segmentées toutes ensemble, `blur_shapes`, mêmes finitions qu'un rectangle ; réécriture image par image `rewrite_media`) et par l'aperçu (dessiné dans le navigateur, `WamaPreviewOverlay` — le dessin côté serveur est retiré, R253) ; interpolation des trous d'un objet à la lecture (`by_frame`, la forme suit la boîte déduite) — même objet par la piste OU par une position plausible, le réglage seul pour limite, le centre comblé en COURBE (2026-10-05, card #1026) ; et PROLONGÉ de quelques images avant sa première détection et après sa dernière (`max_extrapolation`, réglage séparé). Recouvrement, courbe et extrapolation sont les primitives communes de `wama_data/functions` (`box_iou`, `hermite_gap`, `extrapolate_speed_accel`), celles du cam_analyzer. Sans Django ni app : la Data et le Lab peuvent le lire. 2026-11-24 (`ROADMAP §17quater` B) : les ATTRIBUTS d'un objet — couleur majoritaire, taille, plan par la profondeur — rangés dans le document (`attrs`, `detection_attributes.qualify`), lus comme les libellés (`colors`, `sizes`, `planes`) et choisis sans redétecter (`without_attributes`). 2026-11-25 : les mêmes attributs DEMANDÉS par une description (« red car » → `detection_attributes.read_concept`) ; le routeur commun cherche la classe nue et garde l'attribut dans son plan, la sélection le suit (`within_request`, un objet non qualifié reste flouté) ; et la RELATION (« face of red person » : le centre de l'objet dans la boîte de l'autre, `box_centre_inside`, la règle du banc de rappel) et le RANG (« nearest » par la profondeur, « largest » par la part de l'image), par OBJET sur une vidéo, jamais sans preuve — `detection_attributes.read_request` ; l'OBJET d'une vidéo, sa piste ou sans piste la chaîne de ses maillons (`object_keys`) ; le RENDU d'une zone — flou, pixellisation, masque plein, inversion (`blur_utils.cover`). 2026-11-25 (`ROADMAP §17quater` étape 2a) : le SEUIL DE FLOUTAGE par classe (`confident`, `threshold_of`, porté du cam_analyzer, qui y délègue) ; la détection descend au PLANCHER commun (`DETECTION_FLOOR`, gardé `conf_floor`, l'union au plus haut de ses détecteurs) ; les objets trouvés comptés à leur meilleure confiance (`found_objects`, `found_confidences`, `found_above` : la bande et « Ce qu'on floute » ne comptent que ce qui sera flouté) ; les seuils servis au dessin (`threshold_payload`, jumeau navigateur `WamaPreviewOverlay.belowThreshold`). 2026-11-26 (étapes 2b et 2c) : le plancher RÉGLABLE (0,05 par défaut) et les seuils MESURÉS d'une classe (`MEASURED_CLASS_THRESHOLDS`, lus par `Param.key_defaults`) ; le SUIVI COMMUN après détection, sur l'union des détecteurs, sans rien retirer (`detection_tracking.track_document`, le traceur et le réglage du cam_analyzer, ses pièces d'association au monde Data, `kinematics.track_association`) ; le seuil jugé par OBJET (`with_object_conf` : la meilleure confiance de l'objet, la règle « même objet » de `found_objects`, `_object_chains`). 2026-11-28 (étape 4) : la sélection d'une PLAGE de profondeur (`within_depth_span`, un objet sans profondeur jamais écarté) — à la place du choix premier plan / arrière-plan (R255) ; en MÈTRES depuis le 2026-12-01 (décision de Fabien) : la distance d'un objet, par objet (`depth_meters`, les repères d'un réglage `interval` à piste logarithmique et bouts ouverts, `DEPTH_SPAN_M`), une qualification d'un modèle métrique exigée (`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265) puis reviennent comme seconde UNITÉ, celle d'un modèle non métrique (`depth_unit`, `depth_positions`), la plage traduite par les objets au changement de modèle (`convert_depth_span`)
+Les objets détectés d'un média, frame par frame (boîte, contour en polygones, piste) — le type de donnée commun `detections` écrit sur disque (2026-10-04, décision de Fabien : détection et floutage séparés dans l'anonymizer). Écrit par un process « Détection », relu par le floutage (`blur_utils.blur_detections` ; les formes segmentées toutes ensemble, `blur_shapes`, mêmes finitions qu'un rectangle ; réécriture image par image `rewrite_media`) et par l'aperçu (dessiné dans le navigateur, `WamaPreviewOverlay` — le dessin côté serveur est retiré, R253) ; interpolation des trous d'un objet à la lecture (`by_frame`, la forme suit la boîte déduite) — même objet par la piste OU par une position plausible, le réglage seul pour limite, le centre comblé en COURBE (2026-10-05, card #1026) ; et PROLONGÉ de quelques images avant sa première détection et après sa dernière (`max_extrapolation`, réglage séparé). Recouvrement, courbe et extrapolation sont les primitives communes de `wama_data/functions` (`box_iou`, `hermite_gap`, `extrapolate_speed_accel`), celles du cam_analyzer. Sans Django ni app : la Data et le Lab peuvent le lire. 2026-11-24 (`ROADMAP §17quater` B) : les ATTRIBUTS d'un objet — couleur majoritaire, taille, plan par la profondeur — rangés dans le document (`attrs`, `detection_attributes.qualify`), lus comme les libellés (`colors`, `sizes`, `planes`) et choisis sans redétecter (`without_attributes`). 2026-11-25 : les mêmes attributs DEMANDÉS par une description (« red car » → `detection_attributes.read_concept`) ; le routeur commun cherche la classe nue et garde l'attribut dans son plan, la sélection le suit (`within_request`, un objet non qualifié reste flouté) ; et la RELATION (« face of red person » : le centre de l'objet dans la boîte de l'autre, `box_centre_inside`, la règle du banc de rappel) et le RANG (« nearest » par la profondeur, « largest » par la part de l'image), par OBJET sur une vidéo, jamais sans preuve — `detection_attributes.read_request` ; l'OBJET d'une vidéo, sa piste ou sans piste la chaîne de ses maillons (`object_keys`) ; le RENDU d'une zone — flou, pixellisation, masque plein, inversion (`blur_utils.cover`). 2026-11-25 (`ROADMAP §17quater` étape 2a) : le SEUIL DE FLOUTAGE par classe (`confident`, `threshold_of`, porté du cam_analyzer, qui y délègue) ; la détection descend au PLANCHER commun (`DETECTION_FLOOR`, gardé `conf_floor`, l'union au plus haut de ses détecteurs) ; les objets trouvés comptés à leur meilleure confiance (`found_objects`, `found_confidences`, `found_above` : la bande et « Ce qu'on floute » ne comptent que ce qui sera flouté) ; les seuils servis au dessin (`threshold_payload`, jumeau navigateur `WamaPreviewOverlay.belowThreshold`). 2026-11-26 (étapes 2b et 2c) : le plancher RÉGLABLE (0,05 par défaut) et les seuils MESURÉS d'une classe (`MEASURED_CLASS_THRESHOLDS`, lus par `Param.key_defaults`) ; le SUIVI COMMUN après détection, sur l'union des détecteurs, sans rien retirer (`detection_tracking.track_document`, le traceur et le réglage du cam_analyzer, ses pièces d'association au monde Data, `kinematics.track_association`) ; le seuil jugé par OBJET (`with_object_conf` : la meilleure confiance de l'objet, la règle « même objet » de `found_objects`, `_object_chains`). 2026-11-28 (étape 4) : la sélection d'une PLAGE de profondeur (`within_depth_span`, un objet sans profondeur jamais écarté) — à la place du choix premier plan / arrière-plan (R255) ; en MÈTRES depuis le 2026-12-01 (décision de Fabien) : la distance d'un objet, par objet (`depth_meters`, les repères d'un réglage `interval` à piste logarithmique et bouts ouverts, `DEPTH_SPAN_M`), une qualification d'un modèle métrique exigée (`depth_metric`) — les positions de 0 à 100 du 28/11 sont retirées (R265) puis reviennent comme seconde UNITÉ, celle d'un modèle non métrique (`depth_unit`, `depth_positions`), la plage traduite par les objets au changement de modèle (`convert_depth_span`). 2026-12-03 : l'EXCEPTION d'une description (« sauf… ») — un pas `except` du plan, épargné sur PREUVE seulement (`_spared`, `color_sure`), combiné par les connecteurs du monde Data (`wama_data.core.conditions.but_not`)
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
@@ -2296,7 +2304,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
-  - `detection(*, box, label: str='', conf: float=1.0, track=None, polygons=None) -> dict` — Une détection au format du document : entiers pour les pixels, confiance arrondie.
+  - `detection(*, box, label: str='', conf: float=1.0, track=None, polygons=None, scored: bool=True) -> dict` — Une détection au format du document : entiers pour les pixels, confiance arrondie. `scored=False` :
   - `text_span(*, start: int, end: int, label: str, conf: float=1.0, sources=()) -> dict` — Une détection dans un TEXTE (2026-10-28, ROADMAP §16.4bis) : le passage `[start, end[` en
   - `add(doc: dict, frame_index: int, detections) -> None` — Range les détections d'UNE frame (rien n'est écrit pour une frame vide). Deux appels
   - `merge(docs) -> dict` — L'UNION de documents du même média (2026-10-10) — un par détecteur d'un ensemble : leurs
@@ -2350,7 +2358,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 - **Module** : Contrat de backend de modèle COMMUN à WAMA — extrait de l'app de référence (Transcriber).
 - **API publique** (6) :
   - `class LoadPrecision` — Une précision de CHARGEMENT qu'un moteur sait appliquer à un modèle (`ROADMAP §Gouvernance`,
-  - `unload_live_backends(model_key: Optional[str]=None, exclude_sources=None) -> int` — Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
+  - `unload_live_backends(model_key: Optional[str]=None, exclude_sources=None, *, contract=None, keep=None) -> int` — Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
   - `refresh_live_reservations() -> int` — Rafraîchit le TTL de la ligne de registre de chaque backend résident de CE process.
   - `start_reservation_heartbeat() -> bool` — Lance, UNE fois par process, le battement qui garde vivantes les lignes des résidents.
   - `class BaseModelBackend(ABC)` — Backend de modèle local (chargement/déchargement + traitement).
@@ -2470,6 +2478,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_model_proposals(user, kind: str='') -> dict` — The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
   - `list_model_choices(user, task: str='', model_type: str='', modality: str='', source: str='', app: str='', domain: str='', mode: str='', cloud: bool=False) -> d…` — The models an app's model selector offers, read from the catalogue — the same list as the
   - `get_converter_presets(user) -> dict` — The converter's quality presets ('web', 'balanced', 'max') and what each one sets for an
+  - `get_anonymizer_classes(user) -> dict` — The objects the anonymizer can be asked to blur, grouped, each `[value, French name]` — what the
   - `get_slider_effect(user, source: str, position: int, carriers: dict=None) -> dict` — What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
   - `get_image_resolutions(user, model: str='') -> dict` — The image sizes the imager offers: with `model`, the resolutions recommended for that model
   - `free_memory(user, action: str, model_key: str='', confirm: bool=False) -> dict` — Free memory as the model manager's buttons do: 'unload' one resident model (`model_key`),
@@ -2486,7 +2495,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `decide_model_proposal(user, decision: str, proposal_id: int=0, file: str='', confirm: bool=False) -> dict` — VALIDATE ('apply') or REJECT ('reject') a proposal of the model manager — an ADMINISTRATOR's
   - `plan_model_integration(user, model: str) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
-  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
   - `plan_app_integration(user, target: str) -> dict` — PLAN for integrating a GitHub project as a WAMA app (UI + models + libraries).
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
@@ -3502,7 +3511,7 @@ Dans la zone du résultat en direct de la card d'entrée (`[data-wama-live-resul
 
 ### Schéma de paramètres
 
-Source unique des réglages d'app : volet droit, modales (item ET lot, `context`) et DÉFAUTS APPLICABLES d'un élément naissant (applicable_defaults, filtre show_if au vocabulaire du moteur JS) sont dérivés de lui. Depuis le 01/09 il porte AUSSI LA cascade des valeurs effectives (effective_settings : défauts du schéma ← preset ← réglages POSÉS — formulation Fabien, ROADMAP §23.2bis) : la base ne stocke que le POSÉ (vide = « le preset décide »), les défauts restent au schéma — c'est ce qui rend un preset POSSIBLE, et ce qui a remplacé resolve_options du converter + les défauts en dur des backends. Depuis le 12/10 (ROUTE §10.6 3.3bis, R1) c'est LA forme de tous les mondes : le pont `param_from_spec` projette les `ParamSpec` d'une fonction sans perte, le Studio rend tous ses nœuds par WamaParams (renderer commun `media_picker`, `isGesture`), et la PORTE des refus (`schema_refusals`/`checked_values` : choix hors liste, nombre illisible ou hors grille) est lue par la porte des outils, le lancement d'un graphe, l'exécution d'une fonction et le moteur de vue Data. Depuis le 18/10 un PORTEUR peut valoir une LISTE, lue « l'une de » par les deux juges de `show_if` (la nature encore inconnue de ce que reçoit un nœud du Studio : les réglages de chaque nature possible se montrent), et la réduction de la ⚙ d'UN process a son jumeau serveur (`scoped_names` ⟷ `scopedSchema`), lu par le nœud d'étape et son exécuteur. La TEMPÉRATURE commune (2026-10-21) : `temperature_param(<champ modèle>)`, type `temperature` (vide = celle du modèle), lié à son modèle par une LISTE de `cap_from` (`cap_bindings` ⟷ `capBindings`) — grisé s'il ne tire pas, valeur de l'éditeur rappelée, borné au maximum et au minimum du moteur, une ligne qui dit si le résultat est REPRODUCTIBLE (2026-10-22). Et une condition `show_if` dont le champ n'est pas RENDU dans le conteneur ne cache rien (même date). Un réglage `advanced` sans groupe se range dans le groupe « Avancé » replié sur TOUTE surface, la température comprise (même date), avec ses deux voisins `seed_param` / `top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour les trois (`EMPTY_IS_NONE_TYPES`), la graine de l'imager comprise. Un réglage posté HORS de la nature de l'élément — sa condition ne lit que des porteurs cachés — n'est pas écrit (`settings_outside_nature`, lu par `read_settings_payload`, 2026-11-19 : jumeau à l'écriture d'`applicable_defaults`). Le VIDE posté (2026-11-25, décision de Fabien) : une valeur là où le TYPE le dit — un texte vidé, un nombre sans défaut, un tirage ou le curseur rendus à la cascade, un choix qui propose le vide (`emptied_values`, lu par la ⚙ d'une card et d'un lot, le volet, la naissance) —, « non fourni » ailleurs ; un choix qui ne change rien a sa VRAIE valeur, `none` / `original` / `auto` (`neutral_choices`, `is_neutral`, `without_neutral` pour un moteur à options). Plus aucune liste par app (`empty_is_value`, R248). Un curseur qui ÉCRIT des réglages (`effect_source`, même jour — le converter) DIT ce que sa position pose, l'écrit dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du volet lisent la même déclinaison, que l'app inscrit au registre serveur (`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route `common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite. Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par `options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un `multiselect` échangées, « hors de la plage » pour un `interval`) — `INPUT_MODEL_MATCHING §7ter`
+Source unique des réglages d'app : volet droit, modales (item ET lot, `context`) et DÉFAUTS APPLICABLES d'un élément naissant (applicable_defaults, filtre show_if au vocabulaire du moteur JS) sont dérivés de lui. Depuis le 01/09 il porte AUSSI LA cascade des valeurs effectives (effective_settings : défauts du schéma ← preset ← réglages POSÉS — formulation Fabien, ROADMAP §23.2bis) : la base ne stocke que le POSÉ (vide = « le preset décide »), les défauts restent au schéma — c'est ce qui rend un preset POSSIBLE, et ce qui a remplacé resolve_options du converter + les défauts en dur des backends. Depuis le 12/10 (ROUTE §10.6 3.3bis, R1) c'est LA forme de tous les mondes : le pont `param_from_spec` projette les `ParamSpec` d'une fonction sans perte, le Studio rend tous ses nœuds par WamaParams (renderer commun `media_picker`, `isGesture`), et la PORTE des refus (`schema_refusals`/`checked_values` : choix hors liste, nombre illisible ou hors grille) est lue par la porte des outils, le lancement d'un graphe, l'exécution d'une fonction et le moteur de vue Data. Depuis le 18/10 un PORTEUR peut valoir une LISTE, lue « l'une de » par les deux juges de `show_if` (la nature encore inconnue de ce que reçoit un nœud du Studio : les réglages de chaque nature possible se montrent), et la réduction de la ⚙ d'UN process a son jumeau serveur (`scoped_names` ⟷ `scopedSchema`), lu par le nœud d'étape et son exécuteur. La TEMPÉRATURE commune (2026-10-21) : `temperature_param(<champ modèle>)`, type `temperature` (vide = celle du modèle), lié à son modèle par une LISTE de `cap_from` (`cap_bindings` ⟷ `capBindings`) — grisé s'il ne tire pas, valeur de l'éditeur rappelée, borné au maximum et au minimum du moteur, une ligne qui dit si le résultat est REPRODUCTIBLE (2026-10-22). Et une condition `show_if` dont le champ n'est pas RENDU dans le conteneur ne cache rien (même date). Un réglage `advanced` sans groupe se range dans le groupe « Avancé » replié sur TOUTE surface, la température comprise (même date), avec ses deux voisins `seed_param` / `top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour les trois (`EMPTY_IS_NONE_TYPES`), la graine de l'imager comprise. Un réglage posté HORS de la nature de l'élément — sa condition ne lit que des porteurs cachés — n'est pas écrit (`settings_outside_nature`, lu par `read_settings_payload`, 2026-11-19 : jumeau à l'écriture d'`applicable_defaults`). Le VIDE posté (2026-11-25, décision de Fabien) : une valeur là où le TYPE le dit — un texte vidé, un nombre sans défaut, un tirage ou le curseur rendus à la cascade, un choix qui propose le vide (`emptied_values`, lu par la ⚙ d'une card et d'un lot, le volet, la naissance) —, « non fourni » ailleurs ; un choix qui ne change rien a sa VRAIE valeur, `none` / `original` / `auto` (`neutral_choices`, `is_neutral`, `without_neutral` pour un moteur à options). Plus aucune liste par app (`empty_is_value`, R248). Un curseur qui ÉCRIT des réglages (`effect_source`, même jour — le converter) DIT ce que sa position pose, l'écrit dans les champs que l'« Avancé » surcharge ; la naissance commune et la mémoire du volet lisent la même déclinaison, que l'app inscrit au registre serveur (`effect_sources`, 2026-11-26 : `register_effect_source`, `schema_effects`, route `common:intent_effect` que lit `WamaParams.effectText`) — la jumelle générée en hérite. Une PLAGE entre deux bornes (type `interval`, 2026-11-28 : un curseur à deux poignées, valeur `{low, high}`, `_coerce_interval`, ses repères lus sur une sortie par `options_from`) et l'INVERSION d'un réglage d'un geste (`invertible` : les cases d'un `multiselect` échangées, « hors de la plage » pour un `interval`). Une LONGUE multi-sélection se montre compacte (étiquettes, recherche, liste groupée dépliable, 2026-12-03 — les classes à flouter de l'anonymizer) — `INPUT_MODEL_MATCHING §7ter`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
@@ -3948,7 +3957,7 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 - **Domicile** : `wama/common/utils/video_compat.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Browser-compatibility helpers for video files.
-- **API publique** (20) :
+- **API publique** (21) :
   - `get_video_codec(file_path: str, *, timeout: int=10) -> Optional[str]` — Return the codec name of the first video stream, lowercased
   - `is_browser_compatible_codec(codec: Optional[str]) -> bool` — True when the codec is one HTML5 ``<video>`` can play directly.
   - `ensure_h264(file_path: str, *, timeout: int=1800) -> Union[bool, str]` — Ensure a video is browser-compatible. When the codec is already in
@@ -3968,6 +3977,7 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
   - `schedule_playback_copy(rel: str) -> bool` — Met en file la copie de lecture d'un média vidéo ou audio, UNE fois par version du fichier
   - `playback_state(rel: str)` — Ce qu'une page doit DIRE de la lecture d'un média qu'elle montre (2026-11-16, Fabien : « on
   - `backfill_playback_copies(dry_run: bool=False, audio_only: bool=False) -> dict` — Le RATTRAPAGE : les médias que des cards portaient AVANT le récepteur (aucun import ne
+  - `schedule_wave_on_arrival(rel: str) -> bool` — Met en file les pics fins d'un AUDIO trop lourd pour le navigateur, dès qu'une card le porte
   - `register_playback_copy_receivers()` — Branche le récepteur sur tout modèle à champ fichier (le recensement COMMUN,
 
 ### Coupe d'une entrée (le média tel que la card l'emploie)
@@ -4442,7 +4452,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `register_producer(producer: Producer) -> Producer` — Inscrit un producteur (dans le `ready()` de son app, par son module déclarant). Une seconde
   - `producers() -> Dict[str, Producer]` — Tous les producteurs inscrits, par clé. Un producteur s'inscrit depuis le module DÉCLARANT
   - `media_rel(path) -> str` — Le chemin RELATIF à MEDIA_ROOT d'un média donné absolu ou relatif — par LA garde de
-  - `producers_for(rel: str) -> List[Producer]` — Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit.
+  - `producers_for(rel: str) -> List[Producer]` — Les producteurs qui savent analyser ce média, d'après sa nature — dans l'ordre inscrit. La
   - `asked_by(producer: Producer, app: str) -> bool` — Une card de l'app `app` DEMANDE-t-elle cette analyse ? Toute RÈGLE (sans modèle) ; une
   - `media_tracks(rel: str) -> Tuple[Track, ...]` — Les pistes automatiques d'un média (chemin relatif à MEDIA_ROOT), dites sur place — à
   - `read_media_tracks(rel: str) -> Dict[str, List[dict]]` — Les marques des pistes automatiques d'un média, par le lecteur COMMUN et sous ses noms.
@@ -4454,8 +4464,8 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `card_tracks(card) -> Tuple[Track, ...]` — TOUTES les pistes qu'une card montre : celles que son app déclare (`marks.tracks_of`), puis
   - `card_marks_state(card, *, schedule: bool=True, retry_failed: bool=False, asked: Tuple[str, ...]=()) -> Dict[str, dict]` — Où en est l'analyse des pistes des fichiers d'une card, sous leurs clés de card
   - `schedule_on_arrival(rel, app: str='') -> List[str]` — Un fichier ARRIVE sur une card de l'app `app` (une entrée déposée, un résultat rendu) : ses
-  - `face_marks(rel, app: str=None) -> dict` — Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
-  - `card_face_marks(card, rel, axis: bool=False) -> dict` — Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
+  - `face_marks(rel, app: str=None, retry_failed: bool=True) -> dict` — Les pistes d'un fichier MONTRÉ par l'aperçu (une face : l'entrée, un process, la sortie) —
+  - `card_face_marks(card, rel, axis: bool=False, retry_failed: bool=True) -> dict` — Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
   - `cuts_of(holder, tracks, edits) -> Dict[str, List[List[float]]]` — La COUPE de chaque fichier d'un porteur : `{place: [[début, fin], …]}` — les plages
   - `card_cuts(card) -> Dict[str, List[List[float]]]` — La coupe de chaque fichier d'entrée d'une card (`cuts_of`) ; {} sans masque — une requête
   - `cut_receiver(card)` — `(place) -> bool` : un traitement de l'app de cette card REÇOIT-il le fichier de cette
@@ -4632,11 +4642,12 @@ Durée/codec/dimensions/pages d'un média pour les propriétés de card (via ffm
 
 - **Domicile** : `wama/common/utils/media_probe.py` · **doc** : [docs/construction/suivi/ROADMAP.md §17ter](../construction/suivi/ROADMAP.md)
 - **Module** : WAMA Common — Sonde média (durée / codec / dimensions / pages / entrées).
-- **API publique** (8) :
+- **API publique** (9) :
   - `probe_audio(path: str) -> dict` — Sonde le premier flux audio d'un fichier.
   - `probe_video(path: str) -> dict` — Sonde le premier flux vidéo : codec • L×H • fps, + durée (stream puis format).
   - `probe_video_format(path: str, *, timeout: int=20) -> dict` — Ce que le NAVIGATEUR regarde du premier flux vidéo : `{container, codec, profile,
   - `probe_audio_format(path: str, *, timeout: int=20) -> dict` — Ce que le NAVIGATEUR regarde du premier flux audio : `{container, codec}`, ou {} (pas
+  - `content_nature(path) -> str` — La nature d'un fichier PRÉSENT, par son CONTENU là où l'extension ne tranche pas
   - `probe_object3d(path: str) -> dict` — Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2) — ce que le fichier DÉCLARE, sans le décoder.
   - `probe_media(path: str) -> dict` — Sonde générique TOUS types (dispatch par extension).
   - `input_property(info: dict, name: str, path: str='')` — `{'value', 'note'}` de la propriété `name` sur la sonde `info` (`probe_media`) du fichier
@@ -5027,6 +5038,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_model_proposals(user, kind: str='') -> dict` — The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
   - `list_model_choices(user, task: str='', model_type: str='', modality: str='', source: str='', app: str='', domain: str='', mode: str='', cloud: bool=False) -> d…` — The models an app's model selector offers, read from the catalogue — the same list as the
   - `get_converter_presets(user) -> dict` — The converter's quality presets ('web', 'balanced', 'max') and what each one sets for an
+  - `get_anonymizer_classes(user) -> dict` — The objects the anonymizer can be asked to blur, grouped, each `[value, French name]` — what the
   - `get_slider_effect(user, source: str, position: int, carriers: dict=None) -> dict` — What a quick↔quality slider that WRITES settings sets at `position` (0-100) — the settings it
   - `get_image_resolutions(user, model: str='') -> dict` — The image sizes the imager offers: with `model`, the resolutions recommended for that model
   - `free_memory(user, action: str, model_key: str='', confirm: bool=False) -> dict` — Free memory as the model manager's buttons do: 'unload' one resident model (`model_key`),
@@ -5043,7 +5055,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `decide_model_proposal(user, decision: str, proposal_id: int=0, file: str='', confirm: bool=False) -> dict` — VALIDATE ('apply') or REJECT ('reject') a proposal of the model manager — an ADMINISTRATOR's
   - `plan_model_integration(user, model: str) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
-  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
   - `plan_app_integration(user, target: str) -> dict` — PLAN for integrating a GitHub project as a WAMA app (UI + models + libraries).
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
