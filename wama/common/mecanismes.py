@@ -1094,12 +1094,16 @@ MECHANISMS = (
               "(`?version=N` de la route ⬇), se garde pour chaque card d'un lot (`keep_versions`) ; elle POINTE "
               "les fichiers que sa sortie désigne sans les posséder (`link_files` : les pistes séparées) ; "
               "chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion "
-              "d'un modèle sur la ligne du lot",
+              "d'un modèle sur la ligne du lot ; une version dit ce qui change depuis la précédente et se "
+              "COMPARE à une autre (`version_compare`, deux Sorties dans la visionneuse commune) ; un lot mesuré "
+              "se répète (`process_control.launch_next_pass`, menu « … »)",
               'wama/common/services/revisions.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md §7.1',
               annexes=('wama/common/tests/tests_kept_revision_outputs.py',
                        'wama/common/version_views.py',
                        'wama/common/services/pass_conditions.py',
+                       'wama/common/services/version_compare.py',
+                       'wama/common/utils/text_diff.py',
                        'wama/common/static/common/js/wama-card-versions.js')),
     Mechanism('item_sharing', "Partage d'un élément ou d'un lot (1ʳᵉ interface)",
               "LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` "
@@ -2499,6 +2503,7 @@ MECHANISMS = (
               'wama/common/sandbox.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/management/commands/app_sandbox.py',
                        'wama/common/tests/tests_sandbox_coherence.py',
+                       'wama/common/utils/column_retirement.py',
                        'wama/common/tests/tests_born_app_tools.py')),
 
     )),

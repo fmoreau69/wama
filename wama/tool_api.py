@@ -4453,7 +4453,9 @@ def list_item_versions(user, app: str, pk: int) -> dict:
 
     Returns:
         {"app","id","versions":[{"number","created_at","origin_label","user","models",
-        "published","current": whether it is the item's present result}]} or {"error"}
+        "published","current": whether it is the item's present result,
+        "since": {"from": the version before, "changes":[{"label","before","after"}], "same"}}]}
+        or {"error"}
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -4462,6 +4464,48 @@ def list_item_versions(user, app: str, pk: int) -> dict:
         return refusal
     from wama.common.services.revisions import version_rows
     return {'app': app, 'id': pk, 'versions': version_rows(app, item)}
+
+
+#: Lignes de texte différentes que `compare_item_versions` rend au plus à l'assistant.
+COMPARED_LINES = 60
+
+
+@tool_effect(READ)
+def compare_item_versions(user, app: str, pk: int, first: int, second: int = 0) -> dict:
+    """
+    COMPARE two kept versions of an item, or one with its present result: the settings, models,
+    prompt, inputs and measures that changed, and — for a text result — the lines that differ.
+    For images and videos, look at each with `get_item_preview(side='output', version=…, look=true)`.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        first:  version number, as `list_item_versions` gives it.
+        second: another version number; 0 (default) = the item's present result.
+
+    Returns:
+        {"app","id","first","second": {"number","label","face"} (oldest first),"same": same result?,
+        "changes":[{"label","before","after"}],"differing_lines"?: [{"first","second"}],
+        "differing_total"?} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=False)
+    if refusal:
+        return refusal
+    status_code, payload = _route_view(user, 'common:api_card_versions_compare', [app, item.pk], method='get',
+                                       data={'first': int(first or 0), 'second': int(second or 0)})
+    if failure := _verdict(status_code, payload, 'Comparaison de versions'):
+        return failure
+    payload = _url_relative(payload)
+    rows = payload.pop('text', None)
+    if rows is not None:
+        differing = [{side: ''.join(text for text, _changed in row[side]).strip() for side in ('first', 'second')}
+                     for row in rows if not row['same']]
+        payload.update(differing_lines=differing[:COMPARED_LINES], differing_total=len(differing))
+        for side in ('first', 'second'):       # le texte entier se lit par `get_item_preview`
+            payload[side]['face'].pop('content', None)
+    return {'app': app, 'id': pk, **payload}
 
 
 @tool_effect(WRITE)
@@ -5085,21 +5129,26 @@ def _batch_write_refusal(user, app: str):
 
 
 @tool_effect(WRITE)
-def launch_batch(user, app: str, batch_id: int) -> dict:
+def launch_batch(user, app: str, batch_id: int, passes: int = 1) -> dict:
     """
     Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
 
     Args:
         app:      app id the batch belongs to (e.g. transcriber, audio_enhancer).
         batch_id: the batch id (`list_my_items` shows each item's batch).
+        passes:   run the whole batch that many times in a row (2 to 10), same settings, to see how
+                  much a measured batch varies from one run to the next; 1 (default) = once. Each
+                  item keeps the result of its last run.
 
     Returns:
-        {"started": true, "app", "batch_id", "ids"} or {"error"}
+        {"started": true, "app", "batch_id", "ids", "passes"?} or {"error"}
     """
     if refusal := _batch_write_refusal(user, app):
         return refusal
-    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement')
+    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement',
+                                   data={'passes': passes} if passes != 1 else None)
     return failure or {'started': True, 'app': app, 'batch_id': batch_id,
+                       **({'passes': payload['passes']} if payload.get('passes') else {}),
                        'ids': payload.get('started') or payload.get('ids') or []}
 
 
@@ -7075,6 +7124,7 @@ TOOL_REGISTRY = {
     # Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, `card_activity`).
     'set_card_active':  set_card_active,
     'list_item_versions': list_item_versions,
+    'compare_item_versions': compare_item_versions,
     'keep_item_version': keep_item_version,
     'keep_batch_versions': keep_batch_versions,
     'restore_item_version': restore_item_version,
@@ -9324,6 +9374,7 @@ ROUTE_TOOLS = {
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',
+    'common:api_card_versions_compare': 'compare_item_versions',
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`
     'common:api_card_version_restore': 'restore_item_version',  # both : `revisions.restore_version`

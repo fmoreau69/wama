@@ -46,7 +46,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from wama.common.services import batch_identity, batch_settings, card_pipelines
 from wama.common.utils.batch_common import attach_to_batch, batch_elements
-from wama.common.utils.process_control import begin_processing
+from wama.common.utils.process_control import begin_processing, passes_asked
 from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
 
 #: Remise à zéro d'un élément relancé / dupliqué — l'idiome des 10 apps.
@@ -889,22 +889,27 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             return JsonResponse({'error': 'aucune tâche déclarée pour ce lot'}, status=400)
         try:
             reset = start_reset_for(request) if start_reset_for is not None else start_reset
+            passes = passes_asked(request.POST.get('passes'))
         except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
             return JsonResponse({'error': str(refusal)}, status=400)
         started = []
         for item in _members(request, b):
-            if start_only_pending and getattr(item, 'status', '') != 'PENDING':
+            # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
+            if start_only_pending and passes == 1 and getattr(item, 'status', '') != 'PENDING':
                 continue
             if startable is not None and not startable(item):
                 continue
-            locked, err = begin_processing(work_model, item.pk, user=user, reset=reset)
+            locked, err = begin_processing(
+                work_model, item.pk, user=user, reset=reset,
+                passes={'number': 1, 'total': passes, 'user': user.pk} if passes > 1 else None)
             if err:
                 continue
             t = (task_for(locked) if task_for is not None else task).delay(locked.id)
             locked.task_id = t.id
             locked.save(update_fields=['task_id'])
             started.append(locked.id)
-        return JsonResponse({'success': True, 'started': started, 'count': len(started)})
+        return JsonResponse({'success': True, 'started': started, 'count': len(started),
+                             **({'passes': passes} if passes > 1 else {})})
 
     def _posted_settings(request, item):
         """Les réglages postés, lus selon le schéma de CET élément quand il en dépend."""

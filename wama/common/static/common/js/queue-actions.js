@@ -421,6 +421,22 @@
         location.reload();
     });
 
+    // Une card qu'on RÉPÈTE (`passes` du suivi, 2026-12-04) dit où elle en est, à côté de son état.
+    document.addEventListener('wama:poll-data', function (e) {
+        const data = (e.detail || {}).data || {};
+        if (data.id == null) return;
+        const card = document.querySelector('.wama-card[data-id="' + data.id + '"]');
+        const badge = card && card.querySelector('.status-badge');
+        let said = card && card.querySelector('.wama-card-passes');
+        if (!data.passes || !badge) { if (said) said.remove(); return; }
+        if (!said) {
+            said = document.createElement('small');
+            said.className = 'wama-card-passes text-body-secondary ms-1';
+            badge.insertAdjacentElement('afterend', said);
+        }
+        said.textContent = 'passage ' + data.passes.number + '/' + data.passes.total;
+    });
+
     // Lot réduit à UNE card : il redevient une entrée UNITAIRE, exactement comme la file la rend
     // — enrobage `.wama-queue-entry[data-entry-batch-id]` (jumeau de `_queue_entry.html`, gardé
     // par `tests_queue_delete_contract`) et card REDEMANDÉE au serveur, qui la rend cette fois
@@ -749,7 +765,12 @@
     batchAction('batch-start-btn', 'data-batch-start-url', {
         body: function (btn) {
             const factory = pick(batchBodies, btn);
-            return factory ? factory(btn) : null;
+            const own = factory ? factory(btn) : null;
+            // Plusieurs passages d'affilée (menu « … » du lot) : le nombre accompagne ce que l'app poste.
+            if (!btn.dataset.passes) return own;
+            const body = own instanceof FormData ? own : new FormData();
+            body.append('passes', btn.dataset.passes);
+            return body;
         },
         followUp: function (data, id, btn) {
             const followUp = pick(batchFollowUps, btn);

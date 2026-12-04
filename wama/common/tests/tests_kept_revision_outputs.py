@@ -512,6 +512,67 @@ class WholeVersionTest(TestCase):
                 self.assertEqual(second, self._seen(app, model.objects.get(pk=card.pk)))
         self.assertGreater(downloaded, 5, 'the download of a version is not measured')
 
+    def test_what_changes_is_said_and_two_versions_are_compared_by_whoever_sees_the_card(self):
+        """Fabien, 2026-12-04: compare two versions side by side, say what changes from one to the next."""
+        from unittest import mock
+
+        from django.urls import reverse
+
+        from wama.common.services import revisions
+        from wama.common.tests.tests_queue_delete_contract import SuppressionDansChaqueAppTest
+        from wama.common.utils.param_schema import _show_if_met, schema_for_app
+        from wama.tool_api import compare_item_versions, list_item_versions
+        stranger = get_user_model().objects.create_user('whole_version_stranger', password='x')
+        access = mock.patch('wama.tool_api._refus_app', return_value=None)    # another contract's matter
+        access.start()
+        self.addCleanup(access.stop)
+        texts = settings_said = 0
+        for app, card in self._cards():
+            with self.subTest(app=app):
+                self.user = SuppressionDansChaqueAppTest._compte_pour(self, card._meta.app_label)
+                type(card).objects.filter(pk=card.pk).update(user=self.user)
+                card = self._pass(app, type(card).objects.get(pk=card.pk), 'first line.\nsame', True)
+                for tag, on in (('second line.\nsame', False), ('second line.\nsame', False)):
+                    revisions.keep_version(app, card, user=self.user)
+                    card = self._pass(app, card, tag, on)
+                revisions.keep_version(app, card, user=self.user)
+                third, second, first = list_item_versions(self.user, app, card.pk)['versions']
+                self.assertIsNone(first['since'])
+                self.assertEqual((2, []), (third['since']['from'], third['since']['changes']))
+                said = {c['key']: (c['before'], c['after']) for c in second['since']['changes']}
+                self.assertFalse(second['since']['same'])
+                _results, _listed, instructions, switches = self._shape(app, card)
+                states = [r.settings for r in revisions.versions_of(app, card)[1:]]
+                named = {f['name']: ('oui', 'non') if any(_show_if_met(f.get('show_if'), s) for s in states) else None
+                         for f in schema_for_app(app) if f['name'] in switches}
+                settings_said += len([v for v in named.values() if v])
+                self.assertEqual(named, {n: said.get(n) for n in named}, 'a setting without effect says nothing')
+                if instructions:
+                    self.assertIn(('asked first line. same', 'asked second line. same'), said.values())
+
+                url = reverse('common:api_card_versions_compare', args=[app, card.pk])
+                self.client.force_login(stranger)
+                self.assertIn(self.client.get(url + '?first=1&second=2').status_code, (403, 404))
+                self.assertIn('error', compare_item_versions(stranger, app, card.pk, 1, 2))
+                self.client.force_login(self.user)
+                self.assertEqual([404, 400, 400], [self.client.get(url + q).status_code for q in (
+                    '?first=1&second=9', '?first=2&second=2', '?first=1&second=x')])
+                seen = self.client.get(url + '?first=0&second=1').json()      # the oldest first, whatever the order
+                self.assertEqual([(1, 'Version 1'), (0, 'Résultat présent')],
+                                 [(seen[s]['number'], seen[s]['label']) for s in ('first', 'second')])
+                self.assertEqual(said, {c['key']: (c['before'], c['after']) for c in seen['changes']})
+                told = compare_item_versions(self.user, app, card.pk, 1)
+                self.assertEqual(seen['changes'], told['changes'], told)
+                if 'text' in seen:
+                    texts += 1
+                    differing = [r for r in seen['text'] if not r['same']]
+                    marked = [[t.strip() for t, changed in r['first'] if changed] for r in differing]
+                    self.assertEqual(['first'], marked[0])
+                    self.assertEqual(len(differing), told['differing_total'])
+                    self.assertNotIn('content', told['first']['face'])
+        self.assertGreater(texts, 0, 'no text result was compared')
+        self.assertGreater(settings_said, 0, 'no setting of a schema was compared')
+
 
 class KeptVersionsInASurfaceTest(TestCase):
     """The « Versions » brick of a surface (`…/revisions/`, `…/revisions/<n>/`) : each save of the

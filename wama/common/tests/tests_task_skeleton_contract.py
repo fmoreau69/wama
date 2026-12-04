@@ -294,6 +294,87 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual([], gone.json()['versions'])
                 self.assertNotIn('versions', self.client.get(detail).json())
 
+    def test_a_batch_asked_for_several_passes_chains_them_and_any_gesture_ends_it(self):
+        """« Repeat N times » (Fabien, 2026-12-04), by the ▶ of the batch of every app: each pass leaves its
+        trace, only the last one ends the card; a stop or an ordinary launch ends the repetition."""
+        from django.contrib.auth import get_user_model
+        from wama.common.services.revisions import revisions_of
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.common.utils.batch_views import element_declaration
+        from wama.common.utils.item_views import declaration_for, start_one_item
+        from wama.common.utils.process_control import MAX_PASSES, passes_of
+        from wama.common.utils.progress_views import make_progress_views
+        from wama.common.utils.task_skeleton import run_item_task
+        from wama.tool_api import _call_view, launch_batch, stop_item
+        access = mock.patch('wama.tool_api._refus_app', return_value=None)
+        access.start()
+        self.addCleanup(access.stop)
+        checked = 0
+        for app, model in _adopters():
+            views = (element_declaration(model) or {}).get('batch_views') or {}
+            declared = declaration_for(model)
+            if 'batch_start' not in views or declared is None:
+                continue
+            user = get_user_model().objects.create_user(f'passes_{app}', password='x')
+            lot, (item, other) = _lot_de(model, user, 2)
+            # What some apps ask before they launch a card (an output format…) is another contract's matter.
+            model.objects.filter(pk__in=[item.pk, other.pk]).update(
+                status='SUCCESS', **({'output_format': 'x'} if hasattr(item, 'output_format') else {}))
+            sent = mock.Mock(side_effect=lambda *a, **k: mock.Mock(id=f'task-{sent.call_count}'))
+            with self.subTest(app=app), mock.patch('celery.app.task.Task.delay', sent), \
+                    mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                    mock.patch('wama.common.utils.task_skeleton._notify') as notified, \
+                    mock.patch('wama.common.utils.task_skeleton._place_outputs') as placed:
+                checked += 1
+                for wrong in (0, MAX_PASSES + 1, 'x'):
+                    self.assertEqual(400, _call_view(user, views['batch_start'], [lot.pk],
+                                                     data={'passes': wrong})[0])
+                self.assertEqual(0, sent.call_count)
+                done = launch_batch(user, app, lot.pk, passes=3)
+                self.assertEqual((3, {item.pk, other.pk}), (done.get('passes'), set(done.get('ids') or ())), done)
+
+                state = []
+                for _ in range(3):
+                    item.refresh_from_db()
+                    state.append((passes_of(item)['number'], item.status, notified.call_count))
+                    task = _task()
+                    task.request.id = item.task_id
+                    run_item_task(task, app_id=app, model=model, item_id=item.pk, process=lambda i, ctx: {})
+                item.refresh_from_db()
+                self.assertEqual([(1, 'RUNNING', 0), (2, 'RUNNING', 0), (3, 'RUNNING', 0)], state)
+                self.assertEqual(('SUCCESS', {}, 1, 1, 4), (
+                    item.status, passes_of(item), notified.call_count, placed.call_count, sent.call_count))
+                self.assertEqual(3, revisions_of(app, item).count())
+
+                # Between two passes, the page must keep following the card.
+                progress = make_progress_views(work_model=model, app_id=app)['progress']
+                other.refresh_from_db()
+                model.objects.filter(pk=other.pk).update(status='SUCCESS')
+                told = _call_view(user, progress, [other.pk], method='get')[1]
+                self.assertEqual(('RUNNING', {'number': 1, 'total': 3}), (told['status'], told['passes']))
+                # … and its ■ must hold back the next one, which the status alone would not tell.
+                self.assertEqual('SUCCESS', stop_item(user, app, other.pk).get('status'))
+                self.assertEqual({}, passes_of(other))
+
+                def repeated(status='RUNNING'):
+                    launch_batch(user, app, lot.pk, passes=3)
+                    self.assertTrue(passes_of(other))
+                    model.objects.filter(pk=other.pk).update(status=status)
+                    return model.objects.get(pk=other.pk)
+                self.assertTrue(stop_item(user, app, repeated().pk).get('stopped'))
+                self.assertEqual({}, passes_of(other), 'stopped while it runs')
+                start_one_item(declared, repeated('SUCCESS').pk, user=user)
+                self.assertEqual({}, passes_of(other), 'an ordinary launch is one pass')
+                model.objects.filter(pk=other.pk).update(status='SUCCESS')
+
+                def broken(_item, _ctx):
+                    raise RuntimeError('engine down')
+                task = _task()
+                task.request.id = repeated().task_id
+                run_item_task(task, app_id=app, model=model, item_id=other.pk, process=broken)
+                self.assertEqual(('FAILURE', {}), (model.objects.get(pk=other.pk).status, passes_of(other)))
+        self.assertGreater(checked, 5, 'no batch to repeat')
+
     def test_the_infos_of_every_surface_answer_to_its_revisions(self):
         """A surface (an app, or one of its domains) and the app id its tasks record under must name the
         same card: the routes address a version by the surface."""

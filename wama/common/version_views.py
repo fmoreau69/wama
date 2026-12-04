@@ -5,13 +5,14 @@ comme l'aperçu ; les jumelles des outils `keep_item_version`, `keep_batch_versi
 et `delete_item_version`, sur le même service (`services/revisions.py`).
 
 REGARDER une version n'a pas de route à elle : l'aperçu, les infos et le ⬇ communs prennent `?version=N`. La
-LISTE des versions accompagne les infos de la card, et seulement quand elle en a (`version_panel`).
+LISTE des versions accompagne les infos de la card, et seulement quand elle en a (`version_panel`). En
+COMPARER deux (2026-12-04) en a une : elle réunit deux états de la card, pour qui peut la voir.
 """
 from __future__ import annotations
 
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, JsonResponse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 
 def download_address(app_name: str, item) -> str:
@@ -27,7 +28,7 @@ def download_address(app_name: str, item) -> str:
 
 
 def version_panel(app_name: str, item, user) -> dict:
-    """Ce que le volet montre des versions de `item` : `{rows, editable, deletable, url, download}` ; `{}`
+    """Ce que le volet montre des versions de `item` : `{rows, editable, deletable, url, compare, download}` ; `{}`
     pour une card qui n'en a pas — rien ne change pour elle. Supprimer reste au propriétaire (E2)."""
     from django.urls import reverse
 
@@ -37,6 +38,7 @@ def version_panel(app_name: str, item, user) -> dict:
     if not rows:
         return {}
     return {'rows': rows, 'editable': can_edit(user, item),
+            'compare': reverse('common:api_card_versions_compare', args=[app_name, item.pk]),
             'deletable': getattr(item, 'user_id', None) == getattr(user, 'pk', None),
             'url': reverse('common:api_card_version_keep', args=[app_name, item.pk]),
             'download': download_address(app_name, item)}
@@ -48,6 +50,25 @@ def _model_or_404(app_name: str):
     if model is None:
         raise Http404("surface inconnue")
     return model
+
+
+@require_GET
+def compare_card_versions(request, app_name: str, pk):
+    """Deux états de la card en regard — `?first=2&second=5` ; 0 : son résultat présent. Ce qui change de
+    l'un à l'autre et leurs deux résultats (`version_compare.compared`), pour la visionneuse commune.
+    Jumelle de l'outil `compare_item_versions`."""
+    from wama.common.services.version_compare import compared
+    from wama.common.utils.preview_utils import _viewed_item
+    item, refusal = _viewed_item(request, app_name, pk)
+    if refusal is not None:
+        return refusal
+    try:
+        first, second = (int(request.GET.get(name) or 0) for name in ('first', 'second'))
+        return JsonResponse(compared(app_name, item, first, second, request))
+    except LookupError as refused:
+        return JsonResponse({'error': str(refused)}, status=404)
+    except ValueError as refused:
+        return JsonResponse({'error': str(refused)}, status=400)
 
 
 @login_required

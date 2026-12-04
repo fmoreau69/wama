@@ -652,6 +652,29 @@
                  agir: function () { WamaCardVersions.keepBatch(coords).catch(function () {}); } };
     }
 
+    /** Lancer un lot MESURÉ plusieurs fois d'affilée (2026-12-04) : un modèle ne rend pas deux fois la même
+     *  chose, et l'écart entre les passages s'affiche sur la ligne « Évaluation » du lot. Le lancement est
+     *  celui de son ▶ : mêmes réglages, même suite. */
+    function batchPassesEntry(card) {
+        var group = card.closest('.batch-group');
+        var start = group && group.querySelector('.batch-start-btn[data-batch-start-url]');
+        if (!start || !group.querySelector('.wama-batch-evaluation[data-measured]')) return null;
+        return { icone: 'fas fa-repeat', libelle: 'Lancer plusieurs passages…', agir: function () {
+            WamaApp.ask({
+                text: 'Refaire tout le lot plusieurs fois d’affilée, sans rien changer, pour voir de combien la '
+                    + 'mesure varie. Le résultat de chaque card sera celui du dernier passage ; arrêter une card '
+                    + 'arrête sa répétition.',
+                okLabel: 'Lancer', danger: false,
+                input: { label: 'Nombre de passages (2 à 10)', value: '3' },
+            }).then(function (answer) {
+                if (!answer.ok || !answer.value) return;
+                start.dataset.passes = answer.value;
+                start.click();
+                delete start.dataset.passes;
+            });
+        } };
+    }
+
     var REREAD_AFTER_MS = 400;         // une rafale de cards remplacées, puis UNE relecture
 
     /** Lit les cards dérivées DÉSACTIVÉES d'une file — UNE requête — et REMPLACE l'état retenu de
@@ -846,7 +869,7 @@
         }
         // Une version se garde par qui peut MODIFIER la card : son propriétaire, ou qui y collabore.
         if (cibles.length === 1 && (!recue || enCollaboration(recue))) {
-            (estLot ? [batchVersionEntry(card)] : versionEntries(card)).forEach(function (entry) {
+            (estLot ? [batchPassesEntry(card), batchVersionEntry(card)] : versionEntries(card)).forEach(function (entry) {
                 if (entry) entrees.push(entry);
             });
         }
@@ -1615,7 +1638,7 @@
     // écoutent à la remontée) et ouvre l'encart. ⚙ d'une CARD reste actif : la modale s'ouvre en
     // CONSULTATION (option 2). Le serveur refuse de toute façon ces gestes (`owned_or_404`) : ceci
     // dit POURQUOI au lieu de laisser un refus sec.
-    var OWNER_ONLY = '.wama-cycle-btn, .delete-btn, .batch-start-btn, .batch-delete-btn, .batch-settings-btn';
+    var OWNER_ONLY = '.wama-cycle-btn, .delete-btn, .batch-start-btn, .batch-proc-run, .batch-delete-btn, .batch-settings-btn';
     // En COLLABORATION (E1-E5, 2026-10-03) le destinataire règle et relance : seule la SUPPRESSION
     // reste au propriétaire (E2) — elle seule ouvre encore l'encart.
     var OWNER_ONLY_COLLAB = '.delete-btn, .batch-delete-btn';

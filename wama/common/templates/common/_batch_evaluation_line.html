@@ -10,7 +10,7 @@ insertions, lecture de la référence) est dans l'onglet « Évaluation » de sa
 classement entre corpus différents ne voudrait rien dire.
 {% endcomment %}
 {% with ev=batch_info.evaluation %}
-<div class="wama-batch-evaluation" title="{{ ev.primary_label }} — taux du corpus du lot, le plus bas est le meilleur ; détail dans l'onglet « Évaluation » de chaque élément">
+<div class="wama-batch-evaluation" data-measured title="{{ ev.primary_label }} — taux du corpus du lot, le plus bas est le meilleur ; détail dans l'onglet « Évaluation » de chaque élément">
     <span class="wama-batch-evaluation-title"><i class="fas fa-scale-balanced"></i> Évaluation</span>
     {% for m in ev.models %}
     <span class="wama-batch-evaluation-model{% if forloop.first and ev.comparable and ev.models|length > 1 %} is-best{% endif %}"

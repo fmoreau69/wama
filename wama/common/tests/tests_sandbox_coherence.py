@@ -1014,6 +1014,95 @@ class TwinLeftoversTest(TestCase):
             self.assertIsNone(cmd_sandbox._test_database_leftovers('zz_98'))
 
 
+class ColumnsLeaveInTwoStepsTest(TestCase):
+    """2026-12-04: a substitution of `models` played a `RemoveField` under the running processes, and the
+    page of the twin answered 500 until the next restart. A removed field leaves its column behind."""
+
+    GENERATED = """from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    dependencies = []
+    operations = [
+        migrations.RemoveField(
+            model_name='item',
+            name='shown',
+        ),
+        migrations.AddField(model_name='item', name='note', field=models.TextField(null=True)),
+    ]
+"""
+
+    def _written(self, source):
+        """`(the operations class, the retired fields)` of a migration rewritten as the tool does."""
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / '0002_x.py'
+            path.write_text(source, encoding='utf-8')
+            retired = cmd_sandbox._detach_in_two_steps('zz_97', [path])
+            module, source = {}, path.read_text(encoding='utf-8')
+        exec(compile(source, '0002_x.py', 'exec'), module)
+        return module['Migration']('0002_x', 'zz_97'), retired, source
+
+    def _play(self, migration, state, back=False):
+        from django.db import connection
+        with connection.schema_editor() as editor:
+            return (migration.unapply if back else migration.apply)(state, editor)
+
+    def _columns(self):
+        from django.db import connection
+        with connection.cursor() as cursor:
+            return sorted(c.name for c in connection.introspection.get_table_description(cursor, 'zz_97_item'))
+
+    def test_the_former_code_and_the_new_one_both_read_and_write_the_table(self):
+        from django.db import IntegrityError, connection, migrations, models, transaction
+        from django.db.migrations.state import ProjectState
+
+        from wama.common.utils.column_retirement import DropRetiredColumns
+        initial = migrations.Migration('0001_initial', 'zz_97')
+        initial.operations = [migrations.CreateModel('Item', [
+            ('id', models.AutoField(primary_key=True)), ('shown', models.BooleanField(default=True))])]
+        start = self._play(initial, ProjectState())
+        former = start.apps.get_model('zz_97', 'Item')
+        second, retired, _source = self._written(self.GENERATED)
+        self.assertEqual(['shown'], retired)
+        state = self._play(second, start.clone())
+        new = state.apps.get_model('zz_97', 'Item')
+        self.assertNotIn('shown', [f.name for f in new._meta.fields])
+        new.objects.create()
+        self.assertEqual([None, False], [former.objects.get(pk=1).shown,
+                                         former.objects.create(shown=False).shown])
+
+        # The field comes back to the model before its column was dropped.
+        back, _retired, source = self._written(
+            self.GENERATED.replace('RemoveField(', 'AddField(').replace("name='shown',",
+                                                                        "name='shown', field=models.BooleanField(default=True),")
+            .replace("name='note'", "name='other'"))
+        self.assertEqual((1, 1), (source.count('RestoreField('), source.count('migrations.AddField(')))
+        again = self._play(back, state.clone())
+        self.assertEqual([True, False], list(again.apps.get_model('zz_97', 'Item').objects.order_by('pk')
+                                             .values_list('shown', flat=True)))
+        with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute('INSERT INTO zz_97_item (shown) VALUES (NULL)')
+        self._play(back, state.clone(), back=True)
+
+        # Dropped after the restart — and everything can be undone: a twin is removed backwards.
+        dropped = migrations.Migration('0003_drop', 'zz_97')
+        dropped.operations = [DropRetiredColumns('item', {'shown': models.BooleanField(default=True)})]
+        with self.assertRaises(ValueError):                      # a column a model still declares
+            self._play(dropped, start.clone())
+        self._play(dropped, state.clone())
+        self.assertEqual(['id', 'note'], self._columns())
+        self._play(dropped, state.clone(), back=True)
+        self._play(second, start.clone(), back=True)
+        self.assertEqual(['id', 'shown'], self._columns())
+        self._play(initial, ProjectState(), back=True)
+        self.assertNotIn('zz_97_item', connection.introspection.table_names())
+
+    def test_a_migration_that_removes_nothing_is_left_as_it_is(self):
+        source = self.GENERATED.replace('RemoveField(', 'AlterField(').replace(
+            "name='shown',", "name='shown', field=models.BooleanField(default=True),")
+        self.assertEqual(([], source), self._written(source)[1:])
+
+
 class DeclaredGlueHolesTest(SimpleTestCase):
     """The generated `tasks.py` carries a marked GLUE HOLE for every function another declaration
     names by string in the app's task module — the ingest `derive`, each process `eta` and

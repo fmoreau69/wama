@@ -268,6 +268,14 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
                 data['derived'] = count
         if extra is not None:
             data.update(extra(item) or {})
+        # Une répétition (« plusieurs passages », 2026-12-04) : entre deux passages, la card réussie une
+        # seconde va repartir — dite finie, la page cesserait de la suivre.
+        from wama.common.utils.process_control import passes_of
+        passes = passes_of(item) if item.status != 'FAILURE' else {}
+        if passes:
+            data['passes'] = {'number': passes['number'], 'total': passes['total']}
+            if item.status == 'SUCCESS' and passes['number'] < passes['total']:
+                data['status'] = 'RUNNING'
         return JsonResponse(data)
 
     def _counts(qs):

@@ -209,11 +209,12 @@ def _launch(declaration, item):
     return task
 
 
-def start_one_item(declaration, pk, *, user, reset=None):
+def start_one_item(declaration, pk, *, user, reset=None, passes=None):
     """Le ▶ d'UN élément : `(élément, tâche, None)`, ou `(None, None, (statut HTTP, message))`.
 
     Refusé : élément introuvable ou non modifiable par `user` (404) ; non lançable en l'état
-    (`startable`, 400, son message) ; déjà en cours (409, la règle du ▶ d'un process)."""
+    (`startable`, 400, son message) ; déjà en cours (409, la règle du ▶ d'un process).
+    `passes` : le passage d'une répétition (`process_control.launch_next_pass`)."""
     from wama.common.utils.process_control import begin_processing
     model = declaration.work_model
     if declaration.startable is not None:
@@ -227,7 +228,8 @@ def start_one_item(declaration, pk, *, user, reset=None):
             return None, None, (400, declaration.unstartable_message
                                 or 'Élément non lançable en l’état')
     item, err = begin_processing(model, pk, user=user,
-                                 reset=declaration.reset_on_start if reset is None else reset)
+                                 reset=declaration.reset_on_start if reset is None else reset,
+                                 **({'passes': passes} if passes else {}))
     if err == 'not_found':
         return None, None, (404, 'Élément introuvable')
     if err:
@@ -513,6 +515,9 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         from wama.common.utils.scoping import editable_or_404
         item = editable_or_404(work_model, get_user(request), pk=pk)   # le sien, ou en collaboration
         if item.status not in (JOB_PENDING, *IN_FLIGHT):     # en attente, en cours, ou attend ses ressources
+            # Entre deux passages d'une répétition, la card réussie se montre en cours : ⏹ retient le suivant.
+            from wama.common.utils.process_control import end_passes
+            end_passes(item)
             return JsonResponse({'id': item.pk, 'status': item.status})
         error_field = 'error_message' if hasattr(item, 'error_message') else None
         status = stop_instance(item, error_field=error_field)

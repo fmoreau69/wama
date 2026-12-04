@@ -222,6 +222,41 @@ class PublicationTest(_Base):
         self.assertEqual(2, revisions.revisions_of('converter', self.item).count())
 
 
+class TwoTextsSideBySideTest(SimpleTestCase):
+    """`text_diff.aligned_rows`, what the viewer shows of two versions that are texts (2026-12-04)."""
+
+    def test_each_sentence_faces_its_own_and_only_the_changed_words_are_marked(self):
+        from wama.common.utils.text_diff import aligned_rows
+        rows = aligned_rows('One cat. It sleeps  well.\nThe end', 'One dog. It sleeps well.\nAdded.\nThe end')
+        marked = [[t.strip() for t, changed in r[side] if changed] for r in rows for side in ('first', 'second')]
+        self.assertEqual([['cat'], ['dog'], [], [], [], ['Added.'], [], []],
+                         marked, rows)
+        self.assertEqual([False, True, False, True], [r['same'] for r in rows])
+        for side, text in (('first', 'One cat. It sleeps  well.\nThe end'),
+                           ('second', 'One dog. It sleeps well.\nAdded.\nThe end')):
+            self.assertEqual(text, ''.join(t for r in rows for t, _changed in r[side]), 'nothing is lost')
+
+    def test_a_very_long_text_is_compared_sentence_by_sentence(self):
+        from wama.common.utils import text_diff
+        sentences = [f'Sentence number {n} is here.' for n in range(text_diff._TOO_LONG // 5)]
+        changed = [*sentences[:100], 'Sentence number x is here.', *sentences[101:]]
+        rows = text_diff.aligned_rows(' '.join(sentences), ' '.join(changed))
+        self.assertEqual([('Sentence number 100 is here.', 'Sentence number x is here.')],
+                         [tuple(''.join(t for t, c in r[side] if c).strip() for side in ('first', 'second'))
+                          for r in rows if not r['same']])
+
+    def test_a_document_is_compared_whole_although_its_preview_is_cut(self):
+        from unittest import mock
+        from wama.common.services.version_compare import _text_of
+        face = {'mime_type': 'text/plain', 'content': 'cut', 'url': '/media/a.docx'}
+        with mock.patch('wama.common.utils.preview_utils._local_media_path', return_value='/a.docx'), \
+                mock.patch('wama.common.utils.document_text.read_text', return_value='whole') as read:
+            self.assertEqual('whole', _text_of(face))
+            read.side_effect = RuntimeError('unreadable')
+            self.assertEqual('cut', _text_of(face))
+        self.assertIsNone(_text_of({'mime_type': 'image/png', 'url': '/media/a.png'}))
+
+
 class VersionsInThePanelTest(SimpleTestCase):
     """What `wama-card-versions.js` writes in the right panel (2026-12-03), run in V8."""
 
@@ -263,6 +298,20 @@ class VersionsInThePanelTest(SimpleTestCase):
         self.assertEqual(['restore'], offered(self._render({'rows': rows, 'editable': True})))
         self.assertEqual(['download'], offered(self._render({'rows': rows, 'download': '/d/'})))
         self.assertEqual([], offered(self._render({'rows': [{**rows[0], 'current': True}], 'editable': True})))
+
+    def test_a_version_says_what_changed_and_is_compared_to_the_one_looked_at(self):
+        change = {'label': 'Pas', 'before': '20', 'after': '<30>'}
+        rows = [{'number': 2, 'since': {'from': 1, 'changes': [change] * 5, 'same': False}, 'current': True},
+                {'number': 1, 'since': None}]
+        offered = lambda **extra: [line.split('"')[0] for line in self._render(
+            {'rows': rows, 'compare': '/c/', **extra}).split('title="Comparer avec ')[1:]]
+        self.assertEqual(['le résultat présent'], offered(), 'v2 is the present result')
+        self.assertEqual(['la version 1', 'le résultat présent'], offered(shown='1'))
+        self.assertEqual(['la version 2'], offered(shown='2'))
+        html = self._render({'rows': rows})
+        self.assertNotIn('Comparer', html)
+        self.assertEqual(1, html.count('Depuis v1 : Pas : 20 → &lt;30> · '))
+        self.assertIn('et 2 de plus', html)
 
     def test_keeping_is_done_only_when_the_server_says_so(self):
         """A session that ended answers 200 with the login page: the relaunch that follows `keep` must not

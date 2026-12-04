@@ -1198,14 +1198,15 @@ def revision_rows(revisions) -> list:
 
 def version_rows(app_id: str, item) -> list:
     """Les versions de `item` (`revision_rows`), chacune disant si le résultat présent de la card est le
-    sien (`current`)."""
+    sien (`current`) et ce qui change depuis celle d'avant (`since`, `version_compare.changes_by_version`)."""
     # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
     found = versions_of(app_id, item) if isinstance(item.pk, int) else []
     if not found:
         return []
-    present = _present_shas(app_id, item)
-    return [dict(row, current=bool(present) and _shas_of(revision) == present)
-            for revision, row in zip(found, revision_rows(found))]
+    from wama.common.services.version_compare import changes_by_version
+    present, since = _present_shas(app_id, item), changes_by_version(app_id, item, found)
+    return [dict(row, current=bool(present) and _shas_of(revision) == present,
+                 since=since.get(revision.number)) for revision, row in zip(found, revision_rows(found))]
 
 
 def _shas_of(revision) -> dict:
@@ -1281,6 +1282,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     from wama.common.models import ItemRevision, ProcessRun
     from wama.common.services import process_runs
     from wama.common.utils.batch_views import settings_saved
+    from wama.common.utils.process_control import end_passes
     from wama.common.utils.file_references import relocated_list
     from wama.common.utils.output_formats import NATIVE_FIELD
     model, columns = type(item), _columns(type(item))
@@ -1343,6 +1345,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
             if NATIVE_FIELD in columns:
                 values[NATIVE_FIELD] = columns[NATIVE_FIELD].get_default()
             model._base_manager.filter(pk=item.pk).update(**values)
+            end_passes(present)
             for partial, target in ready:
                 os.replace(partial, target)
 

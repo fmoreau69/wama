@@ -994,7 +994,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.error(f"[{app_id}] item #{item_id} introuvable")
         return
 
-    from wama.common.utils.process_control import refuse_crash_redelivery
+    from wama.common.utils.process_control import end_passes, launch_next_pass, refuse_crash_redelivery
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
@@ -1344,6 +1344,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # RÉVISION (marche 8a) : l'état que ce résultat donne à l'élément, rattaché au fait
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
         _revision(model, item_id, app_id, outcome, res, measures)
+        # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré, le suivant part. Le dépôt des
+        # sorties et la notification attendent le dernier.
+        if launch_next_pass(item):
+            ctx.console("Passage suivant lancé.", level='info')
+            return
         _place_outputs(model, item_id)
         # La notification nomme la CARD, pas le dernier process (2026-12-04 : « Reader — « Markdown »
         # terminé », deux fois, pour deux images) ; sans nom à elle, ce que le process a rendu.
@@ -1377,6 +1382,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         nom = _item_label(item, item_id)
         ctx.console(f"✗ {msg}", level='error')
         _signal(item, app_id, 'echec', None, {'erreur': 'duree_max'})
+        end_passes(item)
         _notify(item, label_app, nom, False, detail=msg, app_id=app_id)
     except ServiceNotReady as wait:
         # Pas un échec : on rend le worker et on reviendra. La card reste « en cours » (le
@@ -1406,6 +1412,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
             ctx.console(f"✗ {msg}", level='error')
             _signal(item, app_id, 'echec', None, {'erreur': 'service_indisponible'})
+            end_passes(item)
             _notify(item, label_app, _item_label(item, item_id), False, detail=msg, app_id=app_id)
     except Exception as exc:
         msg = str(exc)[:500]
@@ -1421,6 +1428,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # Un échec est un fait aussi informatif qu'un succès : un modèle qui échoue souvent sur
         # un type d'entrée doit finir par se voir. On garde le message tel quel, sans le classer.
         _signal(item, app_id, 'echec', None, {'erreur': msg[:200]})
+        end_passes(item)
         _notify(item, label_app, nom, False, detail=msg, app_id=app_id)
     finally:
         if token:                     # un process GPU interrompu hors de sa glu (durée max)

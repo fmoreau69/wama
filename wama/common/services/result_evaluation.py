@@ -108,6 +108,11 @@ def _all_metrics():
     return {**_text_metrics(), **_segment_metrics()}
 
 
+def metric_label(metric: str) -> str:
+    """Le nom affiché d'une métrique, sa clé si elle n'est plus connue."""
+    return _all_metrics().get(metric, (metric,))[0]
+
+
 @dataclass(frozen=True)
 class EvaluationSpec:
     """Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module."""
@@ -393,7 +398,6 @@ def item_evaluation(surface: str, item) -> Optional[dict]:
 
 def _measure_view(spec: EvaluationSpec, rows: list, checks: list) -> dict:
     """Des lignes de mesure (`ResultEvaluation`, gardées ou non) à ce que dessine la face « Évaluation »."""
-    labels = _all_metrics()
     # Le modèle de la card est celui des mesures de TEXTE ; une mesure de diarisation est rangée
     # sous le diariseur (`segment_model_key`) et ne doit pas renommer la card.
     first = next((r for r in rows if r.metric in _text_metrics()), rows[0])
@@ -405,7 +409,7 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list) -> dict:
         'protocol': first.protocol,
         'measured_at': first.measured_at.isoformat(),
         'reading': (first.detail or {}).get('reading') or {},
-        'metrics': [{'metric': r.metric, 'label': labels.get(r.metric, (r.metric,))[0],
+        'metrics': [{'metric': r.metric, 'label': metric_label(r.metric),
                      'value': r.value, 'direction': r.direction,
                      'model_key': r.model_key, 'protocol': r.protocol,
                      **{k: (r.detail or {}).get(k) for k in (

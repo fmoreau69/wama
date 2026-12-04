@@ -40,6 +40,8 @@ urlpatterns = [
     # une version ; on les regarde par l'aperçu et les infos (`?version=N`).
     path('api/card/<str:app_name>/<item:pk>/versions/', version_views.keep_card_version,
          name='api_card_version_keep'),
+    path('api/card/<str:app_name>/<item:pk>/versions/compare/', version_views.compare_card_versions,
+         name='api_card_versions_compare'),
     path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/delete/',
          version_views.delete_card_version, name='api_card_version_delete'),
     path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/restore/',

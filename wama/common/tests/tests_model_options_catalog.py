@@ -416,6 +416,8 @@ class CatalogKeySemanticsTest(TestCase):
         self.assertEqual('ollama:qwen3:4b', catalog_key('qwen3:4b', 'ollama'))
         self.assertEqual('auto', catalog_key('auto', 'imager'), '« auto » is not a model')
         self.assertEqual('', catalog_key('', 'imager'))
+        twice = catalog_key(catalog_key('sdxl', 'twin_00'), 'twin_00')
+        self.assertEqual('twin_00:sdxl', twice, 'a twin is no source of the catalogue: read again, not prefixed again')
 
     def test_the_eta_key_of_a_full_key_is_the_key_itself(self):
         from wama.model_manager.services.eta_estimator import make_key

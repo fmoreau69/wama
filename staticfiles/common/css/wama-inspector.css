@@ -174,7 +174,7 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    Les sélecteurs sont ceux des 11 cards (mesurés le 2026-10-03) : ▶ `.wama-cycle-btn` (partial
    commun `_cycle_button.html`), 🗑 `.delete-btn`, et les boutons du LOT (`_batch_card.html`). ── */
 :is(.wama-queue-entry, .batch-group)[data-received-from]:not([data-share-mode="collaborate"])
-    :is(.wama-cycle-btn, .batch-start-btn, .batch-settings-btn, .batch-realign-btn),
+    :is(.wama-cycle-btn, .batch-start-btn, .batch-proc-run, .batch-settings-btn, .batch-realign-btn),
 :is(.wama-queue-entry, .batch-group)[data-received-from] :is(.delete-btn, .batch-delete-btn)
     { opacity: .38; cursor: not-allowed; }
 /* ⚙ en consultation : la modale marquée par `armerConsultation` n'enregistre rien. */
@@ -314,6 +314,8 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
   padding: .2rem .4rem; font-size: .74rem; color: var(--bs-secondary-color); }
 .wama-version-pick:hover { background: var(--bs-tertiary-bg); }
 .wama-version-pick b { color: var(--bs-emphasis-color); }
+.wama-version-since { padding: 0 .4rem .25rem; font-size: .7rem; color: var(--bs-secondary-color);
+  overflow-wrap: anywhere; }
 .wama-insp-sec-lbl {
   display: block;
   font-size: .62rem;

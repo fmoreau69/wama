@@ -1172,6 +1172,22 @@ class ATypedContentIsTheFileOfItsPortTest(TestCase):
                     self.assertNotEqual(instruction, cache, 'the cache of the content is the instruction')
         self.assertGreater(both, 0, 'an app keeps an instruction beside its content (the composer)')
 
+    def test_without_a_content_the_prompt_is_the_instruction(self):
+        """2026-12-04 : the panel of the imager names its prompt as the text of the input — read as the
+        cache of a document it does not have, it was no instruction any more: a version taken back left
+        it out, « Les entrées » of an archive too."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.port_fields import instruction_fields, port_field, typed_content_port
+        judged = 0
+        for surface in DetailRegistry.registered_apps():
+            model = (DetailRegistry.get(surface) or {}).get('model')
+            field = port_field(model, 'prompt') if model and not typed_content_port(model) else ''
+            if field:
+                with self.subTest(surface=surface):
+                    judged += 1
+                    self.assertEqual(field, instruction_fields(model).get('prompt'))
+        self.assertGreater(judged, 0, 'an app takes an instruction and no document')
+
     def test_writing_the_cache_through_a_setting_rewrites_the_file_and_releases_the_former(self):
         from wama.common.models import ReleasedFile
         from wama.common.utils.port_fields import (follow_typed_content, port_files,

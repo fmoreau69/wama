@@ -1,0 +1,195 @@
+"""
+Ce qui CHANGE d'une version d'une card à l'autre, et deux versions MONTRÉES en regard (2026-12-04, demande de
+Fabien, `WAMA_COLLABORATION §7.0`).
+
+Rien ne se note exprès : tout se lit dans ce que chaque passage garde déjà (`ItemRevision` : réglages,
+modèles, consigne, mesures, entrées) et se nomme par le schéma de l'app et le catalogue. Les deux résultats
+sont les faces « Sortie » de l'aperçu commun (`preview_utils`) ; la visionneuse commune les confronte.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+#: Une valeur plus longue se coupe dans la liste des versions ; la comparaison en montre davantage.
+LISTED_CHARS, COMPARED_CHARS = 80, 1500
+#: Le résultat présent d'une card, là où une version se désigne par son numéro (à partir de 1).
+PRESENT = 0
+
+
+def _cut(text: str, limit: int) -> str:
+    text = ' '.join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
+def _shown(field: dict, value, item, limit: int) -> str:
+    """La valeur d'un réglage comme la card la montre (`card_chips.display_value`)."""
+    if value in (None, '', [], {}):
+        return '—'
+    if isinstance(value, bool):
+        return 'oui' if value else 'non'
+    from wama.common.utils.card_chips import display_value
+    shown = str(display_value(field, value, item))
+    # « Nom — description » d'un modèle du catalogue : le nom suffit ici.
+    return _cut(shown.split(' — ')[0] if field.get('options_source') == 'catalog' else shown, limit)
+
+
+def _received(item, files: dict, rows) -> dict:
+    """`{port: noms des fichiers}` que portait un état de la card : `files` = `{champ: chemin}`, `rows` = ses
+    lignes de la table des entrées `(port, rang, chemin)`."""
+    import posixpath
+
+    from wama.common.utils.port_fields import port_field_map
+    found, seen = {}, set()
+    for port, field in port_field_map(type(item)).items():
+        if field in files and field not in seen:
+            seen.add(field)
+            found.setdefault(port, []).extend([files[field]] if files[field] else [])
+    for port, _rank, path in sorted(rows):
+        if path:
+            found.setdefault(port, []).append(path)
+    return {port: [posixpath.basename(str(p)) for p in paths] for port, paths in found.items()}
+
+
+def _state(app_id: str, item, revision) -> dict:
+    """Ce qu'un état de la card dit de lui : une version (`revision.kept`), ou le résultat présent — le
+    dernier passage, puisque les réglages de la card ont pu être changés depuis."""
+    from django.db.models import FileField
+
+    from wama.common.services import revisions
+    from wama.common.services.result_evaluation import evaluation_spec
+    from wama.common.utils.port_fields import input_rows, instruction_fields
+    if revision is not None and revision.kept is not None:
+        kept = revision.kept
+        files = kept.get('facts') or {}
+        rows = [(r.get('port') or '', r.get('rank') or 0, r.get('file') or '') for r in kept.get('inputs') or ()]
+        shas = revisions._shas_of(revision)
+    else:
+        files = {f.name: getattr(getattr(item, f.name), 'name', '') or '' for f in item._meta.concrete_fields
+                 if isinstance(f, FileField)}
+        rows = [(r.port, r.rank, getattr(r.file, 'name', '') or '') for r in input_rows(item)]
+        shas = revisions._present_shas(app_id, item)
+        revision = revisions.current_revision(app_id, item)
+    # La référence de mesure n'est pas une entrée du traitement : c'est celle de la card, pour toutes.
+    spec = evaluation_spec(app_id)
+    columns = {f.name for f in item._meta.concrete_fields if isinstance(f, FileField)}
+    settings = revision.settings if revision is not None else revisions.settings_snapshot(app_id, item)
+    # La consigne : celle que le passage a notée, sinon celle de la card à ce moment-là.
+    held = (revision.kept or {}).get('facts') if revision is not None else None
+    asked = [(held or {}).get(name, '') if held is not None else getattr(item, name, '')
+             for name in instruction_fields(type(item)).values()]
+    return {
+        'settings': {name: value for name, value in (settings or {}).items() if name not in columns},
+        'models': list(revision.model_keys or []) if revision is not None else [],
+        'instruction': (revision.instruction if revision is not None else '') or ' '.join(filter(None, asked)),
+        'measures': (revision.measures if revision is not None else None) or {},
+        'inputs': _received(item, {n: v for n, v in files.items() if n in columns
+                                     and not (spec and n == spec.reference_field)}, rows),
+        'shas': shas,
+    }
+
+
+def _rate(value) -> str:
+    return f'{value * 100:.1f} %'
+
+
+def _differences(app_id: str, item, before: dict, after: dict, limit: int) -> list:
+    """`[{key, label, before, after}]` de ce qui diffère entre deux états — réglages (libellés du schéma),
+    modèles, consigne, entrées, mesure contre la même référence. Un réglage que l'un des deux ne connaissait
+    pas (ajouté depuis) ne dit rien."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.services.result_evaluation import _model_label, metric_label
+    from wama.common.utils.param_schema import _show_if_met, schema_for_app
+    from wama.common.utils.port_fields import instruction_fields
+    rows, old, new = [], before['settings'], after['settings']
+
+    def add(key, label, was, now):
+        if was != now:
+            rows.append({'key': key, 'label': label, 'before': was, 'after': now})
+
+    models = [', '.join(_model_label(k) for k in state['models']) or '—' for state in (before, after)]
+    if before['models'] and after['models']:
+        add('model_keys', 'Modèle', *models)
+    for field in schema_for_app(app_id):
+        name = field.get('name')
+        if name not in old or name not in new or old[name] == new[name]:
+            continue
+        if not any(_show_if_met(field.get('show_if'), values) for values in (old, new)):
+            continue                # sans effet d'un côté comme de l'autre : la ⚙ ne le montre pas
+        shown = [_shown(field, values[name], item, limit) for values in (old, new)]
+        if shown == models and rows:
+            continue                # le choix du modèle : la ligne « Modèle » vient de le dire
+        if shown[0] == shown[1]:     # deux longs textes coupés au même endroit
+            shown = ['…' + _cut(str(values[name])[-limit // 2:], limit) for values in (old, new)]
+        add(name, field.get('label') or name, *shown)
+    written = {r['key'] for r in rows}
+    if not written & set(instruction_fields(type(item)).values()):
+        add('instruction', 'Consigne', *(_cut(s['instruction'], limit) or '—' for s in (before, after)))
+    for port in dict.fromkeys([*before['inputs'], *after['inputs']]):
+        add(f'input:{port}', (INPUT_TYPES.get(port) or {}).get('label') or 'Entrée',
+            *(_cut(', '.join(s['inputs'].get(port) or ()) or '—', limit) for s in (before, after)))
+    for metric, was in before['measures'].items():
+        now = after['measures'].get(metric) or {}
+        if (was.get('value') is not None and now.get('value') is not None
+                and all(was.get(k) == now.get(k) for k in ('reference_sha256', 'protocol'))):
+            add(f'measure:{metric}', metric_label(metric), _rate(was['value']), _rate(now['value']))
+    return rows
+
+
+def changes_by_version(app_id: str, item, versions) -> dict:
+    """`{numéro: {from, changes, same}}` — ce qui change de chaque version à celle d'AVANT elle (`from`) ;
+    la première n'en a pas. `versions` : les plus récentes d'abord (`revisions.versions_of`)."""
+    states = [_state(app_id, item, v) for v in versions]
+    return {newer.number: {'from': older.number,
+                           'changes': _differences(app_id, item, states[i + 1], states[i], LISTED_CHARS),
+                           'same': bool(states[i]['shas']) and states[i]['shas'] == states[i + 1]['shas']}
+            for i, (newer, older) in enumerate(zip(versions, versions[1:]))}
+
+
+def _text_of(face: Optional[dict]) -> Optional[str]:
+    """Le TEXTE que montre une face, entier — celui de son fichier (l'aperçu d'un document le coupe,
+    `TEXT_PREVIEW_MAX_CHARS`), sinon celui qu'elle porte ; None pour ce qui n'en est pas un."""
+    if not face or face.get('files'):
+        return None
+    held = face['content'] if isinstance(face.get('content'), str) else None
+    if str(face.get('mime_type') or '').startswith('text/'):
+        from wama.common.utils.document_text import read_text
+        from wama.common.utils.preview_utils import _local_media_path
+        path = _local_media_path(face.get('url'))
+        try:
+            return read_text(str(path)) if path else held
+        except Exception:                      # un extracteur de document lève ce qu'il veut
+            return held
+    return held
+
+
+def compared(app_id: str, item, first: int, second: int, request) -> dict:
+    """Deux états de la card en regard, le plus ancien d'abord (`PRESENT` : son résultat d'aujourd'hui) :
+    `{first, second, changes, same, text?}` — chacun `{number, label, face}`, la face « Sortie » que sert
+    l'aperçu commun ; `text` : leurs textes alignés (`text_diff.aligned_rows`) quand les deux en sont.
+    Lève `LookupError` pour une version qui n'existe pas, `ValueError` pour deux fois le même état."""
+    from wama.common.services import revisions
+    from wama.common.utils.preview_utils import _add_server_peaks, _output_preview_data, with_playback_copy
+    from wama.common.utils.text_diff import aligned_rows
+    if first == second:
+        raise ValueError("Choisir deux versions différentes.")
+    # Dans l'ordre du temps : le résultat présent est le dernier.
+    numbers = sorted((first, second), key=lambda n: (n == PRESENT, n))
+    sides, states = [], []
+    for number in numbers:
+        shown = item if number == PRESENT else revisions.item_at(app_id, item, number)
+        ready = number != PRESENT or getattr(item, 'status', 'SUCCESS') == 'SUCCESS'
+        face = _output_preview_data(app_id, shown, request) if ready else None
+        sides.append({'number': number, 'face': face,
+                      'label': 'Résultat présent' if number == PRESENT else f'Version {number}'})
+        states.append(_state(app_id, item, None if number == PRESENT else shown.version_shown))
+    texts = [_text_of(side['face']) for side in sides]
+    for side in sides:
+        if side['face']:
+            _add_server_peaks(side['face'])
+            with_playback_copy(side['face'], request)
+    result = {'first': sides[0], 'second': sides[1],
+              'changes': _differences(app_id, item, *states, COMPARED_CHARS),
+              'same': bool(states[0]['shas']) and states[0]['shas'] == states[1]['shas']}
+    if None not in texts:
+        result['text'] = aligned_rows(*texts)
+    return result

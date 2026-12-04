@@ -290,9 +290,11 @@ def instruction_fields(model) -> dict:
     `prompt` (`app_modes.INPUT_TYPES`) qu'il range (`port_field` : déclaré, sinon homonyme) — sauf
     le champ qui est le CACHE de son contenu texte (`typed_content_cache` : une app peut garder le
     texte de son document dans un champ nommé `prompt` ; ce n'est pas une consigne, son fichier le
-    dit déjà)."""
+    dit déjà). Une app sans port de CONTENU n'a pas de tel cache : le prompt de l'imager, que sa spec
+    de volet nomme aussi, EST sa consigne (2026-12-04 : une version ne le rendait pas, « Les entrées »
+    d'une archive non plus)."""
     from wama.common.utils.app_modes import INPUT_TYPES
-    cache = typed_content_cache(model)
+    cache = typed_content_cache(model) if typed_content_port(model) else ''
     found = {}
     for port, spec in INPUT_TYPES.items():
         field = port_field(model, port) if spec.get('port') == 'prompt' else ''

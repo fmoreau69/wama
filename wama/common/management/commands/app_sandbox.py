@@ -724,6 +724,29 @@ def _give_back(held: dict) -> None:
             path.write_bytes(content)
 
 
+def _detach_in_two_steps(label: str, written) -> list:
+    """Réécrit les migrations que `makemigrations` vient de créer (`column_retirement.in_two_steps`) ; rend
+    les champs retirés."""
+    from django.db import connection
+    from wama.common.utils.column_retirement import in_two_steps
+
+    def has_column(model, name):
+        with connection.cursor() as cursor:
+            table = f'{label}_{model}'
+            if table not in connection.introspection.table_names(cursor):
+                return False
+            columns = {c.name for c in connection.introspection.get_table_description(cursor, table)}
+        return bool({name, f'{name}_id'} & columns)
+    retired = []
+    for path in written:
+        source = path.read_text(encoding='utf-8')
+        rewritten, names = in_two_steps(source, has_column)
+        if rewritten != source:
+            path.write_text(rewritten, encoding='utf-8')
+        retired += names
+    return retired
+
+
 def _last_cause(stdout: str, stderr: str, width: int = 200) -> str:
     """La CAUSE d'un sous-process en échec : sa dernière ligne utile, avertissements de
     bibliothèques écartés — jamais les premiers caractères du flux."""
@@ -1577,6 +1600,13 @@ class Command(BaseCommand):
                     verdict, details = 'revert', ['makemigrations KO']
                 elif 'No changes detected' not in (r.stdout or ''):
                     details.append('schéma DIVERGENT (migration créée — champs en écart)')
+                    # Un champ que la source n'a plus quitte la table EN DEUX TEMPS : les processus
+                    # déjà lancés le nomment encore (`/anonymizer_01/` en 500, 2026-12-04).
+                    retired = _detach_in_two_steps(label, [p for p in mig_dir.glob('0*.py')
+                                                           if p.name not in mig_avant])
+                    if retired:
+                        details.append('colonnes retirées du modèle, GARDÉES en base jusqu’à la relance '
+                                       f'de WAMA (`DropRetiredColumns` ensuite) : {retired}')
                     r2 = _manage(['migrate', label])
                     if r2.returncode != 0:
                         verdict, details = 'revert', ['migrate de l’écart KO']

@@ -81,7 +81,9 @@ def catalog_key(value: str, default_source: str) -> str:
     if not value or value == AUTO or auto_task(value):
         return value
     source, _ = split_key(value)
-    return value if source else f'{default_source}:{value}'
+    # Le nom de l'app JUMELLE (`composer_01`) n'est pas une source du catalogue : sans ce second test, chaque
+    # enregistrement d'une de ses cards ajoutait un préfixe (2026-12-04).
+    return value if source or value.startswith(f'{default_source}:') else f'{default_source}:{value}'
 
 
 def resolve_catalog_key(value: str, default_source: str) -> str:

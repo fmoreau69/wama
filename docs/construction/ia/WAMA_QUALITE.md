@@ -869,7 +869,9 @@ dans la preview commune une lecture par le service de vocalisation, un bouton à
   et ses conditions (`ItemRevision.measures`, `conditions`), la ligne du lot dit l'étendue dès deux passages
   comparables — même référence, même protocole, mêmes réglages, même consigne — et l'écart type dès trois,
   en nommant répétabilité ou reproductibilité selon que les conditions ont changé
-  (`result_evaluation._spread`). ⏳ La dispersion des SORTIES, la courbe par modèle, la fiche du modèle.
+  (`result_evaluation._spread`). Les passages se lancent d'un geste : « Lancer plusieurs passages… », menu « … »
+  d'un lot mesuré, ou `launch_batch(passes=N)` (2 à 10, `process_control.launch_next_pass`).
+  ⏳ La dispersion des SORTIES, la courbe par modèle, la fiche du modèle.
   `bench` accepte `runs` pour la génération de texte (le débit, pas la variance des sorties).
 - 📜 **Précisé le 2026-11-12 (idée de Fabien) : DEUX notes, RÉPÉTABILITÉ et REPRODUCTIBILITÉ**, au
   sens de la métrologie (VIM, ISO 5725 : mêmes conditions / conditions changées ; l'ACM, en 2020,

@@ -2,7 +2,8 @@
  * Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat (ou celui de chaque
  * card d'un lot), en revoir une, la télécharger, la reprendre, la supprimer. Garder est un choix EXPLICITE —
  * menu « … », ou la case de la modale de réglages, à côté d'« Enregistrer et relancer » ; une relance seule
- * ne garde rien.
+ * ne garde rien. Chaque version dit ce qui change depuis celle d'avant, et se compare à celle qu'on regarde
+ * (2026-12-04) : les deux résultats s'ouvrent dans la visionneuse commune.
  *
  * La liste accompagne les infos de la card (`unified_detail` → `versions`), et seulement quand elle en a :
  * le volet (`wama-inspector.js`) la pose sous ses sections. Regarder une version = relire l'aperçu et les
@@ -90,13 +91,37 @@
 
   // Les gestes d'une version, dans l'ordre des boutons d'une card : relancer d'elle, télécharger, supprimer.
   function actions(v, versions) {
-    return (versions.editable && !v.current
+    const other = versions.compare ? against(v, versions.shown) : null;
+    return (other === null ? ''
+        : action('compare', v.number, other ? 'Comparer avec la version ' + other : 'Comparer avec le résultat présent',
+                 'fa-right-left', 'text-body-secondary'))
+      + (versions.editable && !v.current
         ? action('restore', v.number, 'Reprendre cette version', 'fa-clock-rotate-left', 'text-info') : '')
       + (versions.download
         ? '<a class="btn btn-sm btn-link text-success p-0 wama-version-download" title="Télécharger cette version" href="'
           + escapeHtml(address(versions.download, v.number)) + '"><i class="fas fa-download"></i></a>' : '')
       + (versions.deletable
         ? action('delete', v.number, 'Supprimer cette version', 'fa-trash', 'text-danger') : '');
+  }
+
+  const LISTED_CHANGES = 3;
+
+  /** « Depuis v1 : Modèle : A → B · … » — ce qui change d'une version à l'autre ; '' pour la première. */
+  function sinceLine(since) {
+    if (!since) return '';
+    const said = (since.changes || []).map(function (c) { return c.label + ' : ' + c.before + ' → ' + c.after; });
+    const more = said.length - LISTED_CHANGES;
+    const text = said.slice(0, LISTED_CHANGES).concat(more > 0 ? ['et ' + more + ' de plus'] : [],
+                                                     since.same ? ['résultat identique'] : []).join(' · ');
+    return '<div class="wama-version-since" title="' + escapeHtml(said.join('\n')) + '">Depuis v'
+      + escapeHtml(since.from) + ' : ' + escapeHtml(text || 'mêmes réglages') + '</div>';
+  }
+
+  /** Ce à quoi le ⇄ d'une version la compare : celle qu'on regarde, sinon le résultat présent (0) ; null
+   *  quand ce serait elle-même. */
+  function against(v, shown) {
+    if (shown && String(shown) !== String(v.number)) return Number(shown);
+    return v.current ? null : 0;
   }
 
   function row(number, shown, title, meta, buttons) {
@@ -117,7 +142,8 @@
       + rows.map(function (v) {
         const meta = [when(v.created_at), v.origin === 'manual' ? v.origin_label : (v.models || []).join(', '),
                       v.user, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
-        return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions));
+        return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions))
+          + sinceLine(v.since);
       }).join('') + '</div>';
   }
 
@@ -127,6 +153,21 @@
   function bind(host, versions, hooks) {
     host.querySelectorAll('.wama-version-pick').forEach(function (b) {
       b.addEventListener('click', function () { hooks.show(b.dataset.version); });
+    });
+    host.querySelectorAll('.wama-version-compare').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const v = versions.rows.filter(function (r) { return String(r.number) === b.dataset.version; })[0];
+        b.disabled = true;
+        fetch(versions.compare + '?first=' + v.number + '&second=' + against(v, versions.shown),
+              { credentials: 'same-origin' })
+          .then(WamaApp.jsonOrExplain)
+          .then(function (d) {
+            if (!d.first) throw new Error(d.error || 'réponse inattendue du serveur');
+            WamaMediaPreview.show({ name: d.first.label + ' ↔ ' + d.second.label, versions: d });
+          })
+          .catch(function (error) { toast('Comparaison impossible — ' + error.message, 'error'); })
+          .then(function () { b.disabled = false; });
+      });
     });
     host.querySelectorAll('.wama-version-restore').forEach(function (b) {
       b.addEventListener('click', function () {

@@ -767,3 +767,18 @@
    s'étire pas sur toute la partition. */
 .wcv3-preview .wama-score-face-stage,
 .wcv3-preview .wama-score-face-source { max-height: 320px; }
+
+/* Deux VERSIONS d'une card en regard (`_versionsFace`) : ce qui change, puis leurs deux résultats. */
+.wama-versions-face { width: 100%; align-self: flex-start; max-height: var(--wv-stage, 75vh); overflow: auto;
+    padding: .25rem .5rem; }
+.wama-versions-changes th, .wama-versions-changes td { overflow-wrap: anywhere; font-size: .82rem; }
+.wama-versions-changes th[scope="row"] { font-weight: 600; width: 22%; }
+.wama-versions-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1rem; }
+.wama-versions-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: .15rem 0; }
+.wama-versions-text mark { padding: 0; color: var(--wama-diff-added-text); background: var(--wama-diff-added-bg);
+    box-shadow: 0 1px 0 var(--wama-diff-added-border); }
+.wama-versions-same > summary { cursor: pointer; padding: .2rem 0; font-size: .78rem; color: var(--bs-secondary-color); }
+.wama-versions-face .wama-compare-view { text-align: center; margin-bottom: .75rem; }
+#wamaMediaPreviewModal .wama-versions-face .wama-compare img,
+#wamaMediaPreviewModal .wama-versions-face .wama-compare video { max-height: 60vh; }
+@media (max-width: 575.98px) { .wama-versions-row { grid-template-columns: minmax(0, 1fr); } }

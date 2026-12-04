@@ -107,13 +107,14 @@
         return m ? { surface: m[1], pk: Number(m[2]) } : null;
     }
 
-    /** La modale sait-elle montrer ce payload ? Un fichier (`url`) ou un TEXTE servi inline
+    /** La modale sait-elle montrer ce payload ? Deux VERSIONS d'une card en regard (`versions`,
+     *  2026-12-04), un fichier (`url`) ou un TEXTE servi inline
      *  (`content`) — la clé que rend le serveur pour toute face texte (`preview_utils.file_face`,
      *  sortie `result_text`, entrée `source_text`) et que lit le volet. Pure (gardée en V8,
      *  `tests_preview_entry`). ⚠ La modale lisait `text_content` jusqu'au 2026-10-12 : toute face
      *  TEXTE ouverte d'une card (Describer, Reader, Transcriber) tombait sur « No media URL ». */
     function showable(data) {
-        return !!(data && (data.url || typeof data.content === 'string'));
+        return !!(data && (data.url || typeof data.content === 'string' || data.versions));
     }
 
     /** « N mots » d'un texte, '' s'il est vide — compté par la brique commune
@@ -1118,7 +1119,8 @@
     // Les deux vidéos SUIVENT un même axe (2026-11-05) : jusque-là la sortie suivait la référence,
     // recalée au-delà de 120 ms seulement — mesuré sur le banc de l'aperçu, une image d'écart
     // pouvait durer toute la lecture, et rester à l'arrêt.
-    function compareView(inD, outD, baseLabel) {
+    // `topLabel` : ce que montre le calque quand ce n'est pas la Sortie (deux versions d'une card).
+    function compareView(inD, outD, baseLabel, topLabel) {
         const view = document.createElement('div');
         view.className = 'wama-compare-view';
         const wrap = document.createElement('div');
@@ -1127,18 +1129,19 @@
         wrap.setAttribute('data-wama-multiplay', '');
         const isVideo = (inD.mime_type || '').indexOf('video/') === 0;
         const label = escapeHtml(baseLabel || 'Entrée');
+        const over = escapeHtml(topLabel || 'Sortie');
         if (isVideo) {
             wrap.innerHTML =
                 '<video class="wama-compare-base" src="' + escapeHtml(inD.url) + '" muted playsinline></video>' +
                 '<div class="wama-compare-top"><video src="' + escapeHtml(outD.url) + '" muted playsinline></video></div>' +
                 '<span class="wama-compare-badge in">' + label + '</span>' +
-                '<span class="wama-compare-badge out">Sortie</span>';
+                '<span class="wama-compare-badge out">' + over + '</span>';
         } else {
             wrap.innerHTML =
                 '<img class="wama-compare-base" src="' + escapeHtml(inD.url) + '" alt="' + label + '">' +
-                '<div class="wama-compare-top"><img src="' + escapeHtml(outD.url) + '" alt="Sortie"></div>' +
+                '<div class="wama-compare-top"><img src="' + escapeHtml(outD.url) + '" alt="' + over + '"></div>' +
                 '<span class="wama-compare-badge in">' + label + '</span>' +
-                '<span class="wama-compare-badge out">Sortie</span>';
+                '<span class="wama-compare-badge out">' + over + '</span>';
         }
         view.appendChild(wrap);
         const range = document.createElement('input');
@@ -2069,7 +2072,7 @@
      *  `audio` reste étroit. Pure (gardée en V8, `tests_preview_navigation`). */
     function viewerKind(data) {
         const mime = String((data && data.mime_type) || '').toLowerCase();
-        if (data && data.side === 'compare') return 'media';
+        if (data && (data.side === 'compare' || data.versions)) return 'media';
         if (data && data.score) return 'media';           // une partition gravée prend la largeur
         if (mime.indexOf('audio/') === 0) return 'audio';
         if (/^(image|video|model)\//.test(mime) || mime === 'application/pdf' || mime.indexOf('text/html') === 0) return 'media';
@@ -2557,11 +2560,118 @@
         return face;
     }
 
+    // ── Deux VERSIONS d'une card en regard (2026-12-04) ──────────────────────────────────────────
+    // Ce que rend `common:api_card_versions_compare` : ce qui change de l'une à l'autre, et leurs deux
+    // Sorties. Chaque nature garde son dessin : deux images ou deux vidéos au curseur de Comparer, deux
+    // textes ligne à ligne, le reste (son, PDF, partition…) côte à côte par `renderInline`.
+    const FOLDED_ROWS = 4;        // au-delà, une suite de lignes identiques se replie
+
+    function _versionColumns(first, second) {
+        const row = document.createElement('div');
+        row.className = 'wama-versions-row';
+        row.append(first, second);
+        return row;
+    }
+
+    function _changesTable(d) {
+        const said = (d.changes || []).map(function (c) {
+            return '<tr><th scope="row">' + escapeHtml(c.label) + '</th><td>' + escapeHtml(c.before) + '</td><td>'
+                + escapeHtml(c.after) + '</td></tr>';
+        }).join('');
+        const note = d.same ? 'Les deux résultats sont identiques.'
+            : said || !d.first.face || !d.second.face ? '' : 'Mêmes réglages : seul le résultat change.';
+        const block = document.createElement('div');
+        block.innerHTML = (said ? '<table class="table table-sm wama-versions-changes"><thead><tr><th scope="col">Ce qui change</th>'
+                + '<th scope="col">' + escapeHtml(d.first.label) + '</th><th scope="col">' + escapeHtml(d.second.label)
+                + '</th></tr></thead><tbody>' + said + '</tbody></table>' : '')
+            + (note ? '<p class="small text-body-secondary mb-2">' + note + '</p>' : '');
+        return block;
+    }
+
+    function _textCell(pieces) {
+        const cell = document.createElement('div');
+        cell.className = 'wama-versions-text';
+        cell.innerHTML = (pieces || []).map(function (p) {
+            return p[1] ? '<mark>' + escapeHtml(p[0]) + '</mark>' : escapeHtml(p[0]);
+        }).join('');
+        return cell;
+    }
+
+    function _versionsText(rows) {
+        const block = document.createElement('div');
+        let run = [];
+        const line = function (r) { return _versionColumns(_textCell(r.first), _textCell(r.second)); };
+        const flush = function () {
+            let into = block;
+            if (run.length > FOLDED_ROWS) {
+                into = document.createElement('details');
+                into.className = 'wama-versions-same';
+                into.innerHTML = '<summary>' + run.length + ' passages identiques</summary>';
+                block.appendChild(into);
+            }
+            run.forEach(function (r) { into.appendChild(line(r)); });
+            run = [];
+        };
+        rows.forEach(function (r) {
+            if (r.same) { run.push(r); return; }
+            flush();
+            block.appendChild(line(r));
+        });
+        flush();
+        return block;
+    }
+
+    function _versionsFace(d) {
+        const face = document.createElement('div');
+        face.className = 'wama-versions-face';
+        face.appendChild(_changesTable(d));
+        const a = d.first, b = d.second;
+        if (d.text) {
+            const title = function (side) {
+                const el = document.createElement('b');
+                el.textContent = side.label;
+                return el;
+            };
+            face.append(_versionColumns(title(a), title(b)), _versionsText(d.text));
+            return face;
+        }
+        const filesOf = function (side) { return side.face ? (_filesOf(side.face) || [side.face]) : []; };
+        const left = filesOf(a), right = filesOf(b);
+        const nature = function (file) {
+            return (/^(image|video)\//.exec((file && file.mime_type) || '') || [])[1] || '';
+        };
+        for (let i = 0; i < Math.max(left.length, right.length, 1); i++) {
+            const one = left[i], two = right[i];
+            if (one && two && nature(one) && nature(one) === nature(two)) {
+                // La plus ancienne à gauche du curseur, comme dans le tableau.
+                face.appendChild(compareView(two, one, b.label, a.label));
+                continue;
+            }
+            const column = function (file, side) {
+                const cell = document.createElement('div');
+                cell.innerHTML = '<b>' + escapeHtml(side.label) + '</b>';
+                const host = document.createElement('div');
+                host.dataset.playerId = 'version-' + side.number + '-' + i;
+                cell.appendChild(host);
+                // Une fois la face dans la page : un lecteur de son se dessine à sa largeur.
+                setTimeout(function () {
+                    if (file) renderInline(host, file, false);
+                    else host.innerHTML = '<p class="small text-body-secondary">Aucun résultat à montrer.</p>';
+                }, 0);
+                return cell;
+            };
+            face.appendChild(_versionColumns(column(one, a), column(two, b)));
+        }
+        return face;
+    }
+
     /**
      * Build the preview content element based on MIME type.
      */
     function buildPreviewContent(data) {
         const mimeType = data.mime_type || '';
+
+        if (data.versions) return _versionsFace(data.versions);
 
         // Une PARTITION se grave et se joue (2026-11-15), quel que soit son type de fichier.
         if (data.score && typeof data.score.abc === 'string') return _scoreFace(data);

@@ -52,9 +52,85 @@ def _take_replace_grant(model, pk, user) -> bool:
     return True
 
 
+# ── Plusieurs passages d'affilée (2026-12-04) ───────────────────────────────────────────
+# « Répéter N fois » un lot (demande de Fabien) : mesurer un modèle qui ne rend jamais deux fois la même
+# chose demande plusieurs passages aux mêmes réglages. Chaque passage laisse déjà sa trace et sa mesure
+# (`ItemRevision`) ; il ne manquait que de les enchaîner. Le compte vit au cache, sous l'élément : TOUT autre
+# lancement, l'arrêt et l'échec l'effacent — une répétition ne survit jamais à un geste de l'utilisateur.
+
+#: Passages qu'un lancement peut enchaîner, au plus.
+MAX_PASSES = 10
+#: Une répétition dont on n'a plus de nouvelles s'oublie (un worker tué n'en reprend pas la suite).
+_PASSES_TTL_S = 3 * 24 * 3600
+
+
+def _passes_key(model, pk) -> str:
+    return f"wama:passes:{model._meta.label_lower}:{pk}"
+
+
+def passes_asked(value) -> int:
+    """Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
+    la raison, pour ce qui n'en est pas un."""
+    if value in (None, ''):
+        return 1
+    try:
+        passes = int(value)
+    except (TypeError, ValueError):
+        passes = 0
+    if not 1 <= passes <= MAX_PASSES:
+        raise ValueError(f"Nombre de passages : un entier de 1 à {MAX_PASSES}.")
+    return passes
+
+
+def passes_of(item) -> dict:
+    """`{number, total, user}` — le passage en cours d'une répétition ; `{}` hors d'une répétition."""
+    from django.core.cache import cache
+    return cache.get(_passes_key(type(item), item.pk)) or {}
+
+
+def _note_passes(model, pk, passes) -> None:
+    from django.core.cache import cache
+    if passes and passes['number'] <= passes['total'] and passes['total'] > 1:
+        cache.set(_passes_key(model, pk), passes, _PASSES_TTL_S)
+    else:
+        cache.delete(_passes_key(model, pk))
+
+
+def end_passes(item) -> None:
+    """Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise."""
+    _note_passes(type(item), item.pk, None)
+
+
+def launch_next_pass(item) -> bool:
+    """Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
+    demandée. False : c'était le dernier, ou la card n'est plus lançable — la répétition s'arrête là et
+    l'appelant finit la card. Ne lève jamais : la card vient de réussir."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.utils.item_views import declaration_for, start_one_item
+    passes = {}
+    try:
+        passes = passes_of(item)
+        if passes and passes['number'] < passes['total']:
+            declared = declaration_for(type(item))
+            user = get_user_model().objects.filter(pk=passes.get('user')).first()
+            if declared is not None and user is not None:
+                _started, _task, refused = start_one_item(
+                    declared, item.pk, user=user, passes=dict(passes, number=passes['number'] + 1))
+                if refused is None:
+                    return True
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("passage suivant de %s #%s non lancé",
+                                              type(item).__name__, item.pk)
+    if passes:
+        end_passes(item)
+    return False
+
+
 def begin_processing(model, pk, *, user=None, reset=None,
                      status_field: str = "status", task_field: str = "task_id",
-                     running_value: str = "RUNNING"):
+                     running_value: str = "RUNNING", passes: dict | None = None):
     """
     Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
     ``start()``, seule implémentation conforme à l'audit 2026-07-06) : transaction +
@@ -77,6 +153,8 @@ def begin_processing(model, pk, *, user=None, reset=None,
                 reste celui de la card (E3) ; le geste d'un collaborateur est noté au journal.
         reset : dict champ→valeur OU callable(instance) — remise à zéro spécifique d'app,
                 appliquée SOUS le verrou.
+        passes : le passage qu'ouvre ce lancement dans une répétition (`passes_of`) ; sans lui, une
+                 répétition en cours s'arrête là.
 
     Returns:
         (instance, None) si OK ; (None, 'not_found') ; (None, 'already_running').
@@ -126,6 +204,7 @@ def begin_processing(model, pk, *, user=None, reset=None,
             for field, value in reset.items():
                 setattr(instance, field, value)
         instance.save()
+        _note_passes(model, pk, passes)
     # E3 (« le journal garde qui a relancé ») : déjà tenu — le middleware de capture note la
     # relance avec `request.user`, donc avec le collaborateur (`common/middleware.py`). L'écrire
     # ici la compterait deux fois dans la saillance.
@@ -159,6 +238,7 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
         except Exception:
             pass  # broker indisponible / tâche déjà finie : on normalise quand même le statut en base.
 
+    end_passes(instance)
     setattr(instance, status_field, to_status)
     setattr(instance, task_field, "")
     fields = [status_field, task_field]
@@ -203,6 +283,7 @@ def _mark_reconciled(instance, status_field, task_field, to_status, error_field,
 
     Un élément qui DÉCLARE sa clôture (`close_interrupted(motif)`, 2026-11-06) se clôt par elle :
     un journal daté (`InstallEvent`) a sa fin et son motif à écrire, par son seul écrivain."""
+    end_passes(instance)
     close = getattr(instance, 'close_interrupted', None)
     if callable(close):
         close(error_message)
