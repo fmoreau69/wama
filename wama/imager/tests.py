@@ -998,8 +998,8 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
                 self.assertEqual((None, None), (born.get('steps'), born.get('guidance_scale')))
         item = ImageGeneration.objects.create(user=self.user, prompt='x', model='auto')
         drawn = tasks._model_tuning(item, 'imager:birth-distilled')
-        self.assertEqual({'num_inference_steps': 8, 'cfg_scale': 1.5},
-                         tasks._tuning_kwargs(drawn, steps='num_inference_steps', guidance='cfg_scale'))
+        self.assertEqual({'num_inference_steps': 8, 'guidance_scale': 1.5},
+                         tasks._tuning_kwargs(drawn, steps='num_inference_steps'))
         item.steps = 20
         self.assertEqual({'steps': 20, 'guidance_scale': 1.5}, tasks._model_tuning(item, 'imager:birth-distilled'))
         item.steps = None
@@ -1008,6 +1008,17 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
         self.assertEqual(30, GenerationParams(prompt='x', **tasks._tuning_kwargs(silent)).steps)
         self.assertEqual(50, MochiBackend.PARAMS(
             prompt='x', **tasks._tuning_kwargs(silent, steps='num_inference_steps')).num_inference_steps)
+
+    def test_a_prompt_file_may_leave_an_option_empty(self):
+        """`"steps": null` (the very value of the column since 2026-12-03) made the WHOLE file fail ;
+        empty is « not given », like the empty cell of a CSV."""
+        from wama.imager.utils.prompt_parser import validate_prompt_config
+        for empty in (None, ''):
+            with self.subTest(empty=empty):
+                self.assertEqual({'prompt': 'a', 'num_images': 2}, validate_prompt_config(
+                    {'prompt': 'a', 'steps': empty, 'guidance_scale': empty, 'width': empty,
+                     'seed': empty, 'model': empty, 'num_images': 2}))
+        self.assertEqual(40, validate_prompt_config({'prompt': 'a', 'steps': '40'})['steps'])
 
     def test_the_estimate_counts_the_steps_of_the_model_when_they_are_left_to_it(self):
         from wama.imager.models import ImageGeneration

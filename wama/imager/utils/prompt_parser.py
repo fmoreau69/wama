@@ -265,6 +265,10 @@ def validate_prompt_config(config: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("Prompt configuration must have 'prompt' key")
     validated['prompt'] = str(config['prompt']).strip()
 
+    # Une option laissée VIDE (`"steps": null` en JSON ou YAML) est une option non donnée, comme la
+    # cellule vide d'un CSV : celle de la card joue. `int(None)` faisait tomber tout le fichier.
+    config = {name: value for name, value in config.items() if value is not None and value != ''}
+
     # Optional: negative_prompt
     if 'negative_prompt' in config:
         validated['negative_prompt'] = str(config['negative_prompt']).strip()
@@ -290,7 +294,7 @@ def validate_prompt_config(config: Dict[str, Any]) -> Dict[str, Any]:
         if not 64 <= validated['height'] <= 2048:
             validated['height'] = max(64, min(2048, validated['height']))
 
-    if 'seed' in config and config['seed'] is not None:
+    if 'seed' in config:
         validated['seed'] = int(config['seed'])
 
     if 'num_images' in config:

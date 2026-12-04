@@ -279,6 +279,7 @@ def _batch_surfaces():
 
 def _numeric_fields(model, schema):
     """The schema's bounded numeric settings that are model columns — (name, [min, max])."""
+    from wama.common.utils.param_schema import NUMERIC_TYPES
     fields = {f.name: f for f in model._meta.concrete_fields}
     out = []
     for p in schema:
@@ -287,7 +288,7 @@ def _numeric_fields(model, schema):
             continue
         if p.get('type') == 'intent':
             out.append((f.name, [20, 80]))
-        elif (p.get('type') in ('range', 'number') and p.get('min') is not None
+        elif (p.get('type') in NUMERIC_TYPES and p.get('min') is not None
               and p.get('max') is not None and p['min'] != p['max']
               and isinstance(f, (models.IntegerField, models.FloatField))):
             out.append((f.name, [p['min'], p['max']]))

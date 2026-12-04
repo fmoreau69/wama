@@ -2721,7 +2721,7 @@ MECHANISMS = (
               "n'est pas RENDU dans le conteneur ne cache rien (même date). Un réglage `advanced` "
               "sans groupe se range dans le groupe « Avancé » replié sur TOUTE surface, la "
               "température comprise (même date), avec ses deux voisins `seed_param` / "
-              "`top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour les trois "
+              "`top_p_param` (types `seed`, `top_p`) ; vide = un CHOIX pour eux et une `model_range` "
               "(`EMPTY_IS_NONE_TYPES`), la graine de l'imager comprise. Un réglage posté HORS de la "
               "nature de l'élément — sa condition ne lit que des porteurs cachés — n'est pas écrit "
               "(`settings_outside_nature`, lu par `read_settings_payload`, 2026-11-19 : jumeau à "

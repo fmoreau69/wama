@@ -21,10 +21,10 @@ SERVED = ROOT / 'staticfiles'
 FAKE_MODAL = """
 function field(name, type, value) {
   var listeners = {};
-  var row = {listeners: listeners, classList: {add: function () {}, remove: function () {}},
+  var row = {listeners: listeners, classList: {add: function () {}, remove: function () {}, contains: function () { return false; }},
              addEventListener: function (t, f) { listeners[t] = f; },
              querySelector: function () { return row.note; },
-             querySelectorAll: function () { return [el]; },
+             querySelectorAll: function (sel) { return sel === '.wama-temperature' ? [] : [el]; },
              note: {textContent: ''}};
   var el = {type: type || 'text', value: value, dataset: {}, tagName: 'INPUT', row: row,
             getAttribute: function (k) { return k === 'name' ? name : null; },
@@ -93,6 +93,24 @@ class BatchModalTest(SimpleTestCase):
 
     def test_a_shared_empty_value_is_not_a_decision(self):
         self.assertNotIn('model', self._read(self._open()))
+
+    def test_an_empty_that_is_a_choice_is_shared(self):
+        """Cards that all leave their steps to the model DO share a value (2026-12-04) : the ⚙ said
+        « pas de valeur commune ». The types are the schema's (`EMPTY_IS_NONE_TYPES`) — one the widgets
+        do not know would fail here."""
+        from wama.common.utils.param_schema import EMPTY_IS_NONE_TYPES
+        for kind in EMPTY_IS_NONE_TYPES:
+            with self.subTest(type=kind):
+                ctx = _v8(self)
+                ctx.eval(f"""fields.own = field('own', 'hidden', '30');
+                             SCHEMA.push({{name: 'own', type: '{kind}', contexts: ['batch']}});
+                             sharedByDaughters.own = '';
+                             WamaParams.fillFromBatch(host, GROUP, SCHEMA);""")
+                self.assertEqual('', self._read(ctx).get('own'), 'shown as shared, and leaves')
+                self.assertEqual('', ctx.eval('fields.own.row.note.textContent'))
+                # Counter-proof : a lot where they differ is held.
+                ctx.eval("delete sharedByDaughters.own; WamaParams.fillFromBatch(host, GROUP, SCHEMA);")
+                self.assertNotIn('own', self._read(ctx))
 
     def test_a_carrier_always_leaves(self):
         """`media_type` n'est pas un réglage : le serveur en a besoin pour lire le lot."""

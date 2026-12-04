@@ -33483,7 +33483,8 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
   l'imager régénéré sans perte (la garde tenait un modèle DÉSINSTALLÉ pour une perte), Qwen lu dans
   la table de son moteur (qwen-image-edit : 40 pas, pas 50), cible `substitute utils` des jumelles,
   dialogue et scène de Higgs au schéma (`reads_settings`), `emotion_intensity` retirée (R269).
-  ⏳ `classes2blur` (anonymizer) ; « auto » à l'imager (décision) — `INPUT_MODEL_MATCHING §7`.
+  ✅ `classes2blur` (anonymizer : `e3b95c0f8`, `bfbccc629`) ; « auto » à l'imager (2026-12-03,
+  ci-dessous) — `INPUT_MODEL_MATCHING §7`.
 
 ---
 
@@ -33492,8 +33493,11 @@ l'outil d'ajout, aligner le JS des pages sur les ports, retirer les doublons).
 `INPUT_MODEL_MATCHING §7`, retrait `REMOVAL_LEDGER R276`. Corrigé en passant, trouvé au navigateur : le
 curseur de la TEMPÉRATURE ne se réglait pas dès qu'un modèle le bornait (assistant, avatarizer, composer,
 describer, reader, synthesizer). Migrations `imager/0028` et `imager_01/0002` jouées en base le jour même
-(additives : la colonne accepte le vide). 🔴 relancer gunicorn + workers. `classes2blur` de l'anonymizer :
-transmis à la session qui s'en occupe.
+(additives : la colonne accepte le vide). `classes2blur` de l'anonymizer : livré par la session qui s'en
+occupe. **Revérification du 2026-12-04** : sept écarts trouvés par un relecteur neuf, cinq corrigés (unité
+des pas sur la card, lot « du modèle » dit sans valeur commune, fichier de prompts à option vide, gabarit de
+lot à 30 pas, trois gardes génériques aveugles au type neuf) ; deux ouverts, en fin du même paragraphe
+d'`INPUT_MODEL_MATCHING §7`. 🔴 relancer gunicorn + workers.
 
 ## §PALIER — 2026-11-28, ZONE TEMPORELLE : concile, maquette, décisions de Fabien ; la boucle suit la sélection
 

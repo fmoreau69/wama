@@ -575,6 +575,22 @@ class AFactIsShownOnceTest(SimpleTestCase):
         self.assertEqual({'Durée': '1:35', 'Mode': 'Rapide', 'Vitesse': '1.5 x', 'Étapes': 'Étapes 30'},
                          card)
 
+    def test_every_number_type_reads_with_its_unit(self):
+        """The types come from the schema (`param_schema.NUMERIC_TYPES`) : two lists written in the
+        brick knew only « number » and « range », and the imager's « 20 steps » read « 20 » the day its
+        steps changed type (2026-12-04). The intent slider is a position, not a quantity."""
+        from types import SimpleNamespace
+        from wama.common.utils.card_chips import chips_for
+        from wama.common.utils.param_schema import NUMERIC_TYPES
+        for kind in NUMERIC_TYPES:
+            if kind == 'intent':
+                continue
+            with self.subTest(type=kind):
+                field = {'name': 'n', 'label': 'Étapes', 'type': kind, 'chip': True}
+                shown = [chips_for(SimpleNamespace(n=20), [f])[0]['label']
+                         for f in (field, {**field, 'chip_label': 'steps'})]
+                self.assertEqual(['Étapes 20', '20 steps'], shown)
+
     def test_no_registered_detail_repeats_a_canonical_value_as_a_setting(self):
         """Both ways — spec and code adapter — on every registered app, with a witness element."""
         from wama.common.app_registry import APP_CATALOG

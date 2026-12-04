@@ -278,7 +278,8 @@ def new_generation_settings(user, mode, post=None, model=None, app='imager', inp
     (`_apply_posted_output`, retiré). La TAILLE que pose le modèle est la couche COMMUNE de la
     cascade depuis le 2026-12-01, lue sur les liaisons `cap_from` du schéma
     (`param_schema.model_presets`) ; ses pas et son guidage restent VIDES à la naissance et se lisent
-    au lancement, sur le modèle réellement tiré (2026-12-03, `tasks._model_tuning`) : la vue la tirait elle-même de la déclaration, par
+    au lancement, sur le modèle réellement tiré (2026-12-03, `tasks._model_tuning`). Avant, la vue
+    tirait les trois elle-même de la déclaration, par
     identifiant nu (`get_model_defaults`, retirée, R261) et, les valeurs du select étant des clés
     de catalogue, posait 512×512 / 30 étapes / 7,5 — les valeurs de l'ère SD 1.5 — sous TOUT
     modèle (mesuré : qwen-image-2 recommande 1024×1024 / 50 / 4,0). Le schéma vidéo n'a ni
@@ -818,7 +819,7 @@ def batch_template(request):
     return batch_template_response(
         'imager', ['prompt', 'modele', 'steps', 'seed'],
         {'prompt': 'un phare dans la brume, photographie argentique',
-         'modele': 'auto', 'steps': 30, 'seed': ''},
+         'modele': 'auto', 'steps': '', 'seed': ''},     # vides : les pas du modèle, une graine neuve
         label='Imager (un prompt par ligne)')
 
 

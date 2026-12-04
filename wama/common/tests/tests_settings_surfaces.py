@@ -99,7 +99,7 @@ def bound_mismatches():
     """[(app, param, borne, gabarit, schéma)] : un curseur du VOLET écrit en gabarit dont les
     bornes diffèrent de celles du schéma — celles que lit la modale ⚙."""
     from wama.common.app_registry import APP_CATALOG
-    from wama.common.utils.param_schema import declared_param_schemas
+    from wama.common.utils.param_schema import NUMERIC_TYPES, declared_param_schemas
     out = []
     for app_id, spec in APP_CATALOG.items():
         if (spec or {}).get('sandbox'):
@@ -110,7 +110,7 @@ def bound_mismatches():
         written = _panel_inputs(app_id)
         for schema in declared['schemas'].values():
             for p in schema:
-                if p.get('type') not in ('range', 'number'):
+                if p.get('type') not in NUMERIC_TYPES:
                     continue
                 dom = p.get('dom_id')
                 key = (dom.get('panel') if isinstance(dom, dict) else dom) or p['name']

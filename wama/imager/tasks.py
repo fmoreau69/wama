@@ -104,10 +104,10 @@ def _model_tuning(generation, model_key=None) -> dict:
                               model_key or _declared_model_key(generation) or '')
 
 
-def _tuning_kwargs(tuning: dict, steps: str = 'steps', guidance: str = 'guidance_scale') -> dict:
-    """Les arguments d'un moteur, sous les noms de SA classe de paramètres — rien pour ce que ni
+def _tuning_kwargs(tuning: dict, steps: str = 'steps') -> dict:
+    """Les arguments d'un moteur, sous le nom que SA classe donne aux pas — rien pour ce que ni
     l'utilisateur ni le catalogue ne disent : la valeur par défaut de cette classe joue."""
-    return {name: tuning[key] for key, name in (('steps', steps), ('guidance_scale', guidance))
+    return {name: tuning[key] for key, name in (('steps', steps), ('guidance_scale', 'guidance_scale'))
             if key in tuning}
 
 
@@ -384,6 +384,8 @@ def _generate_image(generation, ctx):
         # Generate images
         logger.info(f"[Imager] >>> Calling backend.generate() with {generation.num_images} image(s), model={model_key}")
         logger.info(f"[Imager]     size={width}x{height}, steps={params.steps}, guidance={params.guidance_scale}")
+        # Une card laissée au modèle ne porte pas ces valeurs : la console dit celles qui ont servi.
+        _console(user_id, f"[Imager] {params.steps} pas, guidage {params.guidance_scale}")
 
         import time
         gen_start = time.time()

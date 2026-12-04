@@ -363,6 +363,15 @@ class TheAppsCarryThemTest(SimpleTestCase):
         for kind in ('temperature', 'top_p'):
             self.assertEqual(f'{kind} = models.FloatField(null=True, blank=True)',
                              _champ_option({'name': kind, 'type': kind}))
+        # A range left to the model keeps ITS number kind : whole steps, a guidance of 7.5.
+        for step, column in ((1, 'Integer'), (0.5, 'Float')):
+            self.assertEqual(f'n = models.{column}Field(null=True, blank=True)', _champ_option(
+                {'name': 'n', 'type': 'model_range', 'min': 1, 'max': 20, 'step': step}))
+        # …and no type whose empty is a choice is born as a text, or as a number that is never empty.
+        for kind in EMPTY_IS_NONE_TYPES:
+            with self.subTest(type=kind):
+                self.assertRegex(_champ_option({'name': 'n', 'type': kind}),
+                                 r'(Integer|Float)Field\(null=True, blank=True\)$')
 
 
 class AnElementBornWithAnEmptySeedTest(TestCase):

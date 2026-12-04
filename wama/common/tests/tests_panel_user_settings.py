@@ -90,23 +90,24 @@ class PanelSettingsBrickTest(TestCase):
         from django.contrib.auth import get_user_model
         self.user = get_user_model().objects.create_user('panel_brick', password='x')
 
-    def _numeric_panel_param(self, schema, kwargs):
-        from wama.common.utils.param_schema import domain_key
+    def _numeric_panel_params(self, schema, kwargs):
+        """EVERY bounded number of the panel (the first alone, until 2026-12-04 : a type the list did
+        not know — the imager's steps — silently handed the measure over to the next one)."""
+        from wama.common.utils.param_schema import NUMERIC_TYPES, domain_key
         key = domain_key(kwargs['domain'])
-        for p in schema:
-            if p.get('type') in ('range', 'number') and key(p) and p.get('min') is not None                     and p.get('max') is not None and p.get('min') != p.get('max'):
-                return p
-        return None
+        return [p for p in schema if p.get('type') in NUMERIC_TYPES and key(p)
+                and p.get('min') is not None and p.get('max') is not None and p['min'] != p['max']]
+
+    def _numbers(self):
+        return [(app, schema, kwargs, p) for app, schema, kwargs in _derived_apps()
+                for p in self._numeric_panel_params(schema, kwargs)]
 
     def test_a_saved_panel_value_comes_back_and_a_reset_removes_it(self):
         from wama.common.models import UserAppSetting
         from wama.common.utils import user_settings as us
         checked = []
-        for app, schema, kwargs in _derived_apps():
-            p = self._numeric_panel_param(schema, kwargs)
-            if p is None:
-                continue
-            with self.subTest(app=app):
+        for app, schema, kwargs, p in self._numbers():
+            with self.subTest(app=app, setting=p['name']):
                 name = p['name']
                 fresh = us.read_panel_settings(self.user, app, schema, **kwargs)
                 self.assertEqual(p.get('default'), fresh.get(name))
@@ -125,11 +126,11 @@ class PanelSettingsBrickTest(TestCase):
 
     def test_an_empty_number_never_overwrites_a_setting(self):
         from wama.common.utils import user_settings as us
-        for app, schema, kwargs in _derived_apps():
-            p = self._numeric_panel_param(schema, kwargs)
-            if p is None:
-                continue
-            with self.subTest(app=app):
+        from wama.common.utils.param_schema import EMPTY_IS_NONE_TYPES
+        for app, schema, kwargs, p in self._numbers():
+            if p['type'] in EMPTY_IS_NONE_TYPES + ('intent',) or p.get('default') is None:
+                continue                        # there, empty IS a value (`param_schema.emptied_values`)
+            with self.subTest(app=app, setting=p['name']):
                 self.assertEqual({}, us.save_panel_settings(self.user, app, schema,
                                                             {p['name']: ''}, **kwargs))
 
@@ -138,11 +139,10 @@ class PanelSettingsBrickTest(TestCase):
         them, and a default changed later in the schema would reach nobody."""
         from wama.common.models import UserAppSetting
         from wama.common.utils import user_settings as us
-        for app, schema, kwargs in _derived_apps():
-            p = self._numeric_panel_param(schema, kwargs)
-            if p is None or p.get('default') is None:
+        for app, schema, kwargs, p in self._numbers():
+            if p.get('default') is None:
                 continue
-            with self.subTest(app=app):
+            with self.subTest(app=app, setting=p['name']):
                 chosen = p['max'] if p.get('default') != p['max'] else p['min']
                 us.save_panel_settings(self.user, app, schema, {p['name']: str(chosen)}, **kwargs)
                 us.save_panel_settings(self.user, app, schema,

@@ -124,6 +124,7 @@ def _decided_value(p):
     """Une valeur que l'utilisateur DÉCIDE — jamais le défaut, sinon la mesure ne prouverait rien
     (le défaut du modèle passerait pour un réglage transmis). `None` = pas de valeur sûre à
     choisir hors du navigateur (liste servie par une source, champ libre sans défaut)."""
+    from wama.common.utils.param_schema import NUMERIC_TYPES
     default = p.get('default')
     kind = p.get('type')
     if p.get('options_source') or kind in ('hidden', 'media_picker'):
@@ -135,7 +136,7 @@ def _decided_value(p):
         return not bool(default)
     if kind == 'intent':
         return 80 if default != 80 else 20
-    if kind in ('number', 'range'):
+    if kind in NUMERIC_TYPES:
         # La borne BASSE d'abord : un plafond de capacité du modèle (`cap_from`) borne le haut,
         # jamais le bas — la borne haute ferait mesurer la capacité du modèle par défaut.
         low, high = p.get('min'), p.get('max')

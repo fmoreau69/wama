@@ -1624,6 +1624,17 @@ demi-colonne du volet le curseur était écrasé à zéro pixel : la case passe 
 `model_range`), `tests_cap_from_js.RecommendedBindingTest`, `tests_temperature`
 (`test_the_gesture_is_kept_before_the_models_bound_is_applied_again`),
 `imager.tests.GenerationBornByTheCommonCascadeTest`. Retrait : `REMOVAL_LEDGER R276`.
+✅ *Revérification du 2026-12-04* : un type neuf échappait à toute liste de types RECOPIÉE. Les chips et
+la section INFOS lisent désormais `param_schema.NUMERIC_TYPES` (« 20 steps » se montrait « 20 »), les
+trois gardes génériques aussi (⚙ d'un lot, nœud du Studio, volet — celle du volet mesure TOUS les nombres,
+plus le premier). La ⚙ d'un lot dont toutes les cards sont « du modèle » le montre (capacité de widget
+`emptyIsChoice`, jumelle d'`EMPTY_IS_NONE_TYPES`) ; quand elles divergent, la case n'est ni cochée ni
+décochée et un clic les rend toutes au modèle. Une option vide d'un fichier de prompts (`"steps": null`)
+est non donnée, et le gabarit de lot n'impose plus 30 pas. La console dit les pas et le guidage employés.
+⏳ *Ouverts* : (1) une version gardée photographie les réglages de la card, donc « vide », pas la valeur
+réellement employée — de même pour la température et le top P, donc un remède commun (photographier ce que
+rend `model_owned_values`) ; (2) un compte réel garde 30 pas et 7,5 de guidage comme préférences du volet
+VIDÉO, les anciens défauts : ses vidéos neuves naissent avec, jusqu'à « Du modèle ».
 ✅ *Restes soldés le 2026-12-01 (« terminer tous les restes »)* : (1) `manifests/apps/imager.json`
 régénéré SANS perte acceptée — figé depuis le 12/11, la garde des pertes tenant pour perdue la citation
 d'un modèle DÉSINSTALLÉ par la route (`manifest_export._without_uninstalled_models`, `1ba20a005`) ;
@@ -1636,7 +1647,7 @@ modèle par ce que son MOTEUR dit lire (`BaseModelBackend.reads_settings` → ca
 `reads`), et `emotion_intensity`, qu'aucun moteur ne lisait, est retirée (`REMOVAL_LEDGER R269`).
 Les deux routes de tailles restent deux ENVELOPPES d'une même règle et d'une même résolution de clé
 (`common:api_model_sizes` pour l'écran, `imager:api_model_resolutions` pour l'outil de l'assistant,
-pas et guidage compris). ⏳ Décision de Fabien : un élément né sous « auto » (cf. ci-dessus).
+pas et guidage compris). ✅ Un élément né sous « auto » : tranché le 2026-12-03 (cf. ci-dessus).
 
 **2026-11-02 — guidée par une image, la sortie garde le RATIO de l'entrée.** Constat de Fabien :
 « Comparer » confrontait l'entrée à une sortie d'un autre ratio (cards #47 et #58 — une photo

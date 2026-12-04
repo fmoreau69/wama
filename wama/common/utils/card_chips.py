@@ -125,6 +125,15 @@ def field_unit(field) -> str:
     return unit
 
 
+def _shows_a_number(field) -> bool:
+    """Un réglage dont la valeur se MONTRE comme un nombre (unité, format, libellé en regard) : les
+    types numériques du SCHÉMA (`param_schema.NUMERIC_TYPES`), sauf le curseur d'intention. Deux
+    listes écrites ici ne connaissaient que `number` et `range` : « 20 steps » s'est montré « 20 »
+    dès que les pas de l'imager ont changé de type (2026-12-04)."""
+    from wama.common.utils.param_schema import NUMERIC_TYPES
+    return field.get('type') in NUMERIC_TYPES and field.get('type') != 'intent'
+
+
 def chips_for(instance, params_json, extra=None, values=None):
     """Construit la liste des chips d'une card depuis le schéma sérialisé (schema_to_dicts).
 
@@ -170,8 +179,7 @@ def chips_for(instance, params_json, extra=None, values=None):
             display = libelle
         else:
             display = display_value(field, value, instance)
-            if (display == value and field.get('type') in ('number', 'range')
-                    and not field_unit(field)):
+            if display == value and _shows_a_number(field) and not field_unit(field):
                 # SEUL cas légitimement préfixé : « 85 » nu ne dit rien sur une card (constat de
                 # Fabien, 31/08 — la card disait « 85 », l'inspecteur « Qualité 85 ») ; le volet,
                 # lui, a le libellé en regard.
@@ -276,7 +284,7 @@ def display_value(field, value, instance=None):
             from wama.common.services.model_coverage import class_label
             value = [class_label(v) for v in value]
         return ', '.join(str(v) for v in value if v not in (None, ''))
-    if field.get('type') in ('number', 'range'):
+    if _shows_a_number(field):
         # FORMAT DÉCLARÉ (`display_format`, 2026-10-04) : « 3:30 » plutôt que « 210 s » — le
         # même formateur que le curseur (jumeau Python) ; sinon l'unité.
         if field.get('display_format'):

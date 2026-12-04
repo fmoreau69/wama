@@ -148,6 +148,8 @@
   //   noRow         : pas de <div class="wama-param"> autour (champ invisible)
   //   labelIsBlock  : le libellé est un <div> et non un <label for> (contrôle multi-éléments)
   //   helpInside    : le renderer place l'aide lui-même (infobulle) → pas de paragraphe d'aide
+  //   emptyIsChoice : VIDE est un choix (« celui du modèle », « aléatoire »), pas une absence de valeur
+  //                   — jumeau JS de `param_schema.EMPTY_IS_NONE_TYPES`
   //   modelHelp     : accepte l'aide MODÈLE dynamique (help_source → WamaModelHelp)
   //   optionSources : accepte le peuplement ASYNC des options (options_source → endpoint)
   const RENDERERS = {};
@@ -589,11 +591,11 @@
   }
   registerRenderer('temperature', function (p, api) {
     return _ownValueHtml(p, api, { hint: true });
-  }, { labelIsBlock: true, helpInside: true });
+  }, { labelIsBlock: true, helpInside: true, emptyIsChoice: true });
   registerRenderer('model_range', function (p, api) {
     var bound = _capBindings(p).filter(function (cf) { return cf.mode === 'recommended'; })[0];
     return _ownValueHtml(p, api, { recommended: bound ? bound.capability : 'none' });
-  }, { labelIsBlock: true, helpInside: true });
+  }, { labelIsBlock: true, helpInside: true, emptyIsChoice: true });
 
   /** La SURFACE d'une température depuis sa valeur (champ caché) : case, position, libellé,
    *  grisage de la case avec celui du curseur. Rejouée après `apply()` et après chaque borne. */
@@ -612,7 +614,10 @@
       if (own && rec !== null) slider.value = rec;
       if (!own) slider.value = value.value;
       slider.classList.toggle('is-own', own);
-      if (box) { box.checked = own; box.disabled = slider.disabled; }
+      // Les cards d'un lot qui divergent (`holdField`) : ni cochée ni décochée — un clic dit « du
+      // modèle » pour toutes ; cochée d'avance, il fallait décocher puis recocher (2026-12-04).
+      var mixed = !!(value.dataset && value.dataset.unset === 'batch');
+      if (box) { box.indeterminate = mixed; box.checked = own && !mixed; box.disabled = slider.disabled; }
       if (label) label.textContent = _temperatureLabel(slider, own);
       if (hint) hint.textContent = _temperatureHint(_temperatureCaps(slider), value.value, own,
                                                     slider.disabled);
@@ -693,14 +698,14 @@
       '<button type="button" class="btn btn-sm btn-outline-secondary wama-seed-draw" ' +
       'title="Tirer une graine à garder" aria-label="Tirer une graine à garder">' +
       '<i class="fas fa-dice"></i></button>' + _infoIcon(p) + '</div>';
-  }, { helpInside: true });
+  }, { helpInside: true, emptyIsChoice: true });
   registerRenderer('top_p', function (p, api) {
     var v = (api.value === null || api.value === undefined) ? '' : api.value;
     return '<div class="d-flex align-items-center gap-2">' +
       '<input type="number" class="form-control form-control-sm wama-top-p-value" id="' + api.id + '" ' +
       api.idAttr + ' value="' + esc(v) + '" placeholder="Celui du modèle" ' + _numberAttrs(p) + '>' +
       _infoIcon(p) + '</div>';
-  }, { helpInside: true });
+  }, { helpInside: true, emptyIsChoice: true });
 
   /** Le texte d'attente du top_p : celui de l'éditeur quand la fiche du modèle choisi le dit
    *  (`recommended_top_p`, laissée au champ par ses liaisons — `wamaModelCaps`). Pure. */
@@ -2221,6 +2226,7 @@
     Array.prototype.forEach.call(line.fields, function (f) { f.dataset.unset = reason; });
     if (line.row.classList) line.row.classList.add('is-unset');
     _inputNote(el, note);
+    if (line.row.querySelectorAll) _syncTemperature(line.row);
     if (!line.row._wpHoldBound) {
       line.row._wpHoldBound = true;
       const onGesture = function (e) { if (isGesture(e)) releaseField(el); };
@@ -2241,7 +2247,10 @@
   function releaseFields(host, reason) {
     if (!host || !host.querySelectorAll) return;
     host.querySelectorAll('[data-unset]').forEach(function (el) {
-      if (!reason || el.dataset.unset === reason) releaseField(el);
+      if (reason && el.dataset.unset !== reason) return;
+      releaseField(el);
+      const row = _rowFields(el).row;
+      if (row.querySelectorAll) _syncTemperature(row);
     });
   }
 
@@ -2255,7 +2264,9 @@
     const shared = (group && global.WamaInspector && WamaInspector.sharedGearValues)
       ? WamaInspector.sharedGearValues(group, settable.map(function (p) { return p.name; })) : {};
     settable.forEach(function (p) {
-      if (shared[p.name] === '') delete shared[p.name];     // rien de commun à montrer
+      // Un vide partagé n'est rien de commun à montrer — sauf là où VIDE est le choix : des cards
+      // toutes « du modèle » s'annonçaient « pas de valeur commune » (2026-12-04).
+      if (shared[p.name] === '' && !typeSupports(p.type, 'emptyIsChoice')) delete shared[p.name];
       if (p.name in shared) return;
       const el = fieldOf(p);
       // Une liste qu'on COMPLÈTE d'une étiquette : partir de celle d'une autre card (ou du lot ouvert
@@ -2794,7 +2805,7 @@
       return choice;
     }
     // `e` : l'événement qui a fait bouger le modèle — un GESTE de l'utilisateur fait de la taille
-    // réécrite une décision, comme celle d'un réglage `recommended` (revérification du 2026-12-01).
+    // réécrite une décision (revérification du 2026-12-01).
     function apply(e) {
       var mine = ++seq, gesture = isGesture(e);
       _modelSizes(sel.value, app, ref).then(function (d) {
