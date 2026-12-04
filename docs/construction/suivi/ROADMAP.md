@@ -5351,8 +5351,17 @@ sont souvent les mêmes »*) ; puis B.
       · **une consigne déjà comprise était retraduite du français** — « car » (la voiture) devenait « because », que
         SAM3 cherchait : depuis le 2026-11-25, « les voitures » pouvait ne rien flouter (`already_english`) ;
       · rien de retenu à flouter sur une vidéo faisait échouer l'étape (`by_frame`, prolongement des objets).
-      ⏳ Vu sans être traité : sur la rue, des traînées floues fines sur les façades (contours de segmentation de
-      faible confiance, seuil 0,15). ⏳ Pas encore par la file en service (gunicorn et workers à relancer).
+      · **des traînées floues fines sur les façades** (✅ 2026-12-04, question de Fabien : « formes peu sûres, ou vrai
+        défaut au floutage ? ») — un défaut, à la DÉTECTION : quand le masque d'un objet est en plusieurs morceaux,
+        `masks.xy` d'ultralytics les relie par un trait (`merge_multi_segment`), et le trait se floutait. Le moteur lit
+        le masque (`mask_to_polygons`, comme SAM3) : un polygone par morceau. Mesuré sur cinq images de la rue
+        (yolo11m-seg) : 21 formes sur 116 en plusieurs morceaux. Au seuil 0,15, sur dix images, six portaient des traits :
+        jusqu'à 36 000 pixels floutés pour rien par image, tous venus de formes peu sûres (0,15 à 0,32) — ce sont elles
+        que le modèle rend en miettes ; le trait, lui, n'était dans aucun masque. ⚠
+        Le contour est dans le document : une card déjà détectée garde ses traits jusqu'à une nouvelle détection. Les
+        petites taches isolées d'un masque, elles, sont bien du modèle : elles se règlent au seuil. ⏳ Même lecture
+        (`masks.xy`) au segmenteur de chaussée du cam_analyzer (`road_segmenter.py`), non touché.
+      ⏳ Pas encore par la file en service (gunicorn et workers à relancer).
     - ⏳ **LES OPÉRATEURS LOGIQUES EN LANGAGE NATUREL** (rapprochement demandé par Fabien le 2026-12-03) —
       la LOGIQUE est commune (`core/conditions`, monde Data), les MOTS aussi (`common/utils/natural_logic.py`,
       l'exception et « tout sauf » seuls). Il reste à dire « et », « ou », « mais pas » dans une chaîne de conditions du

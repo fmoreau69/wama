@@ -24,10 +24,11 @@ def _box(xyxy, cls, conf, track=None):
                            id=None if track is None else torch.tensor(track))
 
 
-def _result(boxes, names, contours=None, image=None):
-    return SimpleNamespace(boxes=boxes, names=names,
-                           masks=SimpleNamespace(xy=contours) if contours is not None else None,
-                           orig_img=image if image is not None else np.zeros((64, 64, 3), np.uint8))
+def _result(boxes, names, masks=None, image=None):
+    from ultralytics.engine.results import Masks
+    image = image if image is not None else np.zeros((64, 64, 3), np.uint8)
+    return SimpleNamespace(boxes=boxes, names=names, orig_img=image, orig_shape=image.shape[:2],
+                           masks=Masks(torch.from_numpy(masks), image.shape[:2]) if masks is not None else None)
 
 
 class YoloDetectorTest(SimpleTestCase):
@@ -44,16 +45,33 @@ class YoloDetectorTest(SimpleTestCase):
     def test_only_the_asked_classes_above_the_threshold_with_their_track_and_contour(self):
         engine = self._engine([])
         entry = {'classes': None, 'seg': True}
+        masks = np.zeros((3, 64, 64), np.float32)
+        masks[0, 3:40, 2:30] = 1
         result = _result([_box([1, 2, 30, 40], 0, 0.9, track=3), _box([5, 5, 9, 9], 1, 0.95),
                           _box([0, 0, 20, 20], 0, 0.1)],
-                         names={0: 'Face', 1: 'car'},
-                         contours=[np.array([[2, 3], [29, 3], [29, 39], [2, 39]], np.float32),
-                                   np.zeros((0, 2)), np.zeros((0, 2))])
+                         names={0: 'Face', 1: 'car'}, masks=masks)
         found = list(engine._frame_detections(2, entry, result, ['face'], 0.25))
         self.assertEqual(1, len(found), 'the car and the face under the threshold are dropped')
         face = found[0]
         self.assertEqual(('Face', 'm2:3', [1, 2, 30, 40]), (face['label'], face['track'], face['box']))
         self.assertEqual(1, len(face['polygons']))
+
+    def test_a_shape_in_several_pieces_is_not_tied_by_a_line(self):
+        """2026-12-04 — thin blurred streaks on the façades : the contour of the library (`masks.xy`) ties the
+        pieces of ONE shape with a line, and the line was blurred."""
+        masks = np.zeros((1, 64, 64), np.float32)
+        masks[0, 2:12, 2:12] = masks[0, 50:60, 50:60] = 1
+        box, entry = [_box([2, 2, 60, 60], 0, 0.9)], {'classes': None, 'seg': True}
+        result = _result(box, names={0: 'car'}, masks=masks)
+        found = list(self._engine([])._frame_detections(0, entry, result, ['car'], 0.25))[0]
+        drawn = dets.polygons_to_mask(found['polygons'], (64, 64)) > 0
+        self.assertEqual(2, len(found['polygons']))
+        self.assertTrue(np.array_equal(drawn, masks[0] > 0))
+        tied = dets.polygons_to_mask([result.masks.xy[0]], (64, 64)) > 0
+        self.assertGreater((tied & ~drawn).sum(), 20, 'what the contour of the library adds, the day it stops : simplify')
+        smaller = _result(box, names={0: 'car'}, masks=masks[:, ::2, ::2].copy())
+        self.assertNotIn('polygons', list(self._engine([])._frame_detections(0, entry, smaller, ['car'], 0.25))[0],
+                         'a mask that is not the size of the image : the box, never a shape out of place')
 
     def test_an_alias_of_the_asked_class_is_accepted(self):
         engine = self._engine([])
@@ -148,8 +166,8 @@ class Sam3DetectorTest(SimpleTestCase):
 
 
 class VideoDetectionTest(SimpleTestCase):
-    """On a VIDEO both engines walk the frames : YOLO in a stream (`track(stream=True)` — no
-    frame kept), SAM3 frame by frame ; the document says the video (fps, frame count) and keeps
+    """On a VIDEO both engines walk the frames : YOLO in a stream (`predict(stream=True)` — no
+    frame kept ; the tracking comes after, on the union of the detectors), SAM3 frame by frame ; the document says the video (fps, frame count) and keeps
     only the frames that carry a detection."""
 
     def setUp(self):
@@ -161,11 +179,11 @@ class VideoDetectionTest(SimpleTestCase):
             writer.write(np.zeros((48, 64, 3), np.uint8))
         writer.release()
 
-    def test_yolo_streams_the_video_and_keeps_its_tracks(self):
+    def test_yolo_streams_the_video_without_tracking_it(self):
         from wama.common.backends.anonymize import Anonymize
         faces = mock.Mock()
-        faces.track.return_value = iter(
-            [_result([_box([1, 1, 20, 20], 0, 0.9, track=7)] if i % 2 == 0 else [], {0: 'face'})
+        faces.predict.return_value = iter(
+            [_result([_box([1, 1, 20, 20], 0, 0.9)] if i % 2 == 0 else [], {0: 'face'})
              for i in range(5)])
         engine = Anonymize.__new__(Anonymize)
         engine.models = [{'yolo': faces, 'name': 'faces.pt', 'classes': ['face'], 'seg': False,
@@ -177,11 +195,11 @@ class VideoDetectionTest(SimpleTestCase):
         with mock.patch.object(Anonymize, '_reessayer', lambda self, op, replier_sur_cpu=None: op()):
             doc = engine.detect(media_path=self.source, classes2blur=['face'],
                                 progress=lambda d, t: done.append((d, t)))
-        self.assertTrue(faces.track.call_args.kwargs['stream'], 'no frame kept in memory')
-        faces.predict.assert_not_called()
+        self.assertTrue(faces.predict.call_args.kwargs['stream'], 'no frame kept in memory')
+        faces.track.assert_not_called()                     # its tracker drops the boxes it cannot tie (2026-11-26)
         self.assertEqual(('video', 10.0, 5), (doc['media'], doc['fps'], doc['frame_count']))
         self.assertEqual([0, 2, 4], [f['i'] for f in doc['frames']])
-        self.assertEqual({'m0:7'}, {d['track'] for f in doc['frames'] for d in f['d']})
+        self.assertEqual(3, dets.count(doc))
         self.assertEqual((5, 5), done[-1])
 
     def test_sam3_walks_the_frames_and_one_failing_frame_does_not_stop_the_media(self):

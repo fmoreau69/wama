@@ -1247,19 +1247,6 @@ def mask_to_polygons(mask, epsilon: float = 1.0, min_area: float = 4.0) -> list:
     return polygons
 
 
-def points_to_polygons(points, epsilon: float = 1.0) -> list:
-    """Un contour donné en points (ultralytics `masks.xy`) → polygones entiers simplifiés."""
-    import cv2
-    import numpy as np
-    pts = np.asarray(points, dtype=np.float32).reshape(-1, 1, 2)
-    if len(pts) < 3:
-        return []
-    approx = cv2.approxPolyDP(pts, epsilon, True).reshape(-1, 2)
-    if len(approx) < 3:
-        return []
-    return [[[int(round(x)), int(round(y))] for x, y in approx]]
-
-
 def polygons_to_mask(polygons, shape) -> 'object':
     """Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`."""
     import cv2

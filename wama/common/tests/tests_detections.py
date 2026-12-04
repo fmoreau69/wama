@@ -74,14 +74,6 @@ class GeometryTest(SimpleTestCase):
         x1, y1, x2, y2 = dets.box_of_polygons(polygons)
         self.assertTrue(9 <= x1 <= 11 and 29 <= x2 <= 31 and 9 <= y1 <= 11 and 29 <= y2 <= 31)
 
-    def test_a_contour_given_as_points_is_simplified_to_integers(self):
-        square = [[10.2, 10.0], [10.4, 20.0], [10.6, 30.0], [30.0, 30.0], [30.0, 10.0]]
-        polygons = dets.points_to_polygons(square)
-        self.assertEqual(1, len(polygons))
-        self.assertTrue(all(isinstance(v, int) for p in polygons[0] for v in p))
-        self.assertLessEqual(len(polygons[0]), 5)
-        self.assertEqual([], dets.points_to_polygons([[1, 1], [2, 2]]))
-
     def test_a_box_is_brought_back_inside_the_image_or_dropped(self):
         self.assertEqual([0, 0, 30, 20], dets.valid_box([-5, -5, 30, 20], (40, 40)))
         self.assertIsNone(dets.valid_box([10, 10, 12, 30], (40, 40)), 'thinner than 5 px')
