@@ -14,7 +14,8 @@ Un connecteur s'ajoute ici quand un lecteur s'en sert — aujourd'hui l'exceptio
 """
 import re
 
-#: Connecteur → langue → les mots qui le disent (`''` : les autres langues d'interface). `except` : « A SAUF B ».
+#: Connecteur → langue → les mots qui le disent (`''` : les autres langues d'interface). `except` : « A SAUF B » ;
+#: `everything` : « TOUT SAUF B ».
 #: L'anglais est à part : c'est la langue d'une consigne COMPRISE, que `detection_attributes` découpe.
 WORDS = {
     'except': {
@@ -24,6 +25,11 @@ WORDS = {
         'en': (r"except(?:ing)?(?: for)?", r"excluding", r"apart from", r"other than", r"but not", r"but the",
                r"but mine"),
         '': (r"au(?:ß|ss)er", r"salvo", r"excepto", r"eccetto", r"tranne"),
+    },
+    # « TOUT sauf B » : rien de nommé n'est demandé (« tout le monde sauf… » nomme des personnes).
+    'everything': {
+        'fr': (r"tout,? (?:sauf|hormis|except[ée]|[àa] part|[àa] l['’](?:exception|exclusion))",),
+        'en': (r"(?:everything|anything|all)(?: else)?,? (?:except|excluding|apart from|other than|but)",),
     },
 }
 _SAID = {name: re.compile(r"(?<!\w)(?:" + '|'.join(word for words in languages.values() for word in words) + r")(?!\w)",

@@ -4601,6 +4601,20 @@ faire.** L'anonymizer floute ; le Detector remplace.
 ✅ *Couture posée le 2026-10-04* (`82a82606`), sans attendre le Detector : la détection rend un
 document `detections` commun (`common/utils/detections.py`) que le floutage relit.
 
+⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit** : choisir des objets par leur forme
+(rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la
+qualification mesure couleur, taille, plan et profondeur (`common/utils/detection_attributes.py`, `COLORS`,
+`SIZES`, `PLANES`), jamais une forme. Pistes, à décider avec lui :
+- un vocabulaire de plus à côté des trois autres (`SHAPES`), mesuré à la même étape et rangé dans `attrs` : la
+  sélection, « sauf… », « Compris : » et les conditions le liraient comme les autres ; la grille n'est que la
+  façon de le choisir ;
+- mesurable sur un CONTOUR seulement (SAM3, segmentation) : une boîte est toujours un rectangle. Un panneau vu
+  de biais est déformé (un rond devient une ellipse), un panneau lointain ou à demi caché ne dit rien : la forme
+  se tait dans ce cas, comme une couleur trop petite ;
+- pour un panneau routier, la forme donne la FAMILLE (triangle : danger ; rond : interdiction ou obligation, la
+  couleur les sépare ; octogone : stop), pas le panneau : lequel exactement relève d'un modèle entraîné
+  dessus. À mesurer sur de vraies images de panneaux avant tout écran.
+
 ⚠ **NE PAS extraire par anticipation.** C'est précisément ce qui a produit `couvrir_classes` :
 brique excellente, écrite pour un besoin réel, restée **sans consommateur pendant 8 jours** parce
 qu'on ne savait pas encore ce que l'appelant demanderait à une frame (masque ? boîte ? piste ?
@@ -5220,9 +5234,8 @@ sont souvent les mêmes »*) ; puis B.
         description (jamais cherché désormais, `PERSONAL`) ; un modèle qui ne note pas ses boîtes passait le
         seuil (`scored`) ; le second prenait la place d'un premier douteux ; un voisin à demi recouvert suivait ;
         « tout sauf les visages et les plaques » floutait les plaques ; une zone dessinée sous le nom épargné
-        disparaissait. Et une preuve démentie trois images de suite ne vaut plus là. ⚠ Limites : un NOM propre
-        (« sauf Paul ») n'est pas reconnu comme tel, seul l'arrête le fait d'épargner toute une scène ; un rang
-        ne voit pas une piste qui change de personne ;
+        disparaissait. Et une preuve démentie trois images de suite ne vaut plus là. ⚠ Limite : un RANG ne voit pas
+        une piste qui change de personne (deux personnes qui se croisent) — il faudrait comparer leur apparence ;
       · **une couleur ne prouve que si elle est celle de l'objet** (`color_sure`) — trouvé en regardant les
         vraies photos : une personne en vert devant un hall rouge était lue « rouge » et restait NETTE, et un
         joueur en blanc est « vert » à 66 % de sa boîte (la pelouse). Sur 144 personnes et véhicules de
@@ -5230,6 +5243,17 @@ sont souvent les mêmes »*) ; puis B.
         rouge » épargnera donc peu avec un détecteur à boîtes : c'est le sens voulu du doute ;
       · **dit** : le badge « sauf » dans « Compris : » de la ⚙, et à la console ce que chaque exception a
         laissé net — ou « rien d'assez sûr à épargner, tout est flouté » ;
+      · **quelqu'un de PRÉCIS n'est jamais cherché (2026-12-04)** — « sauf Paul », « sauf mon fils », « sauf moi » :
+        un nom propre quand il s'agit de gens, ou un mot personnel (`names_somebody`). Aucune exception n'est faite,
+        et c'est dit (`VOID_EXCEPTIONS`) à la console, et à l'ouverture de la ⚙ une fois la consigne comprise (✨
+        enregistré ou premier lancement — ⏳ pas pendant la frappe) ; « sauf le logo Renault » reste cherché. De même « les personnes sauf les personnes », que le modèle de langue écrit de « tout le
+        monde sauf moi » ;
+      · **« TOUT sauf… » se lit sans le modèle de langue (2026-12-04)** — « tout sauf les visages et les plaques »
+        était compris « face, license plate » 4 fois sur 4 : l'INVERSE, sans un mot. Les mots se reconnaissent
+        dans la phrase tapée (`natural_logic`, `everything` ; `resolve_everything`) : refusé en disant quoi faire,
+        ou lu comme la sélection quand « Inverser » est déjà activé. Deux ajouts à la consigne système essayés
+        d'abord et retirés : dans la section de l'exception, les autres phrases reculaient (« toutes les plaques
+        sauf… » 0/4) ; dans une section à part, rien ne reculait mais la phrase restait comprise à l'envers (0/4) ;
       · **sans prix pour les autres phrases** : la règle de l'exception dans la consigne système faisait
         reculer « les petits visages » (3/4 → 1/4). Elle n'est plus envoyée qu'aux phrases qui disent une
         exception (`[[when except]]`, `prompt_skills.applicable`) ; les autres reçoivent leur consigne au

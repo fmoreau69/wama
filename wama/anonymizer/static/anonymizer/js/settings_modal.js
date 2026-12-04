@@ -35,7 +35,8 @@
     // Les attributs qu'on MESURERA après ce détecteur (`attrs`, la qualification), le rang et
     // l'objet auquel il appartient (`rank`, `of`), 2026-11-25 ; un objet cherché pour RELIER
     // seulement (`owner`) n'est pas flouté ; ce que la consigne ÉPARGNE (`except`, « sauf… »,
-    // 2026-12-03) se dit avec sa règle : seulement ce qui est reconnu avec certitude.
+    // 2026-12-03) se dit avec sa règle : seulement ce qui est reconnu avec certitude — et, quand elle
+    // n'épargnera rien ou fera refuser le lancement, pourquoi (`why`).
     function badge(values) {
       return values.length ? ' <span class="badge text-bg-secondary">' + esc(values.join(', ')) + '</span>' : '';
     }
@@ -46,7 +47,8 @@
         (step.rank ? badge([step.rank]) + ' ' : '') + part(step) +
         (step.of ? ' de ' + part(step.of) : '') +
         (step.owner ? ' <i>(pour relier, non flouté)</i>' : '') + ' → ' +
-        (step.by && step.by.length ? esc(step.by.join(', ')) : '<span class="text-warning">aucun détecteur</span>');
+        (step.why ? '<span class="text-warning">' + esc(step.why) + '</span>'
+          : step.by && step.by.length ? esc(step.by.join(', ')) : '<span class="text-warning">aucun détecteur</span>');
     }).join(' · ') + (plan.some(function (step) {
       return step.attrs || step.rank || (step.of && step.of.attrs);
     }) ? ' — la qualification les mesurera (activée au lancement)' : '');

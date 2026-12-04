@@ -97,6 +97,18 @@ class DetectorSet:
         return doc
 
 
+#: Pourquoi une exception n'épargnera RIEN (`void` d'un pas) — ce que l'interface et la console en disent, avant
+#: et pendant le traitement.
+VOID_EXCEPTIONS = {
+    'alone': "la consigne dit seulement ce qu'il faut épargner : dites aussi ce qu'il faut flouter, ou décrivez ce "
+             "qui doit rester net et activez « Inverser : tout sauf la sélection »",
+    'somebody': "WAMA ne reconnaît pas une personne précise : aucune exception ne sera faite, retirez ensuite son "
+                "flou dans la page d'édition",
+    'same': "rien ne distingue ce qui doit rester net : aucune exception ne sera faite, dites sa couleur, sa taille "
+            "ou sa place, ou retirez ensuite son flou dans la page d'édition",
+}
+
+
 def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     """Le ROUTEUR de concepts (2026-11-24, `ROADMAP §17quater` A.2, décision de Fabien : « ce sont
     les mécanismes qui choisissent les modèles selon la description et le curseur ») : chaque
@@ -130,10 +142,11 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     Et une EXCEPTION (2026-12-03, `read_exceptions` : « face except face in the foreground ») : ce qui
     est épargné a son pas marqué `except`, de la même forme, cherché comme tout concept et jamais
     flouté pour lui-même ; `from` dit le concept dont il sort (absent : il a été donné seul). Ses
-    attributs se mesurent TOUJOURS, même sous un modèle à description. La sélection n'en épargne que ce
+    attributs se mesurent TOUJOURS, même sous un modèle à description. `void` dit pourquoi une exception
+    n'épargnera rien (`VOID_EXCEPTIONS`). La sélection n'en épargne que ce
     qui est PROUVÉ (`detections.within_request`)."""
     from wama.common.services.model_coverage import formes_equivalentes
-    from wama.common.utils.detection_attributes import (EVERYTHING, PERSONAL, read_concept, read_exceptions,
+    from wama.common.utils.detection_attributes import (EVERYTHING, names_somebody, read_concept, read_exceptions,
                                                         read_request)
     requests, read, wanted, seen, exceptions, everything = [], {}, [], set(), [], False
     for phrase in concepts or ():
@@ -157,9 +170,7 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
         for unit, attrs in (('phrase', 'attrs'), ('of', 'of_attrs')):
             if spared.get(unit):
                 spared[unit], spared[attrs] = read_concept(spared[unit])
-        spared['personal'] = any(word.casefold() in PERSONAL for unit in ('phrase', 'of')
-                                 for word in (spared.get(unit) or '').split())
-    searched = requests + [one for one in exceptions if not one['personal']]
+    searched = requests + [one for one in exceptions if not names_somebody(one)]
     for request in searched:
         for unit in (request['phrase'], request.get('of')):
             if unit and unit not in read:
@@ -208,10 +219,18 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
     plan, targets = [], {request['phrase'] for request in requests}
     plan += [request_step(request) for request in requests]
     for spared in exceptions:
-        step = ({'concept': spared['phrase'], 'by': []} if spared['personal'] else request_step(spared))
+        somebody = names_somebody(spared)
+        step = ({'concept': ' of '.join(filter(None, (spared['phrase'], spared.get('of')))), 'by': []} if somebody
+                else request_step(spared))
         step['except'] = True
         if spared['source']:
             step['from'] = step_of(spared['source'])['concept']
+        if not requests:
+            step['void'] = 'alone'
+        elif somebody:
+            step['void'] = 'somebody'
+        elif step['concept'] == step.get('from') and not any(step.get(key) for key in ('attrs', 'rank', 'of')):
+            step['void'] = 'same'
         plan.append(step)
     owners = []
     for request in searched:

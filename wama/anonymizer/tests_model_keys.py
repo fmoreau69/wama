@@ -385,10 +385,11 @@ class ExceptionInADescriptionTest(TestCase):
             name='LocateAnything-3B', model_type='vision', source='huggingface', is_downloaded=True,
             capabilities={'task': 'zero-shot-object-detection', 'inputs_required': ['work_file', 'prompt']}))
 
-    def _kwargs(self, understood, model='auto'):
+    def _kwargs(self, understood, model='auto', said='x', **settings):
         from wama.anonymizer import tasks
         media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png', model_to_use=model,
-                                     target_mode='description', sam3_prompt='x', sam3_prompt_processed=understood)
+                                     target_mode='description', sam3_prompt=said, sam3_prompt_processed=understood,
+                                     **settings)
         with mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.COVER), \
                 mock.patch.object(tasks, 'check_sam3_installed', return_value=True), \
                 mock.patch.object(tasks, '_serves_mode', return_value=True), \
@@ -413,8 +414,15 @@ class ExceptionInADescriptionTest(TestCase):
         self.assertNotIn('plan', kwargs, 'without exception : the path of before')
 
     def test_only_what_is_spared_is_refused_with_the_way_to_do_it(self):
-        with self.assertRaisesRegex(ValueError, 'ÉPARGNER.*face.*Inverser'):
-            self._kwargs('everything except face')
+        # What the language model really wrote of « tout sauf les visages [et les plaques] » (2026-12-04).
+        for understood in ('everything except face', 'face', 'face except face', 'face, license plate'):
+            for model in ('auto', PromptModelTest.LOCATE):
+                with self.subTest(understood=understood, model=model), \
+                        self.assertRaisesRegex(ValueError, 'sauf face.*épargner.*Inverser'):
+                    self._kwargs(understood, model, said='floute tout sauf les visages')
+        _media, kwargs, _switched = self._kwargs('face except face', said='tout sauf les visages', blur_invert=True)
+        self.assertEqual([('face', None)], [(s['concept'], s.get('except')) for s in kwargs['plan']],
+                         'the card already blurs all but the selection : the faces ARE the selection')
 
     def test_the_settings_window_is_told_what_is_spared(self):
         from wama.anonymizer import tasks
@@ -424,6 +432,14 @@ class ExceptionInADescriptionTest(TestCase):
             shown = tasks.description_plan(media)
         self.assertEqual([('face', None), ('face', True)], [(s['concept'], s.get('except')) for s in shown])
         self.assertEqual('sauf nearest face', tasks._said_step(shown[1]))
+        for understood, why in (('face except nearest face', None), ('face except face of Paul', 'personne précise'),
+                                ('face except face', 'rien ne distingue'), ('everything except face', 'Inverser')):
+            media.sam3_prompt_processed = understood
+            with self.subTest(understood=understood), \
+                    mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.COVER), \
+                    mock.patch.object(tasks, 'check_sam3_installed', return_value=True):
+                said = [s.get('why') for s in tasks.description_plan(media) if s.get('except')]
+                self.assertRegex(str(said[0]), why or '^None$')
 
     def test_the_blur_says_what_an_exception_did_the_right_way_round(self):
         from wama.anonymizer import tasks

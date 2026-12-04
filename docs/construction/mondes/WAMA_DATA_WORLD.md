@@ -1343,10 +1343,16 @@ existé. C'est le module que WAMA écrira **sans modèle**, et le seul de la cha
 > |---|---|---|---|
 > | chaîne de conditions (Data), sélection d'objets (Médias) | `ET` | `OU` (et `XOR`) | `NON` |
 > | visibilité d'un réglage (`param_schema.condition_met` et son jumeau JS) | `all` | `any` | `not` |
-> | langage naturel (`common/utils/natural_logic.WORDS`) | ⏳ | ⏳ | ✅ `except` (« A sauf B ») |
+> | langage naturel (`common/utils/natural_logic.WORDS`) | ⏳ | ⏳ | ✅ `except` (« A sauf B »), `everything` (« tout sauf B ») |
 >
 > Les deux premières ne sont PAS à fondre : l'une compare des colonnes, l'autre des réglages, dans deux
-> langages d'exécution. ⏳ **Intention** : dire une chaîne du Segmenter en langage naturel (« les moments où
+> langages d'exécution.
+>
+> **Domicile — décision de Fabien (2026-12-04)** : les connecteurs RESTENT dans le monde Data
+> (`wama_data/core/conditions.py`, sans Django), et le substrat les importe. Un besoin logique neuf, ailleurs,
+> les prend là ; il n'en écrit pas une seconde version au commun.
+>
+> ⏳ **Intention** : dire une chaîne du Segmenter en langage naturel (« les moments où
 > la vitesse dépasse 50 sauf dans les virages »). Le modèle de langue PROPOSE le texte de l'arbre
 > (`ET(C1, NON(C2))`) et ses conditions ; `parse` et `validate` refusent ce qui est mal formé, le
 > chercheur lit et corrige — jamais appliqué sans être vu (même règle que le protocole, §9undecies). Leçon

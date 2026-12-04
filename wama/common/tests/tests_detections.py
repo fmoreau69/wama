@@ -1136,6 +1136,19 @@ class QualificationTest(SimpleTestCase):
             with self.subTest(said=said):
                 self.assertEqual(expected, read_exceptions(said))
 
+    def test_everything_but_is_read_in_the_users_own_words(self):
+        from wama.common.utils.detection_attributes import resolve_everything
+        for said, understood, expected in (
+                ('tout sauf les visages et les plaques', 'face, license plate', 'everything except face except license plate'),
+                ('floute tout, à part les visages', 'face except face', 'everything except face'),
+                ('blur everything but the faces', 'everything except human face', 'everything except human face'),
+                ('tout le monde sauf les enfants', 'person except child', 'person except child'),
+                ('tous les visages sauf le mien', 'face and plate', 'face and plate')):
+            with self.subTest(said=said):
+                self.assertEqual(expected, resolve_everything(understood, said))
+        self.assertEqual('face, license plate', resolve_everything(
+            'face except face, license plate', 'tout sauf les visages et les plaques', inverted=True))
+
     def _spared_boxes(self, doc, plan):
         """The x of the boxes left sharp among the faces."""
         blurred = {id(d) for f in dets.within_request(doc, plan)['frames'] for d in f['d']}

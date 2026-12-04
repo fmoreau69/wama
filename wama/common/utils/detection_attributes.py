@@ -39,7 +39,7 @@ import re
 
 import numpy as np
 
-from wama.common.utils.natural_logic import WORDS
+from wama.common.utils.natural_logic import WORDS, says
 
 #: Les couleurs nommées, dans l'ordre où une sélection les propose.
 COLORS = ('red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'brown',
@@ -297,9 +297,22 @@ _EXCEPT = re.compile(
     r'(?:^|\s+)(?:(?:' + '|'.join(WORDS['except']['en']) + r')\s+|not\s+(?=(?:(?:' + '|'.join(_ARTICLES) + r')\s+)?(?:'
     + r'in\s+(?:the\s+)?(?:' + '|'.join(PLANES) + r')|(?:' + '|'.join(RELATION_WORDS) + r')\s|(?:'
     + '|'.join((*VALUE_ATTRIBUTE, *_SYNONYMS, *_RANK_WORDS)) + r')(?:\s|$))))', re.IGNORECASE)
-#: Ce qui désigne quelqu'un que WAMA ne connaît pas (« tous les visages sauf le mien ») : un modèle à
-#: description répondrait oui à n'importe quel visage. Une telle exception n'est jamais cherchée, ni prouvée.
-PERSONAL = ('my', 'mine', 'me', 'myself', 'our', 'ours', 'your', 'yours', 'his', 'her', 'hers', 'their', 'theirs')
+#: Ce qui désigne quelqu'un que WAMA ne connaît pas (« tous les visages sauf le mien », « sauf mon fils ») :
+#: un modèle à description répondrait oui à n'importe quel visage (`names_somebody`).
+PERSONAL = ('my', 'mine', 'me', 'myself', 'i', 'our', 'ours', 'us', 'your', 'yours', 'you', 'his', 'him', 'her',
+            'hers', 'their', 'theirs', 'them', 'son', 'daughter', 'wife', 'husband', 'mother', 'father', 'mom', 'dad',
+            'brother', 'sister', 'friend', 'colleague', 'boss', 'named')
+#: Les objets qui sont des GENS : un nom propre y désigne quelqu'un (« face of Paul ») ; ailleurs, une marque
+#: que le modèle à description peut lire (« Renault logo »).
+PEOPLE = ('face', 'person', 'people', 'human', 'head', 'man', 'woman', 'body', 'pedestrian')
+
+
+def names_somebody(spared: dict) -> bool:
+    """Ce qu'une exception épargne (`read_request`, plus `source` : ce dont il sort) désigne-t-il une personne
+    PRÉCISE ? Elle n'est alors jamais cherchée, ni prouvée : tout est flouté, et c'est dit."""
+    words = [word for unit in ('phrase', 'of') for word in re.findall(r"[^\W\d_]+", spared.get(unit) or '')]
+    people = any(word.casefold() in PEOPLE for unit in ('phrase', 'source') for word in (spared.get(unit) or '').split())
+    return any(word.casefold() in PERSONAL for word in words) or (people and any(word[0].isupper() for word in words))
 #: « tout » : une demande qui ne nomme aucun objet (« tout sauf les visages »).
 EVERYTHING = ('everything', 'anything', 'all', 'everything else', 'image', 'whole image')
 _PRONOUNS = ('one', 'ones', 'that', 'those')
@@ -332,6 +345,24 @@ def read_exceptions(phrase: str) -> tuple:
         if words and ' '.join(words) not in out:
             out.append(' '.join(words))
     return asked, out
+
+
+def resolve_everything(understood: str, said: str, *, inverted: bool = False) -> str:
+    """La consigne comprise (`understood`), remise d'aplomb quand l'utilisateur a DIT « tout sauf… » (`said`, sa
+    phrase) : mesuré le 2026-12-04 sur le vrai modèle de langue, « tout sauf les visages et les plaques » est
+    compris « face, license plate » (4 fois sur 4) — l'inverse, et rien ne le disait. Ces mots-là se reconnaissent
+    sans lui. Ce qu'il a nommé est ÉPARGNÉ : « everything except face except license plate », que le routeur
+    refuse en disant quoi faire ; ou, si la card INVERSE déjà (tout sauf la sélection), c'est la sélection :
+    « face, license plate ». Toute autre phrase : telle quelle."""
+    if not says(said, 'everything'):
+        return understood
+    from wama.common.backends.detection_base import prompt_concepts
+    named = [one for concept in prompt_concepts(understood)
+             for asked, spared in [read_exceptions(concept)] for one in (asked, *spared)]
+    units = list(dict.fromkeys(one for one in named if one and one.casefold() not in EVERYTHING))
+    if not units:
+        return understood
+    return ', '.join(units) if inverted else 'everything except ' + ' except '.join(units)
 
 
 def measures_of(step) -> set:

@@ -301,22 +301,25 @@ def _routed_description(prompt, precision_level, user, designated=''):
     (« face », « license plate ») va à la couverture de l'app — rappel mesuré, curseur, ensemble
     par classe, comme en mode Classes ; le reste à SAM3, qui ne reçoit que cette part. Rend
     `{'models', 'plan'}`, ou None quand la description ne porte aucun concept (le chemin d'avant
-    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence.
+    le dit). Ce que personne ne cherchera est DIT ; rien ne l'est en silence — une exception qui n'épargnera
+    rien non plus (`VOID_EXCEPTIONS`), et une consigne qui ne fait qu'épargner est refusée.
 
     `designated` : le modèle à description de la card, quand la consigne porte une exception (« sauf… »,
     2026-12-03) — seul le plan la comprend, un modèle recevant la phrase entière chercherait « face
     except face »."""
     from wama.common.backends.detection_base import prompt_concepts
+    from wama.common.services.detection_ensemble import VOID_EXCEPTIONS
     concepts = prompt_concepts(prompt)
     if not concepts:
         return None
     open_key = designated or (SAM3_KEY if check_sam3_installed() else '')
     route = _route_of(concepts, precision_level, designated)
-    if route['plan'] and all(step.get('except') or step.get('owner') for step in route['plan']):
-        raise ValueError("La consigne dit seulement ce qu'il faut ÉPARGNER ("
-                         + ', '.join(_said_step({**s, 'except': False}) for s in route['plan'] if s.get('except'))
-                         + ") : dites aussi ce qu'il faut flouter — ou décrivez ce qui doit rester net et "
-                           "activez « Inverser : tout sauf la sélection ».")
+    void = [step for step in route['plan'] if step.get('void')]
+    if any(step['void'] == 'alone' for step in void):
+        raise ValueError(f"Description — « {', '.join(_said_step(step) for step in void)} » : "
+                         f"{VOID_EXCEPTIONS['alone']}.")
+    for step in void:
+        _console(user.id, f"Description — « {_said_step(step)} » : {VOID_EXCEPTIONS[step['void']]}.", 'warning')
     sam3_part = next((m for m in route['models'] if m.get('model_key') == SAM3_KEY), None)
     if sam3_part is not None:
         valid, error = validate_sam3_prompt(sam3_part['prompt'])
@@ -326,6 +329,8 @@ def _routed_description(prompt, precision_level, user, designated=''):
             _console(user.id, f"SAM3 ne peut pas chercher « {sam3_part['prompt']} » : {error}",
                      'warning')
     for step in route['plan']:
+        if step.get('void'):
+            continue
         _console(user.id, f"Description — « {_said_step(step)} » : "
                           f"{', '.join(step['by']) or 'aucun détecteur'}")
     if route['unrouted']:
@@ -355,11 +360,14 @@ def description_plan(media) -> list:
     (`_routed_description` → `route_concepts`), lu sans LLM ni console : la modale et la page le
     montrent (2026-11-24, décision de Fabien : « les réglages le reflètent »). Sous un modèle
     désigné, c'est lui qui cherche tout. `attrs` : ce que la qualification mesurera pour ce
-    concept (« red car » cherché par un détecteur à classes, 2026-11-25)."""
+    concept (« red car » cherché par un détecteur à classes, 2026-11-25). `why` : pourquoi une exception
+    n'épargnera rien, ou fera refuser le lancement (`VOID_EXCEPTIONS`)."""
+    from wama.common.services.detection_ensemble import VOID_EXCEPTIONS
     from wama.common.utils import card_chips
     plan = understood_plan(media)
     names = card_chips.catalog_names([k for step in plan for k in step['by']])
-    return [{**step, 'by': [names.get(k) or k for k in step['by']]} for step in plan]
+    return [{**step, 'by': [names.get(k) or k for k in step['by']],
+             **({'why': VOID_EXCEPTIONS[step['void']]} if step.get('void') else {})} for step in plan]
 
 
 def understood_plan(media, understood: str = None) -> list:
@@ -367,10 +375,13 @@ def understood_plan(media, understood: str = None) -> list:
     le lancement (`switch_requested_qualification`). `understood` : la description que le
     lancement vient de comprendre (`understand_description`), sinon celle que la card garde."""
     from wama.common.backends.detection_base import prompt_concepts
+    from wama.common.utils.detection_attributes import resolve_everything
     from .utils.yolo_utils import catalogue_key_for
     if media.target_mode != 'description':
         return []
-    concepts = prompt_concepts(understood or getattr(media, 'sam3_prompt_processed', '') or '')
+    concepts = prompt_concepts(resolve_everything(
+        understood or getattr(media, 'sam3_prompt_processed', '') or '', media.sam3_prompt,
+        inverted=media.blur_invert))
     if not concepts:
         # Rien de compris encore : une description faite des seuls termes PROPOSÉS (la palette,
         # le défaut) se comprend par la déclaration, sans LLM (`app_metadata.vocabulary_concepts`).
@@ -485,6 +496,7 @@ def _detection_kwargs(media, user, ensure_model=None):
     `ensure_model` : `ctx.ensure_model` de la glu — le modèle DÉSIGNÉ sur la card s'installe par
     la route AVANT qu'on lise ses classes ou son chemin (2026-11-06) ; la couverture, elle, ne
     retient que des modèles installés (`model_coverage`)."""
+    from wama.common.utils.detection_attributes import resolve_everything
     precision_level = media.precision_level
     use_segmentation = media.use_segmentation
     # Mode DESCRIPTION (`app_modes`) : SAM3 sous « auto » ; un autre modèle qui lit une
@@ -502,7 +514,8 @@ def _detection_kwargs(media, user, ensure_model=None):
     # SAM3 = concepts EN → pipeline commune (§16.6) ; KIND déclaré dans app_metadata.
     # Bug d'origine : « Floute les visages » (FR) → 0 masque. process_prompt_for est fail-safe.
     if use_sam3 and sam3_prompt and sam3_prompt.strip():
-        sam3_prompt = understand_description(media, user)
+        sam3_prompt = resolve_everything(understand_description(media, user), media.sam3_prompt,
+                                         inverted=media.blur_invert)
 
     _console(user.id, f"[DEBUG] SAM3 settings: use_sam3={use_sam3}, prompt='{sam3_prompt[:30] if sam3_prompt else ''}'")
 

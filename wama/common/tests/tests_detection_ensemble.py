@@ -384,6 +384,7 @@ class RouteConceptsTest(SimpleTestCase):
                 plan = route_concepts(said, cover=self._cover)['plan']
                 self.assertTrue(all(s.get('except') for s in plan), 'nothing named is to be blurred : the caller says no')
                 self.assertEqual({'face'} | ({'car'} & set(said)), {s['concept'] for s in plan})
+                self.assertEqual({'alone'}, {s['void'] for s in plan if s.get('except')})
 
     def test_what_spares_is_measured_even_under_one_model_that_reads_descriptions(self):
         """2026-12-03, review : « face of red person » left to that model spared on its word alone ; and
@@ -395,9 +396,18 @@ class RouteConceptsTest(SimpleTestCase):
         spared = [s for s in route['plan'] if s.get('except')]
         self.assertEqual([{'concept': 'person', 'attrs': {'color': 'red'}}, {'color': 'blue'}],
                          [spared[0]['of'], spared[1]['attrs']])
-        mine = ask('face except my face')
-        self.assertEqual('face', mine['models'][0]['prompt'])
-        self.assertEqual({'concept': 'my face', 'by': [], 'except': True, 'from': 'face'}, mine['plan'][1])
+        # What the language model really writes of « sauf le mien / celui de Paul / de mon fils / Marie » (2026-12-04).
+        for asked, spared in (('face', 'my face'), ('face', 'face of me'), ('face', 'face of Paul'), ('face', 'face of son'),
+                              ('person', 'face of Marie Dupont'), ('person', 'person named Marie Dupont')):
+            with self.subTest(spared=spared):
+                somebody = ask(f'{asked} except {spared}')
+                self.assertEqual(asked, somebody['models'][0]['prompt'], 'never searched')
+                self.assertEqual({'concept': spared, 'by': [], 'except': True, 'from': asked, 'void': 'somebody'},
+                                 somebody['plan'][1])
+        self.assertEqual('same', ask('person except person')['plan'][1]['void'])
+        for spared in ('logo except Renault logo', 'face except face of driver', 'person except child'):
+            with self.subTest(spared=spared):
+                self.assertNotIn('void', ask(spared)['plan'][1])
 
     def test_the_open_model_of_a_detector_set_receives_its_own_part(self):
         from wama.common.services import detection_ensemble
