@@ -242,10 +242,12 @@ class StopEndsInFailureInEveryAppTest(_EveryApp):
                 self.assertEqual('SUCCESS', self.post(surface, 'stop', card.pk).json()['status'])
 
     def test_what_an_app_names_for_its_stop_is_forgotten(self):
+        from wama.anonymizer.models import Media
         from wama.common.tests.tests_queue_delete_contract import _instance
         from wama.transcriber.models import Transcript
         fleet = {surface: (account, model) for surface, account, model in self.fleet()}
-        cases = (('transcriber', Transcript, 'transcriber_status_msg_{pk}'),)
+        cases = (('anonymizer', Media, 'anon_lock:media:{pk}'),
+                 ('transcriber', Transcript, 'transcriber_status_msg_{pk}'))
         for surface, model, key in cases:
             with self.subTest(surface=surface):
                 account, _model = fleet[surface]

@@ -732,7 +732,6 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     from wama.common.models import JOB_AWAITING_RESOURCES
     from wama.common.services import process_runs
     from wama.common.services import resource_governor as gov
-    from wama.common.utils.process_control import end_passes
 
     node = node or process_runs.MAIN_NODE
     process_key = process_key or app_id
@@ -761,7 +760,6 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         model.objects.filter(pk=item_id).update(**champs)
         process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
         ctx.console(f"✗ {msg}", level='error')
-        end_passes(item)
         _notify(item, app_id.title(), _item_label(item, item_id), False, detail=msg, app_id=app_id)
         return True
 
@@ -800,7 +798,6 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         model.objects.filter(pk=item_id).update(**champs)
         process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
         ctx.console(f"✗ {msg}", level='error')
-        end_passes(item)
         _notify(item, app_id.title(), _item_label(item, item_id), False, detail=msg, app_id=app_id)
         return True
 
@@ -955,18 +952,17 @@ def _line_kind(spec) -> str:
     return 'pipeline' if getattr(spec, 'pipeline', '') else 'function'
 
 
-def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None,
-                    again=False) -> list:
+def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None) -> list:
     """Les process que CE lancement joue : `[(nœud, clé de process, glu, spec|None)]`.
 
     Une app à un seul process : sa glu, sur le nœud `main`. Une app qui DÉCLARE un pipeline
     (`process_pipeline.AppPipeline`) : les process qui ne sont pas à jour et leur aval, dans
     l'ordre du graphe — un résultat encore valable n'est pas rejoué ; `only` borne le lancement
-    à UN process et ses amonts périmés (▶ par process, P5) ; `again` les refait tous."""
+    à UN process et ses amonts périmés (▶ par process, P5)."""
     from wama.common.services import process_runs
     if pipeline is None:
         return [(process_runs.MAIN_NODE, app_id, process, None)]
-    specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again)
+    specs = pipeline.steps_to_run(item, resolved_key, only=only)
     if not specs:
         raise RuntimeError("aucun process à jouer pour cet élément")
     missing = [spec.key for spec in specs if spec.key not in (processes or {})]
@@ -998,8 +994,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.error(f"[{app_id}] item #{item_id} introuvable")
         return
 
-    from wama.common.utils.process_control import (end_passes, hold_between_passes, launch_next_pass,
-                                                   passes_of, refuse_crash_redelivery)
+    from wama.common.utils.process_control import end_passes, launch_next_pass, refuse_crash_redelivery
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
@@ -1157,12 +1152,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # Relance COMPLÈTE : ce qu'un process désactivé avait rendu quitte la card, libéré
                 # et annoncé (`AppPipeline.release_absent`, décision de Fabien du 2026-10-22).
                 process_runs.safely(pipeline.release_absent, item)
-            # Un PASSAGE d'une répétition refait TOUT : ne rejouer que ce qui n'était plus à jour (un
-            # résumé échoué) mesurerait deux fois le même résultat. Re-livrée, la tâche poursuit SON plan.
-            again = (pipeline is not None and only is None and bool(passes_of(item))
-                     and not any(row.task_id == task_ref for row in pipeline.rows(item).values()))
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,
-                                    only=only, again=again)
+                                    only=only)
             # Ce que chaque process avait RENDU, lu AVANT que le plan ne repasse ses lignes en
             # attente : la photo de son dernier succès (ou d'un succès devenu périmé), offerte à
             # sa glu (`ctx.previous_snapshot`) pour qu'elle sache ce qui a changé depuis. Après une
@@ -1318,7 +1309,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             fields['progress'] = 100
         if _has_field(model, 'processing_seconds'):
             fields['processing_seconds'] = round(done_seconds + time.time() - t0, 1)
-        hold_between_passes(item)
         model.objects.filter(pk=item_id).update(**fields)
         if last_fields:
             for name, value in last_fields.items():
@@ -1337,12 +1327,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         ctx.enter_step(None, 0, 100)
         ctx.progress(100)
         measures = _measure_against_reference(app_id, model, item_id, ctx)
-        if pipeline is not None and not any(
-                row.task_id == task_ref and pipeline.employs_card_model(pipeline.spec(key))
-                for key, row in pipeline.rows(item).items()):
-            # Le modèle de la card n'a pas rejoué (un résumé refait) : la même mesure, reconduite — pas un
-            # passage de plus pour la dispersion (`result_evaluation._measured_passes`).
-            measures = {metric: {**measure, 'carried': True} for metric, measure in measures.items()}
         if pipeline is not None:
             _measure_without_reference(app_id, model, item_id, ctx, task_ref)
         nom = res.get('label') or _item_label(item, item_id)
@@ -1362,9 +1346,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         _revision(model, item_id, app_id, outcome, res, measures)
         # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré, le suivant part. Le dépôt des
         # sorties et la notification attendent le dernier.
-        following = launch_next_pass(item)
-        if following:
-            ctx.console(following)
+        if launch_next_pass(item):
+            ctx.console("Passage suivant lancé.", level='info')
             return
         _place_outputs(model, item_id)
         # La notification nomme la CARD, pas le dernier process (2026-12-04 : « Reader — « Markdown »

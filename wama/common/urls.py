@@ -73,6 +73,8 @@ urlpatterns = [
          name='surface_layout'),
     # La disposition du VOLET d'une page (2026-10-28) : ses sections en briques, par compte.
     path('panel/layout/<str:page>/', panel_views.panel_layout, name='panel_layout'),
+    # La PALETTE des briques d'une page ou d'une surface (2026-12-05), lue du registre.
+    path('bricks/palette/<str:page>/', panel_views.brick_palette, name='brick_palette'),
     path('panel/hint/', panel_views.page_hint_seen, name='page_hint'),
     path('bricks/keys/', panel_views.brick_keys, name='brick_keys'),
 

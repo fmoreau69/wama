@@ -4,6 +4,8 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
 
   layout  POST  /common/panel/layout/<page>/     places, piles, épinglage, figé ou non
   hint    POST  /common/panel/hint/              la bulle du premier passage a été montrée
+  palette GET   /common/bricks/palette/<page>/   les briques du registre, et ce que la page peut en
+                                                 porter (2026-12-05) — page d'app ou surface
 """
 from __future__ import annotations
 
@@ -11,7 +13,19 @@ import json
 
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, JsonResponse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
+
+
+@login_required
+@require_GET
+def brick_palette(request, page: str):
+    """La PALETTE d'une page de briques (`volet.palette`) : lue à son ouverture, disposition
+    modifiable — une page figée ne la paie jamais."""
+    from wama.common.utils.volet import palette
+    found = palette(page, request.user)
+    if found is None:
+        raise Http404('page inconnue')
+    return JsonResponse(found)
 
 
 @login_required

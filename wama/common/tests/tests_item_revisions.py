@@ -256,25 +256,6 @@ class TwoTextsSideBySideTest(SimpleTestCase):
             self.assertEqual('cut', _text_of(face))
         self.assertIsNone(_text_of({'mime_type': 'image/png', 'url': '/media/a.png'}))
 
-    def test_a_long_text_is_shown_where_it_diverges_and_two_empty_settings_say_nothing(self):
-        from unittest import mock
-        from wama.common.services.version_compare import _differences
-        same, limit = 'the same beginning ' * 20, 80
-        # A model on both sides: the line « Modèle » says nothing, and does not hide an empty setting.
-        state = {'models': ['family:engine'], 'instruction': same + 'ends here', 'measures': {}, 'inputs': {},
-                 'shas': {}, 'settings': {'notes': same + 'a cat' + same, 'empty': ''}}
-        with mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=[
-                    {'name': 'notes', 'label': 'Notes', 'type': 'text'},
-                    {'name': 'empty', 'label': 'Empty', 'type': 'text'}]), \
-                mock.patch('wama.common.utils.port_fields.instruction_fields', return_value={}), \
-                mock.patch('wama.common.services.result_evaluation._model_label', side_effect=str):
-            rows = _differences('x', None, state, {
-                **state, 'instruction': same + 'stops there',
-                'settings': {'notes': same + 'a dog' + same, 'empty': None}}, limit)
-        self.assertEqual(['notes', 'instruction'], [row['key'] for row in rows], rows)
-        self.assertEqual([True] * 4, ['a cat' in rows[0]['before'], 'a dog' in rows[0]['after'],
-                                      'ends here' in rows[1]['before'], 'stops there' in rows[1]['after']], rows)
-
 
 class VersionsInThePanelTest(SimpleTestCase):
     """What `wama-card-versions.js` writes in the right panel (2026-12-03), run in V8."""

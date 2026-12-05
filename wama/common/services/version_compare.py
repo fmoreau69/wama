@@ -21,17 +21,6 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
 
 
-def _pair(before, after, limit: int) -> tuple:
-    """Deux textes coupés à `limit` ; deux longs textes au même début se montrent là où ils divergent."""
-    import posixpath
-    texts = [' '.join(str(text).split()) for text in (before, after)]
-    shown = tuple(_cut(text, limit) or '—' for text in texts)
-    if shown[0] == shown[1] and texts[0] != texts[1]:
-        at = max(0, len(posixpath.commonprefix(texts)) - limit // 4)
-        shown = tuple('…' + _cut(text[at:], limit) for text in texts)
-    return shown
-
-
 def _shown(field: dict, value, item, limit: int) -> str:
     """La valeur d'un réglage comme la card la montre (`card_chips.display_value`)."""
     if value in (None, '', [], {}):
@@ -129,12 +118,12 @@ def _differences(app_id: str, item, before: dict, after: dict, limit: int) -> li
         shown = [_shown(field, values[name], item, limit) for values in (old, new)]
         if shown == models and rows:
             continue                # le choix du modèle : la ligne « Modèle » vient de le dire
-        if shown[0] == shown[1] and all(len(str(values[name])) > limit for values in (old, new)):
-            shown = _pair(old[name], new[name], limit)
+        if shown[0] == shown[1]:     # deux longs textes coupés au même endroit
+            shown = ['…' + _cut(str(values[name])[-limit // 2:], limit) for values in (old, new)]
         add(name, field.get('label') or name, *shown)
     written = {r['key'] for r in rows}
     if not written & set(instruction_fields(type(item)).values()):
-        add('instruction', 'Consigne', *_pair(before['instruction'], after['instruction'], limit))
+        add('instruction', 'Consigne', *(_cut(s['instruction'], limit) or '—' for s in (before, after)))
     for port in dict.fromkeys([*before['inputs'], *after['inputs']]):
         add(f'input:{port}', (INPUT_TYPES.get(port) or {}).get('label') or 'Entrée',
             *(_cut(', '.join(s['inputs'].get(port) or ()) or '—', limit) for s in (before, after)))

@@ -15,7 +15,8 @@
  * celui du serveur (`surfaces.LAYOUT_HELP`), que l'assistant dit aussi.
  *
  * Ce qu'une page apporte, elle le DÉCLARE ici (aucune liste écrite dans ce module) :
- *   WamaPageControls.offerLayout({subject, frozen(), setFrozen(on), reset()});
+ *   WamaPageControls.offerLayout({subject, frozen(), setFrozen(on), reset(),
+ *                                 palette, layout(), prepare(entry)});   // la palette des briques
  *   WamaPageControls.layoutChanged();                 // la disposition a changé d'état
  *   WamaPageControls.addShortcuts(function () { return [{title, items}]; });
  *   WamaPageControls.addHelp(function () { return ['un geste', …]; });
@@ -31,6 +32,23 @@
     var shortcutProviders = [];
     var helpProviders = [];
     var banner = null, modal = null;
+    var me = document.currentScript;
+
+    // ── La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) ─────────────────────────────
+    // Ouverte avec la disposition, refermée avec elle ; son module n'est chargé qu'à ce moment-là.
+    /** Sous cette largeur la disposition n'a qu'une colonne et ne se garde pas : pas de palette. */
+    var PALETTE_FROM = 768;
+    function withPalette(then) {
+        var App = global.WamaApp, src = me && me.dataset.paletteJs;
+        if (!layoutProvider || !layoutProvider.palette || !src || global.innerWidth < PALETTE_FROM) return;
+        App.loadScript(src, function () { return !!global.WamaBrickPalette; })
+            .then(function () { then(global.WamaBrickPalette); })
+            .catch(function (e) { if (App.toast) App.toast('Palette indisponible : ' + e.message, 'warning'); });
+    }
+    function showPalette(open) {
+        if (!open) { if (global.WamaBrickPalette) global.WamaBrickPalette.hide(); return; }
+        withPalette(function (palette) { if (isOpen()) palette.show(layoutProvider); });
+    }
 
     function esc(t) {
         var d = document.createElement('div'); d.textContent = t == null ? '' : t;
@@ -68,6 +86,7 @@
             btn.classList.toggle('active', open);
         }
         showBanner(isOpen());
+        showPalette(isOpen());
     }
 
     function setFrozen(on) {
@@ -103,6 +122,8 @@
             // voyait débordait sur le volet, captures du 29/10).
             banner.innerHTML =
                 '<span class="visually-hidden">Disposition modifiable</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" data-page-layout="palette" title="Palette des briques : en remettre, en ajouter">' +
+                '<i class="fas fa-puzzle-piece me-1"></i><span class="wama-header-label">Briques</span></button>' +
                 '<button type="button" class="btn btn-sm btn-outline-secondary" data-page-layout="reset" title="Disposition par défaut">' +
                 '<i class="fas fa-table-cells-large me-1"></i><span class="wama-header-label">Par défaut</span></button>' +
                 '<button type="button" class="btn btn-sm btn-primary" data-page-layout="freeze" title="Figer la disposition">' +
@@ -111,6 +132,9 @@
                 var b = ev.target.closest('[data-page-layout]');
                 if (!b || !layoutProvider) return;
                 if (b.dataset.pageLayout === 'reset') layoutProvider.reset();
+                else if (b.dataset.pageLayout === 'palette') {
+                    withPalette(function (palette) { palette.toggle(layoutProvider); });
+                }
                 else setFrozen(true);
             });
             host.appendChild(banner);
@@ -121,6 +145,8 @@
         }
         var text = config.layout_help || '';
         banner.title = text;
+        banner.querySelector('[data-page-layout="palette"]').hidden =
+            !layoutProvider.palette || global.innerWidth < PALETTE_FROM;
         banner.hidden = false;
         hint.textContent = text;
         hint.hidden = !text;

@@ -669,10 +669,26 @@
                 frozen: function () { return layout.frozen(); },
                 setFrozen: function (on) { layout.setFrozen(on); },
                 reset: resetLayout,
+                palette: config.palette_url,
+                layout: function () { return layout; },
+                prepare: prepareBrick,
             });
             controls.addShortcuts(ctx.shortcuts);
             controls.addHelp(ctx.helps);
             on('layout', controls.layoutChanged);
+        }
+
+        /** Ce qu'il faut à la page pour porter une brique qu'elle ne déclare pas (2026-12-05, la
+         *  palette ; `entry` : ce que `volet.palette` en dit) : ses feuilles et ses scripts, dans
+         *  l'ordre, ses raccourcis et ses touches — ensuite elle se monte comme les autres. */
+        function prepareBrick(entry) {
+            (entry.styles || []).forEach(App.loadStyle);
+            return App.loadScripts(entry.scripts).then(function () {
+                surface.bricks[entry.brick.key] = entry.brick;
+                if (global.WamaKeys && Object.keys(entry.keys || {}).length) {
+                    global.WamaKeys.remap(entry.brick.key, entry.keys);
+                }
+            });
         }
 
         /** Monte une brique dans le cadre que la disposition lui a posé (ses outils dans le titre),

@@ -398,7 +398,7 @@
     <script src="{% static_v 'common/js/wama-app-base.js' %}"></script>  {# WamaApp global : csrfFetch/getUrl/Poller/toast/maps statut (plomberie JS commune des apps) #}
     <script src="{% static_v 'common/js/wama-keys.js' %}"></script>  {# WamaKeys global : le clavier des briques, une touche = UN propriétaire — AVANT tout module qui s'y inscrit (transport, inspecteur, file) #}
     {{ page_controls|json_script:"wama-page-controls" }}
-    <script src="{% static_v 'common/js/wama-page-controls.js' %}"></script>  {# WamaPageControls global : cadenas de la disposition et aide de la page (en-tête) — APRÈS le clavier commun (touche « ? »), AVANT le volet et les surfaces, qui s'y déclarent #}
+    <script src="{% static_v 'common/js/wama-page-controls.js' %}" data-palette-js="{% static_v 'common/js/wama-brick-palette.js' %}"></script>  {# WamaPageControls global : cadenas de la disposition et aide de la page (en-tête) — APRÈS le clavier commun (touche « ? »), AVANT le volet et les surfaces, qui s'y déclarent #}
     <script src="{% static_v 'common/js/wama-full-text.js' %}"></script>  {# WamaFullText global : le texte COMPLET d'un texte que le CSS coupe, au survol et à l'appui long (cards, lots, arbre, volets) #}
     <script src="{% static_v 'common/js/wama-gestures.js' %}"></script>  {# WamaGestures global : gestes au pointeur (track : glisser/pincer), glisser HTML5 et appui long AU DOIGT — AVANT les pages qui l'adoptent (studio, éditeur du transcriber) #}
     <script src="{% static_v 'common/js/wama-timeline.js' %}"></script>  {# WamaTimeline global : la ligne de temps commune (une VUE de l'axe) — la zone temporelle la monte sous l'aperçu d'une card (2026-11-28), une surface ne la recharge pas #}

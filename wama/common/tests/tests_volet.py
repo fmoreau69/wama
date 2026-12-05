@@ -638,6 +638,113 @@ class PanelBricksTest(TestCase):
                                                       _layout_setting(found)))
         reset_page_layout(self.account, 'transcriber.correct')
 
+    def test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry(self):
+        """2026-12-05 (`WAMA_VOLETS §3-ter`, steps ② and ③, Fabien: « il faut commencer par la palette
+        des briques tirées depuis le registre des briques ») — on EVERY declared surface and on an
+        app page: each brick of the registry, once, either placeable or with the reason that keeps
+        it out ; what is placeable gets options from the declaration alone and loads no script the
+        page already has. Adding is kept as a KEY, an added brick is taken off like any other, and
+        the assistant does the same gesture."""
+        from django.urls import reverse
+
+        from wama.common.surface_views import page_scripts
+        from wama.common.surfaces import (ADDED_PREFIX, BRICKS, SURFACES, clean_layout,
+                                          declared_layout, load_all)
+        from wama.common.utils.volet import declaration
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, get_page_interface,
+                                   remove_page_brick, reset_page_layout)
+        load_all()
+        loaded, placeable = page_scripts(), {}
+        for page in ['transcriber', *SURFACES]:
+            served = self.client.get(reverse('common:brick_palette', args=[page]))
+            self.assertEqual(200, served.status_code, page)
+            rows = served.json()['bricks']
+            self.assertEqual(sorted(BRICKS), sorted(row['key'] for row in rows), page)
+            for row in rows:
+                self.assertNotEqual(bool(row['reason']), bool(row['add']), (page, row['key']))
+                if not row['add']:
+                    continue
+                placeable.setdefault(page, row['key'])
+                slot = row['add']['slot']
+                self.assertTrue(slot['added'] and slot['id'] == ADDED_PREFIX + row['key'], slot)
+                self.assertLessEqual(set(slot['options']), {'role'}, 'from the declaration, no other')
+                for path in loaded:
+                    self.assertFalse([s for s in row['add']['scripts'] if path in s], (page, path))
+        self.assertNotIn('transcriber', placeable, 'an app page gets its bricks from its template')
+        self.assertTrue(placeable, 'no surface can carry any brick it does not declare')
+        self.assertEqual(404, self.client.get(reverse('common:brick_palette', args=['9-no'])).status_code)
+
+        # One surface that can carry a brick: the gesture from end to end.
+        page, key = next(iter(placeable.items()))
+        found = SURFACES[page]
+        slot_id = ADDED_PREFIX + key
+        declared_row = max(s.y + s.h for s in found.slots if s.zone == 'grid')
+        kept = clean_layout(found, {'added': [key, key, 'queue', 'no_such_brick', found.slots[0].brick, 3],
+                                    'slots': {slot_id: {'x': 0, 'y': declared_row, 'w': 6, 'h': 3}},
+                                    'docked': {'bottom': [[slot_id]]}})
+        self.assertEqual([key], kept['added'], 'what the page can carry, once')
+        self.assertIn(slot_id, kept['slots'])
+        self.assertEqual({'bottom': [[slot_id]]}, kept['docked'])
+        gone = clean_layout(found, {**kept, 'removed': [slot_id]})
+        self.assertEqual(([], []), (gone['added'], gone['removed']), 'taken off, it is not added any more')
+        self.assertIsNone(gone['slots'])
+        with self.assertRaises(ValueError):
+            clean_layout(found, {'added': key})
+        self.assertEqual([], clean_layout(declaration('transcriber'), {'added': [key]})['added'])
+        self.assertEqual(set(kept) | {'stored'}, set(declared_layout()))
+        composed = found.with_added([key])
+        self.assertEqual(slot_id, composed.slots[-1].id)
+        self.assertGreaterEqual(composed.slots[-1].y, declared_row, 'under the declared bricks')
+        self.assertLessEqual(set(BRICKS[key].scripts()), set(composed.scripts()))
+        self.assertIs(found, found.with_added([]))
+
+        # The assistant: the same rule, the same reasons.
+        self.assertIs(TOOL_REGISTRY['add_page_brick'], add_page_brick)
+        self.assertIn(key, [b['key'] for b in get_page_interface(self.account, page)['addable']])
+        self.assertEqual([slot_id], add_page_brick(self.account, page, key).get('placed'))
+        self.assertIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
+        self.assertIn('error', add_page_brick(self.account, page, key), 'already there')
+        self.assertIn('error', add_page_brick(self.account, page, 'queue'))
+        self.assertIn('error', add_page_brick(self.account, 'transcriber', key))
+        remove_page_brick(self.account, page, key)
+        self.assertNotIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
+        reset_page_layout(self.account, page)
+        # A REMOVED brick comes back, the others stay off.
+        remove_page_brick(self.account, 'transcriber', 'entry_card')
+        remove_page_brick(self.account, 'transcriber', 'toolbar')
+        self.assertEqual(['entry_card'], add_page_brick(self.account, 'transcriber', 'entry_card').get('placed'))
+        self.assertEqual(['toolbar'], get_page_interface(self.account, 'transcriber')['removed'])
+        reset_page_layout(self.account, 'transcriber')
+
+    def test_the_palette_sorts_the_bricks_from_the_registry_and_the_page(self):
+        """`WamaBrickPalette.groups` in V8, on the SERVED file: no list of its own."""
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                                          / 'wama-brick-palette.js').read_text(encoding='utf-8'))
+        got = json.loads(engine.eval("""(function () {
+            var add = function (key) { return { slot: { id: 'added-' + key, w: 6, h: 4 } }; };
+            var rows = [{ key: 'a', name: 'A', add: null, reason: 'here' },
+                        { key: 'b', name: 'B', add: null, reason: 'here' },
+                        { key: 'c', name: 'C', add: add('c'), reason: '' },
+                        { key: 'd', name: 'D', add: add('d'), reason: '' },
+                        { key: 'e', name: 'E', add: add('e'), reason: '' },
+                        { key: 'f', name: 'F', add: null, reason: 'why not' }];
+            var onPage = [{ id: 'one', brick: 'a', title: 'A one' }, { id: 'two', brick: 'a', title: 'A two', removed: true },
+                          { id: 'x', brick: 'b', title: 'B', removed: true }, { id: 'top', brick: '', title: 'Head' },
+                          { id: 'added-d', brick: 'd', title: 'D', added: true },
+                          { id: 'added-e', brick: 'e', title: 'E', added: true, removed: true }];
+            var g = window.WamaBrickPalette.groups(rows, onPage), out = {};
+            Object.keys(g).forEach(function (k) { out[k] = g[k].map(function (i) { return i.id || i.name; }); });
+            return JSON.stringify(out);
+        })()"""))
+        self.assertEqual({'back': ['two', 'x'], 'add': ['added-c', 'added-e'],
+                          'here': ['one', 'top', 'added-d'], 'not': ['F']}, got)
+
     def test_a_page_key_names_the_closest_namespace(self):
         from django.urls import NoReverseMatch, resolve, reverse
 
@@ -671,7 +778,7 @@ class PanelBricksTest(TestCase):
         from django.conf import settings
         from py_mini_racer import MiniRacer
         served = Path(settings.BASE_DIR) / 'staticfiles'
-        for path in (self.PANEL_JS, 'common/js/wama-brick-layout.js'):
+        for path in (self.PANEL_JS, 'common/js/wama-brick-layout.js', 'common/js/wama-brick-palette.js'):
             MiniRacer().eval('(function(){' + (served / path).read_text(encoding='utf-8') + '})')
 
     def test_a_withdrawn_panel_stays_in_the_document_and_comes_back_at_its_rank(self):

@@ -1308,10 +1308,37 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   du compte). Gardes : `tests_volet.PanelBricksTest.test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default`
   (contre-épreuve : la liste neutralisée → rouge) ; scénario **`common.panel_layout`** étendu
   (croix, garé dans la page, gardé au serveur, retiré au rechargement, ramené par « Par défaut »).
-  ⏳ **Marches suivantes** : ② la PALETTE flottante, qui liste le registre et les briques retirées de la page (les remettre
-  = premier glisser-déposer, sans instanciation neuve) ; ③ AJOUTER une brique du registre
-  (`added` : `{id: {brick, place, options}}`, la route de rendu d'une brique de page, la
-  compatibilité) ; ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
+  ✅ **Marches ② et ③ — la PALETTE, REMETTRE et AJOUTER, le 2026-12-05** (Fabien : *« il faut
+  commencer par la palette des briques tirées depuis le registre des briques »*).
+  · **La palette** (`wama-brick-palette.js`, chargée au premier besoin par `wama-page-controls.js`) s'ouvre avec la
+    disposition et se ferme avec elle ; le bandeau a un bouton « Briques » pour la rouvrir. Elle s'ouvre RANGÉE à la
+    place du volet gauche — la page s'écarte d'autant (la marge commune `--wama-left-gutter`), elle ne recouvre
+    aucun panneau, épinglé compris ; saisie par son titre, elle flotte, et un bouton la range. Pas sur un téléphone.
+    Elle ne tient aucune liste : le serveur rend le registre vu de la page (`volet.palette`, route
+    `common:brick_palette`), la disposition ce que la page porte (`layout.bricks()`). Quatre groupes : retirées de la
+    page, à ajouter, sur la page, pas sur cette page (avec la raison du serveur).
+  · **Remettre** une brique retirée : un clic, ou un glisser aux repères des panneaux de la page — un bord, une pile,
+    à côté d'un panneau épinglé, et une repère de plus, la CASE visée d'une zone (`dragIn`, `cellTarget`) ; le lâcher
+    passe par le même geste que celui d'un panneau (`settleDrop`).
+  · **Ajouter** une brique que la page ne déclare pas : sur une page d'ÉDITION seulement (une page d'app tire ses
+    briques de son gabarit). La règle est UNE fonction, `Surface.fit` : brique connue, pas déjà là, ce qu'elle
+    affiche lu par la page — `fits_reads`, les natures de média qu'elle montre avec la seule option `role` (Document
+    source : une image ; Ligne de temps : un son), ou `fits_edits`, une page qui édite (Versions, Actions). Ses
+    options viennent de la déclaration seule, jamais du client. Gardée par sa CLÉ avec la disposition (`added`,
+    `_clean_added` dans `clean_layout`), posée sous les briques déclarées (`Surface.with_added`) avec ses scripts et
+    ses touches ; sa croix la retire et elle n'est plus « ajoutée » ; « Par défaut » la retire. Mesuré le jour même :
+    la revue de l'anonymizer peut recevoir « Document source », la correction du transcriber « Versions », la
+    partition du composer « Ligne de temps ». La vidéo n'est pas proposée (deux lectures), le transport non plus.
+  · **L'assistant** fait le même geste : `add_page_brick` (`volet.add_brick`), et `get_page_interface` dit ce qui
+    peut s'ajouter (`addable`).
+  · **Pas encore** : une seconde copie d'une brique déjà sur la page ; ajouter sur une page d'app.
+  Gardes : `tests_volet.PanelBricksTest.test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry`
+  (toutes les surfaces, tout le registre ; contre-épreuve : `Surface.fit` neutralisée → rouge, `_clean_added`
+  neutralisée → rouge) et `…test_the_palette_sorts_the_bricks_from_the_registry_and_the_page` (V8) ; scénarios
+  **`common.panel_layout`** étendu (remettre d'un clic, puis d'un glisser) et **`common.surface_palette`** (ajouter
+  d'un clic, rechargé, retirée puis reposée d'un glisser, « Par défaut ») — joués sur un serveur jetable : 7/7, et
+  `common.surface_layout` 10/10, `common.surface_stack` 22/22, `common.page_controls` 10/10 inchangés.
+  ⏳ **Marches suivantes** : ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
   ⑤ la gestion par compte (ses pages disposées, tout rétablir) ; puis la page vierge.
 - 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
   utilisateur peut ajuster son interface, on peut imaginer beaucoup de templates possibles […] ce qui manque
@@ -1330,7 +1357,27 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   devient une partie facultative. Un préréglage « Violon » est fait des deux (les briques montrées ET leurs
   réglages) ; deux objets feraient deux listes à choisir pour un même geste, la multiplication que Fabien
   craint (`ROADMAP §31.7`). Qui n'a rien ajusté suit le préréglage quand il change ; qui a ajusté garde sa page,
-  et on lui propose de reprendre le nouveau. ⏳ Décision de Fabien.
+  et on lui propose de reprendre le nouveau. ~~⏳ Décision de Fabien.~~
+  ✅ **DÉCIDÉ le 2026-12-05 (Fabien) : DEUX objets, pas un — la recommandation ci-dessus est écartée.** *« On ne
+  peut pas mélanger des presets de formats de sortie, de conversion et des presets de templates »* ; *« On charge
+  un preset de template pour accéder au template de l'app. Et dans ce template, on peut changer le profil de
+  réglages. Si on mélange les 2, comment ça se passe si le template est le même dans 2 presets qui ont des réglages
+  différents ? »* ; *« ces 2 presets ne se choisissent pas au même endroit »*.
+  (a) les **profils de réglages** (`ROADMAP §22.5`) : comment un élément est traité, choisis DANS la page ;
+  (b) un objet d'**interface** qui définit toute la page, et sans doute toute l'APP : quelles briques, leur place et
+  leur taille, onglets ou non, volets latéraux masqués ou non, son esthétique. *« Ça permettrait d'aligner le
+  fonctionnement avec les app publiées avec leur propre url et leur propre esthétique […] un professeur pourrait
+  accéder directement à une app […] sans devoir passer par WAMA. Pareil pour un chercheur. »* Une app publiée
+  correspondrait à l'un de ces objets, qui porte son adresse (Fabien, 2026-12-04, session des comptes).
+  ⏳ **Restent ouverts** : le NOM (*« peut-être que preset n'est pas le bon terme »* — proposé par la session :
+  « interface », la « disposition » restant le mot d'UNE page) ; le niveau, page ou app (proposé : l'app, qui
+  porte les dispositions de ses pages) ; si une interface peut DÉSIGNER un profil de réglages par défaut (une
+  référence, jamais une copie). Les niveaux (système, unité, compte) et la promotion par un administrateur restent
+  ceux de `ScopedVisibility`, comme le thème ; une page qu'un compte a ajustée n'est jamais écrasée.
+  Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
+  traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
+  Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
+  objets.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

@@ -225,7 +225,8 @@ def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
     return not (layout.get('frozen') and not layout.get('slots') and not layout.get('stacks')
-                and not layout.get('docked') and not layout.get('removed'))
+                and not layout.get('docked') and not layout.get('removed')
+                and not layout.get('added'))
 
 
 def layout_config(request) -> dict | None:
@@ -239,6 +240,7 @@ def layout_config(request) -> dict | None:
         return None
     layout = layout_of(user, key)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
+            'palette_url': reverse('common:brick_palette', args=[key]),
             'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declaration(key).slots], 'columns': GRID_COLUMNS,
             'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
@@ -326,7 +328,10 @@ def page_interface(page: str, user=None) -> dict | None:
     if home is None:
         return None
     surface = home['surface']
+    signed_in = user is not None and getattr(user, 'is_authenticated', False)
+    layout = home['layout']() if signed_in else {}
     if surface is not None:
+        surface = surface.with_added(layout.get('added'))      # la page que CE compte a composée
         keys, kind, label = [slot.brick for slot in surface.slots], 'surface', surface.label
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
@@ -335,11 +340,12 @@ def page_interface(page: str, user=None) -> dict | None:
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: resolve_shortcuts(BRICKS[k].shortcuts, account_keys.get(k))  # noqa: E731
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
-    # dit ce qui manque, et que « Par défaut » le ramène.
-    removed = []
-    if user is not None and getattr(user, 'is_authenticated', False):
-        removed = home['layout']().get('removed') or []
+    # dit ce qui manque, et que la palette (`add_brick`) ou « Par défaut » le ramène ; et celles
+    # qu'il peut AJOUTER (2026-12-05, `Surface.fit`) : aucune sur une page d'app.
+    removed = layout.get('removed') or []
+    addable = [key for key in BRICKS if surface is not None and not surface.fit(key)[1]]
     return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
+            'addable': [{'key': key, 'name': BRICKS[key].name} for key in addable],
             'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in dict.fromkeys(keys)
                        if k in BRICKS],
             'layout': LAYOUT_CONTROLS, 'gestures': LAYOUT_HELP,
@@ -394,35 +400,124 @@ def remove_brick(user, page: str, brick: str) -> dict:
     reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_interface`) —
     toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`
     ou `{'error'}` ; « Par défaut » (`reset_layout`) ramène tout."""
-    from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import save_user_app_settings
     page, brick = (page or '').strip(), (brick or '').strip()
     home = layout_home(page, user)
     if home is None:
         return {'error': f"Page inconnue : « {page} »."}
     found, current = home['declaration'], home['layout']()
+    if home['surface'] is not None:                 # une brique que le compte a ajoutée se retire aussi
+        found = found.with_added(current.get('added'))
     targets = [s.id for s in found.slots
                if brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
     if not brick or not targets:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
-    payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks')}
-    payload['removed'] = list(current.get('removed') or []) + targets
+    layout = _keep_bricks(user, home, current,
+                          removed=list(current.get('removed') or []) + targets)
+    return layout if 'error' in layout else {'removed': layout['removed']}
+
+
+def _keep_bricks(user, home, current, **changes) -> dict:
+    """Garde pour `user` la disposition `current` dont seules les briques changent (`removed`,
+    `added`), validée par la règle commune (`clean_layout`) ; rend la disposition gardée, ou
+    `{'error'}` sans rien écrire. UNE écriture pour retirer et pour poser."""
+    from wama.common.surfaces import clean_layout
+    from wama.common.utils.user_settings import save_user_app_settings
+    payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks', 'removed', 'added')}
     try:
-        layout = clean_layout(found, payload)
+        layout = clean_layout(home['declaration'], {**payload, **changes})
     except ValueError as error:
         # Une disposition gardée devenue illisible (la page a changé) : rien n'est écrit, et le
         # remède se dit — « Par défaut » repart de la disposition déclarée.
         return {'error': f"Disposition illisible ({error}) : remettez-la par défaut d'abord."}
     save_user_app_settings(user, home['app'], {home['setting']: layout})
-    return {'removed': layout['removed']}
+    return layout
+
+
+def add_brick(user, page: str, brick: str) -> dict:
+    """POSE une brique sur la page `page` (ou la surface `<app>.<clé>`) pour `user` — le geste de la
+    palette (2026-12-05, `WAMA_VOLETS §3-ter`, marches ② et ③) : une brique RETIRÉE revient à sa
+    place ; sinon une brique du registre que la page peut porter s'y AJOUTE (`Surface.fit`), sous
+    les autres. `brick` : la clé du registre, ou l'emplacement retiré. Rend `{'placed': [ids]}` ou
+    `{'error'}` — la raison est celle que la palette affiche."""
+    from wama.common.surfaces import ADDED_PREFIX, BRICKS
+    page, brick = (page or '').strip(), (brick or '').strip()
+    home = layout_home(page, user)
+    if home is None:
+        return {'error': f"Page inconnue : « {page} »."}
+    current = home['layout']()
+    removed = list(current.get('removed') or [])
+    back = [s.id for s in home['declaration'].slots if s.id in removed
+            and brick in (s.id, getattr(s, 'brick', ''), getattr(s, 'kind', ''))]
+    if back:
+        layout = _keep_bricks(user, home, current, removed=[i for i in removed if i not in back])
+        return layout if 'error' in layout else {'placed': back}
+    if brick not in BRICKS:
+        return {'error': f"Aucune brique « {brick} » à poser."}
+    added = list(current.get('added') or [])
+    reason = "Déjà sur cette page." if brick in added else _why_not(home['surface'], brick)
+    if reason:
+        return {'error': f"« {BRICKS[brick].name} » : {reason}"}
+    layout = _keep_bricks(user, home, current, added=added + [brick])
+    return layout if 'error' in layout else {'placed': [f'{ADDED_PREFIX}{brick}']}
+
+
+def _why_not(surface, key: str) -> str:
+    """Pourquoi la brique `key` ne s'AJOUTE pas à une page — '' si elle le peut. Une page d'app
+    (`surface` None) n'en reçoit pas : ses briques sont rendues par son gabarit ; on en retire, on
+    en remet, on ne lui en invente pas."""
+    from wama.common.surfaces import BRICKS
+    if surface is not None:
+        return surface.fit(key)[1]
+    if not BRICKS[key].is_page:
+        return "Se pose sur une page d'édition (le crayon d'une card)."
+    if key == 'media_viewer':
+        return "Toujours là : elle s'ouvre par l'aperçu d'une card."
+    return "Cette page ne la porte pas."
+
+
+def palette(page: str, user) -> dict | None:
+    """La PALETTE des briques d'une page (2026-12-05, `WAMA_VOLETS §3-ter`, décision du 2026-12-01 :
+    « on a déjà le registre des briques UI, il faut s'appuyer dessus ») : TOUT le registre
+    (`surfaces.BRICKS`), chaque brique avec son nom, son rôle, sa vignette et — pour celle qui n'est
+    pas déclarée par la page — ce qu'il faut pour l'y poser à chaud (`add` : son emplacement, ses
+    raccourcis et touches résolus, les scripts et feuilles que la page de base n'a pas déjà), ou la
+    `reason` qui l'en empêche. Ce qui est SUR la page ou en a été retiré, la page le sait déjà
+    (`wama-brick-layout.js`, `bricks()`) : rien n'en est redit ici. None si rien ne nomme la page."""
+    from django.urls import reverse
+
+    from wama.common.surface_views import page_scripts
+    from wama.common.surfaces import BRICKS, resolve_shortcuts, thumbnail
+    from wama.common.templatetags.wama_static import static_v
+    from wama.common.utils.user_keys import user_keymap
+    home = layout_home(page, user)
+    if home is None:
+        return None
+    surface, account_keys, loaded = home['surface'], user_keymap(user), page_scripts()
+    rows = []
+    for brick in sorted(BRICKS.values(), key=lambda b: b.name.lower()):
+        shot = thumbnail(brick.key)
+        row = {'key': brick.key, 'name': brick.name, 'description': brick.description,
+               'thumbnail': shot['url'] if shot else '', 'page': brick.is_page,
+               'reason': _why_not(surface, brick.key), 'add': None}
+        if not row['reason']:
+            # Les touches : le réglage du compte seul — une brique ajoutée n'a pas de préréglage.
+            own = account_keys.get(brick.key) or {}
+            row['add'] = {
+                'slot': surface.added_slots([brick.key])[0].to_dict(), 'keys': own,
+                'brick': {**brick.to_dict(), 'shortcuts': [
+                    s.to_dict() for s in resolve_shortcuts(brick.shortcuts, own)]},
+                'scripts': [static_v(s) for s in brick.scripts() if s not in loaded],
+                'styles': [static_v(s) for s in brick.styles()]}
+        rows.append(row)
+    return {'page': page, 'bricks': rows, 'catalogue': reverse('common:ui_bricks_catalog')}
 
 
 def layout_home(page: str, user=None) -> dict | None:
     """OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
     l'app, `common`) ou une surface (`<app>.<clé>`) : `{'declaration', 'surface', 'app',
     'setting', 'layout'}`, `layout()` lisant celle de `user`. None si rien ne nomme cette page.
-    UNE aiguille pour l'interface d'une page (`page_interface`), « Par défaut » (`reset_layout`) et
-    le retrait d'une brique (`remove_brick`) — revérification du 2026-12-01 : elle était écrite
+    UNE aiguille pour l'interface d'une page (`page_interface`), « Par défaut » (`reset_layout`), le
+    retrait d'une brique (`remove_brick`), son ajout (`add_brick`) et la palette — revérification du 2026-12-01 : elle était écrite
     trois fois."""
     from wama.common.surfaces import SURFACES, load_all
     page = (page or '').strip()

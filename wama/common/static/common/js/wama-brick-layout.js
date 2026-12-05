@@ -23,7 +23,10 @@
  *     chaque bord (`docked` : `{bord: [[panneau, …]]}`, `WamaBrickLayout.docks`), et le
  *     GLISSER-DÉPOSER vers les bords ;
  *   • RETIRER une brique de la page (2026-12-01) : la croix de son titre, disposition modifiable
- *     (`removed`, gardé avec la disposition) — garée, jamais démontée ; « Par défaut » la ramène.
+ *     (`removed`, gardé avec la disposition) — garée, jamais démontée ; « Par défaut » la ramène ;
+ *   • POSER une brique depuis la PALETTE (2026-12-05, `wama-brick-palette.js`) : une brique retirée
+ *     revient (`putBack`), une brique que la page ne déclare pas s'y ajoute (`add`, gardée avec la
+ *     disposition, `added`) — d'un clic, ou d'un glisser aux mêmes repères qu'un panneau de la page.
  *
  * Ce qu'elle ne fait pas : MONTER une brique (la page la monte, par `mount(rec)`), ni rien savoir
  * de ce que la page édite, de son bus ou de son enregistrement.
@@ -42,7 +45,7 @@
  *                                  // (`fit` : à la hauteur de son contenu, `sized`)
  *         columns, maxRows, dockEdges,     // ce que le serveur applique — jamais recopié ici
  *         layout,                  // la disposition gardée : {slots, frozen, stored, stacks, docked,
- *                                  //   removed}
+ *                                  //   removed, added}
  *         url, key,                // la route qui la garde ; la clé du secours du navigateur
  *         defOf(slot),             // ce que la brique déclare : `dockable`, `rowWidth`
  *         titleOf(slot, def),      // le titre de son panneau
@@ -53,6 +56,10 @@
  *     layout.build();              // pose les cadres, monte les briques, épingle
  *     layout.frozen(); layout.setFrozen(on); layout.reset();
  *     layout.setShown(id, on);     // le contenu d'une brique s'est retiré / est revenu
+ *     layout.bricks();             // ce que la page porte : [{id, brick, title, removed, added, empty}]
+ *     layout.putBack(id); layout.add(slot);      // la palette, d'un clic
+ *     layout.dragIn(brick, label, size);         // …et d'un glisser : {move(x, y), end(bring), cancel()}
+ * Chaque brique retirée ou posée se dit à la page par l'événement `wama:bricks` du document.
  */
 (function (global) {
     'use strict';
@@ -634,6 +641,13 @@
             });
         }
         function isRemoved(id) { return layout.removed.indexOf(id) >= 0; }
+        /** Une brique a quitté la page, y est revenue ou s'y est ajoutée : la palette se relit. */
+        function tellBricks() { document.dispatchEvent(new CustomEvent('wama:bricks')); }
+        /** Les briques que le compte a AJOUTÉES, par leur clé au registre — ce qui se garde. */
+        function addedNow() {
+            return slots.filter(function (s) { return s.added && !isRemoved(s.id); })
+                .map(function (s) { return s.brick; });
+        }
         /** Une brique retirée d'une PILE se masque dans son panneau ; seule, le panneau se gare. */
         function syncRemoved() {
             Object.keys(frames).forEach(function (id) {
@@ -653,6 +667,41 @@
             syncLayoutTools();
             if (onFullGrid()) layout.slots = layoutNow();
             persistLayout();
+            tellBricks();
+        }
+        // ── POSER une brique (2026-12-05, la palette) ──────────────────────────────────────────
+        /** Une brique retirée REVIENT, à son rang — disposition modifiable seulement. Vrai si elle
+         *  est revenue. */
+        function putBack(id) {
+            if (layout.frozen || !frames[id] || !isRemoved(id)) return false;
+            layout.removed = layout.removed.filter(function (other) { return other !== id; });
+            syncRemoved();
+            syncShown();
+            settle();
+            return true;
+        }
+        /** Une brique que la page ne déclare pas S'AJOUTE, sous les autres : `slot`, tel que le
+         *  serveur l'a composé (`volet.palette`). Déjà ajoutée puis retirée, elle revient. */
+        function add(slot) {
+            if (frames[slot.id]) return putBack(slot.id);
+            if (layout.frozen || !grid || !onFullGrid()) return false;
+            var rec;
+            slots.push(slot);
+            building = true;                     // sa pose n'est pas un geste : elle se garde à la fin
+            try {
+                rec = build(Object.assign(slot, { y: grid.getRow() }), true);
+                mountBrick(rec);
+            } finally { building = false; }
+            settle();
+            emit('resize');
+            return true;
+        }
+        function settle() {
+            applyDocks();
+            syncLayoutTools();
+            if (onFullGrid()) layout.slots = layoutNow();
+            persistLayout();
+            tellBricks();
         }
         // Retiré, il reste DANS la page, garé à l'abri des zones : la page qui l'a masqué le
         // retrouve par son identifiant pour le montrer de nouveau (l'inspecteur, `getElementById`).
@@ -724,6 +773,7 @@
             rec.section.hidden = !on;
             syncShown();
             applyDocks();                   // revenu, un panneau épinglé regagne son bord
+            if (!layout.frozen) tellBricks();
         }
 
         /** Les outils de disposition de chaque titre, d'après les piles et les épinglages. */
@@ -754,7 +804,7 @@
                     rec.dockBtn.setAttribute('aria-pressed', edge ? 'true' : 'false');
                 }
                 // La croix : retirer cette brique de la page (masquée, figée, comme les outils de pile).
-                box.appendChild(toolButton('fa-xmark', 'Retirer de la page (« Par défaut » la ramène)',
+                box.appendChild(toolButton('fa-xmark', 'Retirer de la page (la palette des briques la remet)',
                     function () { removeBrick(id); }));
                 rec.head.classList.toggle('has-tools', !!rec.hasTools
                     || !!(rec.dockBtn && i === 0 && (dockable || edge)));
@@ -1074,7 +1124,8 @@
                 dropHint.style.height = t.rect.height + 'px';
             }
             var f = dockFrame.getBoundingClientRect();
-            dropChip.textContent = t ? t.said : (dropping.fromDock ? 'Remettre dans la page' : labelOf(dropping.key));
+            dropChip.textContent = t ? t.said : dropping.label
+                || (dropping.fromDock ? 'Remettre dans la page' : labelOf(dropping.key));
             // En haut à gauche du pointeur — le panneau glissé, saisi par son titre, s'étend vers la
             // droite et le bas —, et toujours DANS le cadre.
             var w = dropChip.offsetWidth, h = dropChip.offsetHeight, gap = 12;
@@ -1115,13 +1166,94 @@
             dropping = null;
             dockFrame.classList.remove('is-dropping');
             if (!d) return;
+            settleDrop(d);
+        }
+        function settleDrop(d) {
             var t = d.target;
             if (!t) { if (d.fromDock) redock(Docks.without(layout.docked, d.key)); return; }
             if (t.kind === 'stay') return;
-            if (t.kind === 'stack') join(t.other, d.key, t.place);
+            if (t.kind === 'cell') moveTo(d.key, t);
+            else if (t.kind === 'stack') join(t.other, d.key, t.place);
             else if (t.kind === 'beside') redock(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
             else redock(Docks.put(layout.docked, d.key, t.edge));
         }
+        // ── Un glisser venu de la PALETTE (2026-12-05) : la brique n'est pas encore sur la page, la
+        // grille ne peut pas mener le geste — mais les repères et les cibles sont les mêmes (un
+        // bord, une pile, à côté d'un panneau épinglé), plus une : la CASE visée d'une zone.
+        /** La case d'une zone sous le pointeur, pour un panneau de `size` : `{grid, x, y, rect}` (le
+         *  rectangle, relatif au cadre, se dessine) ; null hors des zones. Sous la dernière rangée,
+         *  la zone continue : on pose une brique au bas de la page. */
+        function cellTarget(x, y, size) {
+            var f = dockFrame.getBoundingClientRect(), found = null;
+            zones.forEach(function (g) {
+                var r = g.el.getBoundingClientRect();
+                if (found || !r.width || x < r.left || x > r.right || y < r.top || y > f.bottom) return;
+                var columns = g.getColumn(), cw = g.cellWidth(), ch = g.getCellHeight(true);
+                var w = Math.min(size.w, columns), h = size.h;
+                var cx = Math.max(0, Math.min(columns - w, Math.floor((x - r.left) / cw)));
+                var cy = Math.max(0, Math.min(g.getRow(), Math.floor((y - r.top) / ch)));
+                found = { kind: 'cell', grid: g, x: cx, y: cy, said: 'Poser ici',
+                          rect: { left: r.left - f.left + cx * cw, top: r.top - f.top + cy * ch,
+                                  width: w * cw, height: h * ch } };
+            });
+            return found;
+        }
+        /** Le panneau `key` va à la case visée — l'occupant est écarté —, dans sa zone ou l'autre. */
+        function moveTo(key, at) {
+            var el = containerEl(key), node = el && el.gridstackNode;
+            if (!node || !node.grid) return;         // épinglé, garé ou dans une autre fenêtre
+            var was = resetting, w = node.w, h = node.h;
+            resetting = true;
+            try {
+                if (node.grid !== at.grid) {
+                    node.grid.removeWidget(el, false, false);
+                    delete el.dataset.fromPanel;
+                    at.grid.el.appendChild(el);
+                    var place = fit({ x: at.x, y: at.y, w: at.grid === grid ? Math.max(w, FROM_PANEL_W) : w, h: h },
+                                    at.grid);
+                    place.id = key;
+                    at.grid.makeWidget(el, sized(key, place));
+                }
+                at.grid.update(el, { x: at.grid === panel ? 0 : Math.min(at.x, COLUMNS - el.gridstackNode.w), y: at.y });
+            } finally { resetting = was; }
+            settle();
+        }
+        /** Le glisser d'une brique de la palette : `id`, l'emplacement qu'elle aura ; `label`, son nom ;
+         *  `size`, la place qu'elle prendra. `end(bring)` : lâchée sur une cible, `bring()` la pose
+         *  (`putBack`, `add`), puis elle va où on l'a lâchée ; ailleurs, rien ne se pose. */
+        function dragIn(id, label, size) {
+            if (layout.frozen || !onFullGrid()) return null;
+            startDrop(id, false);
+            dropping.label = label;
+            return {
+                move: function (x, y) {
+                    if (!dropping) return;
+                    moveDrop(x, y);
+                    if (!dropping.target) { dropping.target = cellTarget(x, y, size); showDrop(x, y); }
+                },
+                end: function (bring) {
+                    var d = dropping;
+                    dropping = null;
+                    dockFrame.classList.remove('is-dropping');
+                    if (!d || !d.target || !bring()) return false;
+                    d.key = groupOf(id) || id;
+                    if (d.target.other !== d.key && shownOf(d.key)) settleDrop(d);
+                    return true;
+                },
+                cancel: function () { dropping = null; dockFrame.classList.remove('is-dropping'); },
+            };
+        }
+        /** Ce que la page PORTE, pour la palette : chaque brique, son titre, si elle en a été retirée,
+         *  si le compte l'a ajoutée, si son contenu s'est retiré de lui-même (l'aperçu sans card). */
+        function bricksOnPage() {
+            return slots.filter(function (s) { return frames[s.id]; }).map(function (s) {
+                var place = hiddenPlaces[groupOf(s.id) || s.id] || frames[s.id].place;
+                return { id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
+                         removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
+                         w: place.w, h: place.h };
+            });
+        }
+
         // Un panneau de la PAGE : gridstack mène le glisser (`dragstart` / `dragstop`) ; le
         // pointeur se suit au geste commun — l'événement `drag` de gridstack ne part qu'aux
         // changements de cellule (mesuré : arrêté à 200 px du bord visé, la page ne pouvant
@@ -1320,7 +1452,8 @@
                     body: JSON.stringify({ slots: layout.slots, frozen: !!layout.frozen,
                                            docked: layout.docked || {},
                                            stacks: layout.stacks || {},
-                                           removed: layout.removed || [] }),
+                                           removed: layout.removed || [],
+                                           added: addedNow() }),
                 }).then(App.jsonOrExplain).then(function (res) {
                     if (res && res.error) throw new Error(res.error);
                     writeLayout(opts.key, null);
@@ -1340,7 +1473,8 @@
         function resetLayout() {
             if (layout.frozen || !onFullGrid()) return;
             layout.slots = null;                 // la disposition DÉCLARÉE, qui suit la page
-            layout.removed = [];                 // chaque brique retirée revient
+            // Chaque brique retirée revient ; celles que le compte avait AJOUTÉES s'en vont.
+            layout.removed = slots.filter(function (s) { return s.added; }).map(function (s) { return s.id; });
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             Object.keys(windows).forEach(closeWindow);   // chacun revient dans la page
@@ -1371,6 +1505,7 @@
             syncShown();
             applyDocks();
             persistLayout();
+            tellBricks();
         }
         /** Tous les panneaux retirés rendus à leur zone (avant de la réordonner). */
         function restoreHidden() {
@@ -1472,6 +1607,10 @@
             /** Le panneau `key` dans une autre fenêtre (geste de l'utilisateur), puis de retour. */
             openWindow: openWindow,
             closeWindow: closeWindow,
+            /** La palette : ce que la page porte, remettre, ajouter, glisser. */
+            bricks: bricksOnPage, putBack: putBack, add: add, dragIn: dragIn,
+            /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
+            elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };
     }
 

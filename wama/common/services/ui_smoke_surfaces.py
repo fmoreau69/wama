@@ -384,10 +384,26 @@ def check_surface_stack(page_hook=None):
     return _on_layout_witness(_stack_gestures, page_hook)
 
 
-def _on_layout_witness(gestures, page_hook=None):
+def check_surface_palette(page_hook=None):
+    """AJOUTER une brique à une page d'édition par la PALETTE (2026-12-05, `WAMA_VOLETS §3-ter`
+    marche ③) — (ok, détail). Sur la première surface témoin qui peut porter une brique qu'elle ne
+    déclare pas (`Surface.fit`, aucune nommée) : disposition modifiable, la palette la propose ; un
+    clic la pose, montée, gardée par sa clé ; elle reste au rechargement ; sa croix la retire (plus
+    « ajoutée ») et la palette la repropose ; un glisser sur la page la pose de nouveau ;
+    « Disposition par défaut » la retire. Mêmes garanties de sortie que `check_surface_layout`."""
+    from wama.common.surfaces import BRICKS
+
+    def can_add(surface):
+        return any(surface.fit(key)[0] is not None for key in BRICKS)
+    return _on_layout_witness(_surface_palette_gestures, page_hook, pick=can_add,
+                              missing="aucune surface témoin ne peut porter une brique de plus")
+
+
+def _on_layout_witness(gestures, page_hook=None, pick=None, missing=''):
     """La charpente commune des scénarios de DISPOSITION : la surface témoin qui porte le panneau
-    Actions, le compte de test, le réglage de disposition du compte rendu tel qu'il était en
-    sortie ; `gestures(page, url, surface, declared, stored, verdict, errors)` joue les gestes."""
+    Actions (ou la première que `pick` retient), le compte de test, le réglage de disposition du
+    compte rendu tel qu'il était en sortie ; `gestures(page, url, surface, declared, stored,
+    verdict, errors)` joue les gestes."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
@@ -395,9 +411,10 @@ def _on_layout_witness(gestures, page_hook=None):
     from wama.common.utils.user_settings import get_user_app_setting, save_user_app_settings
 
     surfaces, _refused = _witness_surfaces()
-    candidates = [s for s in surfaces if any(slot.brick == 'surface_actions' for slot in s.slots)]
+    candidates = [s for s in surfaces if (pick(s) if pick else
+                                          any(slot.brick == 'surface_actions' for slot in s.slots))]
     if not candidates:
-        raise SkipScenario("aucune surface témoin ne porte le panneau Actions")
+        raise SkipScenario(missing or "aucune surface témoin ne porte le panneau Actions")
     surface = sorted(candidates, key=lambda s: s.id)[0]
     token, uid = _test_session_key(surface.app), _test_account_id(surface.app)
     if not (token and uid):
@@ -452,6 +469,77 @@ def _on_layout_witness(gestures, page_hook=None):
     failed = [text for ok, text in verdicts if not ok]
     detail = f"{surface.id} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
+
+
+def _surface_palette_gestures(page, url, surface, declared, stored, verdict, errors):
+    """Les gestes de `check_surface_palette`, dans l'ordre ; un geste impossible est rouge."""
+    def open_page():
+        page.goto(url, wait_until='load', timeout=45000)
+        page.wait_for_selector('#wamaLayoutToggle', timeout=20000)
+        page.wait_for_timeout(800)
+
+    def kept():
+        page.wait_for_timeout(900)
+        return _in_plain_thread(stored) or {}
+
+    def mounted(slot_id):
+        return page.evaluate("(id) => { const el = document.querySelector(`.grid-stack-item[data-panel='${id}']`);"
+                             " const body = el && el.querySelector('.wama-brick-body');"
+                             " return !!(el && el.offsetParent && body && body.children.length"
+                             " && !el.closest('.wama-brick-parking')); }", slot_id)
+
+    item = '.wama-palette .wama-palette-item[data-kind="add"]'
+    open_page()
+    page.click('#wamaLayoutToggle')
+    try:
+        page.wait_for_selector(item, state='visible', timeout=8000)
+    except Exception as exc:
+        verdict(False, f"disposition modifiable : la palette ne propose rien à ajouter ({exc})")
+        return
+    slot_id = page.get_attribute(item, 'data-id')
+    key = slot_id.split('-', 1)[1]
+    verdict(True, f"la palette propose « {key} »")
+    page.click(f'{item}[data-id="{slot_id}"] [data-palette="place"]')
+    page.wait_for_timeout(1500)
+    at = kept()
+    verdict(mounted(slot_id) and at.get('added') == [key],
+            f"un clic pose « {key} », montée, gardée ({at.get('added')})")
+    open_page()
+    verdict(mounted(slot_id), f"rechargée, la page porte « {key} »")
+    if page.evaluate(_GRID_STATE_JS)['frozen']:      # la disposition modifiable se garde, figée aussi
+        page.click('#wamaLayoutToggle')
+        page.wait_for_timeout(900)
+    try:
+        page.locator(f'.grid-stack-item[data-panel="{slot_id}"] '
+                     '.wama-brick-stack-tools button[title^="Retirer"]').first.click()
+    except Exception as exc:
+        verdict(False, f"« {key} » : aucune croix pour la retirer ({exc})")
+        return
+    at = kept()
+    offered = page.is_visible(f'{item}[data-id="{slot_id}"]')
+    verdict(not mounted(slot_id) and not at.get('added') and not at.get('removed') and offered,
+            f"retirée, elle n'est plus ajoutée et la palette la repropose ({at}, proposée : {offered})")
+    start = page.locator(f'{item}[data-id="{slot_id}"] .wama-palette-text').bounding_box()
+    grid = page.locator('.grid-stack').first.bounding_box()
+    page.mouse.move(start['x'] + 20, start['y'] + 8)
+    page.mouse.down()
+    # Dans le cadre de la page (la grille peut descendre sous le pied, où rien ne se pose).
+    end = (grid['x'] + grid['width'] * 0.6, min(grid['y'] + grid['height'] - 20, page.viewport_size['height'] - 140))
+    for step in range(1, 11):
+        page.mouse.move(start['x'] + 20 + (end[0] - start['x'] - 20) * step / 10,
+                        start['y'] + 8 + (end[1] - start['y'] - 8) * step / 10)
+        page.wait_for_timeout(40)
+    page.mouse.up()
+    page.wait_for_timeout(1500)
+    at = kept()
+    verdict(mounted(slot_id) and at.get('added') == [key],
+            f"glissée sur la page, « {key} » revient ({at.get('added')}, {(at.get('slots') or {}).get(slot_id)})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    at = kept()
+    verdict(not mounted(slot_id) and not at.get('added'),
+            f"« Disposition par défaut » la retire ({at.get('added')})")
+    shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    verdict(not shown, f"aucune erreur JS ({shown[:3]})")
 
 
 def _compared(places: dict) -> dict:
@@ -984,8 +1072,8 @@ def check_panel_layout(page_hook=None):
     rechargement ; « Disposition par défaut » garde l'épinglage ; « Dans la page » le rend à la
     colonne ; ouvert DANS UNE AUTRE FENÊTRE, il y part, la page le retrouve, une touche y est relayée
     à la page (pas une frappe de champ), et il revient à son rang à la fermeture ; la croix de son
-    titre le RETIRE (garé dans la page, gardé au serveur, retiré au rechargement, ramené par
-    « Disposition par défaut ») ; figé puis rechargé, le volet redevient celui d'avant. Le réglage du compte est rendu
+    titre le RETIRE (garé dans la page, gardé au serveur, retiré au rechargement), la PALETTE des
+    briques le remet d'un clic puis d'un glisser, « Disposition par défaut » le ramène ; figé puis rechargé, le volet redevient celui d'avant. Le réglage du compte est rendu
     tel qu'il était en sortie. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
@@ -1168,16 +1256,23 @@ def _panel_gestures(page, url, stored, verdict, errors):
 def _remove_gestures(page, open_page, state, stored, verdict):
     """RETIRER une brique (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : la croix de son titre,
     disposition modifiable — le panneau quitte la colonne, GARÉ (toujours dans le document),
-    gardé au serveur, retiré encore au rechargement ; « Disposition par défaut » le ramène."""
+    gardé au serveur, retiré encore au rechargement ; la PALETTE (marche ②, 2026-12-05) le remet
+    d'un clic, puis d'un glisser sur la colonne ; « Disposition par défaut » le ramène."""
     target = state()['panels'][0]
-    cross = page.locator(f'.grid-stack-item[data-panel="{target}"] '
-                         '.wama-brick-stack-tools button[title^="Retirer"]').first
-    try:
-        cross.click()
-    except Exception as exc:                 # pas de croix : le geste est impossible, c'est rouge
-        verdict(False, f"« {target} » : aucune croix pour le retirer ({exc})")
+
+    def remove():
+        cross = page.locator(f'.grid-stack-item[data-panel="{target}"] '
+                             '.wama-brick-stack-tools button[title^="Retirer"]').first
+        try:
+            cross.click()
+        except Exception as exc:             # pas de croix : le geste est impossible, c'est rouge
+            verdict(False, f"« {target} » : aucune croix pour le retirer ({exc})")
+            return False
+        page.wait_for_timeout(900)
+        return True
+
+    if not remove():
         return
-    page.wait_for_timeout(900)
     s = state()
     parked = page.evaluate("(p) => !!document.querySelector("
                            "`.wama-brick-parking .grid-stack-item[data-panel='${p}']`)", target)
@@ -1189,12 +1284,53 @@ def _remove_gestures(page, open_page, state, stored, verdict):
     s = state()
     verdict(s['column'] and target not in s['panels'],
             f"rechargé : « {target} » reste retiré ({s['panels']})")
+    _palette_gestures(page, target, state, stored, verdict, remove)
     page.click('.wama-layout-banner [data-page-layout="reset"]')
     page.wait_for_timeout(900)
     s = state()
     kept = _in_plain_thread(stored) or {}
     verdict(target in s['panels'] and not kept.get('removed'),
             f"« Disposition par défaut » ramène « {target} » ({s['panels']}, {kept.get('removed')})")
+
+
+def _palette_gestures(page, target, state, stored, verdict, remove):
+    """La PALETTE des briques (2026-12-05, `WAMA_VOLETS §3-ter` marche ②) : ouverte avec la
+    disposition, elle propose la brique retirée ; un clic la remet (au serveur aussi) ; retirée de
+    nouveau, un glisser de la palette sur la colonne la remet aussi."""
+    item = f'.wama-palette .wama-palette-item[data-id="{target}"]'
+    try:
+        page.wait_for_selector(item, state='visible', timeout=5000)
+    except Exception as exc:
+        verdict(False, f"la palette, ouverte avec la disposition, ne propose pas « {target} » ({exc})")
+        return
+    verdict(True, f"la palette propose « {target} », retirée")
+    page.click(f'{item} [data-palette="place"]')
+    page.wait_for_timeout(900)
+    kept = _in_plain_thread(stored) or {}
+    s = state()
+    verdict(target in s['panels'] and not kept.get('removed'),
+            f"un clic de la palette remet « {target} » ({s['panels']}, gardé : {kept.get('removed')})")
+    if not remove():
+        return
+    page.wait_for_selector(item, state='visible', timeout=5000)
+    start = page.locator(f'{item} .wama-palette-text').bounding_box()
+    column = page.locator('.wama-panel-column').bounding_box()
+    if not (start and column):
+        verdict(False, f"glisser de la palette : rien à saisir ({start}, {column})")
+        return
+    page.mouse.move(start['x'] + 20, start['y'] + 8)
+    page.mouse.down()
+    for step in range(1, 9):
+        page.mouse.move(start['x'] + 20 + (column['x'] + column['width'] / 2 - start['x'] - 20) * step / 8,
+                        start['y'] + 8 + (column['y'] + 30 - start['y'] - 8) * step / 8)
+        page.wait_for_timeout(40)
+    page.mouse.up()
+    page.wait_for_timeout(1200)
+    kept = _in_plain_thread(stored) or {}
+    s = state()
+    verdict(target in s['panels'] and not kept.get('removed'),
+            f"glissée de la palette sur la colonne, « {target} » revient ({s['panels']}, gardé : {kept.get('removed')})")
+    remove()
 
 
 #: Un panneau du volet mesuré : sa hauteur, et ce que son corps cache (défilement).
@@ -2974,6 +3110,16 @@ def register_surface_scenarios():
         timeout_s=240, vram_gb=0.0,
     )
     register(
+        id='common.surface_palette', app='common', stage='ui',
+        description=("Palette des briques d'une page d'édition : disposition modifiable, elle propose "
+                     "une brique que la page ne déclare pas mais peut porter ; un clic la pose, "
+                     "montée et gardée par compte ; elle reste au rechargement ; sa croix la retire "
+                     "et la palette la repropose ; un GLISSER sur la page la repose ; « Disposition "
+                     "par défaut » la retire"),
+        run=lambda ctx: check_surface_palette(),
+        timeout_s=240, vram_gb=0.0,
+    )
+    register(
         id='common.panel_layout', app='common', stage='ui',
         description=("Volet d'une page en briques : ouvert tel qu'avant (ni grille ni ses "
                      "fichiers), le cadenas en fait une colonne de panneaux gardée par compte ; une "
@@ -2981,7 +3127,8 @@ def register_surface_scenarios():
                      "(aperçu puis infos, dans les deux ordres) ; épinglé en bas entre le pied et le "
                      "volet, gardé au rechargement et par « Disposition par défaut » ; « Dans la "
                      "page » le rend ; dans une AUTRE FENÊTRE puis de retour à son rang ; la "
-                     "croix d'un titre le RETIRE (garé, gardé, ramené par « Par défaut ») ; figé "
+                     "croix d'un titre le RETIRE (garé, gardé), la PALETTE le remet d'un clic puis "
+                     "d'un glisser, « Par défaut » le ramène ; figé "
                      "puis rechargé, le volet d'avant"),
         run=lambda ctx: check_panel_layout(),
         timeout_s=240, vram_gb=0.0,

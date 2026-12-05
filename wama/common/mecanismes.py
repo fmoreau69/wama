@@ -522,13 +522,20 @@ MECHANISMS = (
               "sa valeur éditée — une version qui édite un champ se corrige quand la page l'édite "
               "et se lit sinon (`data/?field=`), la choisir le reprend ; la page sait quel champ "
               "PRINCIPAL l'élément remplit (`data.main`, `ctx.main()`) et ne le montre pas deux "
-              "fois ; des outils trop larges passent à la ligne",
+              "fois ; des outils trop larges passent à la ligne. 2026-12-05 (`WAMA_VOLETS §3-ter` "
+              "marches ② et ③) : la PALETTE des briques, ouverte avec la disposition, tirée du "
+              "registre — une brique retirée y revient, une brique que la page ne déclare pas s'y "
+              "AJOUTE quand la page a ce qu'il lui faut (`Surface.fit` : la nature d'un média lu, "
+              "`fits_reads`, ou une page qui édite, `fits_edits`), gardée par sa CLÉ avec la "
+              "disposition (`added`), d'un clic ou d'un glisser aux repères de la page ; "
+              "l'assistant fait le même geste (`add_page_brick`)",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/surface_views.py',
                        'wama/common/templates/common/surface.html',
                        'wama/common/static/common/js/surfaces/wama-surface.js',
                        'wama/common/static/common/js/wama-brick-layout.js',
+                       'wama/common/static/common/js/wama-brick-palette.js',
                        'wama/common/static/common/js/wama-detections.js',
                        'wama/common/static/common/js/wama-score.js',
                        # Graver, lire le temps, allumer les notes — la brique partition (que la

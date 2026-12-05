@@ -1083,16 +1083,6 @@ class Migration(migrations.Migration):
         with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute('INSERT INTO zz_97_item (shown) VALUES (NULL)')
         self._play(back, state.clone(), back=True)
-        # … or comes back as another kind of field: the column follows, its values converted.
-        with transaction.atomic():
-            typed, _retired, _source = self._written(
-                self.GENERATED.replace('RemoveField(', 'AddField(').replace(
-                    "name='shown',", "name='shown', field=models.CharField(max_length=8, default='x'),")
-                .replace("name='note'", "name='other'"))
-            other = self._play(typed, state.clone()).apps.get_model('zz_97', 'Item')
-            self.assertEqual(['true', 'false'], list(other.objects.order_by('pk').values_list('shown', flat=True)))
-            other.objects.create(shown='a word')
-            transaction.set_rollback(True)
 
         # Dropped after the restart — and everything can be undone: a twin is removed backwards.
         dropped = migrations.Migration('0003_drop', 'zz_97')

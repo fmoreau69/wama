@@ -302,7 +302,7 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         from wama.common.tests.tests_queue_delete_contract import _lot_de
         from wama.common.utils.batch_views import element_declaration
         from wama.common.utils.item_views import declaration_for, start_one_item
-        from wama.common.utils.process_control import MAX_PASSES, launch_next_pass, passes_of
+        from wama.common.utils.process_control import MAX_PASSES, passes_of
         from wama.common.utils.progress_views import make_progress_views
         from wama.common.utils.task_skeleton import run_item_task
         from wama.tool_api import _call_view, launch_batch, stop_item
@@ -367,24 +367,6 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual({}, passes_of(other), 'an ordinary launch is one pass')
                 model.objects.filter(pk=other.pk).update(status='SUCCESS')
 
-                # A task that ends once the user has launched a repetition leaves it alone.
-                late = repeated()
-                self.assertEqual(('', 1), (launch_next_pass(late), passes_of(late).get('number')))
-
-                def ended(card):
-                    task = _task()
-                    task.request.id = card.task_id
-                    run_item_task(task, app_id=app, model=model, item_id=card.pk, process=lambda i, ctx: {})
-                    return model.objects.get(pk=card.pk)
-                # A worker killed between two passes: the repetition is forgotten soon, not in three days.
-                with mock.patch('wama.common.utils.process_control._BETWEEN_PASSES_TTL_S', 0):
-                    self.assertEqual(('SUCCESS', {}), (ended(late).status, passes_of(late)))
-                # The next pass cannot be sent: the card waits, and nobody is told it is done.
-                card, told_before = repeated(), notified.call_count
-                with mock.patch('celery.app.task.Task.delay', side_effect=OSError('broker down')):
-                    self.assertEqual(('PENDING', {}), (ended(card).status, passes_of(card)))
-                self.assertEqual(told_before, notified.call_count)
-
                 def broken(_item, _ctx):
                     raise RuntimeError('engine down')
                 task = _task()
@@ -392,38 +374,6 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 run_item_task(task, app_id=app, model=model, item_id=other.pk, process=broken)
                 self.assertEqual(('FAILURE', {}), (model.objects.get(pk=other.pk).status, passes_of(other)))
         self.assertGreater(checked, 5, 'no batch to repeat')
-
-    def test_a_relaunch_that_starts_before_the_previous_task_is_over_is_played(self):
-        """Two workers, one card: the next pass (or a confirmed relaunch) starts while the previous task is
-        still closing. A lock of the app that skips it leaves the card running for ever (anonymizer,
-        2026-12-05) — the common skeleton alone decides."""
-        from django.contrib.auth import get_user_model
-        from wama.common.utils.item_views import declaration_for
-        checked = 0
-        for app, model in _adopters():
-            declared = declaration_for(model)
-            if declared is None:
-                continue
-            item = _instance(model, get_user_model().objects.create_user(f'overlap_{app}', password='x'))
-            task, played = declared.task_of(item), []
-
-            def start(name):
-                task.push_request(id=name, retries=0, delivery_info={})
-                try:
-                    task.run(item.pk)
-                finally:
-                    task.pop_request()
-
-            def skeleton(bound, **kwargs):
-                played.append(bound.request.id)
-                if len(played) == 1:
-                    start('the-relaunch')
-            with self.subTest(app=app), \
-                    mock.patch('wama.common.utils.task_skeleton.run_item_task', side_effect=skeleton):
-                start('the-old-task')
-                self.assertEqual(['the-old-task', 'the-relaunch'], played)
-                checked += 1
-        self.assertGreater(checked, 5, 'no task to overlap')
 
     def test_the_infos_of_every_surface_answer_to_its_revisions(self):
         """A surface (an app, or one of its domains) and the app id its tasks record under must name the

@@ -1998,6 +1998,17 @@
     }
     return loadingScripts[src];
   }
+  /** PLUSIEURS scripts, un à un dans l'ordre donné (une librairie avant celui qui l'appelle) ; un
+   *  script que la page a déjà ne s'exécute pas une seconde fois — deux exécutions, deux écouteurs. */
+  function loadScripts(list) {
+    return (list || []).reduce(function (before, src) {
+      const bare = String(src).split('?')[0];
+      return before.then(function () {
+        if (!loadingScripts[src] && document.querySelector('script[src^="' + bare + '"]')) return undefined;
+        return loadScript(src);
+      });
+    }, Promise.resolve());
+  }
   /** Et sa FEUILLE DE STYLE, une seule fois par page. */
   function loadStyle(href) {
     if (!href || document.querySelector('link[rel="stylesheet"][href="' + href + '"]')) return;
@@ -2052,6 +2063,7 @@
     isRemote: isRemote,
     copyText: copyText,
     loadScript: loadScript,
+    loadScripts: loadScripts,
     loadStyle: loadStyle,
     themeColor: themeColor,
     formatSize: formatSize,

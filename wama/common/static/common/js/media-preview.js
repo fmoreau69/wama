@@ -2375,16 +2375,6 @@
     // transport (`media_transport` — le choix « Écouter », le rendu MIDI, le lecteur commun) — sur
     // l'axe de la face, qui reçoit le temps de la face d'avant.
 
-    /** Les scripts de la face, un à un (abcjs d'abord) ; un script que la page a déjà ne se recharge
-     *  pas (la page d'édition elle-même a ceux de ses briques). */
-    function _scoreScripts(list) {
-        return (list || []).reduce(function (ready, src) {
-            const bare = String(src).split('?')[0];
-            if (document.querySelector('script[src^="' + bare + '"]')) return ready;
-            return ready.then(function () { return window.WamaApp.loadScript(src); });
-        }, Promise.resolve());
-    }
-
     function _scoreFace(data) {
         const sc = data.score;
         const face = document.createElement('div');
@@ -2464,7 +2454,7 @@
 
         // Les feuilles des briques montées (le transport) : celles de la page des surfaces.
         (sc.styles || []).forEach(function (href) { window.WamaApp.loadStyle(href); });
-        _scoreScripts(sc.scripts).then(function () {
+        window.WamaApp.loadScripts(sc.scripts).then(function () {
             if (!face.isConnected && !document.body.contains(face)) return;     // face déjà remplacée
             stage.textContent = '';
             const reads = { score: sc.abc };
@@ -2524,7 +2514,7 @@
         const axis = playOnAxis(face, []);
 
         (b.styles || []).forEach(function (href) { window.WamaApp.loadStyle(href); });
-        _scoreScripts(b.scripts).then(function () {
+        window.WamaApp.loadScripts(b.scripts).then(function () {
             return fetch(b.data_url + '?only=face', { credentials: 'same-origin' })
                 .then(window.WamaApp.jsonOrExplain);
         }).then(function (res) {

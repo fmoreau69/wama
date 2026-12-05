@@ -7632,6 +7632,10 @@ sans sa phrase, c'est l'inventer.*
 `wama/converter/models.py:7`) — se **porte au commun** et s'adopte app par app. Les profils
 SYSTÈME restent déclarés dans le code de l'app (au converter : ses préréglages de qualité, cf.
 ci-dessous).
+✅ **Décidé le 2026-12-05 (Fabien)** : un profil de réglages ne porte PAS la disposition de la page. *« On ne peut
+pas mélanger des presets de formats de sortie, de conversion et des presets de templates »* — l'interface d'une
+app (ses briques, ses onglets, ses volets) est un second objet, choisi ailleurs, et DANS cette interface on change
+de profil de réglages (`WAMA_VOLETS §3-ter`, préréglages de page).
 
 **Ce qui a été construit puis RETIRÉ le 2026-09-26.** Un modèle commun `SettingsProfile`
 (système en code, utilisateur en base) avec une fabrique de vues, adopté par le converter et le
@@ -10054,7 +10058,11 @@ formats et qualités.
   réglable à la main. Une brique commune : l'app d'enseignement (32.1) l'emploiera pour suivre le rythme de
   l'élève. Le contrôleur de vitesse attend le registre des contrôleurs (32.4). Candidate au premier essai de
   création d'app par briques : frontière avec 32.1, périmètre et avis du concile en vision §6.6.1 ; préréglages
-  de page par niveaux en `WAMA_VOLETS §3-ter` — décisions de Fabien attendues.
+  de page par niveaux en `WAMA_VOLETS §3-ter` — ~~décisions de Fabien attendues~~ **décidé le 2026-12-05** :
+  frontière par le BUT ; premier essai = texte, vitesse à la main, menée par un média ou par les mouvements de la
+  bouche, caméra ; l'INTERFACE d'une app (briques, onglets, volets, esthétique, adresse d'une app publiée) est un
+  objet À PART des profils de réglages (§22.5), son nom et son niveau restent ouverts. La palette des briques, qui
+  devait venir avant, est livrée le même jour (`WAMA_VOLETS §3-ter`, marches ② et ③).
 
 ---
 

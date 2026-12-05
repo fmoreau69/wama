@@ -630,7 +630,8 @@ def get_page_interface(user, page: str) -> dict:
 
     Returns:
         {"page", "kind": "page"|"surface", "label", "bricks": [{"key", "name", "description",
-        "shortcuts": [{"keys", "action", "where"}]}], "layout", "gestures"} or {"error"}.
+        "shortcuts": [{"keys", "action", "where"}]}], "removed": [panel ids this user removed],
+        "addable": [{"key", "name"}] bricks this user can add, "layout", "gestures"} or {"error"}.
     """
     # La brique COMMUNE (`common/utils/volet.page_interface`) : le registre des briques et les
     # textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`) — aucune
@@ -710,7 +711,8 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
     """
     Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
     title does while the layout is editable. The brick is only hidden from this user's page;
-    nothing is deleted, and "Par défaut" (reset_page_layout) brings every removed brick back.
+    nothing is deleted: add_page_brick puts it back, "Par défaut" (reset_page_layout) brings every
+    removed brick back.
 
     Args:
         page:  the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
@@ -729,7 +731,35 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
     if 'error' in done:
         return done
     return {'page': page, 'removed': done['removed'],
-            'message': "Brique retirée de la page — rechargez-la pour la voir ; « Par défaut » la ramène."}
+            'message': "Brique retirée de la page — rechargez-la pour la voir ; la palette des briques "
+                       "(cadenas de l'en-tête) ou « Par défaut » la ramène."}
+
+
+@tool_effect(WRITE)
+def add_page_brick(user, page: str, brick: str) -> dict:
+    """
+    Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
+    palette does while the layout is editable. A brick this user removed comes back to its place;
+    on an edit page ('<app>.<key>') a brick the page does not declare can be added when the page
+    has something for it (get_page_interface lists them in "addable").
+
+    Args:
+        page:  the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
+        brick: the brick key ('entry_card', 'media_timeline', 'revision_history'…) or the id of a
+               removed panel (get_page_interface, "removed").
+
+    Returns:
+        {"page", "placed": [panel ids], "message"} or {"error"} (why it cannot go there).
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    # Le geste COMMUN (`volet.add_brick`) : la règle de la palette (`Surface.fit`), aucune ici.
+    from wama.common.utils.volet import add_brick
+    done = add_brick(user, page, brick)
+    if 'error' in done:
+        return done
+    return {'page': page, 'placed': done['placed'],
+            'message': "Brique posée sur la page — rechargez-la pour la voir."}
 
 
 @tool_effect(READ)
@@ -7372,6 +7402,7 @@ TOOL_REGISTRY = {
     'get_page_interface':     get_page_interface,
     'reset_page_layout':      reset_page_layout,
     'remove_page_brick':      remove_page_brick,
+    'add_page_brick':         add_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
     'list_studio_pipelines':  list_studio_pipelines,
@@ -7415,6 +7446,7 @@ TOOL_APP_OVERRIDE = {
     'get_page_interface':  None,
     'reset_page_layout':   None,
     'remove_page_brick':   None,
+    'add_page_brick':      None,
     'set_brick_keys':      None,
     # Ouvrir une page : transverse — le droit est celui de la PAGE, décidé dans le corps par la
     # brique de navigation (même décision que le menu).

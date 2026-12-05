@@ -187,6 +187,7 @@ DIRECT_WRITES = {
     'place_outputs_in_folder', 'run_studio_pipeline',
     # son calendrier, son affichage, ses demandes
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
+    'add_page_brick',
     'reset_page_layout', 'set_brick_keys', 'request_app_access', 'request_role',
     'remember_fact',               # une proposition, inactive jusqu'à sa validation
     # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs

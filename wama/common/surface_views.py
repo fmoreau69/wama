@@ -170,6 +170,10 @@ def surface_page(request, app: str, key: str, pk: int):
     base = f'/common/surface/{app}/{key}/{pk}/'
     from wama.common.utils.user_keys import user_keymap
     from wama.common.utils.volet import volet
+    # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
+    # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
+    layout = _layout_of(found, request.user)
+    composed = found.with_added(layout.get('added'))
     return render(request, 'common/surface.html', {
         'surface': found,
         'item': item,
@@ -183,7 +187,7 @@ def surface_page(request, app: str, key: str, pk: int):
                        arrangeable=False),
         'config': {
             # Les touches que CE compte a réglées, au-dessus du préréglage de la page.
-            'surface': found.to_dict(user_keymap(request.user)),
+            'surface': composed.to_dict(user_keymap(request.user)),
             'pk': pk,
             'title': f"{found.label} — #{pk}",
             'data_url': base + 'data/',
@@ -203,8 +207,9 @@ def surface_page(request, app: str, key: str, pk: int):
             # La disposition se garde PAR COMPTE (`surface_layout`) ; la clé du navigateur ne sert
             # plus qu'à reprendre une disposition gardée avant le 2026-10-21, et en secours.
             'layout_key': f'wama.surface.{found.id}',
-            'layout': _layout_of(found, request.user),
+            'layout': layout,
             'layout_url': reverse('common:surface_layout', args=[app, key]),
+            'palette_url': reverse('common:brick_palette', args=[found.id]),
             # Les routes de geste de l'app (`Surface.routes`).
             'routes': {gesture: _url(f'{app}:{name}', pk) for gesture, name in found.routes.items()},
             # Les banques de sons de la LECTURE MIDI d'une partition (2026-11-08) — pour une surface
@@ -212,8 +217,8 @@ def surface_page(request, app: str, key: str, pk: int):
             **({'sound_banks': {**_sound_banks(), 'audio_url': base + 'audio/'}}
                if 'common/js/wama-midi-player.js' in found.scripts() else {}),
         },
-        'scripts': [s for s in found.scripts() if s not in page_scripts()],
-        'styles': found.styles(),
+        'scripts': [s for s in composed.scripts() if s not in page_scripts()],
+        'styles': composed.styles(),
     })
 
 

@@ -161,10 +161,11 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — vers un b
                "retaillez-le par son coin. L’épingle de son titre garde aussi un panneau au bord "
                "(haut, bas, gauche, droite) ou l’ouvre dans une autre fenêtre, même figée.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
-LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable — la croix du titre d’un "
-                   "panneau le retire alors de la page —, puis la fige de nouveau ; elle est gardée "
-                   "pour votre compte, page par page, et « Par défaut » la remet telle que la page "
-                   "la déclare, panneaux retirés compris.")
+LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : la croix du titre d’un "
+                   "panneau le retire de la page, la palette des briques l’y remet — et en ajoute "
+                   "d’autres, quand la page a de quoi les remplir — d’un glisser ou d’un clic. Le "
+                   "cadenas la fige ensuite ; elle est gardée pour votre compte, page par page, et "
+                   "« Par défaut » la remet telle que la page la déclare.")
 
 #: Les PORTÉES d'un raccourci clavier (2026-10-29, décision de Fabien — `WAMA_VOLETS §3-ter`),
 #: de la plus étroite à la plus large ; l'étroite l'emporte : un champ garde ses touches, la
@@ -363,6 +364,18 @@ class UIBrick:
     declarations: tuple = ()
     #: Ses raccourcis clavier (`Shortcut`) : ce qu'elle fait au clavier, et à quelle portée.
     shortcuts: tuple = ()
+    #: Ce qu'il lui suffit de trouver pour se poser sur une surface qui ne la DÉCLARE pas — la
+    #: palette des briques (2026-12-05, `WAMA_VOLETS §3-ter` marche ③), jugée par `Surface.fit` :
+    #:   `fits_reads` : un média lu par la page, d'une de ces NATURES (l'option `role` le nomme) —
+    #:                  celles de `consumes` que la brique montre sans rien d'autre ;
+    #:   `fits_edits` : la valeur que la page édite, quelle qu'elle soit.
+    #: Ni l'un ni l'autre : la brique a besoin d'options, de réglages ou de routes que seule la page
+    #: qui la déclare donne (le mixeur ses niveaux, les intervenants leur réglage) — elle ne
+    #: s'ajoute pas.
+    fits_reads: tuple = ()
+    fits_edits: bool = False
+    #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille).
+    size: tuple = (6, 6)
 
     @property
     def is_page(self) -> bool:
@@ -429,8 +442,13 @@ class UIBrick:
                 'consumes': list(self.consumes),
                 'emits': list(self.emits), 'worlds': list(self.worlds),
                 'mount': self.mount, 'declarations': list(self.declarations),
+                'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'shortcuts': [s.to_dict() for s in self.shortcuts]}
 
+
+#: L'emplacement d'une brique AJOUTÉE par un compte : ce préfixe, puis sa clé au registre — un
+#: emplacement déclaré n'en porte jamais (`register_surface`).
+ADDED_PREFIX = 'added-'
 
 #: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
@@ -448,7 +466,10 @@ class BrickSlot:
     où c'est justifié ») : l'ÉTAPE du pipeline dont l'onglet de l'aperçu monte AUSSI cette brique,
     avec le transport — et la laisse écrire les réglages de l'élément et lancer ses étapes, comme
     dans la page (`preview_utils._brick_face`, `WamaSurface.view` avec `edit`). Le mixeur des pistes
-    séparées du composer, dans l'onglet « Pistes séparées ». Vide : la page seule."""
+    séparées du composer, dans l'onglet « Pistes séparées ». Vide : la page seule.
+
+    `added` (2026-12-05) : un emplacement que la page ne déclare pas, posé par un compte depuis la
+    palette des briques (`Surface.with_added`)."""
     id: str
     brick: str
     x: int
@@ -458,11 +479,13 @@ class BrickSlot:
     options: dict = field(default_factory=dict)
     zone: str = 'grid'
     face: str = ''
+    added: bool = False
 
     def to_dict(self) -> dict:
         return {'id': self.id, 'brick': self.brick, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'options': dict(self.options), 'zone': self.zone,
-                **({'face': self.face} if self.face else {})}
+                **({'face': self.face} if self.face else {}),
+                **({'added': True} if self.added else {})}
 
 
 #: Les contenus témoins qui sont une VARIANTE d'un type de données (2026-12-02) : `detections:qualified`
@@ -814,6 +837,79 @@ class Surface:
         """La page montre-t-elle les propositions faites sur son texte (`text_proposals`) ?"""
         return any(slot.brick == PROPOSALS_BRICK for slot in self.slots)
 
+    # ── La PALETTE des briques (2026-12-05, `WAMA_VOLETS §3-ter`, marche ③) ──────────────────
+    def media_roles(self) -> dict:
+        """`{rôle: nature}` des MÉDIAS que la page lit (`reads`, sans les rôles servis en texte ou en
+        document) : la nature du contenu témoin déclaré pour leur champ (`witness` — une extension,
+        rangée par `app_registry.media_extensions`), sinon celle que consomme la brique déclarée
+        sur ce rôle quand elle n'en a qu'une. Une nature qu'on ne sait pas lire n'est pas devinée :
+        le rôle n'y est pas."""
+        from wama.common.app_registry import MEDIA_CATEGORIES, media_extensions
+        by_extension = {ext: nature for nature, exts in media_extensions().items() for ext in exts}
+        found = {}
+        for role, field_name in self.reads.items():
+            if role in self.texts or role in self.documents:
+                continue
+            sample = (self.witness or {}).get(field_name)
+            nature = (by_extension.get(sample[1:].lower())
+                      if isinstance(sample, str) and sample.startswith('.') else None)
+            if nature is None:
+                kinds = {kind for slot in self.slots if (slot.options or {}).get('role') == role
+                         for kind in BRICKS[slot.brick].consumes if kind in MEDIA_CATEGORIES}
+                nature = next(iter(kinds)) if len(kinds) == 1 else None
+            if nature:
+                found[role] = nature
+        return found
+
+    def fit(self, key: str) -> tuple:
+        """La brique `key` peut-elle se poser sur cette page, qui ne la déclare pas ? `(options, '')`
+        — les options de son emplacement, tirées de ce que la page DÉCLARE, jamais de la page
+        ouverte — ou `(None, raison)`, dite telle quelle par la palette et par l'assistant."""
+        brick = BRICKS.get(key)
+        if brick is None:
+            return None, "Brique inconnue."
+        if brick.is_page:
+            return None, "Se pose sur la page d'une app, pas sur une page d'édition."
+        if any(slot.brick == key for slot in self.slots):
+            return None, "Déjà sur cette page."
+        options = {}
+        if brick.fits_reads:
+            role = next((r for r, nature in self.media_roles().items() if nature in brick.fits_reads), '')
+            if not role:
+                return None, "Il lui faut un média que cette page ne lit pas : {}.".format(
+                    ', '.join(brick.fits_reads))
+            options = {'role': role}
+        elif brick.fits_edits:
+            if self.read_only:
+                return None, "Cette page montre sans rien modifier."
+        else:
+            return None, "Ne s'ajoute pas seule : il lui faut des réglages que cette page ne donne pas."
+        placed = [*self.slots, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 1, options)]
+        clash = next((c for c in key_conflicts(placed) if key in c[1:]), None)
+        if clash:
+            return None, f"Prend une touche déjà prise sur cette page ({key_label(clash[0])})."
+        return options, ''
+
+    def added_slots(self, added) -> tuple:
+        """Les emplacements des briques qu'un compte a AJOUTÉES (`added`, des clés validées par
+        `_clean_added`), l'une sous l'autre, sous la disposition déclarée."""
+        row = max([s.y + s.h for s in self.slots if s.zone == 'grid'], default=0)
+        out = []
+        for key in added or ():
+            options, reason = self.fit(key)
+            if reason:
+                continue
+            w, h = BRICKS[key].size
+            out.append(BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, row, w, h, options, added=True))
+            row += h
+        return tuple(out)
+
+    def with_added(self, added) -> 'Surface':
+        """La page telle que CE compte la compose : ses emplacements déclarés, puis ceux qu'il a
+        ajoutés — scripts, feuilles de style, touches et raccourcis suivent, lus comme les autres."""
+        extra = self.added_slots(added)
+        return replace(self, slots=tuple(self.slots) + extra) if extra else self
+
     def keymap(self) -> dict:
         """Le PRÉRÉGLAGE de touches de la page : `{brique: {action: [touches]}}`, lu des
         emplacements qui le déclarent (`KEYS_OPTION`). Le noyau de la surface le donne au clavier
@@ -889,19 +985,21 @@ def clean_layout(surface: Surface, payload) -> dict:
     """La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'stacks': {tête: [{id, h}]},
-    'removed': [id, …]}` (`docked` et `stacks` le 2026-10-26, `_clean_docked`, `_clean_stacks` ;
-    `removed` le 2026-12-01, `_clean_removed`). `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface
-    si elle change. Seuls les emplacements déclarés sont gardés (un emplacement retiré depuis est
-    oublié) ; une place hors de sa zone lève `ValueError`. Une place sans `zone` est dans la
+    'removed': [id, …], 'added': [brique, …]}` (`docked` et `stacks` le 2026-10-26, `_clean_docked`,
+    `_clean_stacks` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05, `_clean_added`).
+    `slots` à None = la disposition DÉCLARÉE, qui suit donc la surface si elle change. Seuls les
+    emplacements déclarés — et ceux des briques ajoutées — sont gardés (un emplacement retiré depuis
+    est oublié) ; une place hors de sa zone lève `ValueError`. Une place sans `zone` est dans la
     grille — là où toute place était gardée avant la colonne du volet."""
     if not isinstance(payload, dict):
         raise ValueError('disposition illisible')
+    added = _clean_added(payload.get('added'), payload.get('removed'), surface)
+    declared = {s.id for s in surface.slots} | {f'{ADDED_PREFIX}{key}' for key in added}
     raw = payload.get('slots')
     slots = None
     if raw is not None:
         if not isinstance(raw, dict):
             raise ValueError('disposition illisible')
-        declared = {s.id for s in surface.slots}
         slots = {}
         for slot_id, place in raw.items():
             if slot_id not in declared:
@@ -922,7 +1020,6 @@ def clean_layout(surface: Surface, payload) -> dict:
             if zone == 'panel' and place.get('sized') is True:
                 slots[slot_id]['sized'] = True
         slots = slots or None
-    declared = {s.id for s in surface.slots}
     stacks = _clean_stacks(payload.get('stacks'), declared)
     members = {m['id'] for group in stacks.values() for m in group[1:]}
     removed = _clean_removed(payload.get('removed'), declared)
@@ -936,15 +1033,35 @@ def clean_layout(surface: Surface, payload) -> dict:
         (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
     return {'slots': slots, 'frozen': payload.get('frozen') is True,
-            'docked': docked, 'stacks': stacks, 'removed': removed}
+            'docked': docked, 'stacks': stacks, 'removed': removed, 'added': added}
 
 
 def declared_layout() -> dict:
     """La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
     2026-10-21) — la forme que rend `clean_layout`, plus `stored` faux. UNE écriture pour le volet
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
-    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [],
+    return {'slots': None, 'frozen': True, 'docked': {}, 'stacks': {}, 'removed': [], 'added': [],
             'stored': False}
+
+
+def _clean_added(raw, removed, surface) -> list:
+    """Les briques que le compte a AJOUTÉES à la page (2026-12-05, `WAMA_VOLETS §3-ter` marche ③ :
+    « il faut qu'il puisse en supprimer et en rajouter ») : des CLÉS du registre, dans l'ordre du
+    geste, une fois chacune, seulement celles que la page peut porter (`Surface.fit`). Rien d'autre
+    ne vient du navigateur : l'emplacement et ses options se relisent de la déclaration à chaque
+    ouverture. Une brique ajoutée puis RETIRÉE ne l'est plus ; une brique que la page déclare
+    depuis, ou ne peut plus porter, est oubliée. Une page d'app n'en reçoit pas : ses briques se
+    montent par son gabarit."""
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError('ajouts illisibles')
+    fit = getattr(surface, 'fit', None)
+    if fit is None:
+        return []
+    gone = removed if isinstance(removed, list) else []
+    return list(dict.fromkeys(key for key in raw if isinstance(key, str)
+                              and f'{ADDED_PREFIX}{key}' not in gone and not fit(key)[1]))
 
 
 def _clean_removed(raw, declared: set) -> list:
@@ -1077,6 +1194,9 @@ def register_surface(surface: Surface) -> Surface:
         if slot.zone not in ZONES or slot.x < 0 or slot.w < 1 or slot.x + slot.w > columns:
             raise ValueError(f"surface {surface.id} : emplacement « {slot.id} » hors de sa zone "
                              f"({slot.zone}, x={slot.x}, w={slot.w})")
+        if slot.id.startswith(ADDED_PREFIX):
+            raise ValueError(f"surface {surface.id} : « {slot.id} » — « {ADDED_PREFIX} » nomme les "
+                             "briques qu'un compte ajoute")
     problems = surface.keymap_problems()
     if problems:
         raise ValueError(' ; '.join(problems))
@@ -1206,7 +1326,7 @@ register_brick(UIBrick(
                 "un PDF s'ouvre dans la visionneuse du navigateur. Pour corriger un texte lu, ou "
                 "trancher entre deux lectures, en regardant la page.",
     script='common/js/surfaces/brick-source-view.js',
-    consumes=('image', 'document')))
+    consumes=('image', 'document'), fits_reads=('image',), size=(6, 10)))
 
 register_brick(UIBrick(
     key='revision_history', name='Versions',
@@ -1216,7 +1336,7 @@ register_brick(UIBrick(
                 "version dans la page — un geste d'édition comme un autre, annulable, que "
                 "l'enregistrement fait révision nouvelle : restaurer ne détruit rien (§7.1).",
     script='common/js/surfaces/brick-revision-history.js',
-    consumes=('document',), emits=('document',)))
+    consumes=('document',), emits=('document',), fits_edits=True, size=(4, 6)))
 
 register_brick(UIBrick(
     key=PROPOSALS_BRICK, name='Propositions',
@@ -1301,7 +1421,7 @@ register_brick(UIBrick(
                 "que la piste d'une ligne permet (2026-11-29, `cfg.act` : la page les pose).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
-    consumes=('audio', 'segments'), emits=('segments',),
+    consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(12, 4),
     shortcuts=(Shortcut(('KeyC',), "prendre / quitter l'outil Bornes", 'page', option='boundaries',
                         targets=('[data-timeline="boundaries"]',), names=('boundaries',)),
                Shortcut(('Escape',), "quitter l'outil Bornes", 'page', option='boundaries',
@@ -1482,7 +1602,7 @@ register_brick(UIBrick(
     key='surface_actions', name='Actions de la surface',
     description="Annuler / rétablir (historique commun), enregistrer, appliquer — rejouer le "
                 "process que la modification a périmé.",
-    script='common/js/surfaces/brick-surface-actions.js',
+    script='common/js/surfaces/brick-surface-actions.js', fits_edits=True, size=(3, 3),
     # Dites par leur CARACTÈRE : en azerty, Z n'est pas à la place de `KeyZ` (`wama-history.js`).
     shortcuts=(Shortcut(('Ctrl+z',), 'annuler', 'page', handled_by='common/js/wama-history.js',
                         targets=('.wama-brick-actions .wama-undo',), names=('undo',)),

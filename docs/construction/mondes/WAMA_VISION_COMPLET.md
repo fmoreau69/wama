@@ -818,7 +818,18 @@ modèle, approuvait tout : rejoué avec un agent design, donc deux arbitres) :
 segments suit déjà la lecture (`segment_list`, `wama-follow.js`). L'indicateur « est-ce Teacher ? » proposé par
 un arbitre est écarté : une app déclare ses briques, une brique ne connaît pas son app.
 
-⏳ Attendu de Fabien : la frontière par le but ; le périmètre du premier essai.
+~~⏳ Attendu de Fabien : la frontière par le but ; le périmètre du premier essai.~~
+✅ **DÉCIDÉ le 2026-12-05 (Fabien)** : la **frontière par le BUT** (*« Pour 1 ok »*) ; le **premier Prompteur** =
+le domaine texte, la vitesse à la main ou menée par un média, la caméra — *« avec la vitesse réglée aussi sur les
+mouvements de la bouche »*, à quoi la session des briques UI répond oui, avec une nuance : la bouche dit le RYTHME
+(on parle ou non, à quelle allure), pas l'endroit du texte où l'on est — ça, il faut la parole reconnue (plus tard).
+**Ce qui existe, lu au code** : la librairie MediaPipe de vision est déjà vendorisée
+(`wama/static/vendors/mediapipe-tasks-vision-1.1.1/`) et sert aux gestes de la main (`wama-hands.js`, chargée à la
+demande) ; elle porte aussi le repérage des points du visage, dont le modèle s'installera par la route ; la caméra
+est une capture commune (`wama-capture.js`) à inscrire comme brique. Et l'ordre tient : la palette et l'ajout d'une
+brique (`WAMA_VOLETS §3-ter`, marches ② et ③) sont livrés le même jour, avant l'essai. Le préréglage qui définit
+toute l'interface d'une app (et l'adresse d'une app publiée) est un objet À PART du profil de réglages : décision
+du même jour, `WAMA_VOLETS §3-ter`.
 
 ---
 

@@ -97,4 +97,77 @@
 .wama-page-help kbd { font-size: .75rem; white-space: nowrap; }
 .wama-page-help .wama-help-gestures { font-size: .85rem; padding-left: 1.1rem; }
 
-@media print { .wama-layout-banner, .wama-layout-hint { display: none; } }
+/* La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) : ouverte avec la disposition,
+   RANGÉE à la place du volet gauche (la page s'en écarte : la marge commune vaut la largeur du volet,
+   même replié) ; saisie par son titre, elle flotte. Pendant un glisser elle s'efface : on voit, et on
+   vise, ce qu'elle couvre. */
+body.wama-palette-docked,
+body.wama-left-collapsed.wama-palette-docked { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
+.wama-palette.is-docked {
+    left: 0; top: var(--fm-header-height, 50px); bottom: var(--fm-footer-height, 40px);
+    width: var(--fm-sidebar-width, 280px); max-height: none;
+    border-radius: 0; border-width: 0 1px 0 0;
+    box-shadow: none;
+}
+.wama-palette.is-docked .wama-palette-head { cursor: grab; }
+.wama-palette.is-docked [data-palette="dock"] { display: none; }
+.wama-palette {
+    position: fixed;
+    z-index: 1032;
+    display: flex; flex-direction: column;
+    width: min(300px, 90vw);
+    max-height: min(70vh, 640px);
+    border-radius: .5rem;
+    border: 1px solid var(--wama-app-color, var(--wama-link));
+    background: var(--wama-edge-pill-bg);
+    box-shadow: 0 6px 20px rgba(var(--wama-shadow-rgb), .5);
+    color: var(--wama-text-ui);
+    font-size: .8rem;
+}
+.wama-palette[hidden] { display: none; }
+.wama-palette.is-dragging { opacity: .3; pointer-events: none; }
+.wama-palette-head {
+    display: flex; align-items: center; gap: .45rem;
+    padding: .35rem .6rem;
+    border-bottom: 1px solid var(--wama-border-subtle);
+    cursor: move;
+    user-select: none;
+}
+.wama-palette-title { flex: 1; font-weight: 600; }
+.wama-palette-head .btn { color: inherit; }
+.wama-palette-list { overflow-y: auto; padding: .4rem .5rem .5rem; }
+.wama-palette-list h6, .wama-palette-list summary {
+    margin: .35rem 0 .25rem; font-size: .75rem; font-weight: 600; color: var(--wama-text-muted);
+}
+.wama-palette-list summary { cursor: pointer; }
+.wama-palette-list ul { list-style: none; margin: 0; padding: 0; }
+.wama-palette-item {
+    display: flex; align-items: center; gap: .5rem;
+    padding: .3rem .35rem;
+    border: 1px solid transparent; border-radius: .35rem;
+    user-select: none;
+}
+.wama-palette-item.is-placeable { cursor: grab; border-color: var(--wama-border-subtle); margin-bottom: .25rem; }
+.wama-palette-item.is-placeable:hover { border-color: var(--wama-app-color, var(--wama-link)); }
+.wama-palette-item:not(.is-placeable) img, .wama-palette-item:not(.is-placeable) .wama-palette-noshot { opacity: .55; }
+.wama-palette-item img, .wama-palette-noshot {
+    flex: 0 0 52px; width: 52px; height: 34px;
+    object-fit: cover; object-position: top left;
+    border-radius: .25rem; background: rgba(var(--wama-overlay-rgb), .06);
+}
+.wama-palette-noshot { display: flex; align-items: center; justify-content: center; color: var(--wama-text-muted); }
+.wama-palette-text { flex: 1; min-width: 0; line-height: 1.25; }
+.wama-palette-text b { display: block; font-weight: 600; }
+.wama-palette-text small {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    color: var(--wama-text-muted);
+}
+.wama-palette-empty { margin: .35rem 0; color: var(--wama-text-muted); }
+/* La brique qui vient d'être posée se montre un instant. */
+.wama-brick-placed { animation: wama-brick-placed 1.6s ease; }
+@keyframes wama-brick-placed {
+    0%, 60% { box-shadow: 0 0 0 3px var(--wama-app-color, var(--wama-link)); }
+    100% { box-shadow: none; }
+}
+
+@media print { .wama-layout-banner, .wama-layout-hint, .wama-palette { display: none; } }
