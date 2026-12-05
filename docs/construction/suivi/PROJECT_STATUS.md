@@ -33870,4 +33870,7 @@ rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 p�
 - **Restes, à qui** : partition comparée en texte, pas gravée (ici, à essayer à l'écran) · coût du volet des versions
   sur une card à nombreuses versions, non mesuré (ici) · `DropRetiredColumns` encore écrit à la main (ici) · glu de
   `composer_01` (session portage) · préréglages d'app publiés (session briques UI).
-- **Pendings système** : 🔴 relancer gunicorn + workers pour servir `627a44252` (Fabien).
+- ⚠ **`627a44252` avait été ANNULÉ par `6159b8d26`** (briques UI, commité la même minute : son arbre remettait mes
+  18 fichiers à leur état d'avant, inverse exact comparé à l'octet) — rétabli par `366dd0c69`, le reste de
+  `6159b8d26` intact (vérifié ligne par ligne). Session prévenue. C'est le cas du `/commit-partiel §1`.
+- **Pendings système** : 🔴 relancer gunicorn + workers pour servir `366dd0c69` (Fabien).
