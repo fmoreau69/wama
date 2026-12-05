@@ -101,7 +101,9 @@ PARAMS = [
     # Un modèle qui produit moins (MusicGen : 30 s) le BORNE par `cap_from`.
     # `display_format` : « 3:30 » partout où la valeur se lit (curseur, bornes, chip).
     # `default_from` : un audio de travail déposé (cover) PROPOSE sa propre durée.
-    Param(name="duration", type="range", label="Durée", icon="fa-clock", min=10, max=600, step=5,
+    # `step=1` (Fabien, 2026-12-05 ; c'était 5) : la durée d'un morceau repris tombe à la seconde,
+    # un pas de 5 la ramenait au cran voisin dès que la ⚙ s'enregistrait (214 s → 215).
+    Param(name="duration", type="range", label="Durée", icon="fa-clock", min=10, max=600, step=1,
           default=210, unit="s", display_format="duration", chip=True,
           default_from={"port": "work_audio", "property": "duration"},
           dom_id={"panel": "durationSlider", "item": "settingsDuration",
