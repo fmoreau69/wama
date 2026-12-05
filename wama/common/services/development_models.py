@@ -36,9 +36,17 @@ gpt-oss par déclaration —, quand qwen3.8 27B (Arena 1438) et gemma-4-31b (Are
 frais, restaient dehors. La règle lit désormais la mesure qui EXISTE :
   1. un score coding FRAIS décide, au même plancher ;
   2. sans lui, le RANG CENTILE de l'échelle la plus partagée du lot
-     (`benchmark_sync.shared_percentile_values`, l'étage inter-échelles du sélecteur) doit
-     atteindre `DEV_RANK_FLOOR` ;
+     (`benchmark_sync.shared_percentile_values`, l'étage inter-échelles du sélecteur — lu dans la
+     population la plus large depuis le 2026-12-06, cf. plus bas) doit atteindre `DEV_RANK_FLOOR` ;
   3. puis la déclaration, comme avant.
+⚠ COMPLÉTÉ LE 2026-12-06 : le rang d'admission se lit dans la population la plus LARGE des
+échelles ACTUELLES de chaque modèle (`benchmark_sync.admission_percentile_values`), plus dans
+l'échelle la plus partagée du lot. AA v5 notait 7 modèles du parc contre 6 pour l'Arena : le rang
+se lisait dans ses 138 modèles frontière, et qwen3.8 comme gemma-4-31b étaient sortis — 15 comptes
+sans distant n'avaient AUCUN modèle de niveau dev. Une note RETIRÉE du classement n'y compte plus
+que par son pont (décision de Fabien, la règle du tirage). Le plancher OUTILLÉ, lui, garde la note
+retirée (`coding_score` sans `fresh`) : il EXCLUT ce qu'une mesure condamne, et une mesure ne
+devient pas bonne parce que son site l'a retirée (sinon qwen3.5:4b revenait aux tours outillés).
 Et le tirage classe sur l'échelle des signaux du sélecteur, où un sous-indice périmé ne classe plus
 seul (`model_selector._quality_scalars`) : mesuré ce jour, le tirage passe de qwen-3.6 à
 gemma-4-31b (79,5ᵉ centile), devant qwen3.8 (75,5ᵉ) et DeepSeek V4 Flash (72,2ᵉ).
@@ -70,7 +78,7 @@ logger = logging.getLogger(__name__)
 
 #: Score coding minimal au banc tiers (`family_scores['coding']`) pour compter comme modèle de dev.
 DEV_CODING_FLOOR = 40.0
-#: Rang centile minimal (`shared_percentile_values`) d'un modèle SANS score coding frais. Étalonné
+#: Rang centile minimal (`admission_percentile_values`) d'un modèle SANS score coding frais. Étalonné
 #: le 2026-11-08 sur les modèles que le plancher coding jugeait : admis qwen3.8 (75,5),
 #: gemma-4-31b (79,5), qwen-3.6-35b (58,1) ; exclus gemma4:12b (50,2), qwen3.5:4b (47,0),
 #: gemma4:e4b (33,3), ministral-3-8b (7,7). Toute valeur de ]50,2 ; 58,1] rend le MÊME verdict sur
@@ -188,11 +196,11 @@ def development_candidates(user, source: str = '') -> list:
     sorti. Le rang se lit donc sur tout ce que le compte peut lancer, et la panne n'écarte qu'au
     tirage."""
     from wama.common.utils.model_keys import split_key
-    from wama.model_manager.services.benchmark_sync import shared_percentile_values
+    from wama.model_manager.services.benchmark_sync import admission_percentile_values
 
     possible = dev_cloud_keys(user, available_only=False)
     population = _launchable(possible, user)
-    ranks = shared_percentile_values(population)
+    ranks = admission_percentile_values(population)
     available = dev_cloud_keys(user) if possible else set()
     lot = [m for m in population if m.model_key not in possible or m.model_key in available]
     candidates = [m.model_key for m in lot if is_development_grade(m, ranks.get(id(m)))]

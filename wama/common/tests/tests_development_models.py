@@ -134,8 +134,18 @@ class DevelopmentLevelReadsALivingMeasureTest(TestCase):
         self.addCleanup(vram.stop)
 
     def test_a_fresh_rank_admits_and_a_low_one_excludes(self):
-        self.assertEqual({'ollama:gemma-31b', 'ollama:qwen3.8', 'ollama:qwen3.6'},
+        """Depuis le 2026-12-06 (décision de Fabien), la note RETIRÉE de qwen-3.6 (58,1ᵉ centile
+        d'AA v4) ne l'admet plus : une note retirée ne compte que par son pont."""
+        self.assertEqual({'ollama:gemma-31b', 'ollama:qwen3.8'},
                          set(dm.development_candidates(self.user)))
+
+    def test_a_retired_note_admits_through_its_bridge_only(self):
+        from wama.model_manager.services.benchmark_sync import BRIDGED_KEY
+        self.stale.benchmark_meta = {**self.stale.benchmark_meta, BRIDGED_KEY: {
+            'scale': 'aa_intelligence_index_v5', 'value': 30.0, 'direction': 'higher',
+            'percentile_rank': 60.0, 'population': 138, 'estimated': True}}
+        self.stale.save(update_fields=['benchmark_meta'])
+        self.assertIn('ollama:qwen3.6', dm.development_candidates(self.user))
 
     def test_the_draw_takes_the_best_living_measure_not_the_lone_stale_note(self):
         self.assertEqual('ollama:gemma-31b', dm.development_model(self.user))
@@ -210,6 +220,43 @@ class AnOutageDoesNotChangeTheRankTest(TestCase):
         self.assertEqual('ollama:qwen3.8', drawn)
 
 
+class AdmissionReadsTheWidestPopulationTest(TestCase):
+    """2026-12-06, mesuré sur le catalogue : AA v5 notait 7 modèles du parc contre 6 pour l'Arena.
+    Le rang d'admission se lisait dans l'échelle la plus PARTAGÉE, donc dans les 138 modèles d'AA
+    v5, surtout frontière — gemma-4-31b au 2ᵉ centile, qwen3.8 au 17ᵉ : seuls deepseek et gpt-oss
+    restaient de niveau développement, et un compte sans distant n'en avait AUCUN. Un seuil ne
+    compare pas deux modèles : chacun se lit dans sa population la plus LARGE (l'Arena, 310)."""
+
+    V5, ARENA = 'aa_intelligence_index_v5', 'arena_elo_text'
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('dev_widest', password='x')
+        self.qwen38 = _scaled('ollama:qwen3.8', (self.V5, 16.0, 17.4, 138), (self.ARENA, 1437.7, 75.2, 310))
+        self.gemma31 = _scaled('ollama:gemma-31b', (self.V5, 4.0, 2.2, 138), (self.ARENA, 1442.9, 78.7, 310))
+        _scaled('ollama:gemma-12b', (self.V5, 5.0, 4.3, 138))
+        _scaled('ollama:gemma-e4b', (self.V5, 5.0, 4.3, 138))
+        _scaled('ollama:mistral-small', (self.V5, 4.0, 2.2, 138))
+        _scaled('ollama:llama-8b', (self.ARENA, 1200.0, 15.8, 310))
+        vram = mock.patch('wama.model_manager.services.model_selector.get_free_vram_gb',
+                          return_value=24.0)
+        vram.start()
+        self.addCleanup(vram.stop)
+
+    def test_each_model_is_admitted_on_its_widest_population(self):
+        self.assertEqual({'ollama:qwen3.8', 'ollama:gemma-31b'}, set(dm.development_candidates(self.user)))
+
+    def test_the_draw_still_compares_on_the_most_shared_scale(self):
+        """Contre-épreuve : COMPARER deux modèles reste l'affaire de l'échelle la plus partagée."""
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.benchmark_sync import shared_percentile_values
+        pool = list(AIModel.objects.filter(model_key__in=['ollama:qwen3.8', 'ollama:gemma-31b',
+                                                          'ollama:gemma-12b', 'ollama:gemma-e4b',
+                                                          'ollama:mistral-small', 'ollama:llama-8b']))
+        ranks = shared_percentile_values(pool)
+        qwen = next(m for m in pool if m.model_key == 'ollama:qwen3.8')
+        self.assertEqual(17.4, ranks[id(qwen)])
+
+
 class AgentFloorTest(TestCase):
     """Le plancher de l'assistant OUTILLÉ (29/09) : le tirage automatique d'un tour connecté ne
     retient plus un modèle MESURÉ sous `AGENT_CODING_FLOOR` — c'est `qwen3.5:4b` (22,6) qui a
@@ -233,6 +280,15 @@ class AgentFloorTest(TestCase):
         unscored = _model('anthropic:frontier', execution='cloud', source='anthropic',
                           downloaded=False, vram=0)
         self.assertTrue(dm.is_agent_grade(unscored))
+
+    def test_a_retired_measure_still_excludes(self):
+        """2026-12-06 : une note retirée de son classement ne PROMEUT plus (niveau dev, tirage), mais
+        elle EXCLUT encore ici — une mesure ne devient pas bonne parce que son site l'a retirée ;
+        sans elle, qwen3.5:4b revenait aux tours outillés."""
+        self.small.benchmark_meta = {**self.small.benchmark_meta, 'stale_since': '2026-11-02'}
+        self.small.save(update_fields=['benchmark_meta'])
+        self.assertFalse(dm.is_agent_grade(self.small))
+        self.assertEqual(('ollama', 'mid:12b'), assistant_engine.resolve_turn_model(self.user))
 
     def test_the_automatic_draw_of_a_connected_turn_skips_the_model_below_the_floor(self):
         self.assertEqual(('ollama', 'mid:12b'), assistant_engine.resolve_turn_model(self.user))

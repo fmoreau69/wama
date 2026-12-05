@@ -272,6 +272,17 @@ du même classement, ≥ 8 modèles notés des deux côtés) — `benchmark_sync
 (un rang au-dessus d'un plancher, pas une comparaison). Avec : l'historique court des notes et le
 pont. Mesure (648 tirages, 8 différences, toutes sur `qwen3.5:4b`) et détail :
 `PROSPECTION_PIPELINE.md §Session du 2026-12-05`. A reste ouvert.
+✅ **Le niveau développement suit le 2026-12-06** (accord de Fabien) — et un trou plus grave, vu en
+le mesurant : AA v5 notait 7 modèles du parc contre 6 pour l'Arena, le rang d'admission se lisait
+donc dans ses 138 modèles frontière (gemma-4-31b 2ᵉ centile, qwen3.8 17ᵉ) ; seuls deepseek-v4-flash
+et gpt-oss (déclaré) restaient de niveau dev, et les 15 comptes sans distant n'en avaient AUCUN. Un
+seuil ne compare pas deux modèles : chacun se lit désormais dans la population la plus LARGE de ses
+échelles actuelles, une note retirée par son pont seulement (`benchmark_sync.admission_percentile_values`).
+Mesuré : 15 comptes `[]` → `qwen3.8` ; 3 comptes : + gemma-4-31b (Albert, ILaaS), qwen-3.8, qwen3.8,
+tirage deepseek → `albert:gemma-4-31b-it`. Le plancher des tours OUTILLÉS garde la note retirée qui
+EXCLUT (une mesure ne devient pas bonne parce que son site l'a retirée) : inchangé sur les 18 comptes.
+Gardes : `tests_development_models.AdmissionReadsTheWidestPopulationTest`,
+`…AgentFloorTest.test_a_retired_measure_still_excludes`.
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.

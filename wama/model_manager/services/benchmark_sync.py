@@ -1433,6 +1433,45 @@ def scale_population_bounds(pool, scale=None):
     return None
 
 
+def _carried_ranks(m) -> list:
+    """`[(échelle, rang centile, population)]` que porte une ligne — par échelle, ou le seul rang de
+    son porteur pour une ligne synchronisée avant le rang par échelle."""
+    meta = getattr(m, 'benchmark_meta', None) or {}
+    out = [(e.get('scale'), e['percentile_rank'], e.get('population') or 0)
+           for e in meta.get('scales') or [] if e.get('percentile_rank') is not None]
+    if not out and meta.get('percentile_rank') is not None:
+        out = [(meta.get('scale'), meta['percentile_rank'], meta.get('population') or 0)]
+    return out
+
+
+def admission_percentile_values(pool) -> dict:
+    """`{id(m): rang centile}` pour un SEUIL d'admission (le niveau développement,
+    `development_models.DEV_RANK_FLOOR`) : chaque modèle lu dans la population la plus LARGE de
+    ses échelles actuelles ; une note retirée du classement ne compte que par son PONT.
+
+    Pourquoi pas l'échelle la plus partagée (`shared_percentile_values`) : elle sert à COMPARER
+    les modèles d'un lot entre eux, et un seuil n'en compare aucun. Mesuré le 2026-12-06 : AA v5
+    notait 7 modèles du parc contre 6 pour l'Arena, l'admission se lisait donc dans ses 138
+    modèles, surtout frontière — gemma-4-31b au 2ᵉ centile, qwen3.8 au 17ᵉ —, et seuls
+    deepseek-v4-flash et gpt-oss (déclaré) restaient de niveau développement ; les 15 comptes sans
+    distant n'en avaient AUCUN. Dans l'Arena (310 modèles) : qwen3.8 75ᵉ, gemma-4-31b 79ᵉ — le
+    verdict du 2026-11-08, sur lequel le plancher est étalonné. Et une note retirée ne promeut
+    plus (décision de Fabien, 2026-12-06, celle du tirage) : sans pont, le modèle est sans rang."""
+    values = {}
+    for m in pool:
+        if is_retired(m):
+            if not (getattr(m, 'benchmark_meta', None) or {}).get(BRIDGED_KEY):
+                continue
+            m_view = _BridgedNote(m)
+        else:
+            m_view = m
+        entries = _carried_ranks(m_view)
+        if entries:
+            best = max(range(len(entries)), key=lambda i: (entries[i][2], -i))
+            values[id(m)] = entries[best][1]
+    return values
+
+
 def shared_percentile_values(pool) -> dict:
     """`{id(m): rang centile}` sur les modèles du lot qui en portent un, chacun lu dans la
     population la PLUS PARTAGÉE du lot parmi celles qui le notent — `{}` si personne n'a de rang.
@@ -1458,15 +1497,7 @@ def shared_percentile_values(pool) -> dict:
     chacune gemma-4-31b et qwen-3.8 ; la priorité des sources donnait AA v5, où gemma tombe au
     2,1ᵉ centile et qwen-3.8 au 23,4ᵉ — et le 58,1ᵉ d'une note AA v4 PÉRIMÉE (570 modèles) les
     passait tous deux. Le rang d'une population large fait le meilleur pont."""
-    def ranks(m):
-        meta = getattr(m, 'benchmark_meta', None) or {}
-        out = [(e.get('scale'), e['percentile_rank'], e.get('population') or 0)
-               for e in meta.get('scales') or [] if e.get('percentile_rank') is not None]
-        if not out and meta.get('percentile_rank') is not None:
-            out = [(meta.get('scale'), meta['percentile_rank'], meta.get('population') or 0)]
-        return out
-
-    carried = {id(m): ranks(m) for m in pool}
+    carried = {id(m): _carried_ranks(m) for m in pool}
     coverage = {}
     for entries in carried.values():
         for scale in {s for s, _r, _n in entries}:
@@ -2150,8 +2181,9 @@ def current_notes(pool) -> list:
     compare » (2026-11-10) passe la main aux a priori déclarés, qui rangent tout le lot. Sur une
     SEULE échelle (étage du banc), rien ne change : deux notes de la même version se comparent. Un
     lot sans aucune note actuelle garde ses notes retirées : rien d'actuel ne s'y fait doubler.
-    Le niveau développement (`development_models.development_candidates`) n'est PAS concerné : il
-    n'y compare pas deux modèles, il admet un rang au-dessus d'un plancher (règle du 2026-11-08)."""
+    Le niveau développement (`development_models.development_candidates`) ne passe pas par ici : il
+    ne compare pas deux modèles, il admet un rang au-dessus d'un plancher — même règle pour la note
+    retirée, lue par `admission_percentile_values` (2026-12-06)."""
     batch = list(pool)
     if not any(getattr(m, 'benchmark_index', None) is not None and not is_retired(m) for m in batch):
         return [(m, m) for m in batch]
