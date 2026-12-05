@@ -33847,3 +33847,27 @@ un fichier partagé compté deux fois (`accounts`) ; `test_a_launch_backfills_a_
 n'a pas de `_meta.label_lower` que lit `process_control._passes_key`. cam_analyzer : 407 sur 407. 26 mutations, toutes
 rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 périmée, aucune de cette session.
 `check_redundancy` : trois trouvailles dans ces fichiers, toutes antérieures. `check_skills` : aucun défaut franc.
+
+## §CLÔTURE — 2026-12-05, « VERSIONS DE CARDS » (comparer, ce qui change, répéter un lot mesuré ; revérification) — commité — 🔚 rien dans ce périmètre
+
+- **Livré** : `3a158987b` (comparer deux versions, « Depuis v1 : … », « Lancer plusieurs passages… »), `4284235de`
+  (docs dérivées), `627a44252` (revérification par un relecteur neuf : cinq défauts confirmés au code et corrigés,
+  dont le verrou propre à l'Anonymizer qui laissait une card « en cours » sans fin — retiré, `REMOVAL_LEDGER R289`).
+  Détail et restes : `WAMA_COLLABORATION §7.0` (bloc « 2026-12-05, revérification »), `WAMA_QUALITE` M9.
+- **« Publier »** (réponse à Fabien, 05/12) : publier une version de CARD = désigner le résultat que les autres voient,
+  avec l'hébergement (`ROADMAP §21.5`), rien à construire avant ; publier une APP = un préréglage de page avec sa
+  propre adresse (`WAMA_VOLETS §3-ter`), DÉLÉGUÉ à la session des briques UI. Une jumelle ne se recrée jamais depuis
+  l'app d'origine : on corrige la route et la glu pour qu'elle se régénère (glu de `composer_01` → session portage).
+- **Tests mesurés le 05/12** (WSL, `--keepdb`, 21 modules du périmètre + gardes transverses) : 910, **3 rouges + 40
+  erreurs, aucun à cette session** — `EveryAppPipelineTest.test_the_exported_manifest_is_the_one_of_the_corpus`
+  (describer, transcriber, reader : manifestes de pipeline non réexportés après les commits d'autres sessions) ;
+  `anonymizer_01.tests_task` (40 : la glu de la jumelle n'a pas `detect_media` / `check_sam3_installed` /
+  `stop_process` — jumelle non suivie, fichiers du 29/11 ; ⚠ ses tests gardent encore le verrou retiré par R289 :
+  à sa régénération, ils suivront ceux de l'Anonymizer). Contre-épreuves : onze mutants, tous ROUGES.
+- **Contrôles** : `doc_facts --check` à jour ; `check_docs` 1 cible cassée, antérieure (`ROUTE:2160`, ligne du
+  2026-08-3x) ; `check_redundancy` 137, aucune dans le code écrit par la session (`anonymizer/tasks.py:127 _output`
+  existait avant) ; `check_skills` 0 défaut.
+- **Restes, à qui** : partition comparée en texte, pas gravée (ici, à essayer à l'écran) · coût du volet des versions
+  sur une card à nombreuses versions, non mesuré (ici) · `DropRetiredColumns` encore écrit à la main (ici) · glu de
+  `composer_01` (session portage) · préréglages d'app publiés (session briques UI).
+- **Pendings système** : 🔴 relancer gunicorn + workers pour servir `627a44252` (Fabien).
