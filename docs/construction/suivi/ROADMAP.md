@@ -4674,11 +4674,25 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   vivent `box_iou` et `box_centre_inside`), les mots et la sélection au commun, l'anonymizer en lecteur — le
   Detector prévu et le cam_analyzer en héritent. Sur la page d'édition, les deux curseurs sont UN rectangle qu'on
   pourrait tracer sur l'image.
-· *À trancher par Fabien* : en VIDÉO, « la 2ᵉ plus à droite » se juge-t-elle à chaque image (la personne change quand
-  elles se croisent) ou une fois, puis on suit cette personne (proposé : à l'image montrée, puis suivie) ? Un objet à
-  cheval sur le bord de la zone : son centre (proposé), ou dès qu'il la touche (plus prudent pour flouter) ?
-  « À droite » : de l'image (proposé), jamais de la personne. Sous « Inverser », un rang se prouve aussi parmi les
-  objets proches du seuil — un « 2ᵉ » dépend donc de ce que le détecteur a manqué.
+· *Décidé par Fabien (2026-12-05)* : en VIDÉO, « la 2ᵉ plus à droite » se choisit sur l'image MONTRÉE, puis cette
+  personne est suivie ; un objet à cheval sur le bord de la zone se juge à son CENTRE ; tout est relatif à l'IMAGE
+  (comparer les objets entre eux, « à droite de la voiture » : plus tard, si utile). Sous « Inverser », un rang se
+  prouve aussi parmi les objets proches du seuil — un « 2ᵉ » dépend donc de ce que le détecteur a manqué.
+· *Le centre d'un objet SEGMENTÉ* (sa question) : le centre de gravité de sa surface (tous ses morceaux, chacun pesé
+  par son aire) ; celui de la boîte quand la détection n'a pas de contour. Un bras tendu ou une miette de masque
+  déplacent la boîte, presque pas la surface. Aucune brique ne le calcule (`detections._center` : la boîte) : elle
+  naît dans `geometry/shapes.py`.
+· *Les trois curseurs en UNE présentation* (son idée, proposé) : une boîte en perspective dont la face avant est
+  l'image — largeur en bas, hauteur sur le côté, profondeur sur l'arête qui fuit —, le volume choisi teinté dedans et
+  les objets du document en points à leur place. Ce n'est qu'un RENDU : les réglages restent trois `interval`
+  (assistant, lots, manifeste, versions inchangés), l'app déclare au groupe quels réglages sont les trois axes. Sans
+  profondeur mesurée, la boîte est un rectangle ; les curseurs restent dessous, pour le clavier et la valeur exacte.
+  Sur le lecteur, la largeur et la hauteur se montrent en rectangle (traçable sur la page d'édition) et ce qui est
+  hors de la plage de profondeur s'estompe.
+· ⏳ *Reste à trancher* : en VIDÉO, la zone des curseurs se juge-t-elle à CHAQUE image (proposé : flouté tant qu'il est
+  dans la zone, avec une marge au bord pour ne pas clignoter) ou l'objet entré une fois est-il flouté partout ?
+  La profondeur d'aujourd'hui juge l'objet entier (la médiane de ses mesures, `_measured_depths`).
+· L'affichage de la zone et des autres couches sur les lecteurs : `WAMA_VOLETS §3-ter`, « CE QU'UN LECTEUR MONTRE ».
 
 ⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
 (rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la

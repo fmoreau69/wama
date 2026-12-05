@@ -1378,6 +1378,26 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
   objets.
+- 💡 **CE QU'UN LECTEUR MONTRE par-dessus l'image — idée de Fabien, 2026-12-05, rien de construit.** *« Il serait bien
+  de pouvoir configurer un overlay sur les players image/vidéo […] ça crée un 3ème type de presets […] ça doit être un
+  preset lié aux briques UI qui affiche de l'image. »*
+  **Ce qui existe** (lu au code), trois dessins séparés des mêmes détections :
+  · l'aperçu (`wama-preview-overlay.js`) : trois bascules — boîtes, libellés, confiance — écrites dans le JS
+    (`DISPLAY`), gardées par NAVIGATEUR, les mêmes pour toutes les surcouches ;
+  · la page d'édition (`brick-image-boxes.js`) : son propre dessin, qui ne lit aucune de ces bascules ;
+  · le cam_analyzer (`drawDetections`) : le plus riche (couleur par classe, piste, distance, vitesse, classes et
+    confiance minimale montrées, voie projetée), ses boutons gardés par navigateur, un par un. Deux bonnes idées à
+    reprendre : des bascules DÉCLARÉES au serveur (`common/utils/feature_flags.py`, `features.py`) et rangées par effet
+    (« affichage — immédiat » à part de « à recalculer »).
+  **Recette proposée** : UN dessin commun, fait de COUCHES (zones, contours, libellés, confiance, piste, mesures, zone
+  choisie…) que la brique d'image DÉCLARE au registre, comme elle déclare ses raccourcis ; une couche n'est proposée que
+  si le document en porte la donnée, et une app peut ajouter la sienne (la voie projetée). Le choix se résout comme les
+  touches, dont c'est déjà le mécanisme (`utils/user_keys.py`, `surfaces.merge_overrides`) : défaut de la brique, puis
+  ce que déclare la page, puis le réglage du COMPTE. **Pas de troisième sorte de préréglage** : le profil nommé du
+  paragraphe précédent y gagne une partie facultative de plus (réglages, disposition, couches montrées). L'affichage ne
+  change JAMAIS le résultat : ce qui choisit les objets à traiter reste un réglage de la card.
+  **Ordre** : réunir l'aperçu et la page d'édition sur un dessin ; les couches déclarées et gardées par compte ; puis le
+  cam_analyzer, élément par élément (étape ③ ci-dessous). ⏳ Décision de Fabien.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il
