@@ -4689,9 +4689,10 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   profondeur mesurée, la boîte est un rectangle ; les curseurs restent dessous, pour le clavier et la valeur exacte.
   Sur le lecteur, la largeur et la hauteur se montrent en rectangle (traçable sur la page d'édition) et ce qui est
   hors de la plage de profondeur s'estompe.
-· ⏳ *Reste à trancher* : en VIDÉO, la zone des curseurs se juge-t-elle à CHAQUE image (proposé : flouté tant qu'il est
-  dans la zone, avec une marge au bord pour ne pas clignoter) ou l'objet entré une fois est-il flouté partout ?
-  La profondeur d'aujourd'hui juge l'objet entier (la médiane de ses mesures, `_measured_depths`).
+· *Décidé par Fabien (2026-12-05, suite)* : en VIDÉO, un objet entré UNE fois dans la zone est flouté sur toute la
+  vidéo, tant qu'il est présent — l'objet entier se juge, comme la profondeur d'aujourd'hui (la médiane de ses
+  mesures, `_measured_depths`). Rien ne clignote donc au bord. Si la zone elle-même varie dans le temps (réglage à
+  images clés, `ROUTE §10.7.15`), « entré » se juge à chaque image avec la zone de cette image.
 · L'affichage de la zone et des autres couches sur les lecteurs : `WAMA_VOLETS §3-ter`, « CE QU'UN LECTEUR MONTRE ».
 
 ⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
@@ -10490,7 +10491,11 @@ pas par elle qu'on les reprendra.
 
 1. Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des
    participants (modification tracée). Une même fonction peut servir les trois.
-2. La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (`ROUTE` §10.7.6).
+2. La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (`ROUTE` §10.7.6). **Revue par Fabien le
+   2026-12-05** : toute card doit pouvoir porter un effet comme SOUS-PROCESS, qui ne s'applique qu'à elle, glissé
+   depuis un panneau des effets et des plugins sur la card, à la place voulue ; la card d'effet n'en est qu'un cas
+   particulier (une card dont le pipeline n'est fait que d'effets). Et un réglage d'effet doit pouvoir varier dans le
+   temps (images clés). Proposition : `ROUTE` §10.7.15.
 3. Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
    vérifiée d'abord.
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).

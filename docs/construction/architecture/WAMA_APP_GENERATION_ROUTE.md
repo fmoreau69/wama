@@ -5702,7 +5702,9 @@ s'ajuste, ne se remplace ni ne s'importe sans repasser par lui.
      `test_a_module_is_stale_when_its_override_or_its_referenced_pipeline_changes` ; contre-épreuves
      (photo retirée, typage retiré, fonction du membre retirée) : rouges. Aucune ligne existante
      concernée (0 ajout en base le jour même) ;
-  5. ⏳ le geste à l'écran (ouvrir le pipeline d'une card au Studio, l'enregistrer pour elle).
+  5. ⏳ le geste à l'écran (ouvrir le pipeline d'une card au Studio, l'enregistrer pour elle). **Élargi par Fabien
+     le 2026-12-05** : GLISSER un effet ou un process d'un panneau directement SUR la card, à la place voulue, et
+     réordonner sur la card, sans passer par le Studio — proposition au §10.7.15 ②.
 - **Question de Fabien (29/10) — une card Data à TRÈS nombreux process** (plusieurs découpages,
   plusieurs calculs sur chacun) : *« des méta-process qui portent tous les sous-process — le
   méta-process du Segmenter, et le bouton Paramètres qui ouvre une modale présentant tous les
@@ -10252,6 +10254,75 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ④fonc | le résumé d'un lot sur ses cards filtrées, les facettes déclarées (T3, T4) | — |
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
+
+#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (⏳ proposition, rien de tranché, rien de construit)
+
+> Fabien, en tranchant la zone de l'Anonymizer (`ROADMAP §17bis`) : *« ce qu'il manque dans wama au commun c'est
+> un fonctionnement par images clés […] lorsque l'utilisateur s'arrête sur une image pour régler ses paramètres […]
+> ses paramètres sont conservés jusqu'à la prochaine image où il décide de remodifier les paramètres. ça va aussi
+> dans l'idée des suivis de niveaux qui peuvent se faire en continu durant la lecture. […] des contrôleurs temps réel
+> connectés via le pc, voire une surface de contrôle sur tablette […] enregistré dans les suivis de réglages. […] au
+> lieu d'avoir un réglage défini 1 seule fois pour une card, on aurait une piste pour chaque réglage. »* Puis :
+> *« n'importe quelle card doit pouvoir embarquer un sous-process d'effet pour que l'effet ne puisse s'appliquer
+> qu'à elle […] on drag&drop un plugin ou un effet, et il s'ajoute comme sous-process sur la card, sans avoir à
+> passer par le studio […] au début du pipeline, entre 2 sous-process, à la fin. »* Et glisser un fichier sur une card.
+
+**Ce qui existe — à employer, pas à réécrire** (mesuré le 2026-12-05) :
+- la PISTE commune (`common/catalog/marks.py`) : des événements (`time`) portant des attributs, l'échelle
+  `intensity` pour une grandeur continue ; un geste est une DONNÉE rejouée (la piste dérivée) ; l'axe est la seule
+  horloge (`WamaAxis`) ;
+- un process sait déjà recevoir une donnée du TEMPS : la coupe virtuelle (`ctx.kept_ranges`, `ProcessSpec.cut_inputs`,
+  dans la photo du process — `common/utils/media_cut.py`) ; ffmpeg accepte des valeurs qui changent dans le temps
+  (expressions en `t`, `enable`, `sendcmd`) ; l'Anonymizer décide image par image ;
+- le pipeline AJUSTABLE d'une card (§3.2bis) : `PipelineExtension`, un process ajouté = une fonction du catalogue,
+  joué par la glu commune, ses réglages dans la photo, et dans un lot l'ajout voyage aux filles (`@pipeline`) ;
+  règle 2 : en AVAL ou en DÉRIVATION des process déclarés ; le pré-process s'ouvre glu par glu ;
+- le dépôt d'un fichier sur la card d'ENTRÉE (ports, `wama-input-slots.js`) ; dans la file, glisser une card la
+  réordonne (`wama-queue-dnd.js`) ;
+- la palette des briques et les surfaces déclarées (`WAMA_VOLETS §3-ter`) ; les contrôleurs sont une intention
+  (`WAMA_VISION_COMPLET §11.4`, `ROADMAP §32.4`).
+
+**① Une piste par réglage.**
+- Une piste de réglage est une piste d'ÉVÉNEMENTS sur l'axe de la card : chaque image clé porte une valeur et
+  son passage — TENU jusqu'à la suivante (le cas décrit par Fabien) ou PROGRESSIF (un niveau qui monte).
+- Sans piste, un réglage reste une valeur unique : rien ne change pour l'existant, ni pour l'assistant, les lots,
+  les versions et le manifeste.
+- Changer une image clé périme la card comme un réglage : la piste entre dans la photo du process.
+- La DÉCLARATION, en deux moitiés, sinon aucune piste n'est proposée. Le schéma dit qu'un réglage PEUT varier
+  (`Param`). Le process qui le lit dit comment il l'honore :
+  - image par image (Anonymizer, effets ffmpeg) ;
+  - par TRANCHES, chaque plage jouée avec sa valeur, comme la coupe ;
+  - pas du tout (un choix de modèle pour tout le fichier).
+  C'est la règle du pré-process : ne jamais promettre ce qu'un moteur ignorerait sans un mot.
+- Écrire une piste, c'est un seul geste avec trois sources :
+  - s'arrêter sur une image et changer le réglage, sur la page d'édition ou dans l'aperçu ;
+  - ENREGISTRER pendant la lecture, la valeur suivie en continu ;
+  - un CONTRÔLEUR (MIDI, tablette), plus tard, avec le registre des contrôleurs. Une tablette est une surface
+    déclarée, affichée sur un autre écran.
+- ⏳ à trancher : une piste a-t-elle un sens pour un LOT (des fichiers de durées différentes : en temps absolu,
+  relatif, ou par card seulement) ?
+
+**② Glisser un process sur la card.**
+- Un effet est une fonction du catalogue (§10.7.6). Sur une card, c'est donc un process AJOUTÉ (§3.2bis).
+- Le glisser depuis un panneau des effets et des plugins est la marche 5 de §3.2bis, sans passer par le Studio.
+  C'est la même donnée (`PipelineExtension`) ; réordonner sur la card, c'est réordonner les nœuds ajoutés.
+- Les places : à la FIN et en DÉRIVATION, dès maintenant (règle 2). AU DÉBUT et ENTRE deux process déclarés, la
+  règle 2 l'interdit pour une raison mesurée : ces glus lisent leur entrée par le pipeline DÉCLARÉ. Ces places
+  s'ouvrent donc process par process, quand sa glu lit le pipeline du LANCEMENT. L'écran ne montre que les places
+  permises, déduites du pipeline.
+- La card d'effet devient un cas particulier : une card dont le pipeline n'est fait que d'effets. Un effet posé
+  sur la card mère d'un lot va à ses filles (déjà le cas pour un ajout).
+- Glisser un fichier sur une card de la FILE (son port) : un geste à ajouter. Il remplace l'entrée, donc il périme.
+
+**Ordre proposé** — un chantier commun à part, domicilié ici (le temps) et au §3.2bis (le pipeline d'une card) :
+1. la donnée, la lecture d'une valeur à l'instant t et les deux déclarations, sans interface ; premier lecteur :
+   un effet ffmpeg ou les curseurs de zone de l'Anonymizer ;
+2. les images clés sur la page d'édition ;
+3. l'enregistrement pendant la lecture ;
+4. les contrôleurs.
+
+Pour le glisser : d'abord le panneau, le dépôt en fin ou en dérivation, et réordonner ; puis les places avant et
+entre, glu par glu.
 
 ---
 
