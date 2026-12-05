@@ -9928,9 +9928,13 @@ logique »*).
       cadence la plus fine déclarée à l'axe : l'image d'une vidéo) prennent le TEMPS musical quand
       l'axe porte des temps — l'image pour la vidéo, le temps pour la musique, la règle déjà posée
       par `axis.cadence`. Le métronome (ligne ci-dessus) bat à la consigne.
-      ⚠ Mesuré le 2026-12-05 : un `<audio>` garde sa hauteur quand sa vitesse change
-      (`preservesPitch`), mais le mixage en direct (`wama-stem-mix.js:236`, `AudioBufferSource`) et
-      la lecture arrière (`wama-reverse-audio.js:107`) changent la hauteur avec la vitesse.
+      Hauteur du son (lu dans le code le 2026-12-05, corrigé le même soir : la première version
+      de cette ligne disait le mixage en direct fautif, à tort) : un `<audio>` garde sa hauteur
+      quand sa vitesse change (`preservesPitch`), et le mixage en direct aussi — hors de ×1 il
+      passe en mode ADDITION, une piste par `<audio>` (`wama-stem-mix.js:73-77`, `modeFor`) ; son
+      tampon (`AudioBufferSource`) ne joue qu'à ×1, au recalage de 0,3 % près (`SYNC`). Seule la
+      lecture arrière (`wama-reverse-audio.js:107`) monte et descend avec la vitesse, comme une
+      bande qu'on fait défiler : elle ne sert qu'au recul (J), qu'une consigne de tempo ne règle pas.
     - **En RENDU** (un fichier écrit) : une FONCTION du catalogue, déclarée une fois, que toute card
       porte comme sous-process VOLONTAIRE (`ROADMAP §34.4` point 2, `§10.7.15`) — consigne en durée
       (« 315,2 s »), en rapport (« ×1,03 »), en tempo (« 110 → 120 bpm »), ou CALÉE mesure par
