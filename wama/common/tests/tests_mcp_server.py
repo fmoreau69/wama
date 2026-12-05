@@ -104,6 +104,8 @@ class SchemaArgumentsTest(SimpleTestCase):
                     self.assertEqual('object', prop.get('type'))
                     self.assertIn('{"low": n, "high": n}', prop['description'])
                     self.assertEqual(bool(p.get('invertible')), '"outside"' in prop['description'])
+                    # …and the image it is judged on, where the setting says so (2026-12-05).
+                    self.assertEqual(bool(p.get('on_image')), '"time"' in prop['description'])
         self.assertGreater(seen, 0, 'no span setting measured : the guard would run empty')
 
     def test_a_setting_that_acts_only_under_another_says_so(self):

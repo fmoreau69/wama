@@ -741,11 +741,12 @@ def reference_frame(doc: dict, time=None):
         return None
     if doc.get('media') != 'video':
         return analysed[0]
-    if time is None:
-        return None
     try:
-        target = float(time) * float(doc.get('fps') or 0)
+        fps = float(doc.get('fps') or 0)
+        target = float(time) * fps if time is not None and fps > 0 else None
     except (TypeError, ValueError):
+        return None
+    if target is None:                               # sans temps, ou sans cadence pour le traduire
         return None
     nearest = min(analysed, key=lambda i: abs(i - target))
     return nearest if abs(nearest - target) <= max(1, decimation_of(doc)) else None
@@ -769,7 +770,7 @@ def reference_positions(doc: dict, time=None, object_of: dict = None) -> dict:
             place = None if det.get('manual') else position_of(doc, det)
             if key is None or key in out or place is None:
                 continue
-            out[key] = {'x': place[0], 'y': place[1], 'box': det.get('box'),
+            out[key] = {'x': place[0], 'y': place[1], 'box': det.get('box'), 'i': int(frame.get('i') or 0),
                         'label': common_label(det.get('label') or '')}
     return out
 
@@ -830,7 +831,9 @@ def _chosen_by_place(doc: dict, label: str, step: dict, accept, object_of: dict,
     détections d'un même objet par deux détecteurs (`TWIN_IOU`) n'en font qu'un. `accept(det,
     détections de son image)` : ce qui peut répondre au pas (attributs, relation). Un objet
     absent de l'image de référence n'est pas classé. `time` : le temps de l'image de référence (celui
-    de la zone de la card, `zone_reference`), sinon chaque objet à sa première image."""
+    de la zone de la card, `zone_reference`), sinon chaque objet à sa première image — deux objets
+    vus à des images différentes ne sont alors jamais réunis. Des places ÉGALES partagent leur rang,
+    comme les mesures égales des autres rangs (`_ranked_first`) : le doute garde."""
     from wama.common.utils.detection_attributes import RANKS
     from wama_data.functions.geometry.shapes import box_iou
     axis, highest = RANKS[step['rank']]
@@ -842,15 +845,19 @@ def _chosen_by_place(doc: dict, label: str, step: dict, accept, object_of: dict,
             key = object_of.get(id(det))
             if key in places and key not in able and places[key]['label'] == label and accept(det, dets):
                 able.add(key)
-    clusters = []                                    # [[clés], boîte], de la place la plus avancée à la dernière
-    for key in sorted(able, key=lambda k: places[k][axis], reverse=highest):
-        twin = next((c for c in clusters if box_iou(c[1], places[key]['box']) >= TWIN_IOU), None)
+    clusters = []                                    # [[clés], boîte, image, place] : un objet par entrée
+    for key in sorted(able, key=lambda k: (places[k][axis], places[k]['i'], str(k)), reverse=highest):
+        place = places[key]
+        twin = next((c for c in clusters
+                     if c[2] == place['i'] and box_iou(c[1], place['box']) >= TWIN_IOU), None)
         if twin:
             twin[0].append(key)
         else:
-            clusters.append([[key], places[key]['box']])
+            clusters.append([[key], place['box'], place['i'], place[axis]])
+    ranked = sorted({c[3] for c in clusters}, reverse=highest)
     first = max(1, int(step.get('nth') or 1)) - 1
-    return {key for keys, _box in clusters[first:first + max(1, int(step.get('count') or 1))] for key in keys}
+    kept = set(ranked[first:first + max(1, int(step.get('count') or 1))])
+    return {key for keys, _box, _i, value in clusters if value in kept for key in keys}
 
 
 _REQUEST_KEYS = ('attrs', 'rank', 'of')

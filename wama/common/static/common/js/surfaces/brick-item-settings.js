@@ -39,9 +39,13 @@
         body.appendChild(form);
         // L'IMAGE MONTRÉE (2026-12-05, `Param.on_image`) : une plage qui se juge sur une image prend le
         // temps de celle que la page montre quand on la règle — l'axe partagé, s'il porte un média.
+        // Le temps du MÉDIA montré (celui que le serveur traduit en image, `i / fps`), pas celui de l'axe :
+        // un média suivi peut y être décalé.
         function imageTime() {
             var axis = ctx.axis ? ctx.axis() : null;
-            return axis && axis.media() ? axis.time() : null;
+            var media = axis ? axis.media() : null;
+            var time = media ? Number(media.currentTime) : NaN;
+            return isFinite(time) ? time : null;
         }
         global.WamaParams.render(form, schema, { context: 'surface', values: settings.values || {},
                                                  imageTime: imageTime });

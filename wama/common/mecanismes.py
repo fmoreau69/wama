@@ -2364,7 +2364,12 @@ MECHANISMS = (
               "`depth_positions`), la plage traduite par les objets au changement de modèle "
               "(`convert_depth_span`). 2026-12-03 : l'EXCEPTION d'une description (« sauf… ») — un pas "
               "`except` du plan, épargné sur PREUVE seulement (`_spared`, `color_sure`), combiné par les "
-              "connecteurs du monde Data (`wama_data.core.conditions.but_not`)",
+              "connecteurs du monde Data (`wama_data.core.conditions.but_not`). 2026-12-05 : la PLACE "
+              "dans l'image — la ZONE de deux plages (`within_zone`, le centre d'un objet : "
+              "`wama_data.functions.geometry.shapes.shape_centre`) et les rangs de place (`leftmost`… "
+              "avec `nth`/`count`, `_chosen_by_place`), jugés sur l'IMAGE DE RÉFÉRENCE où la "
+              "sélection est définie (`reference_frame`, le temps d'une plage `Param.on_image`) puis "
+              "suivis",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',

@@ -296,7 +296,7 @@ def _rank_number(word: str):
         return 'nth', int(match.group(1))
     if word in _CARDINALS:
         return 'count', _CARDINALS[word]
-    return ('count', int(word)) if word.isdigit() else None
+    return ('count', int(word)) if word.isdecimal() and word.isascii() else None
 
 
 def read_request(phrase: str) -> dict:
@@ -317,7 +317,10 @@ def read_request(phrase: str) -> dict:
     rest = words[1:] if counted else words
     low = [w.casefold() for w in rest]
     side = 0                                   # les mots de « from (the) right » en fin de phrase
-    if len(low) > 2 and low[-1] in _FROM_SIDE:
+    # …sauf derrière une RELATION : « face of the second person from the right » range la personne,
+    # pas le visage — ce rang appartient à la phrase de l'objet, il ne remonte pas à la tête.
+    related = any(w in RELATION_WORDS for w in low[1:-1])
+    if len(low) > 2 and low[-1] in _FROM_SIDE and not related:
         side = 3 if len(low) > 3 and low[-3:-1] == ['from', 'the'] else 2 if low[-2] == 'from' else 0
     if len(rest) > 1 and low[0] in _RANK_WORDS:
         out['rank'] = _RANK_WORDS[low[0]]

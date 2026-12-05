@@ -613,6 +613,8 @@ class IntervalCoercionTest(SimpleTestCase):
         self.assertEqual({'low': 20, 'high': 60, 'time': 12.5}, of({'low': 20, 'high': 60, 'time': '12.5'}))
         self.assertEqual({'low': 20, 'high': 60}, of({'low': 20, 'high': 60, 'time': -1}), 'no negative time')
         self.assertEqual({'low': 20, 'high': 60}, of({'low': 20, 'high': 60, 'time': 'x'}))
+        self.assertEqual({'low': 20, 'high': 60}, of({'low': 20, 'high': 60, 'time': 'inf'}),
+                         'an endless time : the base would refuse it')
         self.assertEqual({}, of({'low': 0, 'high': 100, 'time': 3}), 'the whole range has no image')
         self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'time': 3}),
                          'counter-proof : a setting that does not declare it drops it')

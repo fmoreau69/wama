@@ -235,6 +235,26 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertEqual({'low': 30, 'high': 60},
                          json.loads(self.ctx.eval('moveOn(boxFor(false), function () { return shown; })')),
                          'counter-proof : a span that is not judged on an image takes no time')
+        # The width AND the height of one zone : the image where the zone was set last is theirs both.
+        both = json.loads(self.ctx.eval("""(function () {
+          var fields = { 'w-id': { value: '{"low":20,"high":60,"time":4}' }, 'h-id': { value: '{"low":10,"high":50,"time":4}' } };
+          document.getElementById = function (id) { return fields[id] || null; };
+          function box(id) {
+            var parts = { low: fakeInput(20), high: fakeInput(60), image: { textContent: '' } };
+            var b = fakeBox({ '.wama-interval-low': parts.low, '.wama-interval-high': parts.high,
+                              '.wama-interval-fill': { style: {} }, '.wama-interval-val': { textContent: '' },
+                              '.wama-interval-image': parts.image },
+                            { 'data-interval-for': id, 'data-unit': '%', 'data-on-image': '1' });
+            b.parts = parts; return b;
+          }
+          var w = box('w-id'), h = box('h-id');
+          var container = { innerHTML: '', querySelector: function () { return null; }, addEventListener: function () {},
+                            querySelectorAll: function (s) { return s === '[data-interval-for]' ? [w, h] : []; } };
+          WamaParams.render(container, [], { context: 'surface', imageTime: function () { return 30; } });
+          h.parts.low.value = '30'; h.handlers.input({ target: h.parts.low });
+          return JSON.stringify([JSON.parse(fields['w-id'].value).time, JSON.parse(fields['h-id'].value).time, w.parts.image.textContent]);
+        })()"""))
+        self.assertEqual([30, 30, 'Jugée sur l’image à 30 s'], both)
 
     # ── …en MÈTRES : piste logarithmique et bouts ouverts (2026-12-01, la profondeur) ──────────
 

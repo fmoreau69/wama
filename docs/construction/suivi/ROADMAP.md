@@ -4704,18 +4704,31 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
     (`object_keys`), une zone posée à la main toujours gardée ;
   - quatre rangs de place (`leftmost`, `rightmost`, `topmost`, `bottommost`, `detection_attributes.RANKS`), choisis
     UNE fois sur l'image de référence puis suivis (`_chosen_by_place` — deux détecteurs sur la même personne n'en
-    font qu'une), y compris sous « Inverser » et dans une exception ; un NUMÉRO (`nth`) et un NOMBRE (`count`) pour
-    TOUS les rangs, lus dans la consigne (« second rightmost person », « 2nd person from the right », « two
-    nearest cars », `read_request`) ;
-  - le type commun `interval` garde l'image où il a été réglé : `Param.on_image`, la valeur porte `at`
-    (secondes) ; le curseur ne le perd pas quand on bouge une poignée ;
+    font qu'une, SUR UNE MÊME IMAGE — deux personnes vues au même endroit à deux moments restent deux), y compris
+    sous « Inverser » et dans une exception ; des places égales partagent leur rang (le doute garde, comme les
+    autres rangs) ; un NUMÉRO (`nth`) et un NOMBRE (`count`) pour TOUS les rangs, lus dans la consigne (« second
+    rightmost person », « 2nd person from the right », « two nearest cars », `read_request` — derrière une
+    relation, « face of the second person from the right », le rang reste à la personne) ;
+  - le type commun `interval` garde l'image où il a été réglé : `Param.on_image`, la valeur porte `time`
+    (secondes — la marque d'un ÉVÉNEMENT de l'axe, `catalog/marks.py`, la même forme dans les trois mondes) ;
+    ✅ la page qui MONTRE l'image l'écrit (le temps du média de l'axe partagé, `brick-item-settings.js`,
+    `opts.imageTime` de `WamaParams`), et les plages `on_image` d'un même formulaire partagent ce temps : la
+    largeur et la hauteur sont jugées sur l'image où la zone a été réglée en dernier ; ailleurs (la ⚙ d'une
+    card) bouger une poignée garde le temps qu'elle avait ; le curseur dit sur quelle image il se juge ;
+    l'assistant reçoit la forme (`"time"`, `tool_api`) ;
   - l'Anonymizer : « Largeur floutée » et « Hauteur floutée » (`blur_x_span`, `blur_y_span`, migration 0053),
     appliquées par `blur_selection` ; la console dit la zone et l'image sur laquelle elle est jugée.
-  Gardes : `tests_detections.PlaceInTheImageTest` (7), `tests_item_settings_contract.IntervalCoercionTest`
-  (`on_image`) ; contre-épreuves rouges (zone jugée à chaque image, rang classé image par image, jumelles non
-  réunies, centre = boîte, `at` perdu).
-  ⏳ Restes, dans l'ordre : la page qui montre l'image ÉCRIT `at` (aujourd'hui, sans image montrée, chaque objet
-  se juge à sa première image) ; le rectangle de la zone sur le lecteur et la boîte 3D ; puis les images clés.
+  Gardes : `tests_detections.PlaceInTheImageTest` (9), `tests_item_settings_contract.IntervalCoercionTest`
+  (`on_image`), `tests_wama_params_fields` (le temps écrit, partagé), `tests_mcp_server` (la forme dite à
+  l'assistant) ; contre-épreuves rouges (zone jugée à chaque image, rang classé image par image, jumelles non
+  réunies ou réunies d'une image à l'autre, égalités départagées, centre = boîte, temps perdu, non partagé,
+  infini, vidéo sans cadence, rang remonté à travers une relation, assistant non prévenu). Relu par un relecteur
+  neuf le soir même : ces correctifs viennent de lui.
+  ⏳ Restes, dans l'ordre : le rectangle de la zone sur le lecteur et la boîte 3D ; puis les images clés.
+  ⏳ Un rang de place SANS zone n'a pas d'image à lui : il emprunte le temps de la zone (`reference_time`), sinon
+  chaque objet à sa première image — la consigne est un texte, aucune page ne lui pose d'image.
+  ⚠ Un objet choisi l'est par sa CLÉ de suivi (`object_keys`) : une piste rompue (occultation plus longue que
+  l'interpolation) donne une clé neuve, que la zone ne reprend pas — le même cas que la plage de profondeur.
   ⚠ Conséquence assumée de la décision : une personne qui apparaît APRÈS l'image de référence n'est pas floutée
   par la zone (elle l'est sous « Inverser », où la zone dit ce qui reste net).
 · L'affichage de la zone et des autres couches sur les lecteurs : `WAMA_VOLETS §3-ter`, « CE QU'UN LECTEUR MONTRE ».

@@ -8747,7 +8747,11 @@ def _arg_text(entry, sig_param):
             # La FORME de la valeur d'une plage (2026-11-28) : sans elle un modèle la devine.
             bits.append('— valeur {"low": n, "high": n}'
                         + (', "outside": true pour garder ce qui est hors de la plage'
-                           if entry.get('invertible') else '') + ' ; {} : tout')
+                           if entry.get('invertible') else '')
+                        # …et l'IMAGE où elle se juge (`on_image`, 2026-12-05) : sans elle, chaque objet
+                        # se juge à sa première image.
+                        + (', "time": s (secondes) — l\'image où la plage se juge, absent : la première'
+                           ' image de chaque objet' if entry.get('on_image') else '') + ' ; {} : tout')
             # …et son UNITÉ quand elle change avec la sortie de l'élément (`variants`, 2026-12-01).
             if entry.get('variants'):
                 units = [entry.get('unit') or ''] + [

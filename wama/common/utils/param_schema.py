@@ -1595,11 +1595,12 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, vari
     if on_image:
         out = _coerce_interval({k: v for k, v in raw.items() if k != 'time'}, bounds, invertible,
                                variants=variants, unit=unit)
+        import math
         try:
             time = float(raw.get('time'))
         except (TypeError, ValueError):
             return out
-        return {**out, 'time': round(time, 3)} if out and time >= 0 else out
+        return {**out, 'time': round(time, 3)} if out and math.isfinite(time) and time >= 0 else out
     if variants:
         units = {(v or {}).get('unit', unit): v or {} for v in variants.values()}
         units.setdefault(unit, {})

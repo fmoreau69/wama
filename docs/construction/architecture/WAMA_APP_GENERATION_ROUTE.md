@@ -10399,7 +10399,8 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
   dans `surfaces.py`, scénario `ui_smoke_editor`) — jamais un second jeu de modes ; les images clés se voient et se
   posent AUSSI dans l'APERÇU de la card (`media-preview.js`), pas seulement sur la page d'édition ; et tout est
   commun aux trois mondes, utilisable partout « comme tout dans WAMA ». Premier cas : la zone de l'Anonymizer, dont
-  une valeur porte déjà l'image où elle a été réglée (`Param.on_image`, `at`) — une image clé en est la suite.
+  une valeur porte déjà l'image où elle a été réglée (`Param.on_image`, `time`, posé par la page qui la montre) — une
+  image clé en est la suite.
 
 **② Glisser un process sur la card.**
 - Un effet est une fonction du catalogue (§10.7.6). Sur une card, c'est donc un process AJOUTÉ (§3.2bis).

@@ -1287,6 +1287,11 @@
   /** Une poignée bougée (ou la case d'inversion) réécrit le JSON du champ caché que `read()` lit ;
    *  les deux poignées ne se croisent pas, la partie gardée est peinte sur la piste. */
   function _bindInterval(container, imageTime) {
+    // Les plages d'un même formulaire qui se jugent sur une image (`on_image`) en partagent UNE : la
+    // sélection (la largeur ET la hauteur d'une zone) est définie sur l'image où on l'a réglée en
+    // dernier — régler l'une recale les autres, sinon chacune garderait la sienne et le serveur
+    // n'en lirait qu'une.
+    var onImageBoxes = [];
     container.querySelectorAll('[data-interval-for]').forEach(function (box) {
       var hidden = document.getElementById(box.getAttribute('data-interval-for'));
       if (!hidden || box._wpInterval) return;
@@ -1328,21 +1333,25 @@
       var onImage = box.getAttribute('data-on-image') === '1';
       var heldTime = _intervalValue(hidden.value).time;
       var imageEl = box.querySelector('.wama-interval-image');
-      function write(moved) {
+      function write(moved, quiet) {
         var v = paint(moved);
         var all = v.whole && !v.outside;
         var out = all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
                                         : { low: v.low, high: v.high });
         if (!all && valueUnit !== null) out.unit = valueUnit;   // l'unité de la variante servie
         if (onImage) {
-          var shown = imageTime ? imageTime() : null;
+          var shown = quiet ? null : (imageTime ? imageTime() : null);
           if (shown != null && isFinite(Number(shown)) && Number(shown) >= 0) {
             heldTime = Math.round(Number(shown) * 1000) / 1000;
+            onImageBoxes.forEach(function (other) { if (other.box !== box) other.retime(heldTime); });
           }
           if (!all && heldTime != null) out.time = heldTime;
           if (imageEl) imageEl.textContent = _intervalImageLabel(out.time, !all);
         }
         hidden.value = JSON.stringify(out);
+      }
+      if (onImage) {
+        onImageBoxes.push({ box: box, retime: function (t) { heldTime = t; write(null, true); } });
       }
       box.addEventListener('input', function (e) { write(e.target); });
       box.addEventListener('change', function (e) { write(e.target); });

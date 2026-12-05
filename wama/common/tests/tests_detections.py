@@ -1713,7 +1713,7 @@ class PlaceInTheImageTest(SimpleTestCase):
             found = [dets.detection(box=[x + 20 * i, 40, x + 10 + 20 * i, 60], label='person', track=name)
                      for x, name in ((0, 'a'), (30, 'b'), (60, 'c'))]
             if i >= 2:
-                found.append(dets.detection(box=[0, 40, 10, 60], label='person', track='late'))
+                found.append(dets.detection(box=[1, 40, 11, 60], label='person', track='late'))
             dets.add(doc, i, found)
         doc['frames'][0]['d'].append({**dets.detection(box=[0, 0, 5, 5], label='person'), 'manual': True})
         return doc
@@ -1764,6 +1764,28 @@ class PlaceInTheImageTest(SimpleTestCase):
             'the two rightmost')
         sharp = dets.within_request(dict(doc, reference_time=0), asked, sharp=True)
         self.assertEqual(['b', 'manual'], self._tracks(sharp), 'kept sharp (Inverser) : the same, proven by geometry')
+        leftmost = [{'concept': 'person', 'by': ['k'], 'rank': 'leftmost'}]
+        self.assertEqual(['a', 'manual'], self._tracks(dets.within_request(doc, leftmost)),
+                         'without an image, « a » and « late » overlap on two DIFFERENT images : two people, '
+                         'never one — « late » is one pixel to the right')
+        self.assertEqual(['late', 'manual'], self._tracks(dets.within_request(doc, [dict(leftmost[0], nth=2)])))
+
+    def test_equal_places_share_their_rank(self):
+        """Two people one above the other are as much on the left : both are « the leftmost » (the doubt
+        keeps, like equal measures of the other ranks, `_ranked_first`), and the next one is the 2nd."""
+        doc = dets.new_document(media='image', width=100, height=100)
+        dets.add(doc, 0, [dets.detection(box=[0, 0, 10, 10], label='person'),
+                          dets.detection(box=[0, 50, 10, 60], label='person'),
+                          dets.detection(box=[50, 0, 60, 10], label='person')])
+        ask = {'concept': 'person', 'by': ['k'], 'rank': 'leftmost'}
+        boxes = lambda kept: sorted(d['box'][:2] for f in kept['frames'] for d in f['d'])  # noqa: E731
+        self.assertEqual([[0, 0], [0, 50]], boxes(dets.within_request(doc, [ask])))
+        self.assertEqual([[50, 0]], boxes(dets.within_request(doc, [dict(ask, nth=2)])))
+
+    def test_a_video_without_a_frame_rate_has_no_reference_image(self):
+        doc = self._walkers()
+        self.assertEqual(1, dets.reference_frame(doc, 1))
+        self.assertIsNone(dets.reference_frame(dict(doc, fps=0), 1), 'a time that no frame rate translates')
 
     def test_two_detectors_seeing_the_same_person_make_one_place(self):
         doc = dets.new_document(media='image', width=100, height=100)
@@ -1784,6 +1806,9 @@ class PlaceInTheImageTest(SimpleTestCase):
             'first topmost face': {'phrase': 'face', 'rank': 'topmost'},
             'two faces': {'phrase': 'two faces'},
             'car from the left lane': {'phrase': 'car from the left lane'},
+            # The rank of an OWNER stays with the owner : the face is not ranked.
+            'face of the second person from the right': {'phrase': 'face', 'of': 'second person from the right'},
+            '² rightmost person': {'phrase': '² rightmost person'},
         }.items():
             with self.subTest(said=said):
                 self.assertEqual(expected, read_request(said))
