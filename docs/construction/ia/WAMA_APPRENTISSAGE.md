@@ -639,7 +639,8 @@ ne porte plus que l'arborescence cible.
   (`BF28/BF28SAFL.JPG`) ; un fichier de HUMAINE (`draft layouts.ppt`) diffère, cause inconnue.
 - ⏳ **Fabien** : `incoming/a_decider/`, huit fichiers qui ne sont pas des jeux (article Eigenface, descriptif
   SMIC, accord MALF vierge, adresses ImageNet, liens SA-1B expirés, deux journaux ownCloud de 2017, la note
-  `Wider.DEPLACE.txt`) ; et `cohn-kanade.tar`, qui est `cohn-kanade.tgz` décompressé (même SHA-256, 1,8 Go).
+  `Wider.DEPLACE.txt`) ; ~~et `cohn-kanade.tar`, qui est `cohn-kanade.tgz` décompressé (même SHA-256, 1,8 Go)~~ — ✅ supprimé le
+  2026-12-05 (décision de Fabien), empreinte revérifiée juste avant ; le `.tgz` reste.
 
 ### 8quater. Licences relues, pratiques recommandées, et le REGISTRE des jeux (2026-12-04) ✅ *registre livré le jour même ; restes en fin de section*
 
@@ -726,7 +727,8 @@ licences, on a déjà un registre »* : aucune page de licences de plus, l'exist
   signaux ni d'axes ;
 - le **corpus** : 51 fiches, dont les 47 jeux du partage (40 fiches et 36 jeux avant le tri d'`EMOTION_RECOGNITION`). Tous les nombres sont
   mesurés ; la composition des cinq fusions du labo est établie par nom ET taille, aux totaux exacts ;
-- le **registre** `datasets` (dérivé, système) et sa **page** `/common/datasets/`, filtrable par usage, sujet,
+- le **registre** `datasets` (dérivé ; MIXTE depuis le 2026-12-05, les jeux des comptes sur la même page) et sa
+  **page** `/common/datasets/`, que tout compte lit, filtrable par usage, sujet, provenance,
   licence, rangement ; la **page des licences** et sa scène lisent les jeux, sous la licence calculée ;
 - l'outil `list_datasets` de l'assistant ; le banc avertit quand un modèle mesuré a vu le jeu ;
 - `manage.py check_datasets`, chaque nuit : jeu absent, banc sans référence, dossier rangé sans fiche. La page
@@ -778,8 +780,12 @@ labo garde ses obligations entières.
 résultat ; l'export **Croissant**, NON
 commencé et sans destinataire aujourd'hui (il décrit un jeu qu'on PUBLIE, et WAMA n'en publie aucun) : à
 faire avec le premier jeu du labo qu'on dépose ; VGGFace2-HQ est GARDÉ (Fabien, 2026-12-04), qui vérifie de quoi
-il s'agit ; les jeux des comptes et des projets (`WAMA_DATA_WORLD` point G, proposition du 2026-12-04 : c'est là
-que la fiche `madison-simulateur`, posée au corpus contre la réponse 3, trouvera sa place).
+il s'agit ; les jeux des PROJETS (`WAMA_DATA_WORLD` point G, (b) et (c)).
+✅ **Les jeux des COMPTES, le 2026-12-05** : le registre est MIXTE (`WAMA_DATA_WORLD` point G, (0) et (a)) — le
+corpus est le système, le jeu d'un compte un manifeste `dataset` EN BASE, à son auteur, privé à sa naissance,
+sur la même page que les autres (`services/user_datasets`, outil `save_my_dataset`). La fiche
+`madison-simulateur` est sortie du dépôt le même jour (décision de Fabien), gardée en local
+(`data/manifests/datasets/`) pour être déposée ainsi.
 
 **Ordre qui était proposé** : (a) compléter le kind (emplacement sur le partage, licence obligatoire et son origine,
 dérivé de, tâche et classes, splits et leur rôle, données personnelles, état de la source, empreinte) ;

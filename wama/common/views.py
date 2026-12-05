@@ -936,12 +936,24 @@ def datasets_view(request):
     vient du dernier contrôle nocturne, daté à l'écran : un partage réseau muet ne doit pas bloquer
     l'affichage d'une page. Les facettes ne proposent que ce que les fiches portent, sous les libellés
     de leurs vocabulaires (`manifests/builtin/dataset.py`).
+
+    Registre MIXTE (2026-12-05) : les jeux en base que le compte voit sont sur la MÊME liste, avec
+    leur provenance et leurs gestes (`datasets_manage`) — comme les skills et les prononciations.
     """
+    from django.urls import reverse
     from django.utils.dateparse import parse_datetime
 
     from .services.datasets import cards, read_report
+    from .services.sharing import scope_choices
     report = read_report()
-    found = cards(report)
+    signed_in = request.user.is_authenticated
+    found = cards(report, user=request.user if signed_in else None)
+    for card in found:
+        # La facette « Provenance » : système, à moi, ou partagé avec moi — le nom de l'auteur se
+        # lit sur la fiche, pas dans la liste des choix.
+        account = card['account']
+        card['provenance_facet'] = ('Système' if account is None or account['system']
+                                    else 'À moi' if account['mine'] else 'Partagé avec moi')
 
     def options(values):
         return {v: v for v in sorted({v for v in values if v}, key=str.lower)}
@@ -968,9 +980,47 @@ def datasets_view(request):
              'options': options(c['q']['famille'] for c in found)},
             {'cle': 'rangement', 'label': 'Rangement', 'tous': 'Tous les rangements',
              'options': options(c['area_label'] for c in found)},
+            {'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes les provenances',
+             'options': options(c['provenance_facet'] for c in found)},
         ],
         'volet': volet(medias=False, actions=False),
+        **({'datasets_api': reverse('common:datasets_manage'),
+            'promotion_api': reverse('common:api_promotion_request'),
+            'dataset_scopes': scope_choices(request.user)} if signed_in else {}),
     })
+
+
+@login_required
+@require_POST
+def datasets_manage(request):
+    """AJAX — les gestes sur les jeux d'un compte (`services/user_datasets`) : `save` (le manifeste,
+    texte JSON : un dépôt neuf naît privé, un redépôt met à jour), `share` (`scope`), `delete`,
+    `promote` (un ADMIN seul). « Demander la promotion » passe par la route commune
+    (`api_promotion_request`)."""
+    import json
+
+    from .services import user_datasets as ud
+    try:
+        data = json.loads(request.body or '{}')
+    except ValueError:
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    action, user = data.get('action'), request.user
+    try:
+        if action == 'save':
+            row = ud.save(user, data.get('manifest') or '')
+        elif action == 'share':
+            ud.share(user, data.get('pk'), str(data.get('scope') or 'private'))
+            row = ud.visible_rows(user).get(pk=data.get('pk'))
+        elif action == 'delete':
+            ud.delete(user, data.get('pk'))
+            return JsonResponse({'success': True})
+        elif action == 'promote':
+            row = ud.promote(user, data.get('pk'))
+        else:
+            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
+    except ud.DatasetRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
+    return JsonResponse({'success': True, 'dataset': ud.as_dict(row, user)})
 
 
 def ui_bricks_view(request):
@@ -2896,6 +2946,7 @@ def api_promotion_request(request):
 
     from wama.common.services.access_requests import (AccessRequestRefused, request_page_url,
                                                       request_promotion)
+    from wama.common.registries import family_rows
     from wama.common.services.sharing import catalogue_owned_rows
     try:
         data = json.loads(request.body or '{}') if request.content_type == 'application/json' \
@@ -2905,8 +2956,8 @@ def api_promotion_request(request):
     found = next(((r, m) for r, m in catalogue_owned_rows() if r.key == data.get('registry')), None)
     row = None
     if found is not None:
-        registry, model = found
-        rows = model._default_manager.filter(owner=request.user)
+        registry, _model = found
+        rows = family_rows(registry).filter(owner=request.user)
         if str(data.get('pk') or '').isdigit():
             row = rows.filter(pk=data.get('pk')).first()
         elif data.get('key') and registry.owner_key:
@@ -2927,12 +2978,13 @@ def api_catalogue_unshare(request):
     « Partages » (skill de prompt, thème de charte…, `ROADMAP §29`) : il redevient privé, par le
     service commun. La famille se lit au registre (`sharing.catalogue_owned_rows`) ; seule une
     ligne de son auteur est trouvée, un pk étranger rend 404."""
+    from wama.common.registries import family_rows
     from wama.common.services.sharing import RefusDePartage, catalogue_owned_rows, share_scope
-    model = next((m for r, m in catalogue_owned_rows() if r.key == request.POST.get('registry')),
-                 None)
+    registry = next((r for r, _m in catalogue_owned_rows() if r.key == request.POST.get('registry')),
+                    None)
     pk = request.POST.get('pk') or ''
-    row = model._default_manager.filter(pk=pk, owner=request.user).first() \
-        if model is not None and pk.isdigit() else None
+    row = family_rows(registry).filter(pk=pk, owner=request.user).first() \
+        if registry is not None and pk.isdigit() else None
     if row is None:
         return JsonResponse({'ok': False, 'reason': 'élément introuvable'}, status=404)
     try:

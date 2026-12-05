@@ -271,6 +271,9 @@ def register(r: Registry) -> Registry:
             f"seulement avec elle — c'est la ligne qui porte propriétaire et portée")
     if r.owner_key and not r.owner_model:
         raise ValueError(f"'{r.key}' : `owner_key` nomme un champ de `owner_model`, absent ici")
+    if r.owner_model == MANIFEST_MODEL and not r.manifest_kind:
+        raise ValueError(f"'{r.key}' : le magasin des manifestes tient tous les kinds — sans "
+                         f"`manifest_kind`, la famille compterait les éléments des autres")
     if r.in_code and not r.owner_key:
         raise ValueError(f"'{r.key}' : `in_code` complète la ligne nommée par `owner_key` ; "
                          f"sans elle, rien ne le lirait")
@@ -305,16 +308,40 @@ def _carrying_registry(access_kind: str = '', manifest_kind: str = ''):
                       or (manifest_kind and r.manifest_kind == manifest_kind))), None)
 
 
+#: Le magasin des manifestes (`common.Manifest`) : UNE table pour tous les kinds. Une famille qui y
+#: porte ses éléments (un jeu de données, 2026-12-05) n'en lit que son kind (`family_rows`).
+MANIFEST_MODEL = 'common.Manifest'
+
+
+def family_rows(registry):
+    """Les lignes d'une famille portée : `owner_model`, restreint à son kind quand la table est le
+    magasin des manifestes. LA lecture des lignes d'une famille — partages, demandes de promotion,
+    constellation, retrait de partage —, jamais `owner_model` lu nu."""
+    from django.apps import apps
+    rows = apps.get_model(registry.owner_model)._default_manager.all()
+    if registry.owner_model == MANIFEST_MODEL:
+        rows = rows.filter(manifest_kind=registry.manifest_kind)
+    return rows
+
+
+def family_of(row):
+    """Le registre porté dont `row` est un élément, ou None — par sa table, et par son kind quand
+    c'est un manifeste."""
+    label = row._meta.label
+    return next((r for r in REGISTRIES.values()
+                 if r.provenance in CARRIED and r.owner_model == label
+                 and (label != MANIFEST_MODEL or r.manifest_kind == row.manifest_kind)), None)
+
+
 def carried_rows(element_id, *, access_kind: str = '', manifest_kind: str = ''):
     """Les lignes qui portent la provenance de l'élément `element_id` — `owner_model` filtré par
     `owner_key` —, trouvées par le registre de sa famille d'accès (`accounts.permissions.
     accessible`) ou de son kind de manifeste (`manifests.ownership.promote_row`). None quand aucun
     registre porté ne nomme sa ligne : l'appelant dit ce que cela vaut pour lui."""
-    from django.apps import apps
     registry = _carrying_registry(access_kind, manifest_kind)
     if registry is None:
         return None
-    return apps.get_model(registry.owner_model).objects.filter(**{registry.owner_key: element_id})
+    return family_rows(registry).filter(**{registry.owner_key: element_id})
 
 
 def declaring_app(element_id, *, access_kind: str) -> str:

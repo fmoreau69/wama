@@ -41,6 +41,9 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
     du manifeste est voulue ; toute autre perte reste refusée par la garde (`manifests/losses.py`)."""
     if not getattr(settings, 'MANIFEST_CORPUS_SYNC', True):
         return SWITCHED_OFF
+    from wama.common.management.commands.manifest_export import AUTHORED
+    if kind in AUTHORED:
+        return follow_authored(key, kind)
     from django.core.management import call_command
     call_command('manifest_export', key, kind=kind, verbosity=0,
                  **({'lifted': list(lifted)} if lifted else {}))
@@ -48,6 +51,33 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
         from django.db import transaction
         from wama.model_manager.tasks import follow_apps_in_corpus_task
         transaction.on_commit(lambda: follow_apps_in_corpus_task.delay(key))
+    return 'écrit'
+
+
+def follow_authored(key: str, kind: str) -> str:
+    """Le corpus d'un kind AUTORÉ (un jeu de données) suit son magasin : le manifeste promu au
+    SYSTÈME y est écrit, sous sa clé (2026-12-05, registre `datasets` mixte). Rien d'extrait ici —
+    le manifeste du magasin est l'origine. Un manifeste qui a encore un auteur n'entre jamais au
+    corpus, publié avec le dépôt ; un fichier n'est jamais RETIRÉ par ce geste (décision humaine).
+    Rend `'écrit'`, `'inchangé'` ou `'hors corpus'`."""
+    import json
+
+    from wama.common.models import Manifest
+    from wama.common.manifests.ownership import is_system
+    row = Manifest.objects.filter(manifest_kind=kind, key=key).first()
+    manifest = row.as_manifest() if row is not None else None
+    if manifest is None or not is_system(manifest):
+        return 'hors corpus'
+    manifest.pop('owner', None)               # la forme des fichiers écrits à la main
+    folder = corpus_folder(kind)
+    path = folder / f'{key}.json'
+    if path.resolve().parent != folder.resolve():   # une clé admet `/` et `.` : jamais hors du dossier
+        raise ValueError(f"clé {key!r} : hors du dossier du corpus")
+    text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
+    if path.is_file() and path.read_text(encoding='utf-8') == text:
+        return 'inchangé'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
     return 'écrit'
 
 

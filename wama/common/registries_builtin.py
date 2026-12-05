@@ -562,26 +562,41 @@ register(Registry(
 # source est le manifeste `dataset`, autoré : ce registre le LIT, il ne tient aucune table. Le lien
 # `manifest_kind='dataset'` est ici, et non plus aux lecteurs du monde Data : le registre d'un kind
 # est celui qui en LISTE les éléments, un lecteur n'est pas un jeu.
+# MIXTE depuis le 2026-12-05 (Fabien : « un registre commun avec distinction des niveaux comme les
+# skills, la prononciation ») : le corpus du dépôt est le système, le jeu d'un compte est un
+# manifeste EN BASE, à son auteur (`services/user_datasets`) — sur la même page, que tout compte lit.
 
 def _entries_datasets() -> dict:
+    """Les jeux SYSTÈME, par clé — ceux qu'une balise de doc peut citer."""
     from .services.datasets import cards
     return {c['key']: {k: c[k] for k in ('name', 'version', 'license', 'uses', 'location', 'description')}
             for c in cards(report={})}
 
 
+def _count_datasets() -> int:
+    from .models import Manifest
+    from .services.datasets import manifests
+    corpus = manifests()
+    return len(corpus) + Manifest.objects.filter(manifest_kind='dataset').exclude(key__in=corpus).count()
+
+
 register(Registry(
     key='datasets', label='Jeux de données', nature=DERIVED,
-    source="`manifests/datasets/` — un manifeste `dataset` par jeu, écrit à la main ; les jeux eux-mêmes "
-           "restent où ils sont (partage du labo, dépôts publics)",
-    count=lambda: len(_entries_datasets()), entries=_entries_datasets,
-    url_name='common:datasets_catalog', manifest_kind='dataset',
-    # Les manifestes du dépôt seuls : le jeu d'un compte entrera avec la datathèque (« Mes données »),
-    # et un corpus de participants n'entre jamais dans un dépôt public.
-    provenance=SYSTEM,
+    source="`manifests/datasets/` (système, un manifeste `dataset` par jeu, écrit à la main) et "
+           "manifestes `dataset` en base (`common.Manifest` : un auteur et une portée ; au corpus une "
+           "fois promus) ; les jeux eux-mêmes restent où ils sont (partage du labo, dépôts publics)",
+    count=_count_datasets, entries=_entries_datasets,
+    permission='auth', url_name='common:datasets_catalog', manifest_kind='dataset',
+    # Un compte y dépose ses jeux : tout compte connecté lit la page, quelle que soit la politique
+    # d'accès des Registres (8 comptes actifs sur 18 ne l'ont pas, mesuré le 2026-12-04).
+    account_page=True,
+    provenance=MIXED, owner_model='common.Manifest', owner_key='key',
     doc='docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater',
     description="Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert "
-                "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Un jeu "
-                "s'ajoute en déposant son manifeste ; WAMA n'en stocke aucune donnée.",
+                "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les "
+                "manifestes du dépôt sont le système ; un compte dépose les siens, privés à leur "
+                "naissance, les partage, et un administrateur les rend système. WAMA n'en stocke "
+                "aucune donnée.",
 ))
 
 

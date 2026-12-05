@@ -49,13 +49,15 @@ def promote_row(manifest_kind: str, key: str) -> int:
     OBLIGATOIRE non plus : elle ne peut pas devenir système, c'est le cas d'une fonction
     d'utilisateur (`UserFunction.owner`), dont la promotion la fait entrer au catalogue CODE —
     un geste de développement (`ROADMAP §29` étapes 2 et 4)."""
-    from wama.common.models import ScopedVisibility
-    from wama.common.registries import carried_rows
+    from wama.common.models import ScopedVisibility, scope_values
+    from wama.common.registries import MANIFEST_MODEL, carried_rows
     rows = carried_rows(key, manifest_kind=manifest_kind)
     if rows is None or not rows.model._meta.get_field('owner').null:
         return 0
-    return rows.update(owner=None, visibility=ScopedVisibility.VIS_PUBLIC, scope_org_unit=None,
-                       scope_project=None)
+    if rows.model._meta.label == MANIFEST_MODEL:
+        return 0                     # la ligne EST le manifeste, que `ingest.promote` vient de promouvoir
+    return rows.update(owner=None, visibility=ScopedVisibility.VIS_PUBLIC,
+                       **scope_values(rows.model))
 
 
 def promote_owned_row(row, *, by=None):
@@ -69,12 +71,12 @@ def promote_owned_row(row, *, by=None):
     modèle (« huggingface »), il ne se touche pas."""
     from django.db.models import JSONField
 
-    from wama.common.models import ScopedVisibility
+    from wama.common.models import ScopedVisibility, scope_values
     meta = type(row)._meta
     if not meta.get_field('owner').null:
         raise ValueError(f"{type(row).__name__} : le propriétaire est obligatoire, pas de système")
-    fields = {'owner': None, 'visibility': ScopedVisibility.VIS_PUBLIC, 'scope_org_unit': None,
-              'scope_project': None}
+    fields = {'owner': None, 'visibility': ScopedVisibility.VIS_PUBLIC,
+              **scope_values(type(row))}
     if any(f.name == 'source' and isinstance(f, JSONField) for f in meta.fields):
         source = dict(row.source or {})
         if row.owner_id and not source.get('proposed_by'):

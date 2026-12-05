@@ -706,6 +706,43 @@ def _project_codes(ids):
     return list(Project.objects.filter(id__in=ids).values_list('code', flat=True))
 
 
+# La portée d'UNE ligne, sous ses deux formes (2026-12-05, `WAMA_DATA_WORLD` point G, verrou 0) :
+# les clés étrangères des modèles `ScopedVisibility`, les CODES d'un manifeste (`Manifest`). Le
+# filtre lisait déjà les deux (`_scope_lookup`) ; le geste de partage, la pastille et les pages
+# n'écrivaient et ne lisaient que les clés — un manifeste partagé à un projet aurait perdu son projet.
+
+def _scope_in_codes(model) -> bool:
+    from django.core.exceptions import FieldDoesNotExist
+    try:
+        return not model._meta.get_field('scope_org_unit').is_relation
+    except FieldDoesNotExist:
+        return False
+
+
+def scope_ids(obj) -> tuple:
+    """`(id d'unité, id de projet)` de la portée d'une ligne, `None` pour l'absent — un code qu'aucune
+    unité ni aucun projet de cette instance ne porte compte comme absent."""
+    if not _scope_in_codes(type(obj)):
+        return getattr(obj, 'scope_org_unit_id', None), getattr(obj, 'scope_project_id', None)
+    unit = OrgUnit.resolve_qualified(obj.scope_org_unit) if obj.scope_org_unit else None
+    project = Project.objects.filter(code=obj.scope_project).first() if obj.scope_project else None
+    return (unit.pk if unit else None), (project.pk if project else None)
+
+
+def scope_values(model, unit_id=None, project_id=None) -> dict:
+    """Les champs à ÉCRIRE pour poser la portée `(unit_id, project_id)` sur une ligne de `model` :
+    les clés sur une ligne `ScopedVisibility`, les codes (vides pour l'absent) sur un manifeste."""
+    if not _scope_in_codes(model):
+        return {'scope_org_unit_id': unit_id, 'scope_project_id': project_id}
+    return {'scope_org_unit': (_unit_codes([unit_id]) or [''])[0] if unit_id else '',
+            'scope_project': (_project_codes([project_id]) or [''])[0] if project_id else ''}
+
+
+def scope_relations(model) -> list:
+    """Les champs de portée d'un modèle qu'un `select_related` peut suivre (aucun sur un manifeste)."""
+    return [] if _scope_in_codes(model) else ['scope_org_unit', 'scope_project']
+
+
 class ShareConsent(models.Model):
     """Le CONSENTEMENT donné en partageant un élément qui porte une PERSONNE — et son retrait.
 

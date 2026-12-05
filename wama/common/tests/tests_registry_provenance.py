@@ -42,13 +42,26 @@ class ProvenanceIsDeclaredTest(SimpleTestCase):
                          f"registre(s) sans provenance déclarée : {undeclared} — dire à QUI sont "
                          f"leurs éléments (`registries.PROVENANCES`, ROADMAP §29)")
 
-    def test_a_carried_provenance_names_a_row_that_inherits_scoped_visibility(self):
+    def test_a_carried_provenance_names_a_row_that_carries_owner_and_scope(self):
+        # `ScopedVisibility`, ou le magasin des manifestes (un jeu de données, 2026-12-05), qui porte
+        # les mêmes colonnes, ses portées en CODES : le filtre lit les deux (`scoped_visible_q`), le
+        # partage écrit les deux (`models.scope_values`) — et sa famille nomme son kind.
+        from wama.common.models import ScopedQuerySet
+        from wama.common.registries import MANIFEST_MODEL
         carried = {k: r for k, r in _real_registries().items() if r.provenance in CARRIED}
         self.assertTrue(carried, "aucun registre porté : le test ne mesurerait rien")
+        self.assertIn(MANIFEST_MODEL, {r.owner_model for r in carried.values()},
+                      "aucune famille portée par le magasin des manifestes : rien à mesurer")
         for key, r in carried.items():
             model = apps.get_model(r.owner_model)
-            self.assertTrue(issubclass(model, ScopedVisibility),
-                            f"{key} : {r.owner_model} ne porte pas propriétaire et portée")
+            if issubclass(model, ScopedVisibility):
+                continue
+            with self.subTest(registry=key):
+                for name in ('owner', 'visibility', 'scope_org_unit', 'scope_project'):
+                    model._meta.get_field(name)          # lève si la ligne ne le porte pas
+                self.assertIsInstance(model._default_manager.all(), ScopedQuerySet)
+                self.assertEqual(MANIFEST_MODEL, r.owner_model)
+                self.assertTrue(r.manifest_kind)
 
     def test_the_families_still_to_carry_can_only_shrink(self):
         measured = {k for k, r in _real_registries().items() if r.provenance == TO_CARRY}
@@ -139,8 +152,14 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
 
     def tearDown(self):
         for key in ('_t_prov_unknown', '_t_prov_no_row', '_t_prov_stray_row', '_t_prov_stray_key',
-                    '_t_prov_stray_app', '_t_prov_stray_code'):
+                    '_t_prov_stray_app', '_t_prov_stray_code', '_t_prov_all_kinds'):
             REGISTRIES.pop(key, None)
+
+    def test_a_family_of_the_manifest_store_without_its_kind_is_refused(self):
+        # Le magasin tient tous les kinds : sans `manifest_kind`, la famille compterait les autres.
+        with self.assertRaises(ValueError):
+            register(Registry(key='_t_prov_all_kinds', label='x', nature=DERIVED, source='s',
+                              provenance='mixed', owner_model='common.Manifest', owner_key='key'))
 
     def test_a_code_overlap_without_the_row_key_is_refused(self):
         # `in_code` dit qu'une clé de ligne désigne AUSSI un élément du code ; sans `owner_key`,

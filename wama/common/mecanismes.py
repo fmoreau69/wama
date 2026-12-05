@@ -1148,7 +1148,11 @@ MECHANISMS = (
               "la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une "
               "famille hors des files se partage par la même modale quand son REGISTRE le "
               "déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le "
-              "document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris",
+              "document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris. "
+              "Depuis le 2026-12-05 : la portée d'une ligne sous ses DEUX formes, lue par "
+              "`models.scope_ids` et écrite par `models.scope_values` — des clés sur une ligne "
+              "`ScopedVisibility`, des CODES sur un manifeste (`Manifest`) ; et une famille portée "
+              "par le magasin des manifestes n'en lit que son kind (`registries.family_rows`)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
@@ -2468,10 +2472,14 @@ MECHANISMS = (
               "`dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait "
               "d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur "
               "le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, "
-              "licences, banc et outil `list_datasets` lisent ce module",
+              "licences, banc et outil `list_datasets` lisent ce module. MIXTE depuis le "
+              "2026-12-05 : le jeu d'un COMPTE est un manifeste en base, à son auteur, sur la même "
+              "page (`user_datasets` : déposer, partager, retirer, rendre système — un jeu promu "
+              "entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`)",
               'wama/common/services/datasets.py', 'docs/construction/ia/WAMA_APPRENTISSAGE.md',
               annexes=('wama/common/management/commands/check_datasets.py',
-                       'wama/common/utils/image_overlap.py'),
+                       'wama/common/utils/image_overlap.py',
+                       'wama/common/services/user_datasets.py'),
               depends_on=('manifests', 'license_audit')),
     Mechanism('mechanisms_scan', 'Adoption des mécanismes',
               "Qui consomme quoi (imports + briques front), niveau APP vs infrastructure, et "

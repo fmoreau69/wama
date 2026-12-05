@@ -6494,6 +6494,8 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
     has faces / number plates / speech?" or "may we publish with X?". The licence of a merged set is
     computed from everything it is made of. A model must not be measured on a set it was trained on:
     ask for one dataset by its `key` to read its known limits and the models that saw it.
+    The list holds WAMA's datasets and those of accounts that the user may see (their own, those
+    shared with them): `provenance` says which.
 
     Args:
         query: words that the name, description, uses, subjects, tasks or licence must all contain.
@@ -6506,7 +6508,7 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
         return refusal
     from django.urls import reverse
     from wama.common.services.datasets import cards
-    found = cards()
+    found = cards(user=user)
     if key:
         card = next((c for c in found if c['key'] == key), None)
         return {'dataset': card} if card else {
@@ -6518,12 +6520,42 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
                'subjects': [s['label'] for s in c['subjects']],
                'tasks': [t['label'] for t in c['tasks']],
                'license': c['license'], 'license_family': c['q']['famille'],
-               'personal_data': c['personal_data_label'], 'known_limits': len(c['issues'])}
+               'personal_data': c['personal_data_label'], 'known_limits': len(c['issues']),
+               'provenance': c['account']['provenance'] if c['account'] else 'Système'}
         text = ' '.join([str(v) for v in row.values()] + [c['description']]).lower()
         if all(word in text for word in str(query or '').lower().split()):
             rows.append(row)
     return {'datasets': rows, 'count': len(rows), 'total': len(found),
             'page': reverse('common:datasets_catalog')}
+
+
+@tool_effect(WRITE)
+def save_my_dataset(user, manifest: str) -> dict:
+    """
+    Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
+    names what the set contains, its licence and WHERE its data lives. WAMA stores no data. The set is
+    PRIVATE to the user until they share it on the datasets page; it never enters WAMA's repository.
+
+    Call it only when the user asks to register or update one of his datasets. Read an existing one
+    with `list_datasets` first. Saving again under the same `key` updates it and keeps its sharing.
+
+    Args:
+        manifest: the manifest as JSON text: `key` (letters, digits, - _ .), `name`, `description`,
+                  `body` with `source` (`type`, `ref`, `license`) and at least `subjects`, `axes` or
+                  `signals`.
+
+    Returns:
+        {"dataset": {...}, "page"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Dépôt'):
+        return refusal
+    from django.urls import reverse
+    from wama.common.services import user_datasets
+    try:
+        row = user_datasets.save(user, manifest)
+    except user_datasets.DatasetRefused as exc:
+        return {'error': str(exc)}
+    return {'dataset': user_datasets.as_dict(row, user), 'page': reverse('common:datasets_catalog')}
 
 
 @tool_effect(READ)
@@ -7255,6 +7287,7 @@ TOOL_REGISTRY = {
     'list_registries':  list_registries,
     # Les jeux de données (2026-12-04) : les fiches que montre la page du registre.
     'list_datasets':    list_datasets,
+    'save_my_dataset':  save_my_dataset,
     # Droits de l'appelant, et ce que WAMA retient de lui — LECTURE SEULE, sur SON compte.
     # `get_my_access` n'ÉLARGIT aucun droit : il DIT la décision que `accessible()` prend déjà.
     'get_my_access':    get_my_access,

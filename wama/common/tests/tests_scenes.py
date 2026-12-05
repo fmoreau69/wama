@@ -123,8 +123,14 @@ class LicenseSceneTest(TestCase):
                                license='cc-by-nc-4.0')
 
     def test_one_star_per_licence_grouped_by_family_sized_by_what_it_covers(self):
+        from unittest import mock
+
+        from wama.common.services import datasets
         from wama.common.services.license_scene import license_scene
-        data = license_scene(None)
+        # Le monde du test : ses seules lignes — les jeux du corpus versionné (deux sous MIT depuis
+        # le 2026-12-04) y entreraient sinon et changeraient la taille attendue.
+        with mock.patch.object(datasets, 'manifests', return_value={}):
+            data = license_scene(None)
         nodes = {n['id']: n for n in data['nodes']}
         mit, nc = nodes['lic:mit'], nodes['lic:cc-by-nc-4.0']
         # « MIT License » et « mit » sont UNE licence : la normalisation de l'audit, pas une copie.

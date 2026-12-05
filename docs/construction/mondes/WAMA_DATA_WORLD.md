@@ -1164,7 +1164,7 @@ sens ». Chacun doit être un contrôle exécutable, pas une règle écrite.
 | G4 | **round-trip du `pipeline`** | `extract → verify` comme les autres kinds |
 | G5 | **sortie d'IA = proposition** | tout manifeste généré passe par `verify` et rapporte ses écarts |
 | G6 | **grille de conformité WAMA Data** | mesurée, comme la grille d'apps — sinon l'avancement se raconte |
-| G7 | **cas complet de bout en bout** | ⏳ quand une chaîne WAMA produira un export : rejouer le cas connu (l'exemple `.trip`, atteint par son CHEMIN — manifeste `madison-simulateur`). ⚠ « échantillon réduit VERSIONNÉ » (rédaction initiale) est **ABANDONNÉ** : **aucune donnée utilisateur n'entre dans le dépôt WAMA** (doctrine Fabien, 2026-08-29) — l'échantillon de référence vit hors dépôt et le manifeste porte son chemin |
+| G7 | **cas complet de bout en bout** | ⏳ quand une chaîne WAMA produira un export : rejouer le cas connu (l'exemple `.trip`, atteint par son CHEMIN — manifeste `madison-simulateur`, hors du dépôt depuis le 2026-12-05 : `data/manifests/datasets/`, à déposer en base). ⚠ « échantillon réduit VERSIONNÉ » (rédaction initiale) est **ABANDONNÉ** : **aucune donnée utilisateur n'entre dans le dépôt WAMA** (doctrine Fabien, 2026-08-29) — l'échantillon de référence vit hors dépôt et le manifeste porte son chemin |
 
 ### 9ter. LE SEGMENTER — spécification tirée des trois sources (passe 6, 2026-08-22)
 
@@ -4298,7 +4298,8 @@ D'où une distinction que le modèle doit tenir, et qu'il tient :
 
 ### 13.15 ⭐ LE PREMIER MANIFESTE `dataset` ÉCRIT À LA MAIN — et ce qu'il a mordu (2026-08-26)
 
-> `manifests/datasets/madison-simulateur.json`, transcrit **champ par champ depuis le catalogue
+> `manifests/datasets/madison-simulateur.json` (⚠ hors du dépôt depuis le 2026-12-05, gardé en local
+> dans `data/manifests/datasets/` — point G), transcrit **champ par champ depuis le catalogue
 > d'un `.trip` réel** (`RecFile_REC_20190502_144710.trip` : 37 tables, 10 flux, 6 événements,
 > 12 situations, 2 vidéos). Vocabulaire **volontairement pauvre**. Enveloppe **OK**, corps **OK**.
 > C'était le quick win ② — « le juge de tout le reste ». Il a jugé.
@@ -5279,7 +5280,30 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   lit (`Registry.account_page` : celle d'aujourd'hui suit l'accès aux registres, que 8 comptes actifs sur 18
   n'ont pas, mesuré le 2026-12-04) ; (b) la page des projets avec leur réglage de visibilité ; (c) les modes de
   partage finis pour les manifestes, dans le chantier commun.
+
+  ✅ **(0) et (a) construits le 2026-12-05** (GO de Fabien : *« lance le registre mixte »*) :
+  - **la portée d'une ligne sous ses deux formes** — `models.scope_ids` (lire) et `models.scope_values`
+    (écrire) : des clés sur une ligne `ScopedVisibility`, des CODES sur un manifeste. Le geste commun
+    (`sharing._poser`), la pastille (`scope_label`), le choix courant (`scope_value`), la date du partage
+    (`scope_since`), « Mes partages » et la promotion les lisent ; un manifeste partagé à un projet garde
+    son projet ;
+  - **la clé** : `ingest` refuse qu'un compte prenne le manifeste d'un autre (`ingest.KeyTaken`) ; la voie
+    sans compte (proposition d'un rôle, commande) ne change pas ;
+  - **une famille portée par le magasin des manifestes n'en lit que son kind** (`registries.family_rows`,
+    `family_of`) : sans ce filtre, le manifeste d'un modèle aurait compté parmi les jeux ;
+  - **le registre `datasets` est MIXTE** (`owner_model='common.Manifest'`, `account_page`) : le corpus du
+    dépôt est le système, le jeu d'un compte un manifeste en base (`services/user_datasets`), sur la MÊME
+    page — sa provenance en pastille et en facette, ses gestes ceux des autres registres à auteur
+    (partager, demander la promotion, rendre système, retirer). Déposer = coller son manifeste sur la page,
+    ou l'outil `save_my_dataset` de l'assistant ; redéposer sous la même clé met à jour, la portée gardée.
+    Un jeu promu entre au corpus sous sa clé (`corpus.follow_authored`). Pas de copie : la clé est unique
+    pour l'instance, une copie devrait en changer — à décider.
+  ⏳ (b) et (c) ; et la lecture des emplacements avec les identifiants de chacun (point 1, le repli cifs).
+
   `madison-simulateur` : rien de sensible dans sa fiche (des noms de signaux et une fenêtre d'analyse, aucun
-  participant) ; elle reste au corpus jusqu'à ce que les jeux des expérimentations du labo entrent EN BASE, où
-  elle les rejoindra (Fabien : *« ça ne me semble pas un problème crucial »*). Un dépôt privé à côté (sous-module)
-  ne servirait qu'à VERSIONNER des fiches non publiques : à cartographier si le besoin vient, pas avant.
+  participant). ✅ **Sortie du dépôt le 2026-12-05** (Fabien : *« Ok pour retirer le manifeste dataset de
+  Madison de git et le garder en local »*) : gardée hors git dans `data/manifests/datasets/` (`/data/` est
+  ignoré depuis le 2026-10-11, les jeux locaux), elle se dépose comme jeu du compte de son auteur depuis la
+  page. Elle reste dans l'historique git, où elle est entrée le 2026-08-26. Un dépôt privé à côté
+  (sous-module) ne servirait qu'à VERSIONNER des fiches non publiques : à cartographier si le besoin vient,
+  pas avant.

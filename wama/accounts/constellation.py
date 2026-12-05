@@ -213,6 +213,7 @@ def _contributions(user_ids_by_name):
     aucune n'est nommée ici."""
     from django.db import DatabaseError, transaction
     from wama.common.models import ScopedVisibility
+    from wama.common.registries import family_rows
     from wama.common.services.sharing import catalogue_owned_rows
 
     out, families = {}, []
@@ -229,13 +230,13 @@ def _contributions(user_ids_by_name):
         key = _key_field(registry, model)
         try:
             with transaction.atomic():
-                for row in (model._default_manager.filter(owner__isnull=False)
+                for row in (family_rows(registry).filter(owner__isnull=False)
                             .values('owner_id', key, 'visibility').order_by(key)):
                     status = ('owned' if row['visibility'] == ScopedVisibility.VIS_PRIVATE
                               else 'shared')
                     add(row['owner_id'], registry.key, status, row[key])
                 if _has_json_source(model):
-                    for row in (model._default_manager
+                    for row in (family_rows(registry)
                                 .filter(owner__isnull=True, source__has_key='proposed_by')
                                 .values(key, 'source')):
                         uid = user_ids_by_name.get((row['source'] or {}).get('proposed_by'))

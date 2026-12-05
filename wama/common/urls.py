@@ -124,6 +124,7 @@ urlpatterns = [
     path('media-formats/', views.media_formats_view, name='media_formats_catalog'),
     path('input-ports/', views.input_ports_view, name='input_ports_catalog'),
     path('datasets/', views.datasets_view, name='datasets_catalog'),
+    path('datasets/manage/', views.datasets_manage, name='datasets_manage'),
     path('ui-bricks/', views.ui_bricks_view, name='ui_bricks_catalog'),
 
     path('licenses/', views.licenses_catalog_view, name='licenses_catalog'),

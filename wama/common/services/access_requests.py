@@ -342,11 +342,15 @@ def promotion_family(row):
     """Le registre porté de la ligne, si elle peut devenir système (propriétaire facultatif) ;
     None sinon — une fonction d'utilisateur, au propriétaire obligatoire, entre au catalogue CODE
     par un geste de développement, pas par une promotion."""
-    from wama.common.services.sharing import catalogue_owned_rows
-    for registry, model in catalogue_owned_rows():
-        if isinstance(row, model):
-            return registry if model._meta.get_field('owner').null else None
-    return None
+    from django.core.exceptions import FieldDoesNotExist
+    from wama.common.registries import family_of
+    registry = family_of(row)                 # par sa table, et par son kind pour un manifeste
+    if registry is None:
+        return None
+    try:
+        return registry if type(row)._meta.get_field('owner').null else None
+    except FieldDoesNotExist:                 # une instance (`user`) n'est pas un élément d'auteur
+        return None
 
 
 def pending_promotion(row):

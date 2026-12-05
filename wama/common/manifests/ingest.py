@@ -75,6 +75,16 @@ def resolve_requires(manifest: dict) -> tuple[list[dict], list[str]]:
 
 
 # ── Store (idempotent, transactionnel, sandbox par défaut) ──────────────────────
+class KeyTaken(ValueError):
+    """La clé désigne déjà le manifeste d'un AUTRE (un autre compte, ou le système) : un compte ne
+    l'écrase pas. Le motif est destiné à l'utilisateur."""
+
+    def __init__(self, kind: str, key: str):
+        self.kind, self.key = kind, key
+        super().__init__(f"La clé « {key} » désigne déjà un manifeste {kind} qui n'est pas le vôtre : "
+                         f"choisissez-en une autre.")
+
+
 @transaction.atomic
 def ingest(manifest: dict, *, user=None, promote_to: Optional[str] = None,
            strict: bool = True):
@@ -97,6 +107,12 @@ def ingest(manifest: dict, *, user=None, promote_to: Optional[str] = None,
         manifest_kind=env.manifest_kind, key=env.key,
         defaults={'name': env.name},
     )
+    # La clé est UNIQUE pour toute l'instance (`unique_together`) : un compte qui ingère sous la clé
+    # d'un manifeste qui n'est pas le sien le prendrait — propriétaire et corps remplacés (verrou 0
+    # de `WAMA_DATA_WORLD` point G, 2026-12-05 ; D16 le signalait). Sans compte (une proposition de
+    # rôle, une commande), rien ne change : c'est la voie du système.
+    if user is not None and not _created and obj.owner_id != getattr(user, 'pk', None):
+        raise KeyTaken(env.manifest_kind, env.key)
     obj.name = env.name
     obj.world = env.world
     obj.schema_version = env.schema_version

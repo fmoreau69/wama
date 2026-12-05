@@ -322,10 +322,18 @@ def scope_label(element) -> str:
     vis = getattr(element, 'visibility', ScopedVisibility.VIS_PRIVATE)
     if vis == ScopedVisibility.VIS_PRIVATE:
         return ''
+    # Une ligne `ScopedVisibility` porte sa cible ; un manifeste en porte le CODE, lu ici.
     if vis == ScopedVisibility.VIS_UNIT and getattr(element, 'scope_org_unit', None):
-        return element.scope_org_unit.name
+        from wama.common.models import OrgUnit
+        unit = element.scope_org_unit
+        unit = OrgUnit.resolve_qualified(unit) or unit if isinstance(unit, str) else unit
+        return getattr(unit, 'name', unit)
     if vis == ScopedVisibility.VIS_PROJECT and getattr(element, 'scope_project', None):
-        return str(element.scope_project)
+        from wama.common.models import Project
+        project = element.scope_project
+        if isinstance(project, str):
+            project = Project.objects.filter(code=project).first() or project
+        return str(project)
     return PORTEES.get(vis, vis)
 
 
@@ -349,11 +357,13 @@ def scope_choices(user) -> list:
 
 def scope_value(element) -> str:
     """La portée COURANTE d'un élément dans la forme de `scope_choices`."""
+    from wama.common.models import scope_ids
     vis = getattr(element, 'visibility', ScopedVisibility.VIS_PRIVATE)
-    if vis == ScopedVisibility.VIS_UNIT and getattr(element, 'scope_org_unit_id', None):
-        return f'unit:{element.scope_org_unit_id}'
-    if vis == ScopedVisibility.VIS_PROJECT and getattr(element, 'scope_project_id', None):
-        return f'project:{element.scope_project_id}'
+    unit_id, project_id = scope_ids(element)
+    if vis == ScopedVisibility.VIS_UNIT and unit_id:
+        return f'unit:{unit_id}'
+    if vis == ScopedVisibility.VIS_PROJECT and project_id:
+        return f'project:{project_id}'
     return vis
 
 
@@ -400,7 +410,8 @@ def _catalogue_shares(user, limit: int):
     import logging
     from django.db import DatabaseError, transaction
     from django.urls import NoReverseMatch, reverse
-    from wama.common.models import scoped_visible_q
+    from wama.common.models import scope_relations, scoped_visible_q
+    from wama.common.registries import family_rows
     shared, received = [], []
     for registry, model in catalogue_owned_rows():
         try:
@@ -409,8 +420,8 @@ def _catalogue_shares(user, limit: int):
             url = ''
         try:
             with transaction.atomic():
-                base = (model._default_manager.exclude(visibility=ScopedVisibility.VIS_PRIVATE)
-                        .select_related('owner', 'scope_org_unit', 'scope_project'))
+                base = (family_rows(registry).exclude(visibility=ScopedVisibility.VIS_PRIVATE)
+                        .select_related('owner', *scope_relations(model)))
                 mine = list(base.filter(owner=user)[:limit])
                 theirs = list(base.filter(scoped_visible_q(user, owner_field='owner', model=model))
                               .exclude(owner=user).exclude(owner__isnull=True)[:limit])
@@ -564,9 +575,11 @@ def _porte_la_visibilite(obj) -> bool:
 
 
 def _poser(objet, visibility, unite, projet, user=None):
+    from wama.common.models import scope_values
     objet.visibility = visibility
-    objet.scope_org_unit_id = unite
-    objet.scope_project_id = projet
+    # Des clés sur une ligne `ScopedVisibility`, des codes sur un manifeste (`models.scope_values`).
+    for name, value in scope_values(type(objet), unite, projet).items():
+        setattr(objet, name, value)
     objet.save(update_fields=['visibility', 'scope_org_unit', 'scope_project'])
     _record_scope_share(user, objet, visibility, unite, projet)
 
@@ -599,14 +612,14 @@ def _record_scope_share(user, obj, visibility, unite, projet) -> None:
 def scope_since(obj):
     """Depuis quand `obj` est partagé à sa portée COURANTE, ou None (privé, ou partagé avant que
     la date ne soit tenue — le 2026-10-06 : on ne l'invente pas)."""
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, scope_ids
     vis = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
     if vis == ScopedVisibility.VIS_PRIVATE:
         return None
+    unit_id, project_id = scope_ids(obj)
     line = (ObjectGrant.in_force()
             .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=True,
-                    visibility=vis, scope_org_unit_id=getattr(obj, 'scope_org_unit_id', None),
-                    scope_project_id=getattr(obj, 'scope_project_id', None))
+                    visibility=vis, scope_org_unit_id=unit_id, scope_project_id=project_id)
             .order_by('-created_at').first())
     return (line.answered_at or line.created_at) if line is not None else None
 
@@ -778,9 +791,10 @@ def _person_objects(target, element_model, nature: str) -> list:
 def _newly_in_project(obj, visibility, project_id) -> bool:
     """Le geste fait-il ENTRER l'élément dans un projet (N1 : ses membres sont prévenus) ? Une
     portée déjà posée qu'on réapplique ne prévient personne une seconde fois."""
+    from wama.common.models import scope_ids
     return (visibility == ScopedVisibility.VIS_PROJECT and bool(project_id)
             and (getattr(obj, 'visibility', '') != ScopedVisibility.VIS_PROJECT
-                 or getattr(obj, 'scope_project_id', None) != project_id))
+                 or scope_ids(obj)[1] != project_id))
 
 
 def _notify_project_members(owner, obj, project_id) -> int:
@@ -968,13 +982,15 @@ def etat(element) -> dict:
     """La portée COURANTE d'un élément, telle que l'UI doit la pré-sélectionner — et, s'il porte
     une personne, le texte de consentement que la modale fera valider AVANT d'envoyer (prévenir
     d'abord, plutôt que refuser puis expliquer). `persons` : à qui il est partagé en personne."""
+    from wama.common.models import scope_ids
     subject = consent_subject(element)
     since = scope_since(element)
+    unit_id, project_id = scope_ids(element)
     return {
         'visibility': getattr(element, 'visibility', ScopedVisibility.VIS_PRIVATE),
         'scope_since': since.isoformat() if since else None,
-        'org_unit_id': getattr(element, 'scope_org_unit_id', None),
-        'project_id': getattr(element, 'scope_project_id', None),
+        'org_unit_id': unit_id,
+        'project_id': project_id,
         'consent': ({'subject': subject, 'statement': CONSENT_STATEMENT.format(subject=subject)}
                     if subject else None),
         'persons': [{**p, 'since': p['since'].isoformat() if p['since'] else None}

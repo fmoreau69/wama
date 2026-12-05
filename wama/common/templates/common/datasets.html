@@ -9,6 +9,9 @@
   Page du registre `datasets` (2026-12-04) — charte commune des catalogues (bandeau, encart, cartes
   filtrables, détail au clic dans le volet). Aucune donnée propre : les fiches viennent des manifestes
   (`services/datasets.cards`), la présence sur le partage du dernier contrôle nocturne.
+  Registre MIXTE (2026-12-05) : les jeux d'un compte sont sur la même liste, avec leur provenance ;
+  leurs gestes sont ceux des autres registres à auteur (`_owned_row_gestures.html`), le serveur dit
+  lesquels sont permis.
 {% endcomment %}
 
 {% block extra_css %}
@@ -21,6 +24,15 @@
   .ds-path    { font-size: .74rem; color: var(--wama-cat-path); word-break: break-all; }
   .ds-issue   { font-size: .76rem; color: var(--wama-cat-gold); }
   .ds-missing { font-size: .76rem; color: var(--wama-cat-missing); }
+  .ds-account { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
+  .ds-pending { font-size: .68rem; color: var(--wama-kind-procedural); border: 1px solid var(--wama-kind-procedural-border);
+                border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
+  .ds-deposit { border: 1px solid var(--wama-kind-procedural-border); border-radius: .5rem;
+                padding: .8rem 1rem; margin: 1rem 0; }
+  .ds-deposit h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
+  .ds-deposit p { font-size: .8rem; color: var(--wama-cat-hero-text); line-height: 1.4; }
+  .ds-deposit textarea { font-family: var(--bs-font-monospace); font-size: .78rem; }
+  .ds-gestures { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: 6px; }
 </style>
 {% endblock %}
 
@@ -28,7 +40,7 @@
 {% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
 
 {% block content %}
-<div class="wama-cat-wrap">
+<div class="wama-cat-wrap" id="dsPage"{% if datasets_api %} data-api="{{ datasets_api }}"{% endif %}>
 
   {% include 'common/_catalog_header.html' with registre='datasets' %}
 
@@ -55,6 +67,25 @@
        fiche nomme ces modèles.</p>
   </div>
 
+  {% if datasets_api %}
+  <details class="ds-deposit" id="dsDeposit">
+    <summary><i class="fas fa-file-circle-plus me-1"></i> Déposer le manifeste d'un jeu</summary>
+    <p class="mt-2 mb-2">
+      Un jeu à vous est un manifeste <code>dataset</code> : ce qu'il contient, sa licence, et
+      l'<b>emplacement</b> de ses données. WAMA ne copie pas les données. Le jeu naît
+      <b>privé</b> et n'entre pas dans le dépôt de WAMA. Vous pouvez le partager à votre unité, à un
+      projet ou à tous. Pour le mettre à jour, redéposez-le sous la même clé. Un administrateur peut
+      le rendre système. Tout ce que vous partagez se retrouve dans
+      <a href="{% url 'common:shares' %}">Mes partages</a>.
+    </p>
+    <form id="dsNew">
+      <textarea name="manifest" class="form-control" rows="6" required
+                placeholder='{"key": "mon-jeu", "name": "Mon jeu", "body": {"source": {"type": "share", "ref": "…", "license": "…"}, "subjects": ["…"]}}'></textarea>
+      <button type="submit" class="btn btn-sm btn-primary mt-2"><i class="fas fa-plus me-1"></i>Déposer</button>
+    </form>
+  </details>
+  {% endif %}
+
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, sujet, classe, tâche…)' %}
 
   {% comment %}`data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
@@ -66,11 +97,15 @@
          data-f-usage="{{ d.uses_label|join:' · ' }}" data-f-sujet="{{ d.subjects_label|join:' · ' }}"
          data-f-licence="{{ d.q.famille }}" data-f-rangement="{{ d.area_label }}"
          data-f-version="{{ d.version }}" data-f-auteur="{{ d.author }}"
-         data-f-source="{{ d.state_label }}" data-f-personnes="{{ d.personal_data_label }}">
+         data-f-source="{{ d.state_label }}" data-f-personnes="{{ d.personal_data_label }}"
+         data-f-provenance="{{ d.provenance_facet }}"{% if d.account %} data-pk="{{ d.account.pk }}"{% endif %}>
       <h4>{{ d.name }}
         {% for use in d.uses_label %}<span class="wama-cat-badge ds-use">{{ use }}</span>{% endfor %}
         <span class="wama-cat-badge li-r{{ d.q.rang }}" title="{{ d.license }}">{{ d.q.famille }}</span>
         {% if d.personal_data == 'identifiable' %}<span class="wama-cat-badge ds-person">personnes identifiables</span>{% endif %}
+        {% if d.account %}<span class="wama-cat-badge ds-account">{{ d.account.provenance }}</span>
+          {% if d.account.scope_label %}<span class="wama-cat-badge ds-account">{{ d.account.scope_label }}</span>{% endif %}
+          {% if d.account.promotion_pending %}<span class="ds-pending" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}{% endif %}
       </h4>
       {% if d.description %}<div class="wama-cat-desc">{{ d.description }}</div>{% endif %}
       <div class="wama-cat-meta">
@@ -90,8 +125,49 @@
         {% if d.location %}<div class="ds-path">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
       </div>
       {% if d.origin %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a></div>{% endif %}
+      {% if d.account and datasets_api %}<div class="ds-gestures">
+        {% include 'common/_owned_row_gestures.html' with row=d.account scopes=dataset_scopes registry='datasets' %}
+      </div>{% endif %}
     </div>
     {% endfor %}
   </div>
 </div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
+<script>
+// Gestes sur les jeux d'un compte — la page se recharge après chaque geste : elle est DÉRIVÉE, le
+// serveur dit ce qui est vu et ce qui est permis (`common/services/user_datasets`).
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('dsPage');
+    const api = page && page.dataset.api;
+    if (!api) return;
+    const headers = {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'};
+    async function act(payload) {
+        try {
+            const r = await fetch(api, {method: 'POST', headers, body: JSON.stringify(payload)});
+            const data = await r.json();
+            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
+            location.reload();
+        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }
+    }
+    document.getElementById('dsNew').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        act({action: 'save', manifest: this.manifest.value});
+    });
+    document.getElementById('datasetsGrid').addEventListener('click', function (ev) {
+        const b = ev.target.closest('button[data-action]');
+        if (!b) return;
+        ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
+        const card = b.closest('[data-pk]'), action = b.dataset.action;
+        if (action === 'delete' && !confirm('Retirer ce jeu du registre ? Ses données ne bougent pas.')) return;
+        if (action === 'promote' && !confirm('Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.')) return;
+        const payload = {action, pk: Number(card.dataset.pk)};
+        if (action === 'share') payload.scope = card.querySelector('[data-role=scope]').value;
+        act(payload);
+    });
+});
+</script>
 {% endblock %}

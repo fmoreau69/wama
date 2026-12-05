@@ -446,3 +446,164 @@ class DatasetsToolTest(TestCase):
         json.dumps(one)
         self.assertIn('error', tool_api.execute_tool('list_datasets', {'key': 'zzz'}, self.user))
         self.assertIn('error', tool_api.execute_tool('list_datasets', {}, AnonymousUser()))
+
+
+def _account_manifest(key='account-trip', **body):
+    return {'manifest_kind': 'dataset', 'key': key, 'name': 'Account trip',
+            'body': _body({'ref': 'claude/WAMA-Data/trip/', 'type': 'rtmaps'}, **body)}
+
+
+class AccountDatasetsTest(TestCase):
+    """The registry is MIXED since 2026-12-05 (Fabien: « un registre commun avec distinction des
+    niveaux comme les skills, la prononciation »): an account's dataset is a `dataset` manifest IN THE
+    DATABASE, its own, on the same page as the corpus (`services/user_datasets`)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.accounts.models import UserProfile
+        from wama.common.models import OrgUnit, Project, ProjectMembership
+        users = get_user_model().objects
+        cls.author = users.create_user('ds-author', password='x')
+        cls.colleague = users.create_user('ds-colleague', password='x')
+        cls.member = users.create_user('ds-member', password='x')
+        cls.stranger = users.create_user('ds-stranger', password='x')
+        cls.admin = users.create_user('ds-admin', password='x')
+        UserProfile.objects.update_or_create(user=cls.admin, defaults={'account_tier': 'admin'})
+        cls.admin = users.get(pk=cls.admin.pk)          # its profile read again, tier included
+        cls.unit = OrgUnit.objects.create(code='DS_LAB', name='Data lab', unit_type='labo')
+        for user in (cls.author, cls.colleague):
+            profile = user.profile
+            profile.org_entity_code = 'DS_LAB'
+            profile.save(update_fields=['org_entity_code'])
+        cls.project = Project.objects.create(code='DS_PRJ', name='Data project')
+        for user in (cls.author, cls.member):
+            ProjectMembership.objects.create(project=cls.project, user=user)
+
+    def keys(self, user):
+        return {c['key'] for c in datasets.cards(report={}, user=user)}
+
+    def save(self, user=None, **manifest):
+        from wama.common.services import user_datasets
+        return user_datasets.save(user or self.author, json.dumps(_account_manifest(**manifest)))
+
+    def test_a_deposit_is_private_to_its_author_and_never_system(self):
+        row = self.save()
+        self.assertEqual(('private', self.author.pk), (row.visibility, row.owner_id))
+        self.assertIn('account-trip', self.keys(self.author))
+        self.assertNotIn('account-trip', self.keys(self.stranger))
+        self.assertNotIn('account-trip', {c['key'] for c in datasets.cards(report={})})
+        card = next(c for c in datasets.cards(report={}, user=self.author) if c['key'] == 'account-trip')
+        self.assertTrue(card['account']['mine'] and card['account']['can_share'])
+        self.assertIsNone(next(c for c in datasets.cards(report={}, user=self.author)
+                               if c['key'] != 'account-trip')['account'])
+
+    def test_a_key_of_the_corpus_or_of_another_account_is_not_taken(self):
+        from wama.common.services.user_datasets import DatasetRefused
+        system_key = next(iter(datasets.manifests()))
+        for key in (system_key, 'a/b', 'x:y', '.hidden'):
+            with self.subTest(key=key), self.assertRaises(DatasetRefused):
+                self.save(key=key)
+        self.save()
+        with self.assertRaises(DatasetRefused) as refused:
+            self.save(user=self.stranger, subjects=['vehicle'])
+        self.assertEqual(409, refused.exception.status)
+        from wama.common.models import Manifest
+        kept = Manifest.objects.get(manifest_kind='dataset', key='account-trip')
+        self.assertEqual((self.author.pk, ['face']), (kept.owner_id, kept.body['subjects']))
+
+    def test_ingest_never_hands_a_manifest_to_another_account(self):
+        """Lock 0 (`WAMA_DATA_WORLD` point G): the key is unique for the instance."""
+        from wama.common.manifests.ingest import KeyTaken, ingest
+        ingest(_account_manifest(), user=self.author)
+        with self.assertRaises(KeyTaken):
+            ingest(_account_manifest(), user=self.stranger)
+        ingest(_account_manifest(), user=self.author)          # its author updates it
+        ingest(_account_manifest())                            # the system way keeps the owner
+        from wama.common.models import Manifest
+        self.assertEqual(self.author.pk, Manifest.objects.get(key='account-trip').owner_id)
+
+    def test_sharing_writes_the_codes_of_the_manifest_and_opens_it_to_that_scope(self):
+        """Lock 0: a manifest carries its scope as CODES; the common gesture wrote ids."""
+        from wama.common.services import user_datasets
+        from wama.common.services.sharing import scope_label, scope_value
+        row = self.save()
+        user_datasets.share(self.author, row.pk, f'unit:{self.unit.pk}')
+        row.refresh_from_db()
+        self.assertEqual(('unit', self.unit.qualified_code, ''),
+                         (row.visibility, row.scope_org_unit, row.scope_project))
+        self.assertEqual((f'unit:{self.unit.pk}', 'Data lab'), (scope_value(row), scope_label(row)))
+        self.assertIn('account-trip', self.keys(self.colleague))
+        self.assertNotIn('account-trip', self.keys(self.member))
+        user_datasets.share(self.author, row.pk, f'project:{self.project.pk}')
+        row.refresh_from_db()
+        self.assertEqual(('', 'DS_PRJ'), (row.scope_org_unit, row.scope_project))
+        self.assertIn('account-trip', self.keys(self.member))
+        self.assertNotIn('account-trip', self.keys(self.colleague))
+        # Saving it again updates it and keeps its scope.
+        self.assertEqual('project', self.save(subjects=['vehicle']).visibility)
+
+    def test_only_the_author_shares_and_the_author_or_an_admin_removes(self):
+        from wama.common.services import user_datasets
+        row = self.save()
+        user_datasets.share(self.author, row.pk, 'public')
+        for gesture in (lambda: user_datasets.share(self.colleague, row.pk, 'private'),
+                        lambda: user_datasets.delete(self.colleague, row.pk)):
+            with self.assertRaises(user_datasets.DatasetRefused):
+                gesture()
+        user_datasets.delete(self.admin, row.pk)
+        self.assertNotIn('account-trip', self.keys(self.author))
+
+    def test_a_promotion_makes_it_system_and_writes_it_to_the_corpus(self):
+        from wama.common.manifests import corpus
+        from wama.common.services import user_datasets
+        row = self.save()
+        with self.assertRaises(user_datasets.DatasetRefused):
+            user_datasets.promote(self.author, row.pk)
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(corpus, 'corpus_folder', return_value=Path(folder)), \
+                self.settings(MANIFEST_CORPUS_SYNC=True):
+            user_datasets.promote(self.admin, row.pk)
+            written = json.loads((Path(folder) / 'account-trip.json').read_text(encoding='utf-8'))
+        row.refresh_from_db()
+        self.assertEqual((None, 'public'), (row.owner_id, row.visibility))
+        self.assertEqual(('account-trip', None), (written['key'], written.get('owner')))
+        self.assertEqual([], validate(written))
+
+    def test_a_manifest_family_reads_only_its_kind(self):
+        """The manifest store holds every kind: a family carried there counts its own only."""
+        from wama.common.models import Manifest
+        from wama.common.registries import family_of, family_rows, get
+        from wama.common.services.access_requests import promotion_family
+        other = Manifest.objects.create(manifest_kind='model', key='account-trip', name='m',
+                                        owner=self.author)
+        row = self.save()
+        self.assertEqual([row.pk], list(family_rows(get('datasets')).values_list('pk', flat=True)))
+        self.assertEqual(('datasets', None), (family_of(row).key, family_of(other)))
+        self.assertIsNone(promotion_family(other))
+
+    def test_the_page_lists_them_with_their_gestures_and_the_tool_deposits(self):
+        row = self.save()
+        self.client.force_login(self.author)
+        page = self.client.get(reverse('common:datasets_catalog')).content.decode()
+        self.assertIn(f'data-pk="{row.pk}"', page)
+        self.assertIn('data-action="share"', page)
+        self.assertIn('id="dsNew"', page)
+        self.client.force_login(self.stranger)
+        self.assertNotIn('account-trip', self.client.get(reverse('common:datasets_catalog')).content.decode())
+        answer = tool_api.execute_tool('save_my_dataset',
+                                       {'manifest': json.dumps(_account_manifest('tool-trip'))}, self.stranger)
+        self.assertEqual('à moi', answer['dataset']['provenance'])
+        listed = tool_api.execute_tool('list_datasets', {'key': 'tool-trip'}, self.stranger)
+        self.assertTrue(listed['dataset']['account']['mine'])
+        self.assertIn('error', tool_api.execute_tool('save_my_dataset', {'manifest': '{'}, self.stranger))
+
+    def test_the_gestures_route_answers_like_the_service(self):
+        self.client.force_login(self.author)
+        url = reverse('common:datasets_manage')
+        made = self.client.post(url, json.dumps({'action': 'save', 'manifest': json.dumps(_account_manifest())}),
+                                content_type='application/json').json()
+        self.assertTrue(made['success'])
+        self.client.force_login(self.stranger)
+        refused = self.client.post(url, json.dumps({'action': 'delete', 'pk': made['dataset']['pk']}),
+                                   content_type='application/json')
+        self.assertEqual(404, refused.status_code)

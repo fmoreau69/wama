@@ -16,8 +16,9 @@ CE QUI SE CALCULE, parce que le lire serait faux :
   • les jeux qui en dérivent (le lien n'est écrit que d'un côté) ;
   • l'usage d'un jeu : les rôles de ses découpages.
 
-⚠ Le dépôt est PUBLIC : un corpus de participants n'entre jamais dans `manifests/`. Aujourd'hui
-aucun geste de WAMA ne dépose le jeu d'un compte ; ce sera celui de la datathèque.
+⚠ Le dépôt est PUBLIC : un corpus de participants n'entre jamais dans `manifests/`. Le jeu d'un
+COMPTE est un manifeste en base, à son auteur (`services/user_datasets`, registre MIXTE depuis le
+2026-12-05) : `cards(user=…)` le montre à ceux que sa portée admet, sur la même page.
 """
 from __future__ import annotations
 
@@ -239,16 +240,21 @@ def listing_fingerprint(folder) -> dict:
 
 # ── Les fiches : ce que montrent la page et l'assistant ───────────────────────────────────
 
-def cards(report: dict = None) -> list:
+def cards(report: dict = None, user=None) -> list:
     """Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
-    l'assistant et le compte du registre lisent la même."""
+    l'assistant et le compte du registre lisent la même. Avec `user`, les jeux EN BASE qu'il voit
+    s'y ajoutent (`user_datasets.account_rows`), chacun avec sa provenance et ses gestes
+    (`account`) ; sans lui, le corpus seul — le système."""
     from wama.common.manifests.builtin.dataset import (EVIDENCE, INHERITED_LICENSE, PERSONAL_DATA,
                                                        SHARE_AREAS, SOURCE_STATES, SPLIT_ROLES, SUBJECTS)
     from wama.common.services.model_coverage import class_label
     from wama.model_manager.models import ModelTask
 
     from .license_audit import qualifier
+    from .user_datasets import account_rows, as_dict
     corpus = manifests()
+    rows = account_rows(user) if user is not None else {}
+    corpus.update({key: row.as_manifest() for key, row in rows.items()})
     report = read_report() if report is None else report
     children = {}
     for key, manifest in corpus.items():
@@ -309,5 +315,7 @@ def cards(report: dict = None) -> list:
             'benchmarks': list(body.get('benchmarks') or []),
             'trained_models': list(body.get('trained_models') or []),
             'issues': list(body.get('issues') or []),
+            # Le jeu d'un compte : sa provenance et ce que `user` peut y faire ; None = système.
+            'account': as_dict(rows[key], user) if key in rows else None,
         })
     return sorted(out, key=lambda c: c['name'].lower())
