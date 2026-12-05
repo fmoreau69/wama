@@ -7,7 +7,9 @@ What these guards hold, whatever the app :
   • a verbatim is flagged, never reworded ;
   • a refused proposal does not come back, an undone one does, and what the user did is noted when the
     page is saved ;
-  • every coherence check has a page where its proposals are applied.
+  • every coherence check has a page where its proposals are applied ;
+  • a word corrected by hand is proposed where it comes back, in the text and in the batch ;
+  • the judge of two readings answers for each proposal, whichever order it was shown in.
 """
 import json
 from pathlib import Path
@@ -135,6 +137,22 @@ class ReviewTest(SimpleTestCase):
         self.assertEqual('Le chat court sur le tapis rouge vif.', tp.applied(first, found))
         self.assertEqual([], tp.changes(first, '  le chat dort, sur le tapis rouge'), 'case, spaces, punctuation')
 
+    def test_the_judge_answers_for_each_proposal_whichever_order_it_saw(self):
+        """`judge_readings` shows the two readings in an alternating order (no side is favoured) : its
+        verdict is always « the second reading wins », True / False / None (undecided)."""
+        text = 'Le chat dort sur le tapis. Il mange du pain.'
+        found = [tp.proposal(8, 'dort', 'court'), tp.proposal(31, 'mange', 'range'), tp.proposal(44, 'pain', 'bain')]
+        shown = {}
+
+        def answer(messages, **call):
+            shown['list'] = messages[-1]['content']
+            return json.dumps({'picks': [{'i': 0, 'pick': '2'}, {'i': 1, 'pick': '1'}, {'i': 2, 'pick': '?'}]}), None
+        with mock.patch.object(llm_utils, 'llm_chat', side_effect=answer):
+            self.assertEqual([True, True, None], llm_utils.judge_readings(text, found))
+        self.assertIn('version 1 : range', shown['list'], 'the order is swapped one proposal in two')
+        with mock.patch.object(llm_utils, 'llm_chat', return_value=(None, 'panne')), self.assertRaises(RuntimeError):
+            llm_utils.judge_readings(text, found)
+
 
 class StoredProposalsTest(TestCase):
 
@@ -235,6 +253,29 @@ class StoredProposalsTest(TestCase):
         mine = Description.objects.create(user=self.other, status='SUCCESS', result_text='Un mot fautif.')
         self.assertEqual(0, tp.reject(mine, [self.wrong]))
         self.assertEqual(['fautif', 'douteux'], self._open())
+
+    def test_a_word_corrected_by_hand_is_proposed_where_it_comes_back_in_the_batch(self):
+        """Batch propagation (2026-12-05) : the corrected word is PROPOSED further on in the text and on
+        the other cards of the batch — never written, never back once refused, never a tool word."""
+        from wama.describer.models import BatchDescription, BatchDescriptionItem, Description
+        lot = BatchDescription.objects.create(user=self.owner, total=2)
+        sister = Description.objects.create(user=self.owner, status='SUCCESS', result_text='Le mot fautif revient ici.')
+        for row, card in enumerate((self.item, sister)):
+            BatchDescriptionItem.objects.create(batch=lot, description=card, row_index=row)
+        text = 'Un mot fautif, un mot douteux. Encore fautif.'
+        Description.objects.filter(pk=self.item.pk).update(result_text=text)
+        saved = self._save(text.replace('fautif', 'juste', 1))
+        self.assertEqual((200, 2), (saved.status_code, saved.json()['propagated']))
+        for card, written in ((self.item, text.replace('fautif', 'juste', 1)), (sister, 'Le mot fautif revient ici.')):
+            card.refresh_from_db()
+            self.assertEqual(written, card.result_text, 'a proposal, nothing written')
+            (only,) = [r for r in tp.rows(card) if r['source'] == 'propagation']
+            self.assertEqual(('fautif', 'juste'), (only['passage'], only['replacement']))
+        tp.reject(sister, [r['id'] for r in tp.rows(sister)])
+        self.assertEqual(0, tp.propagate([(sister, sister.result_text)], [('fautif', 'juste')]), 'refused stays away')
+        self.assertEqual([('fautif', 'juste')], tp.corrections('il est fautif ici', 'il est juste ici'))
+        self.assertEqual([], tp.corrections('il va de soi', 'il va le soi'), 'a tool word does not travel')
+        self.assertEqual([('12', '21')], tp.corrections('page 12', 'page 21'), 'a short number does')
 
     def test_a_deleted_card_takes_its_proposals_with_it(self):
         from wama.common.models import TextProposal

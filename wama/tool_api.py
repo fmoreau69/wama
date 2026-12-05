@@ -1932,11 +1932,17 @@ def get_install_options(user, model_key: str) -> dict:
         {"choice": bool, "recommended": int | null,
          "options": [{"kind","ref","file","disk_gb","driver","label","runnable","reason",
                       "vram_estimated_gb","fits"}],
-         "disk": {"free_gb", "drive", "margin_gb"}} — `disk` = free space NOW on the models
+         "disk": {"free_gb", "drive", "margin_gb"},
+         "pulls": {"ref", "disk_gb", "left_gb", "passes"}} — `disk` = free space NOW on the models
         volume: compare it to `disk_gb` and to any budget the user gave before installing.
+        `pulls` (when there is no option to choose — an Ollama proposal, or full weights only): what
+        the installation WILL download and its weight, the very number the disk guard checks;
+        `left_gb` = free space after it, `passes` = whether the guard lets it through (it refuses
+        under `margin_gb`). Never estimate a size yourself: absent `pulls`, the size is unknown.
     """
     from wama.model_manager.models import AIModel
-    from wama.model_manager.services.prospector import install_options
+    from wama.model_manager.services.model_installer import weight_for_spec
+    from wama.model_manager.services.prospector import hub_spec, install_options
 
     refusal = _registry_management_refusal(user)
     if refusal:
@@ -1949,12 +1955,30 @@ def get_install_options(user, model_key: str) -> dict:
                          "list_ai_models(include_proposed=True)).",
                 **({'similar_keys': near} if near else {})}
     res = install_options(cand)
-    return {'choice': res.get('choice', False), 'recommended': res.get('recommended'),
-            'family': res.get('family'),
-            'options': [{k: o.get(k) for k in ('kind', 'ref', 'file', 'disk_gb', 'driver', 'label',
-                                               'runnable', 'reason', 'vram_estimated_gb', 'fits')}
-                        for o in (res.get('options') or [])],
-            **_models_disk()}
+    found = {'choice': res.get('choice', False), 'recommended': res.get('recommended'),
+             'family': res.get('family'),
+             'options': [{k: o.get(k) for k in ('kind', 'ref', 'file', 'disk_gb', 'driver', 'label',
+                                                'runnable', 'reason', 'vram_estimated_gb', 'fits')}
+                         for o in (res.get('options') or [])],
+             **_models_disk()}
+    if not found['options']:
+        # Sans option, l'installation tire le descripteur d'ORIGINE : son poids, celui que la garde
+        # de disque relira (`weight_for_spec`). Le 2026-12-05 (qwen4, Ollama), la réponse ne portait
+        # que l'espace libre — l'assistant a INVENTÉ « ~20 Go » pour un modèle de 34,4 Go que la garde
+        # aurait refusé (43,3 Go libres, marge de 10 Go).
+        spec = hub_spec(dict((cand.extra_info or {}).get('prospect') or {}))
+        try:
+            weight = weight_for_spec(spec)
+        except Exception:
+            logger.debug('[tool_api] poids de %s illisible', spec, exc_info=True)
+            weight = None
+        if weight is not None:
+            disk = found.get('disk') or {}
+            left = round(float(disk['free_gb']) - float(weight), 1) if disk else None
+            found['pulls'] = {'ref': spec.get('ref', ''), 'disk_gb': round(float(weight), 1),
+                              'left_gb': left,
+                              'passes': None if left is None else left >= float(disk['margin_gb'])}
+    return found
 
 
 def _models_disk() -> dict:

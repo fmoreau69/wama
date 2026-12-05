@@ -822,8 +822,8 @@ def surface_save(request, app: str, key: str, pk: int):
     edited = field
     with transaction.atomic():
         item = type(item).objects.select_for_update().get(pk=item.pk)
-        conflict = edit_lock.stale_edit(request.user, item, payload.get('base'),
-                                        _value_of(found, item, field))
+        before = _value_of(found, item, field)
+        conflict = edit_lock.stale_edit(request.user, item, payload.get('base'), before)
         if conflict:
             return JsonResponse(conflict, status=409)
         if found.text_value:
@@ -852,9 +852,12 @@ def surface_save(request, app: str, key: str, pk: int):
         # Les conséquences propres à l'app, sur la valeur ÉCRITE (`Surface.saved`) — celle du
         # champ principal : un champ des `also_edits` n'en déclare aucune.
         found.saved(item, value, request.user, finished)
+    propagated = 0
     if found.proposes and field not in found.also_edits:
         from wama.common.services import process_runs, text_proposals
         process_runs.safely(text_proposals.reconcile, item, value, request.user)
+        if changed:
+            propagated = process_runs.safely(_propagate_corrections, found, item, before, value) or 0
     stale = []
     if found.reruns:
         # La péremption suit le champ SURVEILLÉ — on la recalcule ici pour la dire à la page.
@@ -872,4 +875,24 @@ def surface_save(request, app: str, key: str, pk: int):
         except Exception:
             stale = []
     return JsonResponse({'ok': True, 'value': value, 'stale': stale, 'finished': finished,
-                         'token': edit_lock.state_token(value), 'field': field})
+                         'token': edit_lock.state_token(value), 'field': field,
+                         'propagated': propagated})
+
+
+def _propagate_corrections(found, item, before, value) -> int:
+    """Les mots que cet enregistrement a corrigés, PROPOSÉS là où ils reviennent : plus loin dans
+    le texte et dans les autres cards du même lot (`text_proposals.propagate`, 2026-12-05 — décision
+    de Fabien, idée du concile : une abréviation résolue une fois l'est pour tout le carnet). Un texte
+    seulement ; rien n'est écrit, ce sont des propositions."""
+    from wama.common.services import text_proposals
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    if not isinstance(before, str) or not isinstance(value, str):
+        return 0
+    fixes = text_proposals.corrections(before, value)
+    if not fixes:
+        return 0
+    targets = [(item, value)]
+    for other in batch_elements(batch_of(item), type(item)):
+        if other.pk != item.pk and found.concerns(other):
+            targets.append((other, _value_of(found, other)))
+    return text_proposals.propagate(targets, fixes)

@@ -11,7 +11,10 @@ annulable, enregistré dans la version corrigée, jamais dans le texte d'origine
 D'OÙ ELLES VIENNENT (`source`) :
   • `coherence`      le contrôle de cohérence (`llm_utils.verify_text_coherence`), tout le texte lu ;
   • `second_reading` les désaccords entre deux lectures INDÉPENDANTES de la même source (`changes`) ;
-  • `request`        une consigne donnée dans la page d'édition (« raccourcis cette section »).
+  • `request`        une consigne donnée dans la page d'édition (« raccourcis cette section ») ;
+  • `propagation`    une correction que l'utilisateur vient d'enregistrer, proposée là où le même
+                     mot revient — ailleurs dans le texte et dans les autres cards du lot
+                     (`propagate`, 2026-12-05).
 Un producteur REMPLACE ses propres propositions encore ouvertes, jamais celles d'un autre, ni celles
 que l'utilisateur a écartées.
 
@@ -35,7 +38,7 @@ import re
 
 #: Les producteurs, et leur nom affiché.
 SOURCES = {'coherence': 'Contrôle de cohérence', 'second_reading': 'Seconde lecture',
-           'request': 'Votre demande'}
+           'request': 'Votre demande', 'propagation': 'Corrigé ailleurs'}
 SEVERITIES = ('warn', 'error')
 #: Une proposition plus longue que ceci n'est plus une correction : le producteur a dérivé.
 MAX_PASSAGE = 8000
@@ -208,6 +211,74 @@ def applied(text: str, proposals) -> str:
     for start, end, replacement in reversed(spans):
         text = text[:start] + replacement + text[end:]
     return text
+
+
+# ── Une correction propagée ──────────────────────────────────────────────────────────────────────
+
+#: Une correction ne se propage que si ce qu'elle remplace est assez long pour ne pas être un mot
+#: outil (« de » → « le » ne veut rien dire ailleurs) — ou porte une majuscule ou un chiffre : un
+#: sigle, un nombre, un nom.
+MIN_PROPAGATED_LETTERS = 4
+
+
+def _propagable(old: str) -> bool:
+    letters = sum(ch.isalpha() for ch in old)
+    return letters >= MIN_PROPAGATED_LETTERS or any(ch.isupper() or ch.isdigit() for ch in old)
+
+
+def corrections(before: str, after: str) -> list:
+    """`[(ancien, nouveau)]` : les mots qu'un enregistrement a REMPLACÉS dans un texte (2026-12-05,
+    propagation au lot, décision de Fabien sur l'avis du concile). Mot à mot, sans élargir : ce qui
+    se propage est le mot corrigé, pas son voisinage. Un ajout ou un retrait pur n'en est pas une (où
+    le reporter ailleurs ?), ni un écart de casse ou d'espaces, ni un mot outil (`_propagable`)."""
+    a = [m for m in _TOKEN.finditer(before or '') if not m.group().isspace()]
+    b = [m for m in _TOKEN.finditer(after or '') if not m.group().isspace()]
+    same = difflib.SequenceMatcher(None, [m.group() for m in a], [m.group() for m in b], autojunk=False)
+    found = []
+    for tag, i1, i2, j1, j2 in same.get_opcodes():
+        if tag != 'replace':
+            continue
+        old = (before or '')[a[i1].start():a[i2 - 1].end()]
+        new = (after or '')[b[j1].start():b[j2 - 1].end()]
+        if old.lower() == new.lower() or not re.search(r'\w', old) or len(old) > 200:
+            continue
+        if _propagable(old) and (old, new) not in found:
+            found.append((old, new))
+    return found
+
+
+def propagated(text: str, fixes, reason: str = '') -> list:
+    """Les propositions que les corrections `fixes` `[(ancien, nouveau)]` font sur `text` : une par
+    occurrence de l'ancien mot (mot entier, comme `find`), élargie jusqu'à être seule dans son voisinage
+    pour se retrouver si le texte bouge."""
+    found = []
+    for old, new in fixes:
+        pattern = _pattern(old)
+        if pattern is None:
+            continue
+        for m in pattern.finditer(text or ''):
+            start, end = widened(text, *m.span())
+            found.append(proposal(start, text[start:end], text[start:m.start()] + new + text[m.end():end],
+                                  reason or f"Corrigé ailleurs : « {old} » → « {new} »"))
+    return found
+
+
+def propagate(items_and_texts, fixes) -> int:
+    """Propose les corrections `fixes` sur chaque `(élément, texte)` — la card corrigée elle-même
+    (le même mot plus loin) et les autres cards de son lot. AJOUTE, sans retirer les propositions
+    ouvertes ; ce que l'utilisateur a déjà ÉCARTÉ là ne revient pas. Rend le nombre de propositions."""
+    from wama.common.models import TextProposal
+    if not fixes:
+        return 0
+    total = 0
+    for item, text in items_and_texts:
+        if not isinstance(text, str) or not text.strip():
+            continue
+        refused = set(_lines(item).filter(state=TextProposal.REJECTED).values_list('passage', 'replacement'))
+        offered = [p for p in propagated(text, fixes) if (p['passage'], p['replacement']) not in refused]
+        if offered:
+            total += add(item, 'propagation', offered)
+    return total
 
 
 # ── Une suite de segments ────────────────────────────────────────────────────────────────────────

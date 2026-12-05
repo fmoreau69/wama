@@ -1469,6 +1469,86 @@ def propose_edits(
     return [(rank, text, reason) for rank, text, reason in out if text != units[rank].strip()]
 
 
+#: Ce que le juge voit du texte de part et d'autre d'un désaccord (caractères).
+JUDGE_CONTEXT = 220
+#: Désaccords jugés par appel : au-delà, la réponse s'allonge et se perd.
+JUDGE_BATCH = 25
+
+
+def judge_readings(
+    text: str,
+    proposals: list,
+    model: str = '',
+    provider: Optional[str] = None,
+    temperature: Optional[float] = STEADY_TEMPERATURE,
+    seed: Optional[int] = None,
+    top_p: Optional[float] = None,
+    context: str = '',
+) -> list:
+    """Le JUGE des désaccords entre deux lectures indépendantes d'une même source (2026-12-05,
+    décision de Fabien, piste C du concile) : pour chaque proposition `{at, passage, replacement}`
+    faite sur `text`, laquelle des deux versions est la plus vraisemblable À CET ENDROIT du texte —
+    orthographe, sens, accord, sigle cohérent avec le reste. Rend une liste parallèle : True (le
+    remplacement), False (le passage), None (indécis, signalement sans remplacement, ou pas de
+    réponse).
+
+    Le modèle ne voit que du TEXTE, jamais la page : il départage deux lectures, il ne relit pas (une
+    révision s'ancre sur ce qu'on lui montre, mesuré le 2026-12-04). Les deux versions s'affichent dans
+    un ordre qui ALTERNE d'un désaccord à l'autre, pour qu'une préférence de position ne passe pas pour
+    un jugement. Lève `RuntimeError` si aucun appel n'a rendu de réponse."""
+    verdicts = [None] * len(proposals)
+    judged = [rank for rank, p in enumerate(proposals)
+              if (p.get('replacement') or '').strip() and (p.get('passage') or '').strip()]
+    answered, error = not judged, None
+    for start in range(0, len(judged), JUDGE_BATCH):
+        batch, lines = judged[start:start + JUDGE_BATCH], []
+        for rank in batch:
+            item = proposals[rank]
+            at = int(item.get('at') or 0)
+            end = at + len(item['passage'])
+            around = (text[max(0, at - JUDGE_CONTEXT):at] + '⟦' + text[at:end] + '⟧'
+                      + text[end:end + JUDGE_CONTEXT])
+            pair = (item['passage'], item['replacement'])
+            one, two = pair if rank % 2 == 0 else pair[::-1]
+            lines.append(f"[{rank}] contexte : …{' '.join(around.split())}…\n"
+                         f"    version 1 : {' '.join(one.split())}\n"
+                         f"    version 2 : {' '.join(two.split())}")
+        messages = with_context([
+            {"role": "system", "content": (
+                "Deux lectures INDÉPENDANTES d'une même page (souvent manuscrite, parfois des notes "
+                "abrégées) diffèrent aux endroits numérotés. Tu ne vois pas la page : tu juges laquelle "
+                "des deux versions est la plus vraisemblable à cet endroit du texte — orthographe, "
+                "sens, accord, sigle ou nom cohérent avec le reste. Une abréviation peut être juste. "
+                "Si aucune ne l'emporte nettement, réponds \"?\". Réponds avec un JSON valide et rien "
+                "d'autre.")},
+            {"role": "user", "content": (
+                "Le passage en désaccord est entre ⟦ ⟧ dans le contexte de la première lecture.\n\n"
+                + '\n\n'.join(lines)
+                + '\n\nRetourne {"picks": [{"i": <numéro>, "pick": "1" | "2" | "?"}]}, un par '
+                  "numéro. Réponds UNIQUEMENT avec le JSON.")},
+        ], context)
+        data, failed = _json_answer(messages, 'judge_readings', model=model or None, provider=provider,
+                                    temperature=temperature, seed=seed, top_p=top_p)
+        error = failed or error
+        answered = answered or not failed
+        for pick in data.get('picks') or []:
+            if not isinstance(pick, dict):
+                continue
+            try:
+                rank = int(pick.get('i'))
+            except (TypeError, ValueError):
+                continue
+            choice = str(pick.get('pick') or '').strip()
+            if rank not in batch or choice not in ('1', '2'):
+                continue
+            second_shown = (choice == '2')
+            # Rang pair : version 1 = le passage ; rang impair : version 1 = le remplacement.
+            verdicts[rank] = second_shown if rank % 2 == 0 else not second_shown
+    if not answered:
+        raise RuntimeError(error or "Aucune réponse exploitable du modèle")
+    return verdicts
+
+
 def suggest_speaker_names(
     segments: list,
     language: str = 'fr',

@@ -6382,3 +6382,26 @@ n'a pas de Gemini mais Gemma 4 (31B, 26B-A4B) et Nemotron VL qui voient l'image,
 sans crédit ; Groq gratuit a un Qwen vision très bridé ; OpenAI, Mistral et l'inférence HF : pas
 d'usage gratuit utile. Aucun n'est mesuré ici : ces pages publiques peuvent y passer, celles de Fabien
 non sans son accord.
+
+**Qwen4, relu le même soir** (fil de l'assistant où Fabien demandait de l'installer ; installation
+remise par Fabien à l'arrivée d'un nouveau disque). Ce que le fil disait, confronté au code et au
+registre Ollama : « ~20 Go en Q4 » — FAUX, `qwen4:latest` = Q4_K_M = **34,4 Go** (`ollama_registry.
+size_gb`), que la garde aurait REFUSÉ (43,3 Go libres − 34,4 = 8,9 Go, sous la marge) ; la marge
+est de **10 Go** (`model_installer.DISK_MARGIN_GB`), pas 5 ; « MoE léger » : rapide (3B actifs par
+jeton, d'après son nom `35B-A3B`), mais tous ses poids se chargent — 34,4 Go dépassent les 24 Go de
+la carte (déchargement sur le processeur), et sa version bf16 pèse 105,9 Go, soit ~53B paramètres
+au poids (vision comprise, non instruit) ; Ollama le déclare `vision`, `tools`, `thinking` : il sert l'assistant ET la sonde
+vision, l'écarter comme multimodal était faux (l'assistant s'est repris). « La route n'offre pas de
+quantification pour un candidat Ollama » est VRAI dans le code (`prospector.install_options`, un
+hub autre que `hf` ne rend aucune option) — c'est un MANQUE de la route : le registre publie
+`q4_K_M`, `bf16` (105,9 Go) et `nvfp4` (cartes Blackwell seulement), et rien ne les montre. Pas de
+Q5–Q8 chez Ollama : une quantification plus haute passerait par un dépôt GGUF du Hub avec son
+projecteur (unsloth, ggml-org), que la prospection écarte pour une tâche `image-text-to-text` hors
+OCR (`HF_TASKS`, les modèles qui voient venant de la bibliothèque Ollama). Et la ligne proposée dit
+`text-generation` / `llm` pour un modèle qui voit.
+**Cause de la taille inventée, réparée** : `get_install_options` ne rendait que l'espace libre et la
+marge. Il rend désormais `pulls` quand il n'y a rien à choisir — ce que l'installation tirera, son
+poids (celui que la garde relira, `weight_for_spec`), l'espace restant et le verdict de la garde
+(`tests_install_recommendation`, contre-épreuve faite). ⏳ Restent, à décider : les étiquettes
+Ollama en options d'installation (avec poids et « tourne ici ») ; les dépôts GGUF + projecteur pour
+un modèle qui voit hors OCR.

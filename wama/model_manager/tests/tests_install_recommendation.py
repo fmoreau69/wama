@@ -359,6 +359,28 @@ class TheInstallRouteHoldsTheSameRuleTest(TestCase):
         mlx = next(o for o in out['options'] if o['ref'] == MLX)
         self.assertEqual(False, mlx['runnable'])
 
+    def test_without_a_choice_the_assistant_reads_what_will_be_pulled_and_the_guard_verdict(self):
+        """2026-12-05 (qwen4) : an Ollama proposal has no option — the answer gave the free space only,
+        and the assistant invented « ~20 Go » for 34.4 Go that the disk guard would have refused."""
+        from django.contrib.auth import get_user_model
+        from wama import tool_api
+        from wama.model_manager.services import ollama_registry
+        cand = AIModel.objects.create(
+            model_key='proposed:ollama:qwen4:latest', name='qwen4:latest', model_type='llm',
+            source='ollama', is_proposed=True, platform_ref='ollama:qwen4:latest',
+            extra_info={'prospect': {'spec': {'kind': 'ollama', 'ref': 'qwen4:latest'}}})
+        user = get_user_model().objects.create_superuser('install_pulls', password='x')
+        disk = {'free_gb': 43.3, 'drive': 'D:'}
+        for size, passes in ((34.44, False), (20.0, True)):
+            with patch.object(ollama_registry, 'size_gb', return_value=size) as asked, \
+                    patch('wama.common.services.system_monitor.SystemMonitor.get_disk_info', return_value=disk):
+                out = tool_api.get_install_options(user, cand.model_key)
+            asked.assert_called_with('qwen4', 'latest')
+            self.assertEqual({'ref': 'qwen4:latest', 'disk_gb': round(size, 1), 'left_gb': round(43.3 - size, 1),
+                              'passes': passes}, out['pulls'])
+        with patch.object(ollama_registry, 'size_gb', return_value=None):
+            self.assertNotIn('pulls', tool_api.get_install_options(user, cand.model_key), 'unknown is not guessed')
+
 
 class ThePagePreselectsTheServerRecommendationTest(SimpleTestCase):
 

@@ -14,6 +14,7 @@ What is held here, and why each point:
     the ▶ of its process ;
   * the language model a card designates is read by ONE common brick (`llm_utils.card_llm`).
 """
+import json
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -206,7 +207,7 @@ class SecondReadingTest(_Cards):
     def setUp(self):
         super().setUp()
         self.second = self.FIRST.replace('lundi', 'mardi')
-        self.keys = []
+        self.keys, self.judged, self.pick = [], [], '2'
 
         def engine(key, user=None, task=''):
             self.keys.append((key, task))
@@ -218,8 +219,30 @@ class SecondReadingTest(_Cards):
             return Reader()
         self._engine = engine
 
+    def _chat(self, messages, **kwargs):
+        if '"picks"' not in messages[-1]['content']:
+            return super()._chat(messages, **kwargs)
+        self.judged.append(kwargs.get('model'))           # the judge of the two readings
+        if not self.pick:
+            return None, 'the language model is down'
+        return json.dumps({'picks': [{'i': 0, 'pick': self.pick}]}), None
+
     def _read(self, **fields):
         return self._run(self._card(format_markdown=False, second_reading=True, **fields))
+
+    def test_the_language_model_of_the_card_sorts_the_disagreements_and_never_fails_the_reading(self):
+        """2026-12-05, Fabien's track C (`WAMA_QUALITE §0`) : what the judge keeps from the FIRST reading
+        is not proposed ; a judge that fails proposes everything and says so — the reading succeeds."""
+        from wama.common.services import text_proposals
+        for pick, shown, notices in (('2', 1, []), ('1', 0, []), ('', 1, ['judge_failed'])):
+            with self.subTest(pick=pick):
+                self.pick = pick
+                card = self._read(second_model='ollama:seer:4b', llm_model='ollama:judge:8b')
+                self.assertEqual(shown, len(text_proposals.rows(card)))
+                summary = process_runs.line(card, 'second_read').output_summary
+                self.assertEqual(notices, [n['key'] for n in summary.get('notices') or []])
+                self.assertEqual(JOB_SUCCESS, self._states(card)['second_read'])
+        self.assertEqual({'judge:8b'}, set(self.judged), "the card's language model judges")
 
     def test_what_the_two_readings_read_otherwise_becomes_proposals_and_the_text_stays(self):
         from wama.common.services import text_proposals

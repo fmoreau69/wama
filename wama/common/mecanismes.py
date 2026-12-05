@@ -1335,9 +1335,12 @@ MECHANISMS = (
                          "juge l'attend. Mesuré le 2026-09-19 : 0 consommateur, bench compris"),
     Mechanism('text_proposals', "Propositions sur un texte, passage par passage",
               "Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple signalement) et "
-              "pourquoi (2026-12-04). Trois producteurs : le contrôle de cohérence (tout le texte, par "
-              "tronçons), une seconde lecture indépendante (`changes`), une consigne donnée dans la page "
-              "(« raccourcis cette section »). La brique `text_proposals` d'une page d'édition les montre "
+              "pourquoi (2026-12-04). Quatre producteurs : le contrôle de cohérence (tout le texte, par "
+              "tronçons), une seconde lecture indépendante (`changes`, ses désaccords triés par le modèle "
+              "de langage de la card — `llm_utils.judge_readings`, 2026-12-05), une consigne donnée dans "
+              "la page (« raccourcis cette section »), et la PROPAGATION d'une correction enregistrée là "
+              "où le mot revient, dans le texte et dans les autres cards du lot (`propagate`, 2026-12-05). "
+              "La brique `text_proposals` d'une page d'édition les montre "
               "à côté du texte : accepter est un geste d'édition — annulable, enregistré dans la version "
               "corrigée, jamais dans le texte d'origine. Retrouvée par son passage quand le texte bouge "
               "(jumelle JS tenue égale par les tests) ; texte simple ou segments datés. Trois outils pour "

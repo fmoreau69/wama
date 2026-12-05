@@ -571,6 +571,20 @@ pas des décisions de Fabien.
   +5,5 points pour la borne de TOUTE correction aval — c'est celle des seules propositions de la
   seconde lecture ; le noir tient la perception pour le défaut dominant — la mesure ci-dessus dit
   l'inverse sur ce banc (10 % pas lus). Aucune piste n'est décidée : **décision de Fabien attendue**.
+  ✅ **Décidé le soir même** (Fabien : « Ok pour C puis la propagation au lot ») et livré :
+  **C, le juge** — `llm_utils.judge_readings` : le modèle de langage de la card lit chaque désaccord
+  dans son contexte (220 caractères de part et d'autre), SANS la page, et dit laquelle des deux
+  lectures est plausible ; l'ordre des deux versions alterne d'une proposition à l'autre (aucun côté
+  favorisé). Le process `second_read` du Reader ne propose plus ce que le juge garde de la PREMIÈRE
+  lecture ; un juge en panne propose tout et le dit (`judge_failed`). Mesuré sur les 77 pages
+  manuscrites (LightOnOCR puis chandra, gemma-4-31b par Albert, 2 008 désaccords) : retenus 203 dont
+  9 utiles, indécis 95 dont 0, écartés 1 710 dont 15 — tout accepter de ce que le juge retient fait
+  **0,494** (seul 0,474, tout 0,371, relecteur parfait 0,529) : 37 % du gain possible, et dix fois
+  moins de propositions à lire. ⚠ « Utile » = fait passer un test du banc : une borne basse, les tests
+  ne couvrent pas chaque mot. Les indécis restent proposés : `judge_readings` rend aussi « indécis »
+  pour un lot de désaccords auquel le modèle n'a pas répondu, et les écarter cacherait tout en
+  silence (coût mesuré : 0,492 au lieu de 0,494). deepseek-v4-flash en juge : mesure en cours.
+  **La propagation au lot** — `text_proposals.propagate`, `TRANSCRIBER_CORRECTION §8.6`.
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a

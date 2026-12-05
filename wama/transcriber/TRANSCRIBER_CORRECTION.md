@@ -553,6 +553,16 @@ brancher, et sa place est la même liste (source `second_reading`). Le Reader a 
 même jour : la page relue par un autre modèle, les désaccords proposés (process `second_read`). Pour
 la parole, il reste à jouer un second moteur et à ramener ses désaccords aux segments (`on_segments`).
 
+**Une correction se propose là où le mot revient** (2026-12-05, décision de Fabien sur l'avis du
+concile du même jour, `WAMA_QUALITE §0`) : enregistrer un texte où l'on a remplacé un mot — à la
+main ou en acceptant une proposition — propose ce remplacement plus loin dans le même texte et dans
+les autres cards du même lot (source `propagation`, « Corrigé ailleurs » ; `text_proposals.propagate`,
+appelé à l'enregistrement par `surface_views`). Rien n'est écrit et aucun lexique n'est gardé : la
+correction vit dans les propositions qu'elle a faites. Ne se propagent ni un ajout ou un retrait
+(où le reporter ?), ni un écart de casse, ni un mot outil (moins de quatre lettres, sans majuscule
+ni chiffre : « de » → « le » ne veut rien dire ailleurs) ; une proposition écartée sur une card n'y
+revient pas. Texte simple seulement : les segments datés (le transcriber) n'en reçoivent pas encore.
+
 ### 8.5 Protocole de mesure (cas de test à 4 fichiers)
 
 Jeu de test disponible : **audio source + transcription outil externe + transcription WAMA +

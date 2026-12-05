@@ -579,6 +579,34 @@ def _draw_second_reader(item, failed=()) -> str:
     return ''
 
 
+def _judged(item, first, found, ctx):
+    """Les désaccords des deux lectures passés au JUGE (2026-12-05, piste C de Fabien,
+    `llm_utils.judge_readings`) : le modèle de langage de la card lit chacun dans son contexte, sans
+    la page, et dit laquelle des deux lectures est plausible. Ceux où il garde la PREMIÈRE ne sont
+    pas proposés ; les autres le sont, leur raison dit ce qu'il en a pensé. Un juge en panne ne fait
+    pas échouer la relecture : tout est proposé, et une note le dit. Mesure : `WAMA_QUALITE §0`.
+    Rend `(propositions, suite du libellé, notes)`."""
+    if not found:
+        return found, '', []
+    from wama.common.utils.llm_utils import judge_readings
+    model, provider = _llm(item)
+    ctx.progress(95, "Le modèle de langage trie les désaccords")
+    try:
+        verdicts = judge_readings(first, found, model=model, provider=provider,
+                                  **sampling_of(item, 'llm_'))
+    except Exception as error:
+        logger.warning("[reader] juge des deux lectures en échec : %s", error)
+        return found, '', [{
+            'key': 'judge_failed', 'label': 'Désaccords non triés', 'icon': 'fa-scale-unbalanced',
+            'title': f"Le modèle de langage n'a pas pu trier les désaccords ({error}) : tous sont "
+                     "proposés, sans avis."}]
+    said = {True: 'plus plausible selon le modèle de langage', None: 'le modèle de langage ne tranche pas'}
+    kept = [dict(p, reason=f"{p['reason']} — {said[verdict]}")
+            for p, verdict in zip(found, verdicts) if verdict is not False]
+    dropped = len(found) - len(kept)
+    return kept, (f", {dropped} écarté(s) par le modèle de langage" if dropped else ''), []
+
+
 def _second_read(item, ctx):
     """Process `second_read` (optionnel) : la page relue par un AUTRE modèle, sans lui montrer la
     première lecture (il la garderait : réviser un texte ne corrige rien, mesuré le 2026-12-04) ; les
@@ -620,9 +648,11 @@ def _second_read(item, ctx):
                      "comparer les deux textes dans l'aperçu, ou choisir un autre modèle."}]
     else:
         found = text_proposals.changes(first, second, reason='Lu autrement par le second modèle')
+    found, judged, judge_notice = _judged(item, first, found, ctx)
+    notices = [*notices, *judge_notice]
     kept = text_proposals.replace(item, 'second_reading', found, model_key=key)
     return {'fields': {'second_text': second}, 'models': [key], 'notices': notices,
-            'label': f"{kept} passage(s) lu(s) autrement",
+            'label': f"{kept} passage(s) lu(s) autrement" + judged,
             'output_fingerprint': _fingerprint(second), 'eta': second_read_eta(item),
             'console_success': f"[Reader] ✓ Seconde lecture : {item.filename} — "
                                f"{kept} passage(s) à trancher dans « Corriger le texte »"}
