@@ -508,11 +508,11 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 ### Banc de comparaison
 
-Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
+Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (25) :
+- **API publique** (30) :
   - `models_for_task(task: str, *, installed_only: bool=True)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -534,6 +534,11 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `read_depth_reference(sample: str) -> dict` — Une référence « profondeur mesurée » : `format` (`dataset_formats.DEPTH_READERS`), `root`
   - `depth_errors(predicted, truth, valid, *, bands=DEPTH_BANDS_M, delta=DEPTH_DELTA) -> dict` — Les erreurs d'UNE carte contre la vérité, sur les pixels valides : par bande de distance
   - `median_scaled(predicted, truth, valid)` — La carte mise à l'échelle médiane de la vérité (la FORME seule) — ce qu'on peut attendre
+  - `ocr_scorer()` — Le module du correcteur publié — absent tant que sa librairie n'est pas installée par la route.
+  - `read_ocr_reference(sample: str) -> dict` — Une référence « tests par page » : `format` (`dataset_formats.OCR_READERS`), `root` (le dossier
+  - `score_page(scorer, tests: list, text: str) -> list` — `[(test, réussi)]` d'une page : ses tests, plus le test de page non vide que le banc ajoute à
+  - `ocr_scores(judged: list) -> dict` — Les parts de tests réussis : `all` (hors page non vide, la note du banc), par catégorie de
+  - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
   - `available_tasks() -> list` — Taches pour lesquelles un protocole existe — les autres restent a ecrire.
@@ -545,7 +550,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (22) :
+- **API publique** (29) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
@@ -567,6 +572,13 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `leaderboard_repos(cache: str='read')` — Les CLASSEMENTS comme source de DÉCOUVERTE (2026-10-10, demande de Fabien) :
   - `percentile_rank(value, population, key, direction: str='higher')` — Position de `valeur` dans la population de SON banc, en centiles (0-100), ou None.
   - `value_range(population, key)` — `[min, max]` des valeurs BRUTES d'une population (telles que la source les publie, sans
+  - `remembered_notes(old_meta, old_index, current: dict) -> dict` — L'historique d'une ligne après une synchro : l'ancien, prolongé des notes de l'ancienne méta
+  - `scale_lineage(scale: str) -> str` — Le CLASSEMENT d'une échelle, sans sa version : `aa_intelligence_index_v5` et
+  - `bridge_for(scale: str, value: float, direction: str, histories, populations=None, current=None)` — La note `value` d'une échelle RETIRÉE (`scale`) convertie vers une autre échelle, ESTIMÉE —
+  - `bridge_retired_notes(rows, populations, dry_run: bool=False, keep: bool=False) -> list` — Pose (ou retire) le PONT de chaque ligne de `rows` qui garde une note retirée — `[(clé,
+  - `is_retired(m) -> bool` — La note de ce modèle est-elle RETIRÉE du classement — plus aucune source ne la donne, que la
+  - `current_notes(pool) -> list` — `[(lecture, modèle)]` : ce que les étages INTER-ÉCHELLES du tirage comparent (2026-12-05,
+  - `current_note_views(pool) -> tuple` — `(lectures, ramener)` de `current_notes` : les lectures que comparent les étages inter-échelles,
   - `synchronize(dry_run: bool=False, include_proposed: bool=True, keys=None, cache: str='off')` — Apparie le catalogue (téléchargés + candidats de prospection `proposed:`) aux deux
 
 ### Cache HF scopé — dernier recours
@@ -2458,10 +2470,10 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `within_depth_span(doc: dict, span, *, sharp: bool=False) -> dict` — Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
   - `convert_depth_span(span, before: dict, after: dict, unit: str)` — La même plage dans l'autre UNITÉ, traduite PAR LES OBJETS (2026-12-01, décision (a) de
   - `position_of(doc: dict, det: dict)` — `(x, y)` du centre de `det`, en % de l'image du document — None sans géométrie ni taille.
-  - `reference_frame(doc: dict, at=None)` — L'index de l'IMAGE DE RÉFÉRENCE d'une sélection par position : l'image analysée la plus proche de
-  - `reference_positions(doc: dict, at=None, object_of: dict=None) -> dict` — `{clé d'objet: {'x', 'y', 'box', 'label'}}` — où est chaque objet sur l'image de référence
-  - `zone_reference(*spans)` — Le temps (secondes) de l'image où la zone a été définie — `at`, porté par la valeur d'une plage
-  - `within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict` — Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
+  - `reference_frame(doc: dict, time=None)` — L'index de l'IMAGE DE RÉFÉRENCE d'une sélection par position : l'image analysée la plus proche de
+  - `reference_positions(doc: dict, time=None, object_of: dict=None) -> dict` — `{clé d'objet: {'x', 'y', 'box', 'label'}}` — où est chaque objet sur l'image de référence
+  - `zone_reference(*spans)` — Le temps (secondes) de l'image où la zone a été définie — `time`, porté par la valeur d'une plage
+  - `within_zone(doc: dict, x_span=None, y_span=None, time=None) -> dict` — Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
   - `requested_targets(plan) -> tuple` — Ce qu'un plan du routeur (`detection_ensemble.route_concepts`) DEMANDE, par libellé
   - `within_request(doc: dict, plan=None, *, sharp: bool=False) -> dict` — Le document SANS les objets que la DEMANDE écarte (2026-11-25, `ROADMAP §17quater` B) — le
   - `objects_by_label(doc: dict, *, window: int=None) -> dict` — {libellé: nombre d'OBJETS} — ce que la card dit avoir trouvé (2026-11-19, Fabien : « voir
@@ -2554,7 +2566,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (196) :
+- **API publique** (198) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2576,6 +2588,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
+  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — what the "Briques UI" page shows under
+  - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
@@ -3326,7 +3340,7 @@ Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du v
 
 ### Axe de temps partagé (transport commun)
 
-L'AXE auquel les vues s'abonnent et que le magnéto pilote — jamais une vue (`WAMA_DATA_WORLD §5bis`) : lecture, pause, aller, sauts, vitesse signée, shuttle ; l'axe est la SEULE horloge (2026-11-02, Fabien : le modèle de BIND, fin du « média maître ») — les médias attachés, autant qu'il en faut, le SUIVENT, recalés par une vitesse à peine corrigée puis un repositionnement (seuils réglables), muets en arrière — sauf un média qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js` : le son décodé une fois, retourné, joué à la vitesse du recul ; 2026-11-18, Fabien : « je veux entendre le son à l'envers en lecture inversée […] tous les logiciels audiovisuels lisent l'audio à reculon ») : le lecteur audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas suit la cadence la plus fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), sinon le tempo réglé au champ ou en tapant le rythme ; une vue de l'axe (`wama-metronome.js`, clics programmés sur l'horloge du son), bouton sur tout transport, Maj+M ; clavier du magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une commande, un média que l'axe n'a pas tu n'est jamais relancé, `keys` rend le magnéto sans l'inscrire — pour une couche du clavier comme la visionneuse) ; le cam_analyzer reste à porter (matrice de parité). Le 2026-10-21 : le TRANSPORT commun montable partout (`wama-transport.js`), les règles des SEGMENTS sans DOM (`wama-segments.js`) et les PICS FINS d'un média au commun (`waveform.dense_peaks`, fichier dérivé au dossier caché comme la copie de lecture). Le même jour, REDÉCOUPAGE décidé par Fabien — quatre niveaux, aucun ne connaît les autres : l'axe (le temps), le transport (ses COMMANDES seulement), les VUES qui le regardent (la ligne de temps `wama-timeline.js` : onde fenêtrée et couches, bande de qualité, minimap, zoom, outil Bornes) et les OUTILS DE DOMAINE (l'écriture à la lecture, brique `playback_writing`) ; un « aller à » se dit aux abonnés (`seek(t, 'goto')`)
+L'AXE auquel les vues s'abonnent et que le magnéto pilote — jamais une vue (`WAMA_DATA_WORLD §5bis`) : lecture, pause, aller, sauts, vitesse signée, shuttle ; l'axe est la SEULE horloge (2026-11-02, Fabien : le modèle de BIND, fin du « média maître ») — les médias attachés, autant qu'il en faut, le SUIVENT, recalés par une vitesse à peine corrigée puis un repositionnement (seuils réglables), muets en arrière — sauf un média qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js` : le son décodé une fois, retourné, joué à la vitesse du recul ; 2026-11-18, Fabien : « je veux entendre le son à l'envers en lecture inversée […] tous les logiciels audiovisuels lisent l'audio à reculon ») : le lecteur audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas suit la cadence la plus fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), sinon le tempo réglé au champ ou en tapant le rythme ; une vue de l'axe (`wama-metronome.js`, clics programmés sur l'horloge du son), bouton sur tout transport, Maj+M ; les MESURES de ce qu'on entend (2026-12-05, « calé mesure par mesure » en lecture) — `measures` : les premiers temps, de rang écrit, d'une grille posée comme ENTENDUE par sa vue, sur lesquels une autre partition pose les siennes ; changer de lecture en garde la place musicale ; clavier du magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une commande, un média que l'axe n'a pas tu n'est jamais relancé, `keys` rend le magnéto sans l'inscrire — pour une couche du clavier comme la visionneuse) ; le cam_analyzer reste à porter (matrice de parité). Le 2026-10-21 : le TRANSPORT commun montable partout (`wama-transport.js`), les règles des SEGMENTS sans DOM (`wama-segments.js`) et les PICS FINS d'un média au commun (`waveform.dense_peaks`, fichier dérivé au dossier caché comme la copie de lecture). Le même jour, REDÉCOUPAGE décidé par Fabien — quatre niveaux, aucun ne connaît les autres : l'axe (le temps), le transport (ses COMMANDES seulement), les VUES qui le regardent (la ligne de temps `wama-timeline.js` : onde fenêtrée et couches, bande de qualité, minimap, zoom, outil Bornes) et les OUTILS DE DOMAINE (l'écriture à la lecture, brique `playback_writing`) ; un « aller à » se dit aux abonnés (`seek(t, 'goto')`)
 
 - **Domicile** : `wama/common/static/common/js/wama-axis.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 
@@ -3473,7 +3487,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (18) :
+- **API publique** (21) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
@@ -3488,6 +3502,9 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `page_interface(page: str, user=None) -> dict | None` — L'INTERFACE d'une page, telle que l'assistant la dit (`tool_api.get_page_interface`,
   - `app_pages(app: str) -> dict` — Les PAGES d'une app, telles qu'elle les déclare (2026-11-15, décision de Fabien pour la
   - `reset_layout(user, page: str) -> bool` — Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à celle qu'elle
+  - `arranged_pages(user) -> list` — Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
+  - `added_bricks(user) -> dict` — `{surface: [clés]}` des briques que `user` a AJOUTÉES, page par page — ce que confronte
+  - `reset_all_layouts(user) -> list` — « Tout rétablir » (marche ⑤) : chaque page que `user` a disposée reprend la disposition
   - `remove_brick(user, page: str, brick: str) -> dict` — RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
   - `add_brick(user, page: str, brick: str) -> dict` — POSE une brique sur la page `page` (ou la surface `<app>.<clé>`) pour `user` — le geste de la
   - `palette(page: str, user) -> dict | None` — La PALETTE des briques d'une page (2026-12-05, `WAMA_VOLETS §3-ter`, décision du 2026-12-01 :
@@ -4747,10 +4764,11 @@ Réglages durables en base (UserAppSetting, cache devant) ; réglages du VOLET d
 
 - **Domicile** : `wama/common/utils/user_settings.py`
 - **Module** : WAMA Common — Réglages UTILISATEUR par app, DURABLES en base (cache en lecture devant).
-- **API publique** (16) :
+- **API publique** (17) :
   - `get_user_app_settings(user, app, defaults)` — Retourne le dict complet des réglages de ``user`` pour ``app``.
   - `get_user_app_setting(user, app, name, default=None)` — Lecture d'UN réglage.
   - `remembered_setting(user, app, name, default=None, domain=None)` — UN réglage retenu du volet, lu par son NOM — pour qui n'a pas le schéma en main (le curseur
+  - `posed_settings(user, *, name=None, prefix=None) -> list` — Les réglages que ``user`` a POSÉS sous le nom ``name`` (ou dont le nom commence par
   - `clear_user_app_settings(user, app, names)` — Retire les réglages `names` de ``user`` pour ``app`` : ils reprennent le défaut que
   - `remembered_values(user, app, params, *, key=None, extra=None, domain=None) -> dict` — {réglage: valeur} que ``user`` a POSÉS au volet de ``app`` — rien d'autre (aucun défaut).
   - `check_posted(user, app, params, post, *, key=None, extra=None, domain=None, context=None, inputs=None) -> None` — Lève `SettingsRefused` si ce qu'un volet ou un dépôt POSTE porte une valeur que le schéma ne
@@ -5191,7 +5209,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (196) :
+- **API publique** (198) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5213,6 +5231,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
+  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — what the "Briques UI" page shows under
+  - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
