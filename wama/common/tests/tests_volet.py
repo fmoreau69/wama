@@ -732,6 +732,97 @@ class PanelBricksTest(TestCase):
         self.assertEqual([second], get_page_interface(self.account, app_page)['removed'])
         reset_page_layout(self.account, app_page)
 
+    def _placeable(self):
+        """`(page, brick)` — the first surface that can carry a brick it does not have."""
+        from wama.common.surfaces import BRICKS, SURFACES, load_all
+        load_all()
+        return next((page, key) for page, found in SURFACES.items() for key in BRICKS
+                    if not found.fit(key)[1])
+
+    def test_an_account_lists_the_pages_it_arranged_and_puts_them_back(self):
+        """2026-12-05 (`WAMA_VOLETS §3-ter` step ⑤) — the pages an account has arranged, read where
+        their layouts are kept: what it added and removed there, named by the registry; one page
+        or all of them put back, from the bricks page and by the assistant. Another account's
+        layouts are never listed nor touched."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.surfaces import BRICKS, SURFACES
+        from wama.common.utils.volet import arranged_pages, declaration, layout_of
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, list_page_layouts,
+                                   remove_page_brick, reset_all_page_layouts)
+        self.assertEqual([], arranged_pages(self.account))
+        page, key = self._placeable()
+        app_page = sorted(APP_CATALOG)[0]
+        first = declaration(app_page).slots[0]
+        add_page_brick(self.account, page, key)
+        remove_page_brick(self.account, app_page, first.id)
+        other = get_user_model().objects.create_user('arranged-other', password='x')
+        remove_page_brick(other, app_page, first.id)
+        rows = {row['page']: row for row in arranged_pages(self.account)}
+        self.assertEqual({page, app_page}, set(rows))
+        self.assertEqual(([BRICKS[key].name], []), (rows[page]['added'], rows[page]['removed']))
+        self.assertEqual('surface', rows[page]['kind'])
+        self.assertIn(SURFACES[page].label, rows[page]['label'])
+        self.assertEqual(1, len(rows[app_page]['removed']))
+        self.assertEqual(reverse(APP_CATALOG[app_page]['url_name']), rows[app_page]['url'])
+        self.assertIs(TOOL_REGISTRY['list_page_layouts'], list_page_layouts)
+        self.assertEqual({page, app_page}, {p['page'] for p in list_page_layouts(self.account)['pages']})
+
+        shown = self.client.get(reverse('common:ui_bricks_catalog')).content.decode()
+        for listed in (page, app_page):
+            self.assertIn(f'data-arranged-page="{listed}"', shown)
+        back = self.client.post(reverse('common:brick_layouts_reset'), {'page': app_page})
+        self.assertEqual(302, back.status_code)
+        self.assertEqual([], layout_of(self.account, app_page)['removed'])
+        self.assertEqual([page], [row['page'] for row in arranged_pages(self.account)])
+        self.assertEqual(404, self.client.post(reverse('common:brick_layouts_reset'),
+                                               {'page': '9-no'}).status_code)
+        self.assertIs(TOOL_REGISTRY['reset_all_page_layouts'], reset_all_page_layouts)
+        self.assertEqual([page], reset_all_page_layouts(self.account)['pages'])
+        self.assertEqual([], arranged_pages(self.account))
+        self.assertIn('Aucune page disposée', self.client.get(reverse('common:ui_bricks_catalog')).content.decode())
+        self.client.post(reverse('common:brick_layouts_reset'), {'all': '1'})
+        self.assertEqual([app_page], [row['page'] for row in arranged_pages(other)], 'not touched')
+
+    def test_the_keys_of_an_account_are_judged_with_the_bricks_it_added(self):
+        """2026-12-05 (step ⑤, the rest of the revérification) — a key the account gives to an
+        action, on a page where it ADDED a brick: adding judges the account's keys (`Surface.fit`),
+        and a key set AFTER the brick was added is reported on that page (`account_conflicts`).
+        No brick of the registry that a page can receive takes a page key today (the timeline's
+        is tied to an option an added slot never has): a probe brick, registered for the test,
+        takes one."""
+        from unittest import mock
+
+        from wama.common.surfaces import BRICKS, SURFACES, Shortcut, UIBrick, load_all
+        from wama.common.utils.user_keys import account_conflicts, save_user_keys, user_keymap
+        from wama.tool_api import add_page_brick
+        load_all()
+        probe = UIBrick(key='probe_keys', name='Sonde', description='Une action à une touche.',
+                        fits_edits=True, size=(6, 2),
+                        shortcuts=(Shortcut(('KeyJ',), 'sonder', scope='page', names=('probe',)),))
+        with mock.patch.dict(BRICKS, {probe.key: probe}):
+            case = next(((page, found, sorted(taken)[0]) for page, found in SURFACES.items()
+                         if not found.fit(probe.key)[1]
+                         for taken in [{k for s in found.slots if s.brick in BRICKS
+                                        for sc in found.shortcuts_of(s.brick)
+                                        if sc.scope == 'page' and not sc.follows and not sc.option
+                                        for k in sc.keys} - {'KeyJ'}] if taken), None)
+            self.assertTrue(case, 'no page that edits and takes a page key')
+            page, found, clash = case
+            mine = {probe.key: {'probe': [clash]}}
+            self.assertIn('touche', found.fit(probe.key, (), mine)[1])
+            self.assertEqual([f'added-{probe.key}'], add_page_brick(self.account, page, probe.key).get('placed'))
+            self.assertEqual([], save_user_keys(self.account, probe.key, {'probe': [clash]}))
+            keys = user_keymap(self.account)
+            self.assertEqual(mine, keys)
+            said = [p for p in account_conflicts(keys, self.account).get(probe.key, {}).get(clash, [])
+                    if found.label in p]
+            self.assertTrue(said, account_conflicts(keys, self.account))
+            self.assertFalse(account_conflicts(keys).get(probe.key),
+                             'without the account, the page is read as it declares itself')
+
     def test_the_palette_sorts_the_bricks_from_the_registry_and_the_page(self):
         """`WamaBrickPalette.groups` in V8, on the SERVED file: no list of its own."""
         import json

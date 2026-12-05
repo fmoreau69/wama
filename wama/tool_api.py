@@ -677,7 +677,7 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
     if problems:
         return {'error': 'Touches refusées : ' + ' ; '.join(problems)}
     kept = user_keymap(user)
-    conflicts = [f'{key} — {said}' for key, phrases in account_conflicts(kept).get(brick, {}).items()
+    conflicts = [f'{key} — {said}' for key, phrases in account_conflicts(kept, user).get(brick, {}).items()
                  for said in phrases]
     return {'brick': brick, 'keys': kept.get(brick, {}), 'conflicts': conflicts,
             'message': ("Touches par défaut rétablies pour cette brique." if not action
@@ -704,6 +704,47 @@ def reset_page_layout(user, page: str) -> dict:
     if not reset_layout(user, page):
         return {'error': f"Page inconnue : « {page} »."}
     return {'page': page, 'message': "Disposition remise par défaut — rechargez la page pour la voir."}
+
+
+@tool_effect(READ)
+def list_page_layouts(user) -> dict:
+    """
+    List the pages whose layout this user has arranged — what the "Briques UI" page shows under
+    "Mes pages disposées": for each page, the bricks the user added and removed there. A page not
+    listed keeps the layout it declares.
+
+    Returns:
+        {"pages": [{"page", "kind": "page"|"surface", "label", "added": [names], "removed": [names]}],
+        "message"} or {"error"}.
+    """
+    # La brique COMMUNE (`common/utils/volet.arranged_pages`) : ce que la page des briques lit.
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.utils.volet import arranged_pages
+    pages = [{k: row[k] for k in ('page', 'kind', 'label', 'added', 'removed')}
+             for row in arranged_pages(user)]
+    return {'pages': pages,
+            'message': (f"{len(pages)} page(s) disposée(s)." if pages
+                        else "Aucune page disposée : chacune garde la disposition qu'elle déclare.")}
+
+
+@tool_effect(WRITE, approval='Rétablir toutes les pages disposées')
+def reset_all_page_layouts(user) -> dict:
+    """
+    Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
+    "Briques UI" page. The bricks the user added go, the removed ones come back, places and sizes
+    are forgotten; nothing else changes (keyboard keys stay). For one page, use reset_page_layout.
+
+    Returns:
+        {"pages": [page keys put back], "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    from wama.common.utils.volet import reset_all_layouts
+    pages = reset_all_layouts(user)
+    return {'pages': pages,
+            'message': (f"{len(pages)} page(s) remise(s) par défaut — rechargez-les pour les voir."
+                        if pages else "Aucune page disposée : rien à rétablir.")}
 
 
 @tool_effect(WRITE)
@@ -7434,6 +7475,9 @@ TOOL_REGISTRY = {
     # la disposition, lus au registre des briques — et remettre SA disposition par défaut.
     'get_page_interface':     get_page_interface,
     'reset_page_layout':      reset_page_layout,
+    # Les pages qu'un compte a disposées, et toutes les rétablir (2026-12-05, marche ⑤).
+    'list_page_layouts':      list_page_layouts,
+    'reset_all_page_layouts': reset_all_page_layouts,
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
@@ -7478,6 +7522,8 @@ TOOL_APP_OVERRIDE = {
     # disposition est une préférence de LECTURE) ; refus des non-identifiés dans les corps.
     'get_page_interface':  None,
     'reset_page_layout':   None,
+    'list_page_layouts':   None,
+    'reset_all_page_layouts': None,
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'set_brick_keys':      None,

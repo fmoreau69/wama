@@ -1369,8 +1369,22 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   contre-épreuve : glisser natif neutralisé → rouge sur ce geste), `common.surface_stack` 22/22 inchangé —
   joués depuis un arbre de HEAD, le modèle de l'anonymizer de l'arbre portant une migration non jouée d'une
   autre session.
-  ⏳ **Marches suivantes** : ⑤ la gestion par compte (ses pages disposées, tout rétablir ; et une touche
-  réglée APRÈS l'ajout d'une brique, ci-dessus) ; puis la page vierge.
+  ✅ **Marche ⑤ — la gestion par compte (2026-12-05, la nuit)**. La page des briques, où chacun règle déjà
+  ses touches, dit aussi **« Mes pages disposées »** : chaque page dont le compte garde une disposition,
+  volet d'une page ou page d'édition, avec ce qu'il y a ajouté (+) et retiré (−), « Rétablir » (le geste de
+  « Par défaut ») et **« Tout rétablir »** (route `common:brick_layouts_reset`, un formulaire). La liste se
+  lit où les dispositions se gardent (`volet.arranged_pages`, par `user_settings.posed_settings` et
+  `layout_home`), jamais d'une seconde liste ; les touches ne bougent pas. L'assistant fait de même :
+  `list_page_layouts`, `reset_all_page_layouts` (sur accord : rien ne se défait). Et le reste de la
+  revérification : l'AJOUT d'une brique juge les touches du compte (`Surface.fit(keys=)`, la palette et
+  `add_page_brick`), et une touche réglée APRÈS l'ajout se dit en conflit sur la page où la brique est
+  ajoutée (`user_keys.account_conflicts(user=)`, `volet.added_bricks`). Mesuré : aucune brique que
+  reçoit une page ne prend aujourd'hui de touche de page (celle de la ligne de temps suit une option qu'un
+  emplacement ajouté n'a pas) — le test s'appuie sur une brique-sonde inscrite le temps du test. Gardes :
+  `PanelBricksTest.test_an_account_lists_the_pages_it_arranged_and_puts_them_back` et
+  `…test_the_keys_of_an_account_are_judged_with_the_bricks_it_added` (contre-épreuves : touches du compte
+  ôtées de `fit`, briques ajoutées ôtées des conflits, rétablissement neutralisé → trois rouges).
+  ⏳ **Ensuite** : la page vierge.
 - 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
   utilisateur peut ajuster son interface, on peut imaginer beaucoup de templates possibles […] ce qui manque
   ce n'est pas justement un système de presets de template qui suive les niveaux. Un niveau système + unité,
@@ -1416,6 +1430,12 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   écarté par cette phrase ; la session « Anonymizer : édition vidéo et audio » reprend la recette des calques.
   ⚠ Ne pas confondre avec les **calques d'une composition** (`ROUTE §10.7`, décisions du 2026-12-01) : là, un
   calque est une CARD d'un lot composé (média ou effet), pas un affichage.
+  ✅ **Les deux mots, décidés le même soir (Fabien : « Ok pour calque et surcouche »)** — le critère : *cela
+  change-t-il le fichier exporté ?* Oui → un **calque** (une card d'une composition : média, partie d'image,
+  effet ; il entre dans le résultat). Non → une **surcouche** (ce qu'un lecteur dessine par-dessus le média pour
+  le regarder : zones, libellés, confiance, pistes, mesures ; jamais dans le résultat). Des boîtes INCRUSTÉES
+  dans la vidéo exportée sont un effet, donc un calque. Le troisième objet se dit donc **profil de
+  surcouches** ; « calques d'overlay », ci-dessus, est le mot de la décision, gardé tel quel.
 - 💡 **CE QU'UN LECTEUR MONTRE par-dessus l'image — idée de Fabien, 2026-12-05, rien de construit.** *« Il serait bien
   de pouvoir configurer un overlay sur les players image/vidéo […] ça crée un 3ème type de presets […] ça doit être un
   preset lié aux briques UI qui affiche de l'image. »*

@@ -97,6 +97,19 @@ def remembered_setting(user, app, name, default=None, domain=None):
     return next((posed[k] for k in keys if k in posed), default)
 
 
+def posed_settings(user, *, name=None, prefix=None) -> list:
+    """Les réglages que ``user`` a POSÉS sous le nom ``name`` (ou dont le nom commence par
+    ``prefix``), toutes apps confondues : ``[(app, nom, valeur)]``. Pour qui doit dire ce qu'un
+    compte a réglé page par page (ses dispositions, `volet.arranged_pages`) ; la base seule, le
+    cache n'en étant qu'une copie. [] pour un compte sans identifiant."""
+    if not _durable(user) or not (name or prefix):
+        return []
+    from wama.common.models import UserAppSetting
+    rows = UserAppSetting.objects.filter(user=user)
+    rows = rows.filter(name=name) if name else rows.filter(name__startswith=prefix)
+    return list(rows.order_by('app', 'name').values_list('app', 'name', 'value'))
+
+
 def clear_user_app_settings(user, app, names):
     """Retire les réglages `names` de ``user`` pour ``app`` : ils reprennent le défaut que
     l'app déclare. C'est la RÉINITIALISATION — écrire les défauts à la place les figerait, et

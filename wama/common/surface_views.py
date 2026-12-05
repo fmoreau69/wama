@@ -119,9 +119,14 @@ def _settings_of(found, item) -> dict:
     return {'schema': schema, 'values': values}
 
 
+#: Le préfixe du réglage qui garde la disposition d'une surface (`_layout_setting`) — lu aussi par
+#: qui dresse les pages qu'un compte a disposées (`volet.arranged_pages`).
+LAYOUT_SETTING_PREFIX = 'surface_layout.'
+
+
 def _layout_setting(found) -> str:
     """Le nom du réglage utilisateur (`UserAppSetting`, app de la surface) qui garde sa disposition."""
-    return f'surface_layout.{found.key}'
+    return f'{LAYOUT_SETTING_PREFIX}{found.key}'
 
 
 def _layout_of(found, user) -> dict:

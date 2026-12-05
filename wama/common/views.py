@@ -1080,10 +1080,14 @@ def ui_bricks_view(request):
     from .surfaces import resolve_shortcuts
     from .utils import user_keys
     account_keys = user_keys.user_keymap(request.user)
-    key_settings = None
+    key_settings = arranged = None
     if request.user.is_authenticated:
         key_settings = {'url': reverse('common:brick_keys'),
                         'bricks': user_keys.key_settings(request.user)}
+        # Les pages que CE compte a disposées, et les rétablir (2026-12-05, marche ⑤) : à côté de
+        # ses touches, l'autre réglage de ses briques.
+        from .utils.volet import arranged_pages
+        arranged = arranged_pages(request.user)
 
     mechanism_names = {m.key: m.name for m in MECHANISMS}
     bricks = []
@@ -1117,6 +1121,7 @@ def ui_bricks_view(request):
     return render(request, 'common/ui_bricks.html', {
         'bricks': bricks,
         'key_settings': key_settings,
+        'arranged': arranged,
         'surfaces_count': len(SURFACES),
         'page_count': sum(1 for b in bricks if b['page']),
         'unused_count': sum(1 for b in bricks if not b['page'] and not b['surfaces']),

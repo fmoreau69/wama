@@ -48,22 +48,28 @@ def user_keymap(user) -> dict:
     return found
 
 
-def account_conflicts(account_keys) -> dict:
+def account_conflicts(account_keys, user=None) -> dict:
     """Les conflits que le réglage d'un compte CRÉE : `{brique: {touche: [phrase]}}` — une touche
     que deux briques d'une même page prennent (`surfaces.key_conflicts`), cherchée sur chaque
     surface déclarée et sur les briques de page (toutes présentes sur une page d'app). Les deux
     briques sont nommées : corriger l'une ou l'autre lève le conflit. {} sans réglage — les
-    pages déclarées n'ont aucun conflit (tenu par `BrickShortcutsTest`)."""
+    pages déclarées n'ont aucun conflit (tenu par `BrickShortcutsTest`). `user` : une surface se
+    lit telle que CE compte l'a composée, avec les briques qu'il y a ajoutées (2026-12-05, marche ⑤
+    — une touche réglée APRÈS l'ajout d'une brique ; l'ajout, lui, juge déjà ses touches,
+    `Surface.fit`)."""
     if not account_keys:
         return {}
     from types import SimpleNamespace
 
     from wama.common.app_registry import app_identity
     from wama.common.surfaces import BRICKS, SURFACES, key_conflicts, load_all
+    from wama.common.utils.volet import added_bricks
     load_all()
+    added = added_bricks(user) if user is not None else {}
     pages = [("les pages d'application",
               [SimpleNamespace(brick=key, options={}) for key, b in BRICKS.items() if b.is_page])]
-    pages += [(f"{app_identity(s.app)['label']} · {s.label}", s.slots) for s in SURFACES.values()]
+    pages += [(f"{app_identity(s.app)['label']} · {s.label}", s.with_added(added.get(s.id)).slots)
+              for s in SURFACES.values()]
     found = {}
     for where, slots in pages:
         for key, first, second in key_conflicts(slots, account_keys):
@@ -97,7 +103,7 @@ def key_settings(user) -> dict:
     """Ce que la page des briques donne à son module (`wama-key-settings.js`) : par brique
     réglable, ses lignes (conflits dits) et ce que le compte a posé."""
     account_keys = user_keymap(user)
-    conflicts = account_conflicts(account_keys)
+    conflicts = account_conflicts(account_keys, user)
     return {key: {'rows': key_rows(key, account_keys, conflicts),
                   'keys': account_keys.get(key, {})} for key in remappable_bricks()}
 

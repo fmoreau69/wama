@@ -6,6 +6,8 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
   hint    POST  /common/panel/hint/              la bulle du premier passage a été montrée
   palette GET   /common/bricks/palette/<page>/   les briques du registre, et ce que la page peut en
                                                  porter (2026-12-05) — page d'app ou surface
+  reset   POST  /common/bricks/layouts/reset/    rétablir UNE page disposée (`page`) ou toutes
+                                                 (`all`), depuis la page des briques (marche ⑤)
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import json
 
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, JsonResponse
+from django.shortcuts import redirect
 from django.views.decorators.http import require_GET, require_POST
 
 
@@ -44,6 +47,22 @@ def panel_layout(request, page: str):
         return JsonResponse({'error': str(error)}, status=400)
     save_user_app_settings(request.user, page, {LAYOUT_SETTING: layout})
     return JsonResponse({'ok': True, 'layout': layout})
+
+
+@login_required
+@require_POST
+def brick_layouts_reset(request):
+    """Rétablir les pages qu'un compte a disposées (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) :
+    `page` — une page ou une surface, le geste de « Par défaut » —, ou `all` — toutes. Un
+    formulaire de la page des briques ; on y revient, à la liste."""
+    from django.urls import reverse
+
+    from wama.common.utils.volet import reset_all_layouts, reset_layout
+    if request.POST.get('all'):
+        reset_all_layouts(request.user)
+    elif not reset_layout(request.user, request.POST.get('page', '')):
+        raise Http404('page inconnue')
+    return redirect(reverse('common:ui_bricks_catalog') + '#arranged-pages')
 
 
 @login_required

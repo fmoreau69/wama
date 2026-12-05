@@ -38,6 +38,8 @@
   /* Une touche que deux briques d'une même page prennent : cernée, et dite sous la ligne. */
   kbd.is-conflict    { outline: 2px solid var(--wama-cat-missing); }
   .wama-key-conflict { color: var(--wama-cat-missing); font-size: .78rem; margin-top: .25rem; }
+  /* Une page disposée : son nom, ce qui y est ajouté (+) ou retiré (−), « Rétablir » à droite. */
+  [data-arranged-page] { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; }
 </style>
 {% endblock %}
 
@@ -79,6 +81,35 @@
        lisent ce que <b>l'app déclare</b> (ses ports, sa fiche de détail, son pipeline), et les apps
        qui les montent sont celles que la grille de conformité mesure.</p>
   </div>
+
+  {% comment %}Les pages que CE compte a disposées (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — lues
+  où elles se gardent (`volet.arranged_pages`) : ce qu'il y a ajouté et retiré, « Rétablir » une page
+  (le geste de « Par défaut ») ou toutes. Sans compte, rien ; sans page disposée, une phrase.{% endcomment %}
+  {% if arranged is not None %}
+  <section class="wama-cat-hero" id="arranged-pages">
+    <h3>Mes pages disposées</h3>
+    {% if arranged %}
+    <form method="post" action="{% url 'common:brick_layouts_reset' %}">
+      {% csrf_token %}
+      <ul class="list-unstyled mb-2">
+        {% for row in arranged %}
+        <li class="ub-row" data-arranged-page="{{ row.page }}">
+          <b>{% if row.url %}<a href="{{ row.url }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}</b>
+          {% for name in row.added %}<span class="ub-chip ub-emit" title="ajoutée">+ {{ name }}</span>{% endfor %}
+          {% for name in row.removed %}<span class="ub-chip" title="retirée">− {{ name }}</span>{% endfor %}
+          {% if not row.added and not row.removed %}<span class="ub-chip">places et tailles</span>{% endif %}
+          <button type="submit" name="page" value="{{ row.page }}" class="btn btn-sm btn-outline-secondary ms-auto">Rétablir</button>
+        </li>
+        {% endfor %}
+      </ul>
+      <button type="submit" name="all" value="1" class="btn btn-sm btn-outline-secondary">Tout rétablir</button>
+    </form>
+    {% else %}
+    <p class="mb-0">Aucune page disposée : chacune garde la disposition qu'elle déclare. Le cadenas
+       de l'en-tête rend celle d'une page modifiable.</p>
+    {% endif %}
+  </section>
+  {% endif %}
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (brique, nature lue, app, mécanisme…)' %}
 

@@ -7676,8 +7676,10 @@ ci-dessous).
 pas mélanger des presets de formats de sortie, de conversion et des presets de templates »* — l'interface d'une
 app (ses briques, ses onglets, ses volets) est un second objet, choisi ailleurs, et DANS cette interface on change
 de profil de réglages (`WAMA_VOLETS §3-ter`, préréglages de page). Précisé le soir même : un troisième objet, les
-**calques d'overlay** (ce qu'une brique d'image ou de vidéo dessine par-dessus le média), *« Il y a les réglages,
-les calques d'overlay et les interfaces d'applications. »*
+**surcouches** (ce qu'une brique d'image ou de vidéo dessine par-dessus le média, jamais dans le résultat), *« Il y
+a les réglages, les calques d'overlay et les interfaces d'applications. »* — nommées « surcouches » le même soir
+(Fabien : « Ok pour calque et surcouche ») : un **calque** entre dans le fichier exporté (une card d'une
+composition), une **surcouche** jamais (`WAMA_VOLETS §3-ter`).
 
 **Ce qui a été construit puis RETIRÉ le 2026-09-26.** Un modèle commun `SettingsProfile`
 (système en code, utilisateur en base) avec une fabrique de vues, adopté par le converter et le
@@ -10103,9 +10105,10 @@ formats et qualités.
   de page par niveaux en `WAMA_VOLETS §3-ter` — ~~décisions de Fabien attendues~~ **décidé le 2026-12-05** :
   frontière par le BUT ; premier essai = texte, vitesse à la main, menée par un média ou par les mouvements de la
   bouche, caméra ; l'INTERFACE d'une app (briques, onglets, volets, esthétique, adresse d'une app publiée) est un
-  objet À PART des profils de réglages (§22.5), son nom et son niveau restent ouverts ; les calques d'overlay en
-  sont un troisième (session « Anonymizer : édition vidéo et audio »). La palette des briques, qui
-  devait venir avant, est livrée le même jour (`WAMA_VOLETS §3-ter`, marches ② et ③).
+  objet À PART des profils de réglages (§22.5), son nom et son niveau restent ouverts ; les surcouches (ce qu'un
+  lecteur dessine par-dessus le média) en sont un troisième (session « Anonymizer : édition vidéo et audio »). La
+  palette des briques, qui devait venir avant, est livrée le même jour (`WAMA_VOLETS §3-ter`, marches ② à ⑤ :
+  remettre, ajouter, dans sa propre fenêtre, et les pages disposées d'un compte à rétablir). Reste la page vierge.
 
 ---
 

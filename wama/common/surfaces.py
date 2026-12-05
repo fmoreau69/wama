@@ -865,11 +865,13 @@ class Surface:
                 found[role] = nature
         return found
 
-    def fit(self, key: str, beside=()) -> tuple:
+    def fit(self, key: str, beside=(), keys=None) -> tuple:
         """La brique `key` peut-elle se poser sur cette page, qui ne la déclare pas ? `(options, '')`
         — les options de son emplacement, tirées de ce que la page DÉCLARE, jamais de la page
         ouverte — ou `(None, raison)`, dite telle quelle par la palette et par l'assistant.
-        `beside` : les emplacements déjà ajoutés par le compte, dont les touches comptent aussi."""
+        `beside` : les emplacements déjà ajoutés par le compte, dont les touches comptent aussi ;
+        `keys` : les touches que le compte a réglées (`user_keys.user_keymap`), lues comme la page
+        les résoudra pour lui — sans elles, celles des déclarations."""
         brick = BRICKS.get(key)
         if brick is None:
             return None, "Brique inconnue."
@@ -892,7 +894,7 @@ class Surface:
         else:
             return None, "Ne s'ajoute pas seule : il lui faut des réglages que cette page ne donne pas."
         placed = [*self.slots, *beside, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 1, options)]
-        clash = next((c for c in key_conflicts(placed) if key in c[1:]), None)
+        clash = next((c for c in key_conflicts(placed, keys) if key in c[1:]), None)
         if clash:
             return None, f"Prend une touche déjà prise sur cette page ({key_label(clash[0])})."
         return options, ''
@@ -1572,7 +1574,10 @@ register_brick(UIBrick(
                 "l'emplacement choisit, sinon le dernier choix du lecteur) : une seule portée à sa "
                 "taille, un trait de tête de lecture que la partition garde au tiers de la largeur en "
                 "glissant sous lui (`WamaFollow.along`) — deux vues l'une au-dessus de l'autre sur un "
-                "même axe s'y lisent alignées sur le temps (la comparaison de deux versions).",
+                "même axe s'y lisent alignées sur le temps (la comparaison de deux versions). CALÉE "
+                "MESURE PAR MESURE (2026-12-05) : une partition que rien ne cale sur ce qu'on écoute "
+                "pose sa mesure n où tombe la mesure n d'une autre vue de l'axe qui l'est "
+                "(`axis.measures`) ; changer de lecture garde la place musicale.",
     script='common/js/surfaces/brick-score-view.js',
     requires=('vendors/abcjs-6.4.4/abcjs-basic-min.js', 'common/js/wama-axis.js',
               'common/js/wama-score.js',

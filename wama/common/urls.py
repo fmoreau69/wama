@@ -77,6 +77,7 @@ urlpatterns = [
     path('bricks/palette/<str:page>/', panel_views.brick_palette, name='brick_palette'),
     path('panel/hint/', panel_views.page_hint_seen, name='page_hint'),
     path('bricks/keys/', panel_views.brick_keys, name='brick_keys'),
+    path('bricks/layouts/reset/', panel_views.brick_layouts_reset, name='brick_layouts_reset'),
 
     # Enrichissement de prompt à la demande (✨) — générique {prompt, app, domain}, cf. WAMA_LLM.md §Skills
     path('api/enrich-prompt/', views.api_enrich_prompt, name='enrich_prompt'),
