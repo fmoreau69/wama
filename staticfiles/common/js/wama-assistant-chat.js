@@ -540,18 +540,15 @@
       });
       wrap.appendChild(copy);
     }
-    // « Écouter » : un geste EXPLICITE, donc il lit même quand la voix est coupée.
-    if (this.full && role === 'assistant') {
+    // « Écouter » : le geste commun de la voix (`bindListenButton`) — lu même quand la voix est
+    // coupée ; pendant sa lecture, le bouton l'arrête, puis la relance du début.
+    var voice = global.WamaAssistantVoice;
+    if (this.full && role === 'assistant' && voice && voice.bindListenButton) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-sm btn-link text-secondary p-0 ms-1 align-top';
-      btn.title = 'Écouter';
-      btn.innerHTML = '<i class="fas fa-volume-up" style="font-size:.8em"></i>';
-      btn.addEventListener('click', function () {
-        if (global.WamaAssistantVoice) {
-          global.WamaAssistantVoice.speak(self.textOf(bubble), { force: true });
-        }
-      });
+      btn.innerHTML = '<i class="fas fa-volume-up" style="font-size:.8em" aria-hidden="true"></i>';
+      voice.bindListenButton(btn, function () { return self.textOf(bubble); });
       wrap.appendChild(btn);
     }
     return wrap;

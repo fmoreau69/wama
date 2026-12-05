@@ -780,6 +780,84 @@ class VoiceAsksForTheStreamTest(SimpleTestCase):
         self.assertEqual(0, ctx.eval("created.length"))
 
 
+class ListenButtonTest(SimpleTestCase):
+    """« Écouter » un texte (`bindListenButton`, 2026-12-05 — Fabien : « un 2ᵉ clic stoppe la
+    lecture du paragraphe, et un nouveau clic relance la lecture » ; le 2ᵉ clic la relançait du
+    début). Le geste commun des boutons de lecture : sous un message de l'assistant et sur une face
+    texte de la preview commune."""
+
+    BUTTONS = r"""
+        function makeButton() {
+          var icon = { cls: { 'fa-volume-up': true },
+                       classList: { toggle: function (c, on) { icon.cls[c] = !!on; } } };
+          var span = { textContent: 'Écouter' };
+          var b = { title: '', isConnected: true, listeners: {}, icon: icon, span: span,
+                    addEventListener: function (n, fn) { b.listeners[n] = fn; },
+                    querySelector: function (s) { return s === 'i' ? icon : (s === 'span' ? span : null); } };
+          return b;
+        }
+        function look(b) { return [b.icon.cls['fa-stop'] ? 'stop' : 'listen', b.span.textContent, b.title]; }
+        var a = makeButton(), b = makeButton();
+        WamaAssistantVoice.bindListenButton(a, function () { return %r; });
+        WamaAssistantVoice.bindListenButton(b, function () { return %r; }, { title: 'Lire ce texte' });
+    """ % (FIRST, SECOND)
+
+    def _ctx(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-voice.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(FAKE_BROWSER + source + self.BUTTONS)
+        return ctx
+
+    def test_a_first_press_reads_even_when_muted_and_the_button_says_it_stops(self):
+        ctx = self._ctx()
+        self.assertEqual(['listen', 'Écouter', 'Écouter'], list(ctx.eval("look(a)")))
+        ctx.eval("WamaAssistantVoice.setEnabled(false, { persist: false }); a.listeners.click();")
+        self.assertEqual([FIRST.strip()], list(ctx.eval("asked")), 'un geste explicite lit en muet')
+        self.assertEqual(['stop', 'Arrêter', 'Arrêter la lecture'], list(ctx.eval("look(a)")))
+
+    def test_a_second_press_stops_and_a_third_reads_again_from_the_start(self):
+        ctx = self._ctx()
+        ctx.eval("a.listeners.click();")
+        ctx.eval("a.listeners.click();")
+        self.assertFalse(ctx.eval("WamaAssistantVoice.isSpeaking()"), 'le 2ᵉ clic arrête')
+        self.assertEqual([FIRST.strip()], list(ctx.eval("asked")), "rien de plus n'est dit")
+        self.assertEqual(['listen', 'Écouter', 'Écouter'], list(ctx.eval("look(a)")))
+        ctx.eval("a.listeners.click();")
+        self.assertEqual([FIRST.strip(), FIRST.strip()], list(ctx.eval("asked")), 'le 3ᵉ relance du début')
+        self.assertTrue(ctx.eval("WamaAssistantVoice.isSpeaking()"))
+
+    def test_another_reading_is_replaced_not_stopped(self):
+        """Contre-épreuve : une lecture qui n'est pas celle du bouton (une réponse dite d'office, un
+        autre bouton) ne s'arrête pas par lui — il lit son texte à la place."""
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % SECOND)
+        self.assertEqual(['listen', 'Écouter', 'Écouter'], list(ctx.eval("look(a)")),
+                         "la réponse dite d'office n'est pas la sienne")
+        ctx.eval("a.listeners.click();")
+        self.assertEqual([SECOND.strip(), FIRST.strip()], list(ctx.eval("asked")))
+        ctx.eval("b.listeners.click();")
+        self.assertEqual([SECOND.strip(), FIRST.strip(), SECOND.strip()], list(ctx.eval("asked")))
+        self.assertEqual([['listen', 'Écouter', 'Écouter'], ['stop', 'Arrêter', 'Arrêter la lecture']],
+                         [list(x) for x in ctx.eval("[look(a), look(b)]")])
+
+    def test_the_button_comes_back_when_the_reading_ends(self):
+        ctx = self._ctx()
+        ctx.eval("b.listeners.click();")
+        ctx.eval("finishPlayback(0);")
+        self.assertEqual(['listen', 'Écouter', 'Lire ce texte'], list(ctx.eval("look(b)")))
+
+    def test_a_button_taken_off_the_page_is_no_longer_painted(self):
+        ctx = self._ctx()
+        ctx.eval("b.listeners.click(); a.isConnected = false; b.listeners.click();")
+        ctx.eval("a.title = 'retiré'; b.listeners.click();")
+        self.assertEqual('retiré', ctx.eval("a.title"), "un bouton retiré de la page ne s'écoute plus")
+
+
 #: La page qu'on QUITTE puis celle où l'on ARRIVE (2026-12-05) : ses événements (`fire`), son
 #: stockage d'onglet, une base IndexedDB en mémoire (`kept`), des minuteries rejouées à la main et un
 #: navigateur qui laisse jouer le son (la page a reçu un geste).

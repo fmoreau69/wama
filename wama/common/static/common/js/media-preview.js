@@ -2313,27 +2313,17 @@
         // commune (`WamaAssistantVoice.speak`, montée par `base.html` sur toute page) — la voix et le
         // modèle du compte, le texte préparé par le serveur (`text_for_speech`), lue même en muet :
         // c'est un geste explicite (`force`, la règle du bouton « Écouter » d'un message de
-        // l'assistant). Pendant SA lecture, le bouton l'arrête. Toute face texte de toute app en
-        // profite : transcription, résumé, description, document lu, traduction.
+        // l'assistant). Pendant SA lecture, le bouton l'arrête, puis la relance du début : le geste
+        // commun de la voix (`bindListenButton`), le même que sous un message de l'assistant.
+        // Toute face texte de toute app en profite : transcription, résumé, description, document
+        // lu, traduction.
         const voice = window.WamaAssistantVoice;
-        const listenBtn = voice ? document.createElement('button') : null;
+        const listenBtn = voice && voice.bindListenButton ? document.createElement('button') : null;
         if (listenBtn) {
-            const listenLabel = '<i class="fas fa-volume-up" aria-hidden="true"></i><span>Écouter</span>';
-            const stopLabel = '<i class="fas fa-stop" aria-hidden="true"></i><span>Arrêter</span>';
             listenBtn.type = 'button';
             listenBtn.className = 'wama-text-action';
-            listenBtn.innerHTML = listenLabel;
-            listenBtn.title = 'Lire ce texte à voix haute';
-            let reading = false;
-            const done = () => { reading = false; listenBtn.innerHTML = listenLabel;
-                                 listenBtn.title = 'Lire ce texte à voix haute'; };
-            listenBtn.addEventListener('click', () => {
-                if (reading) { voice.stop(); done(); return; }
-                reading = true;
-                listenBtn.innerHTML = stopLabel;
-                listenBtn.title = 'Arrêter la lecture';
-                Promise.resolve(voice.speak(textOf(), { force: true })).then(done, done);
-            });
+            listenBtn.innerHTML = '<i class="fas fa-volume-up" aria-hidden="true"></i><span>Écouter</span>';
+            voice.bindListenButton(listenBtn, textOf, { title: 'Lire ce texte à voix haute' });
             toolbar.appendChild(listenBtn);
         }
 

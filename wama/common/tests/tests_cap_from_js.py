@@ -1820,11 +1820,10 @@ class TheTextFaceListensThroughTheCommonVoiceTest(SimpleTestCase):
                     addEventListener: function (t, fn) { el.listeners[t] = fn; }};
           return el;
         };
-        var spoken = [], stopped = 0, copied = [];
+        var bound = [], copied = [];
         window.WamaApp = {copyText: function (t) { copied.push(t); }};
         window.WamaAssistantVoice = {
-          speak: function (t, o) { spoken.push([t, !!(o && o.force)]); return new Promise(function () {}); },
-          stop: function () { stopped++; }};""")
+          bindListenButton: function (b, textOf, o) { bound.push([b, textOf, o]); }};""")
         self.v8.eval((JS / 'media-preview.js').read_text(encoding='utf-8'))
 
     def _buttons(self, data):
@@ -1835,17 +1834,15 @@ class TheTextFaceListensThroughTheCommonVoiceTest(SimpleTestCase):
             " return [b.innerHTML.replace(/<[^>]+>/g, ''), b.hidden]; }))"))
 
     def test_the_listen_button_sits_beside_copy_and_reads_the_same_text(self):
+        """The button is bound by THE common listen gesture of the voice (`bindListenButton` : read
+        even when muted, stopped by a second press, started again by a third — kept in
+        `tests_assistant_voice_js.ListenButtonTest`), on the text Copier copies."""
         self.assertEqual([['Copier', False], ['Écouter', False]],
                          self._buttons({'content': 'Bonjour à tous. Merci.'}))
         out = json.loads(self.v8.eval(
-            "bar.children[1].listeners.click(); bar.children[2].listeners.click();"
-            " JSON.stringify([copied, spoken, bar.children[2].innerHTML.replace(/<[^>]+>/g, '')])"))
-        self.assertEqual([['Bonjour à tous. Merci.'], [['Bonjour à tous. Merci.', True]], 'Arrêter'], out,
-                         'the same text, read even when muted ; the button now stops')
-        again = json.loads(self.v8.eval(
-            "bar.children[2].listeners.click();"
-            " JSON.stringify([stopped, spoken.length, bar.children[2].innerHTML.replace(/<[^>]+>/g, '')])"))
-        self.assertEqual([1, 1, 'Écouter'], again, 'pressed while reading : it stops, nothing more is said')
+            "bar.children[1].listeners.click();"
+            " JSON.stringify([copied, bound.length, bound[0][0] === bar.children[2], bound[0][1]()])"))
+        self.assertEqual([['Bonjour à tous. Merci.'], 1, True, 'Bonjour à tous. Merci.'], out)
 
     def test_a_face_without_text_offers_neither_copy_nor_listen(self):
         self.assertEqual([['Copier', True], ['Écouter', True]], self._buttons({'error': 'absent'}))

@@ -382,6 +382,8 @@
   }
 
   function notify() {
+    // Un bouton « Écouter » retiré de la page (message re-rendu, preview fermée) ne s'écoute plus.
+    listeners = listeners.filter(function (fn) { return !(fn.gone && fn.gone()); });
     listeners.forEach(function (fn) { try { fn(state); } catch (_) {} });
   }
 
@@ -723,21 +725,62 @@
       : (state.enabled ? 'Couper la voix (muet)' : 'Activer la voix');
   }
 
+  // ⏹ est un ARRÊT : le tour est clos et ses sons gardés s'effacent (`stop` avance le tour, donc la
+  // page suivante n'a rien à reprendre). Le bouton de la voix et « Écouter » d'un texte le partagent.
+  function stopTurn() {
+    tail = null;
+    if (log && !log.kept) forgetAudio(log.sentences.map(function (s) { return s.key; }));
+    stop();
+  }
+
   function bindButton(btn) {
     if (!btn) return;
     btn.addEventListener('click', function () {
-      // ⏹ est un ARRÊT : le tour est clos et ses sons gardés s'effacent (`stop` avance le tour,
-      // donc la page suivante n'a rien à reprendre).
-      if (state.speaking) {
-        tail = null;
-        if (log && !log.kept) forgetAudio(log.sentences.map(function (s) { return s.key; }));
-        stop();
-        return;
-      }
+      if (state.speaking) { stopTurn(); return; }
       setEnabled(!state.enabled);
     });
     listeners.push(function () { renderButton(btn); });
     renderButton(btn);
+  }
+
+  /** « Écouter » un texte — un message de l'assistant, une face texte de la preview commune.
+   *  Un geste EXPLICITE : lu même en muet (`force`). Pendant SA lecture, le bouton l'ARRÊTE (le
+   *  même arrêt que ⏹) ; un nouveau clic la relance du début (2026-12-05, Fabien : « un 2ᵉ clic
+   *  stoppe la lecture du paragraphe, et un nouveau clic relance la lecture » — un 2ᵉ clic la
+   *  relançait du début). Une lecture qui n'est pas la sienne (une autre réponse, un autre
+   *  bouton) n'est pas arrêtée par lui : il la remplace. Le bouton dit son état : icône 🔊/⏹,
+   *  libellé de son `<span>` s'il en porte un, titre. Un seul geste pour tous les boutons de
+   *  lecture — la preview avait le sien, le message de l'assistant n'en avait pas. */
+  function bindListenButton(btn, textOf, options) {
+    if (!btn) return;
+    var title = (options && options.title) || 'Écouter';
+    var mine = 0, seen = false;
+    function reading() { return !!mine && mine === current && state.speaking; }
+    function paint() {
+      var on = reading();
+      var icon = btn.querySelector && btn.querySelector('i');
+      if (icon && icon.classList) {
+        icon.classList.toggle('fa-volume-up', !on);
+        icon.classList.toggle('fa-stop', on);
+      }
+      var label = btn.querySelector && btn.querySelector('span');
+      if (label) label.textContent = on ? 'Arrêter' : 'Écouter';
+      btn.title = on ? 'Arrêter la lecture' : title;
+    }
+    btn.addEventListener('click', function () {
+      if (reading()) { stopTurn(); mine = 0; paint(); return; }
+      var before = current;
+      var done = speak(textOf(), { force: true });
+      mine = current !== before ? current : 0;
+      // Tous les boutons : celui dont la lecture vient d'être REMPLACÉE n'en saurait rien (la voix
+      // parlait déjà, `setSpeaking` ne prévient personne).
+      notify();
+      Promise.resolve(done).then(paint, paint);
+    });
+    function listener() { if (btn.isConnected) seen = true; paint(); }
+    listener.gone = function () { return seen && btn.isConnected === false; };
+    listeners.push(listener);
+    paint();
   }
 
   function configure(opts) {
@@ -763,6 +806,7 @@
     isAudible: isAudible,
     isOwnSpeech: isOwnSpeech,
     bindButton: bindButton,
+    bindListenButton: bindListenButton,
     onChange: function (fn) { listeners.push(fn); },
     takeSentences: takeSentences,
     continueReply: continueReply,
