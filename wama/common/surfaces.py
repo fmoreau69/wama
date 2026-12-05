@@ -1383,11 +1383,14 @@ register_brick(UIBrick(
                 "(`remaining`), volume et muet (`volume`), position gardée par élément "
                 "(`remember`), bande fine sur une ligne (`strip`) ; et sur TOUT transport la "
                 "lecture en boucle (2026-11-26, `loop: false` la retire) — de la SÉLECTION de "
-                "l'axe (les segments choisis sur une vue), sinon de tout l'axe. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
+                "l'axe (les segments choisis sur une vue), sinon de tout l'axe ; et le MÉTRONOME "
+                "(2026-12-05, `metronome: false` le retire) — les temps que l'axe connaît (la grille "
+                "d'une partition), sinon un tempo réglé, au champ ou en tapant le rythme. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
                 "§5bis`) ; il dit si le média est périmé par une modification et le recharge quand "
                 "le process qui le produit a été rejoué.",
     script='common/js/surfaces/brick-media-transport.js',
-    requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-transport.js'),
+    requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-metronome.js',
+              'common/js/wama-transport.js'),
     consumes=('audio',),
     # Brique PRIORITAIRE (Fabien, 2026-10-29) : ses touches agissent partout sur la page, hors
     # d'un champ où l'on écrit ; un bouton cliqué ne les garde pas (`wama-axis.js`).
@@ -1420,6 +1423,9 @@ register_brick(UIBrick(
                Shortcut(('Shift+KeyL',), 'lecture en boucle : les segments choisis, sinon toute la '
                         'ligne de temps', 'page', targets=('[data-transport="loop"]',),
                         names=('loop',)),
+               # Le MÉTRONOME (2026-12-05) : dit par son caractère, la place de M change d'un clavier à l'autre.
+               Shortcut(('Shift+m',), 'métronome : les temps de la partition, sinon le tempo réglé',
+                        'page', targets=('[data-transport="metronome"]',), names=('metronome',)),
                Shortcut(('Enter',), 'aller au temps tapé', 'field', option='goto'),
                Shortcut(('Escape',), 'rendre le clavier au transport', 'field', option='goto'))))
 
@@ -1748,8 +1754,8 @@ register_brick(UIBrick(
     # visionneuse se lit « synchronisable » comme les briques du temps.
     # Le 2026-11-16 : la bande fine du transport commun sous ses vidéos, à la place de leurs
     # contrôles natifs — le transport est lui aussi de la page de base.
-    requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-transport.js',
-              'common/js/wama-preview-overlay.js'),
+    requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-metronome.js',
+              'common/js/wama-transport.js', 'common/js/wama-preview-overlay.js'),
     declarations=('app.inspector', 'pipeline'),
     # Une COUCHE (une modale) : le clavier commun ne distribue rien tant qu'elle est ouverte, elle
     # garde le sien — et passe à l'axe de ce qu'elle montre les touches du magnéto (`WamaAxis.keys`).

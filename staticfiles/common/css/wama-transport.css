@@ -14,6 +14,11 @@
 .wama-transport-volume { width: 70px; flex: 0 0 auto; }
 .wama-transport-speed { min-width: 42px; }
 .wama-transport-speed-slider { width: 130px; flex: 0 0 auto; }
+/* Le tempo réglé du métronome (2026-12-05) : montré quand il bat sans grille de temps. */
+.wama-transport-tempo:not([hidden]) { display: inline-flex; align-items: center; gap: .2rem; }
+.wama-transport-bpm { width: 62px; padding: .1rem .3rem; font-size: .78rem; }
+.wama-transport-per-bar { width: auto; padding: .1rem 1.4rem .1rem .35rem; font-size: .78rem;
+  background-color: var(--wama-edit-field); color: var(--wama-edit-text); border-color: var(--wama-edit-border-strong); }
 /* La bande fine (option `strip`) : une ligne, sans retour, boutons sans cadre. */
 .wama-transport-strip .wama-transport-bar { flex-wrap: nowrap; gap: .15rem; }
 .wama-transport-strip .wama-transport-bar .btn { border-color: transparent; padding: .05rem .35rem; }

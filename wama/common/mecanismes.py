@@ -3166,7 +3166,12 @@ MECHANISMS = (
               "distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une "
               "vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout "
               "l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, "
-              "Maj+L) ; clavier du "
+              "Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un "
+              "métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose "
+              "sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), "
+              "sinon le tempo réglé au champ ou en tapant le rythme ; une vue de l'axe "
+              "(`wama-metronome.js`, clics programmés sur l'horloge du son), bouton sur tout "
+              "transport, Maj+M ; clavier du "
               "magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y "
               "est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), "
               "les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une "
@@ -3185,6 +3190,7 @@ MECHANISMS = (
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/static/common/js/wama-transport.js',
                        'wama/common/static/common/css/wama-transport.css',
+                       'wama/common/static/common/js/wama-metronome.js',
                        'wama/common/static/common/js/wama-reverse-audio.js',
                        'wama/common/static/common/js/wama-timeline.js',
                        'wama/common/utils/waveform.py',

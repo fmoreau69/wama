@@ -9903,8 +9903,11 @@ logique »*).
       ses REPÈRES partagée en ses temps (`M:`), sinon les temps du tempo écrit passés par son calage —
       la même règle que sa lecture.
     ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
-    surface, `?only=rhythm`) n'est pas encore posée sur l'axe : un audio seul bat au tempo réglé ; la
-    métrique d'un MIDI arrive par sa partition (le MIDI se montre en partition).
+    surface, `?only=rhythm`) et la piste `measures` d'un audio analysé (un tempo par mesure, ligne
+    suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
+    MIDI arrive par sa partition (le MIDI se montre en partition). Le métronome suit la VITESSE de
+    l'axe : la consigne de tempo de la ligne suivante, réglée en vitesse, le fera battre à la consigne
+    sans rien de plus ; ses `,` et `.` au temps musical liront les mêmes temps (`axis.beats`).
   - ⏳ **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
     2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
     commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement

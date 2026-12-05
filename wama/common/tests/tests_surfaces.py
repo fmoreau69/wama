@@ -1473,6 +1473,55 @@ class ScoreRulesTest(SimpleTestCase):
         self.assertEqual(0, self._call('voiceOf("")'))
 
 
+#: A DOM just big enough for the common transport (`wama-transport.js`) under V8 : elements that
+#: keep their children, attributes, classes and listeners ; `find` / `names` read the bar.
+TRANSPORT_DOM = '''
+            function element(tag) {
+                var e = {tag: tag, children: [], attrs: {}, listeners: {}, className: '', textContent: '',
+                    value: '', html: '',
+                    classList: {add: function (c) { e.className += ' ' + c; }, remove: function () {},
+                                // Tenus pour de vrai (2026-11-26) : le bouton boucle dit son état par une classe.
+                                toggle: function (c, on) {
+                                    var has = e.classList.contains(c);
+                                    if (on === undefined) on = !has;
+                                    if (on && !has) e.className += ' ' + c;
+                                    if (!on && has) e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').trim();
+                                    return on; },
+                                contains: function (c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') >= 0; }},
+                    setAttribute: function (k, v) { e.attrs[k] = String(v); if (k === 'value' || k === 'max') e[k] = String(v); },
+                    getAttribute: function (k) { return k in e.attrs ? e.attrs[k] : null; },
+                    appendChild: function (c) { e.children.push(c); return c; },
+                    addEventListener: function (k, fn) { (e.listeners[k] = e.listeners[k] || []).push(fn); },
+                    querySelector: function () { return e.icon || (e.icon = element('i')); },
+                    fire: function (k) { (e.listeners[k] || []).forEach(function (fn) {
+                        fn({target: e, key: '', preventDefault: function () {}}); }); }};
+                Object.defineProperty(e, 'innerHTML', {set: function (v) { e.html = v; }, get: function () { return e.html; }});
+                Object.defineProperty(e, 'title', {set: function (v) { e.attrs.title = String(v); },
+                                                   get: function () { return e.attrs.title || ''; }});
+                return e;
+            }
+            function find(root, name) {
+                if (root.attrs && root.attrs['data-transport'] === name) return root;
+                for (var i = 0; i < (root.children || []).length; i++) {
+                    var got = find(root.children[i], name); if (got) return got;
+                }
+                return null;
+            }
+            function names(root, out) {
+                out = out || [];
+                if (root.attrs && root.attrs['data-transport']) out.push(root.attrs['data-transport']);
+                (root.children || []).forEach(function (c) { names(c, out); });
+                return out;
+            }
+            var store = {};
+            window.localStorage = {getItem: function (k) { return k in store ? store[k] : null; },
+                                   setItem: function (k, v) { store[k] = String(v); }};
+            globalThis.document = {addEventListener: function () {}, removeEventListener: function () {},
+                                   createElement: element};
+            window.document = globalThis.document;
+'''
+
+
 class AxisTest(SimpleTestCase):
     """`wama-axis.js` — the shared time axis, run under V8 with an injected clock : commands move
     the axis, observers follow. The axis is the ONLY clock (Fabien, 2026-11-02 — BIND's model) : a
@@ -2276,51 +2325,8 @@ class AxisTest(SimpleTestCase):
         """Step 2 : previous / next step, stop, backward play, position slider, time left, volume
         and mute, position kept per element — each one an OPTION of the common transport
         (`wama-transport.js`) ; without them the bar is the one every page has today."""
-        self.engine.eval('''
-            function element(tag) {
-                var e = {tag: tag, children: [], attrs: {}, listeners: {}, className: '', textContent: '',
-                    value: '', html: '',
-                    classList: {add: function (c) { e.className += ' ' + c; }, remove: function () {},
-                                // Tenus pour de vrai (2026-11-26) : le bouton boucle dit son état par une classe.
-                                toggle: function (c, on) {
-                                    var has = e.classList.contains(c);
-                                    if (on === undefined) on = !has;
-                                    if (on && !has) e.className += ' ' + c;
-                                    if (!on && has) e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').trim();
-                                    return on; },
-                                contains: function (c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') >= 0; }},
-                    setAttribute: function (k, v) { e.attrs[k] = String(v); if (k === 'value' || k === 'max') e[k] = String(v); },
-                    getAttribute: function (k) { return k in e.attrs ? e.attrs[k] : null; },
-                    appendChild: function (c) { e.children.push(c); return c; },
-                    addEventListener: function (k, fn) { (e.listeners[k] = e.listeners[k] || []).push(fn); },
-                    querySelector: function () { return e.icon || (e.icon = element('i')); },
-                    fire: function (k) { (e.listeners[k] || []).forEach(function (fn) {
-                        fn({target: e, key: '', preventDefault: function () {}}); }); }};
-                Object.defineProperty(e, 'innerHTML', {set: function (v) { e.html = v; }, get: function () { return e.html; }});
-                Object.defineProperty(e, 'title', {set: function (v) { e.attrs.title = String(v); },
-                                                   get: function () { return e.attrs.title || ''; }});
-                return e;
-            }
-            function find(root, name) {
-                if (root.attrs && root.attrs['data-transport'] === name) return root;
-                for (var i = 0; i < (root.children || []).length; i++) {
-                    var got = find(root.children[i], name); if (got) return got;
-                }
-                return null;
-            }
-            function names(root, out) {
-                out = out || [];
-                if (root.attrs && root.attrs['data-transport']) out.push(root.attrs['data-transport']);
-                (root.children || []).forEach(function (c) { names(c, out); });
-                return out;
-            }
-            var store = {};
-            window.localStorage = {getItem: function (k) { return k in store ? store[k] : null; },
-                                   setItem: function (k, v) { store[k] = String(v); }};
-            globalThis.document = {addEventListener: function () {}, removeEventListener: function () {},
-                                   createElement: element};
-            window.document = globalThis.document;
-        ''' + _js('common/js/wama-keys.js') + _js('common/js/wama-shuttle.js') + _js('common/js/wama-transport.js'))
+        self.engine.eval(TRANSPORT_DOM + _js('common/js/wama-keys.js') + _js('common/js/wama-shuttle.js')
+                         + _js('common/js/wama-transport.js'))
         out = self._eval('''
             var plain = element('div');
             window.WamaTransport.mount(plain, {axis: window.WamaAxis.create(Object.assign({duration: 60}, opts)),
@@ -2425,6 +2431,163 @@ class AxisTest(SimpleTestCase):
                          out['loopButton'], 'the button drives the loop of the axis and says it')
         self.assertIn('2 plages', out['loopTitle'], 'and what it walks : the selection')
         self.assertNotIn('loop', out['noLoop'], '`loop: false` takes it away')
+
+class MetronomeTest(SimpleTestCase):
+    """The METRONOME (2026-12-05, Fabien : « un métronome accessible partout où il y a de la
+    lecture » ; « Tempo réglable » ; « avec un tap tempo pour simplifier le réglage ») — the beats of
+    the AXIS (a grid a view poses, else the tempo set), heard by a view (`wama-metronome.js`) whose
+    button sits on every transport, like the loop."""
+
+    SETUP = AxisTest.SETUP
+    _eval = AxisTest._eval
+
+    def setUp(self):
+        AxisTest.setUp(self)
+        self.engine.eval(TRANSPORT_DOM + _js('common/js/wama-keys.js') + _js('common/js/wama-shuttle.js')
+                         + _js('common/js/wama-metronome.js') + _js('common/js/wama-transport.js') + '''
+            function fakeAudio() {
+                var ac = {currentTime: 0, state: 'running', clicks: [], destination: {}};
+                ac.createGain = function () {
+                    var g = {gain: {setValueAtTime: function (v, at) { g.level = v; },
+                                    exponentialRampToValueAtTime: function () {}},
+                             connect: function () {}};
+                    return g;
+                };
+                ac.createOscillator = function () {
+                    var o = {frequency: {value: 0}, stopped: false,
+                             connect: function (g) { o.gain = g; },
+                             start: function (at) { ac.clicks.push(o); o.at = Math.round(at * 1000) / 1000; },
+                             stop: function (at) { if (at === undefined) o.stopped = true; }};
+                    return o;
+                };
+                return ac;
+            }
+        ''')
+
+    def test_the_axis_counts_the_tempo_set_unless_a_view_posed_its_grid(self):
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 3}, opts)), seen = [];
+            axis.subscribe(function (s) { seen.push(s.reason + ':' + s.metronome + ':' + s.beatsFrom); });
+            var plain = axis.beats(0, 10);
+            axis.setTempo({bpm: 90, perBar: 3}); var set = axis.beats(1, 2.1);
+            axis.setTempo({bpm: 1000, perBar: 40}); var bounded = axis.tempo();
+            axis.setBeats([{t: 2.5, down: true}, 0.4, {t: -1}, {t: 'x'}], 'la partition');
+            var grid = [axis.beats(0, 9), axis.beatsFrom()];
+            axis.setBeats([{t: 7, down: true}], 'la partition « B »', 'b');
+            var second = axis.beatsFrom(); axis.setBeats([], 'x', 'b'); var first = axis.beatsFrom();
+            axis.setBeats([], 'la partition'); var back = [axis.beatsFrom(), axis.beats(0, 0.3).length];
+            var keys = axis.keys({});
+            var press = {code: 'KeyM', key: 'M', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
+                         target: {}, preventDefault: function () {}};
+            var took = keys.handle(press), on = axis.metronome();
+            keys.handle(press);
+            return {plain: plain, set: set, bounded: bounded, grid: grid, back: back, took: took, on: on,
+                    owners: [second, first],
+                    off: axis.metronome(), seen: seen.slice(1)};
+        ''')
+        self.assertEqual([[0, True], [0.5, False], [1, False], [1.5, False], [2, True], [2.5, False], [3, False]],
+                         [[b['t'], b['down']] for b in out['plain']],
+                         '120 bpm, four beats a bar from 0, up to the end of the axis')
+        self.assertEqual([[round(4 / 3, 6), False], [2, True]], [[round(b['t'], 6), b['down']] for b in out['set']])
+        self.assertEqual({'bpm': 300, 'perBar': 12}, out['bounded'])
+        self.assertEqual([[[0.4, False], [2.5, True]], 'la partition'],
+                         [[[b['t'], b['down']] for b in out['grid'][0]], out['grid'][1]])
+        self.assertEqual(['la partition « B »', 'la partition'], out['owners'],
+                         'each view poses its grid under its key ; removing one gives the one before back')
+        self.assertEqual(['', 2], out['back'], 'its own grid removed, the tempo set (300 bpm) is back')
+        self.assertEqual([True, True, False], [out['took'], out['on'], out['off']], 'Shift+M, said by its character')
+        self.assertIn('metronome:true:', out['seen'])
+        self.assertIn('beats:false:la partition', out['seen'])
+
+    def test_a_tapped_tempo_is_the_mean_gap_since_the_last_pause(self):
+        out = self._eval('''
+            var M = window.WamaMetronome, tap = M.tapper();
+            return {even: M.tapTempo([0, 500, 1000, 1500]), one: M.tapTempo([100]),
+                    paused: M.tapTempo([0, 300, 5000, 5600, 6200]),
+                    steps: [tap(0), tap(600), tap(1200)]};
+        ''')
+        self.assertEqual(120, out['even'])
+        self.assertIsNone(out['one'])
+        self.assertEqual(100, out['paused'], 'a pause of more than two seconds starts the count again')
+        self.assertEqual([None, 100, 100], out['steps'])
+
+    def test_the_clicks_fall_on_the_beats_accented_on_the_first_and_follow_the_playback(self):
+        out = self._eval('''
+            var ac = fakeAudio();
+            var axis = window.WamaAxis.create(Object.assign({duration: 30}, opts));
+            window.WamaMetronome.forAxis(axis, {context: function () { return ac; }});
+            var again = window.WamaMetronome.forAxis(axis) === window.WamaMetronome.forAxis(axis);
+            axis.play(); step(100); var silent = ac.clicks.length;          // metronome off : nothing
+            axis.pause(); axis.seek(0); axis.toggleMetronome(); axis.play();
+            for (var i = 0; i < 80; i++) { ac.currentTime += 1 / 60; step(1000 / 60); }
+            var heard = ac.clicks.map(function (o) { return [o.frequency.value > 1500, Math.round(o.at * 100) / 100]; });
+            var future = ac.clicks.filter(function (o) { return o.at > ac.currentTime; }).length;
+            axis.seek(10);
+            var cancelled = ac.clicks.filter(function (o) { return o.stopped && o.at > ac.currentTime; }).length;
+            var n = ac.clicks.length;
+            axis.setMuted(true); step(1000 / 60); ac.currentTime += 1 / 60; step(1000 / 60);
+            var muted = ac.clicks.length;
+            axis.pause();
+            return {again: again, silent: silent, heard: heard, n: n, future: future, cancelled: cancelled, muted: muted};
+        ''')
+        self.assertTrue(out['again'], 'one metronome per axis')
+        self.assertEqual(0, out['silent'])
+        heard = out['heard']
+        self.assertEqual([True, False, False], [h[0] for h in heard[:3]], 'the first beat of a bar is accented')
+        self.assertEqual([0.0, 0.5, 1.0], [h[1] for h in heard[:3]], 'scheduled on the clock of sound, ahead')
+        self.assertTrue(all(b[1] - a[1] > 0.4 for a, b in zip(heard, heard[1:])), 'no beat heard twice')
+        self.assertGreaterEqual(out['future'], 1, 'a beat was scheduled ahead of the clock')
+        self.assertEqual(out['future'], out['cancelled'], 'a jump cancels what was scheduled beyond it')
+        self.assertEqual(out['n'], out['muted'], 'a muted axis clicks no more')
+
+    def test_every_transport_has_the_button_and_shows_the_tempo_only_without_a_grid(self):
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
+            window.WamaTransport.mount(host, {axis: axis, options: {}});
+            var btn = find(host, 'metronome'), box = find(host, 'tempo');
+            var r = {names: names(host), hidden: [box.hidden]};
+            btn.fire('click'); r.hidden.push(box.hidden); r.on = [axis.metronome(), btn.getAttribute('aria-pressed')];
+            var t0 = 0; window.performance = {now: function () { return t0; }};
+            find(host, 'tap').fire('click'); t0 = 750; find(host, 'tap').fire('click');
+            r.tapped = axis.tempo().bpm;
+            var bpm = find(host, 'bpm'); bpm.value = '66'; bpm.fire('change');
+            var per = find(host, 'per-bar'); per.value = '3'; per.fire('change');
+            r.set = axis.tempo();
+            axis.setBeats([{t: 1, down: true}], 'la partition');
+            r.hidden.push(box.hidden); r.title = btn.title;
+            var bare = element('div');
+            window.WamaTransport.mount(bare, {axis: window.WamaAxis.create(Object.assign({duration: 60}, opts)),
+                                              options: {metronome: false}});
+            r.bare = names(bare);
+            return r;
+        ''')
+        self.assertIn('metronome', out['names'])
+        self.assertEqual([True, False, True], out['hidden'],
+                         'the tempo set shows while it beats without a grid, not over a grid')
+        self.assertEqual([True, 'true'], out['on'])
+        self.assertEqual(80, out['tapped'], 'two taps 750 ms apart : 80 bpm')
+        self.assertEqual({'bpm': 66, 'perBar': 3}, out['set'])
+        self.assertIn('la partition', out['title'])
+        self.assertNotIn('metronome', out['bare'])
+        self.assertNotIn('tempo', out['bare'])
+
+    def test_a_score_gives_its_beats_from_its_bar_marks_else_from_its_written_tempo(self):
+        self.engine.eval(_js('common/js/wama-score.js'))
+        out = self._eval('''
+            var S = window.WamaScore;
+            var abc = 'X:1\\nM:3/4\\nL:1/8\\nQ:1/4=120\\nK:C\\n% wama-sync: 0:1.0 1500:2.2 3000:3.4\\nc2 d2 e2|';
+            return {marks: S.beatsOf(abc, {pairs: S.syncOf(abc), marks: true}),
+                    written: S.beatsOf('X:1\\nM:C|\\nQ:1/4=60\\nK:C\\nc4|', {endMs: 3000}),
+                    meters: [S.meterOf('M:C'), S.meterOf('M:6/8'), S.meterOf('K:C')]};
+        ''')
+        self.assertEqual([[1.0, True], [1.4, False], [1.8, False], [2.2, True], [2.6, False], [3.0, False],
+                          [3.4, True], [3.8, False], [4.2, False]],
+                         [[round(b['t'], 6), b['down']] for b in out['marks']],
+                         'each bar of the marks shares into its beats ; the last keeps the length before')
+        self.assertEqual([[0, True], [2, False]], [[b['t'], b['down']] for b in out['written']],
+                         'C| is 2/2 : a half note a beat, at the written tempo')
+        self.assertEqual([[4, 4], [6, 8], [4, 4]], out['meters'])
+
 
 
 class TransportKeysOwnershipTest(SimpleTestCase):

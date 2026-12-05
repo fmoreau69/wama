@@ -58,6 +58,8 @@
  *   axis.setSelection([[12, 18], [40, 52]]);       // les plages choisies sur une vue (des segments)
  *   axis.setLoop(true); axis.toggleLoop();         // EN BOUCLE : la sélection, sinon tout l'axe (Maj+L)
  *   axis.setCut([[20, 31]]);                       // la COUPE : des plages que la lecture saute
+ *   axis.setBeats([{t: 0.8, down: true}, …], 'partition'); axis.beats(10, 12);   // les TEMPS
+ *   axis.setTempo({bpm: 96, perBar: 3}); axis.toggleMetronome();   // MÉTRONOME (Maj+M)
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -119,7 +121,14 @@
         ',': 'step_back', '.': 'step_forward',
         // La lecture EN BOUCLE (2026-11-26) : Maj+L, à côté du L de la lecture avant.
         'Shift+KeyL': 'loop',
+        // Le MÉTRONOME (2026-12-05) : Maj+M, dit par son CARACTÈRE — la place de M change entre
+        // AZERTY et QWERTY, et `KeyM` est la virgule d'un clavier AZERTY.
+        'Shift+m': 'metronome',
     };
+    /** Le tempo d'un axe sans grille de temps (2026-12-05, décision de Fabien : « Tempo réglable »)
+     *  et ses bornes : celles d'un métronome mécanique, et les mesures qu'on écrit. */
+    var DEFAULT_TEMPO = { bpm: 120, perBar: 4 };
+    var TEMPO_BOUNDS = { bpm: [20, 300], perBar: [1, 12] };
     /** Le temps d'une image (ms) : le budget d'un avis. Pas l'écart mesuré entre deux battements,
      *  qui contient déjà le temps passé chez les abonnés — un abonné lent n'y paraîtrait jamais lent. */
     var FRAME_MS = 1000 / 60;
@@ -175,11 +184,37 @@
          *  le temps a été POSÉ (un clic sur un segment masqué, puis lecture) — celle-là se joue,
          *  jusqu'à ce que la lecture en sorte : on écoute ce qu'on a masqué en s'y plaçant. */
         var cut = [], within = -1;
+        /** Les TEMPS de l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : une GRILLE `[{t, down}]`
+         *  posée par une vue qui les connaît (`gridFrom` la nomme : la partition et ses repères de
+         *  mesure, les temps joués d'un audio), sinon le TEMPO réglé, compté depuis 0 ; `down` est
+         *  le premier temps d'une mesure. Et le métronome : allumé ou non — le son est une VUE
+         *  (`wama-metronome.js`), l'axe ne joue rien. */
+        var grids = [], tempo = Object.assign({}, DEFAULT_TEMPO), metronomeOn = false;
+        /** La grille qui vaut : la DERNIÈRE posée de celles qui restent — chaque vue pose la sienne
+         *  sous sa clé (deux partitions comparées sur un même axe), en retirer une rend la précédente. */
+        function activeGrid() { return grids.length ? grids[grids.length - 1] : null; }
 
         function snapshot(reason) {
             return { time: s.time, duration: s.duration, playing: s.playing, rate: s.rate,
                      speed: s.speed, shuttling: s.shuttling, volume: s.volume, muted: s.muted,
-                     looping: looping, selected: selection.length, cut: cut.length, reason: reason };
+                     looping: looping, selected: selection.length, cut: cut.length,
+                     metronome: metronomeOn, beatsFrom: grids.length ? activeGrid().from : '', reason: reason };
+        }
+        /** Les temps de `[from, to]`, dans l'ordre : ceux de la grille, sinon ceux du tempo. */
+        function beatsBetween(from, to) {
+            var lo = Math.min(from, to), hi = Math.max(from, to), out = [], eps = 1e-6;
+            var grid = grids.length ? activeGrid().beats : null;
+            if (grid) {
+                var a = 0, b = grid.length;
+                while (a < b) { var m = (a + b) >> 1; if (grid[m].t < lo - eps) a = m + 1; else b = m; }
+                for (; a < grid.length && grid[a].t <= hi + eps; a++) out.push({ t: grid[a].t, down: grid[a].down });
+                return out;
+            }
+            var p = 60 / tempo.bpm, stop = s.duration > 0 ? Math.min(hi, s.duration) : hi;
+            for (var k = Math.max(0, Math.ceil(lo / p - eps)); k * p <= stop + eps; k++) {
+                out.push({ t: k * p, down: k % tempo.perBar === 0 });
+            }
+            return out;
         }
         /** Le rang de la plage masquée où tombe `t` dans le SENS de la lecture (début compris et
          *  fin exclue en avant, l'inverse en arrière), ou -1. */
@@ -577,6 +612,39 @@
             },
             toggleLoop: function () { axis.setLoop(!looping); },
 
+            /** Les TEMPS de `[from, to]` (`{t, down}`, dans l'ordre) — la grille posée, sinon le
+             *  tempo réglé. `beatsFrom()` : le nom de la grille, '' quand c'est le tempo. */
+            beats: function (from, to) { return beatsBetween(Number(from) || 0, Number(to) || 0); },
+            beatsFrom: function () { return grids.length ? activeGrid().from : ''; },
+            /** Une vue pose la grille qu'elle CONNAÎT (`[{t, down}]`, s), la NOMME (`from`, dit au
+             *  bouton) sous SA clé (`owner`, défaut `from`) ; une liste vide ou null retire la sienne.
+             *  La dernière posée vaut ; sans aucune, le tempo réglé. */
+            setBeats: function (list, from, owner) {
+                var kept = (list || []).map(function (b) {
+                    return typeof b === 'number' ? { t: b, down: false } : { t: Number(b && b.t), down: !!(b && b.down) };
+                }).filter(function (b) { return isFinite(b.t) && b.t >= 0; })
+                  .sort(function (x, y) { return x.t - y.t; });
+                var label = String(from || 'grille'), key = String(owner || label);
+                grids = grids.filter(function (g) { return g.owner !== key; });
+                if (kept.length) grids.push({ owner: key, from: label, beats: kept });
+                notify('beats');
+            },
+            tempo: function () { return { bpm: tempo.bpm, perBar: tempo.perBar }; },
+            setTempo: function (t) {
+                t = t || {};
+                var bpm = Number(t.bpm), per = Math.round(Number(t.perBar));
+                if (isFinite(bpm) && bpm > 0) tempo.bpm = clamp(bpm, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+                if (isFinite(per) && per > 0) tempo.perBar = clamp(per, TEMPO_BOUNDS.perBar[0], TEMPO_BOUNDS.perBar[1]);
+                notify('beats');
+            },
+            metronome: function () { return metronomeOn; },
+            setMetronome: function (on) {
+                if (metronomeOn === !!on) return;
+                metronomeOn = !!on;
+                notify('metronome');
+            },
+            toggleMetronome: function () { axis.setMetronome(!metronomeOn); },
+
             /** La COUPE de l'axe (2026-11-29, `ROUTE §10.7.14 ⑱`) : les plages `[début, fin]` de
              *  SON temps que la lecture SAUTE — ce qu'une card masque du média qu'elle montre.
              *  L'axe ne sait pas ce qu'elles sont (des plans, des parties) : il en connaît le
@@ -870,6 +938,7 @@
                         case 'reverse': if (o.shuttle) { o.shuttle.reverse(); return true; } return false;
                         case 'stop': if (o.shuttle) { o.shuttle.stop(); return true; } return false;
                         case 'loop': axis.toggleLoop(); return true;
+                        case 'metronome': axis.toggleMetronome(); return true;
                         default: return false;
                     }
                 }
@@ -899,6 +968,6 @@
     global.WamaAxis = {
         create: create, formatTime: formatTime, parseTime: parseTime,
         MEDIA_MAX_RATE: MEDIA_MAX_RATE, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
-        TRANSPORT_KEYS: TRANSPORT_KEYS,
+        TRANSPORT_KEYS: TRANSPORT_KEYS, DEFAULT_TEMPO: DEFAULT_TEMPO, TEMPO_BOUNDS: TEMPO_BOUNDS,
     };
 })(window);

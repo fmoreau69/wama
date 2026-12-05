@@ -543,6 +543,41 @@
         return { unit: m[1] ? Number(m[1]) / Number(m[2]) : 0.25, bpm: Number(m[3]) || 120 };
     }
 
+    /** La mesure écrite (`M:`) : `[temps par mesure, valeur du temps]` — `C` est 4/4, `C|` 2/2 ;
+     *  4/4 sans en-tête. */
+    function meterOf(abc) {
+        var m = /(?:^|\n)M:\s*(C\||C|(\d+)\s*\/\s*(\d+))/.exec(String(abc || ''));
+        if (!m) return [4, 4];
+        if (m[1] === 'C|') return [2, 2];
+        if (m[1] === 'C') return [4, 4];
+        return [Number(m[2]) || 4, Number(m[3]) || 4];
+    }
+
+    /** Les TEMPS d'une partition sur l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : `[{t, down}]`
+     *  en secondes, `down` le premier temps d'une mesure. `o.marks` : `o.pairs` sont ses REPÈRES (un
+     *  couple « ms écrit, s d'audio » par barre, `syncOf`) — chaque mesure se partage en ses temps
+     *  (`M:`), la dernière garde la longueur de la précédente. Sinon les temps du tempo ÉCRIT
+     *  (`Q:`), passés par le calage `o.pairs` s'il y en a un (`timeMap`), jusqu'à `o.endMs`. */
+    function beatsOf(abc, o) {
+        o = o || {};
+        var meter = meterOf(abc), perBar = meter[0], out = [];
+        var pairs = o.pairs && o.pairs.length >= 2 ? o.pairs.slice().sort(function (a, b) { return a[0] - b[0]; }) : null;
+        if (pairs && o.marks) {
+            pairs.forEach(function (p, i) {
+                var from = p[1], to = i + 1 < pairs.length ? pairs[i + 1][1] : p[1] + (p[1] - pairs[i - 1][1]);
+                for (var k = 0; k < perBar; k++) out.push({ t: from + (to - from) * k / perBar, down: k === 0 });
+            });
+        } else {
+            var tempo = tempoOf(abc), map = pairs ? timeMap(pairs) : null;
+            var beatMs = (1 / meter[1]) / tempo.unit * 60000 / tempo.bpm, end = Number(o.endMs) || 0;
+            for (var n = 0; n * beatMs <= end + 1e-6; n++) {
+                var ms = n * beatMs;
+                out.push({ t: map ? map.toAudio(ms) : ms / 1000, down: n % perBar === 0 });
+            }
+        }
+        return out.filter(function (b) { return isFinite(b.t) && b.t >= 0; });
+    }
+
     function lyricToken(word) {
         return String(word || '').replace(/[*~_|\\\s]/g, '').replace(/-/g, '\\-');
     }
@@ -650,5 +685,6 @@
         barAt: barAt, parseBar: parseBar, retime: retime, unitAt: unitAt,
         tracksOf: tracksOf, trackOnly: trackOnly, mergeTrack: mergeTrack,
         vocalVoice: vocalVoice, withLyrics: withLyrics, sourceAt: sourceAt, shownAt: shownAt,
+        meterOf: meterOf, beatsOf: beatsOf,
     };
 })(window);

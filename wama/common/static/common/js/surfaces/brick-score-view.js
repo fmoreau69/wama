@@ -203,6 +203,10 @@
          *  version `gridKey` ('' = le champ du rôle), gardées par version (`grids`) ; `span` : la 1re
          *  et la dernière note écrites (ms) ; `timing` : le temps calé (`WamaScore.timeMap`), ou null. */
         var grid = null, gridKey = null, grids = {}, span = null, timing = null, timingPairs = null, midiPairs = null;
+        var timingHow = '';
+        /** La clé sous laquelle CETTE vue pose ses temps sur l'axe : deux partitions comparées sur un
+         *  même axe gardent chacune la sienne (`axis.setBeats`). */
+        var beatsOwner = 'score_view:' + Math.random().toString(36).slice(2);
         /** Les lectures MIDI proposées (`WamaMidiPlayer.choices`), null tant qu'elles ne sont pas
          *  posées — `render` passe avant leur mise en place, en fin de brique. */
         var midiChoices = null;
@@ -544,6 +548,7 @@
             timingPairs = chosen.pairs;
             midiPairs = chosen.midi;
             var how = chosen.how;
+            timingHow = how;
             timing = Score.timeMap(timingPairs);
             sync.disabled = !timing;
             if (timing && span) {
@@ -560,6 +565,18 @@
                 syncLabel.title = 'Le temps suit le tempo écrit de la partition (Q:).';
             }
             syncMidi();
+            poseBeats();
+        }
+        /** Les TEMPS de la partition posés sur l'axe (2026-12-05) : le métronome les fait entendre
+         *  (`wama-metronome.js`) — ses repères de mesure sur l'audio dont elle est tirée, sinon son
+         *  tempo écrit, calé comme la lecture (`axisSeconds`). Une partition vide les retire. */
+        function poseBeats() {
+            if (!axis || !axis.setBeats) return;
+            var text = wholeText(), aligned = !!(timing && sync.checked);
+            var beats = text.trim() ? Score.beatsOf(text, { pairs: aligned ? timingPairs : null,
+                                                            marks: aligned && timingHow === 'marks',
+                                                            endMs: span ? span[1] : 0 }) : [];
+            axis.setBeats(beats, options.title ? 'la partition « ' + options.title + ' »' : 'la partition', beatsOwner);
         }
 
         function render() {
@@ -798,7 +815,7 @@
                 });
         }
 
-        sync.addEventListener('change', function () { if (axis) paint(axis.time(), true); });
+        sync.addEventListener('change', function () { poseBeats(); if (axis) paint(axis.time(), true); });
         // La gravure est JUSTIFIÉE à la largeur de la zone (`WamaScorePlayer.engrave`, 2026-11-18) :
         // une zone élargie ou rétrécie (fenêtre, disposition, plein écran) la fait regraver, une
         // fois la largeur stable — pas pour un pixel.
