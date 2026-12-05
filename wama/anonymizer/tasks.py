@@ -332,7 +332,11 @@ def _said_step(step) -> str:
     def said(part):
         attrs = part.get('attrs') or {}
         return part['concept'] + (f" ({', '.join(attrs.values())})" if attrs else '')
-    return (('sauf ' if step.get('except') else '') + (f"{step['rank']} " if step.get('rank') else '') + said(step)
+    rank = ''
+    if step.get('rank'):
+        rank = (f"{step['nth']}ᵉ " if (step.get('nth') or 1) > 1 else '') + (
+            f"{step['count']} " if (step.get('count') or 1) > 1 else '') + f"{step['rank']} "
+    return (('sauf ' if step.get('except') else '') + rank + said(step)
             + (f" of {said(step['of'])}" if step.get('of') else ''))
 
 
@@ -989,6 +993,20 @@ def _said_depth_span(span) -> str:
     return f"profondeur hors de « {text} »" if span.get('outside') else f"profondeur {text}"
 
 
+def _said_zone(x_span, y_span) -> str:
+    """La zone d'une card, dite à la console (« zone largeur 60–100 %, hauteur hors de 0–30 %, sur l'image
+    à 12,5 s » ; sans image réglée : « chacun à sa première image »)."""
+    from wama.common.utils.detections import zone_reference
+    parts = []
+    for name, span in (('largeur', x_span), ('hauteur', y_span)):
+        if span:
+            text = f"{span.get('low', 0):g}–{span.get('high', 100):g} %"
+            parts.append(f"{name} {'hors de ' + text if span.get('outside') else text}")
+    at = zone_reference(x_span, y_span)
+    where = f"sur l'image à {at:g} s" if at is not None else "chaque objet à sa première image"
+    return f"zone {', '.join(parts)}, {where}"
+
+
 def blur_selection(media, doc, say=None) -> tuple:
     """CE QUE le floutage couvre, et COMMENT : `(détections par image, réglages de rendu, document
     choisi)` — le document `doc` de l'amont passé par les corrections, les seuils, la demande, « ce
@@ -1006,6 +1024,12 @@ def blur_selection(media, doc, say=None) -> tuple:
     # réappliquée ici à chaque floutage — une détection relancée ne les perd pas.
     raw = doc
     doc = detections.apply_corrections(doc, media.detection_corrections)
+    # La ZONE de l'image (2026-12-05) se juge sur l'image où elle a été réglée — un rang de place de la
+    # consigne (« la 2ᵉ personne la plus à droite ») sur la même image (`reference_at`, lu par la demande).
+    zone = [getattr(media, name, None) or {} for name in ('blur_x_span', 'blur_y_span')]
+    reference = detections.zone_reference(*zone)
+    if reference is not None:
+        doc = dict(doc, reference_at=reference)
     # La DEMANDE (le `plan` du document, 2026-11-25) : attributs (« red car » cherché par un
     # détecteur à classes), relation (« face of red person »), rang (« nearest car ») — ne restent
     # que les objets qui y répondent ; rien n'est écarté sans preuve (non qualifié : il reste).
@@ -1112,6 +1136,14 @@ def blur_selection(media, doc, say=None) -> tuple:
             tell(f"Floutage : {_said_depth_span(span)} — "
                               f"{detections.count(within)} détection(s) sur {detections.count(doc)}.",
                      'info')
+        doc = within
+    # …et la ZONE de l'image (2026-12-05, `ROADMAP §17bis`) : les objets dont le centre y est sur l'image où
+    # elle a été réglée, puis suivis ; un objet qui n'y entre qu'ensuite n'en est pas (décision de Fabien).
+    if any(zone):
+        within = detections.within_zone(doc, *zone)
+        tell(f"Floutage : {'reste net' if inverted else 'flouté'} — {_said_zone(*zone)}, "
+             f"{detections.count(within)} détection(s) sur {detections.count(doc)}.",
+             'info' if detections.count(within) or not detections.count(doc) else 'warning')
         doc = within
     video = doc.get('media') == 'video'
     fill = {'interpolate': video and media.interpolate_detections,

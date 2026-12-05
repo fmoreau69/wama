@@ -4689,10 +4689,35 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   profondeur mesurée, la boîte est un rectangle ; les curseurs restent dessous, pour le clavier et la valeur exacte.
   Sur le lecteur, la largeur et la hauteur se montrent en rectangle (traçable sur la page d'édition) et ce qui est
   hors de la plage de profondeur s'estompe.
-· *Décidé par Fabien (2026-12-05, suite)* : en VIDÉO, un objet entré UNE fois dans la zone est flouté sur toute la
-  vidéo, tant qu'il est présent — l'objet entier se juge, comme la profondeur d'aujourd'hui (la médiane de ses
-  mesures, `_measured_depths`). Rien ne clignote donc au bord. Si la zone elle-même varie dans le temps (réglage à
-  images clés, `ROUTE §10.7.15`), « entré » se juge à chaque image avec la zone de cette image.
+· *Décidé par Fabien (2026-12-05, suite, puis PRÉCISÉ le même jour)* : en VIDÉO, l'objet se juge sur l'image où
+  l'utilisateur DÉFINIT la zone ; il est alors flouté sur toute la vidéo, tant qu'il est présent. Un objet absent de
+  cette image, ou qui n'entre dans la zone que sur une autre image, n'est PAS pris en compte — « sinon tous les
+  objets qui se déplacent de gauche à droite seraient floutés s'ils entrent tous à un moment donné dans la zone ».
+  Les images clés (`ROUTE §10.7.15`) affineront : une zone ajustée au fil du temps, chaque image clé jugée sur la
+  sienne.
+· ✅ **Livré le 2026-12-05** (première marche de la position) :
+  - le centre d'une forme : `wama_data/functions/geometry/shapes.py::shape_centre` (la surface, chaque morceau
+    pesé par son aire ; la boîte sans contour) ;
+  - la place d'un objet, en % de l'image : `detections.position_of` ; l'image de référence
+    (`reference_frame`, `reference_positions`) ;
+  - la ZONE : `detections.within_zone`, deux plages en ET, l'objet choisi sur l'image de référence puis suivi
+    (`object_keys`), une zone posée à la main toujours gardée ;
+  - quatre rangs de place (`leftmost`, `rightmost`, `topmost`, `bottommost`, `detection_attributes.RANKS`), choisis
+    UNE fois sur l'image de référence puis suivis (`_chosen_by_place` — deux détecteurs sur la même personne n'en
+    font qu'une), y compris sous « Inverser » et dans une exception ; un NUMÉRO (`nth`) et un NOMBRE (`count`) pour
+    TOUS les rangs, lus dans la consigne (« second rightmost person », « 2nd person from the right », « two
+    nearest cars », `read_request`) ;
+  - le type commun `interval` garde l'image où il a été réglé : `Param.on_image`, la valeur porte `at`
+    (secondes) ; le curseur ne le perd pas quand on bouge une poignée ;
+  - l'Anonymizer : « Largeur floutée » et « Hauteur floutée » (`blur_x_span`, `blur_y_span`, migration 0053),
+    appliquées par `blur_selection` ; la console dit la zone et l'image sur laquelle elle est jugée.
+  Gardes : `tests_detections.PlaceInTheImageTest` (7), `tests_item_settings_contract.IntervalCoercionTest`
+  (`on_image`) ; contre-épreuves rouges (zone jugée à chaque image, rang classé image par image, jumelles non
+  réunies, centre = boîte, `at` perdu).
+  ⏳ Restes, dans l'ordre : la page qui montre l'image ÉCRIT `at` (aujourd'hui, sans image montrée, chaque objet
+  se juge à sa première image) ; le rectangle de la zone sur le lecteur et la boîte 3D ; puis les images clés.
+  ⚠ Conséquence assumée de la décision : une personne qui apparaît APRÈS l'image de référence n'est pas floutée
+  par la zone (elle l'est sous « Inverser », où la zone dit ce qui reste net).
 · L'affichage de la zone et des autres couches sur les lecteurs : `WAMA_VOLETS §3-ter`, « CE QU'UN LECTEUR MONTRE ».
 
 ⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme

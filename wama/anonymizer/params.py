@@ -28,7 +28,7 @@ from wama.common.utils.app_modes import options_mode_for
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.detections import (DEPTH_SCALE, DEPTH_SPAN_M, DEPTH_UNIT_METRES,
                                           DEPTH_UNIT_RELATIVE, DETECTION_FLOOR,
-                                          MEASURED_CLASS_THRESHOLDS)
+                                          MEASURED_CLASS_THRESHOLDS, POSITION_SCALE)
 from wama.common.utils.output_formats import output_format_params
 from wama.common.utils.param_schema import (
     ParamGroup, derive_from_model, groups_to_dicts, schema_to_dicts,
@@ -66,7 +66,7 @@ PARAMS = derive_from_model(
         "qualify_objects", "qualify_depth", "depth_model",
         # ── Ce qu'on floute parmi ce qui est détecté, et à partir de quelle confiance ──
         "blur_skip_labels", "detection_threshold", "blur_class_thresholds",
-        "blur_skip_colors", "blur_skip_sizes", "blur_depth_span",
+        "blur_skip_colors", "blur_skip_sizes", "blur_depth_span", "blur_x_span", "blur_y_span",
         # ── Comment flouter ──
         "blur_mode", "blur_invert",
         "blur_ratio", "rounded_edges", "roi_enlargement", "progressive_blur",
@@ -259,6 +259,30 @@ PARAMS = derive_from_model(
                 help="Place des objets entre le plus proche et le plus lointain (le modèle choisi "
                      "ne mesure pas en mètres). Les objets situés dans cette plage sont floutés, "
                      "les autres restent nets.")},
+            stales=("blur",),
+        ),
+        # La ZONE de l'image (2026-12-05, `ROADMAP §17bis`, idée de Fabien : « un curseur pour la
+        # largeur et un pour la hauteur de l'image à double poignées ») — deux plages de PLACE, en %
+        # de l'image, le type commun `interval`. Décisions de Fabien du même jour : un objet se juge à
+        # son CENTRE (celui de sa surface quand il a un contour), sur l'IMAGE où la zone a été réglée
+        # (`on_image` : la valeur garde son temps), puis il est suivi ; un objet absent de cette image,
+        # ou qui n'entre dans la zone qu'ensuite, n'est pas pris en compte. Aucune qualification : la
+        # place se lit sur la boîte ou le contour (`detections.within_zone`).
+        "blur_x_span": dict(
+            type="interval", label="Largeur floutée", icon="fa-left-right", group="mode",
+            contexts=("item",), default={}, min=0, max=POSITION_SCALE, step=1, unit="%",
+            min_label="Gauche", max_label="Droite", invertible=True, on_image=True,
+            help="Place du centre des objets dans la largeur de l'image. Les objets dont le centre "
+                 "est dans cette plage sur l'image où elle est réglée sont floutés, puis suivis ; "
+                 "sans image (fenêtre de réglages), chacun se juge à sa première image.",
+            stales=("blur",),
+        ),
+        "blur_y_span": dict(
+            type="interval", label="Hauteur floutée", icon="fa-up-down", group="mode",
+            contexts=("item",), default={}, min=0, max=POSITION_SCALE, step=1, unit="%",
+            min_label="Haut", max_label="Bas", invertible=True, on_image=True,
+            help="Place du centre des objets dans la hauteur de l'image, du haut vers le bas. Se "
+                 "combine avec la largeur : la zone est le rectangle des deux plages.",
             stales=("blur",),
         ),
         # Le SEUIL DE FLOUTAGE (2026-11-25, `ROADMAP §17quater`, décision de Fabien : « tout

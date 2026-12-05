@@ -121,6 +121,12 @@ class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVis
     # `"outside": true` quand elle est inversée ; `{}` : tous les plans
     # (`detections.within_depth_span`). Remplace « Plans floutés » (premier plan / arrière-plan).
     blur_depth_span = models.JSONField(blank=True, default=dict, db_default={})
+    # La ZONE de l'image à flouter (2026-12-05, `ROADMAP §17bis`) — deux plages de PLACE, en % de la
+    # largeur (de la gauche) et de la hauteur (du haut) : un objet est flouté si son centre y est sur
+    # l'image où la zone a été réglée (`at`, secondes), puis suivi (`detections.within_zone`) ; `{}` :
+    # toute la largeur, toute la hauteur.
+    blur_x_span = models.JSONField(blank=True, default=dict, db_default={})
+    blur_y_span = models.JSONField(blank=True, default=dict, db_default={})
     # Domaine DOCUMENT (2026-11-02) — l'étape commune « OCR des scans et des images »
     # (`ocr_process`) : son interrupteur, que le fichier PROPOSE (`Param.default_from`, propriété
     # `needs_ocr` : un PDF scanné le coche), et les lignes qu'elle a lues, relues par la détection

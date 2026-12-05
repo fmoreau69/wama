@@ -37,6 +37,40 @@ def box_centre_inside(inner, outer, margin: float = 0.0) -> bool:
             and outer[1] - margin <= y <= outer[3] + margin)
 
 
+def shape_centre(polygons=None, box=None):
+    """Le CENTRE d'un objet `(x, y)` en pixels, ou None — 2026-12-05 (`ROADMAP §17bis`, question de
+    Fabien : « pour la segmentation, comment a-t-on le centre ? »).
+
+    Avec un contour (`polygons` : une liste de polygones `[[x, y], …]`, la forme des détections
+    segmentées), le centre de gravité de sa SURFACE : chaque morceau compte selon son aire (formule
+    du lacet). Un bras tendu ou une miette du masque déplacent la boîte, presque pas la surface.
+    Un contour sans aire (un trait d'un pixel) se ramène à la moyenne de ses points. Sans contour,
+    le centre de la boîte `[x0, y0, x1, y1]` — la règle de `box_centre_inside`."""
+    total, sx, sy, points = 0.0, 0.0, 0.0, []
+    for polygon in polygons or ():
+        pts = [(float(p[0]), float(p[1])) for p in polygon or () if len(p) >= 2]
+        points += pts
+        area, cx, cy = 0.0, 0.0, 0.0
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]) if len(pts) >= 3 else ():
+            cross = x0 * y1 - x1 * y0
+            area += cross
+            cx += (x0 + x1) * cross
+            cy += (y0 + y1) * cross
+        if abs(area) > 1e-9:
+            # Chaque morceau pèse son aire, quel que soit le sens de son tracé.
+            weight = abs(area) / 2.0
+            total += weight
+            sx += weight * cx / (3.0 * area)
+            sy += weight * cy / (3.0 * area)
+    if total > 0:
+        return sx / total, sy / total
+    if points:
+        return (sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points))
+    if box and len(box) >= 4:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return None
+
+
 def rect_intersect_sat(rect1, rect2):
     """
     Collision entre 2 rectangles orientés via le théorème des axes séparateurs (SAT).

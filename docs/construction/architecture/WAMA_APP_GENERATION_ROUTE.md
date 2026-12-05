@@ -9882,11 +9882,29 @@ logique »*).
     magnéto du monde Data. La liste des segments dit à l'axe le segment choisi. ⏳ la sélection
     MULTIPLE (Ctrl+clic, Maj+clic, petit sélecteur sans clavier, comme sur les cards) se fera sur
     la zone temporelle : l'axe la prend déjà (plusieurs plages).
-  - ⏳ **Un MÉTRONOME partout où l'on lit** (Fabien, 2026-12-05 : *« il faudra rajouter un métronome
-    accessible partout où il y a de la lecture »*, demandé pour le Composer). Même place que la boucle :
-    une vue de l'AXE, pas d'un lecteur, donc un bouton sur tout transport. Ses temps viennent de ce que WAMA
-    sait déjà : la métrique d'une partition ou d'un MIDI, sinon la grille des temps joués d'un audio
-    (`audio_rhythm` : `beat_ranks`, `beat_period`). Rien n'est construit.
+  - ✅ **Un MÉTRONOME partout où l'on lit** (Fabien, 2026-12-05 : *« il faudra rajouter un métronome
+    accessible partout où il y a de la lecture »*, demandé pour le Composer ; puis, le même soir,
+    *« Tempo réglable »* et *« avec un tap tempo pour simplifier le réglage »*). Construit le même jour,
+    à la place de la boucle :
+    - **l'axe porte ses TEMPS** (`wama-axis.js`) : une GRILLE `[{t, down}]` qu'une vue pose sous SA clé
+      (`setBeats(liste, nom, clé)` — deux partitions comparées sur un axe gardent chacune la sienne, la
+      dernière posée vaut), sinon le TEMPO RÉGLÉ (battements par minute, temps par mesure, compté depuis
+      0 ; 120 et 4 par défaut, bornés 20–300 et 1–12) ; `beats(de, à)` les rend, et l'interrupteur du
+      métronome (`setMetronome`, Maj+M — dit par son caractère, la place de M change entre AZERTY et
+      QWERTY) ;
+    - **le son est une VUE** (`wama-metronome.js`) : des clics programmés sur l'horloge du son (Web
+      Audio), un quart de seconde en avance, le premier temps d'une mesure accentué ; une lecture qui
+      saute (saut, boucle, coupe, tempo changé) annule ce qui était programmé ; il suit la vitesse, le
+      sens et le volume de l'axe ; `tapTempo` : l'écart moyen des dernières frappes, une pause de plus
+      de 2 s recommence ;
+    - **un bouton sur TOUT transport** (`wama-transport.js`, `metronome: false` le retire) ; quand il bat
+      sans grille, le transport montre le tempo réglé : champ, temps par mesure et bouton « Tap » ;
+    - **la partition donne sa grille** (`brick-score-view.js` → `WamaScore.beatsOf`) : chaque mesure de
+      ses REPÈRES partagée en ses temps (`M:`), sinon les temps du tempo écrit passés par son calage —
+      la même règle que sa lecture.
+    ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
+    surface, `?only=rhythm`) n'est pas encore posée sur l'axe : un audio seul bat au tempo réglé ; la
+    métrique d'un MIDI arrive par sa partition (le MIDI se montre en partition).
   - ⏳ **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
     2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
     commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement
@@ -9912,6 +9930,18 @@ logique »*).
       passage, l'image clé de `§10.7.15`). Rendu par le filtre `rubberband` de ffmpeg (présent dans
       le ffmpeg de WSL, mesuré le 2026-12-05, aucune librairie neuve ; `atempo` en repli), hauteur gardée. Le
       rendu brut reste une VERSION de la card. Jamais appliqué d'office.
+    - **CALÉ MESURE PAR MESURE, EN LECTURE : deux versions alignées** (Fabien, 2026-12-05, devant la
+      comparaison de deux versions, partitions sur une ligne l'une au-dessus de l'autre —
+      `WAMA_COLLABORATION §7.0` : *« On pourrait réutiliser/compléter le même mécanisme pour
+      synchroniser les partitions ensemble. Mais ça veut dire l'appliquer aussi aux différents audios
+      comparables »*). La correspondance des mesures d'un morceau sur un autre (celle du rendu calé, ligne
+      ci-dessus) sert aussi SANS rien écrire : chaque partition porte l'instant de chacune de ses mesures
+      sur son audio (`score_timing`, `WamaScore.syncOf`) ; la mesure n de l'une donne l'instant de la
+      mesure n de l'autre — une `timeMap` de plus, d'une version vers l'autre. Les partitions s'alignent
+      alors toutes deux sur l'audio écouté (aujourd'hui : chacune sur l'audio dont elle est tirée, au tempo
+      écrit sur un autre) ; un AUDIO comparé suit la même carte par une vitesse qui varie de mesure en
+      mesure (la face « en lecture » ci-dessus, consigne variable). ⏳ Rien n'est construit ; deux
+      partitions au même nombre de mesures d'abord, une correspondance par l'harmonie ensuite.
     Mesure qui l'a motivée (2026-12-05, lecture seule, 18 covers rendus) : YuE2 ne reçoit AUCUNE
     durée (sa requête n'a pas ce champ, `vendor/yue/src/yue2/pipeline.py:225`) ; la partition extraite
     écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas
@@ -10331,6 +10361,12 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
     déclarée, affichée sur un autre écran.
 - ⏳ à trancher : une piste a-t-elle un sens pour un LOT (des fichiers de durées différentes : en temps absolu,
   relatif, ou par card seulement) ?
+- **Précisions de Fabien (2026-12-05, suite)** : ✅ ordre accepté ; l'enregistrement pendant la lecture RÉUTILISE la
+  brique des modes audiovisuels déjà en place (Touch, Latch, Write : `surfaces/brick-playback-writing.js`, déclarée
+  dans `surfaces.py`, scénario `ui_smoke_editor`) — jamais un second jeu de modes ; les images clés se voient et se
+  posent AUSSI dans l'APERÇU de la card (`media-preview.js`), pas seulement sur la page d'édition ; et tout est
+  commun aux trois mondes, utilisable partout « comme tout dans WAMA ». Premier cas : la zone de l'Anonymizer, dont
+  une valeur porte déjà l'image où elle a été réglée (`Param.on_image`, `at`) — une image clé en est la suite.
 
 **② Glisser un process sur la card.**
 - Un effet est une fonction du catalogue (§10.7.6). Sur une card, c'est donc un process AJOUTÉ (§3.2bis).

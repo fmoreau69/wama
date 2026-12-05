@@ -1682,3 +1682,119 @@ class QualificationTest(SimpleTestCase):
                 loose = dets.within_request({**doc, 'frames': doc['frames'][2:]}, asked)
                 self.assertEqual([100], [d['box'][0] for d in loose['frames'][0]['d']],
                                  'alone on its image, the measure of the image decides')
+
+class PlaceInTheImageTest(SimpleTestCase):
+    """WHERE an object is in the image (2026-12-05, `ROADMAP §17bis`) : its centre — the centre of its
+    SURFACE when it has an outline (`shape_centre`) — in % of the image ; a ZONE of the image
+    (`within_zone`) and the ranks of place (« the second rightmost person »). Fabien's decisions of the
+    same day : judged on the image where the selection is set, then FOLLOWED ; an object that is not
+    there, or that only enters the zone later, is not taken."""
+
+    def test_the_centre_of_a_shape_is_the_centre_of_its_surface(self):
+        from wama_data.functions.geometry.shapes import shape_centre
+        self.assertEqual((15.0, 25.0), shape_centre(None, [10, 20, 20, 30]), 'no outline : the box')
+        square = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        self.assertEqual((5.0, 5.0), shape_centre([square], [0, 0, 100, 100]), 'the outline wins over the box')
+        arm = [[90, 4], [100, 4], [100, 5], [90, 5]]                  # a crumb far on the right, 10 px²
+        x, _y = shape_centre([square, arm])
+        self.assertAlmostEqual((100 * 5 + 10 * 95) / 110, x, places=6,
+                               msg='each piece weighs its area : 13, where the centre of their box is at 50')
+        reversed_arm = list(reversed(arm))
+        self.assertEqual(shape_centre([square, arm]), shape_centre([square, reversed_arm]),
+                         'each piece weighs its area, whatever the way it is drawn')
+        self.assertEqual((5.0, 0.0), shape_centre([[[0, 0], [10, 0]]]), 'a line without area : its points')
+        self.assertIsNone(shape_centre(None, None))
+
+    def _walkers(self):
+        """A video : three people walking from left to right, a fourth one entering at the 3rd image,
+        a manual zone ; 1 image per second."""
+        doc = dets.new_document(media='video', width=100, height=100, fps=1, frame_count=4)
+        for i in range(4):
+            found = [dets.detection(box=[x + 20 * i, 40, x + 10 + 20 * i, 60], label='person', track=name)
+                     for x, name in ((0, 'a'), (30, 'b'), (60, 'c'))]
+            if i >= 2:
+                found.append(dets.detection(box=[0, 40, 10, 60], label='person', track='late'))
+            dets.add(doc, i, found)
+        doc['frames'][0]['d'].append({**dets.detection(box=[0, 0, 5, 5], label='person'), 'manual': True})
+        return doc
+
+    def _tracks(self, doc):
+        return sorted({d.get('track', 'manual') for f in doc['frames'] for d in f['d']})
+
+    def test_a_zone_takes_the_objects_in_it_on_the_image_where_it_is_set_and_follows_them(self):
+        doc = self._walkers()
+        right = {'low': 50, 'high': 100, 'at': 0}
+        kept = dets.within_zone(doc, right)
+        self.assertEqual(['c', 'manual'], self._tracks(kept), 'only « c » is on the right at 0 s')
+        self.assertEqual(4, sum(d.get('track') == 'c' for f in kept['frames'] for d in f['d']),
+                         'followed on every image, even where it leaves the zone')
+        self.assertEqual(['b', 'c', 'manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 1})),
+                         'set at 1 s : « b » has entered by then')
+        self.assertEqual(['late', 'manual'], self._tracks(dets.within_zone(doc, {'low': 0, 'high': 20, 'at': 2})),
+                         'counter-proof : « late » is there at 2 s, « a » has left')
+        self.assertEqual(['a', 'b', 'manual'],
+                         self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 0, 'outside': True})),
+                         'inverted : outside of the span')
+        self.assertEqual(['b', 'manual'], self._tracks(dets.within_zone(doc, {'low': 20, 'high': 60, 'at': 0})),
+                         'a closed span')
+        self.assertEqual(['manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100}, {'low': 0, 'high': 30})),
+                         'the zone is the rectangle of both spans : nobody is that high')
+        self.assertEqual(['manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 9})),
+                         'no image read at 9 s : nobody is taken')
+        self.assertIs(doc, dets.within_zone(doc, {}, {}), 'no zone : the document itself')
+
+    def test_without_an_image_each_object_is_judged_on_its_first_image(self):
+        doc = self._walkers()
+        self.assertEqual(['c', 'manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100})),
+                         '« late » first appears on the left : not taken')
+        self.assertEqual(['a', 'late', 'manual'], self._tracks(dets.within_zone(doc, {'low': 0, 'high': 20})))
+
+    def test_a_rank_of_place_is_chosen_on_the_reference_image_then_followed(self):
+        doc = self._walkers()
+        asked = [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'nth': 2}]
+        self.assertEqual(['b', 'manual'], self._tracks(dets.within_request(dict(doc, reference_at=0), asked)),
+                         'the second from the right at 0 s, followed')
+        self.assertEqual(['b', 'manual'], self._tracks(dets.within_request(doc, asked)),
+                         'without an image : each at its first image, « late » first seen on the left')
+        self.assertEqual(['a', 'manual'], self._tracks(dets.within_request(
+            dict(doc, reference_at=2), [{'concept': 'person', 'by': ['k'], 'rank': 'leftmost', 'nth': 2}])),
+            'at 2 s, « late » is the leftmost, « a » the second')
+        self.assertEqual(['b', 'c', 'manual'], self._tracks(dets.within_request(
+            dict(doc, reference_at=0), [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'count': 2}])),
+            'the two rightmost')
+        sharp = dets.within_request(dict(doc, reference_at=0), asked, sharp=True)
+        self.assertEqual(['b', 'manual'], self._tracks(sharp), 'kept sharp (Inverser) : the same, proven by geometry')
+
+    def test_two_detectors_seeing_the_same_person_make_one_place(self):
+        doc = dets.new_document(media='image', width=100, height=100)
+        dets.add(doc, 0, [dets.detection(box=[80, 0, 100, 50], label='person'),
+                          dets.detection(box=[81, 0, 100, 50], label='person'),     # its twin
+                          dets.detection(box=[40, 0, 60, 50], label='person'),
+                          dets.detection(box=[0, 0, 20, 50], label='person')])
+        kept = dets.within_request(doc, [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'nth': 2}])
+        self.assertEqual([[40, 0, 60, 50]], [d['box'] for d in kept['frames'][0]['d']])
+
+    def test_a_request_reads_the_number_and_the_side_of_a_rank(self):
+        from wama.common.utils.detection_attributes import measures_of, read_request
+        for said, expected in {
+            'the second rightmost person': {'phrase': 'person', 'rank': 'rightmost', 'nth': 2},
+            '2nd person from the right': {'phrase': 'person', 'rank': 'rightmost', 'nth': 2},
+            'person from the left': {'phrase': 'person', 'rank': 'leftmost'},
+            'two nearest cars': {'phrase': 'cars', 'rank': 'nearest', 'count': 2},
+            'first topmost face': {'phrase': 'face', 'rank': 'topmost'},
+            'two faces': {'phrase': 'two faces'},
+            'car from the left lane': {'phrase': 'car from the left lane'},
+        }.items():
+            with self.subTest(said=said):
+                self.assertEqual(expected, read_request(said))
+        self.assertEqual(set(), measures_of({'concept': 'person', 'rank': 'rightmost'}),
+                         'a place is read on the geometry : nothing to measure')
+
+    def test_a_rank_number_counts_from_the_first(self):
+        doc = dets.new_document(media='image', width=300, height=100)
+        dets.add(doc, 0, [{**dets.detection(box=[x, 0, x + 10, 10], label='car'), 'attrs': {'depth': depth}}
+                          for x, depth in ((0, 5.0), (100, 2.0), (200, 9.0))])
+        second = dets.within_request(doc, [{'concept': 'car', 'by': ['k'], 'rank': 'nearest', 'nth': 2}])
+        self.assertEqual([0], [d['box'][0] for d in second['frames'][0]['d']])
+        self.assertEqual([], dets.within_request(doc, [{'concept': 'car', 'by': ['k'], 'rank': 'nearest',
+                                                        'nth': 4}])['frames'], 'no fourth : none')

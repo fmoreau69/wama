@@ -1307,12 +1307,16 @@
                  whole: low <= min && high >= max };
       }
       var valueUnit = box.getAttribute('data-value-unit');
+      // L'IMAGE où la plage a été réglée (`Param.on_image`, 2026-12-05) : la valeur garde son temps
+      // (`at`) — bouger une poignée ici ne le perd pas.
+      var heldAt = _intervalValue(hidden.value).at;
       function write(moved) {
         var v = paint(moved);
         var all = v.whole && !v.outside;
         var out = all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
                                         : { low: v.low, high: v.high });
         if (!all && valueUnit !== null) out.unit = valueUnit;   // l'unité de la variante servie
+        if (!all && heldAt != null) out.at = heldAt;
         hidden.value = JSON.stringify(out);
       }
       box.addEventListener('input', function (e) { write(e.target); });

@@ -708,7 +708,154 @@ def _by_extent(span, doc: dict, unit: str):
     return _bounded(span, unit, convert(low), convert(high))
 
 
+# ── La PLACE d'un objet dans l'image (2026-12-05, `ROADMAP §17bis`) ────────────────────────────────
+# Une position est une mesure DÉRIVÉE de la géométrie (`WAMA_DATA_WORLD §9septies`) : le centre de
+# l'objet — celui de sa surface quand il a un contour (`shape_centre`) — en % de la largeur (`x`,
+# depuis la gauche) et de la hauteur (`y`, depuis le haut). Décisions de Fabien du même jour :
+# relative à l'IMAGE ; un objet à cheval sur le bord d'une zone se juge à son centre ; et il se juge
+# sur l'IMAGE DE RÉFÉRENCE, celle où l'utilisateur a défini sa sélection — un objet qui n'y est pas,
+# ou qui n'entre dans la zone que plus tard, n'est pas pris en compte (sinon des passants qui
+# traversent l'image de gauche à droite finiraient tous dedans). Choisi là, l'objet est SUIVI.
+
+#: L'étendue d'une position : de 0 (gauche, haut) à 100 (droite, bas).
+POSITION_SCALE = 100
+
+
+def position_of(doc: dict, det: dict):
+    """`(x, y)` du centre de `det`, en % de l'image du document — None sans géométrie ni taille."""
+    from wama_data.functions.geometry.shapes import shape_centre
+    width, height = float(doc.get('width') or 0), float(doc.get('height') or 0)
+    centre = shape_centre(det.get('polygons'), det.get('box'))
+    if centre is None or width <= 0 or height <= 0:
+        return None
+    return POSITION_SCALE * centre[0] / width, POSITION_SCALE * centre[1] / height
+
+
+def reference_frame(doc: dict, at=None):
+    """L'index de l'IMAGE DE RÉFÉRENCE d'une sélection par position : l'image analysée la plus proche de
+    `at` (secondes) — à au plus une décimation près, sinon None (aucune image lue là). Une image
+    fixe : sa seule image. `at` absent : None — chaque objet se juge alors à sa PREMIÈRE image (une
+    sélection faite sans image montrée : la modale, l'assistant, un lot)."""
+    analysed = sorted({int(frame.get('i') or 0) for frame in doc.get('frames') or []})
+    if not analysed:
+        return None
+    if doc.get('media') != 'video':
+        return analysed[0]
+    if at is None:
+        return None
+    try:
+        target = float(at) * float(doc.get('fps') or 0)
+    except (TypeError, ValueError):
+        return None
+    nearest = min(analysed, key=lambda i: abs(i - target))
+    return nearest if abs(nearest - target) <= max(1, decimation_of(doc)) else None
+
+
+def reference_positions(doc: dict, at=None, object_of: dict = None) -> dict:
+    """`{clé d'objet: {'x', 'y', 'box', 'label'}}` — où est chaque objet sur l'image de référence
+    (`reference_frame`) ; un objet qui n'y est pas n'a pas d'entrée. Sans image de référence
+    (`at` absent), chaque objet à sa première image. Une zone posée à la main n'est pas un objet
+    qu'on place : elle reste, toujours."""
+    object_of = object_keys(doc) if object_of is None else object_of
+    fixed = reference_frame(doc, at)
+    if fixed is None and at is not None and doc.get('media') == 'video':
+        return {}
+    out = {}
+    for frame in sorted(doc.get('frames') or [], key=lambda f: int(f.get('i') or 0)):
+        if fixed is not None and int(frame.get('i') or 0) != fixed:
+            continue
+        for det in frame.get('d') or []:
+            key = object_of.get(id(det))
+            place = None if det.get('manual') else position_of(doc, det)
+            if key is None or key in out or place is None:
+                continue
+            out[key] = {'x': place[0], 'y': place[1], 'box': det.get('box'),
+                        'label': common_label(det.get('label') or '')}
+    return out
+
+
+def _zone_reading(span):
+    """`est_dedans(valeur)` d'une plage de position (`{'low', 'high', 'outside'?}` en %), ou None
+    quand elle ne borne rien (`{}`, illisible)."""
+    if not span:
+        return None
+    try:
+        low, high = float(span.get('low', 0)), float(span.get('high', POSITION_SCALE))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    outside = bool(span.get('outside'))
+    return lambda value: (low <= value <= high) != outside
+
+
+def zone_reference(*spans):
+    """Le temps (secondes) de l'image où la zone a été définie — `at`, porté par la valeur d'une plage
+    de position quand une page la règle sur une image montrée ; None sinon."""
+    for span in spans:
+        if isinstance(span, dict) and span.get('at') is not None:
+            return span['at']
+    return None
+
+
+def within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict:
+    """Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
+    (2026-12-05, `ROADMAP §17bis`) — `x_span` / `y_span` : deux réglages `interval` en % de la
+    largeur et de la hauteur (`{}` : pas de borne sur cet axe ; `'outside'` : hors de la plage),
+    combinés en ET (une zone rectangulaire, `WAMA_DATA_WORLD §9septies`). `at` : le temps de
+    l'image de référence, sinon celui que portent les plages (`zone_reference`).
+
+    Un objet choisi l'est sur TOUTES ses images (il est suivi, `object_keys`) ; un objet absent de
+    l'image de référence, ou qui n'entre dans la zone qu'ensuite, ne l'est pas (décision de Fabien).
+    Une zone posée à la main reste. Une copie, l'original intact, comme `within_depth_span` ; sans
+    zone, `doc` lui-même."""
+    reads = [(axis, reading) for axis, reading in (('x', _zone_reading(x_span)), ('y', _zone_reading(y_span)))
+             if reading is not None]
+    if not reads:
+        return doc
+    at = zone_reference(x_span, y_span) if at is None else at
+    object_of = object_keys(doc)
+    places = reference_positions(doc, at, object_of)
+    chosen = {key for key, place in places.items() if all(inside(place[axis]) for axis, inside in reads)}
+    out = dict(doc)
+    out['frames'] = []
+    for frame in doc.get('frames') or []:
+        kept = [det for det in frame.get('d') or [] if det.get('manual') or object_of.get(id(det)) in chosen]
+        if kept:
+            out['frames'].append({**frame, 'd': kept})
+    return out
+
+
+def _chosen_by_place(doc: dict, label: str, step: dict, accept, object_of: dict, at=None) -> set:
+    """Les OBJETS qu'un rang de place choisit (« the second rightmost person », `RANKS` sur `x`/`y`)
+    — classés là où ils sont sur l'image de référence, le `nth` puis les `count` suivants ; deux
+    détections d'un même objet par deux détecteurs (`TWIN_IOU`) n'en font qu'un. `accept(det,
+    détections de son image)` : ce qui peut répondre au pas (attributs, relation). Un objet
+    absent de l'image de référence n'est pas classé. `at` : le temps de l'image de référence (celui
+    de la zone de la card, `zone_reference`), sinon chaque objet à sa première image."""
+    from wama.common.utils.detection_attributes import RANKS
+    from wama_data.functions.geometry.shapes import box_iou
+    axis, highest = RANKS[step['rank']]
+    places = reference_positions(doc, at, object_of)
+    able = set()
+    for frame in doc.get('frames') or []:
+        dets = frame.get('d') or []
+        for det in dets:
+            key = object_of.get(id(det))
+            if key in places and key not in able and places[key]['label'] == label and accept(det, dets):
+                able.add(key)
+    clusters = []                                    # [[clés], boîte], de la place la plus avancée à la dernière
+    for key in sorted(able, key=lambda k: places[k][axis], reverse=highest):
+        twin = next((c for c in clusters if box_iou(c[1], places[key]['box']) >= TWIN_IOU), None)
+        if twin:
+            twin[0].append(key)
+        else:
+            clusters.append([[key], places[key]['box']])
+    first = max(1, int(step.get('nth') or 1)) - 1
+    return {key for keys, _box in clusters[first:first + max(1, int(step.get('count') or 1))] for key in keys}
+
+
 _REQUEST_KEYS = ('attrs', 'rank', 'of')
+#: …et ce qu'un rang emporte avec lui : son numéro, le nombre gardé (2026-12-05).
+_RANK_DETAILS = ('nth', 'count')
 
 
 def requested_targets(plan) -> tuple:
@@ -724,7 +871,7 @@ def requested_targets(plan) -> tuple:
         if step.get('owner') or step.get('except'):
             owners.add(label)            # cherché pour relier, ou pour être épargné (`_spared`)
         elif any(step.get(key) for key in _REQUEST_KEYS):
-            wanted.setdefault(label, []).append({key: step[key] for key in _REQUEST_KEYS
+            wanted.setdefault(label, []).append({key: step[key] for key in _REQUEST_KEYS + _RANK_DETAILS
                                                  if step.get(key)})
         else:
             free.add(label)
@@ -773,11 +920,13 @@ def _object_measures(doc: dict) -> dict:
             for det_id in ids}
 
 
-def _ranked_first(candidates, rank: str, objects: dict = None) -> list:
+def _ranked_first(candidates, rank: str, objects: dict = None, nth: int = 1, count: int = 1) -> list:
     """Le premier des `candidates` selon le rang (`detection_attributes.RANKS`) — tous les ex
     aequo ; TOUS quand l'un ne porte pas la mesure (pas de profondeur sur son objet) : on ne
     classe pas ce qu'on n'a pas mesuré. Chacun est classé par la médiane de son objet
-    (`objects`, `_object_measures`), à défaut par sa mesure sur l'image."""
+    (`objects`, `_object_measures`), à défaut par sa mesure sur l'image. `nth` / `count`
+    (2026-12-05, « la 2ᵉ plus proche », « les deux plus proches ») : les valeurs de rang `nth` à
+    `nth + count - 1` ; moins de valeurs que cela, aucune."""
     from wama.common.utils.detection_attributes import RANKS
     key, highest = RANKS[rank]
     objects = objects or {}
@@ -785,8 +934,9 @@ def _ranked_first(candidates, rank: str, objects: dict = None) -> list:
               for d in candidates]
     if any(v is None for v in values):
         return list(candidates)
-    best = max(values) if highest else min(values)
-    return [d for d, v in zip(candidates, values) if v == best]
+    first = max(1, int(nth or 1)) - 1
+    best = sorted(set(values), reverse=highest)[first:first + max(1, int(count or 1))]
+    return [d for d, v in zip(candidates, values) if v in best]
 
 
 #: Recouvrement à partir duquel un objet d'une AUTRE classe est à la même place (« child » sur « person »).
@@ -836,7 +986,7 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
     from bisect import bisect_left
     from math import ceil
 
-    from wama.common.utils.detection_attributes import RANKS, VALUE_ATTRIBUTE, compatible, proven
+    from wama.common.utils.detection_attributes import POSITION_KEYS, RANKS, VALUE_ATTRIBUTE, compatible, proven
     from wama_data.functions.geometry.shapes import box_centre_inside, box_iou
     names = set(VALUE_ATTRIBUTE.values())
     frames = [list(frame.get('d') or []) for frame in doc.get('frames') or []]
@@ -891,6 +1041,11 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
                 and (not step.get('of') or any(proven(own[id(o)], step['of'].get('attrs'))
                                                for o in holders_of(det, dets, step))))
 
+    def by_place(step, label):
+        """Les objets qu'un rang de PLACE choisit parmi ceux qui PEUVENT répondre (`_chosen_by_place`)."""
+        return _chosen_by_place(doc, label, step, lambda det, dets: may_answer(det, dets, step), object_of,
+                                doc.get('reference_at'))
+
     def comparable(key):
         """D'une image à l'autre d'une vidéo, des profondeurs qui ne sont pas en mètres ne se comparent pas."""
         return not video or key != 'depth' or bool(doc.get('depth_metric'))
@@ -899,6 +1054,10 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
         """Parmi ceux qui PEUVENT répondre, le premier selon le rang — `found` vide s'il n'est pas prouvé."""
         none = [[] for _dets in frames]
         key, highest = RANKS[step['rank']]
+        kept = {id(d) for dets in found for d in dets}
+        if key in POSITION_KEYS:                     # une place : choisie sur l'image de référence, puis suivie
+            chosen = by_place(step, label)
+            return [[d for d in dets if id(d) in kept and object_of.get(id(d)) in chosen] for dets in found]
         if not comparable(key):
             return none
         able = [[d for d in dets if label_of[id(d)] == label and may_answer(d, dets, step)] for dets in frames]
@@ -907,13 +1066,16 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
         # seconde) : il ne bloque pas le rang, et reste flouté.
         if any(values[id(d)] is None and len(members[object_of.get(id(d))]) > second for dets in able for d in dets):
             return none
-        measured = [v for v in values.values() if v is not None]
-        if not measured:
+        measured = sorted({v for v in values.values() if v is not None}, reverse=highest)
+        start, many = max(1, int(step.get('nth') or 1)) - 1, max(1, int(step.get('count') or 1))
+        best = measured[start:start + many]          # « la 2ᵉ plus proche », « les deux plus proches »
+        if not best:
             return none
-        best = max(measured) if highest else min(measured)
-        winners = [[d for d in dets if values[id(d)] == best] for dets in able]
-        kept = {id(d) for dets in found for d in dets}
+        winners = [[d for d in dets if values[id(d)] in best] for dets in able]
         first = {object_of.get(id(d)) for dets in winners for d in dets}
+        if many > 1:
+            # Plusieurs demandés : au plus autant d'objets (une jumelle de plus, et rien n'est prouvé).
+            return none if len(first) > many else [[d for d in dets if id(d) in kept] for dets in winners]
         # Un seul objet, ou ses jumelles (deux détecteurs) ; deux objets DISTINCTS à égalité, sur une image
         # ou sur deux : rien ne dit lequel est demandé.
         one = set(list(first)[:1])
@@ -930,12 +1092,16 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
         if step.get('void') or not step.get('by'):
             return {id(d) for dets in aimed for d in dets}    # personne ne l'a cherché : ce peut être n'importe qui
         able = [[d for d in dets if label_of[id(d)] == label and may_answer(d, dets, step)] for dets in frames]
-        if step.get('rank'):                                  # celui que chaque image montre le premier, ou non mesuré
+        if step.get('rank') and RANKS[step['rank']][0] in POSITION_KEYS:
+            chosen = by_place(step, label)                    # une place : choisie une fois, puis suivie
+            able = [[d for d in dets if object_of.get(id(d)) in chosen] for dets in able]
+        elif step.get('rank'):                                # celui que chaque image montre le premier, ou non mesuré
             key = RANKS[step['rank']][0]
             known = {id(d) for dets in able for d in dets if comparable(key)
                      and (measures.get(id(d)) or {}).get(key) is not None}
             able = [[d for d in dets if id(d) not in known]
-                    + (_ranked_first(ranked, step['rank'], measures) if ranked else [])
+                    + (_ranked_first(ranked, step['rank'], measures, step.get('nth') or 1, step.get('count') or 1)
+                       if ranked else [])
                     for dets in able for ranked in [[d for d in dets if id(d) in known]]]
         of = step.get('of') or {}
         # Un contenant cherché et absent n'est pas là ; un contenant à décrire (« en rouge ») peut avoir été manqué.
@@ -1088,6 +1254,20 @@ def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
             sure.setdefault(common_label(step['concept']), set()).update(found)
     objects = _object_measures(doc) if any(a.get('rank') for asks in wanted.values()
                                            for a in asks) else {}
+    # Un rang de PLACE (« the second rightmost person », 2026-12-05) se choisit UNE fois, sur l'image de
+    # référence, puis l'objet est suivi : classer image par image prendrait un autre passant dès que le
+    # premier sort du champ.
+    from wama.common.utils.detection_attributes import POSITION_KEYS, RANKS
+    object_of, by_place = None, {}
+    for label, asks in wanted.items():
+        for k, ask in enumerate(asks):
+            if ask.get('rank') and RANKS[ask['rank']][0] in POSITION_KEYS:
+                object_of = object_keys(doc) if object_of is None else object_of
+                by_place[(label, k)] = _chosen_by_place(
+                    doc, label, ask, lambda det, dets, ask=ask: (
+                        compatible(det.get('attrs'), ask.get('attrs'))
+                        and _belongs(det, dets, [common_label(d.get('label') or '') for d in dets], ask.get('of'))),
+                    object_of, doc.get('reference_at'))
     for frame in doc.get('frames') or []:
         dets = list(frame.get('d') or [])
         labels = [common_label(d.get('label') or '') for d in dets]
@@ -1109,12 +1289,17 @@ def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
                 if not (compatible(det.get('attrs'), ask.get('attrs'))
                         and _belongs(det, dets, labels, ask.get('of'))):
                     continue
-                if ask.get('rank'):
+                if (label, k) in by_place:
+                    if det.get('manual') or object_of.get(id(det)) in by_place[(label, k)]:
+                        keep.add(index)
+                elif ask.get('rank'):
                     ranked.setdefault((label, k), []).append(index)
                 else:
                     keep.add(index)
         for (label, k), positions in ranked.items():
-            first = _ranked_first([dets[i] for i in positions], wanted[label][k]['rank'], objects)
+            ask = wanted[label][k]
+            first = _ranked_first([dets[i] for i in positions], ask['rank'], objects,
+                                  ask.get('nth') or 1, ask.get('count') or 1)
             keep |= {i for i in positions if any(dets[i] is d for d in first)}
         kept = [det for index, det in enumerate(dets) if index in keep]
         if kept:

@@ -217,6 +217,8 @@ def route_concepts(concepts, *, cover, open_model_key: str = '') -> dict:
             step['attrs'] = {**(step.get('attrs') or {}), **request['attrs']}
         if request.get('rank'):
             step['rank'] = request['rank']
+            # …son numéro et le nombre gardé (2026-12-05 : « la 2ᵉ plus à droite », « les deux plus proches »).
+            step.update({key: request[key] for key in ('nth', 'count') if request.get(key)})
         if request.get('of'):
             owner = step_of(request['of'])
             step['of'] = {key: owner[key] for key in ('concept', 'attrs') if key in owner}

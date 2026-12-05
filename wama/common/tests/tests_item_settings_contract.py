@@ -603,6 +603,20 @@ class IntervalCoercionTest(SimpleTestCase):
         self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'outside': True}),
                          'counter-proof : a setting that is not invertible drops it')
 
+    def test_a_span_set_on_an_image_keeps_the_time_of_that_image(self):
+        """`Param.on_image` (2026-12-05, the zone of the anonymizer) : a bounded span keeps `at`, the time
+        of the image where it was set ; « everything » has no image ; a setting that does not declare it
+        drops it."""
+        from wama.common.utils.param_schema import coerce_schema_values
+        schema = [{'name': 'zone', 'type': 'interval', 'min': 0, 'max': 100, 'on_image': True}]
+        of = lambda raw: coerce_schema_values(schema, {'zone': raw})['zone']  # noqa: E731
+        self.assertEqual({'low': 20, 'high': 60, 'at': 12.5}, of({'low': 20, 'high': 60, 'at': '12.5'}))
+        self.assertEqual({'low': 20, 'high': 60}, of({'low': 20, 'high': 60, 'at': -1}), 'no negative time')
+        self.assertEqual({'low': 20, 'high': 60}, of({'low': 20, 'high': 60, 'at': 'x'}))
+        self.assertEqual({}, of({'low': 0, 'high': 100, 'at': 3}), 'the whole range has no image')
+        self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'at': 3}),
+                         'counter-proof : a setting that does not declare it drops it')
+
     def test_a_setting_with_variants_keeps_the_unit_of_its_value_and_its_bounds(self):
         """2026-12-01 (Fabien's decision (a) : the unit of the depth span follows the model) — a
         setting with VARIANTS carries its unit in its value, coerced with the bounds of THAT unit :

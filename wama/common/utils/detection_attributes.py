@@ -69,11 +69,29 @@ VALUE_ATTRIBUTE = {**{c: 'color' for c in COLORS}, **{s: 'size' for s in SIZES},
 _SYNONYMS = {'grey': 'gray', 'violet': 'purple', 'big': 'large', 'tiny': 'small'}
 #: Les RANGS qu'une description demande (« la plus proche »), et ce qui les classe : l'attribut
 #: lu et le sens — le premier de l'image après tri est le seul gardé (`detections.within_request`).
+#: La PLACE dans l'image (2026-12-05, `ROADMAP §17bis`) se lit sur `x` (de la gauche) et `y` (du haut),
+#: en % de l'image (`detections.position_of`) : aucune qualification, la géométrie suffit. Un objet se
+#: classe là où il est sur l'IMAGE DE RÉFÉRENCE (décision de Fabien : « la 2ᵉ plus à droite » se choisit
+#: sur l'image montrée, puis cette personne est suivie) — jamais par la médiane de ses images.
 RANKS = {'nearest': ('depth', False), 'farthest': ('depth', True),
-         'largest': ('area', True), 'smallest': ('area', False)}
+         'largest': ('area', True), 'smallest': ('area', False),
+         'leftmost': ('x', False), 'rightmost': ('x', True),
+         'topmost': ('y', False), 'bottommost': ('y', True)}
+#: Les mesures de PLACE (celles qui se lisent sur l'image de référence).
+POSITION_KEYS = ('x', 'y')
 _RANK_WORDS = {'nearest': 'nearest', 'closest': 'nearest', 'farthest': 'farthest',
                'furthest': 'farthest', 'largest': 'largest', 'biggest': 'largest',
-               'smallest': 'smallest'}
+               'smallest': 'smallest', 'leftmost': 'leftmost', 'rightmost': 'rightmost',
+               'topmost': 'topmost', 'uppermost': 'topmost', 'bottommost': 'bottommost',
+               'lowermost': 'bottommost'}
+#: « the second person from the right » : le côté d'où l'on compte, dit APRÈS l'objet.
+_FROM_SIDE = {'left': 'leftmost', 'right': 'rightmost', 'top': 'topmost', 'bottom': 'bottommost'}
+#: Le NUMÉRO d'un rang (« the second nearest car ») et le NOMBRE gardé (« the two nearest cars »), dits
+#: en tête — le rang se compte à partir du premier (`nth`), et en garde `count` de suite.
+_ORDINALS = {word: n for n, word in enumerate(
+    ('first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'), 1)}
+_CARDINALS = {word: n for n, word in enumerate(
+    ('one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'), 1)}
 #: Les mots qui disent qu'un objet APPARTIENT à un autre (« face of person », « logo on car ») —
 #: son centre est dans la boîte de l'autre (`wama_data…shapes.box_centre_inside`).
 RELATION_WORDS = ('of', 'on')
@@ -267,6 +285,20 @@ def read_concept(phrase: str) -> tuple:
     return ' '.join(words), attrs
 
 
+def _rank_number(word: str):
+    """`('nth', n)` pour un ordinal (« second », « 2nd »), `('count', n)` pour un nombre (« two », « 2 »),
+    sinon None."""
+    word = word.casefold()
+    if word in _ORDINALS:
+        return 'nth', _ORDINALS[word]
+    match = re.fullmatch(r'(\d+)(?:st|nd|rd|th)', word)
+    if match:
+        return 'nth', int(match.group(1))
+    if word in _CARDINALS:
+        return 'count', _CARDINALS[word]
+    return ('count', int(word)) if word.isdigit() else None
+
+
 def read_request(phrase: str) -> dict:
     """La DEMANDE que porte un concept compris (2026-11-25, `ROADMAP §17quater` B : relations et
     rang) — `{'phrase'}` et, quand ils sont dits, `'rank'` (`RANKS`) et `'of'` (la phrase de
@@ -279,9 +311,24 @@ def read_request(phrase: str) -> dict:
     while len(words) > 1 and words[0].casefold() in _ARTICLES:
         words = words[1:]
     out = {}
-    if len(words) > 1 and words[0].casefold() in _RANK_WORDS:
-        out['rank'] = _RANK_WORDS[words[0].casefold()]
-        words = words[1:]
+    # Le numéro ou le nombre d'un rang (2026-12-05) : « second rightmost person », « two nearest cars »,
+    # « the 2nd person from the right » — lu seulement quand un rang le suit, ou finit la phrase.
+    counted = _rank_number(words[0]) if len(words) > 2 else None
+    rest = words[1:] if counted else words
+    low = [w.casefold() for w in rest]
+    side = 0                                   # les mots de « from (the) right » en fin de phrase
+    if len(low) > 2 and low[-1] in _FROM_SIDE:
+        side = 3 if len(low) > 3 and low[-3:-1] == ['from', 'the'] else 2 if low[-2] == 'from' else 0
+    if len(rest) > 1 and low[0] in _RANK_WORDS:
+        out['rank'] = _RANK_WORDS[low[0]]
+        words = rest[1:]
+    elif side:
+        out['rank'] = _FROM_SIDE[low[-1]]
+        words = rest[:-side]
+    else:
+        counted = None
+    if counted and counted[1] > 1:
+        out[counted[0]] = counted[1]
     for i, word in enumerate(words):
         if 0 < i < len(words) - 1 and word.casefold() in RELATION_WORDS:
             owner = words[i + 1:]
@@ -457,6 +504,8 @@ def measures_of(step) -> set:
         return set()                         # une exception qui n'épargnera rien ne mesure rien
     attrs = [step.get('attrs') or {}, (step.get('of') or {}).get('attrs') or {}]
     rank = RANKS.get(step.get('rank') or '')
+    if rank and rank[0] in POSITION_KEYS:
+        rank = None                          # une place se lit sur la boîte ou le contour : rien à mesurer
     need = {'attributes'} if (any(attrs) or rank) else set()
     if any('plane' in a for a in attrs) or (rank and rank[0] == 'depth'):
         need |= {'attributes', 'depth'}

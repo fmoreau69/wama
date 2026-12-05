@@ -88,6 +88,11 @@ class Param:
     open_ends: bool = False                     # `interval` : une poignée posée à un BOUT laisse ce côté
                                                 # OUVERT (« dès 0 m », « jusqu'à l'infini ») — le
                                                 # lecteur serveur de la plage applique la même règle
+    on_image: bool = False                      # `interval` : la valeur se juge sur l'IMAGE où elle a été
+                                                # réglée (2026-12-05, la zone de l'anonymizer, `ROADMAP
+                                                # §17bis`) — elle garde son temps, `at` (secondes), qu'une
+                                                # page qui montre une image y pose ; absent : chaque objet
+                                                # se juge à sa première image
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?
@@ -1566,7 +1571,7 @@ def _coerce_list(raw):
 
 
 def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, variants=None,
-                     unit: str = '') -> dict:
+                     unit: str = '', on_image: bool = False) -> dict:
     """Une PLAGE assainie (réglage `interval`, 2026-11-28) — un objet `{"low", "high"}`, ou son
     JSON posté par un formulaire (le champ caché du rendu) : les deux bornes ramenées dans
     `bounds` (`(min, max)` du réglage), remises dans l'ordre ; `"outside": True` gardé quand le
@@ -1575,7 +1580,9 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, vari
     valeur à part entière.
     Un réglage à VARIANTES (`Param.variants`, 2026-12-01) porte son unité dans sa valeur : les
     bornes sont celles de la variante de cette unité (la déclaration de base sinon, `unit`), et
-    l'unité est gardée — sans elle, une position de 0 à 100 se lirait en mètres."""
+    l'unité est gardée — sans elle, une position de 0 à 100 se lirait en mètres.
+    `on_image` (`Param.on_image`, 2026-12-05) : une plage BORNÉE garde le temps de l'image où elle a été
+    réglée (`at`, secondes, positif) ; « tout » n'a pas d'image."""
     import json
     if isinstance(raw, str):
         try:
@@ -1584,6 +1591,14 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, vari
             return {}
     if not isinstance(raw, dict):
         return {}
+    if on_image:
+        out = _coerce_interval({k: v for k, v in raw.items() if k != 'at'}, bounds, invertible,
+                               variants=variants, unit=unit)
+        try:
+            at = float(raw.get('at'))
+        except (TypeError, ValueError):
+            return out
+        return {**out, 'at': round(at, 3)} if out and at >= 0 else out
     if variants:
         units = {(v or {}).get('unit', unit): v or {} for v in variants.values()}
         units.setdefault(unit, {})
@@ -1646,7 +1661,8 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
         if ptype == 'interval' and raw is not None:
             out[name] = _coerce_interval(raw, (_pget(p, 'min'), _pget(p, 'max')),
                                          bool(_pget(p, 'invertible')),
-                                         variants=_pget(p, 'variants'), unit=_pget(p, 'unit'))
+                                         variants=_pget(p, 'variants'), unit=_pget(p, 'unit'),
+                                         on_image=bool(_pget(p, 'on_image')))
             continue
         if ptype in EMPTY_IS_NONE_TYPES and raw == '':
             out[name] = None                    # vide = revenir à celle du MODÈLE (un choix)
