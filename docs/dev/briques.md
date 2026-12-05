@@ -123,12 +123,13 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (20) :
+- **API publique** (21) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `passes_of(item) -> dict` — `{number, total, user}` — le passage en cours d'une répétition ; `{}` hors d'une répétition.
   - `end_passes(item) -> None` — Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise.
-  - `launch_next_pass(item) -> bool` — Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
+  - `hold_between_passes(item) -> None` — La card va être dite réussie : si le worker meurt avant le passage suivant, sa répétition s'oublie
+  - `launch_next_pass(item) -> str` — Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
   - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', passes: dict | None=…` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
   - `stop_instance(instance, *, status_field: str='status', task_field: str='task_id', to_status: str='FAILURE', error_field: str | None=None, error_message: str="I…` — Stoppe le traitement d'un item : révoque la tâche Celery (SIGTERM) et le remet dans un état
   - `is_task_dead(task_id: str) -> bool` — True si la tâche Celery est dans un état terminal (finie/échouée/révoquée). NE classe PAS PENDING
@@ -477,7 +478,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (24) :
+- **API publique** (26) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -487,7 +488,8 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `catalog_domain(app_id: str)` — DOMAINE déclaré au schéma de l'app pour son select de modèle, ou None.
   - `catalog_field(app_id: str, domain: str=None)` — Le paramètre `options_source='catalog'` du schéma de l'app (le premier), ou None — le
   - `catalog_fields(app_id: str) -> list` — TOUS les paramètres `options_source='catalog'` de l'app — ceux de chacun de ses schémas
-  - `declared_cloud_keys(app_id: str, user)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
+  - `cloud_keys_for(opening, user, *, automatic: bool)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
+  - `declared_cloud_keys(app_id: str, user, name: str=None)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `declared_resolution(app_id: str) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
   - `read_needs(text: str) -> dict` — `needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`.
   - `read_refinement(key: str, text: str)` — Un affinage du tirage tel que le navigateur le transmet à la prévision : `needs` en paires,
@@ -498,6 +500,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
+  - `same_model_keys(model_key: str) -> list` — Les clés de catalogue qui SONT le modèle de `model_key` servi ailleurs — même dépôt du Hub,
   - `model_for_task(task: str, requested=None, item=None, **refinements) -> str` — Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
   - `task_installed(task: str) -> bool` — Un modèle de `task` est-il INSTALLÉ ? Requête simple, sans tirage : la disponibilité
   - `predict_model_choice(spec)` — PRÉVISION : le modèle qui serait retenu MAINTENANT pour ce domaine, ou None.
@@ -1908,7 +1911,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (26) :
+- **API publique** (27) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -1922,6 +1925,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `provider_saturation(exc, wait_s: float=RATE_LIMIT_WAIT_S)` — (portée, durée, motif) quand l'échec dit que le FOURNISSEUR est saturé ou en panne — None
   - `provider_error_text(label: str, model: str, exc) -> str` — L'échec d'un fournisseur distant DIT à l'utilisateur : qui, quoi, que faire (2026-10-30,
   - `llm_chat(messages: list, model: str=None, provider: str=None, num_predict: int=2048, num_ctx: Optional[int]=None, think: bool=True, timeout: float=180.0, api_k…` — Unified LLM chat function — provider-agnostic entry point.
+  - `with_image_parts(messages: list) -> list` — Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
   - `tool_call_text(name: str, arguments) -> str` — Un appel d'outil NATIF (nom + arguments JSON du fournisseur) rendu dans la forme texte de
   - `chat_with_catalog_model(catalog_key: str, messages: list, *, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=N…` — Un appel LLM désigné par une CLÉ DE CATALOGUE (`ollama:qwen3.8:latest`,
   - `chat_with_source(source: str, model_id: Optional[str], messages: list, *, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Opti…` — Un appel à un fournisseur LLM DÉCLARÉ (`external_sources`, type `llm` : Albert, API
@@ -3458,7 +3462,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (17) :
+- **API publique** (18) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
@@ -3468,6 +3472,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `layout_of(user, key: str) -> dict` — La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
+  - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
   - `page_interface(page: str, user=None) -> dict | None` — L'INTERFACE d'une page, telle que l'assistant la dit (`tool_api.get_page_interface`,
   - `app_pages(app: str) -> dict` — Les PAGES d'une app, telles qu'elle les déclare (2026-11-15, décision de Fabien pour la
