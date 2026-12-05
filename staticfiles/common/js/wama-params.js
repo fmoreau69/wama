@@ -1245,7 +1245,8 @@
     var ends = !!p.open_ends;
     var scaleAttrs = (track.log ? ' data-scale="log" data-min="' + esc(min) + '" data-max="' + esc(max) + '"' : '') +
       (ends ? ' data-open-ends="1"' : '') +
-      (p.variants ? ' data-value-unit="' + esc(p.unit || '') + '"' : '');
+      (p.variants ? ' data-value-unit="' + esc(p.unit || '') + '"' : '') +
+      (p.on_image ? ' data-on-image="1"' : '');
     var shown = _intervalLabel(low, high, p.unit || '', outside, ends && low <= min, ends && high >= max);
     low = track.toPos(low); high = track.toPos(high);
     return '<div class="wama-interval' + (outside ? ' is-outside' : '') + '" data-interval-for="' +
@@ -1267,12 +1268,25 @@
           '<label class="form-check-label" for="' + api.id + '-outside">Inverser : hors de la plage' +
           '</label></div>'
         : '') +
+      (p.on_image ? '<div class="small text-muted wama-interval-image">' +
+                    esc(_intervalImageLabel(v.time, low > pmin || high < pmax || outside)) + '</div>' : '') +
       '</div>' + hidden;
   }, { labelIsBlock: true });
 
+  // L'IMAGE où une plage `on_image` se juge (2026-12-05, la zone de l'anonymizer, `ROADMAP §17bis`),
+  // dite sous le curseur : le temps posé par la page qui montrait l'image, sinon la première image de
+  // chaque objet (la ⚙ d'une card, l'assistant, un lot : aucune image montrée).
+  function _intervalImageLabel(time, bounded) {
+    if (!bounded) return '';
+    var t = Number(time);
+    return (time != null && time !== '' && isFinite(t))
+      ? 'Jugée sur l’image à ' + _fmtNum(t, 2) + ' s'
+      : 'Jugée sur la première image de chaque objet';
+  }
+
   /** Une poignée bougée (ou la case d'inversion) réécrit le JSON du champ caché que `read()` lit ;
    *  les deux poignées ne se croisent pas, la partie gardée est peinte sur la piste. */
-  function _bindInterval(container) {
+  function _bindInterval(container, imageTime) {
     container.querySelectorAll('[data-interval-for]').forEach(function (box) {
       var hidden = document.getElementById(box.getAttribute('data-interval-for'));
       if (!hidden || box._wpInterval) return;
@@ -1308,15 +1322,26 @@
       }
       var valueUnit = box.getAttribute('data-value-unit');
       // L'IMAGE où la plage a été réglée (`Param.on_image`, 2026-12-05) : la valeur garde son temps
-      // (`at`) — bouger une poignée ici ne le perd pas.
-      var heldAt = _intervalValue(hidden.value).at;
+      // (`time`, secondes — la marque d'un événement de l'axe). Réglée là où une image est MONTRÉE
+      // (`opts.imageTime`, l'axe de la page), elle prend le temps de cette image ; ailleurs (la ⚙ d'une
+      // card), bouger une poignée ne perd pas celui qu'elle avait.
+      var onImage = box.getAttribute('data-on-image') === '1';
+      var heldTime = _intervalValue(hidden.value).time;
+      var imageEl = box.querySelector('.wama-interval-image');
       function write(moved) {
         var v = paint(moved);
         var all = v.whole && !v.outside;
         var out = all ? {} : (v.outside ? { low: v.low, high: v.high, outside: true }
                                         : { low: v.low, high: v.high });
         if (!all && valueUnit !== null) out.unit = valueUnit;   // l'unité de la variante servie
-        if (!all && heldAt != null) out.at = heldAt;
+        if (onImage) {
+          var shown = imageTime ? imageTime() : null;
+          if (shown != null && isFinite(Number(shown)) && Number(shown) >= 0) {
+            heldTime = Math.round(Number(shown) * 1000) / 1000;
+          }
+          if (!all && heldTime != null) out.time = heldTime;
+          if (imageEl) imageEl.textContent = _intervalImageLabel(out.time, !all);
+        }
         hidden.value = JSON.stringify(out);
       }
       box.addEventListener('input', function (e) { write(e.target); });
@@ -1669,7 +1694,7 @@
     _bindConditional(container);
     _bindMapping(container);
     _bindMultiselect(container);
-    _bindInterval(container);
+    _bindInterval(container, opts.imageTime);
     _bindModelHelp(container, schema, ctx);
     _bindCapFrom(container, schema, ctx, values);
     _bindProcessNeeds(container, schema, ctx);

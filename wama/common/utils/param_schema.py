@@ -90,9 +90,10 @@ class Param:
                                                 # lecteur serveur de la plage applique la même règle
     on_image: bool = False                      # `interval` : la valeur se juge sur l'IMAGE où elle a été
                                                 # réglée (2026-12-05, la zone de l'anonymizer, `ROADMAP
-                                                # §17bis`) — elle garde son temps, `at` (secondes), qu'une
-                                                # page qui montre une image y pose ; absent : chaque objet
-                                                # se juge à sa première image
+                                                # §17bis`) — elle garde son temps, `time` (secondes : la
+                                                # marque d'un événement de l'axe, `catalog/marks.py`),
+                                                # qu'une page qui montre l'image y pose ; absent : chaque
+                                                # objet se juge à sa première image
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?
@@ -1582,7 +1583,7 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, vari
     bornes sont celles de la variante de cette unité (la déclaration de base sinon, `unit`), et
     l'unité est gardée — sans elle, une position de 0 à 100 se lirait en mètres.
     `on_image` (`Param.on_image`, 2026-12-05) : une plage BORNÉE garde le temps de l'image où elle a été
-    réglée (`at`, secondes, positif) ; « tout » n'a pas d'image."""
+    réglée (`time`, secondes, positif) ; « tout » n'a pas d'image."""
     import json
     if isinstance(raw, str):
         try:
@@ -1592,13 +1593,13 @@ def _coerce_interval(raw, bounds=(None, None), invertible: bool = False, *, vari
     if not isinstance(raw, dict):
         return {}
     if on_image:
-        out = _coerce_interval({k: v for k, v in raw.items() if k != 'at'}, bounds, invertible,
+        out = _coerce_interval({k: v for k, v in raw.items() if k != 'time'}, bounds, invertible,
                                variants=variants, unit=unit)
         try:
-            at = float(raw.get('at'))
+            time = float(raw.get('time'))
         except (TypeError, ValueError):
             return out
-        return {**out, 'at': round(at, 3)} if out and at >= 0 else out
+        return {**out, 'time': round(time, 3)} if out and time >= 0 else out
     if variants:
         units = {(v or {}).get('unit', unit): v or {} for v in variants.values()}
         units.setdefault(unit, {})

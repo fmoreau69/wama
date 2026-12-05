@@ -195,6 +195,47 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertEqual({}, json.loads(self.ctx.eval(moved % ("high.value = '100'", 'high'))),
                          'the whole range, not inverted : no bound at all')
 
+    def test_a_span_judged_on_an_image_takes_the_time_of_the_image_shown(self):
+        """`Param.on_image` (2026-12-05, the zone of the anonymizer) : set where an image is SHOWN
+        (`imageTime`, the page's axis), the value takes that time — the mark of an event of the axis ;
+        set where none is (a card's ⚙), it keeps the time it had ; the whole range has no image."""
+        html = self._render(dict(self.SPAN, on_image=True), {'blur_depth_span': {'low': 20, 'high': 60, 'time': 4}})
+        self.assertIn('data-on-image="1"', html)
+        self.assertIn('Jugée sur l’image à 4 s', html)
+        self.assertIn('Jugée sur la première image de chaque objet', self._render(
+            dict(self.SPAN, on_image=True), {'blur_depth_span': {'low': 20, 'high': 60}}))
+        self.assertNotIn('wama-interval-image', self._render(self.SPAN), 'counter-proof : no image to judge on')
+        self.ctx.eval(self.FAKES)
+        self.ctx.eval("""
+        var shown = 12.3456;
+        function boxFor(onImage) {
+          hiddenField.value = '{"low":20,"high":60,"time":4}';
+          var parts = { low: fakeInput(20), high: fakeInput(60), image: { textContent: '' } };
+          var attrs = { 'data-interval-for': 'hidden-id', 'data-unit': '%' };
+          if (onImage) attrs['data-on-image'] = '1';
+          var b = fakeBox({ '.wama-interval-low': parts.low, '.wama-interval-high': parts.high,
+                            '.wama-interval-fill': { style: {} }, '.wama-interval-val': { textContent: '' },
+                            '.wama-interval-image': parts.image }, attrs);
+          b.parts = parts;
+          return b;
+        }
+        function moveOn(b, clock) {
+          WamaParams.render(containerOf('[data-interval-for]', b), [], { context: 'surface', imageTime: clock });
+          b.parts.low.value = '30'; b.handlers.input({ target: b.parts.low });
+          return hiddenField.value;
+        }
+        """)
+        self.assertEqual({'low': 30, 'high': 60, 'time': 12.346},
+                         json.loads(self.ctx.eval('moveOn(boxFor(true), function () { return shown; })')))
+        self.assertEqual({'low': 30, 'high': 60, 'time': 4},
+                         json.loads(self.ctx.eval('moveOn(boxFor(true), function () { return null; })')),
+                         'no image shown : the time it had stays')
+        self.assertEqual({'low': 30, 'high': 60, 'time': 4},
+                         json.loads(self.ctx.eval('moveOn(boxFor(true), null)')), "a card's ⚙ : no clock at all")
+        self.assertEqual({'low': 30, 'high': 60},
+                         json.loads(self.ctx.eval('moveOn(boxFor(false), function () { return shown; })')),
+                         'counter-proof : a span that is not judged on an image takes no time')
+
     # ── …en MÈTRES : piste logarithmique et bouts ouverts (2026-12-01, la profondeur) ──────────
 
     METRES = {'name': 'blur_depth_span', 'type': 'interval', 'label': 'Profondeur floutée',

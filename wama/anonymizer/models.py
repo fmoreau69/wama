@@ -123,7 +123,7 @@ class Media(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, ScopedVis
     blur_depth_span = models.JSONField(blank=True, default=dict, db_default={})
     # La ZONE de l'image à flouter (2026-12-05, `ROADMAP §17bis`) — deux plages de PLACE, en % de la
     # largeur (de la gauche) et de la hauteur (du haut) : un objet est flouté si son centre y est sur
-    # l'image où la zone a été réglée (`at`, secondes), puis suivi (`detections.within_zone`) ; `{}` :
+    # l'image où la zone a été réglée (`time`, secondes), puis suivi (`detections.within_zone`) ; `{}` :
     # toute la largeur, toute la hauteur.
     blur_x_span = models.JSONField(blank=True, default=dict, db_default={})
     blur_y_span = models.JSONField(blank=True, default=dict, db_default={})

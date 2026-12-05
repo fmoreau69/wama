@@ -1002,8 +1002,8 @@ def _said_zone(x_span, y_span) -> str:
         if span:
             text = f"{span.get('low', 0):g}–{span.get('high', 100):g} %"
             parts.append(f"{name} {'hors de ' + text if span.get('outside') else text}")
-    at = zone_reference(x_span, y_span)
-    where = f"sur l'image à {at:g} s" if at is not None else "chaque objet à sa première image"
+    time = zone_reference(x_span, y_span)
+    where = f"sur l'image à {time:g} s" if time is not None else "chaque objet à sa première image"
     return f"zone {', '.join(parts)}, {where}"
 
 
@@ -1025,11 +1025,11 @@ def blur_selection(media, doc, say=None) -> tuple:
     raw = doc
     doc = detections.apply_corrections(doc, media.detection_corrections)
     # La ZONE de l'image (2026-12-05) se juge sur l'image où elle a été réglée — un rang de place de la
-    # consigne (« la 2ᵉ personne la plus à droite ») sur la même image (`reference_at`, lu par la demande).
+    # consigne (« la 2ᵉ personne la plus à droite ») sur la même image (`reference_time`, lu par la demande).
     zone = [getattr(media, name, None) or {} for name in ('blur_x_span', 'blur_y_span')]
     reference = detections.zone_reference(*zone)
     if reference is not None:
-        doc = dict(doc, reference_at=reference)
+        doc = dict(doc, reference_time=reference)
     # La DEMANDE (le `plan` du document, 2026-11-25) : attributs (« red car » cherché par un
     # détecteur à classes), relation (« face of red person »), rang (« nearest car ») — ne restent
     # que les objets qui y répondent ; rien n'est écarté sans preuve (non qualifié : il reste).

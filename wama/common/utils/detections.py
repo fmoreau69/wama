@@ -731,34 +731,34 @@ def position_of(doc: dict, det: dict):
     return POSITION_SCALE * centre[0] / width, POSITION_SCALE * centre[1] / height
 
 
-def reference_frame(doc: dict, at=None):
+def reference_frame(doc: dict, time=None):
     """L'index de l'IMAGE DE RÉFÉRENCE d'une sélection par position : l'image analysée la plus proche de
-    `at` (secondes) — à au plus une décimation près, sinon None (aucune image lue là). Une image
-    fixe : sa seule image. `at` absent : None — chaque objet se juge alors à sa PREMIÈRE image (une
+    `time` (secondes) — à au plus une décimation près, sinon None (aucune image lue là). Une image
+    fixe : sa seule image. `time` absent : None — chaque objet se juge alors à sa PREMIÈRE image (une
     sélection faite sans image montrée : la modale, l'assistant, un lot)."""
     analysed = sorted({int(frame.get('i') or 0) for frame in doc.get('frames') or []})
     if not analysed:
         return None
     if doc.get('media') != 'video':
         return analysed[0]
-    if at is None:
+    if time is None:
         return None
     try:
-        target = float(at) * float(doc.get('fps') or 0)
+        target = float(time) * float(doc.get('fps') or 0)
     except (TypeError, ValueError):
         return None
     nearest = min(analysed, key=lambda i: abs(i - target))
     return nearest if abs(nearest - target) <= max(1, decimation_of(doc)) else None
 
 
-def reference_positions(doc: dict, at=None, object_of: dict = None) -> dict:
+def reference_positions(doc: dict, time=None, object_of: dict = None) -> dict:
     """`{clé d'objet: {'x', 'y', 'box', 'label'}}` — où est chaque objet sur l'image de référence
     (`reference_frame`) ; un objet qui n'y est pas n'a pas d'entrée. Sans image de référence
-    (`at` absent), chaque objet à sa première image. Une zone posée à la main n'est pas un objet
+    (`time` absent), chaque objet à sa première image. Une zone posée à la main n'est pas un objet
     qu'on place : elle reste, toujours."""
     object_of = object_keys(doc) if object_of is None else object_of
-    fixed = reference_frame(doc, at)
-    if fixed is None and at is not None and doc.get('media') == 'video':
+    fixed = reference_frame(doc, time)
+    if fixed is None and time is not None and doc.get('media') == 'video':
         return {}
     out = {}
     for frame in sorted(doc.get('frames') or [], key=lambda f: int(f.get('i') or 0)):
@@ -788,19 +788,19 @@ def _zone_reading(span):
 
 
 def zone_reference(*spans):
-    """Le temps (secondes) de l'image où la zone a été définie — `at`, porté par la valeur d'une plage
+    """Le temps (secondes) de l'image où la zone a été définie — `time`, porté par la valeur d'une plage
     de position quand une page la règle sur une image montrée ; None sinon."""
     for span in spans:
-        if isinstance(span, dict) and span.get('at') is not None:
-            return span['at']
+        if isinstance(span, dict) and span.get('time') is not None:
+            return span['time']
     return None
 
 
-def within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict:
+def within_zone(doc: dict, x_span=None, y_span=None, time=None) -> dict:
     """Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
     (2026-12-05, `ROADMAP §17bis`) — `x_span` / `y_span` : deux réglages `interval` en % de la
     largeur et de la hauteur (`{}` : pas de borne sur cet axe ; `'outside'` : hors de la plage),
-    combinés en ET (une zone rectangulaire, `WAMA_DATA_WORLD §9septies`). `at` : le temps de
+    combinés en ET (une zone rectangulaire, `WAMA_DATA_WORLD §9septies`). `time` : le temps de
     l'image de référence, sinon celui que portent les plages (`zone_reference`).
 
     Un objet choisi l'est sur TOUTES ses images (il est suivi, `object_keys`) ; un objet absent de
@@ -811,9 +811,9 @@ def within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict:
              if reading is not None]
     if not reads:
         return doc
-    at = zone_reference(x_span, y_span) if at is None else at
+    time = zone_reference(x_span, y_span) if time is None else time
     object_of = object_keys(doc)
-    places = reference_positions(doc, at, object_of)
+    places = reference_positions(doc, time, object_of)
     chosen = {key for key, place in places.items() if all(inside(place[axis]) for axis, inside in reads)}
     out = dict(doc)
     out['frames'] = []
@@ -824,17 +824,17 @@ def within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict:
     return out
 
 
-def _chosen_by_place(doc: dict, label: str, step: dict, accept, object_of: dict, at=None) -> set:
+def _chosen_by_place(doc: dict, label: str, step: dict, accept, object_of: dict, time=None) -> set:
     """Les OBJETS qu'un rang de place choisit (« the second rightmost person », `RANKS` sur `x`/`y`)
     — classés là où ils sont sur l'image de référence, le `nth` puis les `count` suivants ; deux
     détections d'un même objet par deux détecteurs (`TWIN_IOU`) n'en font qu'un. `accept(det,
     détections de son image)` : ce qui peut répondre au pas (attributs, relation). Un objet
-    absent de l'image de référence n'est pas classé. `at` : le temps de l'image de référence (celui
+    absent de l'image de référence n'est pas classé. `time` : le temps de l'image de référence (celui
     de la zone de la card, `zone_reference`), sinon chaque objet à sa première image."""
     from wama.common.utils.detection_attributes import RANKS
     from wama_data.functions.geometry.shapes import box_iou
     axis, highest = RANKS[step['rank']]
-    places = reference_positions(doc, at, object_of)
+    places = reference_positions(doc, time, object_of)
     able = set()
     for frame in doc.get('frames') or []:
         dets = frame.get('d') or []
@@ -1044,7 +1044,7 @@ def _spared(doc: dict, steps, *, doubt: bool = False) -> list:
     def by_place(step, label):
         """Les objets qu'un rang de PLACE choisit parmi ceux qui PEUVENT répondre (`_chosen_by_place`)."""
         return _chosen_by_place(doc, label, step, lambda det, dets: may_answer(det, dets, step), object_of,
-                                doc.get('reference_at'))
+                                doc.get('reference_time'))
 
     def comparable(key):
         """D'une image à l'autre d'une vidéo, des profondeurs qui ne sont pas en mètres ne se comparent pas."""
@@ -1267,7 +1267,7 @@ def within_request(doc: dict, plan=None, *, sharp: bool = False) -> dict:
                     doc, label, ask, lambda det, dets, ask=ask: (
                         compatible(det.get('attrs'), ask.get('attrs'))
                         and _belongs(det, dets, [common_label(d.get('label') or '') for d in dets], ask.get('of'))),
-                    object_of, doc.get('reference_at'))
+                    object_of, doc.get('reference_time'))
     for frame in doc.get('frames') or []:
         dets = list(frame.get('d') or [])
         labels = [common_label(d.get('label') or '') for d in dets]

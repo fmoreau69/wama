@@ -37,7 +37,14 @@
         form.className = 'wama-params';
         form.setAttribute('data-settings', '');
         body.appendChild(form);
-        global.WamaParams.render(form, schema, { context: 'surface', values: settings.values || {} });
+        // L'IMAGE MONTRÉE (2026-12-05, `Param.on_image`) : une plage qui se juge sur une image prend le
+        // temps de celle que la page montre quand on la règle — l'axe partagé, s'il porte un média.
+        function imageTime() {
+            var axis = ctx.axis ? ctx.axis() : null;
+            return axis && axis.media() ? axis.time() : null;
+        }
+        global.WamaParams.render(form, schema, { context: 'surface', values: settings.values || {},
+                                                 imageTime: imageTime });
         if (!ctx.canEdit) form.querySelectorAll('input, select, textarea').forEach(function (e) { e.disabled = true; });
 
         var timer = null;

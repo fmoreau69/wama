@@ -1723,23 +1723,23 @@ class PlaceInTheImageTest(SimpleTestCase):
 
     def test_a_zone_takes_the_objects_in_it_on_the_image_where_it_is_set_and_follows_them(self):
         doc = self._walkers()
-        right = {'low': 50, 'high': 100, 'at': 0}
+        right = {'low': 50, 'high': 100, 'time': 0}
         kept = dets.within_zone(doc, right)
         self.assertEqual(['c', 'manual'], self._tracks(kept), 'only « c » is on the right at 0 s')
         self.assertEqual(4, sum(d.get('track') == 'c' for f in kept['frames'] for d in f['d']),
                          'followed on every image, even where it leaves the zone')
-        self.assertEqual(['b', 'c', 'manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 1})),
+        self.assertEqual(['b', 'c', 'manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'time': 1})),
                          'set at 1 s : « b » has entered by then')
-        self.assertEqual(['late', 'manual'], self._tracks(dets.within_zone(doc, {'low': 0, 'high': 20, 'at': 2})),
+        self.assertEqual(['late', 'manual'], self._tracks(dets.within_zone(doc, {'low': 0, 'high': 20, 'time': 2})),
                          'counter-proof : « late » is there at 2 s, « a » has left')
         self.assertEqual(['a', 'b', 'manual'],
-                         self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 0, 'outside': True})),
+                         self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'time': 0, 'outside': True})),
                          'inverted : outside of the span')
-        self.assertEqual(['b', 'manual'], self._tracks(dets.within_zone(doc, {'low': 20, 'high': 60, 'at': 0})),
+        self.assertEqual(['b', 'manual'], self._tracks(dets.within_zone(doc, {'low': 20, 'high': 60, 'time': 0})),
                          'a closed span')
         self.assertEqual(['manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100}, {'low': 0, 'high': 30})),
                          'the zone is the rectangle of both spans : nobody is that high')
-        self.assertEqual(['manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'at': 9})),
+        self.assertEqual(['manual'], self._tracks(dets.within_zone(doc, {'low': 50, 'high': 100, 'time': 9})),
                          'no image read at 9 s : nobody is taken')
         self.assertIs(doc, dets.within_zone(doc, {}, {}), 'no zone : the document itself')
 
@@ -1752,17 +1752,17 @@ class PlaceInTheImageTest(SimpleTestCase):
     def test_a_rank_of_place_is_chosen_on_the_reference_image_then_followed(self):
         doc = self._walkers()
         asked = [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'nth': 2}]
-        self.assertEqual(['b', 'manual'], self._tracks(dets.within_request(dict(doc, reference_at=0), asked)),
+        self.assertEqual(['b', 'manual'], self._tracks(dets.within_request(dict(doc, reference_time=0), asked)),
                          'the second from the right at 0 s, followed')
         self.assertEqual(['b', 'manual'], self._tracks(dets.within_request(doc, asked)),
                          'without an image : each at its first image, « late » first seen on the left')
         self.assertEqual(['a', 'manual'], self._tracks(dets.within_request(
-            dict(doc, reference_at=2), [{'concept': 'person', 'by': ['k'], 'rank': 'leftmost', 'nth': 2}])),
+            dict(doc, reference_time=2), [{'concept': 'person', 'by': ['k'], 'rank': 'leftmost', 'nth': 2}])),
             'at 2 s, « late » is the leftmost, « a » the second')
         self.assertEqual(['b', 'c', 'manual'], self._tracks(dets.within_request(
-            dict(doc, reference_at=0), [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'count': 2}])),
+            dict(doc, reference_time=0), [{'concept': 'person', 'by': ['k'], 'rank': 'rightmost', 'count': 2}])),
             'the two rightmost')
-        sharp = dets.within_request(dict(doc, reference_at=0), asked, sharp=True)
+        sharp = dets.within_request(dict(doc, reference_time=0), asked, sharp=True)
         self.assertEqual(['b', 'manual'], self._tracks(sharp), 'kept sharp (Inverser) : the same, proven by geometry')
 
     def test_two_detectors_seeing_the_same_person_make_one_place(self):
