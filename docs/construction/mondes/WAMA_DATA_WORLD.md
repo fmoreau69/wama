@@ -5228,42 +5228,58 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   les jeux que WAMA sait nommer (expérimentation, entraînement, évaluation), lus des manifestes
   `manifests/datasets/` (`WAMA_APPRENTISSAGE.md §8quater`). ⏳ Restent la recherche de données ouvertes et
   « mes données ».
-  ⏳ **« Mes données » et le PROJET — proposition du 2026-12-04, en attente du GO de Fabien.** Sa question :
-  *« qu'un utilisateur puisse travailler sur ses données sans forcément promouvoir au commun et versionner son
-  travail, mais de pouvoir le faire ou le partager avec d'autres utilisateurs pour travailler à plusieurs sur le
-  même jeu de données. […] le kind projet pourrait porter plusieurs expérimentations et les emplacements des
-  données (dossiers serveurs) et de porter les utilisateurs qui peuvent avoir accès au projet, etc ? »*
-  Réponse : oui, et l'essentiel existe. Trois niveaux, sur ce que `common.Manifest` porte déjà (`owner`,
-  `visibility`, `scope_project`, `visible_to`) :
-  1. **Une expérimentation est une fiche `dataset` en LIGNE, née privée**, à son auteur : ni au corpus du dépôt,
-     ni versionnée dans git. Le plan d'expérience y reste (D20 : les `axes[]` vont dans le `dataset`).
-  2. **La partager, c'est lui donner une portée** (projet, unité, tous), comme les autres objets
-     (`WAMA_COLLABORATION.md`). ⚠ La LECTURE par portée est câblée pour un manifeste, l'écriture ne l'est pas :
-     il porte des CODES (`Manifest.scope_project`), le geste commun écrit des identifiants (`sharing._poser`) et
-     enregistrerait aujourd'hui une portée sans projet, visible de personne. ⚠ Une portée donne la LECTURE ;
-     l'écriture se donne à des personnes NOMMÉES (E1, 2026-10-03). Travailler à plusieurs sur la fiche demande
-     donc des invitations nommées, ou une exception à E1 pour les membres d'un projet : à trancher.
-  3. **La promouvoir** (système, puis corpus) reste le geste d'un administrateur, que l'auteur demande
-     (`ROADMAP §29`) ; il vaut pour les jeux PUBLICS. Le dépôt est public : jamais un corpus de participants.
+  ⏳ **Les jeux de données d'un compte et le PROJET — proposition du 2026-12-04, RECADRÉE par Fabien le
+  2026-12-05, en attente de son GO.** Sa question : *« qu'un utilisateur puisse travailler sur ses données sans
+  forcément promouvoir au commun et versionner son travail, mais de pouvoir le faire ou le partager avec d'autres
+  utilisateurs pour travailler à plusieurs sur le même jeu de données. […] le kind projet pourrait porter
+  plusieurs expérimentations et les emplacements des données (dossiers serveurs) et de porter les utilisateurs
+  qui peuvent avoir accès au projet, etc ? »* Puis son recadrage : *« Le projet porte ses expérimentations, donc
+  le lien est manifeste projet -> manifestes dataset -> emplacement des données. C'est le manifeste de dataset
+  qui contient la connaissance de l'emplacement des données, pas le manifeste de projet »* ; *« Si c'est un
+  registre des datasets, c'est un registre commun avec distinction des niveaux comme les skills, la
+  prononciation, etc. On ne va pas faire un registre commun et un registre privé. »*
+  ⚠ La première version de cette proposition (2026-12-04) mettait les emplacements dans le projet et ajoutait
+  une page « Mes jeux » à côté du registre. Les deux contredisaient l'existant : `builtin/project.py` dit déjà
+  que le kind `project` porte les membres et leurs droits, et que les DONNÉES d'une expérimentation se décrivent
+  dans le kind `dataset` ; et le registre des skills, celui des prononciations, celui des fonctions sont déjà
+  UN registre « système + lignes d'auteur » (`provenance=MIXED`, `owner_model`, `ROADMAP §29`).
 
-  Et ce que porte le **projet** (`common.Project`, kind `project`) :
-  - ses **membres** et leur rôle : ✅ existe (`ProjectMembership`) ;
-  - ses **expérimentations** : DÉRIVÉES des fiches qui disent lui appartenir, jamais une liste recopiée.
-    Appartenir et être partagé sont deux choses : l'enveloppe a déjà `projects` pour la première, la portée
-    pour la seconde. Une expérimentation encore privée est donc déjà du projet, sans être lue par ses membres ;
-  - ses **emplacements de données** : ⏳ à ajouter, un serveur, un partage, un sous-chemin et un libellé. Le
-    `source.ref` d'une fiche devient relatif à l'un d'eux, ce qui répond au premier cas de D23 (`Data`, `Raw
-    data` : des emplacements du projet). Chacun s'y connecte avec SES identifiants (`filemanager.MountedFolder`,
-    par personne) : être membre ne DOIT jamais donner un dossier que le serveur refuse. WAMA désigne, le serveur
-    de fichiers autorise, et la donnée transite sans être stockée. ⚠ Vrai par le montage principal (rclone) ;
-    le montage de repli du noyau (cifs) réutilise un montage existant sans revérifier les identifiants
-    (`filemanager/views.py`, « Already mounted? ») : à fermer avant d'ouvrir des emplacements communs.
+  1. **Un jeu de données d'expérimentation est un manifeste `dataset` en base, à son auteur** (`common.Manifest`,
+     `owner`) : privé à sa naissance, ni au corpus du dépôt ni versionné dans git. Il porte son plan
+     d'expérience (D20 : les `axes[]`) et L'EMPLACEMENT de ses données (`source`), lu avec les identifiants de
+     celui qui ouvre (`filemanager.MountedFolder`, par personne) : WAMA désigne, le serveur de fichiers
+     autorise, la donnée transite sans être stockée. ⚠ Le montage de repli du noyau (cifs) réutilise un
+     montage existant sans revérifier les identifiants (`filemanager/views.py`, « Already mounted? ») : à
+     fermer avant qu'un emplacement serve à plusieurs.
+  2. **Le registre `datasets` devient MIXTE, comme les skills** : les manifestes du dépôt (système) et les
+     lignes d'auteur, chacun ne voyant que ce que sa portée lui ouvre (`Manifest.objects.visible_to`). Une seule
+     page, une seule liste ; une fiche d'auteur se partage, se copie, et sa promotion au système reste le geste
+     d'un administrateur (`ROADMAP §29`), pour les jeux publics.
+  3. **Le partage suit les trois modes communs** (lecture seule, modification, collaboration :
+     `sharing.SHARE_MODES`, `WAMA_COLLABORATION §3bis`) — rien de propre aux jeux. ⚠ État mesuré le 2026-12-05 :
+     « modification » est encore GRISÉE (`'available': False`), la collaboration ne s'accorde qu'à des
+     personnes NOMMÉES (E1), et le partage de cards est le seul construit ; un manifeste n'a pas encore le geste.
+     C'est ce chantier qu'il faut finir, pour TOUS les éléments partageables de WAMA, pas un mécanisme à part.
+  4. **Le projet porte ses membres et leurs droits** (✅ `Project`, `ProjectMembership`, rôles `lead`, `member`,
+     `partner`, `viewer`) ; **ses expérimentations s'en DÉRIVENT** : les manifestes `dataset` qui le nomment
+     (`projects` de l'enveloppe), jamais une liste recopiée. Appartenir n'est pas être partagé : une
+     expérimentation encore privée est déjà du projet sans être lue par ses membres.
+  5. **Voir un projet n'est pas y accéder** (Fabien, 2026-12-05 : *« Visible permet uniquement d'avoir accès aux
+     méta données du projet et de voir la card sur la page projet, pas d'accéder aux manifestes du projet, des
+     expés, aux emplacements des données »*) : un réglage de VISIBILITÉ du projet (privé, unité, public — les
+     portées communes) dit qui voit sa card et ses métadonnées sur une page des projets ; les droits réels
+     restent ceux de ses membres. Cas visé : les projets que le système d'information du labo rend visibles à
+     tout le labo, accès réservé aux personnes impliquées — comme les dossiers de projets du serveur. ⏳
+     `Project` n'a aujourd'hui aucun champ de visibilité, et aucune page hors de l'administration Django.
 
-  À construire, dans l'ordre : (0) deux verrous d'abord — le partage d'un manifeste (codes), et sa CLÉ, unique
-  pour toute l'instance : deux comptes qui nomment leur jeu pareil s'écraseraient (`ingest`, D16 en est déjà le
-  signalement) ; (a) le registre `datasets` lit le corpus ET les fiches visibles du compte (« Mes
-  jeux »), sur une page ouverte à TOUT compte : celle du registre suit l'accès aux registres, que 8 comptes
-  actifs sur 18 n'ont pas (mesuré le 2026-12-04 ; `permissions.account_page_prefixes` est la voie) ; (b) une page pour créer et tenir un projet (aujourd'hui : l'administration Django seule,
-  `common/admin.py`) ; (c) les emplacements du projet ; (d) `madison-simulateur` quitte le corpus public pour une
-  fiche de projet. ⚠ Le fichier est déjà sur le dépôt public (`a3bebd9af`) : le retirer ne l'efface pas de
-  l'historique.
+  À construire, dans l'ordre : (0) deux verrous — le partage d'un manifeste (il porte des CODES,
+  `Manifest.scope_project`, le geste commun écrit des identifiants, `sharing._poser` : il enregistrerait une
+  portée sans projet), et sa CLÉ, unique pour toute l'instance (deux comptes qui nomment leur jeu pareil
+  s'écraseraient, `ingest` ; D16 le signalait) ; (a) le registre `datasets` mixte, sur une page que tout compte
+  lit (`Registry.account_page` : celle d'aujourd'hui suit l'accès aux registres, que 8 comptes actifs sur 18
+  n'ont pas, mesuré le 2026-12-04) ; (b) la page des projets avec leur réglage de visibilité ; (c) les modes de
+  partage finis pour les manifestes, dans le chantier commun.
+  `madison-simulateur` : rien de sensible dans sa fiche (des noms de signaux et une fenêtre d'analyse, aucun
+  participant) ; elle reste au corpus jusqu'à ce que les jeux des expérimentations du labo entrent EN BASE, où
+  elle les rejoindra (Fabien : *« ça ne me semble pas un problème crucial »*). Un dépôt privé à côté (sous-module)
+  ne servirait qu'à VERSIONNER des fiches non publiques : à cartographier si le besoin vient, pas avant.

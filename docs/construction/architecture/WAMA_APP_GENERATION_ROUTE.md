@@ -9880,6 +9880,11 @@ logique »*).
     magnéto du monde Data. La liste des segments dit à l'axe le segment choisi. ⏳ la sélection
     MULTIPLE (Ctrl+clic, Maj+clic, petit sélecteur sans clavier, comme sur les cards) se fera sur
     la zone temporelle : l'axe la prend déjà (plusieurs plages).
+  - ⏳ **Un MÉTRONOME partout où l'on lit** (Fabien, 2026-12-05 : *« il faudra rajouter un métronome
+    accessible partout où il y a de la lecture »*, demandé pour le Composer). Même place que la boucle :
+    une vue de l'AXE, pas d'un lecteur, donc un bouton sur tout transport. Ses temps viennent de ce que WAMA
+    sait déjà : la métrique d'une partition ou d'un MIDI, sinon la grille des temps joués d'un audio
+    (`audio_rhythm` : `beat_ranks`, `beat_period`). Rien n'est construit.
   - **La piste principale d'un FICHIER** : un producteur la déclare (`Track.main`, une par nature
     — les plans d'une vidéo, les parties d'un morceau) ; la face de l'aperçu qui montre un média
     porte ses pistes et sa principale (`media_marks.face_marks`, `marks` de la réponse de
