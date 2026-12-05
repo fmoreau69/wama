@@ -1564,7 +1564,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 ### Partage d'un élément ou d'un lot (1ʳᵉ interface)
 
-LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une famille hors des files se partage par la même modale quand son REGISTRE le déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris
+LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une famille hors des files se partage par la même modale quand son REGISTRE le déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris. Depuis le 2026-12-05 : la portée d'une ligne sous ses DEUX formes, lue par `models.scope_ids` et écrite par `models.scope_values` — des clés sur une ligne `ScopedVisibility`, des CODES sur un manifeste (`Manifest`) ; et une famille portée par le magasin des manifestes n'en lit que son kind (`registries.family_rows`)
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
@@ -2291,7 +2291,7 @@ Un worker publie plusieurs vues du même instant (`publish_partial(variant=, lab
 
 - **Domicile** : `wama/common/utils/preview_utils.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common - Preview Utilities
-- **API publique** (22) :
+- **API publique** (23) :
   - `get_or_create_anonymous_user()` — Get or create the anonymous user.
   - `file_face(url, path=None, name=None)` — Payload d'aperçu d'UN fichier : `{name, url, mime_type}`, plus `content` (le texte
   - `needs_server_peaks(rel) -> bool` — Un audio de MEDIA (chemin relatif) trop lourd pour que le navigateur en dessine l'onde.
@@ -2305,6 +2305,7 @@ Un worker publie plusieurs vues du même instant (`publish_partial(variant=, lab
   - `publish_partial_text(app_name, pk, text)` — Worker : publie le TEXTE partiel courant (transcription/description qui se construit),
   - `get_partial_text(app_name, pk)` — Lecture du texte partiel (endpoints de progression des apps + `?side=during`).
   - `clear_partial(app_name, pk)` — Worker : retire l'aperçu partiel (fin de traitement — la face SORTIE prend le relais).
+  - `score_faces(app_name, instance, request, output_data) -> list` — Les faces de l'aperçu d'un élément qui MONTRENT une partition — ses process dans l'ordre du
   - `at_version(request, app_name, instance)` — `(élément, None)` — l'élément tel qu'il était à la version `?version=N` (`revisions.item_at`,
   - `unified_marks(request, app_name: str, pk)` — Les PISTES de marques d'un élément, pour la PAGE — la zone temporelle sous son aperçu
   - `unified_marks_edit(request, app_name: str, pk)` — Un GESTE d'une card sur une piste d'un de ses fichiers d'entrée — masquer un segment, le
@@ -2425,7 +2426,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
-- **API publique** (52) :
+- **API publique** (57) :
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
@@ -2456,6 +2457,11 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `depth_meters(doc: dict) -> list` — Les DISTANCES des objets du document en mètres (2026-12-01, à la place des positions de 0 à
   - `within_depth_span(doc: dict, span, *, sharp: bool=False) -> dict` — Le document SANS les objets hors de la PLAGE de profondeur choisie — `span` : la valeur
   - `convert_depth_span(span, before: dict, after: dict, unit: str)` — La même plage dans l'autre UNITÉ, traduite PAR LES OBJETS (2026-12-01, décision (a) de
+  - `position_of(doc: dict, det: dict)` — `(x, y)` du centre de `det`, en % de l'image du document — None sans géométrie ni taille.
+  - `reference_frame(doc: dict, at=None)` — L'index de l'IMAGE DE RÉFÉRENCE d'une sélection par position : l'image analysée la plus proche de
+  - `reference_positions(doc: dict, at=None, object_of: dict=None) -> dict` — `{clé d'objet: {'x', 'y', 'box', 'label'}}` — où est chaque objet sur l'image de référence
+  - `zone_reference(*spans)` — Le temps (secondes) de l'image où la zone a été définie — `at`, porté par la valeur d'une plage
+  - `within_zone(doc: dict, x_span=None, y_span=None, at=None) -> dict` — Le document réduit aux objets dont le CENTRE est dans la ZONE sur l'image de référence
   - `requested_targets(plan) -> tuple` — Ce qu'un plan du routeur (`detection_ensemble.route_concepts`) DEMANDE, par libellé
   - `within_request(doc: dict, plan=None, *, sharp: bool=False) -> dict` — Le document SANS les objets que la DEMANDE écarte (2026-11-25, `ROADMAP §17quater` B) — le
   - `objects_by_label(doc: dict, *, window: int=None) -> dict` — {libellé: nombre d'OBJETS} — ce que la card dit avoir trouvé (2026-11-19, Fabien : « voir
@@ -2548,7 +2554,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (195) :
+- **API publique** (196) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2696,6 +2702,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
+  - `save_my_dataset(user, manifest: str) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
@@ -2762,9 +2769,10 @@ Extraction/validation/projection des 7 kinds vers les registres. Le corpus versi
 
 - **Domicile** : `wama/common/manifests/ingest.py` · **doc** : [docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md](../construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md)
 - **Module** : Moteur d'INGEST — validate → (sandbox) store → verify → promote → un-ingest.
-- **API publique** (9) :
+- **API publique** (10) :
   - `validate(manifest: dict) -> list[str]` — Erreurs d'enveloppe + erreurs de body (déléguées au kind) + références pendantes.
   - `resolve_requires(manifest: dict) -> tuple[list[dict], list[str]]` — Résout les références `requires` de l'ENVELOPPE (SPEC §7.3) — kind-agnostique.
+  - `class KeyTaken(ValueError)` — La clé désigne déjà le manifeste d'un AUTRE (un autre compte, ou le système) : un compte ne
   - `ingest(manifest: dict, *, user=None, promote_to: Optional[str]=None, strict: bool=True)` — Crée ou met à jour la ligne `Manifest` (idempotent sur kind+key).
   - `promote(obj, *, by=None)` — Passe un manifeste AU SYSTÈME : plus de propriétaire, portée publique, demande close.
   - `extract(kind: str, key: str) -> Optional[dict]` — Produit le manifeste d'un objet EXISTANT en lisant les registres courants (round-trip).
@@ -2868,7 +2876,7 @@ Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoi
 
 ### Registre des jeux de données
 
-Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes `dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, licences, banc et outil `list_datasets` lisent ce module
+Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifestes `dataset` (WAMA les désigne, ne stocke rien) : la licence qui VAUT pour un jeu fait d'autres jeux (la plus contraignante), les modèles qui ont vu un jeu, la présence sur le partage (rapport daté de `check_datasets`, jamais lu pendant l'affichage). Page, licences, banc et outil `list_datasets` lisent ce module. MIXTE depuis le 2026-12-05 : le jeu d'un COMPTE est un manifeste en base, à son auteur, sur la même page (`user_datasets` : déposer, partager, retirer, rendre système — un jeu promu entre au corpus, `corpus.follow_authored` ; outil `save_my_dataset`)
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
@@ -2887,7 +2895,7 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
   - `write_report(measure: dict) -> Path`
   - `read_report() -> dict` — Le dernier rapport de présence, ou `{}` : la page dit alors « pas encore vérifié ».
   - `listing_fingerprint(folder) -> dict` — `{files, bytes, listing_sha256}` d'un dossier : l'empreinte de sa LISTE (chemin et taille de
-  - `cards(report: dict=None) -> list` — Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
+  - `cards(report: dict=None, user=None) -> list` — Une fiche par jeu, libellés français compris, triées par nom — la page, l'outil de
 
 ### Rendu vidéo image par image, à horodatages d'origine
 
@@ -3186,7 +3194,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (55) :
+- **API publique** (58) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3208,6 +3216,9 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ScopedVisibility(models.Model)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
   - `scoped_visible_q(user, owner_field='user', model=None)` — `Q` filtrant les objets ScopedVisibility visibles pour `user` : les siens + les
   - `catalogue_visible_q(user, owner_field='owner', model=None)` — `Q` des éléments d'un CATALOGUE (modèles, puis librairies, fonctions…) que `user` voit
+  - `scope_ids(obj) -> tuple` — `(id d'unité, id de projet)` de la portée d'une ligne, `None` pour l'absent — un code qu'aucune
+  - `scope_values(model, unit_id=None, project_id=None) -> dict` — Les champs à ÉCRIRE pour poser la portée `(unit_id, project_id)` sur une ligne de `model` :
+  - `scope_relations(model) -> list` — Les champs de portée d'un modèle qu'un `select_related` peut suivre (aucun sur un manifeste).
   - `class ShareConsent(models.Model)` — Le CONSENTEMENT donné en partageant un élément qui porte une PERSONNE — et son retrait.
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
@@ -3315,7 +3326,7 @@ Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du v
 
 ### Axe de temps partagé (transport commun)
 
-L'AXE auquel les vues s'abonnent et que le magnéto pilote — jamais une vue (`WAMA_DATA_WORLD §5bis`) : lecture, pause, aller, sauts, vitesse signée, shuttle ; l'axe est la SEULE horloge (2026-11-02, Fabien : le modèle de BIND, fin du « média maître ») — les médias attachés, autant qu'il en faut, le SUIVENT, recalés par une vitesse à peine corrigée puis un repositionnement (seuils réglables), muets en arrière — sauf un média qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js` : le son décodé une fois, retourné, joué à la vitesse du recul ; 2026-11-18, Fabien : « je veux entendre le son à l'envers en lecture inversée […] tous les logiciels audiovisuels lisent l'audio à reculon ») : le lecteur audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas suit la cadence la plus fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, Maj+L) ; clavier du magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une commande, un média que l'axe n'a pas tu n'est jamais relancé, `keys` rend le magnéto sans l'inscrire — pour une couche du clavier comme la visionneuse) ; le cam_analyzer reste à porter (matrice de parité). Le 2026-10-21 : le TRANSPORT commun montable partout (`wama-transport.js`), les règles des SEGMENTS sans DOM (`wama-segments.js`) et les PICS FINS d'un média au commun (`waveform.dense_peaks`, fichier dérivé au dossier caché comme la copie de lecture). Le même jour, REDÉCOUPAGE décidé par Fabien — quatre niveaux, aucun ne connaît les autres : l'axe (le temps), le transport (ses COMMANDES seulement), les VUES qui le regardent (la ligne de temps `wama-timeline.js` : onde fenêtrée et couches, bande de qualité, minimap, zoom, outil Bornes) et les OUTILS DE DOMAINE (l'écriture à la lecture, brique `playback_writing`) ; un « aller à » se dit aux abonnés (`seek(t, 'goto')`)
+L'AXE auquel les vues s'abonnent et que le magnéto pilote — jamais une vue (`WAMA_DATA_WORLD §5bis`) : lecture, pause, aller, sauts, vitesse signée, shuttle ; l'axe est la SEULE horloge (2026-11-02, Fabien : le modèle de BIND, fin du « média maître ») — les médias attachés, autant qu'il en faut, le SUIVENT, recalés par une vitesse à peine corrigée puis un repositionnement (seuils réglables), muets en arrière — sauf un média qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js` : le son décodé une fois, retourné, joué à la vitesse du recul ; 2026-11-18, Fabien : « je veux entendre le son à l'envers en lecture inversée […] tous les logiciels audiovisuels lisent l'audio à reculon ») : le lecteur audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas suit la cadence la plus fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), sinon le tempo réglé au champ ou en tapant le rythme ; une vue de l'axe (`wama-metronome.js`, clics programmés sur l'horloge du son), bouton sur tout transport, Maj+M ; clavier du magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une commande, un média que l'axe n'a pas tu n'est jamais relancé, `keys` rend le magnéto sans l'inscrire — pour une couche du clavier comme la visionneuse) ; le cam_analyzer reste à porter (matrice de parité). Le 2026-10-21 : le TRANSPORT commun montable partout (`wama-transport.js`), les règles des SEGMENTS sans DOM (`wama-segments.js`) et les PICS FINS d'un média au commun (`waveform.dense_peaks`, fichier dérivé au dossier caché comme la copie de lecture). Le même jour, REDÉCOUPAGE décidé par Fabien — quatre niveaux, aucun ne connaît les autres : l'axe (le temps), le transport (ses COMMANDES seulement), les VUES qui le regardent (la ligne de temps `wama-timeline.js` : onde fenêtrée et couches, bande de qualité, minimap, zoom, outil Bornes) et les OUTILS DE DOMAINE (l'écriture à la lecture, brique `playback_writing`) ; un « aller à » se dit aux abonnés (`seek(t, 'goto')`)
 
 - **Domicile** : `wama/common/static/common/js/wama-axis.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 
@@ -3775,7 +3786,7 @@ Plomberie commune file/cards : csrfFetch, urls et `Poller` — LA boucle d'inter
 
 ### Suivre la lecture (verrou)
 
-Une brique garde en vue ce qui est joué — le cadre de la brique ou la PAGE, selon qui défile — et un verrou (cadenas, Alt+L, gardé par le navigateur du lecteur) l'y oblige même en édition. Extrait le 2026-11-12 de la liste des segments du transcriber quand la partition l'a demandé (#1516) : `segment_list` et `score_view` l'emploient
+Une brique garde en vue ce qui est joué — le cadre de la brique ou la PAGE, selon qui défile — et un verrou (cadenas, Alt+L, gardé par le navigateur du lecteur) l'y oblige même en édition. Extrait le 2026-11-12 de la liste des segments du transcriber quand la partition l'a demandé (#1516) : `segment_list` et `score_view` l'emploient. Sa variante HORIZONTALE et continue (`along`, 2026-12-05) : une vue sur une ligne garde la tête de lecture au tiers de sa largeur, le contenu glisse (la partition sur une ligne)
 
 - **Domicile** : `wama/common/static/common/js/wama-follow.js`
 
@@ -3981,12 +3992,14 @@ REGISTRE des registres : une page catalogue déclare la CLÉ de son registre et 
 
 - **Domicile** : `wama/common/registries.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Registre des REGISTRES — l'actualisation devient un mécanisme, pas une page.
-- **API publique** (17) :
+- **API publique** (19) :
   - `class RefreshResult` — Compte-rendu UNIFORME d'une actualisation, quelle que soit sa nature.
   - `class Registry` — Ce qu'une page catalogue déclare pour hériter de l'actualisation.
   - `execution_of(r: Registry) -> str`
   - `register(r: Registry) -> Registry`
   - `get(key: str) -> Registry`
+  - `family_rows(registry)` — Les lignes d'une famille portée : `owner_model`, restreint à son kind quand la table est le
+  - `family_of(row)` — Le registre porté dont `row` est un élément, ou None — par sa table, et par son kind quand
   - `carried_rows(element_id, *, access_kind: str='', manifest_kind: str='')` — Les lignes qui portent la provenance de l'élément `element_id` — `owner_model` filtré par
   - `declaring_app(element_id, *, access_kind: str) -> str` — L'app qui déclare l'élément du CODE `element_id`, lue par le registre de sa famille
   - `declared_in_code(element_id, *, access_kind: str) -> bool` — La clé `element_id` désigne-t-elle aussi un élément du CODE (`Registry.in_code`) ?
@@ -5034,7 +5047,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (55) :
+- **API publique** (58) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -5056,6 +5069,9 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ScopedVisibility(models.Model)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
   - `scoped_visible_q(user, owner_field='user', model=None)` — `Q` filtrant les objets ScopedVisibility visibles pour `user` : les siens + les
   - `catalogue_visible_q(user, owner_field='owner', model=None)` — `Q` des éléments d'un CATALOGUE (modèles, puis librairies, fonctions…) que `user` voit
+  - `scope_ids(obj) -> tuple` — `(id d'unité, id de projet)` de la portée d'une ligne, `None` pour l'absent — un code qu'aucune
+  - `scope_values(model, unit_id=None, project_id=None) -> dict` — Les champs à ÉCRIRE pour poser la portée `(unit_id, project_id)` sur une ligne de `model` :
+  - `scope_relations(model) -> list` — Les champs de portée d'un modèle qu'un `select_related` peut suivre (aucun sur un manifeste).
   - `class ShareConsent(models.Model)` — Le CONSENTEMENT donné en partageant un élément qui porte une PERSONNE — et son retrait.
   - `class ReceivedEntry(models.Model)` — Le RANGEMENT, chez le destinataire, d'une entrée de file qu'on lui a partagée (2026-10-02).
   - `class ObjectGrant(models.Model)` — Un DROIT sur une instance — et la DEMANDE de ce droit : la même ligne (2026-10-03).
@@ -5175,7 +5191,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (195) :
+- **API publique** (196) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5323,6 +5339,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
+  - `save_my_dataset(user, manifest: str) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.

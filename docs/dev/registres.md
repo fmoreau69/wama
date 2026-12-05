@@ -166,14 +166,14 @@ Ce que WAMA sait RECONNAÎTRE, en entrée comme en sortie — la distinction n'a
 ### Jeux de données
 
 - **Clé** : `datasets` — Dérivé à chaque affichage — toujours à jour
-- **Source** : `manifests/datasets/` — un manifeste `dataset` par jeu, écrit à la main ; les jeux eux-mêmes restent où ils sont (partage du labo, dépôts publics)
-- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Source** : `manifests/datasets/` (système, un manifeste `dataset` par jeu, écrit à la main) et manifestes `dataset` en base (`common.Manifest` : un auteur et une portée ; au corpus une fois promus) ; les jeux eux-mêmes restent où ils sont (partage du labo, dépôts publics)
+- **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `common.Manifest`
 - **Page dans WAMA** : `/common/datasets/`
 - **Doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Kind de manifeste** : `dataset`
 - **Citable dans une doc** : `WAMA:FAIT(datasets/<clé>/<champ>)`
 
-Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Un jeu s'ajoute en déposant son manifeste ; WAMA n'en stocke aucune donnée.
+Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les manifestes du dépôt sont le système ; un compte dépose les siens, privés à leur naissance, les partage, et un administrateur les rend système. WAMA n'en stocke aucune donnée.
 
 ### Librairies externes
 
