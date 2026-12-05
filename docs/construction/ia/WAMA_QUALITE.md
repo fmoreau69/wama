@@ -871,6 +871,9 @@ dans la preview commune une lecture par le service de vocalisation, un bouton à
   en nommant répétabilité ou reproductibilité selon que les conditions ont changé
   (`result_evaluation._spread`). Les passages se lancent d'un geste : « Lancer plusieurs passages… », menu « … »
   d'un lot mesuré, ou `launch_batch(passes=N)` (2 à 10, `process_control.launch_next_pass`).
+  Corrigé le 2026-12-05 : un passage refait TOUS les process (il ne rejouait que ce qui n'était plus à jour),
+  et une mesure dont le modèle de la card n'a pas rejoué est dite reconduite (`carried`) et n'est pas un
+  passage — sans quoi un résumé refait comptait la même transcription deux fois (`WAMA_COLLABORATION §7.0`).
   ⏳ La dispersion des SORTIES, la courbe par modèle, la fiche du modèle.
   `bench` accepte `runs` pour la génération de texte (le débit, pas la variance des sorties).
 - 📜 **Précisé le 2026-11-12 (idée de Fabien) : DEUX notes, RÉPÉTABILITÉ et REPRODUCTIBILITÉ**, au

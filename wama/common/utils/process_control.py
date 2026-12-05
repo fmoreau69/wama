@@ -19,6 +19,8 @@ pas est le plus souvent un worker OCCUPÉ par la tâche qu'on s'apprête à déc
 """
 from __future__ import annotations
 
+import uuid
+
 
 #: Durée d'une autorisation de REMPLACEMENT : le temps que la page enchaîne le lancement après
 #: la confirmation (enregistrer, puis relancer) — jamais une autorisation durable.
@@ -60,8 +62,10 @@ def _take_replace_grant(model, pk, user) -> bool:
 
 #: Passages qu'un lancement peut enchaîner, au plus.
 MAX_PASSES = 10
-#: Une répétition dont on n'a plus de nouvelles s'oublie (un worker tué n'en reprend pas la suite).
+#: Une répétition dont on n'a plus de nouvelles s'oublie (un worker tué n'en reprend pas la suite) : le temps
+#: d'un passage, puis celui qui sépare sa réussite du départ du suivant (la mesure, la trace).
 _PASSES_TTL_S = 3 * 24 * 3600
+_BETWEEN_PASSES_TTL_S = 30 * 60
 
 
 def _passes_key(model, pk) -> str:
@@ -91,7 +95,8 @@ def passes_of(item) -> dict:
 def _note_passes(model, pk, passes) -> None:
     from django.core.cache import cache
     if passes and passes['number'] <= passes['total'] and passes['total'] > 1:
-        cache.set(_passes_key(model, pk), passes, _PASSES_TTL_S)
+        # `id` : deux répétitions de la même card ne se confondent pas (`launch_next_pass`).
+        cache.set(_passes_key(model, pk), {'id': uuid.uuid4().hex, **passes}, _PASSES_TTL_S)
     else:
         cache.delete(_passes_key(model, pk))
 
@@ -101,31 +106,44 @@ def end_passes(item) -> None:
     _note_passes(type(item), item.pk, None)
 
 
-def launch_next_pass(item) -> bool:
+def hold_between_passes(item) -> None:
+    """La card va être dite réussie : si le worker meurt avant le passage suivant, sa répétition s'oublie
+    en une demi-heure, au lieu de la dire « en cours » pendant trois jours."""
+    from django.core.cache import cache
+    cache.touch(_passes_key(type(item), item.pk), _BETWEEN_PASSES_TTL_S)
+
+
+def launch_next_pass(item) -> str:
     """Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
-    demandée. False : c'était le dernier, ou la card n'est plus lançable — la répétition s'arrête là et
+    demandée. Rend ce qu'il faut en DIRE — la card n'en est plus à son résultat ; '' : rien ne suit,
     l'appelant finit la card. Ne lève jamais : la card vient de réussir."""
     from django.contrib.auth import get_user_model
 
     from wama.common.utils.item_views import declaration_for, start_one_item
     passes = {}
     try:
+        if type(item).objects.filter(pk=item.pk).values_list('status', flat=True).first() != 'SUCCESS':
+            return ''               # relancée entre-temps : la répétition notée est celle de CE lancement-là
         passes = passes_of(item)
         if passes and passes['number'] < passes['total']:
             declared = declaration_for(type(item))
             user = get_user_model().objects.filter(pk=passes.get('user')).first()
             if declared is not None and user is not None:
-                _started, _task, refused = start_one_item(
-                    declared, item.pk, user=user, passes=dict(passes, number=passes['number'] + 1))
+                number = passes['number'] + 1
+                _started, _task, refused = start_one_item(declared, item.pk, user=user,
+                                                          passes=dict(passes, number=number))
                 if refused is None:
-                    return True
+                    return f"Passage {number} sur {passes['total']} lancé."
+                if refused[0] == 503:       # la card est revenue à l'attente, son résultat remis à zéro
+                    end_passes(item)
+                    return f"Erreur : passage {number} sur {passes['total']} non envoyé — relancer la card."
     except Exception:
         import logging
         logging.getLogger(__name__).exception("passage suivant de %s #%s non lancé",
                                               type(item).__name__, item.pk)
-    if passes:
+    if passes and passes_of(item).get('id') == passes.get('id'):
         end_passes(item)
-    return False
+    return ''
 
 
 def begin_processing(model, pk, *, user=None, reset=None,

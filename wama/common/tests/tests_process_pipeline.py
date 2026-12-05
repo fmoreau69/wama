@@ -841,6 +841,8 @@ class AResultOlderThanThePipelineTest(TestCase):
         item = _Element(status=JOB_SUCCESS, task_id='', save=lambda: None)
 
         class _Model:
+            _meta = mock.Mock(label_lower='demo.element')
+
             class objects:
                 @staticmethod
                 def select_for_update():
@@ -2061,6 +2063,59 @@ class SkeletonRunsThePipelineTest(TestCase):
         item = self._run(item)
         self.assertEqual([('extra', 'extra')], self.calls)
         self.assertEqual(JOB_SUCCESS, self.pipeline.card_state(item))
+
+    def test_a_pass_of_a_repetition_replays_everything_and_only_a_replayed_model_is_a_new_measure(self):
+        """2026-12-05: « repeat N times » measures how much a model moves. A pass that replayed only what
+        was missing (a failed summary) would measure the same result twice."""
+        from wama.common.utils.process_control import begin_processing
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('plan', card_model=True),
+            ProcessSpec('extra', depends_on=('plan',), degree='optional'),
+        ), label='Demo')
+
+        def broken(element, ctx):
+            raise RuntimeError('the summary model is down')
+        item = self._element('pipeline_repetition')
+        kept, launches, redelivered, new_task = [], [], [], _task
+
+        def launched():
+            if redelivered:
+                return redelivered.pop()
+            task = new_task()
+            launches.append(task)
+            task.request.id = f'launch-{len(launches)}'
+            task.retry = staticmethod(lambda **kw: RuntimeError('re-delivered'))
+            return task
+
+        def waiting(element, ctx):
+            raise ServiceNotReady('Installation de « X » en cours', countdown=30, max_attempts=720)
+        with mock.patch(f'{__name__}._task', launched), mock.patch('wama.common.utils.task_skeleton._measure_against_reference',
+                        side_effect=lambda *a: {'wer': {'value': 0.1}}), \
+                mock.patch('wama.common.utils.task_skeleton._revision',
+                           side_effect=lambda *a: kept.append(a[-1]['wer'].get('carried', False))), \
+                mock.patch('wama.common.utils.process_control.launch_next_pass', return_value=''):
+            self._run(item, extra=broken)
+            for passes, expected in ((None, ['extra']), ({'number': 1, 'total': 2, 'user': item.user_id},
+                                                         ['plan', 'extra'])):
+                with self.subTest(passes=passes):
+                    process_runs.fail(item, 'extra', 'down again', process_key='extra')
+                    self.model.objects.filter(pk=item.pk).update(status='SUCCESS')
+                    begin_processing(self.model, item.pk, passes=passes)
+                    self.calls.clear()
+                    self._run(item)
+                    self.assertEqual(expected, [key for key, _step in self.calls])
+            # A pass delivered again (a wait, another queue) goes on with its own plan.
+            self.model.objects.filter(pk=item.pk).update(status='SUCCESS')
+            begin_processing(self.model, item.pk, passes={'number': 2, 'total': 2, 'user': item.user_id})
+            self.calls.clear()
+            with self.assertRaisesMessage(RuntimeError, 're-delivered'):
+                self._run(item, extra=waiting)
+            launches[-1].request.retries = 1
+            redelivered.append(launches[-1])
+            self._run(item)
+            self.assertEqual(['plan', 'extra'], [key for key, _step in self.calls])
+        self.assertEqual([False, True, False, False], kept, 'the summary alone: the same measure, carried over')
 
     def test_an_optional_process_that_waits_redelivers_the_task_instead_of_failing(self):
         """2026-10-18 : a glue that installs its model (`ctx.ensure_model`) WAITS — even in an

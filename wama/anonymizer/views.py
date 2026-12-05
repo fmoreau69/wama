@@ -459,12 +459,6 @@ def stop_process_view(request):
         cache.delete(f"process_progress_{user_id}")
         stop_process(user_id)  # set stop flag pour toutes les tasks individuelles
 
-    # Clear all dedup locks for this user
-    cache.delete(f"anon_lock:batch:{user_id}")
-    for m in Media.objects.filter(user_id=user_id):
-        cache.delete(f"anon_lock:media:{m.id}")
-        cache.delete(f"anon_task_owner:media:{m.id}")
-
     return JsonResponse({"status": "stopped"})
 
 
@@ -486,9 +480,8 @@ def _reset_for_relaunch(media):
 # celle de `start` (`_reset_for_relaunch`) plus l'oubli du cache de progression ; les réglages
 # de lot sont le SCHÉMA de l'app (`PARAMS_JSON`, coercé par la brique) et chaque média réglé
 # passe `MSValues_customised` (`after_update`) ; la duplication VIDE la sortie (`output_file`,
-# champ fichier depuis le 2026-09-27) et remet `blur_progress` à 0 ; la suppression purge
-# verrous et cache (`_forget_outputs`) avant que la brique ne supprime `file` ET `output_file`
-# (propriété + partage jugés) et la ligne. `batch_download` est
+# champ fichier depuis le 2026-09-27) et remet `blur_progress` à 0 ; la suppression est celle de
+# la brique : `file` ET `output_file` (propriété + partage jugés), et la ligne. `batch_download` est
 # désormais celui de la fabrique : il n'était local que parce que la sortie n'était pas un
 # champ fichier — et il cherchait le nom `<entrée>_blurred`, que plus rien n'écrit.
 from wama.common.utils.batch_views import make_batch_views
@@ -563,14 +556,6 @@ def _media_schema(media):
     return element_schema(media)
 
 
-def _forget_outputs(media):
-    """Ce qu'aucune brique ne connaît d'un média : ses verrous et son cache. Appelé par la
-    fabrique (`on_delete`) AVANT les fichiers — la sortie floutée, champ fichier depuis le
-    2026-09-27, est supprimée par la brique avec `file`."""
-    cache.delete(f"anon_lock:media:{media.id}")
-    cache.delete(f"anon_task_owner:media:{media.id}")
-
-
 # ▶ de la card, ▶ et 🗑 de la file : fabrique COMMUNE (`item_views.make_item_views`, ROUTE §11
 # #39, 2026-10-29) — la même déclaration que lit l'outil `start_anonymizer`. Le clic principal de
 # « tout lancer » relance ce qui n'a pas abouti ; « Tout relancer », réussis compris (ce que faisait
@@ -581,14 +566,12 @@ from wama.common.utils.item_views import make_item_views  # noqa: E402
 _iv = make_item_views(work_model=Media, app_id='anonymizer', task=process_single_media,
                       get_user=_get_user, reset_on_start=_reset_for_relaunch,
                       pending={}, pending_exclude={'status': 'SUCCESS'},
-                      progress_key='media_progress_{pk}', on_stop=_forget_outputs,
-                      batch_model=BatchAnonymizer)
+                      progress_key='media_progress_{pk}', batch_model=BatchAnonymizer)
 start = _iv['start']
 start_all = _iv['start_all']
 clear_all_media = _iv['clear_all']
 # ⏹ ⬇ 🗑 ⧉ ⚙ d'une card : la fabrique COMMUNE (2026-11-02, ROUTE §11 #42 ④), qui lit ce que l'app
-# déclare à sa fabrique de lot (`_bv`, plus bas) : le nettoyage de ses verrous (`_forget_outputs`,
-# au retrait comme à l'arrêt) et LA fonction de réglage d'un média. ⏹ suit la règle commune : la card s'arrête en échec « Interrompu par
+# déclare à sa fabrique de lot (`_bv`, plus bas) : LA fonction de réglage d'un média. ⏹ suit la règle commune : la card s'arrête en échec « Interrompu par
 # l'utilisateur », relançable — elle revenait en attente sans le dire, ses process restant ouverts.
 stop = _iv['stop']
 download = _iv['download']
@@ -614,7 +597,6 @@ _bv = make_batch_views(
     apply_settings=_apply_media_settings, after_update=_mark_customised,
     item_model=BatchAnonymizerItem, fk_name='media', **PROGRESS,
     reset_on_duplicate={'status': 'PENDING', 'blur_progress': 0},
-    on_delete=_forget_outputs,
 )
 batch_start = _bv['batch_start']
 batch_update = _bv['batch_update']

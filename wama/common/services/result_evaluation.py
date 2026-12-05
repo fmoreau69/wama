@@ -622,7 +622,7 @@ register_check(Check('speech_coverage', 'Parole transcrite', _speech_coverage,
 def _measured_passes(surface: str, object_type: str, rows: list) -> Dict[int, list]:
     """`{pk: [passage, …]}` — pour chaque ligne de mesure, les PASSAGES de la card qui se comparent au sien, du
     dernier au premier : même référence, même protocole, même modèle, mêmes réglages et même consigne. Une
-    correction ou une reprise n'est pas un passage."""
+    correction, une reprise ou une mesure reconduite (le modèle n'a pas rejoué) n'est pas un passage."""
     from wama.common.models import ItemRevision
     present = {r.object_id: r for r in rows}
     found: Dict[int, list] = {}
@@ -633,7 +633,7 @@ def _measured_passes(surface: str, object_type: str, rows: list) -> Dict[int, li
                      .only('object_id', 'number', 'settings', 'instruction', 'measures', 'conditions')):
         row = present[revision.object_id]
         measure = (revision.measures or {}).get(row.metric) or {}
-        if not measure.get('reference_length') or any(
+        if not measure.get('reference_length') or measure.get('carried') or any(
                 measure.get(k) != getattr(row, k) for k in ('reference_sha256', 'protocol', 'model_key')):
             continue
         passes = found.setdefault(revision.object_id, [])
