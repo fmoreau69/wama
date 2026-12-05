@@ -15,3 +15,8 @@ regexes = ['''model_key=_model_key, notify_label=''']
 description = "faux positif generic-api-key : `keys: the key names … by place ('KeyP', 'Shift+ArrowLeft',` (docstring de `set_brick_keys`, wama/tool_api.py) -- des noms de TOUCHES du clavier, pas une cle (lu le 2026-11-16, commit 6310ddd3a)"
 regexTarget = "line"
 regexes = ['''by place \('KeyP', 'Shift\+ArrowLeft',''']
+
+[[allowlists]]
+description = "faux positif generic-api-key : la CLE d'un manifeste de jeu de donnees, nommee comme son projet Roboflow (nom + suffixe de 5 caracteres) -- `manifests/datasets/<cle>.json` ligne 3, pas un secret (lu le 2026-12-05, commit e3ac827bd)"
+regexTarget = "line"
+regexes = ['''^\s*"key": "(carplate_xuk6s|licenta_gfx4j|lisence_plate_b73ux)",$''']
