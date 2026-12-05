@@ -195,3 +195,45 @@ def read_depth_map(entry, root):
 #: Format déclaré par une référence de banc de PROFONDEUR → son lecteur.
 DEPTH_READERS = {'diode': read_diode, 'kitti_depth': read_kitti_depth,
                  'monocular_geometry': read_monocular_geometry}
+
+
+# ── LECTURE de documents : des TESTS par page (2026-12-05, fr-bench-pdf2md) ───────────────────────
+# Un banc de lecture ne publie pas le texte attendu d'une page, mais des tests unitaires sur le
+# texte qu'un modèle en rend : tel passage présent (à N fautes près), tel autre absent, deux
+# passages dans cet ordre, une cellule de tableau à sa place — le format d'olmOCR-bench, repris par
+# fr-bench-pdf2md. Chaque lecteur rend une entrée par PAGE —
+#     {'path': <PDF de la page>, 'group': <catégorie publiée>, 'tests': [<ligne de test>, …]}
+# (chemin RELATIF au dossier lu) ; une ligne de test est celle du jeu, augmentée des champs de la
+# page, comme le correcteur publié la reçoit. Le jugement est celui du correcteur publié, jamais
+# une réécriture ici (`bench`, protocole `ocr`).
+
+def read_olmocr_tests(root) -> list:
+    """Disposition olmOCR-bench / fr-bench-pdf2md : un dossier par page, un seul PDF, son
+    `metadata.json` (`pdf`, `page`, `doc_type`, `original_doc_path`) et ses tests (`tests*.jsonl`,
+    une ligne JSON par test ; tous les `.jsonl` du dossier sont lus, comme le fait le jeu). Le
+    groupe est le premier dossier sous `root` (la catégorie : `handwritten_text`, `forms`…)."""
+    import json
+
+    entries = []
+    for folder, _dirs, files in os.walk(root):
+        pdfs = [name for name in files if name.lower().endswith('.pdf')]
+        if not any(name.startswith('tests') and name.endswith('.jsonl') for name in files) \
+                or len(pdfs) != 1 or 'metadata.json' not in files:
+            continue
+        with open(os.path.join(folder, 'metadata.json'), encoding='utf-8') as source:
+            meta = json.load(source)
+        rel = os.path.relpath(folder, root)
+        page = {'pdf_name': meta['pdf'], 'page': meta['page'], 'doc_type': meta.get('doc_type'),
+                'original_doc_path': meta.get('original_doc_path'),
+                'pdf_path': os.path.join(rel, pdfs[0])}
+        tests = []
+        for name in sorted(n for n in files if n.endswith('.jsonl')):
+            with open(os.path.join(folder, name), encoding='utf-8') as source:
+                tests += [{**page, **json.loads(line)} for line in source if line.strip()]
+        entries.append({'path': os.path.join(rel, pdfs[0]), 'group': rel.split(os.sep)[0],
+                        'tests': tests})
+    return sorted(entries, key=lambda e: e['path'])
+
+
+#: Format déclaré par une référence de banc de LECTURE → son lecteur.
+OCR_READERS = {'olmocr_tests': read_olmocr_tests}

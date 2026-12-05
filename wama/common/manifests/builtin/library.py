@@ -246,6 +246,26 @@ def required_vendor_roots(engine: str) -> list:
     return found
 
 
+def import_vendored(engine: str, module: str, subdir: str = ''):
+    """Importe un module du code VENDORISÉ `engine` (`BACKEND_VENDOR_DIR/<engine>/<subdir>`), les
+    clones qu'il requiert sur le chemin après le sien (`required_vendor_roots`). Le geste de
+    `BaseModelBackend.import_vendored`, sorti du backend le 2026-12-05 : le correcteur d'un banc
+    (`benchpdf2md`, protocole `ocr` de `bench`) est du code vendorisé que nul moteur n'exécute."""
+    import importlib
+    import sys
+    from pathlib import Path
+
+    from django.conf import settings
+    root = Path(settings.BACKEND_VENDOR_DIR) / engine
+    root = root / subdir if subdir else root
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    for _engine, required in required_vendor_roots(engine):
+        if str(required) not in sys.path:
+            sys.path.append(str(required))
+    return importlib.import_module(module)
+
+
 def licence_courte(meta) -> Optional[str]:
     """Identifiant de licence depuis des métadonnées de distribution — ou None, jamais un TEXTE.
 

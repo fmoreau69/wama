@@ -567,6 +567,15 @@ sous `sources/kitti_depth_selection/v1/`, banc `benchmarks/depth_kitti_val_v1` (
 `ROADMAP §17quater`). ✅ **DDAD** (conduite, lidar longue portée, CC BY-NC-SA 4.0 ; recueil d'évaluation de
 MoGe, 0,6 Go, sans compte, empreinte publiée vérifiée) : `archives/` et `sources/ddad_monocular_geometry/v1/`,
 banc `benchmarks/depth_ddad_val_v1` (2026-12-03). ✅ Leurs manifestes `dataset` sont écrits (2026-12-04, §8quater).
+✅ **fr-bench-pdf2md** (2026-12-05, demande de Fabien : un banc pour le Reader) — pages françaises
+difficiles avec leurs tests (olmOCR-bench), dépôt Hugging Face SANS archive : recopié tel que publié
+sous `sources/fr_bench_pdf2md/7f1f8e78/` (révision épinglée), chacun des 2167 fichiers vérifié AVANT
+la copie contre l'empreinte que le Hub publie (SHA-256 des fichiers LFS, SHA-1 de blob git des
+autres) ; licence `MIT AND non-commercial` (la fiche dit MIT, ses pages de Gallica restent sous les
+conditions de la BnF, citées au README.wama.md) ; bancs `benchmarks/ocr_fr_bench_pdf2md_v1` (721
+pages) et `…_handwritten_v1` (77 pages : manuscrits et formulaires, sous-partie DÉCLARÉE par
+`groups` dans la référence), protocole `bench --task ocr` ; manifeste `manifests/datasets/fr_bench_pdf2md.json`.
+Deux vocabulaires ont gagné leur premier jeu : le sujet `document` et le format `olmocr_tests`.
 
 **Décisions de Fabien** :
 1. ✅ l'arborescence cible ci-dessus (avec `recipes/` et `incoming/`) — 2026-12-01 (« a priori ok ») ;

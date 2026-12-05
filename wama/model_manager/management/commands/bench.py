@@ -50,6 +50,14 @@ le modele la rend (les metres) et mise a l'echelle mediane (la forme). `--record
 manque, image par image.
     python manage.py bench --task depth-metric --benchmark depth_diode_val_v1
 
+`ocr` (2026-12-05) : la LECTURE de documents contre les tests publiés d'un banc par page
+(fr-bench-pdf2md : passage présent, absent, ordre, tableau), juges par le correcteur publie du banc
+(librairie vendorisee `benchpdf2md`). Chaque page passe par le contrat OCR, comme au Reader ; la note
+est la part de tests reussis, par categorie. Un modele DISTANT se mesure avec la cle et le profil de
+confidentialite d'un compte (`--user`). `--record` range la part de tests manques, page par page.
+    python manage.py bench --task ocr --benchmark ocr_fr_bench_pdf2md_handwritten_v1
+    python manage.py bench --task ocr --benchmark ocr_fr_bench_pdf2md_v1 --limit 120 --user <compte>
+
 Pour `text-generation`, l'echantillon est un fichier TEXTE : le prompt. Le protocole CHARGE
 chaque modele sur l'Ollama hote (rampe VRAM — cf. INFRA §crashs) : lancer un modele a la fois,
 machine sous les yeux ; refuse sous WAMA_GPU_SAFE_MODE.
@@ -59,8 +67,8 @@ import os
 from django.core.management.base import BaseCommand, CommandError
 
 from wama.model_manager.services.bench import (
-    CANDIDATES, GROUND_TRUTH, RECORDING, SAMPLING, SWEEPING, available_tasks, models_for_task,
-    run_bench,
+    ACCOUNT_BOUND, CANDIDATES, GROUND_TRUTH, RECORDING, SAMPLING, SWEEPING, available_tasks,
+    models_for_task, run_bench,
 )
 
 
@@ -95,6 +103,9 @@ class Command(BaseCommand):
                                  "SWEEP_THRESHOLDS sur une seule passe des detecteurs ; avec "
                                  "--record (detect-boxes), ne range QUE l'etalonnage "
                                  "(score_calibration), jamais la mesure principale.")
+        parser.add_argument('--user', default='',
+                            help="ocr : le compte (nom d'utilisateur) dont la cle et le profil de "
+                                 "confidentialite servent un modele distant.")
 
     def handle(self, *args, **options):
         task, media = options['task'], options['media']
@@ -125,6 +136,14 @@ class Command(BaseCommand):
             protocol_options['sweep'] = options['sweep']
         elif options['sweep']:
             raise CommandError(f"--sweep : protocoles {', '.join(SWEEPING)} seulement")
+        if task in ACCOUNT_BOUND and options['user']:
+            from django.contrib.auth import get_user_model
+            account = get_user_model().objects.filter(username=options['user']).first()
+            if account is None:
+                raise CommandError(f"--user : compte « {options['user']} » introuvable")
+            protocol_options['user'] = account
+        elif options['user']:
+            raise CommandError(f"--user : protocoles {', '.join(ACCOUNT_BOUND)} seulement")
 
         try:
             measures = run_bench(task, media,
@@ -152,6 +171,8 @@ class Command(BaseCommand):
             if task == 'depth-metric':
                 return (x['error'] is not None,
                         -(((x.get('metres') or {}).get('all') or {}).get('delta1') or 0))
+            if task == 'ocr':
+                return (x['error'] is not None, -(((x.get('scores') or {}).get('all') or {}).get('rate') or 0))
             if recall:
                 return (x['error'] is not None, -(x.get('recall') or 0))
             return (x['error'] is not None, -(x['outputs'] or 0))
@@ -190,6 +211,15 @@ class Command(BaseCommand):
                 for group, row in (m.get('groups') or {}).items():
                     self.stdout.write(f"      {group:<10s} metres AbsRel {row.get('abs_rel')} "
                                       f"delta1 {row.get('delta1')}")
+                continue
+            elif task == 'ocr':
+                whole = (m.get('scores') or {}).get('all') or {}
+                line += (f"  tests reussis {whole.get('rate')} ({whole.get('passed')}/{whole.get('tests')})"
+                         f"  {m.get('s_per_page')} s/page  pages en echec {len(m.get('failures') or {})}")
+                self.stdout.write(line)
+                for name, row in sorted((m.get('scores') or {}).items()):
+                    if name != 'all':
+                        self.stdout.write(f"      {name:<20s} {row['rate']}  ({row['passed']}/{row['tests']})")
                 continue
             elif recall and 'precision' in m:
                 sizes = ' '.join(f"{k}:{v['recall']}" for k, v in sorted((m.get('by_size') or {}).items()))

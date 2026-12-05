@@ -128,3 +128,23 @@ def markup_to_markdown(text: str) -> str:
         return text
     from bs4 import BeautifulSoup
     return '\n\n'.join(_blocks(BeautifulSoup(text, 'html.parser'))).strip()
+
+
+def read_text(raw: str) -> str:
+    """Le TEXTE LU d'une sortie de moteur d'OCR, tel que le Reader le garde : le `natural_text` du
+    JSON d'olmOCR, une page rendue en balisage devenue Markdown, tout autre texte tel quel.
+
+    Sorti de `reader/tasks.py` le 2026-12-05 : le banc OCR (`bench`, protocole `ocr`) mesure ce que
+    le Reader garde, il ne doit pas en tenir une seconde copie."""
+    if not raw:
+        return raw
+    stripped = raw.strip()
+    if stripped.startswith('{'):
+        import json
+        try:
+            data = json.loads(stripped)
+            if isinstance(data, dict) and 'natural_text' in data:
+                return data['natural_text']
+        except Exception:
+            pass
+    return markup_to_markdown(raw)

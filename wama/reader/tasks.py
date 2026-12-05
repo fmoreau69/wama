@@ -1,7 +1,6 @@
 """
 Reader — Celery tasks for OCR processing.
 """
-import json
 import logging
 import os
 from celery import shared_task
@@ -116,19 +115,10 @@ def _try_direct_extraction(file_path: str) -> str:
 
 def _extract_natural_text(text: str) -> str:
     """Extract natural_text from olmOCR JSON output, or return text as-is — a page rendered as HTML
-    by its engine (a card read before 2026-12-04) becomes the Markdown it would be today."""
-    if not text:
-        return text
-    stripped = text.strip()
-    if stripped.startswith('{'):
-        try:
-            data = json.loads(stripped)
-            if isinstance(data, dict) and 'natural_text' in data:
-                return data['natural_text']
-        except Exception:
-            pass
-    from wama.common.backends.ocr_markup import markup_to_markdown
-    return markup_to_markdown(text)
+    by its engine (a card read before 2026-12-04) becomes the Markdown it would be today — the
+    common reading (`ocr_markup.read_text`, 2026-12-05), which the OCR bench measures too."""
+    from wama.common.backends.ocr_markup import read_text
+    return read_text(text)
 
 
 def _format_as_markdown(text: str, language: str = '', model: str = '',

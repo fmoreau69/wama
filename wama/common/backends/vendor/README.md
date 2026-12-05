@@ -16,6 +16,8 @@ d'un sous-processus, c'est tout.
 | `triposr` | `VAST-AI-Research/TripoSR` | `107cefd` (2026-06-04) | `patches/triposr_pymcubes_lazy_rembg.diff` | `image_to_3d_backend.py` |
 | `yue` | `multimodal-art-projection/YuE` | `18a07bb` | — | `yue2_3b_backend.py` (`ENGINE = "yue"`, `VENDORED = True`, l.117/125) |
 | `copisteria` | `kobimusic/copisteria` | `c685f28` (2026-10-29) | — | `copisteria_backend.py` (lecture de partition imprimée, 2026-11-06 ; disposition `src/`) |
+| `benchpdf2md` | `ld-lab-pulsia/benchpdf2md` | `ceab154` (2026-02-25) | — | aucun : c'est le CORRECTEUR du banc de lecture fr-bench-pdf2md, importé par le protocole `ocr` de `model_manager/services/bench.py` (`library.import_vendored`, 2026-12-05) ; requiert `Unidecode` et `html-to-markdown` (PyPI) et `vlmparse` |
+| `vlmparse` | `ld-lab-pulsia/vlmparse` | `718420b` (étiquette v0.1.8) | — | aucun : requis par `benchpdf2md`, dont le test de tableau importe `vlmparse/clients/pipe_utils/html_to_md_conversion.py` (n'importe que bs4 et html-to-markdown ; le paquet PyPI aurait tiré docker, openai…) |
 
 *(Ligne `yue` ajoutée le 2026-10-31, mesurée : `manifests/libraries/yue.json:27-31`.)* ⚠ Le
 manifeste `manifests/libraries/libretranslate.json:41-45` déclare lui aussi un `vendor`

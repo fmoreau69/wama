@@ -1,0 +1,56 @@
+{
+  "manifest_kind": "dataset",
+  "key": "fr_bench_pdf2md",
+  "schema_version": "1.0",
+  "name": "fr-bench-pdf2md",
+  "description": "Pages françaises difficiles à lire (petits caractères, colonnes, longs tableaux, manuscrits, formulaires remplis à la main, graphiques), chacune avec ses tests : tel passage présent, tel autre absent, deux passages dans l'ordre, une cellule de tableau à sa place.",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "source": {
+    "type": "url",
+    "ref": "https://huggingface.co/datasets/pulsia/fr-bench-pdf2md"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/fr_bench_pdf2md/7f1f8e78",
+      "license": "MIT AND non-commercial",
+      "license_origin": "en-tête de la fiche du jeu (license: mit) ; ses pages tirées de Gallica restent sous les conditions de la BnF, que la fiche cite : réutilisation non commerciale libre avec la mention « Bibliothèque nationale de France ou BnF », commerciale sous licence payante",
+      "license_url": "https://huggingface.co/datasets/pulsia/fr-bench-pdf2md",
+      "author": "Probayes et OpenValue (filiales de La Poste)",
+      "origin": "https://huggingface.co/datasets/pulsia/fr-bench-pdf2md",
+      "version": "7f1f8e7896474cea34a46c15a72a7be3c01e8c4b",
+      "state": "published",
+      "splits": {
+        "tiny_text5": {"role": "test", "count": 134, "description": "petits caractères"},
+        "long_table2": {"role": "test", "count": 120, "description": "longs tableaux"},
+        "charts": {"role": "test", "count": 118, "description": "graphiques de publications scientifiques"},
+        "tiny_text2": {"role": "test", "count": 112, "description": "petits caractères"},
+        "multi_column3": {"role": "test", "count": 98, "description": "plusieurs colonnes"},
+        "handwritten_text": {"role": "test", "count": 39, "description": "manuscrits (Gallica et CCPDF)"},
+        "long_table": {"role": "test", "count": 39, "description": "longs tableaux"},
+        "forms": {"role": "test", "count": 32, "description": "formulaires remplis à la main"},
+        "tiny_text1": {"role": "test", "count": 23, "description": "petits caractères"},
+        "handwritten_small": {"role": "test", "count": 6, "description": "manuscrits, courts passages"}
+      },
+      "fingerprint": {
+        "files": 2167,
+        "bytes": 355658950,
+        "listing_sha256": "591f915deba2acfe5aa8a01b31737a7344415d41b91e1eda62e4438449a5da34"
+      }
+    },
+    "tasks": ["ocr"],
+    "subjects": ["document"],
+    "annotations": {"format": "olmocr_tests", "classes": []},
+    "personal_data": "possible",
+    "benchmarks": ["ocr_fr_bench_pdf2md_v1", "ocr_fr_bench_pdf2md_handwritten_v1"],
+    "issues": [
+      "Les pages ont été CHOISIES difficiles : celles où deux modèles de vision divergeaient le plus. Une note ici n'est pas celle d'un document courant.",
+      "Les auteurs notent que les modèles Gemini ont peut-être vu ces documents à l'entraînement (l'écart persiste sur des formulaires jamais publiés).",
+      "Les tests de la catégorie graphiques demandent de DÉCRIRE un graphique, ce que les modèles d'OCR ne font pas pour la plupart.",
+      "Une partie des pages (Gallica) n'est réutilisable commercialement que sous licence de la BnF."
+    ],
+    "cited_as": ["fr-bench-pdf2md, arXiv 2602.11960"]
+  }
+}

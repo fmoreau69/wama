@@ -6305,3 +6305,29 @@ une ligne dans `seed_named_search`.
 « Auto » rend `qwen3.5:4b` devant `qwen3.8`. Sa note vient d'une version du banc retirée depuis le 02/11
 (rang 47 sur 570 modèles) et se compare au rang 18 sur 136 du banc actuel. La décision du 2026-11-02 garde une
 note périmée aux étages qui mélangent les échelles ; c'est elle qu'il faudrait revoir.
+
+## Session du 2026-12-05 — un banc pour le Reader : fr-bench-pdf2md, mesuré à un et deux lecteurs
+
+Demande de Fabien : un jeu d'évaluation pour comparer ce qui est dans WAMA, ce que Claude ferait et ce
+que d'autres modèles distants feraient. **Le jeu** (révision épinglée, 2167 fichiers vérifiés contre
+l'empreinte du Hub, licence `MIT AND non-commercial`) entre par la route des jeux de données
+(`WAMA_APPRENTISSAGE §8ter`, manifeste `manifests/datasets/fr_bench_pdf2md.json`) ; **son correcteur**
+par la route `library`, voie vendor (`benchpdf2md` au commit du 2026-02-25, et `vlmparse` v0.1.8 que
+son test de tableau importe à l'exécution ; Unidecode et html-to-markdown par PyPI). **Le protocole**
+`bench --task ocr` (`model_manager/services/bench.py`, `_bench_ocr`) lit chaque page par le contrat
+du Reader (`run_contract`, texte gardé par `ocr_markup.read_text`), la fait juger par le correcteur
+publié et rend un taux par catégorie ; les modèles distants se mesurent pour un compte (`--user`).
+Rien n'est rangé : le tirage est intact.
+
+Résultats, tables et deux lecteurs : `WAMA_QUALITE §0` (entrée du 2026-12-05). En bref, sur les 77
+pages manuscrites et formulaires : **LightOnOCR-3-4B en tête** (0,47, local Q8_0 comme Albert), devant
+chandra-ocr-2 (0,37) ; GLM-OCR et PaddleOCR-VL loin derrière en manuscrit ; docTR ne lit pas l'écriture
+manuscrite. Les modèles que le jeu publie retombent sur sa note. Une seconde lecture n'apporte
+qu'en propositions relues (+5,5 points au mieux, pire si tout est accepté).
+
+**Modèles distants gratuits** (relevé du 2026-12-05, sans crédit) : l'API Gemini a un quota gratuit
+(Flash et Flash-Lite, Gemma 4 ; pas de Pro), réservé au développement en Europe ; OpenRouter `:free`
+n'a pas de Gemini mais Gemma 4 (31B, 26B-A4B) et Nemotron VL qui voient l'image, 50 requêtes par jour
+sans crédit ; Groq gratuit a un Qwen vision très bridé ; OpenAI, Mistral et l'inférence HF : pas
+d'usage gratuit utile. Aucun n'est mesuré ici : ces pages publiques peuvent y passer, celles de Fabien
+non sans son accord.

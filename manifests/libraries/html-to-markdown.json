@@ -1,0 +1,30 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "Na'aman Hirschfeld",
+      "license": "MIT",
+      "repository": "https://github.com/kreuzberg-dev/html-to-markdown",
+      "role": "tooling",
+      "summary": "Conversion HTML → Markdown (cœur en Rust) — première étape de la normalisation du correcteur du banc OCR fr-bench-pdf2md (benchpdf2md, `BasePDFTest.normalise`)",
+      "version": "2.20.0"
+    },
+    "install": {
+      "pip": "html-to-markdown==2.20.0"
+    }
+  },
+  "description": "Conversion HTML → Markdown (MIT), requise par le correcteur du banc OCR fr-bench-pdf2md (librairie vendorisée `benchpdf2md`), qui en appelle `convert_to_markdown` ; version épinglée par le `uv.lock` de ce banc (la 3.x a changé d'API). Roue binaire, aucune dépendance.",
+  "key": "html-to-markdown",
+  "manifest_kind": "library",
+  "name": "html-to-markdown",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:html-to-markdown==2.20.0",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -1,0 +1,57 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "beautifulsoup4",
+      "html-to-markdown",
+      "numpy",
+      "pydantic",
+      "rapidfuzz",
+      "typing_extensions",
+      "unidecode",
+      "vlmparse"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "ld-lab-pulsia (Pulsia)",
+      "license": "MIT",
+      "repository": "https://github.com/ld-lab-pulsia/benchpdf2md",
+      "role": "tooling",
+      "summary": "Correcteur du banc OCR fr-bench-pdf2md : les tests unitaires d'une page (présence, absence, ordre, tableau, page non vide) jugés sur le Markdown rendu par un modèle — seul `benchpdf2md/bench_tests/benchmark_tsts.py` est importé, par le protocole `ocr-tests` du banc (`model_manager/services/bench.py`)",
+      "version": "ceab1548ac91"
+    },
+    "install": {
+      "vendor": {
+        "commit": "ceab1548ac914bff6585fa5c6227e2b24c35cfdb",
+        "engine": "benchpdf2md",
+        "repo": "ld-lab-pulsia/benchpdf2md"
+      }
+    }
+  },
+  "description": "Code du banc OCR fr-bench-pdf2md (Pulsia, MIT) — dépôt vendorisé, épinglé au commit du 2026-02-25 ; absent de PyPI. Le correcteur y est pris TEL QUEL, pour que les scores de WAMA se lisent à côté du classement publié du banc. Ce qu'il importe et que le venv n'a pas passe par la route (`requires`) : Unidecode et html-to-markdown (PyPI), vlmparse (vendorisé, son test de tableau l'importe à l'exécution).",
+  "key": "benchpdf2md",
+  "manifest_kind": "library",
+  "name": "benchpdf2md",
+  "projects": [],
+  "requires": [
+    {
+      "key": "Unidecode",
+      "kind": "library"
+    },
+    {
+      "key": "html-to-markdown",
+      "kind": "library"
+    },
+    {
+      "key": "vlmparse",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:ld-lab-pulsia/benchpdf2md@ceab1548ac914bff6585fa5c6227e2b24c35cfdb",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

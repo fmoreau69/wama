@@ -1,0 +1,37 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "beautifulsoup4",
+      "html-to-markdown"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "ld-lab-pulsia (Pulsia)",
+      "license": "MIT",
+      "repository": "https://github.com/ld-lab-pulsia/vlmparse",
+      "role": "tooling",
+      "summary": "Bibliothèque d'inférence du banc fr-bench-pdf2md — seul `vlmparse/clients/pipe_utils/html_to_md_conversion.py` sert : le correcteur du banc (`benchpdf2md`, test de TABLEAU) y convertit les tableaux Markdown en HTML avant de juger",
+      "version": "0.1.8"
+    },
+    "install": {
+      "vendor": {
+        "commit": "718420bc201e5bc6693f46edcfb5f6d435883e71",
+        "engine": "vlmparse",
+        "repo": "ld-lab-pulsia/vlmparse"
+      }
+    }
+  },
+  "description": "vlmparse (Pulsia, MIT), dépôt vendorisé à l'étiquette v0.1.8 — la version que le `uv.lock` du correcteur `benchpdf2md` a figée. Vendorisé plutôt qu'installé par pip : le paquet tirerait docker, openai, typer… pour une seule fonction, qui n'importe que bs4 et html-to-markdown (déjà au venv).",
+  "key": "vlmparse",
+  "manifest_kind": "library",
+  "name": "vlmparse",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:ld-lab-pulsia/vlmparse@718420bc201e5bc6693f46edcfb5f6d435883e71",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

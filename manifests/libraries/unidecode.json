@@ -1,0 +1,30 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "Tomaz Solc",
+      "license": "GNU General Public License v2 or later (GPLv2+)",
+      "repository": "https://pypi.org/project/Unidecode/",
+      "role": "tooling",
+      "summary": "Translittération ASCII d'un texte Unicode — une étape de la normalisation du correcteur du banc OCR fr-bench-pdf2md (benchpdf2md, `BasePDFTest.normalise`)",
+      "version": "1.4.0"
+    },
+    "install": {
+      "pip": "Unidecode==1.4.0"
+    }
+  },
+  "description": "Translittération ASCII (Unidecode, GPL-2.0 ou ultérieure — compatible AGPL-3.0), requise par le correcteur du banc OCR fr-bench-pdf2md (librairie vendorisée `benchpdf2md`) ; version épinglée par le `uv.lock` de ce banc. Aucune dépendance.",
+  "key": "Unidecode",
+  "manifest_kind": "library",
+  "name": "Unidecode",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:Unidecode==1.4.0",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

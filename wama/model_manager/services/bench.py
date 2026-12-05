@@ -1197,6 +1197,173 @@ def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, li
             'ms_per_frame': round(1000 * elapsed / len(entries), 1) if entries else None}
 
 
+# ── LECTURE de documents : les TESTS d'une page (2026-12-05, fr-bench-pdf2md) ────────────────────
+# Un modèle d'OCR lit chaque page d'un banc publié (`dataset_formats.OCR_READERS`) comme le Reader
+# la lit — la porte commune, le contrat OCR (`run_contract` : page redressée, réglages par leur nom),
+# puis le texte que le Reader GARDE (`ocr_markup.read_text`). Ce texte est jugé par le CORRECTEUR
+# PUBLIÉ du banc, vendorisé tel quel à son commit (librairie `benchpdf2md`) : nos scores se lisent à
+# côté du classement publié, et aucun jugement n'est réécrit ici. La note du banc est la part de
+# tests réussis hors test de page non vide (`baseline`) ; par catégorie de test, la même part.
+# ⚠ Ce n'est PAS le chemin court du Reader : un PDF qui porte son texte est lu sans modèle
+# (`reader.tasks._try_direct_extraction`) — ici, chaque page passe par le modèle mesuré.
+# La mesure rangée (`--record`) est la part de tests MANQUÉS, page par page ; le temps n'entre dans
+# la boucle d'ETA qu'avec elle — le curseur rapide/qualité du Reader le lit, et un banc ne change
+# pas le tirage sans qu'on l'ait décidé.
+OCR_TESTS_PROTOCOL = 'pdf_page_tests_v1'
+OCR_TESTS_OBJECT = 'OcrTestsBench'
+OCR_TESTS_METRIC = 'ocr_tests_failed'
+#: Le correcteur publié : librairie vendorisée (`manifests/libraries/benchpdf2md.json`) et son module.
+OCR_SCORER_ENGINE, OCR_SCORER_MODULE = 'benchpdf2md', 'benchpdf2md.bench_tests.benchmark_tsts'
+#: Le test qui ne compte pas dans la note (`run_benchmark.py` du banc : `df.type != "baseline"`).
+OCR_BASELINE = 'baseline'
+PAGE_UNIT = 'page'
+
+
+def ocr_scorer():
+    """Le module du correcteur publié — absent tant que sa librairie n'est pas installée par la route."""
+    from wama.common.manifests.builtin.library import import_vendored
+    try:
+        return import_vendored(OCR_SCORER_ENGINE, OCR_SCORER_MODULE)
+    except ImportError as exc:
+        raise RuntimeError(f"correcteur du banc absent ({exc}) — manage.py install_library "
+                           f"{OCR_SCORER_ENGINE}") from exc
+
+
+def read_ocr_reference(sample: str) -> dict:
+    """Une référence « tests par page » : `format` (`dataset_formats.OCR_READERS`), `root` (le dossier
+    publié, RELATIF au fichier de référence) et, facultatif, `groups` — les catégories retenues (une
+    sous-partie déclarée du jeu, pas un filtre de ligne de commande). Rend la référence avec ses
+    `entries`."""
+    import json
+    from wama.common.utils.dataset_formats import OCR_READERS
+    with open(sample, encoding='utf-8') as f:
+        ref = json.load(f)
+    if ref.get('format') not in OCR_READERS:
+        raise ValueError(f"{sample} : format inconnu {ref.get('format')!r} ({', '.join(OCR_READERS)})")
+    root = beside_reference(sample, ref.get('root') or '')
+    if not os.path.isdir(root):
+        raise ValueError(f"{sample} : dossier introuvable {root}")
+    entries = OCR_READERS[ref['format']](root)
+    if ref.get('groups'):
+        entries = [e for e in entries if e['group'] in ref['groups']]
+    ref['root'], ref['entries'] = root, entries
+    return ref
+
+
+def score_page(scorer, tests: list, text: str) -> list:
+    """`[(test, réussi)]` d'une page : ses tests, plus le test de page non vide que le banc ajoute à
+    chacune (`run_benchmark.py`), jugés par le correcteur publié sur `text`."""
+    if not tests:
+        return []
+    judged = [scorer.load_single_test(row) for row in tests]
+    first = tests[0]
+    judged.append(scorer.BaselineTest(pdf=first['pdf'], page=first['page'],
+                                      id=f"{first['pdf']}-{OCR_BASELINE}", type=OCR_BASELINE,
+                                      category=OCR_BASELINE))
+    return [(test, bool(test.run(text or '')[0])) for test in judged]
+
+
+def ocr_scores(judged: list) -> dict:
+    """Les parts de tests réussis : `all` (hors page non vide, la note du banc), par catégorie de
+    test (`category`, `baseline` compris, comme le banc les publie) — `{nom: {'tests', 'passed',
+    'rate'}}`."""
+    rows = {}
+    for test, passed in judged:
+        for name in ((test.category or 'uncategorised'),) + (() if test.type == OCR_BASELINE else ('all',)):
+            acc = rows.setdefault(name, {'tests': 0, 'passed': 0})
+            acc['tests'] += 1
+            acc['passed'] += int(passed)
+    return {name: {**acc, 'rate': round(acc['passed'] / acc['tests'], 4)} for name, acc in rows.items()}
+
+
+def ocr_candidates(sample: str) -> list:
+    """Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
+    télécharger — leur accès se règle par compte, `--user`)."""
+    from wama.model_manager.models import EXECUTION_CLOUD
+    return [m for m in models_for_task(ModelTask.OCR.value, installed_only=False)
+            if m.is_downloaded or m.execution == EXECUTION_CLOUD]
+
+
+def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0, user=None,
+               mode: str = 'auto', language: str = 'fr', keep_texts: bool = False, **_) -> dict:
+    """Les tests d'un banc de lecture passés par UN modèle d'OCR (cf. `OCR_TESTS_PROTOCOL`).
+    `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant.
+    `keep_texts` : rend aussi le texte lu de chaque page (pour combiner deux lecteurs après coup)."""
+    import hashlib
+
+    from wama.common.backends.manager import backend_instance_for_key, run_contract
+    from wama.common.backends.ocr_markup import read_text
+    from wama.common.services.resource_governor import gpu_safe_mode
+    from wama.model_manager.models import EXECUTION_CLOUD
+
+    remote = entry.execution == EXECUTION_CLOUD
+    if not remote and gpu_safe_mode():
+        raise RuntimeError("WAMA_GPU_SAFE_MODE actif : chargement d'un modèle d'OCR refusé")
+    scorer = ocr_scorer()
+    ref = read_ocr_reference(sample)
+    if record:
+        keep_other_set(entry, OCR_TESTS_OBJECT, OCR_TESTS_METRIC, ref.get('name'))
+    entries = _sampled(ref['entries'], limit)
+    backend = backend_instance_for_key(entry.model_key, user=user, task=ModelTask.OCR.value)
+    judged, per_item, texts, failures, elapsed = [], {}, {}, {}, 0.0
+    try:
+        for item in entries:
+            start = time.perf_counter()
+            try:
+                raw = run_contract(backend, work_file=os.path.join(ref['root'], item['path']),
+                                   mode=mode, language=language)
+            except Exception as exc:          # une page illisible est un résultat : elle échoue ses tests
+                raw, failures[item['path']] = '', f"{type(exc).__name__}: {exc}"[:300]
+            elapsed += time.perf_counter() - start
+            text = read_text(raw or '')
+            page = score_page(scorer, item['tests'], text)
+            judged += page
+            counted = [passed for test, passed in page if test.type != OCR_BASELINE]
+            per_item[item['path']] = [len(counted) - sum(counted), len(counted)]
+            if keep_texts:
+                texts[item['path']] = text
+    finally:
+        unload = getattr(backend, 'unload', None)
+        if callable(unload):
+            unload()
+    scores = ocr_scores(judged)
+    failed = sum(f for f, _n in per_item.values())
+    counted = sum(n for _f, n in per_item.values())
+    rate = round(failed / counted, 4) if counted else None
+    groups = {}
+    for item in entries:
+        f, n = per_item[item['path']]
+        acc = groups.setdefault(item['group'], [0, 0])
+        acc[0] += n - f
+        acc[1] += n
+    groups = {g: {'tests': n, 'passed': p, 'rate': round(p / n, 4) if n else None}
+              for g, (p, n) in groups.items()}
+    if record and rate is not None:
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.eta_estimator import record_run
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        record_run(entry.model_key, size=len(entries), unit=PAGE_UNIT, process_seconds=elapsed)
+        # La population : les pages retenues et leurs tests, le correcteur (commit), les réglages.
+        digest = hashlib.sha256('\n'.join(f"{i['path']}:{len(i['tests'])}" for i in entries).encode('utf-8'))
+        digest.update(f'{ref["format"]}:{OCR_SCORER_ENGINE}:{mode}:{language}'.encode('utf-8'))
+        ResultEvaluation.objects.update_or_create(
+            app=RECALL_APP, object_type=OCR_TESTS_OBJECT, object_id=entry.pk, metric=OCR_TESTS_METRIC,
+            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+                      'protocol': OCR_TESTS_PROTOCOL, 'reference_sha256': digest.hexdigest(),
+                      'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
+                      'detail': {'errors': failed, 'reference_length': counted, 'unit': 'test',
+                                 'pages': len(entries), 'scores': scores, 'groups': groups,
+                                 'failures': len(failures), PER_ITEM_KEY: per_item,
+                                 'ms_per_page': round(1000 * elapsed / len(entries), 1)}})
+    out = {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
+           'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores, 'groups': groups,
+           'failures': failures, 'per_item': per_item,
+           's_per_page': round(elapsed / len(entries), 2) if entries else None}
+    if keep_texts:
+        out['texts'] = texts
+    return out
+
+
 #: Les tâches dont un détecteur peut entrer à un banc de rappel : à classes, et à VOCABULAIRE OUVERT
 #: (2026-11-24 — SAM3, LocateAnything : la classe de la référence leur est donnée en description).
 DETECTION_BENCH_TASKS = (ModelTask.DETECT.value, ModelTask.SEGMENT.value,
@@ -1263,25 +1430,30 @@ PROTOCOLS: dict[str, Callable] = {
     'depth-order': _bench_depth_order,
     # Les MÈTRES, arbitre = une profondeur mesurée (laser, lidar) — cf. `_bench_depth_metric`.
     'depth-metric': _bench_depth_metric,
+    # La LECTURE de documents, arbitre = les tests publiés d'un banc par page — cf. `_bench_ocr`.
+    ModelTask.OCR.value: _bench_ocr,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
               'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates,
-              'depth-metric': depth_order_candidates}
+              'depth-metric': depth_order_candidates, ModelTask.OCR.value: ocr_candidates}
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
-             ModelTask.DENOISE.value, 'depth-order', 'depth-metric')
+             ModelTask.DENOISE.value, 'depth-order', 'depth-metric', ModelTask.OCR.value)
 SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-            'depth-order', 'depth-metric')
+            'depth-order', 'depth-metric', ModelTask.OCR.value)
 #: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
 #: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
 #: mesure, mais sans vérité : `RECORDING` ne le dit pas).
 GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
-                'depth-order', 'depth-metric')
+                'depth-order', 'depth-metric', ModelTask.OCR.value)
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
+#: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
+#: compte le servent (`--user`).
+ACCOUNT_BOUND = (ModelTask.OCR.value,)
 
 
 def available_tasks() -> list:

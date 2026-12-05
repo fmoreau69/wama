@@ -58,7 +58,8 @@ SUBJECTS = {'face': 'Visages', 'expression': 'Expressions et émotions',
             'license plate': "Plaques d'immatriculation", 'vehicle': 'Véhicules',
             'road': 'Scènes de conduite', 'scene': 'Intérieurs et extérieurs',
             'everyday': 'Objets courants', 'violence': 'Scènes de violence',
-            'speech': 'Parole', 'driving': 'Conduite en simulateur'}
+            'speech': 'Parole', 'driving': 'Conduite en simulateur',
+            'document': 'Documents'}
 
 #: Le jeu porte-t-il des données personnelles ? Absent = pas encore regardé. Ne dit RIEN de la base
 #: légale ni de l'information des personnes : celui qui DIFFUSE un jeu public répond de sa diffusion, le labo
@@ -232,8 +233,8 @@ def _known_tasks() -> set:
 def _known_formats() -> set:
     """Les formats d'annotation qu'un lecteur de WAMA sait ouvrir, plus ceux qu'un jeu porte sans
     lecteur : `voc` (Pascal VOC, deux jeux de plaques) entre à `READERS` avec le premier banc."""
-    from wama.common.utils.dataset_formats import DEPTH_READERS, READERS
-    return set(READERS) | set(DEPTH_READERS) | {'voc'}
+    from wama.common.utils.dataset_formats import DEPTH_READERS, OCR_READERS, READERS
+    return set(READERS) | set(DEPTH_READERS) | set(OCR_READERS) | {'voc'}
 
 
 def _relative_to_share(path) -> bool:

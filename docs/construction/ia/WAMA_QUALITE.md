@@ -508,6 +508,37 @@ pas des décisions de Fabien.
   Depth Pro : la règle ne se voit que là où deux mesures rangées divergent — gardée par
   `tests_internal_quality` et sa contre-épreuve. ⏳ La détection (visages et plaques,
   deux bancs déjà) n'a pas encore d'exigence qui les départage : elle s'abstient toujours.
+- ✅ **2026-12-05 — un banc pour la LECTURE de documents** (`bench --task ocr`, demande de Fabien :
+  comparer ce que WAMA a, ce que Claude ferait et ce que d'autres modèles distants feraient).
+  Jeu fr-bench-pdf2md (pages françaises difficiles, tests unitaires par page, `WAMA_APPRENTISSAGE
+  §8ter`), correcteur PUBLIÉ vendorisé tel quel (`benchpdf2md` + `vlmparse`) pour que nos notes se
+  lisent à côté du classement du jeu. Le banc mesure le MODÈLE (le raccourci du Reader pour un PDF
+  numérique n'y joue pas) ; les modèles distants se mesurent POUR UN COMPTE (`--user`, sa clé et
+  son profil). **Rien n'est rangé** (`--record` non joué : le tirage est intact).
+  Mesuré sur la sous-partie manuscrits + formulaires (77 pages, 439 tests ; taux de tests passés,
+  la page illisible compte en échec) :
+
+  | modèle | manuscrit | formulaires | ensemble | s/page | publié (manuscrit) |
+  |---|---|---|---|---|---|
+  | LightOnOCR-3-4B Q8_0 (Ollama, local) | 0,388 | 0,526 | **0,474** | 10,9 | — |
+  | LightOnOCR-3-4B (Albert) | **0,412** | 0,500 | 0,467 | 9,9 | — |
+  | chandra-ocr-2 Q6_K (Ollama) | 0,200 | 0,471 | 0,369 | 15,6 | chandra 0,212 |
+  | olmOCR-2-7B (transformers) | 0,115 | 0,372 | 0,276 | 152 ⚠ | olmOCR-2 FP8 0,127 |
+  | gemma-4-31b-it (Albert) | 0,091 | 0,307 | 0,226 ⚠ | 41,6 | — |
+  | ministral-3-8b (Albert) | 0,103 | 0,241 | 0,189 | 8,9 | — |
+  | GLM-OCR (Ollama) | 0,024 | 0,266 | 0,175 | 7,6 | — |
+  | PaddleOCR-VL-1.6 (Ollama) | 0,012 | 0,153 | 0,100 | 6,8 | PaddleOCR-VL-1.5 0,012 |
+  | docTR (Reader) | 0,000 | 0,077 | 0,048 | 5,2 | — |
+
+  Les trois modèles que le jeu publie retombent sur SA note (0,200/0,212, 0,115/0,127, 0,012/0,012) :
+  la chaîne mesure ce que le jeu mesure. Gemini 3 Pro y fait 0,60 en manuscrit (publié ; peut avoir
+  vu les documents). ⚠ gemma-4-31b : 12 pages sur 77 en panne réseau d'Albert, comptées en échec —
+  sous-estimé. ⚠ olmOCR : ses poids rechargés six fois pendant la série (non instruit).
+  **Deux lecteurs** (`text_proposals.changes` du second appliqué au premier) : LightOnOCR puis
+  chandra, un relecteur PARFAIT qui n'accepte que les propositions qui font passer un test monte à
+  **0,529** (+5,5 points, 22 propositions acceptées) ; tout accepter fait **0,371** (pire que seul).
+  LightOnOCR local + LightOnOCR Albert : 0,492 au mieux (mêmes erreurs). La seconde lecture vaut
+  donc en PROPOSITIONS relues, jamais fusionnée d'office.
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a

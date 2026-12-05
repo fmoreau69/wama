@@ -423,6 +423,119 @@ class DepthMetricTest(TestCase):
                                                  if isinstance(c, ast.Call)})
 
 
+def _scorer_or_none():
+    """The published scorer of the reading bench — vendored by the route, absent from a fresh worktree."""
+    try:
+        from wama.model_manager.services.bench import ocr_scorer
+        return ocr_scorer()
+    except RuntimeError:
+        return None
+
+
+class OcrTestsBenchTest(TestCase):
+    """2026-12-05 : the READING of documents against the published tests of a page bench
+    (fr-bench-pdf2md, olmOCR-bench layout) — the layout read as published, every page through the OCR
+    contract and the text the Reader keeps, judged by the published scorer (vendored as is) ; the
+    score leaves the non-empty-page test out, as the bench does ; the speed enters the ETA loop only
+    with `--record`."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='wama_test_ocr_')
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def _page(self, group, name, tests):
+        folder = os.path.join(self.root, group, name)
+        os.makedirs(folder)
+        open(os.path.join(folder, f'{name}.pdf'), 'wb').close()
+        with open(os.path.join(folder, 'metadata.json'), 'w', encoding='utf-8') as f:
+            json.dump({'pdf': f'{name}.pdf', 'page': 0, 'original_doc_path': 'x.pdf'}, f)
+        with open(os.path.join(folder, 'tests.jsonl'), 'w', encoding='utf-8') as f:
+            for k, test in enumerate(tests):
+                f.write(json.dumps({'pdf': f'{name}.pdf', 'page': 0, 'id': f'{name}-{k}', **test}) + '\n')
+
+    def test_the_published_layout_is_read_page_by_page(self):
+        from wama.common.utils.dataset_formats import OCR_READERS
+        self._page('handwritten_text', 'note_1', [{'type': 'present', 'text': 'Bonjour'}])
+        os.makedirs(os.path.join(self.root, 'forms', 'no_tests'))     # a folder without its tests
+        (entry,) = OCR_READERS['olmocr_tests'](self.root)
+        self.assertEqual(('handwritten_text', os.path.join('handwritten_text', 'note_1', 'note_1.pdf')),
+                         (entry['group'], entry['path']))
+        self.assertEqual(('note_1.pdf', 'Bonjour'), (entry['tests'][0]['pdf_name'], entry['tests'][0]['text']),
+                         'a test line carries the fields of its page, as the published scorer receives it')
+
+    def test_a_reference_declares_the_categories_it_keeps(self):
+        from wama.model_manager.services.bench import read_ocr_reference
+        self._page('handwritten_text', 'a', [{'type': 'present', 'text': 'x'}])
+        self._page('charts', 'b', [{'type': 'present', 'text': 'y'}])
+        reference = os.path.join(self.root, 'reference.json')
+        with open(reference, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'hw', 'format': 'olmocr_tests', 'root': '.', 'groups': ['handwritten_text']}, f)
+        self.assertEqual(['handwritten_text'], [e['group'] for e in read_ocr_reference(reference)['entries']])
+
+    def test_the_published_scorer_judges_the_text_the_reader_keeps(self):
+        scorer = _scorer_or_none()
+        if scorer is None:
+            self.skipTest('benchpdf2md is not installed (manage.py install_library benchpdf2md)')
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        self._page('handwritten_text', 'good', [
+            {'type': 'present', 'text': 'Le Président', 'category': 'handwritten'},
+            {'type': 'absent', 'text': 'Page 3', 'category': 'handwritten'}])
+        self._page('forms', 'bad', [{'type': 'present', 'text': 'Nom : Dupont', 'category': 'forms'}])
+        # A TABLE test : the published scorer imports a second vendored library at run time
+        # (`vlmparse`, Markdown tables → HTML) — missed on 2026-12-05 by a test without one.
+        self._page('long_table', 'grid', [{'type': 'table', 'cell': '12', 'up': 'Âge',
+                                           'category': 'long_table'}])
+        reference = os.path.join(self.root, 'reference.json')
+        with open(reference, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'ocr_set', 'format': 'olmocr_tests', 'root': '.'}, f)
+        # olmOCR's JSON : the text kept is its `natural_text` (`ocr_markup.read_text`, as the Reader).
+        outputs = {'good.pdf': json.dumps({'natural_text': '# Le Président\n\nest venu.'}),
+                   'grid.pdf': '| Âge | Nom |\n|---|---|\n| 12 | Léa |'}
+
+        class Backend:
+            def run(self, work_file=None, mode=None, language=None):
+                name = os.path.basename(work_file)
+                if name not in outputs:
+                    raise RuntimeError('page unreadable')
+                return outputs[name]
+
+        entry = mock.Mock(model_key='ollama:glm-ocr:latest', pk=7, execution='local')
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=Backend()), \
+                mock.patch('wama.common.backends.manager.run_contract',
+                           side_effect=lambda engine, **values: engine.run(**values)), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
+            measure = bench._bench_ocr(entry, reference)
+            speed.assert_not_called()          # without --record, the draw reads nothing new
+            bench._bench_ocr(entry, reference, record=True)
+        self.assertEqual({'tests': 4, 'passed': 3, 'rate': 0.75}, measure['scores']['all'],
+                         'the unreadable page fails its test ; the non-empty-page tests are not counted')
+        self.assertEqual({'tests': 1, 'passed': 1, 'rate': 1.0}, measure['scores']['long_table'],
+                         'the cell under its heading, read from a Markdown table')
+        self.assertEqual(0.6667, measure['scores']['baseline']['rate'])
+        self.assertEqual([os.path.join('forms', 'bad', 'bad.pdf')], list(measure['failures']))
+        self.assertEqual({'tests': 1, 'passed': 0, 'rate': 0.0}, measure['groups']['forms'])
+        row = ResultEvaluation.objects.get(model_key='ollama:glm-ocr:latest')
+        self.assertEqual((0.25, 'lower', bench.OCR_TESTS_PROTOCOL, 'ocr_set'),
+                         (row.value, row.direction, row.protocol, row.reference_name))
+        self.assertEqual([1, 1], row.detail[PER_ITEM_KEY][os.path.join('forms', 'bad', 'bad.pdf')])
+        self.assertEqual(('ollama:glm-ocr:latest', 3, 'page'),
+                         (speed.call_args.args[0], speed.call_args.kwargs['size'],
+                          speed.call_args.kwargs['unit']))
+
+    def test_the_ocr_bench_measures_the_remote_readers_too(self):
+        from wama.model_manager.models import EXECUTION_CLOUD
+        from wama.model_manager.services import bench
+        local = mock.Mock(is_downloaded=True, execution='local', capabilities={'task': 'ocr'})
+        remote = mock.Mock(is_downloaded=False, execution=EXECUTION_CLOUD, capabilities={'task': 'ocr'})
+        missing = mock.Mock(is_downloaded=False, execution='local', capabilities={'task': 'ocr'})
+        with mock.patch.object(bench, 'models_for_task', return_value=[local, remote, missing]):
+            self.assertEqual([local, remote], bench.ocr_candidates('ref.json'))
+        self.assertIn('ocr', bench.ACCOUNT_BOUND)
+
+
 class ContainmentCountsTest(SimpleTestCase):
     """The recall bench on containers (moved here from `tests_detection_ensemble`, 2026-10-12 :
     a test of the bench is part of the bench, not a consumer of it)."""

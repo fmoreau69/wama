@@ -748,16 +748,9 @@ class BaseModelBackend(ABC):
 
         Les clones des librairies vendorisées que le moteur REQUIERT (`requires` de son manifeste,
         2026-11-13 : SAM Audio importe `dacvae`, `perception_models`…) vont sur le chemin aussi,
-        après le sien (`library.required_vendor_roots`)."""
-        import sys
-        from wama.common.manifests.builtin.library import required_vendor_roots
-        root = cls.vendor_dir() / subdir if subdir else cls.vendor_dir()
-        if str(root) not in sys.path:
-            sys.path.insert(0, str(root))
-        for _engine, required in required_vendor_roots(cls.ENGINE):
-            if str(required) not in sys.path:
-                sys.path.append(str(required))
-        return importlib.import_module(module)
+        après le sien (`library.required_vendor_roots`) — le geste commun `library.import_vendored`."""
+        from wama.common.manifests.builtin.library import import_vendored
+        return import_vendored(cls.ENGINE, module, subdir)
 
     #: POURQUOI ce backend est conservé alors qu'aucun modèle ne le désigne — vide = en service.
     #:
