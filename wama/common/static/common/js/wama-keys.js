@@ -240,6 +240,10 @@
         remap: remap,
         resolve: resolve,
         nameOf: nameOf,
+        /** La frappe RESTE-t-elle à l'élément `t` qui a le focus (une saisie, ou un contrôle qui se
+         *  sert de cette touche) ? La règle des étapes 0 et 1, lue par qui relaie le clavier d'une
+         *  autre fenêtre vers la page (`WamaBrickLayout.popup`). */
+        focusKeeps: function (t, e) { return typing(t) || controlKeeps(t, e); },
         /** Le contrôle `t` a-t-il été CLIQUÉ (et non atteint au clavier) ? */
         clicked: function (t) { return !!t && t === pointerFocus; },
     };

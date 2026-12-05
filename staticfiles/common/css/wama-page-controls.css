@@ -131,8 +131,8 @@ body.wama-left-collapsed.wama-palette-docked { --wama-left-gutter: var(--fm-side
     width: auto; max-height: none;
     border: 0; border-radius: 0; box-shadow: none;
 }
-.wama-palette.is-windowed .wama-palette-head { cursor: default; }
-.wama-palette.is-windowed .wama-palette-head [data-palette] { display: none; }
+/* La barre de la fenêtre porte son nom et « Remettre dans la page » : le titre de la palette s'efface. */
+.wama-palette.is-windowed .wama-palette-head { display: none; }
 .wama-palette.is-dragging { opacity: .3; pointer-events: none; }
 .wama-palette-head {
     display: flex; align-items: center; gap: .45rem;

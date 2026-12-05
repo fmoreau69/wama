@@ -545,15 +545,28 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
 
 
-#: Le glisser NATIF d'une fenêtre à l'autre, tel que le navigateur le livre : `dragstart` sur la
-#: brique dans la fenêtre de la palette, `dragover` puis `drop` sur la page, au point visé.
+#: Le glisser NATIF d'une fenêtre à l'autre, rejoué par ses événements — un navigateur piloté ne
+#: traîne pas un pointeur d'une fenêtre à l'autre : `dragstart` sur la brique dans la fenêtre de la
+#: palette, `dragenter`/`dragover` puis `drop` sur la page, au point visé. Ce que le rejeu ne fait
+#: pas, il le VÉRIFIE : la brique est glissable et rien n'empêche le navigateur de lancer le
+#: glisser (un `pointerdown` ou un `mousedown` retenu le tuerait). Une zone de dépôt de fichiers
+#: sous le point ne doit ni s'allumer ni prendre la brique (`stopPropagation` à la capture).
 _CARRY_JS = """([id, x, y]) => {
     const doc = WamaBrickPalette.windowed().document;
     const li = doc.querySelector(`.wama-palette-item[data-id="${id}"]`);
-    if (!li || li.getAttribute('draggable') !== 'true') return false;
+    if (!li || li.getAttribute('draggable') !== 'true') return 'pas glissable';
+    for (const Kind of [PointerEvent, MouseEvent]) {
+        const down = new Kind(Kind === PointerEvent ? 'pointerdown' : 'mousedown',
+                              {bubbles: true, cancelable: true, button: 0});
+        li.dispatchEvent(down);
+        if (down.defaultPrevented) return `${down.type} retenu : le navigateur ne lancerait pas le glisser`;
+        li.dispatchEvent(new Kind(Kind === PointerEvent ? 'pointerup' : 'mouseup', {bubbles: true, button: 0}));
+    }
     const data = new DataTransfer();
     li.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: data}));
     const at = document.elementFromPoint(x, y) || document.body;
+    at.dispatchEvent(new DragEvent('dragenter', {bubbles: true, cancelable: true, dataTransfer: data,
+                                                 clientX: x, clientY: y}));
     for (const step of [0.5, 1]) {
         at.dispatchEvent(new DragEvent('dragover', {bubbles: true, cancelable: true, dataTransfer: data,
                                                     clientX: x * step, clientY: y}));
@@ -561,13 +574,25 @@ _CARRY_JS = """([id, x, y]) => {
     at.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: data,
                                             clientX: x, clientY: y}));
     li.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: data}));
-    return true; }"""
+    return 'glissée'; }"""
 
 
 def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict):
     """La palette dans SA fenêtre (2026-12-05, `WAMA_VOLETS §3-ter` marche ④) : elle y part et la
     page reprend sa largeur ; un clic y pose la brique ; « Par défaut » la retire ; un glisser
     d'une fenêtre à l'autre la pose sur la page ; la fenêtre fermée, la palette revient rangée."""
+    page_left = lambda: page.locator('.grid-stack').first.bounding_box()['x']
+    # Le volet gauche replié (le geste de son bord, `WamaPanels`) : la palette rangée écarte alors la
+    # page, et c'est ce que sa fenêtre doit lui rendre. Remis comme il était à la fin.
+    left_was_open = page.evaluate("() => !WamaPanels.isCollapsed('left')")
+    if left_was_open:
+        page.evaluate("() => WamaPanels.setCollapsed('left', true)")
+        page.wait_for_timeout(700)
+    left = page_left()
+    # Rangée, la palette prend la place du volet gauche : la page ne s'en écartait que si le volet
+    # était replié (`wama-left-collapsed`, la marge commune `--wama-left-gutter`).
+    pushed = page.evaluate("() => document.body.classList.contains('wama-palette-docked')"
+                           " && document.body.classList.contains('wama-left-collapsed')")
     try:
         with page.context.expect_page(timeout=8000) as opened:
             page.click('.wama-palette [data-palette="window"]')
@@ -579,22 +604,29 @@ def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict)
     state = page.evaluate("() => ({windowed: !!WamaBrickPalette.windowed(),"
                           " inPage: !!document.querySelector('.wama-palette'),"
                           " docked: document.body.classList.contains('wama-palette-docked')})")
-    verdict(state['windowed'] and not state['inPage'] and not state['docked'],
-            f"la palette part dans sa fenêtre, la page reprend sa largeur ({state})")
+    page.wait_for_timeout(600)
+    now = page_left()
+    # Si elle écartait la page, la page reprend sa largeur ; sinon la page ne bouge pas.
+    widened = now < left - 50 if pushed else abs(now - left) < 2
+    verdict(state['windowed'] and not state['inPage'] and not state['docked'] and widened,
+            f"la palette part dans sa fenêtre, la page reprend sa largeur ({state}, page écartée : {pushed},"
+            f" bord gauche de la page {left:.0f} → {now:.0f})")
     win.click(f'{item}[data-id="{slot_id}"] [data-palette="place"]')
     page.wait_for_timeout(1500)
     at = kept()
     verdict(mounted(slot_id) and at.get('added') == [key],
             f"dans sa fenêtre, un clic pose « {key} » ({at.get('added')})")
     page.click('.wama-layout-banner [data-page-layout="reset"]')
-    page.wait_for_timeout(900)
+    at = kept()
+    verdict(not mounted(slot_id) and not at.get('added'),
+            f"« Par défaut » la retire de nouveau, avant de la glisser ({at.get('added')})")
     grid = page.locator('.grid-stack').first.bounding_box()
     point = (grid['x'] + grid['width'] * 0.6,
              min(grid['y'] + grid['height'] - 20, page.viewport_size['height'] - 140))
     carried = page.evaluate(_CARRY_JS, [slot_id, point[0], point[1]])
     page.wait_for_timeout(1500)
     at = kept()
-    verdict(carried and mounted(slot_id) and at.get('added') == [key],
+    verdict(carried == 'glissée' and mounted(slot_id) and at.get('added') == [key],
             f"glissée de la fenêtre sur la page, « {key} » s'y pose ({carried}, {at.get('added')})")
     win.close()
     page.wait_for_timeout(600)
@@ -603,6 +635,8 @@ def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict)
     verdict(not back['windowed'] and back['shown'],
             f"la fenêtre fermée, la palette revient dans la page ({back})")
     page.click('.wama-layout-banner [data-page-layout="reset"]')
+    if left_was_open:
+        page.evaluate("() => WamaPanels.setCollapsed('left', false)")
     page.wait_for_timeout(900)
 
 

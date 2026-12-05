@@ -824,10 +824,16 @@ class PanelBricksTest(TestCase):
         sheet = (served / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn("libelle: 'Dans une autre fenêtre'", engine)
         self.assertIn('doc.body.appendChild(el);', engine, 'déplacé, jamais recréé')
-        self.assertIn("if (type.indexOf('key') === 0 && editable(e.target)) return;", engine)
+        # Une frappe que garde l'élément qui a le focus lui reste : la règle du clavier commun.
+        self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", engine)
         self.assertIn('document.body.dispatchEvent(new Kind(type, e));', engine)
         self.assertIn('document.getElementById = function (id)', engine)
-        self.assertIn("win.addEventListener('pagehide', function () { closeWindow(key); });", engine)
+        # Le trajet de la fenêtre est UN geste (`popup().carry`), que la palette des briques emprunte
+        # aussi (2026-12-05) : poser l'élément, relayer ses gestes, le reprendre à la fermeture.
+        self.assertIn("opened.carry(el, function () { closeWindow(key); });", engine)
+        self.assertIn("win.addEventListener('pagehide', onClose);", engine)
+        palette = (served / 'js' / 'wama-brick-palette.js').read_text(encoding='utf-8')
+        self.assertIn('opened.carry(box, reattach);', palette)
         self.assertIn('if (!dockPlaces[key] && w.place) bringBack(key, w.place);', engine)
         # La fenêtre a l'allure de WAMA : la barre, le panneau qui l'occupe, ses menus de page absents.
         for rule in ('body.wama-panel-window {', '.wama-window-bar {',

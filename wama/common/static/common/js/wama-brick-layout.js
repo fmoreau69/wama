@@ -1329,24 +1329,6 @@
         // (l'inspecteur remplit l'aperçu du volet). Fermer la fenêtre — ou « Remettre dans la page » —
         // rend le panneau à sa place ; quitter la page ferme ses fenêtres. Rien ne se garde : un
         // navigateur n'ouvre une fenêtre qu'au geste de l'utilisateur.
-        var RELAYED = ['pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mouseup',
-                       'keydown', 'keyup'];
-        function editable(el) {
-            return !!(el && el.closest && el.closest('input, textarea, select, [contenteditable]'));
-        }
-        /** Les gestes faits dans la fenêtre, rejoués sur la page (les briques y écoutent `document`
-         *  et `window`) ; une frappe dans un champ reste au champ. Rejoués sur le CORPS : un élément,
-         *  comme le lit une écoute (`e.target.closest`), d'où ils remontent au document et à la
-         *  fenêtre. */
-        function relay(win) {
-            RELAYED.forEach(function (type) {
-                win.document.addEventListener(type, function (e) {
-                    if (type.indexOf('key') === 0 && editable(e.target)) return;
-                    var Kind = global[e.constructor.name] || global.Event;
-                    document.body.dispatchEvent(new Kind(type, e));
-                });
-            });
-        }
         /** La page retrouve par son identifiant un élément parti dans une fenêtre. Posé une fois, au
          *  premier panneau ouvert ; la page cherche d'abord chez elle. */
         var ownById = null;
@@ -1370,7 +1352,7 @@
             var opened = popup('wama-panel-' + key, labelOf(key),
                                Math.max(420, Math.round(r.width)), Math.max(280, Math.round(r.height) + 40));
             if (!opened) return;
-            var win = opened.win, doc = opened.doc;
+            var win = opened.win;
             // Sa place dans la page, gardée pour son retour ; épinglé, il retrouvera son bord.
             var node = el.gridstackNode, place = null, was = resetting;
             resetting = true;
@@ -1382,12 +1364,10 @@
                 windows[key] = { win: win, place: place };
                 el.hidden = false;
                 el.classList.add('is-windowed');
-                doc.body.appendChild(el);
+                opened.carry(el, function () { closeWindow(key); });
             } finally { resetting = was; }
             findInWindows();
-            relay(win);
             win.addEventListener('resize', function () { emit('resize'); });
-            win.addEventListener('pagehide', function () { closeWindow(key); });
             syncLayoutTools();
             applyDocks();
         }
@@ -1407,11 +1387,6 @@
             syncLayoutTools();
             try { if (!w.win.closed) w.win.close(); } catch (e) { /* déjà fermée */ }
         }
-        global.addEventListener('pagehide', function () {
-            Object.keys(windows).forEach(function (key) {
-                try { windows[key].win.close(); } catch (e) { /* déjà fermée */ }
-            });
-        });
 
         // La disposition part au serveur une fois le geste posé (un glisser émet plusieurs
         // `change`) ; refusée ou injoignable, elle reste dans ce navigateur, en secours.
@@ -1587,10 +1562,29 @@
         };
     }
 
-    /** Une FENÊTRE de WAMA pour un élément de la page (2026-12-05, sortie d'`openWindow` pour la
-     *  palette des briques) : même origine, le thème et les feuilles de la page, une barre qui porte
-     *  le nom et « Remettre dans la page » (qui la ferme). `{win, doc}`, ou null si le navigateur l'a
-     *  bloquée (c'est dit). L'appelant y pose son élément et écoute `pagehide` pour le reprendre. */
+    var RELAYED = ['pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mouseup',
+                   'keydown', 'keyup'];
+    /** Les gestes faits dans la fenêtre, rejoués sur la page (les briques y écoutent `document`
+     *  et `window`) ; une frappe que garde l'élément qui a le focus — un champ, un bouton qu'on
+     *  active d'Espace — lui reste, par la règle du clavier commun (`WamaKeys.focusKeeps`). Rejoués sur le CORPS : un élément,
+     *  comme le lit une écoute (`e.target.closest`), d'où ils remontent au document et à la
+     *  fenêtre. */
+    function relay(win) {
+        RELAYED.forEach(function (type) {
+            win.document.addEventListener(type, function (e) {
+                if (type.indexOf('key') === 0 && global.WamaKeys && global.WamaKeys.focusKeeps(e.target, e)) return;
+                var Kind = global[e.constructor.name] || global.Event;
+                document.body.dispatchEvent(new Kind(type, e));
+            });
+        });
+    }
+
+    /** Une FENÊTRE de WAMA pour un élément de la page — le geste des panneaux (`openWindow`), sorti
+     *  le 2026-12-05 pour que la palette des briques le prenne tel quel : même origine, le thème et
+     *  les feuilles de la page, une barre qui porte le nom et « Remettre dans la page » (qui la
+     *  ferme) ; quitter la page la ferme. `{win, doc, carry}`, ou null si le navigateur l'a bloquée
+     *  (c'est dit). `carry(el, onClose)` y pose l'élément, rejoue ses gestes sur la page (`relay`) et
+     *  rappelle `onClose` quand la fenêtre se ferme, pour le reprendre. */
     function popup(name, label, width, height) {
         var App = global.WamaApp || {};
         var win = global.open('', name, 'popup,width=' + width + ',height=' + height);
@@ -1623,7 +1617,19 @@
         bar.appendChild(title);
         bar.appendChild(back);
         doc.body.appendChild(bar);
-        return { win: win, doc: doc };
+        // Quitter la page ferme ses fenêtres : ce qu'elles portent vit dans la page. L'écoute part
+        // avec la fenêtre, pour ne pas s'empiler d'une ouverture à l'autre.
+        function leave() { try { win.close(); } catch (e) { /* déjà fermée */ } }
+        global.addEventListener('pagehide', leave);
+        win.addEventListener('pagehide', function () { global.removeEventListener('pagehide', leave); });
+        return {
+            win: win, doc: doc,
+            carry: function (el, onClose) {
+                doc.body.appendChild(el);
+                relay(win);
+                win.addEventListener('pagehide', onClose);
+            },
+        };
     }
 
     global.WamaBrickLayout = { create: create, docks: Docks, scaleWeights: scaleWeights,

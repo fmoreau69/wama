@@ -594,13 +594,17 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     `WAMA_DATA_WORLD §8.1` n°11 n'a pas servi). La fenêtre reprend le thème et les feuilles de la
     page, une barre la nomme et porte « Remettre dans la page ».
   - **Deux relais** : un geste fait dans la fenêtre (pointeur, clavier) est rejoué sur la page, où
-    les briques l'écoutent — sauf une frappe dans un champ, qui reste au champ ; et la page retrouve
+    les briques l'écoutent — sauf une frappe que garde l'élément qui a le focus (un champ, un bouton
+    qu'on active d'Espace : la règle du clavier commun, `WamaKeys.focusKeeps`, depuis le 2026-12-05 ;
+    seul un champ la gardait avant) ; et la page retrouve
     par son identifiant un élément parti dans la fenêtre (l'inspecteur remplit l'aperçu du volet).
   - **Le retour** : fermer la fenêtre, ou « Remettre dans la page », rend le panneau à sa place —
     son rang dans la colonne, son bord s'il était épinglé ; « Disposition par défaut » rappelle
     toutes les fenêtres ; quitter la page les ferme. **Rien ne se garde** : un navigateur n'ouvre une
     fenêtre qu'au geste de l'utilisateur, une fenêtre ne peut donc pas se rouvrir au rechargement.
-  - **Code** : `wama-brick-layout.js` (`openWindow`, `closeWindow`, `relay`, `findInWindows`),
+  - **Code** : `wama-brick-layout.js` (`openWindow`, `closeWindow`, `findInWindows` ; et depuis le
+    2026-12-05 le trajet commun `WamaBrickLayout.popup` — fenêtre, `carry` qui y déplace l'élément,
+    `relay`, retour à la fermeture —, que la palette des briques emprunte aussi, §3-ter marche ④),
     `wama-surface.css` (`body.wama-panel-window`).
   - **Vu au navigateur** : le transport de l'éditeur du transcriber dans une fenêtre — Espace frappé
     dans la fenêtre lance la lecture (horloge 0:01 / 1:00), il revient à la fermeture ; l'aperçu du
@@ -1352,8 +1356,16 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   côté de la page, qui reprend sa largeur. Un clic y pose toujours une brique ; on la GLISSE d'une fenêtre à
   l'autre par le glisser natif du navigateur, seul à traverser les fenêtres, qui arrive sur les mêmes repères
   (`layout.dragIn`) ; « Remettre dans la page » ou la fenêtre fermée la ramène, rangée. Rien ne se garde (un
-  navigateur n'ouvre une fenêtre qu'au geste). La fenêtre est celle des panneaux, sortie en aide commune
-  (`WamaBrickLayout.popup`, reprise par `openWindow`). Scénario `common.surface_palette` étendu (11/11 ;
+  navigateur n'ouvre une fenêtre qu'au geste). La fenêtre est celle des panneaux décrochables (2026-10-28,
+  plus bas), et tout son trajet avec elle : `WamaBrickLayout.popup` ouvre la fenêtre et `carry` y DÉPLACE
+  l'élément, rejoue ses gestes sur la page (`relay` : les raccourcis de la page marchent depuis la palette)
+  et le reprend à la fermeture — un seul geste, que `openWindow` et la palette empruntent (Fabien, le soir
+  même : *« à bien réutiliser l'existant, on avait déjà fait les fenêtres décrochables »*). Sur la page, le
+  glisser se tient à la capture : une zone de dépôt de fichiers ne s'allume ni ne prend la brique, et une
+  page qui ne peut pas la recevoir (disposition figée ou étroite) ne l'accepte pas. Relu par un relecteur
+  neuf : six défauts corrigés le jour même (une écoute de la page par fenêtre ouverte, une frappe sur un
+  bouton de la palette qui partait aussi à la page, le glisser accepté puis ignoré, deux redimensionnements
+  à la fermeture, et un scénario qui pouvait passer sans glisser). Scénario `common.surface_palette` étendu (11/11 ;
   contre-épreuve : glisser natif neutralisé → rouge sur ce geste), `common.surface_stack` 22/22 inchangé —
   joués depuis un arbre de HEAD, le modèle de l'anonymizer de l'arbre portant une migration non jouée d'une
   autre session.
