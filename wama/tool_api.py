@@ -732,7 +732,7 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
         return done
     return {'page': page, 'removed': done['removed'],
             'message': "Brique retirée de la page — rechargez-la pour la voir ; la palette des briques "
-                       "(cadenas de l'en-tête) ou « Par défaut » la ramène."}
+                       "(cadenas de l'en-tête) la remet."}
 
 
 @tool_effect(WRITE)

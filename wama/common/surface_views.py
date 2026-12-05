@@ -444,11 +444,10 @@ def surface_revisions(request, app: str, key: str, pk: int):
     """Les révisions de l'élément, la plus récente d'abord, et pour chacune si le fichier ÉDITÉ
     a été gardé (`revisions.kept_file`) — ce que la brique « Versions » liste. Vide pour une
     surface qui n'édite pas un fichier texte, ou une app qui ne garde pas ses sorties."""
-    from wama.common.services.revisions import (kept_file, keeps_outputs, keeps_value,
-                                                revision_rows, revisions_of)
+    from wama.common.services.revisions import kept_file, keeps_value, revision_rows, revisions_of
     found = _surface_or_404(app, key)
     item = _readable_or_404(found, request.user, pk)
-    if found.read_only or (found.text_value and not keeps_outputs(app)):
+    if not found.keeps_revisions():
         return JsonResponse({'revisions': [], 'keeps': False})
     from wama.common.models import ItemRevision
     try:

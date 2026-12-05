@@ -650,12 +650,15 @@ class PanelBricksTest(TestCase):
         from wama.common.surface_views import page_scripts
         from wama.common.surfaces import (ADDED_PREFIX, BRICKS, SURFACES, clean_layout,
                                           declared_layout, load_all)
+        from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.volet import declaration
         from wama.tool_api import (TOOL_REGISTRY, add_page_brick, get_page_interface,
                                    remove_page_brick, reset_page_layout)
         load_all()
         loaded, placeable = page_scripts(), {}
-        for page in ['transcriber', *SURFACES]:
+        app_page = sorted(APP_CATALOG)[0]                   # any app page: none gets a brick added
+        page_brick = next(k for k, b in BRICKS.items() if b.is_page)
+        for page in [app_page, *SURFACES]:
             served = self.client.get(reverse('common:brick_palette', args=[page]))
             self.assertEqual(200, served.status_code, page)
             rows = served.json()['bricks']
@@ -670,7 +673,19 @@ class PanelBricksTest(TestCase):
                 self.assertLessEqual(set(slot['options']), {'role'}, 'from the declaration, no other')
                 for path in loaded:
                     self.assertFalse([s for s in row['add']['scripts'] if path in s], (page, path))
-        self.assertNotIn('transcriber', placeable, 'an app page gets its bricks from its template')
+        self.assertNotIn(app_page, placeable, 'an app page gets its bricks from its template')
+        # A brick that lists the kept versions is never offered where none are kept: every text page
+        # without it, its app said to keep nothing (today they all keep theirs, and declare it).
+        from dataclasses import replace
+        from unittest import mock
+        with mock.patch('wama.common.services.revisions.keeps_outputs', return_value=False):
+            judged = [(found.id, brick.key, without.fit(brick.key)[1])
+                      for brick in BRICKS.values() if brick.fits_kept
+                      for found in SURFACES.values() if found.text_value and not found.read_only
+                      for without in [replace(found, slots=tuple(
+                          s for s in found.slots if s.brick != brick.key))]]
+        self.assertTrue(judged, 'no text page to judge')
+        self.assertEqual([], [row for row in judged if not row[2]])
         self.assertTrue(placeable, 'no surface can carry any brick it does not declare')
         self.assertEqual(404, self.client.get(reverse('common:brick_palette', args=['9-no'])).status_code)
 
@@ -679,7 +694,7 @@ class PanelBricksTest(TestCase):
         found = SURFACES[page]
         slot_id = ADDED_PREFIX + key
         declared_row = max(s.y + s.h for s in found.slots if s.zone == 'grid')
-        kept = clean_layout(found, {'added': [key, key, 'queue', 'no_such_brick', found.slots[0].brick, 3],
+        kept = clean_layout(found, {'added': [key, key, page_brick, 'no_such_brick', found.slots[0].brick, 3],
                                     'slots': {slot_id: {'x': 0, 'y': declared_row, 'w': 6, 'h': 3}},
                                     'docked': {'bottom': [[slot_id]]}})
         self.assertEqual([key], kept['added'], 'what the page can carry, once')
@@ -690,7 +705,7 @@ class PanelBricksTest(TestCase):
         self.assertIsNone(gone['slots'])
         with self.assertRaises(ValueError):
             clean_layout(found, {'added': key})
-        self.assertEqual([], clean_layout(declaration('transcriber'), {'added': [key]})['added'])
+        self.assertEqual([], clean_layout(declaration(app_page), {'added': [key]})['added'])
         self.assertEqual(set(kept) | {'stored'}, set(declared_layout()))
         composed = found.with_added([key])
         self.assertEqual(slot_id, composed.slots[-1].id)
@@ -704,17 +719,18 @@ class PanelBricksTest(TestCase):
         self.assertEqual([slot_id], add_page_brick(self.account, page, key).get('placed'))
         self.assertIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
         self.assertIn('error', add_page_brick(self.account, page, key), 'already there')
-        self.assertIn('error', add_page_brick(self.account, page, 'queue'))
-        self.assertIn('error', add_page_brick(self.account, 'transcriber', key))
-        remove_page_brick(self.account, page, key)
+        self.assertIn('error', add_page_brick(self.account, page, page_brick))
+        self.assertIn('error', add_page_brick(self.account, app_page, key))
+        self.assertEqual([slot_id], remove_page_brick(self.account, page, key).get('removed'))
         self.assertNotIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
         reset_page_layout(self.account, page)
         # A REMOVED brick comes back, the others stay off.
-        remove_page_brick(self.account, 'transcriber', 'entry_card')
-        remove_page_brick(self.account, 'transcriber', 'toolbar')
-        self.assertEqual(['entry_card'], add_page_brick(self.account, 'transcriber', 'entry_card').get('placed'))
-        self.assertEqual(['toolbar'], get_page_interface(self.account, 'transcriber')['removed'])
-        reset_page_layout(self.account, 'transcriber')
+        first, second = [s.id for s in declaration(app_page).slots][:2]
+        remove_page_brick(self.account, app_page, first)
+        remove_page_brick(self.account, app_page, second)
+        self.assertEqual([first], add_page_brick(self.account, app_page, first).get('placed'))
+        self.assertEqual([second], get_page_interface(self.account, app_page)['removed'])
+        reset_page_layout(self.account, app_page)
 
     def test_the_palette_sorts_the_bricks_from_the_registry_and_the_page(self):
         """`WamaBrickPalette.groups` in V8, on the SERVED file: no list of its own."""

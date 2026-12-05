@@ -368,12 +368,15 @@ class UIBrick:
     #: palette des briques (2026-12-05, `WAMA_VOLETS §3-ter` marche ③), jugée par `Surface.fit` :
     #:   `fits_reads` : un média lu par la page, d'une de ces NATURES (l'option `role` le nomme) —
     #:                  celles de `consumes` que la brique montre sans rien d'autre ;
-    #:   `fits_edits` : la valeur que la page édite, quelle qu'elle soit.
+    #:   `fits_edits` : la valeur que la page édite, quelle qu'elle soit ;
+    #:   `fits_kept`  : en plus, que la page en GARDE les versions (`Surface.keeps_revisions`) — une
+    #:                  liste de versions sur une page qui n'en garde aucune resterait vide.
     #: Ni l'un ni l'autre : la brique a besoin d'options, de réglages ou de routes que seule la page
     #: qui la déclare donne (le mixeur ses niveaux, les intervenants leur réglage) — elle ne
     #: s'ajoute pas.
     fits_reads: tuple = ()
     fits_edits: bool = False
+    fits_kept: bool = False
     #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille).
     size: tuple = (6, 6)
 
@@ -443,6 +446,7 @@ class UIBrick:
                 'emits': list(self.emits), 'worlds': list(self.worlds),
                 'mount': self.mount, 'declarations': list(self.declarations),
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
+                'fits_kept': self.fits_kept,
                 'shortcuts': [s.to_dict() for s in self.shortcuts]}
 
 
@@ -861,10 +865,11 @@ class Surface:
                 found[role] = nature
         return found
 
-    def fit(self, key: str) -> tuple:
+    def fit(self, key: str, beside=()) -> tuple:
         """La brique `key` peut-elle se poser sur cette page, qui ne la déclare pas ? `(options, '')`
         — les options de son emplacement, tirées de ce que la page DÉCLARE, jamais de la page
-        ouverte — ou `(None, raison)`, dite telle quelle par la palette et par l'assistant."""
+        ouverte — ou `(None, raison)`, dite telle quelle par la palette et par l'assistant.
+        `beside` : les emplacements déjà ajoutés par le compte, dont les touches comptent aussi."""
         brick = BRICKS.get(key)
         if brick is None:
             return None, "Brique inconnue."
@@ -882,13 +887,24 @@ class Surface:
         elif brick.fits_edits:
             if self.read_only:
                 return None, "Cette page montre sans rien modifier."
+            if brick.fits_kept and not self.keeps_revisions():
+                return None, "Cette page ne garde pas les versions de ce qu'elle modifie."
         else:
             return None, "Ne s'ajoute pas seule : il lui faut des réglages que cette page ne donne pas."
-        placed = [*self.slots, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 1, options)]
+        placed = [*self.slots, *beside, BrickSlot(f'{ADDED_PREFIX}{key}', key, 0, 0, 1, 1, options)]
         clash = next((c for c in key_conflicts(placed) if key in c[1:]), None)
         if clash:
             return None, f"Prend une touche déjà prise sur cette page ({key_label(clash[0])})."
         return options, ''
+
+    def keeps_revisions(self) -> bool:
+        """La page garde-t-elle les versions de ce qu'elle édite ? Un fichier texte ne se garde que
+        si l'app garde ses sorties (`revisions.keeps_outputs`) ; un champ de donnée, toujours (sa
+        valeur vit dans la révision). Lue par la liste des versions et par `fit`."""
+        if self.read_only:
+            return False
+        from wama.common.services.revisions import keeps_outputs
+        return not self.text_value or keeps_outputs(self.app)
 
     def added_slots(self, added) -> tuple:
         """Les emplacements des briques qu'un compte a AJOUTÉES (`added`, des clés validées par
@@ -896,7 +912,7 @@ class Surface:
         row = max([s.y + s.h for s in self.slots if s.zone == 'grid'], default=0)
         out = []
         for key in added or ():
-            options, reason = self.fit(key)
+            options, reason = self.fit(key, beside=out)
             if reason:
                 continue
             w, h = BRICKS[key].size
@@ -1336,7 +1352,7 @@ register_brick(UIBrick(
                 "version dans la page — un geste d'édition comme un autre, annulable, que "
                 "l'enregistrement fait révision nouvelle : restaurer ne détruit rien (§7.1).",
     script='common/js/surfaces/brick-revision-history.js',
-    consumes=('document',), emits=('document',), fits_edits=True, size=(4, 6)))
+    consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(4, 6)))
 
 register_brick(UIBrick(
     key=PROPOSALS_BRICK, name='Propositions',

@@ -36,11 +36,12 @@
 
     // ── La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) ─────────────────────────────
     // Ouverte avec la disposition, refermée avec elle ; son module n'est chargé qu'à ce moment-là.
-    /** Sous cette largeur la disposition n'a qu'une colonne et ne se garde pas : pas de palette. */
-    var PALETTE_FROM = 768;
+    /** Sous cette largeur la disposition n'a qu'une colonne et ne se garde pas : pas de palette.
+     *  Le seuil est celui de la grille (`WamaBrickLayout.narrow`). */
+    function narrow() { return (global.WamaBrickLayout || {}).narrow || 0; }
     function withPalette(then) {
         var App = global.WamaApp, src = me && me.dataset.paletteJs;
-        if (!layoutProvider || !layoutProvider.palette || !src || global.innerWidth < PALETTE_FROM) return;
+        if (!layoutProvider || !layoutProvider.palette || !src || global.innerWidth < narrow()) return;
         App.loadScript(src, function () { return !!global.WamaBrickPalette; })
             .then(function () { then(global.WamaBrickPalette); })
             .catch(function (e) { if (App.toast) App.toast('Palette indisponible : ' + e.message, 'warning'); });
@@ -146,7 +147,7 @@
         var text = config.layout_help || '';
         banner.title = text;
         banner.querySelector('[data-page-layout="palette"]').hidden =
-            !layoutProvider.palette || global.innerWidth < PALETTE_FROM;
+            !layoutProvider.palette || global.innerWidth < narrow();
         banner.hidden = false;
         hint.textContent = text;
         hint.hidden = !text;

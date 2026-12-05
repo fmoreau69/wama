@@ -1338,6 +1338,16 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   **`common.panel_layout`** étendu (remettre d'un clic, puis d'un glisser) et **`common.surface_palette`** (ajouter
   d'un clic, rechargé, retirée puis reposée d'un glisser, « Par défaut ») — joués sur un serveur jetable : 7/7, et
   `common.surface_layout` 10/10, `common.surface_stack` 22/22, `common.page_controls` 10/10 inchangés.
+  **Revérifié le 2026-12-05 au soir** (relecteur neuf, puis WAMA relancé : `common.surface_palette`,
+  `surface_layout`, `surface_stack`, `page_controls` 4/4 en service ; `panel_layout` 23/24, le rouge d'avant sur la
+  hauteur du panneau « assistant »). Ramené : « Versions » ne se propose plus sur une page qui ne garde pas les
+  versions de ce qu'elle édite (`UIBrick.fits_kept`, `Surface.keeps_revisions`, la règle que lisait seule la liste
+  des versions) ; « toujours là » lu d'une règle (`volet.always_there` : une brique de page montée par un script),
+  plus une clé écrite deux fois ; les touches des briques ajoutées confrontées entre elles (`fit(beside=)`) ; le
+  retrait d'une brique ajoutée rend son emplacement et ne promet plus que « Par défaut » la ramène ; le seuil de
+  largeur lu de la grille (`WamaBrickLayout.narrow`) au lieu de trois recopies ; le test de contrat sans nom
+  d'app. ⏳ Reste : une touche que le compte règle APRÈS avoir ajouté une brique n'est confrontée qu'aux pages
+  déclarées (`user_keys.account_conflicts`) — à prendre avec la marche ⑤.
   ⏳ **Marches suivantes** : ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
   ⑤ la gestion par compte (ses pages disposées, tout rétablir) ; puis la page vierge.
 - 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
@@ -1378,6 +1388,13 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
   objets.
+  ✅ **Précisé le 2026-12-05 au soir (Fabien) : TROIS objets.** *« Les calques d'overlay, c'est un 3ème profil. Il y
+  a les réglages, les calques d'overlay et les interfaces d'applications. »* Donc (a) les **réglages** (`ROADMAP
+  §22.5`), (b) les **calques d'overlay** — ce qu'une brique d'image ou de vidéo dessine par-dessus le média —,
+  (c) les **interfaces d'applications**. Le « Pas de troisième sorte de préréglage » du paragraphe suivant est
+  écarté par cette phrase ; la session « Anonymizer : édition vidéo et audio » reprend la recette des calques.
+  ⚠ Ne pas confondre avec les **calques d'une composition** (`ROUTE §10.7`, décisions du 2026-12-01) : là, un
+  calque est une CARD d'un lot composé (média ou effet), pas un affichage.
 - 💡 **CE QU'UN LECTEUR MONTRE par-dessus l'image — idée de Fabien, 2026-12-05, rien de construit.** *« Il serait bien
   de pouvoir configurer un overlay sur les players image/vidéo […] ça crée un 3ème type de presets […] ça doit être un
   preset lié aux briques UI qui affiche de l'image. »*

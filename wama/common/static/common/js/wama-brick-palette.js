@@ -26,12 +26,13 @@
 
     var STORE = 'wama.palette';
     var EDGE = 8;                       // px gardés entre le panneau et les bords de la fenêtre
-    var LOCATE_MS = 1600;
-    var SMALL = 768;                    // en deçà, la disposition n'a qu'une colonne : pas de palette
 
     var box = null, list = null, provider = null, entries = null, loading = '', busy = false;
 
     function App() { return global.WamaApp || {}; }
+    /** En deçà, la disposition n'a qu'une colonne et ne se garde pas : pas de palette. Le seuil est
+     *  celui de la grille (`WamaBrickLayout.narrow`). */
+    function narrow() { return (global.WamaBrickLayout || {}).narrow || 0; }
     function esc(t) { return App().escapeHtml ? App().escapeHtml(t == null ? '' : String(t)) : ''; }
     function kept() {
         try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { return {}; }
@@ -86,14 +87,14 @@
         document.body.appendChild(box);
         box.addEventListener('click', function (ev) {
             if (ev.target.closest('[data-palette="close"]')) { keep({ closed: true }); hide(); return; }
-            if (ev.target.closest('[data-palette="dock"]')) { keep({ floating: false }); place_(); return; }
+            if (ev.target.closest('[data-palette="dock"]')) { keep({ floating: false }); arrange(); return; }
             var button = ev.target.closest('[data-palette="place"]');
             if (button) place(itemOf(button));
         });
         document.addEventListener('wama:bricks', render);
         global.addEventListener('resize', function () {
             if (box.hidden) return;
-            if (global.innerWidth < SMALL) hide(); else if (kept().floating) settle();
+            if (global.innerWidth < narrow()) hide(); else if (kept().floating) settle();
         });
         gestures();
     }
@@ -101,7 +102,7 @@
     /** RANGÉE (le départ) : à la place du volet gauche, la page s'écartant d'autant (`body`
      *  `wama-palette-docked`, qui fixe la marge commune `--wama-left-gutter`) ; FLOTTANTE : où on
      *  l'a posée. */
-    function place_() {
+    function arrange() {
         var floating = !!kept().floating;
         box.classList.toggle('is-docked', !floating);
         document.body.classList.toggle('wama-palette-docked', !floating && !box.hidden);
@@ -204,8 +205,15 @@
         var el = provider.layout().elementOf(id);
         if (!el || !el.offsetParent) return;
         el.scrollIntoView({ block: 'nearest' });
+        // La durée est celle de l'animation (`wama-page-controls.css`) : la classe part à sa fin.
+        el.classList.remove('wama-brick-placed');
+        void el.offsetWidth;                            // relancer l'animation si elle jouait déjà
         el.classList.add('wama-brick-placed');
-        setTimeout(function () { el.classList.remove('wama-brick-placed'); }, LOCATE_MS);
+        el.addEventListener('animationend', function done(ev) {
+            if (ev.animationName !== 'wama-brick-placed') return;   // celle d'un élément du panneau
+            el.removeEventListener('animationend', done);
+            el.classList.remove('wama-brick-placed');
+        });
     }
 
     function gestures() {
@@ -223,7 +231,7 @@
                 if (c.docked) {                   // saisie rangée : elle se détache et flotte
                     c.docked = false;
                     keep({ floating: true, x: c.x, y: c.y });
-                    place_();
+                    arrange();
                 }
                 c.at = settle(c.x + d.dx, c.y + d.dy);
             },
@@ -277,7 +285,7 @@
         if (!box) build();
         box.hidden = false;
         render();
-        place_();
+        arrange();
         load();
     }
     function hide() {

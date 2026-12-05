@@ -252,6 +252,13 @@ HINT_APP = 'common'
 HINT_SETTING = 'page_controls_hint_seen'
 
 
+def always_there(brick) -> bool:
+    """La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
+    montage est un script (la visionneuse, ouverte par l'aperçu d'une card). Une règle, lue par les
+    contrôles de page, l'interface d'une page et la palette."""
+    return brick.is_page and brick.mount.endswith('.js')
+
+
 def page_controls_config(request=None) -> dict:
     """Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
     raccourcis des briques de PAGE, lus au registre (`UIBrick.shortcuts`), chacune avec ce qui dit
@@ -277,7 +284,7 @@ def page_controls_config(request=None) -> dict:
     for brick in BRICKS.values():
         if not (brick.is_page and brick.shortcuts):
             continue
-        present = 'always' if brick.mount.endswith('.js') else ', '.join(selectors.get(brick.key, []))
+        present = 'always' if always_there(brick) else ', '.join(selectors.get(brick.key, []))
         if present:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
                            'items': [s.to_dict() for s in resolve_shortcuts(
@@ -336,7 +343,8 @@ def page_interface(page: str, user=None) -> dict | None:
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
         keys = ([kind for kind, _h, _fit in CENTRE_BRICKS] if page in APP_CATALOG else [])
-        keys += [slot.brick for slot in PANEL_SLOTS if slot.brick] + ['media_viewer']
+        keys += [slot.brick for slot in PANEL_SLOTS if slot.brick]
+        keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: resolve_shortcuts(BRICKS[k].shortcuts, account_keys.get(k))  # noqa: E731
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
@@ -398,8 +406,9 @@ def remove_brick(user, page: str, brick: str) -> dict:
     de la croix d'un panneau (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : ses emplacements
     rejoignent `removed` de SA disposition, validée par la règle commune (`clean_layout`) ; le
     reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_interface`) —
-    toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`
-    ou `{'error'}` ; « Par défaut » (`reset_layout`) ramène tout."""
+    toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`,
+    les emplacements que CE geste retire (une brique ajoutée quitte `added`, pas seulement la page),
+    ou `{'error'}` ; la palette (`add_brick`) les remet."""
     page, brick = (page or '').strip(), (brick or '').strip()
     home = layout_home(page, user)
     if home is None:
@@ -413,7 +422,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
         return {'error': f"Aucune brique « {brick} » sur la page « {page} »."}
     layout = _keep_bricks(user, home, current,
                           removed=list(current.get('removed') or []) + targets)
-    return layout if 'error' in layout else {'removed': layout['removed']}
+    return layout if 'error' in layout else {'removed': targets}
 
 
 def _keep_bricks(user, home, current, **changes) -> dict:
@@ -454,24 +463,25 @@ def add_brick(user, page: str, brick: str) -> dict:
     if brick not in BRICKS:
         return {'error': f"Aucune brique « {brick} » à poser."}
     added = list(current.get('added') or [])
-    reason = "Déjà sur cette page." if brick in added else _why_not(home['surface'], brick)
+    beside = home['surface'].added_slots(added) if home['surface'] is not None else ()
+    reason = "Déjà sur cette page." if brick in added else _why_not(home['surface'], brick, beside)
     if reason:
         return {'error': f"« {BRICKS[brick].name} » : {reason}"}
     layout = _keep_bricks(user, home, current, added=added + [brick])
     return layout if 'error' in layout else {'placed': [f'{ADDED_PREFIX}{brick}']}
 
 
-def _why_not(surface, key: str) -> str:
+def _why_not(surface, key: str, beside=()) -> str:
     """Pourquoi la brique `key` ne s'AJOUTE pas à une page — '' si elle le peut. Une page d'app
     (`surface` None) n'en reçoit pas : ses briques sont rendues par son gabarit ; on en retire, on
-    en remet, on ne lui en invente pas."""
+    en remet, on ne lui en invente pas. `beside` : ce que le compte y a déjà ajouté."""
     from wama.common.surfaces import BRICKS
     if surface is not None:
-        return surface.fit(key)[1]
+        return surface.fit(key, beside)[1]
     if not BRICKS[key].is_page:
         return "Se pose sur une page d'édition (le crayon d'une card)."
-    if key == 'media_viewer':
-        return "Toujours là : elle s'ouvre par l'aperçu d'une card."
+    if always_there(BRICKS[key]):
+        return "Toujours là, sur toutes les pages."
     return "Cette page ne la porte pas."
 
 
@@ -483,8 +493,6 @@ def palette(page: str, user) -> dict | None:
     raccourcis et touches résolus, les scripts et feuilles que la page de base n'a pas déjà), ou la
     `reason` qui l'en empêche. Ce qui est SUR la page ou en a été retiré, la page le sait déjà
     (`wama-brick-layout.js`, `bricks()`) : rien n'en est redit ici. None si rien ne nomme la page."""
-    from django.urls import reverse
-
     from wama.common.surface_views import page_scripts
     from wama.common.surfaces import BRICKS, resolve_shortcuts, thumbnail
     from wama.common.templatetags.wama_static import static_v
@@ -493,12 +501,15 @@ def palette(page: str, user) -> dict | None:
     if home is None:
         return None
     surface, account_keys, loaded = home['surface'], user_keymap(user), page_scripts()
+    signed_in = user is not None and getattr(user, 'is_authenticated', False)
+    beside = (surface.added_slots(home['layout']().get('added'))
+              if surface is not None and signed_in else ())
     rows = []
     for brick in sorted(BRICKS.values(), key=lambda b: b.name.lower()):
         shot = thumbnail(brick.key)
         row = {'key': brick.key, 'name': brick.name, 'description': brick.description,
-               'thumbnail': shot['url'] if shot else '', 'page': brick.is_page,
-               'reason': _why_not(surface, brick.key), 'add': None}
+               'thumbnail': shot['url'] if shot else '',
+               'reason': _why_not(surface, brick.key, beside), 'add': None}
         if not row['reason']:
             # Les touches : le réglage du compte seul — une brique ajoutée n'a pas de préréglage.
             own = account_keys.get(brick.key) or {}
@@ -509,7 +520,7 @@ def palette(page: str, user) -> dict | None:
                 'scripts': [static_v(s) for s in brick.scripts() if s not in loaded],
                 'styles': [static_v(s) for s in brick.styles()]}
         rows.append(row)
-    return {'page': page, 'bricks': rows, 'catalogue': reverse('common:ui_bricks_catalog')}
+    return {'page': page, 'bricks': rows}
 
 
 def layout_home(page: str, user=None) -> dict | None:
