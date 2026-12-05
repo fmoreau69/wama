@@ -1367,37 +1367,10 @@
             var el = containerEl(key);
             if (windows[key] || !el) return;
             var r = el.getBoundingClientRect();
-            var win = global.open('', 'wama-panel-' + key, 'popup,width=' + Math.max(420, Math.round(r.width))
-                                  + ',height=' + Math.max(280, Math.round(r.height) + 40));
-            if (!win) {
-                if (App.toast) App.toast('Le navigateur a bloqué la fenêtre : autorisez les fenêtres de WAMA', 'warning');
-                return;
-            }
-            var doc = win.document;
-            doc.open();
-            doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
-            doc.close();
-            // Le thème et les feuilles de la page : la fenêtre a l'allure de WAMA.
-            Array.prototype.forEach.call(document.documentElement.attributes, function (a) {
-                doc.documentElement.setAttribute(a.name, a.value);
-            });
-            doc.title = labelOf(key) + ' — WAMA';
-            document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (sheet) {
-                doc.head.appendChild(doc.importNode(sheet, true));
-            });
-            doc.body.className = 'wama-panel-window';
-            var bar = doc.createElement('div');
-            bar.className = 'wama-window-bar';
-            var name = doc.createElement('span');
-            name.textContent = labelOf(key);
-            var back = doc.createElement('button');
-            back.type = 'button';
-            back.className = 'btn btn-sm btn-outline-secondary';
-            back.innerHTML = '<i class="fas fa-arrow-right-to-bracket me-1"></i> Remettre dans la page';
-            back.addEventListener('click', function () { win.close(); });
-            bar.appendChild(name);
-            bar.appendChild(back);
-            doc.body.appendChild(bar);
+            var opened = popup('wama-panel-' + key, labelOf(key),
+                               Math.max(420, Math.round(r.width)), Math.max(280, Math.round(r.height) + 40));
+            if (!opened) return;
+            var win = opened.win, doc = opened.doc;
             // Sa place dans la page, gardée pour son retour ; épinglé, il retrouvera son bord.
             var node = el.gridstackNode, place = null, was = resetting;
             resetting = true;
@@ -1614,6 +1587,45 @@
         };
     }
 
+    /** Une FENÊTRE de WAMA pour un élément de la page (2026-12-05, sortie d'`openWindow` pour la
+     *  palette des briques) : même origine, le thème et les feuilles de la page, une barre qui porte
+     *  le nom et « Remettre dans la page » (qui la ferme). `{win, doc}`, ou null si le navigateur l'a
+     *  bloquée (c'est dit). L'appelant y pose son élément et écoute `pagehide` pour le reprendre. */
+    function popup(name, label, width, height) {
+        var App = global.WamaApp || {};
+        var win = global.open('', name, 'popup,width=' + width + ',height=' + height);
+        if (!win) {
+            if (App.toast) App.toast('Le navigateur a bloqué la fenêtre : autorisez les fenêtres de WAMA', 'warning');
+            return null;
+        }
+        var doc = win.document;
+        doc.open();
+        doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+        doc.close();
+        // Le thème et les feuilles de la page : la fenêtre a l'allure de WAMA.
+        Array.prototype.forEach.call(document.documentElement.attributes, function (a) {
+            doc.documentElement.setAttribute(a.name, a.value);
+        });
+        doc.title = label + ' — WAMA';
+        document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (sheet) {
+            doc.head.appendChild(doc.importNode(sheet, true));
+        });
+        doc.body.className = 'wama-panel-window';
+        var bar = doc.createElement('div');
+        bar.className = 'wama-window-bar';
+        var title = doc.createElement('span');
+        title.textContent = label;
+        var back = doc.createElement('button');
+        back.type = 'button';
+        back.className = 'btn btn-sm btn-outline-secondary';
+        back.innerHTML = '<i class="fas fa-arrow-right-to-bracket me-1"></i> Remettre dans la page';
+        back.addEventListener('click', function () { win.close(); });
+        bar.appendChild(title);
+        bar.appendChild(back);
+        doc.body.appendChild(bar);
+        return { win: win, doc: doc };
+    }
+
     global.WamaBrickLayout = { create: create, docks: Docks, scaleWeights: scaleWeights,
-                               cellHeight: CELL_HEIGHT, narrow: NARROW };
+                               cellHeight: CELL_HEIGHT, narrow: NARROW, popup: popup };
 })(window);

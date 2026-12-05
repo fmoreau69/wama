@@ -125,6 +125,14 @@ body.wama-left-collapsed.wama-palette-docked { --wama-left-gutter: var(--fm-side
     font-size: .8rem;
 }
 .wama-palette[hidden] { display: none; }
+/* Dans SA fenêtre (marche ④) : elle la remplit sous la barre ; la fermer la remet à sa place. */
+.wama-palette.is-windowed {
+    position: static; flex: 1 1 auto; min-height: 0;
+    width: auto; max-height: none;
+    border: 0; border-radius: 0; box-shadow: none;
+}
+.wama-palette.is-windowed .wama-palette-head { cursor: default; }
+.wama-palette.is-windowed .wama-palette-head [data-palette] { display: none; }
 .wama-palette.is-dragging { opacity: .3; pointer-events: none; }
 .wama-palette-head {
     display: flex; align-items: center; gap: .45rem;

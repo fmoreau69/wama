@@ -1348,8 +1348,17 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   largeur lu de la grille (`WamaBrickLayout.narrow`) au lieu de trois recopies ; le test de contrat sans nom
   d'app. ⏳ Reste : une touche que le compte règle APRÈS avoir ajouté une brique n'est confrontée qu'aux pages
   déclarées (`user_keys.account_conflicts`) — à prendre avec la marche ⑤.
-  ⏳ **Marches suivantes** : ④ détacher la palette dans sa fenêtre (glisser d'une fenêtre à l'autre) ;
-  ⑤ la gestion par compte (ses pages disposées, tout rétablir) ; puis la page vierge.
+  ✅ **Marche ④ (2026-12-05, le soir)** : la palette s'ouvre dans SA fenêtre (bouton de son titre), à poser à
+  côté de la page, qui reprend sa largeur. Un clic y pose toujours une brique ; on la GLISSE d'une fenêtre à
+  l'autre par le glisser natif du navigateur, seul à traverser les fenêtres, qui arrive sur les mêmes repères
+  (`layout.dragIn`) ; « Remettre dans la page » ou la fenêtre fermée la ramène, rangée. Rien ne se garde (un
+  navigateur n'ouvre une fenêtre qu'au geste). La fenêtre est celle des panneaux, sortie en aide commune
+  (`WamaBrickLayout.popup`, reprise par `openWindow`). Scénario `common.surface_palette` étendu (11/11 ;
+  contre-épreuve : glisser natif neutralisé → rouge sur ce geste), `common.surface_stack` 22/22 inchangé —
+  joués depuis un arbre de HEAD, le modèle de l'anonymizer de l'arbre portant une migration non jouée d'une
+  autre session.
+  ⏳ **Marches suivantes** : ⑤ la gestion par compte (ses pages disposées, tout rétablir ; et une touche
+  réglée APRÈS l'ajout d'une brique, ci-dessus) ; puis la page vierge.
 - 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
   utilisateur peut ajuster son interface, on peut imaginer beaucoup de templates possibles […] ce qui manque
   ce n'est pas justement un système de presets de template qui suive les niveaux. Un niveau système + unité,
