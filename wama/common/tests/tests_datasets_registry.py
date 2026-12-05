@@ -448,9 +448,9 @@ class DatasetsToolTest(TestCase):
         self.assertIn('error', tool_api.execute_tool('list_datasets', {}, AnonymousUser()))
 
 
-def _account_manifest(key='account-trip', **body):
-    return {'manifest_kind': 'dataset', 'key': key, 'name': 'Account trip',
-            'body': _body({'ref': 'claude/WAMA-Data/trip/', 'type': 'rtmaps'}, **body)}
+def _account_manifest(key='account-trip', origin=None, **body):
+    source = {'ref': 'claude/WAMA-Data/trip/', 'type': 'rtmaps', **({'origin': origin} if origin else {})}
+    return {'manifest_kind': 'dataset', 'key': key, 'name': 'Account trip', 'body': _body(source, **body)}
 
 
 class AccountDatasetsTest(TestCase):
@@ -499,14 +499,16 @@ class AccountDatasetsTest(TestCase):
 
     def test_a_key_of_the_corpus_or_of_another_account_is_not_taken(self):
         from wama.common.services.user_datasets import DatasetRefused
-        system_key = next(iter(datasets.manifests()))
-        for key in (system_key, 'a/b', 'x:y', '.hidden'):
+        system_key = next(k for k in datasets.manifests() if k.upper() != k)
+        # A key that differs only by case is the same file on the corpus disk (NTFS, `/mnt/d`).
+        for key in (system_key, system_key.upper(), 'a/b', 'x:y', '.hidden'):
             with self.subTest(key=key), self.assertRaises(DatasetRefused):
                 self.save(key=key)
         self.save()
-        with self.assertRaises(DatasetRefused) as refused:
-            self.save(user=self.stranger, subjects=['vehicle'])
-        self.assertEqual(409, refused.exception.status)
+        for key in ('account-trip', 'Account-Trip'):
+            with self.subTest(key=key), self.assertRaises(DatasetRefused) as refused:
+                self.save(user=self.stranger, key=key, subjects=['vehicle'])
+            self.assertEqual(409, refused.exception.status)
         from wama.common.models import Manifest
         kept = Manifest.objects.get(manifest_kind='dataset', key='account-trip')
         self.assertEqual((self.author.pk, ['face']), (kept.owner_id, kept.body['subjects']))
@@ -557,6 +559,7 @@ class AccountDatasetsTest(TestCase):
         from wama.common.manifests import corpus
         from wama.common.services import user_datasets
         row = self.save()
+        other = self.save(key='case-trip')
         with self.assertRaises(user_datasets.DatasetRefused):
             user_datasets.promote(self.author, row.pk)
         with tempfile.TemporaryDirectory() as folder, \
@@ -564,10 +567,26 @@ class AccountDatasetsTest(TestCase):
                 self.settings(MANIFEST_CORPUS_SYNC=True):
             user_datasets.promote(self.admin, row.pk)
             written = json.loads((Path(folder) / 'account-trip.json').read_text(encoding='utf-8'))
+            # A file of the corpus that differs only by case is never overwritten (NTFS, `/mnt/d`).
+            (Path(folder) / 'CASE-TRIP.json').write_text('{}', encoding='utf-8')
+            user_datasets.promote(self.admin, other.pk)
+            beside = sorted(p.name for p in Path(folder).iterdir())
         row.refresh_from_db()
         self.assertEqual((None, 'public'), (row.owner_id, row.visibility))
         self.assertEqual(('account-trip', None), (written['key'], written.get('owner')))
         self.assertEqual([], validate(written))
+        # The repository is public: the accounts named by the promotion stay in the store.
+        self.assertEqual(('ds-author', 'ds-admin'), (row.source.get('proposed_by'), row.source.get('promoted_by')))
+        self.assertEqual(set(), {'proposed_by', 'promoted_by'} & set(written['source']))
+        self.assertEqual(['CASE-TRIP.json', 'account-trip.json'], beside)
+
+    def test_the_page_of_origin_is_a_web_address_or_nothing(self):
+        for origin, shown in (('https://example.org/set', 'https://example.org/set'),
+                              ('javascript:alert(1)', ''), ('file:///etc/passwd', '')):
+            with self.subTest(origin=origin):
+                self.save(origin=origin)
+                card = next(c for c in datasets.cards(report={}, user=self.author) if c['key'] == 'account-trip')
+                self.assertEqual(shown, card['origin'])
 
     def test_a_manifest_family_reads_only_its_kind(self):
         """The manifest store holds every kind: a family carried there counts its own only."""

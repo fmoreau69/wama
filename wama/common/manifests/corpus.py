@@ -54,6 +54,11 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
     return 'écrit'
 
 
+#: Les champs de `source` qui nomment un COMPTE (posés par la promotion) : gardés au magasin, jamais
+#: écrits au corpus, publié avec le dépôt.
+ACCOUNT_FIELDS = ('proposed_by', 'promoted_by')
+
+
 def follow_authored(key: str, kind: str) -> str:
     """Le corpus d'un kind AUTORÉ (un jeu de données) suit son magasin : le manifeste promu au
     SYSTÈME y est écrit, sous sa clé (2026-12-05, registre `datasets` mixte). Rien d'extrait ici —
@@ -69,10 +74,19 @@ def follow_authored(key: str, kind: str) -> str:
     if manifest is None or not is_system(manifest):
         return 'hors corpus'
     manifest.pop('owner', None)               # la forme des fichiers écrits à la main
+    # Le DÉPÔT est public : les comptes nommés à la promotion (`source.proposed_by`, `promoted_by`,
+    # `ingest.promote`) restent au magasin, jamais dans le fichier (rien de l'annuaire au dépôt).
+    manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
+                          if k not in ACCOUNT_FIELDS}
     folder = corpus_folder(kind)
     path = folder / f'{key}.json'
     if path.resolve().parent != folder.resolve():   # une clé admet `/` et `.` : jamais hors du dossier
         raise ValueError(f"clé {key!r} : hors du dossier du corpus")
+    # Le dossier vit sur un disque qui ne distingue pas la casse (NTFS, `/mnt/d`) : `Cle.json`
+    # écraserait `cle.json`, un autre jeu.
+    if folder.is_dir() and any(p.name != path.name and p.name.lower() == path.name.lower()
+                               for p in folder.iterdir()):
+        raise ValueError(f"clé {key!r} : un autre fichier du corpus ne diffère que par la casse")
     text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
     if path.is_file() and path.read_text(encoding='utf-8') == text:
         return 'inchangé'

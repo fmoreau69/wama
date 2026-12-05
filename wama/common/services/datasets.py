@@ -26,6 +26,8 @@ import json
 import logging
 from pathlib import Path
 
+from wama.common.utils.source_ingest import is_remote
+
 logger = logging.getLogger(__name__)
 
 #: Le rapport de présence qu'écrit `check_datasets` et que lit la page : le partage se consulte la
@@ -284,7 +286,10 @@ def cards(report: dict = None, user=None) -> list:
             'key': key, 'name': manifest.get('name') or key,
             'description': manifest.get('description') or '', 'world': manifest.get('world') or '',
             'version': source.get('version') or '', 'author': authors(key, corpus),
-            'origin': source.get('origin') or '', 'location': source.get('ref') or '',
+            # La page d'origine se suit d'un clic : une adresse web seule (`is_remote`), jamais un
+            # `javascript:` venu du manifeste d'un compte.
+            'origin': source.get('origin') if is_remote(source.get('origin')) else '',
+            'location': source.get('ref') or '',
             'on_share': on_share, 'area': area, 'area_label': SHARE_AREAS.get(area, elsewhere),
             'archive': source.get('archive') or '', 'present': presence,
             'files': fingerprint.get('files'), 'bytes': fingerprint.get('bytes'),

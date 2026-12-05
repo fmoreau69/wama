@@ -2504,7 +2504,7 @@ class MetronomeTest(SimpleTestCase):
                     var o = {frequency: {value: 0}, stopped: false,
                              connect: function (g) { o.gain = g; },
                              start: function (at) { ac.clicks.push(o); o.at = Math.round(at * 1000) / 1000; },
-                             stop: function (at) { if (at === undefined) o.stopped = true; }};
+                             stop: function (at) { if (at === undefined) { o.stopped = true; o.stoppedAt = ac.currentTime; } }};
                     return o;
                 };
                 return ac;
@@ -2587,6 +2587,25 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual(out['future'], out['cancelled'], 'a jump cancels what was scheduled beyond it')
         self.assertEqual(out['n'], out['muted'], 'a muted axis clicks no more')
 
+    def test_a_cut_skipped_inside_a_beat_moves_the_clicks_that_follow(self):
+        out = self._eval('''
+            var ac = fakeAudio(), shared = 0;
+            window.WamaApp = {audioContext: function () { shared++; return ac; }};
+            var axis = window.WamaAxis.create(Object.assign({duration: 30}, opts));
+            window.WamaMetronome.forAxis(axis, {now: opts.now});
+            axis.setCut([[0.8, 0.95]]); axis.toggleMetronome(); axis.play();
+            for (var i = 0; i < 70; i++) { ac.currentTime += 1 / 60; step(1000 / 60); }
+            var live = ac.clicks.filter(function (o) { return !o.stopped || o.at <= o.stoppedAt; })  // heard,
+                .map(function (o) { return Math.round(o.at * 100) / 100; });     // read before the pause
+            axis.pause();
+            return {shared: shared > 0, live: live};
+        ''')
+        self.assertTrue(out['shared'], "the page's one audio context (`WamaApp.audioContext`)")
+        # Beats at 0, 0.5, then 1.0 of the axis, programmed ahead before the cut [0.8, 0.95] is crossed :
+        # it brings 1.0 to ~0.85 s of real time, not 1.0.
+        self.assertEqual([0.0, 0.5], out['live'][:2])
+        self.assertTrue(0.8 <= out['live'][2] <= 0.9, out['live'])
+
     def test_every_transport_has_the_button_and_shows_the_tempo_only_without_a_grid(self):
         out = self._eval('''
             var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
@@ -2623,14 +2642,19 @@ class MetronomeTest(SimpleTestCase):
         out = self._eval('''
             var S = window.WamaScore;
             var abc = 'X:1\\nM:3/4\\nL:1/8\\nQ:1/4=120\\nK:C\\n% wama-sync: 0:1.0 1500:2.2 3000:3.4\\nc2 d2 e2|';
+            // A meter that changes : a bar of 1/4 (500 ms written) then one of 3/4.
+            var changed = 'X:1\\nM:3/4\\nQ:1/4=120\\nK:C\\n% wama-sync: 0:0.0 500:0.6 2000:2.4\\n[M:1/4]c|[M:3/4]c3|';
             return {marks: S.beatsOf(abc, {pairs: S.syncOf(abc), marks: true}),
+                    changed: S.beatsOf(changed, {pairs: S.syncOf(changed), marks: true}),
                     written: S.beatsOf('X:1\\nM:C|\\nQ:1/4=60\\nK:C\\nc4|', {endMs: 3000}),
                     meters: [S.meterOf('M:C'), S.meterOf('M:6/8'), S.meterOf('K:C')]};
         ''')
-        self.assertEqual([[1.0, True], [1.4, False], [1.8, False], [2.2, True], [2.6, False], [3.0, False],
-                          [3.4, True], [3.8, False], [4.2, False]],
+        self.assertEqual([[1.0, True], [1.4, False], [1.8, False], [2.2, True], [2.6, False], [3.0, False]],
                          [[round(b['t'], 6), b['down']] for b in out['marks']],
-                         'each bar of the marks shares into its beats ; the last keeps the length before')
+                         'each bar between two marks shares into its beats ; the last mark ends the music')
+        self.assertEqual([[0.0, True], [0.6, True], [1.2, False], [1.8, False]],
+                         [[round(b['t'], 6), b['down']] for b in out['changed']],
+                         'a bar has the beats of its WRITTEN length')
         self.assertEqual([[0, True], [2, False]], [[b['t'], b['down']] for b in out['written']],
                          'C| is 2/2 : a half note a beat, at the written tempo')
         self.assertEqual([[4, 4], [6, 8], [4, 4]], out['meters'])

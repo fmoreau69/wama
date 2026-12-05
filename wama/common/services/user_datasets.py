@@ -81,8 +81,17 @@ def save(user, manifest):
     if not KEY_PATTERN.fullmatch(key):
         raise DatasetRefused("Clé invalide : lettres, chiffres, « - », « _ » ou « . », sans « / » ni "
                              "« : » (ex. « essai-conduite-2026 »).")
-    if key in manifests():
+    corpus = manifests()
+    if key in corpus:
         raise DatasetRefused(f"« {key} » est un jeu système (fichier du dépôt) : choisissez une autre clé.")
+    # Une clé qui ne diffère que par la CASSE désigne le même fichier sur le disque du corpus
+    # (NTFS, `/mnt/d`) : celle d'un autre, système ou compte, est prise.
+    taken = next((k for k in corpus if k.lower() == key.lower()), None) or (
+        Manifest.objects.filter(manifest_kind=KIND, key__iexact=key).exclude(key=key)
+        .values_list('key', flat=True).first())
+    if taken:
+        raise DatasetRefused(f"« {key} » ne diffère de « {taken} » que par la casse : choisissez une "
+                             "autre clé.", status=409)
     current = Manifest.objects.filter(manifest_kind=KIND, key=key).first()
     mine = current is not None and current.owner_id == user.pk
     # Redéposer met à jour, la portée GARDÉE ; un dépôt neuf naît privé. La portée ne s'écrit pas

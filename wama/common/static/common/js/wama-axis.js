@@ -185,8 +185,8 @@
          *  jusqu'à ce que la lecture en sorte : on écoute ce qu'on a masqué en s'y plaçant. */
         var cut = [], within = -1;
         /** Les TEMPS de l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : une GRILLE `[{t, down}]`
-         *  posée par une vue qui les connaît (`gridFrom` la nomme : la partition et ses repères de
-         *  mesure, les temps joués d'un audio), sinon le TEMPO réglé, compté depuis 0 ; `down` est
+         *  posée par une vue qui les connaît, sous SA clé et sous un nom (`setBeats` : la partition et
+         *  ses repères de mesure, les temps joués d'un audio), sinon le TEMPO réglé, compté depuis 0 ; `down` est
          *  le premier temps d'une mesure. Et le métronome : allumé ou non — le son est une VUE
          *  (`wama-metronome.js`), l'axe ne joue rien. */
         var grids = [], tempo = Object.assign({}, DEFAULT_TEMPO), metronomeOn = false;

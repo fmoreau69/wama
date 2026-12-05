@@ -9893,15 +9893,20 @@ logique »*).
       métronome (`setMetronome`, Maj+M — dit par son caractère, la place de M change entre AZERTY et
       QWERTY) ;
     - **le son est une VUE** (`wama-metronome.js`) : des clics programmés sur l'horloge du son (Web
-      Audio), un quart de seconde en avance, le premier temps d'une mesure accentué ; une lecture qui
-      saute (saut, boucle, coupe, tempo changé) annule ce qui était programmé ; il suit la vitesse, le
-      sens et le volume de l'axe ; `tapTempo` : l'écart moyen des dernières frappes, une pause de plus
-      de 2 s recommence ;
+      Audio — LE contexte de la page, `WamaApp.audioContext`, partagé avec la voix et les sons de
+      notification), un quart de seconde en avance, le premier temps d'une mesure accentué ; une
+      lecture qui saute (saut, boucle, coupe passée — même au milieu d'un temps, jugée contre l'horloge
+      réelle —, tempo changé) annule ce qui était programmé ; il suit la vitesse, le sens et le volume
+      de l'axe ; `tapTempo` : l'écart moyen des dernières frappes, une pause de plus de 2 s recommence ;
     - **un bouton sur TOUT transport** (`wama-transport.js`, `metronome: false` le retire) ; quand il bat
       sans grille, le transport montre le tempo réglé : champ, temps par mesure et bouton « Tap » ;
-    - **la partition donne sa grille** (`brick-score-view.js` → `WamaScore.beatsOf`) : chaque mesure de
-      ses REPÈRES partagée en ses temps (`M:`), sinon les temps du tempo écrit passés par son calage —
-      la même règle que sa lecture.
+    - **la partition donne sa grille** (`brick-score-view.js` → `WamaScore.beatsOf`) : chaque mesure
+      entre deux de ses REPÈRES partagée en ses temps, leur nombre tiré de sa longueur ÉCRITE (un
+      chiffrage qui change en cours de morceau garde le sien) ; le dernier repère ferme la musique
+      (`score_timing.sync_from_beats`), rien après ; sinon les temps du tempo écrit passés par son
+      calage — la même règle que sa lecture. *(Revérifié en service le soir même : la première
+      écriture partageait chaque repère en `M:` temps, dernier compris — une mesure de clics après la
+      fin, et une mesure de 1/4 à quatre temps.)*
     ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
     surface, `?only=rhythm`) et la piste `measures` d'un audio analysé (un tempo par mesure, ligne
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un

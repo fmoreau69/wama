@@ -155,7 +155,7 @@
                           'data-transport': 'bpm', title: 'Tempo : battements par minute', 'aria-label': 'Tempo' });
             perBarSel = el('select', 'form-select form-select-sm wama-transport-per-bar',
                            { 'data-transport': 'per-bar', title: 'Temps par mesure (le premier est accentué)' });
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 12].forEach(function (n) {
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].forEach(function (n) {
                 var opt = document.createElement('option');
                 opt.value = String(n); opt.textContent = n + ' t.';
                 perBarSel.appendChild(opt);

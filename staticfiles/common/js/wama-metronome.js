@@ -76,20 +76,31 @@
         };
     }
 
+    /** Un écart entre le temps de l'axe et l'horloge réelle au-delà duquel la lecture a SAUTÉ (s) :
+     *  une coupe passée, un média qui a retenu l'axe. Plus large qu'un battement d'écran. */
+    var DRIFT = 0.05;
+
     /** Le son de l'axe : abonné à `axis`, une fois par axe. `opts.context` : une fabrique de
-     *  contexte audio (un banc en donne une fausse). */
+     *  contexte audio (un banc en donne une fausse) — sinon LE contexte de la page
+     *  (`WamaApp.audioContext`, partagé avec la voix et les sons de notification) ; `opts.now` :
+     *  l'horloge réelle (ms). */
     function forAxis(axis, opts) {
         if (axis.__metronome) return axis.__metronome;
         opts = opts || {};
         var makeContext = opts.context || function () {
+            if (global.WamaApp && global.WamaApp.audioContext) return global.WamaApp.audioContext();
             var Ctx = global.AudioContext || global.webkitAudioContext;
             return Ctx ? new Ctx() : null;
         };
-        var ac = null, scheduled = null, lastTime = null, voices = [];
+        var now = opts.now || function () { return global.performance ? global.performance.now() : Date.now(); };
+        var ac = null, scheduled = null, lastTime = null, lastAt = null, voices = [];
 
         function audio() {
-            if (!ac) { try { ac = makeContext(); } catch (e) { ac = null; } }
-            if (ac && ac.state === 'suspended' && ac.resume) { try { ac.resume(); } catch (e) { /* le geste suivant */ } }
+            if (!ac || ac.state === 'closed') { try { ac = makeContext(); } catch (e) { ac = null; } }
+            if (ac && ac.state === 'suspended' && ac.resume) {
+                try { var resumed = ac.resume(); if (resumed && resumed.catch) resumed.catch(function () {}); }
+                catch (e) { /* le geste suivant */ }
+            }
             return ac;
         }
         function silence() {
@@ -112,15 +123,15 @@
         }
 
         axis.subscribe(function (st) {
-            if (!st.metronome || !st.playing || !st.rate) { silence(); lastTime = st.time; return; }
-            var forward = st.rate > 0;
-            // Une lecture qui a SAUTÉ (un saut, la boucle, une coupe, un autre tempo) : ce qui était
-            // programmé ne vaut plus.
-            var jumped = st.reason !== 'tick' || lastTime == null
-                || (forward ? st.time < lastTime - 1e-3 : st.time > lastTime + 1e-3)
-                || (scheduled != null && (forward ? st.time > scheduled + 1e-3 : st.time < scheduled - 1e-3));
+            var at = now();
+            if (!st.metronome || !st.playing || !st.rate) { silence(); lastTime = st.time; lastAt = at; return; }
+            // Une lecture qui a SAUTÉ (un saut, la boucle, une coupe passée, un média qui l'a retenue,
+            // un autre tempo) : ce qui était programmé ne vaut plus. Le temps de l'axe se juge contre
+            // l'horloge réelle — une coupe courte ne se voit à rien d'autre.
+            var expected = lastTime == null ? null : lastTime + (at - lastAt) / 1000 * st.rate;
+            var jumped = st.reason !== 'tick' || expected == null || Math.abs(st.time - expected) > DRIFT;
             if (jumped) silence();
-            lastTime = st.time;
+            lastTime = st.time; lastAt = at;
             if (!audio()) return;
             var level = st.muted ? 0 : CLICK.gain * (st.volume == null ? 1 : st.volume);
             var due = pending(axis, st.time, st.rate, scheduled, LOOKAHEAD);

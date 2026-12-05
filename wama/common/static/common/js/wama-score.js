@@ -554,22 +554,25 @@
     }
 
     /** Les TEMPS d'une partition sur l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : `[{t, down}]`
-     *  en secondes, `down` le premier temps d'une mesure. `o.marks` : `o.pairs` sont ses REPÈRES (un
-     *  couple « ms écrit, s d'audio » par barre, `syncOf`) — chaque mesure se partage en ses temps
-     *  (`M:`), la dernière garde la longueur de la précédente. Sinon les temps du tempo ÉCRIT
-     *  (`Q:`), passés par le calage `o.pairs` s'il y en a un (`timeMap`), jusqu'à `o.endMs`. */
+     *  en secondes, `down` le premier temps d'une mesure. `o.marks` : `o.pairs` sont ses REPÈRES, un
+     *  couple « ms écrit, s d'audio » par BARRE, la dernière fermant la musique
+     *  (`score_timing.sync_from_beats`) — chaque mesure se partage en ses temps, leur nombre tiré de
+     *  sa longueur ÉCRITE (un chiffrage qui change en cours de morceau, `M:1/4` puis `M:3/4`, garde
+     *  le sien) ; rien après la dernière barre. Sinon les temps du tempo ÉCRIT (`Q:`), passés par le
+     *  calage `o.pairs` s'il y en a un (`timeMap`), jusqu'à `o.endMs`. */
     function beatsOf(abc, o) {
         o = o || {};
-        var meter = meterOf(abc), perBar = meter[0], out = [];
+        var meter = meterOf(abc), perBar = meter[0], out = [], tempo = tempoOf(abc);
+        var beatMs = (1 / meter[1]) / tempo.unit * 60000 / tempo.bpm;
         var pairs = o.pairs && o.pairs.length >= 2 ? o.pairs.slice().sort(function (a, b) { return a[0] - b[0]; }) : null;
         if (pairs && o.marks) {
-            pairs.forEach(function (p, i) {
-                var from = p[1], to = i + 1 < pairs.length ? pairs[i + 1][1] : p[1] + (p[1] - pairs[i - 1][1]);
-                for (var k = 0; k < perBar; k++) out.push({ t: from + (to - from) * k / perBar, down: k === 0 });
-            });
+            for (var i = 0; i + 1 < pairs.length; i++) {
+                var from = pairs[i][1], to = pairs[i + 1][1];
+                var count = Math.max(1, Math.round((pairs[i + 1][0] - pairs[i][0]) / beatMs) || perBar);
+                for (var k = 0; k < count; k++) out.push({ t: from + (to - from) * k / count, down: k === 0 });
+            }
         } else {
-            var tempo = tempoOf(abc), map = pairs ? timeMap(pairs) : null;
-            var beatMs = (1 / meter[1]) / tempo.unit * 60000 / tempo.bpm, end = Number(o.endMs) || 0;
+            var map = pairs ? timeMap(pairs) : null, end = Number(o.endMs) || 0;
             for (var n = 0; n * beatMs <= end + 1e-6; n++) {
                 var ms = n * beatMs;
                 out.push({ t: map ? map.toAudio(ms) : ms / 1000, down: n % perBar === 0 });

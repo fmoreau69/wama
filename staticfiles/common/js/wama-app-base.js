@@ -2104,6 +2104,7 @@
     initUrlImport: initUrlImport,
     pauseDomMedia: pauseDomMedia,
     claimAudioChannel: claimAudioChannel,
+    audioContext: audioContext,
     Speech: Speech,
     STATUS_BADGE: STATUS_BADGE,
     STATUS_LABEL: STATUS_LABEL,
