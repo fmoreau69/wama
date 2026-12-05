@@ -26,6 +26,7 @@
       "models": [
         {
           "bases": [
+            "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.NativeOutputsMixin",
             "wama.common.models.ScopedVisibility"
@@ -444,6 +445,44 @@
                 }
               },
               "name": "blur_depth_span"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.JSONField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "{}",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "dict",
+                  "imports": []
+                }
+              },
+              "name": "blur_x_span"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.JSONField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "{}",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "dict",
+                  "imports": []
+                }
+              },
+              "name": "blur_y_span"
             },
             {
               "args": [],
@@ -1343,6 +1382,7 @@
         "DOCUMENT_PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "OCR",
@@ -1379,6 +1419,7 @@
             "min_label": "",
             "name": "ocr_scanned_pages",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1410,6 +1451,7 @@
         "PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Désignation",
@@ -1452,6 +1494,7 @@
             "min_label": "",
             "name": "target_mode",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1483,6 +1526,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1520,6 +1564,7 @@
             "min_label": "",
             "name": "classes2blur",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1554,6 +1599,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1594,6 +1640,7 @@
             "min_label": "",
             "name": "sam3_prompt",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1628,6 +1675,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1663,6 +1711,7 @@
             "min_label": "",
             "name": "model_to_use",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1700,6 +1749,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1735,6 +1785,7 @@
             "min_label": "",
             "name": "precision_level",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1766,6 +1817,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1799,6 +1851,7 @@
             "min_label": "",
             "name": "detection_floor",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1830,6 +1883,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1863,6 +1917,7 @@
             "min_label": "",
             "name": "detection_decimation",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1894,6 +1949,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1927,6 +1983,7 @@
             "min_label": "",
             "name": "qualify_objects",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -1958,6 +2015,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1991,6 +2049,7 @@
             "min_label": "",
             "name": "qualify_depth",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2025,6 +2084,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2060,6 +2120,7 @@
             "min_label": "",
             "name": "depth_model",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2100,6 +2161,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2131,6 +2193,7 @@
             "min_label": "",
             "name": "blur_skip_labels",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2165,6 +2228,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2200,6 +2264,7 @@
             "min_label": "",
             "name": "detection_threshold",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2231,6 +2296,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2264,6 +2330,7 @@
             "min_label": "",
             "name": "blur_class_thresholds",
             "numeric_values": true,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2299,6 +2366,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2330,6 +2398,7 @@
             "min_label": "",
             "name": "blur_skip_colors",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2364,6 +2433,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2395,6 +2465,7 @@
             "min_label": "",
             "name": "blur_skip_sizes",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2429,6 +2500,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2460,6 +2532,7 @@
             "min_label": "0 m",
             "name": "blur_depth_span",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": true,
             "option_groups": null,
             "options_abilities": false,
@@ -2514,6 +2587,135 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item"
+            ],
+            "default": {},
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "mode",
+            "help": "Place du centre des objets dans la largeur de l'image. Les objets dont le centre est dans cette plage sur l'image où elle est réglée sont floutés, puis suivis ; sans image (fenêtre de réglages), chacun se juge à sa première image.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-left-right",
+            "inline": false,
+            "invertible": true,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Largeur floutée",
+            "max": 100,
+            "max_label": "Droite",
+            "min": 0,
+            "min_label": "Gauche",
+            "name": "blur_x_span",
+            "numeric_values": false,
+            "on_image": true,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "pills": [],
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": null,
+            "stales": [
+              "blur"
+            ],
+            "step": 1,
+            "stores_unchecked": false,
+            "type": "interval",
+            "unit": "%",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item"
+            ],
+            "default": {},
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "mode",
+            "help": "Place du centre des objets dans la hauteur de l'image, du haut vers le bas. Se combine avec la largeur : la zone est le rectangle des deux plages.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-up-down",
+            "inline": false,
+            "invertible": true,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Hauteur floutée",
+            "max": 100,
+            "max_label": "Bas",
+            "min": 0,
+            "min_label": "Haut",
+            "name": "blur_y_span",
+            "numeric_values": false,
+            "on_image": true,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "pills": [],
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": null,
+            "stales": [
+              "blur"
+            ],
+            "step": 1,
+            "stores_unchecked": false,
+            "type": "interval",
+            "unit": "%",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2560,6 +2762,7 @@
             "min_label": "",
             "name": "blur_mode",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2591,6 +2794,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2624,6 +2828,7 @@
             "min_label": "",
             "name": "blur_invert",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2655,6 +2860,7 @@
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2690,6 +2896,7 @@
             "min_label": "",
             "name": "blur_ratio",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2721,6 +2928,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2754,6 +2962,7 @@
             "min_label": "",
             "name": "rounded_edges",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2785,6 +2994,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2820,6 +3030,7 @@
             "min_label": "",
             "name": "roi_enlargement",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2851,6 +3062,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2886,6 +3098,7 @@
             "min_label": "",
             "name": "progressive_blur",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2917,6 +3130,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Interpolation",
@@ -2950,6 +3164,7 @@
             "min_label": "",
             "name": "interpolate_detections",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -2981,6 +3196,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3014,6 +3230,7 @@
             "min_label": "",
             "name": "max_interpolation_frames",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -3048,6 +3265,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3081,6 +3299,7 @@
             "min_label": "",
             "name": "max_extrapolation_frames",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -3112,6 +3331,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Segmentation",
@@ -3145,6 +3365,7 @@
             "min_label": "",
             "name": "use_segmentation",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -3176,6 +3397,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3211,6 +3433,7 @@
             "min_label": "",
             "name": "output_format",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": [
               [
@@ -3316,6 +3539,7 @@
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3364,6 +3588,7 @@
             "min_label": "",
             "name": "output_quality",
             "numeric_values": false,
+            "on_image": false,
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
@@ -3682,6 +3907,8 @@
             "blur_skip_colors",
             "blur_skip_sizes",
             "blur_depth_span",
+            "blur_x_span",
+            "blur_y_span",
             "blur_mode",
             "blur_invert",
             "blur_ratio",
@@ -3860,6 +4087,8 @@
           "blur_skip_colors",
           "blur_skip_sizes",
           "blur_depth_span",
+          "blur_x_span",
+          "blur_y_span",
           "blur_mode",
           "blur_invert",
           "blur_ratio",
@@ -3883,7 +4112,7 @@
           },
           {
             "brick": "object_list",
-            "h": 9,
+            "h": 5,
             "id": "objects",
             "options": {},
             "w": 3,
@@ -3913,12 +4142,17 @@
           },
           {
             "brick": "object_tracking",
-            "h": 5,
+            "h": 4,
             "id": "tracking",
-            "options": {},
+            "options": {
+              "notice": {
+                "setting": "blur_invert",
+                "text": "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer sa zone (✕)."
+              }
+            },
             "w": 3,
             "x": 9,
-            "y": 19,
+            "y": 5,
             "zone": "grid"
           },
           {
@@ -3978,6 +4212,8 @@
           "blur_skip_colors",
           "blur_skip_sizes",
           "blur_depth_span",
+          "blur_x_span",
+          "blur_y_span",
           "blur_mode",
           "blur_invert",
           "blur_ratio",
@@ -4022,7 +4258,7 @@
           },
           {
             "brick": "object_list",
-            "h": 9,
+            "h": 5,
             "id": "objects",
             "options": {},
             "w": 3,
@@ -4052,12 +4288,17 @@
           },
           {
             "brick": "object_tracking",
-            "h": 5,
+            "h": 4,
             "id": "tracking",
-            "options": {},
+            "options": {
+              "notice": {
+                "setting": "blur_invert",
+                "text": "« Inverser » est activé : l'objet ajouté RESTERA NET. Pour flouter un objet net, retirer sa zone (✕), sur toute la séquence."
+              }
+            },
             "w": 3,
             "x": 9,
-            "y": 19,
+            "y": 5,
             "zone": "grid"
           },
           {
@@ -4098,6 +4339,8 @@
             "blur_skip_colors": "multiselect — Décocher une couleur laisse net les objets de cette couleur. (défaut : [])",
             "blur_skip_labels": "multiselect — Ce que la détection a trouvé sur ce média. Décocher ce qu'on veut laisser net : seul le floutage est refait, sans redétecter. (défaut : [])",
             "blur_skip_sizes": "multiselect — small : moins de 1 % de l'image ; large : au moins 10 %. (défaut : [])",
+            "blur_x_span": "interval — Place du centre des objets dans la largeur de l'image. Les objets dont le centre est dans cette plage sur l'image où elle est réglée sont floutés, puis suivis ; sans image (fenêtre de réglages), chacun se juge à sa première image. [0–100%] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout (défaut : {})",
+            "blur_y_span": "interval — Place du centre des objets dans la hauteur de l'image, du haut vers le bas. Se combine avec la largeur : la zone est le rectangle des deux plages. [0–100%] — valeur {\"low\": n, \"high\": n}, \"outside\": true pour garder ce qui est hors de la plage ; {} : tout (défaut : {})",
             "classes2blur": "multiselect — Visages, plaques, véhicules, objets courants : tapez un nom, ou dépliez la liste. (n'agit que si target_mode = \"classes\") (défaut : ['face'])",
             "depth_model": "select — Modèle de profondeur (n'agit que si qualify_depth = true) (défaut : 'auto')",
             "detection_decimation": "number — Une image analysée sur N d'une vidéo (1 : toutes). 0 : automatique — chaque modèle sa cadence (LocateAnything : une image par seconde ; YOLO, SAM3 : toutes). Les images sautées sont déduites des images analysées voisines. [0–250] (défaut : 0)",
