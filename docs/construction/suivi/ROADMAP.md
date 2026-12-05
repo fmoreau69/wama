@@ -10468,6 +10468,7 @@ trouvée : mesure locale).
 | coloriser une photo en noir et blanc | modèle à chercher (rôle `scout`) | — |
 | panoramas, motifs qui se répètent sans raccord | Diffusers | — |
 | ralenti, accéléré | RIFE ; à défaut le filtre `minterpolate` de ffmpeg | §7 (phase 10) |
+| étirer un son en durée ou en TEMPO (110 → 120 bpm), le caler mesure par mesure sur un autre | filtre `rubberband` de ffmpeg (présent dans WSL), hauteur gardée ; volontaire, jamais d'office | `ROUTE` §10.7 (consigne de tempo, 2026-12-05) |
 | stabiliser une vidéo | filtres `vidstab` de ffmpeg | `ROUTE` §10.7.6 |
 | couleurs : réglages, LUT | filtres `lut3d`, `colorbalance` de ffmpeg | `ROUTE` §10.7.6 |
 | transitions, fond vert, incrustation | filtres `xfade`, `chromakey` de ffmpeg | `STUDIO_VISION` |

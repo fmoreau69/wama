@@ -9887,6 +9887,36 @@ logique »*).
     une vue de l'AXE, pas d'un lecteur, donc un bouton sur tout transport. Ses temps viennent de ce que WAMA
     sait déjà : la métrique d'une partition ou d'un MIDI, sinon la grille des temps joués d'un audio
     (`audio_rhythm` : `beat_ranks`, `beat_period`). Rien n'est construit.
+  - ⏳ **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
+    2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
+    commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement
+    précis. Par exemple, un morceau à 110 bpm, on voudrait le faire passer à 120 bpm. J'aimerais aussi
+    pouvoir le faire juste en lecture avec l'ajout du métronome. ça doit être ajouté de manière globale
+    dans le transport »* ; et : *« pas d'étirement du tout, ou alors un étirement volontaire, pas
+    automatique »*). Deux faces d'une même consigne :
+    - **En LECTURE** (rien n'est écrit) : quand l'axe connaît le tempo de ce qu'il joue — la piste
+      `measures` d'un audio analysé (un tempo par mesure, `sheetsage2_backend._measures`), le `Q:`
+      d'une partition, la grille des temps d'un audio (`audio_rhythm`) —, le transport dit la
+      vitesse AUSSI en bpm et la règle par une consigne de tempo (vitesse = consigne ÷ tempo du
+      morceau). Les touches `,` et `.` (aujourd'hui `step_back` / `step_forward`, un pas de la
+      cadence la plus fine déclarée à l'axe : l'image d'une vidéo) prennent le TEMPS musical quand
+      l'axe porte des temps — l'image pour la vidéo, le temps pour la musique, la règle déjà posée
+      par `axis.cadence`. Le métronome (ligne ci-dessus) bat à la consigne.
+      ⚠ Mesuré le 2026-12-05 : un `<audio>` garde sa hauteur quand sa vitesse change
+      (`preservesPitch`), mais le mixage en direct (`wama-stem-mix.js:236`, `AudioBufferSource`) et
+      la lecture arrière (`wama-reverse-audio.js:107`) changent la hauteur avec la vitesse.
+    - **En RENDU** (un fichier écrit) : une FONCTION du catalogue, déclarée une fois, que toute card
+      porte comme sous-process VOLONTAIRE (`ROADMAP §34.4` point 2, `§10.7.15`) — consigne en durée
+      (« 315,2 s »), en rapport (« ×1,03 »), en tempo (« 110 → 120 bpm »), ou CALÉE mesure par
+      mesure sur un autre morceau (les mesures du cover sur celles de l'original : un rapport par
+      passage, l'image clé de `§10.7.15`). Rendu par le filtre `rubberband` de ffmpeg (présent dans
+      le ffmpeg de WSL, mesuré le 2026-12-05, aucune librairie neuve ; `atempo` en repli), hauteur gardée. Le
+      rendu brut reste une VERSION de la card. Jamais appliqué d'office.
+    Mesure qui l'a motivée (2026-12-05, lecture seule, 18 covers rendus) : YuE2 ne reçoit AUCUNE
+    durée (sa requête n'a pas ce champ, `vendor/yue/src/yue2/pipeline.py:225`) ; la partition extraite
+    écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas
+    seulement au début et à la fin (alignement par l'harmonie : l'intro sautée sur un morceau, la fin
+    allongée sur un autre, des écarts de ±3 à ±10 s au milieu sur la plupart). Rien n'est construit.
   - **La piste principale d'un FICHIER** : un producteur la déclare (`Track.main`, une par nature
     — les plans d'une vidéo, les parties d'un morceau) ; la face de l'aperçu qui montre un média
     porte ses pistes et sa principale (`media_marks.face_marks`, `marks` de la réponse de
