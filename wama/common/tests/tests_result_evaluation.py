@@ -244,7 +244,7 @@ class BatchComparisonTest(_WitnessSurface):
         self.assertFalse(evaluation.batch_evaluation(SURFACE, [good, bad, other])['comparable'],
                          'different references: ranking them would compare different corpora')
 
-    def _relaunch(self, item, prompt, conditions=None, **settings):
+    def _relaunch(self, item, prompt, conditions=None, carried=False, **settings):
         """One more pass of the witness card: its result, its measure, its revision — as the skeleton does."""
         from unittest import mock
 
@@ -254,8 +254,10 @@ class BatchComparisonTest(_WitnessSurface):
             setattr(item, name, value)
         item.save()
         with mock.patch('wama.common.services.revisions._conditions', return_value=conditions):
+            measures = evaluation.measured(evaluation.evaluate(SURFACE, item))
             record_revision(SURFACE, item, output_fields=['prompt'], working=True, settings=settings,
-                            measures=evaluation.measured(evaluation.evaluate(SURFACE, item)))
+                            measures={k: {**m, 'carried': True} for k, m in measures.items()} if carried
+                            else measures)
 
     def _spread_of(self, items):
         return evaluation.batch_evaluation(SURFACE, items)['models'][0]['spread']
@@ -277,6 +279,10 @@ class BatchComparisonTest(_WitnessSurface):
         self._relaunch(item, 'a b c d', {'hardware': 'B'}, duration=10)
         self.assertEqual({'passes': 3, 'low': 0.0, 'high': 50.0, 'deviation': 25.0, 'same_conditions': False},
                          self._spread_of([item]))
+
+        # The same result measured again (only a summary was replayed): no pass of the model.
+        self._relaunch(item, 'a b c d', here, carried=True, duration=10)
+        self.assertEqual(3, self._spread_of([item])['passes'])
 
         # A card of the same configuration that ran once: the corpus was measured once.
         once = self._item('a b c d')

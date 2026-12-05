@@ -62,6 +62,11 @@ class RestoreField(migrations.AddField):
     def database_forwards(self, app_label, schema_editor, from_state, to_state):
         model = to_state.apps.get_model(app_label, self.model_name)
         if self.allow_migrate_model(schema_editor.connection.alias, model):
+            field = model._meta.get_field(self.name)
+            kind = field.db_type(schema_editor.connection) if field.column else None
+            if kind:            # il a pu changer de type en revenant ; sans effet sur une colonne qui l'a déjà
+                table, column = map(schema_editor.quote_name, (model._meta.db_table, field.column))
+                schema_editor.execute(f'ALTER TABLE {table} ALTER COLUMN {column} TYPE {kind} USING {column}::{kind}')
             _alter(schema_editor, model, self.name, to_free=False)
 
     def database_backwards(self, app_label, schema_editor, from_state, to_state):

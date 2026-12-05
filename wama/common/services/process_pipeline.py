@@ -1556,9 +1556,10 @@ class AppPipeline:
             return False
         return key not in {spec.key for spec in self.steps_to_run(item, model_key)}
 
-    def steps_to_run(self, item, model_key=None, only: str | None = None) -> list:
+    def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False) -> list:
         """Les process qu'un lancement joue, dans l'ordre : ceux qui ne sont pas à jour, et tout
-        leur aval. Tous à jour → tous (l'utilisateur redemande un résultat).
+        leur aval. Tous à jour → tous (l'utilisateur redemande un résultat) ; `again` : tous, à jour ou
+        non (le passage d'une répétition).
 
         `only` (P5, ▶ par process) : CE process, qu'il soit à jour ou non, précédé des seuls
         amonts qui ne le sont plus (de proche en proche) — jamais son aval, qui se périmera de
@@ -1589,7 +1590,7 @@ class AppPipeline:
                 needed.add(key)
                 pending.extend(self.read_upstreams(by_key[key], item))
             return [spec for spec in steps if spec.key in needed]
-        if all(spec.key in fresh or spec.key in held for spec in steps):
+        if again or all(spec.key in fresh or spec.key in held for spec in steps):
             return steps
         todo = {spec.key for spec in steps if spec.key not in held
                 and (spec.key not in fresh or process_runs.output_lost(fresh[spec.key]))}

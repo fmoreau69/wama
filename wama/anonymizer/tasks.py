@@ -147,8 +147,9 @@ def process_single_media(self, media_id, force_individual=False, process=None):
     (`run_item_task`, marche P6 du 2026-10-03) : garde de redélivrance après crash, ingestion
     d'une source distante, statuts canoniques, durée max, chrono, ETA, console, notifications,
     ligne d'exécution, révision. L'app ne garde que ses GLUS (`_detect`, `_blur`, `_output`) et
-    ce qui lui est propre : le verrou de dédoublonnage (deux tâches pour un même média) et l'arrêt demandé par
-    l'utilisateur.
+    l'arrêt demandé par l'utilisateur. Deux tâches pour un même média : la règle commune (`begin_processing`
+    refuse ou remplace, `LaunchSuperseded` se retire) ; le verrou propre à l'app est retiré (R289,
+    2026-12-05) : il sautait une relance partie avant la fin de la tâche d'avant, la card restant « en cours ».
 
     Depuis le 2026-09-27 un média NAÎT avec les réglages de son auteur (brique `user_settings`,
     `ROADMAP §23.2quater`) : la tâche ne lit plus que ses colonnes.
@@ -161,66 +162,48 @@ def process_single_media(self, media_id, force_individual=False, process=None):
     from wama.common.utils.task_skeleton import run_item_task
     from .function_specs import PIPELINE
 
-    # Dedup: check if another task already owns this media
-    owner_key = f"anon_task_owner:media:{media_id}"
-    current_owner = cache.get(owner_key)
-    my_task_id = self.request.id
+    # Vérifie si un stop a été demandé (avant tout traitement).
+    user_id = Media.objects.filter(pk=media_id).values_list('user_id', flat=True).first()
+    if user_id is not None and cache.get(f"stop_process_{user_id}", False):
+        cache.delete(f"stop_process_{user_id}")
+        return {"stopped": media_id}
 
-    if current_owner and current_owner != my_task_id:
-        logger.info(f"[Dedup] Skipping media {media_id}: already owned by task {current_owner}")
-        return {"skipped": True, "media_id": media_id, "reason": "duplicate"}
-
-    # Claim ownership
-    cache.set(owner_key, my_task_id, timeout=7200)
-    cache.set(f"anon_lock:media:{media_id}", True, timeout=7200)
-
-    try:
-        # Vérifie si un stop a été demandé (avant tout traitement).
-        user_id = Media.objects.filter(pk=media_id).values_list('user_id', flat=True).first()
-        if user_id is not None and cache.get(f"stop_process_{user_id}", False):
-            cache.delete(f"stop_process_{user_id}")
-            return {"stopped": media_id}
-
-        # « En cours » est posé par TOUS les lanceurs (`begin_processing`), y compris celui de
-        # la file entière (`item_views.start_queue`) : la tâche ne bascule rien avant la garde
-        # anti-re-livraison du squelette — sans quoi un message re-livré PÉRIMÉ remettait en
-        # cours, pour toujours, un média terminé (2026-10-03).
-        # La card porte un PIPELINE de trois process (`function_specs.PIPELINE`) : `detect`
-        # (`_detect`, les détections du média), `blur` (`_blur`, le floutage depuis elles) puis
-        # `output` (`_output`, format et qualité). Un lancement ne rejoue que ce qui n'est plus à
-        # jour : changer l'intensité du flou ne redétecte pas, changer le format ne re-floute
-        # pas. La sortie repart du fichier que le floutage a laissé : s'il n'est plus là, le
-        # floutage rejoue (un document de détections disparu, lui, se voit à sa ligne).
-        known = Media.objects.filter(pk=media_id).first()
-        if known is not None:
-            forget_lost_generation(known, 'output_file', 'blur')
-            # Une description qui demande des attributs active la qualification AVANT que le
-            # lancement ne choisisse ses étapes (2026-11-25) — comprise ici si la détection va
-            # jouer et qu'elle ne l'a jamais été : un texte libre qualifie dès le premier ▶.
-            # Jamais bloquant.
-            try:
-                plan = None
-                if (known.target_mode == 'description'
-                        and not (known.sam3_prompt_processed or '').strip()
-                        and 'detect' in [spec.key for spec in
-                                         PIPELINE.steps_to_run(known, only=process)]):
-                    plan = understood_plan(known, understand_description(known, known.user))
-                switch_requested_qualification(known, plan)
-            except Exception:
-                logger.warning("[anonymizer] média %s : qualification demandée non lue",
-                               media_id, exc_info=True)
-        run_item_task(self, app_id='anonymizer', model=Media, item_id=media_id,
-                      pipeline=PIPELINE,
-                      processes={'detect': _detect, 'qualify': _qualify, 'blur': _blur,
-                                 'output': _output,
-                                 'ocr': _ocr, 'detect_text': _detect_personal_data,
-                                 'occult_text': _occult_text},
-                      notify_label='Anonymizer', only=process,
-                      progress_fn=lambda item, pct, msg: set_media_progress(item.pk, pct))
-    finally:
-        # Release dedup locks — succès, échec, arrêt : dans tous les cas.
-        cache.delete(f"anon_lock:media:{media_id}")
-        cache.delete(f"anon_task_owner:media:{media_id}")
+    # « En cours » est posé par TOUS les lanceurs (`begin_processing`), y compris celui de
+    # la file entière (`item_views.start_queue`) : la tâche ne bascule rien avant la garde
+    # anti-re-livraison du squelette — sans quoi un message re-livré PÉRIMÉ remettait en
+    # cours, pour toujours, un média terminé (2026-10-03).
+    # La card porte un PIPELINE de trois process (`function_specs.PIPELINE`) : `detect`
+    # (`_detect`, les détections du média), `blur` (`_blur`, le floutage depuis elles) puis
+    # `output` (`_output`, format et qualité). Un lancement ne rejoue que ce qui n'est plus à
+    # jour : changer l'intensité du flou ne redétecte pas, changer le format ne re-floute
+    # pas. La sortie repart du fichier que le floutage a laissé : s'il n'est plus là, le
+    # floutage rejoue (un document de détections disparu, lui, se voit à sa ligne).
+    known = Media.objects.filter(pk=media_id).first()
+    if known is not None:
+        forget_lost_generation(known, 'output_file', 'blur')
+        # Une description qui demande des attributs active la qualification AVANT que le
+        # lancement ne choisisse ses étapes (2026-11-25) — comprise ici si la détection va
+        # jouer et qu'elle ne l'a jamais été : un texte libre qualifie dès le premier ▶.
+        # Jamais bloquant.
+        try:
+            plan = None
+            if (known.target_mode == 'description'
+                    and not (known.sam3_prompt_processed or '').strip()
+                    and 'detect' in [spec.key for spec in
+                                     PIPELINE.steps_to_run(known, only=process)]):
+                plan = understood_plan(known, understand_description(known, known.user))
+            switch_requested_qualification(known, plan)
+        except Exception:
+            logger.warning("[anonymizer] média %s : qualification demandée non lue",
+                           media_id, exc_info=True)
+    run_item_task(self, app_id='anonymizer', model=Media, item_id=media_id,
+                  pipeline=PIPELINE,
+                  processes={'detect': _detect, 'qualify': _qualify, 'blur': _blur,
+                             'output': _output,
+                             'ocr': _ocr, 'detect_text': _detect_personal_data,
+                             'occult_text': _occult_text},
+                  notify_label='Anonymizer', only=process,
+                  progress_fn=lambda item, pct, msg: set_media_progress(item.pk, pct))
     return {"processed": media_id}
 
 

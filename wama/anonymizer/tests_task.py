@@ -597,7 +597,7 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         detected.assert_not_called()
         self.assertEqual(('SUCCESS', 'the-relaunch'), (self.media.status, self.media.task_id))
 
-    def test_a_failure_is_stated_on_the_media_and_the_locks_are_released(self):
+    def test_a_failure_is_stated_on_the_media(self):
         def broken(**kwargs):
             raise RuntimeError('the detector crashed')
         outcome, _ = self._run(broken)
@@ -607,16 +607,6 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         # (`process_runs.plan`, 2026-10-05) — jamais « réussi » sous un process en échec.
         self.assertEqual({'detect': 'FAILURE', 'blur': 'PENDING', 'output': 'PENDING'},
                          self._states())
-        self.assertIsNone(cache.get(f'anon_task_owner:media:{self.media.pk}'))
-        self.assertIsNone(cache.get(f'anon_lock:media:{self.media.pk}'))
-
-    def test_a_media_owned_by_another_task_is_skipped(self):
-        cache.set(f'anon_task_owner:media:{self.media.pk}', 'another-task', timeout=60)
-        outcome, detected = self._run()
-        self.assertEqual('duplicate', outcome['reason'])
-        detected.assert_not_called()
-        self.assertEqual('PENDING', self.media.status)
-        self.assertEqual('another-task', cache.get(f'anon_task_owner:media:{self.media.pk}'))
 
     def test_a_stop_asked_by_the_user_is_honoured_before_any_processing(self):
         tasks.stop_process(self.user.id)
@@ -624,7 +614,6 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         self.assertEqual({'stopped': self.media.pk}, outcome)
         detected.assert_not_called()
         self.assertEqual('PENDING', self.media.status)
-        self.assertIsNone(cache.get(f'anon_task_owner:media:{self.media.pk}'))
 
     def test_a_media_without_file_fails_and_says_why(self):
         Media.objects.filter(pk=self.media.pk).update(file='')
