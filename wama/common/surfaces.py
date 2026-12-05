@@ -1387,7 +1387,9 @@ register_brick(UIBrick(
                 "lecture en boucle (2026-11-26, `loop: false` la retire) — de la SÉLECTION de "
                 "l'axe (les segments choisis sur une vue), sinon de tout l'axe ; et le MÉTRONOME "
                 "(2026-12-05, `metronome: false` le retire) — les temps que l'axe connaît (la grille "
-                "d'une partition), sinon un tempo réglé, au champ ou en tapant le rythme. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
+                "d'une partition), sinon un tempo réglé, au champ ou en tapant le rythme ; avec lui "
+                "la CONSIGNE DE TEMPO (2026-12-05) — la vitesse réglée en bpm au clavier, en "
+                "proportion ou tenue à chaque mesure. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
                 "§5bis`) ; il dit si le média est périmé par une modification et le recharge quand "
                 "le process qui le produit a été rejoué.",
     script='common/js/surfaces/brick-media-transport.js',
@@ -1428,6 +1430,16 @@ register_brick(UIBrick(
                # Le MÉTRONOME (2026-12-05) : dit par son caractère, la place de M change d'un clavier à l'autre.
                Shortcut(('Shift+m',), 'métronome : les temps de la partition, sinon le tempo réglé',
                         'page', targets=('[data-transport="metronome"]',), names=('metronome',)),
+               # La CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
+               # contrôle du tempo », proposition A) : par leur position, la même en AZERTY et QWERTY.
+               Shortcut(('KeyU', 'KeyO'), 'tempo −1 / +1 bpm (−1 / +1 % de vitesse sans tempo connu)',
+                        'page', names=('tempo_down', 'tempo_up')),
+               Shortcut(('Shift+KeyU', 'Shift+KeyO'), 'tempo −5 / +5 bpm (−5 / +5 % sans tempo connu)',
+                        'page', names=('tempo_down_more', 'tempo_up_more')),
+               Shortcut(('KeyI', 'Alt+KeyI'), "retour au tempo d'origine (×1) / consigne en proportion "
+                        'ou tempo fixe à chaque mesure', 'page', names=('tempo_reset', 'tempo_mode')),
+               Shortcut(('KeyT',), 'taper le tempo, comme le bouton « Tap »', 'page',
+                        targets=('[data-transport="tap"]',), names=('tap_tempo',)),
                Shortcut(('Enter',), 'aller au temps tapé', 'field', option='goto'),
                Shortcut(('Escape',), 'rendre le clavier au transport', 'field', option='goto'))))
 

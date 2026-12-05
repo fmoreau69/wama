@@ -60,6 +60,7 @@
  *   axis.setCut([[20, 31]]);                       // la COUPE : des plages que la lecture saute
  *   axis.setBeats([{t: 0.8, down: true}, …], 'partition'); axis.beats(10, 12);   // les TEMPS
  *   axis.setTempo({bpm: 96, perBar: 3}); axis.toggleMetronome();   // MÉTRONOME (Maj+M)
+ *   axis.nudgeTempo(+1); axis.tempoTarget();       // CONSIGNE DE TEMPO (U/O, Maj ±5, I, Alt+I : mesure)
  *   axis.setBeats(grille, 'A', 'vue-a', true); axis.measures('vue-b');   // les MESURES de ce qu'on entend
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
@@ -125,11 +126,27 @@
         // Le MÉTRONOME (2026-12-05) : Maj+M, dit par son CARACTÈRE — la place de M change entre
         // AZERTY et QWERTY, et `KeyM` est la virgule d'un clavier AZERTY.
         'Shift+m': 'metronome',
+        // La CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le contrôle du
+        // tempo », proposition A) : U / O un bpm (1 % sans tempo connu), Maj cinq, I le tempo
+        // d'origine, Alt+I la proportion ou le tempo fixe à chaque mesure, T taper le tempo. Dites
+        // par leur POSITION : U, I, O et T sont à la même place en AZERTY et en QWERTY.
+        'KeyU': 'tempo_down', 'KeyO': 'tempo_up',
+        'Shift+KeyU': 'tempo_down_more', 'Shift+KeyO': 'tempo_up_more',
+        'KeyI': 'tempo_reset', 'Alt+KeyI': 'tempo_mode',
+        'KeyT': 'tap_tempo',
     };
     /** Le tempo d'un axe sans grille de temps (2026-12-05, décision de Fabien : « Tempo réglable »)
      *  et ses bornes : celles d'un métronome mécanique, et les mesures qu'on écrit. */
     var DEFAULT_TEMPO = { bpm: 120, perBar: 4 };
     var TEMPO_BOUNDS = { bpm: [20, 300], perBar: [1, 12] };
+    /** Les vitesses qu'une CONSIGNE DE TEMPO peut demander : au-delà, les médias se taisent
+     *  (`MEDIA_MAX_RATE`) ; en deçà d'un quart, on n'écoute plus un morceau, on l'épelle. */
+    var TEMPO_SPEED = [0.25, MEDIA_MAX_RATE];
+    /** Les deux façons de tenir une consigne (2026-12-05, décision de Fabien : « a par défaut et b
+     *  en option ») : `ratio`, une vitesse fixe (consigne = tempo d'origine × vitesse — un morceau
+     *  joué en direct garde ses respirations) ; `bar`, le tempo de la consigne à CHAQUE mesure (la
+     *  vitesse change à chaque barre pour que toutes durent ce que la consigne demande). */
+    var TEMPO_MODES = ['ratio', 'bar'];
     /** Le temps d'une image (ms) : le budget d'un avis. Pas l'écart mesuré entre deux battements,
      *  qui contient déjà le temps passé chez les abonnés — un abonné lent n'y paraîtrait jamais lent. */
     var FRAME_MS = 1000 / 60;
@@ -194,6 +211,65 @@
         /** La grille qui vaut : la DERNIÈRE posée de celles qui restent — chaque vue pose la sienne
          *  sous sa clé (deux partitions comparées sur un même axe), en retirer une rend la précédente. */
         function activeGrid() { return grids.length ? grids[grids.length - 1] : null; }
+        /** La CONSIGNE DE TEMPO (2026-12-05, `ROUTE §10.7`) : le mode (`TEMPO_MODES`), la consigne
+         *  tenue en mode `bar` (`heldTempo`, bpm ; null : aucune), la mesure où elle a été posée la
+         *  dernière fois (`heldBar`), et le tempo réglé DONNÉ (`tempoGiven` : au champ, en tapant — les 120 bpm
+         *  d'un axe neuf ne disent rien du morceau). `bars` : les mesures entendues, relues quand
+         *  une grille change. */
+        var tempoMode = 'ratio', heldTempo = null, heldBar = null, tempoGiven = false, bars;
+        /** Le premier rang de `list` (`{t}` dans l'ordre) dont le temps dépasse `t`. */
+        function after(list, t) {
+            var a = 0, b = list.length;
+            while (a < b) { var m = (a + b) >> 1; if ((list[m].t != null ? list[m].t : list[m]) <= t) a = m + 1; else b = m; }
+            return a;
+        }
+        /** Le tempo LOCAL du média autour de `t` (bpm) : l'écart médian des temps de la grille qui
+         *  l'entourent, quatre de chaque côté — un morceau joué en direct bouge, la médiane ne suit
+         *  pas un temps manqué ; sans grille, le tempo réglé s'il a été donné ; null sinon. */
+        function localTempo(t) {
+            var grid = grids.length ? activeGrid().beats : null;
+            if (grid && grid.length > 1) {
+                var k = after(grid, t), gaps = [];
+                for (var i = Math.max(1, k - 4); i <= Math.min(grid.length - 1, k + 4); i++) {
+                    var gap = grid[i].t - grid[i - 1].t;
+                    if (gap > 0) gaps.push(gap);
+                }
+                if (gaps.length) {
+                    gaps.sort(function (x, y) { return x - y; });
+                    return 60 / gaps[gaps.length >> 1];
+                }
+            }
+            return tempoGiven ? tempo.bpm : null;
+        }
+        /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo (ses temps sur
+         *  sa durée) ; avant la première barre ou après la dernière, le tempo local et le rang -1. */
+        function barAt(t) {
+            if (bars === undefined) bars = axis.measures();
+            var times = bars ? bars.times : [], k = after(times, t) - 1;
+            if (k >= 0 && k < times.length - 1) {
+                var span = times[k + 1] - times[k];
+                var n = beatsBetween(times[k], times[k + 1]).filter(function (b) { return b.t < times[k + 1] - 1e-6; }).length;
+                if (span > 0) return { rank: k, bpm: 60 * (n || tempo.perBar) / span };
+            }
+            return { rank: -1, bpm: localTempo(t) };
+        }
+        /** Une vitesse demandée par la consigne : au dix-millième, dans `TEMPO_SPEED`. */
+        function tempoSpeed(r) { return clamp(Math.round(r * 10000) / 10000, TEMPO_SPEED[0], TEMPO_SPEED[1]); }
+        /** Le mode `bar` TIENT sa consigne : entrée dans une autre mesure (ou `force` : la consigne,
+         *  le mode, le temps ou la grille viennent de changer), la vitesse devient celle qui la joue
+         *  au tempo demandé. Une vitesse réglée à la main vaut jusqu'à la barre suivante. */
+        function holdBar(force) {
+            if (tempoMode !== 'bar' || heldTempo == null || s.shuttling) return;
+            var bar = barAt(s.time);
+            if (!force && bar.rank === heldBar) return;
+            heldBar = bar.rank;
+            if (!bar.bpm) return;
+            var r = tempoSpeed(heldTempo / bar.bpm);
+            if (Math.abs(r - s.speed) < 1e-4) return;
+            s.speed = r;
+            if (s.rate > 0) { s.rate = r; rateToFollowers(); }
+            notify('rate');
+        }
 
         function snapshot(reason) {
             return { time: s.time, duration: s.duration, playing: s.playing, rate: s.rate,
@@ -464,6 +540,8 @@
                 var to = looped(s.time, s.rate > 0);
                 if (to != null) { s.time = to; skipHidden(); }
             }
+            // La consigne de tempo, tenue à chaque mesure (mode `bar`) : à la barre, la vitesse change.
+            holdBar(false);
             // Le bord se juge dans le SENS de la lecture : le premier battement peut arriver avec un
             // écart nul (l'instant d'une image précède parfois celui du lancement), et une lecture
             // partie de 0 s'arrêtait — tant qu'un média jouait, il le cachait en donnant son temps.
@@ -632,7 +710,9 @@
                 var label = String(from || 'grille'), key = String(owner || label);
                 grids = grids.filter(function (g) { return g.owner !== key; });
                 if (kept.length) grids.push({ owner: key, from: label, beats: kept, heard: !!heard });
+                bars = undefined;
                 notify('beats');
+                holdBar(true);
             },
             /** Les MESURES de ce qu'on ENTEND (2026-12-05, « calé mesure par mesure » en lecture,
              *  `ROUTE §10.7`) : les premiers temps de la dernière grille posée comme CALÉE sur le
@@ -656,9 +736,61 @@
             setTempo: function (t) {
                 t = t || {};
                 var bpm = Number(t.bpm), per = Math.round(Number(t.perBar));
-                if (isFinite(bpm) && bpm > 0) tempo.bpm = clamp(bpm, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+                if (isFinite(bpm) && bpm > 0) {
+                    tempo.bpm = clamp(bpm, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+                    tempoGiven = true;            // le tempo du morceau, désormais CONNU
+                }
                 if (isFinite(per) && per > 0) tempo.perBar = clamp(per, TEMPO_BOUNDS.perBar[0], TEMPO_BOUNDS.perBar[1]);
                 notify('beats');
+                holdBar(true);
+            },
+
+            /** La CONSIGNE DE TEMPO (2026-12-05, décision de Fabien, `ROUTE §10.7`) : la vitesse de
+             *  lecture réglée par un tempo, quand on connaît celui du morceau (une grille de temps, ou
+             *  le tempo réglé qu'on a donné). `{bpm, source, mode, speed}` : la consigne entendue
+             *  (bpm, au dixième ; null sans tempo connu), le tempo d'origine LOCAL (au temps de
+             *  l'axe), le mode (`TEMPO_MODES`) et la vitesse choisie. En `ratio`, la consigne est le
+             *  tempo d'origine × la vitesse ; en `bar`, celle qu'on a posée. */
+            tempoTarget: function () {
+                var source = localTempo(s.time), round = function (v) { return Math.round(v * 10) / 10; };
+                var bpm = (tempoMode === 'bar' && heldTempo != null) ? heldTempo : (source ? round(source * s.speed) : null);
+                return { bpm: bpm, source: source ? round(source) : null, mode: tempoMode, speed: s.speed };
+            },
+            /** U / O (±1) et Maj (±5) : la consigne bouge de `d` bpm — en `ratio` par la vitesse
+             *  (qui garde le choix de chacun : la lecture en cours, le shuttle retenu) ; en `bar`, la
+             *  consigne tenue. Sans tempo connu, `d` POUR CENT de vitesse. */
+            nudgeTempo: function (d) {
+                d = Number(d) || 0;
+                if (!d) return;
+                var source = localTempo(s.time);
+                if (tempoMode === 'bar' && source) {
+                    var from = heldTempo != null ? heldTempo : source * s.speed;
+                    heldTempo = clamp(Math.round((from + d) * 10) / 10, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+                    holdBar(true);
+                    notify('tempo');
+                    return;
+                }
+                axis.setSpeed(tempoSpeed(source ? (source * s.speed + d) / source : s.speed + d / 100));
+            },
+            /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue. */
+            resetTempo: function () {
+                heldTempo = null; heldBar = null;
+                axis.setSpeed(1);
+                notify('tempo');
+            },
+            /** Alt+I : la proportion ↔ le tempo fixe à chaque mesure. Passer en `bar` garde la
+             *  consigne qu'on entend ; revenir en `ratio` garde la vitesse du moment. */
+            tempoMode: function () { return tempoMode; },
+            setTempoMode: function (m) {
+                m = TEMPO_MODES.indexOf(m) >= 0 ? m : TEMPO_MODES[0];
+                if (m === tempoMode) return;
+                heldTempo = m === 'bar' ? axis.tempoTarget().bpm : null;
+                tempoMode = m; heldBar = null;
+                holdBar(true);
+                notify('tempo');
+            },
+            toggleTempoMode: function () {
+                axis.setTempoMode(TEMPO_MODES[(TEMPO_MODES.indexOf(tempoMode) + 1) % TEMPO_MODES.length]);
             },
             metronome: function () { return metronomeOn; },
             setMetronome: function (on) {
@@ -707,6 +839,7 @@
             seek: function (t, reason) {
                 s.time = clamp(Number(t) || 0, 0, end());
                 placed();
+                holdBar(true);            // posé dans une autre mesure : sa vitesse, tout de suite
                 last = now();
                 if (s.playing) followers.forEach(function (f) { place(f); follow(f, null); });
                 else settleAll();
@@ -962,6 +1095,15 @@
                         case 'stop': if (o.shuttle) { o.shuttle.stop(); return true; } return false;
                         case 'loop': axis.toggleLoop(); return true;
                         case 'metronome': axis.toggleMetronome(); return true;
+                        case 'tempo_down': axis.nudgeTempo(-1); return true;
+                        case 'tempo_up': axis.nudgeTempo(1); return true;
+                        case 'tempo_down_more': axis.nudgeTempo(-5); return true;
+                        case 'tempo_up_more': axis.nudgeTempo(5); return true;
+                        case 'tempo_reset': axis.resetTempo(); return true;
+                        case 'tempo_mode': axis.toggleTempoMode(); return true;
+                        // Taper le tempo : la MÊME suite de frappes que le bouton « Tap » (`o.tap`,
+                        // que le transport donne avec son métronome) — sans elle, la touche n'est à personne.
+                        case 'tap_tempo': if (o.tap) { o.tap(); return true; } return false;
                         default: return false;
                     }
                 }
@@ -992,5 +1134,6 @@
         create: create, formatTime: formatTime, parseTime: parseTime,
         MEDIA_MAX_RATE: MEDIA_MAX_RATE, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
         TRANSPORT_KEYS: TRANSPORT_KEYS, DEFAULT_TEMPO: DEFAULT_TEMPO, TEMPO_BOUNDS: TEMPO_BOUNDS,
+        TEMPO_SPEED: TEMPO_SPEED, TEMPO_MODES: TEMPO_MODES,
     };
 })(window);

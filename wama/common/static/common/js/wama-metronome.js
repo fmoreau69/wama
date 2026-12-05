@@ -18,6 +18,7 @@
  * aussi, dans l'ordre où on les traverse.
  *
  *   var m = WamaMetronome.forAxis(axis);   // une fois par axe (le transport s'en charge)
+ *   m.tap();                               // une frappe (bouton « Tap », touche T) : le tempo réglé
  *   WamaMetronome.tapTempo([0, 500, 1000, 1500]);   // → 120 (instants des frappes, en ms)
  *   var tap = WamaMetronome.tapper(); tap(performance.now());   // → le tempo dès la 2ᵉ frappe
  */
@@ -138,7 +139,15 @@
             if (level > 0) due.beats.forEach(function (b) { click(ac.currentTime + b.delay, b.down, level); });
             scheduled = due.until;
         });
-        axis.__metronome = { silence: silence };
+        // Taper le tempo : UNE suite de frappes par axe, que le bouton « Tap » du transport et la
+        // touche T (`tap_tempo`, `wama-axis.js`) partagent — deux frappes, une de chaque, comptent.
+        var taps = tapper();
+        function tap(at) {
+            var bpm = taps(at == null ? now() : Number(at));
+            if (bpm) axis.setTempo({ bpm: Math.round(bpm) });
+            return bpm;
+        }
+        axis.__metronome = { silence: silence, tap: tap };
         return axis.__metronome;
     }
 

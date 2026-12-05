@@ -2656,6 +2656,83 @@ class MetronomeTest(SimpleTestCase):
         self.assertNotIn('metronome', out['bare'])
         self.assertNotIn('tempo', out['bare'])
 
+    PRESS = '''
+        function press(code, key, mods) {
+            mods = mods || {};
+            return {code: code, key: key, shiftKey: !!mods.shift, ctrlKey: false, altKey: !!mods.alt,
+                    metaKey: false, target: {}, preventDefault: function () {}};
+        }
+    '''
+
+    def test_the_tempo_target_moves_the_speed_by_beats_per_minute_and_can_hold_every_bar(self):
+        """The TEMPO TARGET (2026-12-05, Fabien : « ajuster la vitesse de lecture à partir d'une
+        consigne de tempo » ; keys of proposal A, « l'équivalent [de J/K/L] pour le contrôle du
+        tempo » ; « a par défaut et b en option ») : U / O one bpm, Shift five, I the original
+        tempo, Alt+I a target held at every bar ; one per cent of speed while no tempo is known."""
+        out = self._eval(self.PRESS + '''
+            var axis = window.WamaAxis.create(Object.assign({duration: 6}, opts)), keys = axis.keys({});
+            var r = {unknown: axis.tempoTarget().bpm};
+            keys.handle(press('KeyO', 'o')); r.percent = [axis.speed()];
+            keys.handle(press('KeyU', 'U', {shift: true})); r.percent.push(axis.speed());
+            keys.handle(press('KeyI', 'i')); r.percent.push(axis.speed());
+            // Bars of 2 s, 1 s, 2 s, four beats each : 120, 240, 120 bpm — CALIBRATED on what one hears.
+            var grid = [0, 0.5, 1, 1.5, 2, 2.25, 2.5, 2.75, 3, 3.5, 4, 4.5, 5].map(function (t, i) {
+                return i % 4 === 0 ? {t: t, down: true, bar: i / 4 + 1} : {t: t}; });
+            axis.setBeats(grid, 'la partition', 'p', true); axis.seek(0.6);
+            r.source = axis.tempoTarget();
+            keys.handle(press('KeyO', 'o')); r.ratio = [[axis.speed(), axis.tempoTarget().bpm]];
+            keys.handle(press('KeyO', 'O', {shift: true})); r.ratio.push([axis.speed(), axis.tempoTarget().bpm]);
+            keys.handle(press('KeyI', 'i')); r.ratio.push([axis.speed(), axis.tempoTarget().bpm]);
+            keys.handle(press('KeyI', 'i', {alt: true}));
+            r.entered = [axis.tempoMode(), axis.tempoTarget().bpm, axis.speed()];
+            keys.handle(press('KeyO', 'O', {shift: true})); r.bars = [[axis.tempoTarget().bpm, axis.speed()]];
+            axis.seek(2.1); r.bars.push([axis.tempoTarget().bpm, axis.speed()]);
+            axis.seek(2.9); axis.play(); step(300);
+            r.bars.push([axis.time() > 3, axis.speed(), axis.rate()]);
+            axis.pause();
+            keys.handle(press('KeyI', 'i', {alt: true})); r.left = [axis.tempoMode(), axis.speed()];
+            keys.handle(press('KeyI', 'i')); r.left.push(axis.speed());
+            var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
+            r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
+            return r;
+        ''')
+        self.assertIsNone(out['unknown'], 'the 120 bpm of a new axis say nothing of the piece')
+        self.assertEqual([1.01, 0.96, 1], out['percent'], 'no tempo known : one (five) per cent of speed')
+        self.assertEqual(120, out['source']['source'], 'the local tempo : the median gap of the beats around')
+        self.assertEqual([[1.0083, 121], [1.05, 126], [1, 120]], out['ratio'],
+                         'in proportion : the speed that makes the target move by one (five) bpm')
+        self.assertEqual(['bar', 120, 1], out['entered'], 'entering the bar mode keeps the target one hears')
+        self.assertEqual([125, 1.0417], out['bars'][0], 'the bar of 120 bpm played at 125')
+        self.assertEqual([125, 0.5208], out['bars'][1], 'the bar of 240 bpm played at 125 too')
+        self.assertEqual([True, 1.0417, 1.0417], out['bars'][2], 'crossing a bar line, its speed at once')
+        self.assertEqual(['ratio', 1.0417], out['left'][:2], 'back in proportion : the speed of the moment')
+        self.assertEqual(1, out['left'][2], 'I : the original tempo')
+        self.assertEqual([True, 1, False], out['tap'], 'T taps through the tap it is given, none without')
+
+    def test_the_t_key_and_the_tap_button_share_one_sequence_and_the_transport_says_the_target(self):
+        out = self._eval(self.PRESS + '''
+            var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
+            var given = null, bind = axis.bindKeys;
+            axis.bindKeys = function (o) { given = o; return bind(o); };
+            window.WamaTransport.mount(host, {axis: axis, options: {}});
+            var badge = find(host, 'tempo-target'), r = {hidden: [badge.hidden]};
+            r.shared = given.tap === window.WamaMetronome.forAxis(axis).tap;
+            var t0 = 0; window.performance = {now: function () { return t0; }};
+            find(host, 'tap').fire('click'); t0 = 750; given.tap();
+            r.tapped = axis.tempo().bpm;
+            r.hidden.push(badge.hidden); r.text = [badge.textContent];
+            var keys = axis.keys({});
+            keys.handle(press('KeyO', 'o')); r.text.push(badge.textContent);
+            keys.handle(press('KeyI', 'i', {alt: true})); r.text.push(badge.textContent);
+            r.title = badge.title;
+            return r;
+        ''')
+        self.assertEqual([True, False], out['hidden'], 'shown once the tempo of the piece is known')
+        self.assertTrue(out['shared'], 'the T key and the « Tap » button : one sequence per axis')
+        self.assertEqual(80, out['tapped'], 'a click then a key, 750 ms apart : 80 bpm')
+        self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure'], out['text'])
+        self.assertIn('tenue à chaque mesure', out['title'])
+
     def test_a_score_gives_its_beats_from_its_bar_marks_else_from_its_written_tempo(self):
         self.engine.eval(_js('common/js/wama-score.js'))
         out = self._eval('''

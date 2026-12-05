@@ -9913,7 +9913,7 @@ logique »*).
     MIDI arrive par sa partition (le MIDI se montre en partition). Le métronome suit la VITESSE de
     l'axe : la consigne de tempo de la ligne suivante, réglée en vitesse, le fera battre à la consigne
     sans rien de plus ; ses `,` et `.` au temps musical liront les mêmes temps (`axis.beats`).
-  - ⏳ **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
+  - 🔄 **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
     2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
     commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement
     précis. Par exemple, un morceau à 110 bpm, on voudrait le faire passer à 120 bpm. J'aimerais aussi
@@ -9928,6 +9928,22 @@ logique »*).
       cadence la plus fine déclarée à l'axe : l'image d'une vidéo) prennent le TEMPS musical quand
       l'axe porte des temps — l'image pour la vidéo, le temps pour la musique, la règle déjà posée
       par `axis.cadence`. Le métronome (ligne ci-dessus) bat à la consigne.
+      ✅ **Construit le 2026-12-06** (touches de la proposition A, choisie par Fabien : *« Oui tu peux
+      partir sur A »* ; *« a par défaut et b en option »*) — l'axe (`wama-axis.js`, `nudgeTempo`,
+      `tempoTarget`, `TEMPO_MODES`) règle la vitesse sur le tempo LOCAL du morceau : l'écart
+      médian des temps de la grille posée autour de l'instant joué, sinon le tempo réglé qu'on a
+      DONNÉ (au champ, en tapant ; les 120 bpm d'un axe neuf ne comptent pas). (a) `ratio`, par
+      défaut : consigne = tempo d'origine × vitesse, U / O la bougent d'un bpm (Maj : cinq) ; (b)
+      `bar`, Alt+I : la consigne TENUE à chaque mesure entendue (`axis.measures`), la vitesse change
+      à la barre ; I rend le tempo d'origine (×1) ; sans tempo connu, U / O font ±1 % de vitesse. T
+      tape le tempo par la MÊME suite de frappes que le bouton « Tap » (`WamaMetronome.forAxis(axis).tap`).
+      Le métronome n'a rien à apprendre : ses clics tombent sur les temps du média, divisés par la
+      vitesse (`wama-metronome.js`, `pending`) — il bat à la consigne. Le transport la montre
+      (`data-transport="tempo-target"`) dès que le tempo est connu ; touches au registre
+      (`surfaces.py`, `media_transport.shortcuts`), remappables par compte. Tenu par
+      `tests_surfaces.MetronomeTest` (contre-épreuve faite : tenue à la barre et « tempo donné »
+      neutralisés, rouges). ⏳ Le pas `,` / `.` en musique (ci-dessous) ; la vue de la visionneuse
+      n'a pas ces touches (elle ne déclare que celles d'une vidéo).
       Hauteur du son (lu dans le code le 2026-12-05, corrigé le même soir : la première version
       de cette ligne disait le mixage en direct fautif, à tort) : un `<audio>` garde sa hauteur
       quand sa vitesse change (`preservesPitch`), et le mixage en direct aussi — hors de ×1 il
