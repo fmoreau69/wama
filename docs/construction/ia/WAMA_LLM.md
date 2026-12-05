@@ -1495,6 +1495,8 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   `deepseek-v4-flash-0731`…), les noms HF sont des alias ; `mistral-medium` (listé par la doc)
   n'est PAS ouvert à ce compte. Limites du compte : `GET /v1/me/info` (par modèle, RPM 10 à 500).
   ⚠ **Chat seulement** : whisper, bge-m3, rerank et OCR d'Albert ne passent pas par `llm_chat`.
+  *(Constat corrigé le 2026-12-05 : l'OCR d'Albert y passe désormais — `remote_ocr_backend`, une page
+  en partie `image_url` (`llm_utils.with_image_parts`) ; whisper a son backend, `albert_asr_backend`.)*
   ⚠ **Choix EXPLICITE uniquement** : `select_model()` ignore toujours le cloud (ROADMAP §8d, 2ᵉ
   verrou) ; et Albert (SecNumCloud, sans conservation) compte-t-il comme local pour les données
   sensibles ? Non tranché (§8d ③).
@@ -1527,7 +1529,8 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   - le RAG vectorise par Ollama (`qwen3-embedding:4b`, `memory/embed.py:2`) : l'embedding
     multimodal d'Albert n'a jamais été lu, donc il n'y a rien à réindexer ;
   - aucun moteur n'appelle l'OCR d'Albert (seul `albert_asr_backend` existe). La ligne
-    `lightonocr` n'est qu'au catalogue ;
+    `lightonocr` n'est qu'au catalogue ; *(✅ branché le 2026-12-05 : `AlbertOcrBackend`, tiré par le
+    Reader — `PROSPECTION_PIPELINE` « Session du 2026-12-05 »)*
   - un seul reste dans le code : la correspondance de banc de Mistral Small
     (`benchmark_sync.py:258`), qui nomme une ligne gardée et ne gêne rien.
 

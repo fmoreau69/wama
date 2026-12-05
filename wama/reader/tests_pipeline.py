@@ -244,6 +244,25 @@ class SecondReadingTest(_Cards):
                          'another OCR first, a language model that sees when there is none')
         self.assertEqual('ollama:seer:4b', self.keys[-1][0])
 
+    def test_auto_opens_the_remote_readers_and_never_the_first_one_served_elsewhere(self):
+        """2026-12-05: LightOnOCR read first in its GGUF by Ollama, then by Albert, is the same reader —
+        nothing crosses. And the remote models the select opens reach the draw (its own opening,
+        `second_model`, not the first select's)."""
+        asked, opened = [], []
+
+        def draw(requested, *, spec=None, exclude=None, **kwargs):
+            asked.append((list(exclude), kwargs.get('cloud_keys')))
+            return 'ollama:seer:4b'
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw), \
+                mock.patch('wama.common.utils.auto_model.same_model_keys',
+                           return_value=['reader:doctr', 'albert:doctr-twin']), \
+                mock.patch('wama.common.utils.auto_model.declared_cloud_keys',
+                           side_effect=lambda app, user, name=None: opened.append(name)
+                           or ['albert:gemma-4-31b-it']):
+            self._read()
+        self.assertEqual((['reader:doctr', 'albert:doctr-twin'], ['albert:gemma-4-31b-it']), asked[0])
+        self.assertEqual(['second_model'], opened)
+
     def test_two_readings_with_nothing_in_common_propose_nothing_and_say_so(self):
         from wama.common.services import text_proposals
         self.second = 'Completely unrelated words that were never written on that page at all, sorry.'

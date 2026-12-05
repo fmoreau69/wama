@@ -18,6 +18,11 @@ from django.test import SimpleTestCase, TestCase
 from wama.reader.models import ReadingItem
 
 
+def glm_ocr_backend_remote_side() -> int:
+    from wama.common.backends.glm_ocr_backend import REMOTE_MAX_SIDE
+    return REMOTE_MAX_SIDE
+
+
 def _dossiers_glmocr() -> set:
     """Dossiers `glmocr_*` présents dans le temporaire du système."""
     return {p for p in Path(tempfile.gettempdir()).glob('glmocr_*') if p.is_dir()}
@@ -270,6 +275,52 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
                                                   small_image=(355, 768)))
         self.assertEqual(['ocr_loop_cut', 'ocr_length_cut', 'ocr_small_image'],
                          [n['key'] for n in notices])
+
+    def _remote_run(self, key, sends_as_is=True):
+        """One page read by the remote engine of `key`'s source — what left, or what was refused."""
+        from unittest import mock
+
+        from wama.common.backends import glm_ocr_backend, remote_ocr_backend
+        engine = {'albert': remote_ocr_backend.AlbertOcrBackend,
+                  'anthropic': remote_ocr_backend.AnthropicOcrBackend,
+                  'ollama': glm_ocr_backend.GlmOcrBackend}[key.split(':')[0]]()
+        engine.catalogue_key = key
+        engine.authorize('user-key', scope='user:3')
+        engine.sends_as_is = sends_as_is
+        asked = {}
+        with mock.patch.object(glm_ocr_backend, '_image_to_b64',
+                               side_effect=lambda path, side=0: asked.update(side=side) or 'AAAA'), \
+                mock.patch('wama.common.utils.llm_utils.llm_chat',
+                           side_effect=lambda messages, **kw: asked.update(kw) or ('page', None)):
+            try:
+                return engine.run('/x.jpg'), asked
+            except RuntimeError as exc:
+                return exc, asked
+
+    def test_a_remote_engine_reads_with_the_users_key_in_the_words_of_the_family(self):
+        """2026-12-05: `albert:lightonocr-3-4b` was in the catalogue and no OCR backend served the
+        `albert` engine. The reading is Ollama's; only the provider, its key and its count change —
+        and a family is the model's whoever serves it (LightOnOCR asks for no prompt)."""
+        text, asked = self._remote_run('albert:lightonocr-3-4b')
+        self.assertEqual('page', text)
+        self.assertEqual(('albert', 'lightonocr-3-4b', 'user-key', 'user:3', 2048),
+                         tuple(asked.get(k) for k in ('provider', 'model', 'api_key',
+                                                       'saturation_scope', 'side')))
+        _, gemma = self._remote_run('albert:gemma-4-31b-it')
+        self.assertEqual(glm_ocr_backend_remote_side(), gemma['side'],
+                         'a remote image is brought down even when the family declares no size')
+        _, local = self._remote_run('ollama:glm-ocr:latest')
+        self.assertEqual(('ollama', 0), (local['provider'], local['side']))
+        self.assertNotIn('api_key', local, 'nothing of a key goes to Ollama')
+
+    def test_a_profile_that_protects_what_it_sends_keeps_the_page_at_home(self):
+        """An image cannot be pseudonymised (the privacy gate reads text only): under « pseudonymise »
+        or « occult » for that hosting, nothing leaves — and Ollama, which reads here, still reads."""
+        refused, asked = self._remote_run('anthropic:claude-sonnet-4-6', sends_as_is=False)
+        self.assertIsInstance(refused, RuntimeError)
+        self.assertIn("n'a pas été envoyée", str(refused))
+        self.assertNotIn('provider', asked, 'refused before any call')
+        self.assertEqual('page', self._remote_run('ollama:glm-ocr:latest', sends_as_is=False)[0])
 
     def test_a_code_block_of_the_page_is_kept(self):
         """Contre-épreuve : un bloc de CODE annoncé peut rendre la structure d'une page imprimée."""

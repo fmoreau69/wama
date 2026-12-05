@@ -3706,10 +3706,8 @@ def app_needs(manifest, user=None) -> list:
                 key = resolve_model_choice(AUTO, spec={**spec, 'user': user, **more}, fallback='')
                 return catalog_key(key, source) if key and source else key or ''
 
-            cloud = None
-            if field.get('options_cloud') and user is not None:
-                from .cloud_models import allowed_cloud_keys
-                cloud = allowed_cloud_keys(user, automatic=True) or None
+            from wama.common.utils.auto_model import cloud_keys_for
+            cloud = cloud_keys_for(field.get('options_cloud'), user, automatic=True)
             # Curseur au plus haut : la question est « lequel est en place ? », pas « lequel tient dans
             # la mémoire libre à cet instant ? ».
             served, unfinished = '', []

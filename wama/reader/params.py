@@ -75,6 +75,10 @@ PARAMS = derive_from_model(
             # « auto » en 1ʳᵉ option + prévision sous le select : le reader RÉSOUT réellement
             # « auto » au lancement (`_select_best_backend`), donc l'option a un sens.
             options_auto=True,
+            # Les OCR DISTANTS que les clés de l'utilisateur ouvrent (2026-12-05 : LightOnOCR chez
+            # Albert, au catalogue et jamais proposé) — bornés par son profil, servis par
+            # `remote_ocr_backend` ; « auto » les tire comme les autres (`declared_cloud_keys`).
+            options_cloud=True,
             # Descriptif du moteur sous le select (WamaParams → WamaModelHelp ; le script
             # wama-model-help.js doit être CHARGÉ par la page, sinon déclaration inerte).
             # help_source = catalogue, lu sur le DOMAINE du select (desc + VRAM) ; repli statique
@@ -82,7 +86,8 @@ PARAMS = derive_from_model(
             help_source="reader",
             show_if=READS_TEXT,
             help_fallback={
-                "auto": "Choisit automatiquement le meilleur moteur disponible selon le document et le GPU.",
+                "auto": "Choisit automatiquement le meilleur moteur disponible selon le document et le GPU "
+                        "— un modèle distant compris, quand votre profil l'ouvre au tirage automatique.",
                 "huggingface:allenai/olmOCR-2-7B-1025": "olmOCR-2 7B (Allen AI, octobre 2025) — OCR vision (mise en page, tableaux, équations, manuscrit). ~20 Go VRAM.",
                 "reader:doctr": "docTR — pipeline détection + reconnaissance, tourne sur CPU. Idéal documents imprimés simples.",
                 "ollama:glm-ocr:latest": "GLM-OCR 0.9B (via Ollama) — léger et rapide, bon compromis pour texte imprimé courant.",
@@ -201,10 +206,16 @@ PARAMS = derive_from_model(
             options_source="catalog",
             options_query=SECOND_READER_SPEC,
             options_auto="silent",
+            # Les distants aussi, et ceux-là seuls qu'un backend OCR sait faire LIRE (le contrat sous
+            # lequel le second lecteur s'exécute, `auto_model.cloud_keys_for`) : un modèle de langage
+            # d'Albert ou Claude, pas l'abonnement Claude Code.
+            options_cloud="ocr",
             help_source="reader",
             help="",
             help_fallback={"auto": "Choisi au lancement : un autre moteur OCR que celui de la première "
-                                   "lecture, sinon un modèle de langage qui voit les images."},
+                                   "lecture (jamais le même modèle servi ailleurs), sinon un modèle de "
+                                   "langage qui voit les images — distants compris, selon votre "
+                                   "profil."},
             dom_id={"panel": "secondModelSelect", "batch": "batchSettingsSecondModel",
                     "item": "rSettings_second_model"},
             show_if={"all": [READS_TEXT, "second_reading"]},

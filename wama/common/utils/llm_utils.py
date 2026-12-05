@@ -732,7 +732,7 @@ def llm_chat(
 
     kwargs: dict = {
         'model':      litellm_model,
-        'messages':   messages,
+        'messages':   with_image_parts(messages),
         'timeout':    timeout,
     }
     # `None` = pas de plafond : un manifeste ou une glu de code dépassent vite 2 048 jetons, et
@@ -804,6 +804,34 @@ def llm_chat(
                      f"{type(e).__name__} status={getattr(e, 'status_code', None)}: {e}")
         _note_provider_failure(provider, e, wait_s, saturation_scope, model)
         return None, provider_error_text(declared.label or provider, model, e)
+
+
+#: Début d'un base64 → type de l'image (les octets de tête de chaque format, encodés).
+_IMAGE_SIGNATURES = (('/9j/', 'image/jpeg'), ('iVBOR', 'image/png'), ('UklGR', 'image/webp'),
+                     ('R0lGOD', 'image/gif'))
+
+
+def with_image_parts(messages: list) -> list:
+    """Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
+    d'Ollama, base64 brut) deviennent des parties `image_url` de son contenu, après son texte.
+
+    La forme que WAMA écrit est celle d'Ollama ; LiteLLM ne la traduit pas — jusqu'au 2026-12-05, une
+    image envoyée chez Albert partait sans erreur et n'arrivait pas : le modèle répondait sans
+    l'avoir vue. Un message sans image est rendu tel quel."""
+    out = []
+    for message in messages or []:
+        images = message.get('images') if isinstance(message, dict) else None
+        if not images:
+            out.append(message)
+            continue
+        text = message.get('content')
+        parts = list(text) if isinstance(text, list) else ([{'type': 'text', 'text': text}]
+                                                           if text else [])
+        for image in images:
+            mime = next((m for head, m in _IMAGE_SIGNATURES if image.startswith(head)), 'image/jpeg')
+            parts.append({'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{image}'}})
+        out.append({k: v for k, v in message.items() if k != 'images'} | {'content': parts})
+    return out
 
 
 def _note_finish(outcome: Optional[dict], finish_reason) -> None:

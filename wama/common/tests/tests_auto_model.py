@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TestCase
 
 from wama.common.utils.auto_model import (
-    AUTO_LABEL, catalog_domain, is_auto, predict_model_choice, resolve_model_choice,
+    AUTO_LABEL, catalog_domain, cloud_keys_for, is_auto, predict_model_choice, resolve_model_choice,
 )
 from wama.model_manager.models import AIModel
 
@@ -339,6 +339,20 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
         keys, allowed = self._draw(dict(self.CLOUD_FIELD, options_cloud=False))
         self.assertIsNone(keys)
         allowed.assert_not_called()
+
+    def test_a_select_run_under_another_contract_opens_only_the_sources_it_can_serve(self):
+        """2026-12-05: the Reader's second reader offers language models that see and makes them READ
+        under the OCR contract. `options_cloud='ocr'` keeps the remote models whose source has an OCR
+        backend — the Claude Code subscription has none (its CLI takes no image by this call)."""
+        from unittest import mock
+        field = dict(self.CLOUD_FIELD, options_cloud='ocr')
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value={'albert:gemma-4-31b-it', 'claude_code:sonnet'}):
+            self.assertEqual(['albert:gemma-4-31b-it'],
+                             cloud_keys_for(field['options_cloud'], self.user, automatic=True))
+            self.assertEqual({'albert:gemma-4-31b-it', 'claude_code:sonnet'},
+                             set(cloud_keys_for(True, self.user, automatic=True)),
+                             'a plain opening keeps every key the profile opens')
 
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})

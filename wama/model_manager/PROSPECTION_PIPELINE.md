@@ -2786,8 +2786,8 @@ Restes :
 - 🔄 Éprouver par l'assistant `get_install_options` → `install_model` sur PaddleOCR-VL-1.6,
   Chandra-OCR-2 et LightOnOCR-3-1B, puis vérifier en base la tâche `ocr`, le select du reader et
   une exécution — installations LANCÉES par l'assistant le 11/10, cf. « Suite du 2026-10-11 (2) ».
-- ⏳ L'OCR d'Albert (LightOnOCR-2) n'a pas de backend : le rôle `backend` refuse un modèle distant,
-  faute de snapshot à lire. Le patron existe (`AlbertTranscriptionBackend`).
+- ✅ ~~L'OCR d'Albert (LightOnOCR-2) n'a pas de backend~~ — branché le 2026-12-05 (LightOnOCR-3-4B
+  depuis le 01/12), cf. « Session du 2026-12-05 » plus bas.
 - ⏳ Évaluation interne par profil d'entrée (manuscrit d'abord), sortie structurée du reader vers
   le Writer.
 
@@ -6031,7 +6031,9 @@ moteur ne lit pas (`cap_from` « reads », déjà déclaré au schéma).
 Parti de deux pages manuscrites de Fabien que « auto » faisait lire par glm-ocr, en échec.
 
 - **Chaque OCR reçoit la consigne de SA fiche** (`model_registry`, entrée `reading` de la famille) :
-  PaddleOCR-VL faisait 470 % de mots faux avec la consigne commune, 37 % avec la sienne (`OCR:`).
+  PaddleOCR-VL faisait 470 % d'erreurs par CARACTÈRE avec la consigne commune, 37 % avec la sienne
+  (`OCR:`) — *unité corrigée le 2026-12-05 : la ligne disait « mots faux », `glm_ocr_backend.py:79`
+  dit caractères.*
   Le verdict « BOUCLE » posé sur `lm-kit/lightonocr-3-1b-lmk` (plus haut) est donc à REFAIRE avant de
   servir : il avait reçu la consigne commune, la famille LightOnOCR exige une consigne vide.
 - **Installé** : `lightonai/LightOnOCR-3-4B` par Ollama, depuis `richardyoung/LightOnOCR-3-4B-GGUF`
@@ -6071,6 +6073,52 @@ tirage du second lecteur du Reader : un AUTRE OCR d'abord, un modèle de langage
 premier banc, hors de cette chaîne, donnait 28 % à chandra + qwen3.8 : non reproduit.)
 
 ⏳ Un corpus de pages manuscrites validées manque : sans lui, aucun classement d'OCR sur le manuscrit.
+
+### Session du 2026-12-05 — les OCR distants tirés par le Reader
+
+Fabien : « si le modèle est présent dans le model manager, pourquoi n'est-il pas tiré automatiquement
+par le Reader ? Les modèles distants aussi sont censés être pris en compte. » Deux causes, mesurées :
+`albert:lightonocr-3-4b` était au catalogue, mais (1) le select du Reader ne déclarait pas
+`options_cloud`, donc `declared_cloud_keys('reader', …)` rendait `None` ; (2) aucun backend du contrat
+`ocr` ne déclarait le moteur `albert` (seul `AlbertTranscriptionBackend` existait).
+
+- **Un backend par fournisseur, une seule lecture** (`common/backends/remote_ocr_backend.py`) :
+  `AlbertOcrBackend`, `IlaasOcrBackend`, `OpenRouterOcrBackend`, `AnthropicOcrBackend` héritent de
+  `GlmOcrBackend` et ne changent que le moteur. La page part par `llm_chat` avec la clé de
+  l'utilisateur et son compte de saturation ; la consigne reste celle de la famille (LightOnOCR : vide),
+  et l'image est réduite à 2048 px de côté. Rien pour l'abonnement Claude Code : sa ligne de
+  commande ne prend pas d'image par cet appel.
+- **`llm_chat` ne transmettait AUCUNE image à un fournisseur distant** : WAMA écrit la forme d'Ollama
+  (`images`), que LiteLLM ne traduit pas — l'appel partait sans erreur et sans la page.
+  `llm_utils.with_image_parts` la réécrit en parties `image_url` (garde : `tests_llm_providers`).
+- **`options_cloud` vaut aussi une TÂCHE** (`param_schema`, `auto_model.cloud_keys_for`) : le second
+  lecteur propose des modèles de langage qui voient et les fait LIRE sous le contrat `ocr` ;
+  `options_cloud="ocr"` n'y laisse que les distants dont la source a un backend OCR. Lu par
+  l'endpoint d'options, le tirage, l'installeur et `wama-params.js`.
+- **Le second lecteur n'est jamais le premier servi ailleurs** (`auto_model.same_model_keys`, l'identité
+  `AIModel.hub_repos`) : LightOnOCR en GGUF chez Ollama et `albert:lightonocr-3-4b` sont le même lecteur.
+- **Confidentialité** : une image ne se pseudonymise pas (la porte `privacy_gate` lit du texte). Un
+  backend distant REFUSE donc d'envoyer une page quand le profil protège ce qui part chez ce
+  fournisseur (`OCRBackend.sends_as_is`, posé par `manager.backend_instance`) ; par défaut, souverain
+  (Albert, ILaaS) = envoyé, tiers (Anthropic, OpenRouter) = refusé tant que le profil ne dit pas
+  « Envoyer tel quel ». ⚠ Relevé, non corrigé : `AlbertTranscriptionBackend` envoie l'audio sans
+  cette vérification (souverain, donc envoyé par défaut — mais un profil plus strict n'est pas lu).
+
+**Mesure par le chemin du Reader** (`backend_instance_for_key(user=…)` + `run_contract`), sur les deux
+pages JPEG du lot #1882, Albert seul (accord de Fabien). Mots faux, chaque lecture, puis médiane :
+
+| lecteur (Albert) | page 1 | page 2 | temps par page |
+|---|---|---|---|
+| lightonocr-3-4b | 33 · 37 · 36 → **36 %** | 38 · 40 · 41 → **40 %** | 1 à 2 s (65 s au 1ᵉʳ appel) |
+| gemma-4-31b-it | 58 % (stable) | 41 % (stable) | 3 à 4 s |
+| ministral-3-8b | 58 · 57 % | 81 · 72 % | 1 à 2 s |
+
+Le même LightOnOCR rend chez Albert ce qu'il rend en local (36 / 40 % contre 36 / 43 %). Un modèle de
+langage de 31 B ne lit pas mieux qu'un OCR de 4 B : la page 2 seule le rapproche. En SECOND lecteur
+(mêmes lectures, l'utilisateur choisissant bien à chaque désaccord) : LightOnOCR + gemma-4-31b laisse
+**33 %** (24 choix ; page 2 : 40 → 29 %), + ministral-3-8b **34 %** — l'ordre de LightOnOCR + chandra
+en local (30 à 37 %). Lot #1882 vérifié en base : cards 3105 et 3106, les JPEG (le lot #1908 porte les
+WebP passés par Discord, 355×768, non mesurés).
 
 ### Session du 2026-12-04 — la route MENÉE de bout en bout, le débruiteur d'image tiré par sa tâche
 

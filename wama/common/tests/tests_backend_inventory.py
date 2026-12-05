@@ -532,7 +532,23 @@ class ResolutionParDeclarationTest(TestCase):
                 by_engine[entry.engine].append(entry)
         shared = {engine: entries for engine, entries in by_engine.items() if len(entries) > 1}
         self.assertIn('onnxruntime', shared, 'the case this guard was written for')
+        from wama.common import external_sources
+        from wama.common.services.backend_inventory import _liant_contracts
         for engine, entries in shared.items():
+            if external_sources.serves_many_tasks(engine):
+                # A PROVIDER serves all its tasks under one engine, and the resolution keeps, for a
+                # remote engine, the backends bound to the model's task only (`engine_candidates`) —
+                # 2026-12-05, `albert`: transcription and OCR. What must hold then is that the task
+                # tells them apart: each binds a contract no other backend of this engine binds.
+                bound = [frozenset(_liant_contracts(entry)) for entry in entries]
+                for entry, tasks in zip(entries, bound):
+                    with self.subTest(engine=engine, backend=entry.module or entry.name):
+                        self.assertTrue(tasks, f'{entry.module or entry.name} shares the provider '
+                                               f'`{engine}` without a binding task contract')
+                        self.assertFalse([t for t in tasks for other in bound
+                                          if other is not tasks and t in other],
+                                         f'two backends of `{engine}` bind the same task')
+                continue
             for entry in entries:
                 with self.subTest(engine=engine, backend=entry.module or entry.name):
                     self.assertTrue(entry.supported_models,

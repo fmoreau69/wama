@@ -1295,10 +1295,14 @@ def api_model_options(request):
     # `cloud=1` (drapeau d'UI déclaré au schéma, comme `auto`) : le select propose AUSSI les
     # modèles DISTANTS que la clé de CET utilisateur ouvre, selon son niveau cloud. Sans le
     # drapeau, aucun distant — une app dont le backend est local ne doit pas en proposer.
-    cloud_keys = None
-    if request.GET.get('cloud') in ('1', 'true'):
-        from .services.cloud_models import allowed_cloud_keys
-        cloud_keys = allowed_cloud_keys(request.user, automatic=False)
+    # `cloud=<tâche>` (2026-12-05) : le modèle choisi s'exécute sous le contrat de cette tâche — seuls
+    # les distants qu'un backend de ce contrat sert (`auto_model.cloud_keys_for`, la lecture commune).
+    from wama.common.utils.auto_model import cloud_keys_for
+    opening = request.GET.get('cloud') or ''
+    opening = True if opening in ('1', 'true') else opening
+    cloud_keys = cloud_keys_for(opening, request.user, automatic=False) if opening else None
+    if opening and cloud_keys is None:
+        cloud_keys = []                 # ouvert, mais rien d'ouvert à ce compte
     mode_filter = {}
     if request.GET.get('mode'):
         from wama.common.utils.app_modes import mode_model_filter
@@ -1435,8 +1439,7 @@ def api_model_options(request):
             # saturé », elle annonçait un distant que le tirage réel n'aurait jamais retenu.
             auto_cloud = None
             if cloud_keys is not None:
-                from .services.cloud_models import allowed_cloud_keys
-                auto_cloud = allowed_cloud_keys(request.user, automatic=True)
+                auto_cloud = cloud_keys_for(opening, request.user, automatic=True)
             preview = predict_model_choice(
                 {'task': task, 'model_type': model_type,
                  'modality': modality, 'source': source, **refine,

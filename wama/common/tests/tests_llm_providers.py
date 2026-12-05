@@ -86,6 +86,26 @@ class AlbertRoutageTest(SimpleTestCase):
         self.assertEqual(external_sources.get('albert').default_model,
                          llm_utils.default_cloud_model('albert'))
 
+    def test_an_image_of_a_message_reaches_the_provider_in_its_own_form(self):
+        """2026-12-05: WAMA writes Ollama's form (`images`, raw base64) and LiteLLM does not translate
+        it — an image sent to Albert left without error and never arrived."""
+        page = {'role': 'user', 'content': 'Lis la page.', 'images': ['iVBORw0KGgo=', '/9j/4AAQ']}
+        fake = _fake_litellm()
+        with patch.dict(sys.modules, {'litellm': fake}), patch.dict(os.environ, {'ALBERT_API_KEY': 'k'}):
+            llm_utils.llm_chat([page], provider='albert', model='x')
+        sent = fake.completion.call_args.kwargs['messages'][0]
+        self.assertNotIn('images', sent)
+        self.assertEqual([{'type': 'text', 'text': 'Lis la page.'},
+                          {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,iVBORw0KGgo='}},
+                          {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,/9j/4AAQ'}}],
+                         sent['content'])
+        self.assertEqual('Lis la page.', page['content'], "the caller's message is not rewritten")
+        self.assertEqual([{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,/9j/'}}],
+                         llm_utils.with_image_parts([{'role': 'user', 'content': '',
+                                                      'images': ['/9j/']}])[0]['content'],
+                         'an empty prompt (LightOnOCR asks for none) sends the image alone')
+        self.assertEqual(MESSAGES, llm_utils.with_image_parts(MESSAGES), 'no image, nothing changes')
+
     def test_num_predict_None_ne_plafonne_pas_et_la_temperature_est_transmise(self):
         (_, _), fake = self._call(env={'ALBERT_API_KEY': 'k'}, provider='albert', model='x',
                                   num_predict=None, temperature=0.2)

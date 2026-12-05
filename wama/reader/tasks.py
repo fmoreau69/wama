@@ -572,12 +572,18 @@ MAX_READINGS_GAP = 0.85
 
 def _draw_second_reader(item, failed=()) -> str:
     """La clé du second lecteur sous « auto » : un AUTRE OCR, sinon un modèle de langage qui voit —
-    jamais le premier lecteur (`model_config.SECOND_READER_SPEC` dit pourquoi)."""
-    from wama.common.utils.auto_model import AUTO, resolve_model_choice
+    jamais le premier lecteur (`model_config.SECOND_READER_SPEC` dit pourquoi). Les distants que son
+    select ouvre et que le profil laisse au tirage automatique y entrent (2026-12-05) — et le même
+    modèle servi ailleurs en sort (`same_model_keys` : LightOnOCR chez Ollama, puis chez Albert)."""
+    from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, resolve_model_choice,
+                                              same_model_keys)
     from wama.reader.utils.model_config import OCR_SPEC, VISION_SPEC
+    cloud = declared_cloud_keys('reader', item.user, name='second_model')
+    first = same_model_keys(item.used_backend)
     for spec in (OCR_SPEC, VISION_SPEC):
         key = resolve_model_choice(AUTO, spec=spec, fallback='', item=item, downloaded_only=True,
-                                   exclude=[item.used_backend, *failed])
+                                   exclude=[*first, *failed],
+                                   **({'cloud_keys': cloud} if cloud else {}))
         if key:
             return key
     return ''

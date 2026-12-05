@@ -1803,8 +1803,10 @@
         (p.options_auto === 'group' ? 'group' : (p.options_auto === 'silent' ? 'silent' : '1'));
       // `options_cloud` (2026-09-16) : même nature que `options_auto` — un drapeau d'UI, pas une
       // borne de domaine. Le serveur ajoute alors les modèles DISTANTS que les clés de CET
-      // utilisateur ouvrent, selon son niveau cloud.
-      if (p.options_cloud) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'cloud=1';
+      // utilisateur ouvrent, selon son niveau cloud. Une TÂCHE (2026-12-05) : ceux qu'un backend du
+      // contrat de cette tâche exécute (le second lecteur du Reader, lancé en OCR).
+      if (p.options_cloud) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'cloud=' +
+        (p.options_cloud === true ? '1' : encodeURIComponent(p.options_cloud));
       // `options_resolution` (2026-10-01) : les affinages du TIRAGE « auto » déclarés au schéma
       // (priorité, entrées fournies) — le lancement les lit au même schéma ; sans eux la
       // PRÉVISION annonçait un autre modèle que celui que le lancement retient.

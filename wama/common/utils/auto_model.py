@@ -189,7 +189,33 @@ def catalog_fields(app_id: str) -> list:
     return fields
 
 
-def declared_cloud_keys(app_id: str, user):
+def cloud_keys_for(opening, user, *, automatic: bool):
+    """Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
+    `options_cloud`. LA lecture de ce drapeau, pour la liste du select (`automatic=False`) comme
+    pour le tirage « auto » (`automatic=True`) : le PROFIL borne (`allowed_cloud_keys`).
+
+    `options_cloud` vaut une TÂCHE (2026-12-05) quand le modèle choisi s'exécute sous le CONTRAT de
+    cette tâche plutôt que sous le sien : le second lecteur du Reader propose des modèles de langage
+    qui voient, et les fait LIRE par un backend OCR. Seuls restent les distants dont la source a un
+    backend de ce contrat (`backend_inventory.contract_engines`) — sans ce tri, le select proposait
+    l'abonnement Claude Code (aucun appel d'image), et « auto » pouvait le tirer."""
+    if not opening or user is None:
+        return None
+    try:
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        keys = allowed_cloud_keys(user, automatic=automatic) or []
+        if isinstance(opening, str):
+            from wama.common.services.backend_inventory import contract_engines
+            from wama.common.utils.model_keys import split_key
+            engines = contract_engines(opening)
+            keys = [key for key in keys if split_key(key)[0] in engines]
+        return keys or None
+    except Exception:
+        logger.debug('[auto_model] modèles distants autorisés illisibles', exc_info=True)
+        return None
+
+
+def declared_cloud_keys(app_id: str, user, name: str = None):
     """Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
     None (aucun : le tirage reste local, comme avant le 2026-09-30).
 
@@ -198,16 +224,13 @@ def declared_cloud_keys(app_id: str, user):
     auto tire ». Le PROFIL borne (`allowed_cloud_keys(automatic=True)`) : « cloud autorisé » ouvre
     le tirage automatique, « cloud si saturé » seulement le choix manuel (tant que le signal de
     saturation n'existe pas), « 100 % local » rien — décision de Fabien du 15/09, portée au commun
-    le 30/09 (jusque-là seul l'assistant passait `cloud_keys`, à la main)."""
-    field = catalog_field(app_id) if app_id else None
-    if not field or not field.get('options_cloud') or user is None:
-        return None
-    try:
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        return allowed_cloud_keys(user, automatic=True) or None
-    except Exception:
-        logger.debug('[auto_model] modèles distants autorisés illisibles', exc_info=True)
-        return None
+    le 30/09 (jusque-là seul l'assistant passait `cloud_keys`, à la main).
+    `name` : le select à lire, quand ce n'est pas le premier de l'app (le second lecteur du Reader)."""
+    if name:
+        field = next((f for f in catalog_fields(app_id) if f.get('name') == name), None)
+    else:
+        field = catalog_field(app_id) if app_id else None
+    return cloud_keys_for((field or {}).get('options_cloud'), user, automatic=True)
 
 
 #: Affinages du tirage qu'un schéma peut déclarer (`options_resolution`) — les autres clés sont
@@ -467,6 +490,29 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
         return play(requested)
     return play_drawn_model(lambda failed: resolve_model_choice(requested, exclude=failed, **draw),
                             play, console=console, missing=missing)
+
+
+def same_model_keys(model_key: str) -> list:
+    """Les clés de catalogue qui SONT le modèle de `model_key` servi ailleurs — même dépôt du Hub,
+    ou sa quantification (`AIModel.hub_repos`, l'identité déclarée) —, la sienne comprise.
+
+    Pour qui demande un AUTRE modèle (le second lecteur du Reader, 2026-12-05) : LightOnOCR en GGUF
+    chez Ollama et `albert:lightonocr-3-4b` sont le même lecteur, et relire la page par l'un après
+    l'autre ne croise rien. Sans identité déclarée, la clé seule."""
+    if not model_key:
+        return []
+    try:
+        from wama.model_manager.models import AIModel
+        row = AIModel.objects.filter(model_key=model_key).first()
+        repos = row.hub_repos() if row is not None else set()
+        if not repos:
+            return [model_key]
+        rows = AIModel.objects.filter(is_available=True).exclude(platform_ref='')
+        return [model_key] + [m.model_key for m in rows
+                              if m.model_key != model_key and m.hub_repos() & repos]
+    except Exception:
+        logger.debug('[auto_model] identité de %s illisible', model_key, exc_info=True)
+        return [model_key]
 
 
 def model_for_task(task: str, requested=None, item=None, **refinements) -> str:

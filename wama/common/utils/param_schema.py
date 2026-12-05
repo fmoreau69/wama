@@ -154,12 +154,17 @@ class Param:
                                                 # ce que les rôles de l'assistant disaient en
                                                 # épinglant des noms de modèles. Dérivé du
                                                 # catalogue (`model_selector.abilities_of`).
-    options_cloud: bool = False                 # select `catalog` : proposer AUSSI les modèles
+    options_cloud: bool | str = False           # select `catalog` : proposer AUSSI les modèles
                                                 # DISTANTS que les clés d'API de l'utilisateur
                                                 # ouvrent (`cloud=1` de l'endpoint). OPT-IN, comme
                                                 # `options_auto` : une app dont le backend est
                                                 # LOCAL ne doit pas proposer un modèle distant
-                                                # qu'elle ne saurait pas exécuter.
+                                                # qu'elle ne saurait pas exécuter. Une TÂCHE
+                                                # (2026-12-05) : le modèle choisi s'exécute sous
+                                                # le contrat de CETTE tâche (le second lecteur du
+                                                # Reader : un modèle qui voit, lancé en OCR) — seuls
+                                                # les distants dont la source a un backend de ce
+                                                # contrat sont proposés (`auto_model.cloud_keys_for`).
     options_resolution: Optional[dict] = None   # select `catalog` à `options_auto` : affinages du
                                                 # TIRAGE « auto » — {"priority": [sous-chaînes de
                                                 # clé], "available_inputs": [entrées que l'élément

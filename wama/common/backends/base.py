@@ -718,6 +718,12 @@ class BaseModelBackend(ABC):
     #: parole le 2026-10-07 : TOUTE app doit pouvoir accueillir demain un modèle distant.
     catalogue_key: str = ''
 
+    #: Le profil de l'utilisateur laisse-t-il partir TEL QUEL ce qu'on envoie à la source de ce
+    #: modèle ? Posé par la porte commune avec la clé (`backend_instance`, 2026-12-05) : faux quand
+    #: il pseudonymise ou occulte pour cet hébergement (`privacy.gate.privacy_gate`). Un backend qui
+    #: envoie ce que la porte ne sait pas protéger (une image, un son) refuse alors l'envoi.
+    sends_as_is: bool = True
+
     def authorize(self, api_key: str, scope: str = 'instance') -> None:
         """Clé d'API de l'appel suivant, posée par la porte commune APRÈS la garde
         `cloud_access` (modèle d'un fournisseur), et la PORTÉE de cette clé

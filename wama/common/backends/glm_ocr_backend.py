@@ -1,14 +1,10 @@
 """
-GLM-OCR backend — ZhipuAI GLM-OCR 0.9B via Ollama.
+OCR par un modèle qui VOIT, servi hors du processus WAMA — Ollama ici, un fournisseur distant dans
+`remote_ocr_backend` (2026-12-05), par la même lecture (`_ocr_image`).
 
-GLM-OCR is a 0.9B vision-language model specialized for OCR tasks.
-It ranked #1 on OmniDocBench V1.5 (score 94.62) while being dramatically
-smaller than olmOCR-7B (~2.2 GB vs ~14 GB).
-
-Requirements:
-    any OCR model held by Ollama (`ollama pull glm-ocr`, or a Hub GGUF `hf.co/<org>/<repo>`)
-
-No local model files or VRAM management required — Ollama handles everything.
+Né pour GLM-OCR 0.9B (d'où son nom) ; sert tout modèle OCR tenu par Ollama (`ollama pull glm-ocr`,
+ou un GGUF du Hub `hf.co/<org>/<dépôt>`) et, sous le contrat OCR, un modèle de langage qui voit (le
+second lecteur du Reader). Aucun poids local, aucune VRAM réservée ici : le service les tient.
 """
 
 import base64
@@ -55,10 +51,25 @@ PAGE_TOKENS = 4096
 PAGE_TIMEOUT = 600.0
 
 
+#: Le plus grand côté d'une image envoyée à un fournisseur DISTANT dont la famille n'en déclare pas :
+#: une photo de téléphone (4000 px, 2 Mo) n'y gagne rien — le fournisseur la réduit lui-même — et
+#: alourdit chaque envoi. La valeur que LightOnOCR déclare pour lui-même.
+REMOTE_MAX_SIDE = 2048
+
+
+def is_remote_provider(source: str) -> bool:
+    """La source sert-elle hors de cette machine ? Un fournisseur LLM DÉCLARÉ (`kind='llm'` du registre
+    des sources) ; Ollama est un service de l'hôte. Jamais un nom de source écrit ici."""
+    from wama.common import external_sources
+    return getattr(external_sources.by_key().get(source or ''), 'kind', '') == 'llm'
+
+
 def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None,
-               on_unfinished=None) -> str:
-    """Le texte d'UNE image, par le modèle Ollama `model` — appel par le client COMMUN
-    (`llm_utils.llm_chat`, fournisseur `ollama`), qui porte l'adresse de l'hôte et le proxy.
+               on_unfinished=None, provider: str = 'ollama', api_key: str = '',
+               scope='instance') -> str:
+    """Le texte d'UNE image, par le modèle `model` de `provider` — appel par le client COMMUN
+    (`llm_utils.llm_chat`), qui porte l'adresse de l'hôte, le proxy, et pour un fournisseur distant
+    la clé (`api_key`), le compte de ses appels (`scope`) et ses limites de débit.
     Jusqu'au 2026-10-07 ce module tenait son propre client HTTP vers `/api/chat`.
     `on_cut()` est appelé quand la lecture a été coupée au premier passage (pastille de la card),
     `on_unfinished()` quand la réponse a atteint sa limite de longueur.
@@ -66,10 +77,13 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
     La CONSIGNE est celle de la FAMILLE (`model_registry.FAMILLES_OLLAMA[…]['reading']`, 2026-12-04) :
     un modèle d'OCR est entraîné sur la sienne, et la nôtre, commune, faisait boucler PaddleOCR-VL
     (470 % d'erreurs par caractère, 37 % avec `OCR:`, mesuré sur une note manuscrite). Sans
-    déclaration, la consigne commune."""
+    déclaration, la consigne commune. La famille se lit sur le NOM du modèle, quel que soit qui le
+    sert : `albert:lightonocr-3-4b` reçoit la consigne de LightOnOCR comme son GGUF chez Ollama."""
     from wama.common.utils.llm_utils import llm_chat
     from wama.model_manager.services.model_registry import ollama_declaration
     reading = ollama_declaration(model).get('reading') or {}
+    remote = is_remote_provider(provider)
+    max_side = reading.get('max_side') or (REMOTE_MAX_SIDE if remote else 0)
 
     lang_note = f" The document language is {language_hint}." if language_hint else ""
     prompt = (
@@ -79,11 +93,12 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
         "Output only the extracted text, nothing else."
     )
     outcome = {}
+    access = {'api_key': api_key or None, 'saturation_scope': scope} if remote else {}
     text, error = llm_chat([{'role': 'user', 'content': reading.get('prompt', prompt),
-                             'images': [_image_to_b64(image_path, reading.get('max_side') or 0)]}],
-                           model=model, provider='ollama', num_predict=PAGE_TOKENS, think=False,
+                             'images': [_image_to_b64(image_path, max_side)]}],
+                           model=model, provider=provider, num_predict=PAGE_TOKENS, think=False,
                            timeout=PAGE_TIMEOUT, temperature=reading.get('temperature', 0.0),
-                           top_p=reading.get('top_p'), outcome=outcome)
+                           top_p=reading.get('top_p'), outcome=outcome, **access)
     # ⚠⚠ L'ÉCHEC N'EST PLUS AVALÉ (2026-10-12, card reader #1335). L'erreur était journalisée
     # puis la page rendait '' : un OCR EN ÉCHEC devenait un SUCCÈS à 0 caractère, et l'assistant,
     # interrogé sur le texte, ne pouvait que dire qu'il n'y en avait pas — l'utilisateur y a lu
@@ -189,13 +204,32 @@ class GlmOcrBackend(OCRBackend):
     def unload(self) -> None:
         self._ready = False
 
+    #: Le nom dit à la progression de la card.
+    reader_label = 'OCR (Ollama)'
+
+    def _refuse_unprotected_send(self) -> None:
+        """Un fournisseur DISTANT ne reçoit la page que si le profil de l'utilisateur laisse partir
+        tel quel ce qu'il envoie à cet hébergement (`sends_as_is`, posé par la porte commune).
+        Une image ne se pseudonymise pas (`privacy.gate` ne lit que du texte) : sous « pseudonymiser »
+        ou « occulter », rien ne part — la règle de la porte, « détection impossible = rien ne
+        part ». Ollama lit sur cette machine : rien à refuser."""
+        if not is_remote_provider(self.ENGINE) or getattr(self, 'sends_as_is', True):
+            return
+        from wama.common import external_sources
+        label = getattr(external_sources.by_key().get(self.ENGINE), 'label', '') or self.ENGINE
+        raise RuntimeError(
+            f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et une "
+            "image ne se pseudonymise pas : la page n'a pas été envoyée. Choisir un modèle local, ou "
+            "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
+
     def _model_tag(self) -> str:
-        """Le tag Ollama du modèle désigné (`ollama:glm-ocr:latest` → `glm-ocr:latest`)."""
+        """L'identifiant du modèle chez son service (`ollama:glm-ocr:latest` → `glm-ocr:latest`,
+        `albert:lightonocr-3-4b` → `lightonocr-3-4b`)."""
         from wama.common.utils.model_keys import model_id
         tag = model_id(self.catalogue_key) if self.catalogue_key else ''
         if not tag:
-            raise ValueError("GLM-OCR : aucun modèle désigné — la porte commune pose sa clé de "
-                             "catalogue (`backend_instance_for_key`).")
+            raise ValueError(f"{self.reader_label} : aucun modèle désigné — la porte commune pose sa "
+                             "clé de catalogue (`backend_instance_for_key`).")
         return tag
 
     def run(
@@ -222,9 +256,10 @@ class GlmOcrBackend(OCRBackend):
         """
         model = self._model_tag()
         self.cut_pages = []
+        self._refuse_unprotected_send()
 
         if progress_callback:
-            progress_callback(5, "GLM-OCR : initialisation…")
+            progress_callback(5, f"{self.reader_label} : initialisation…")
 
         path = Path(work_file)
         ext  = path.suffix.lower()
@@ -252,13 +287,16 @@ class GlmOcrBackend(OCRBackend):
 
             for i, img_path in enumerate(tmp_images):
                 pct_start = 15 + int(i / n_pages * 75)
-                msg = f"GLM-OCR : page {i + 1}/{n_pages}…" if n_pages > 1 else "GLM-OCR : extraction…"
+                msg = (f"{self.reader_label} : page {i + 1}/{n_pages}…" if n_pages > 1
+                       else f"{self.reader_label} : lecture…")
                 if progress_callback:
                     progress_callback(pct_start, msg)
 
                 text = _ocr_image(model, img_path, language,
                                   on_cut=lambda page=i + 1: self.cut_pages.append(page),
-                                  on_unfinished=lambda page=i + 1: self.unfinished_pages.append(page))
+                                  on_unfinished=lambda page=i + 1: self.unfinished_pages.append(page),
+                                  provider=self.ENGINE, api_key=getattr(self, '_api_key', ''),
+                                  scope=getattr(self, '_scope', 'instance'))
                 texts.append(text)
                 if on_partial:
                     try:
@@ -274,7 +312,8 @@ class GlmOcrBackend(OCRBackend):
 
             # Join pages with a clear separator
             full_text = '\n\n---\n\n'.join(t for t in texts if t).strip()
-            logger.info(f"[GlmOcr] Extracted {len(full_text)} chars from {path.name} ({n_pages} page(s))")
+            logger.info(f"[{self.ENGINE} OCR] {model} : {len(full_text)} caractères lus dans "
+                        f"{path.name} ({n_pages} page(s))")
             return full_text
             # ⚠ Plus de bloc de nettoyage ici : il est porté par le `with work_dir(...)`.
             # L'ancien retirait les images une à une puis le dossier « s'il est vide » —
