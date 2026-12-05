@@ -539,6 +539,29 @@ pas des décisions de Fabien.
   **0,529** (+5,5 points, 22 propositions acceptées) ; tout accepter fait **0,371** (pire que seul).
   LightOnOCR local + LightOnOCR Albert : 0,492 au mieux (mêmes erreurs). La seconde lecture vaut
   donc en PROPOSITIONS relues, jamais fusionnée d'office.
+  **Nature des tests manqués** (même jour, ressemblance `rapidfuzz.partial_ratio` entre le texte
+  attendu et le texte lu ; ≥ 85 « presque lu », 50-85 « en partie », < 50 « pas lu ») : LightOnOCR
+  local 231 manqués = **61 % presque lus**, 29 % en partie, 10 % pas lus (manuscrit continu : 66 sur
+  81 presque lus) ; LightOnOCR Albert 59/32/9 ; chandra 60/29/12. Un sigle ou une abréviation à
+  point dans le texte attendu : 49 des 142 presque lus de LightOnOCR. ⚠ Approximation, pas une
+  annotation humaine : « presque lu » dit quelques lettres fausses, pas qu'un contexte les corrige
+  (un nom propre, un nombre ne se devinent pas).
+  **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
+  deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
+  améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,
+  B lexique du compte appris des corrections acceptées, C juge qui trie les propositions de la
+  seconde lecture, D lecture par morceaux). Positions : blanc (faits) C → B → A → D ; noir
+  (critique) C → B → D → A, et exige de trier les erreurs par nature avant A et B ; jaune et
+  « design » A et B d'abord ; vert C, puis **une idée neuve : propager une correction acceptée à
+  toutes ses occurrences du lot** (sans lexique persistant), puis B, A réduit au RAG tant que le web
+  n'a pas d'accord, D en paratonnerre des boucles. Réserves partagées : correction fausse mais
+  plausible, une erreur acceptée qui se propage par le lexique (révocable par entrée), extraits de
+  notes envoyés au web (mots isolés seulement, avec accord), le banc juge le VERBATIM alors que
+  l'utilisateur voudrait peut-être le texte déplié. **Défauts du concile** : le premier chapeau vert
+  (llama-3.1-8b) n'a fait que recopier les pistes ; les deux arbitres et plusieurs avis tiennent les
+  +5,5 points pour la borne de TOUTE correction aval — c'est celle des seules propositions de la
+  seconde lecture ; le noir tient la perception pour le défaut dominant — la mesure ci-dessus dit
+  l'inverse sur ce banc (10 % pas lus). Aucune piste n'est décidée : **décision de Fabien attendue**.
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
 - **Code** : `model_selector._quality_ladder` (l'échelle des signaux dit désormais l'ÉTAGE qui a
