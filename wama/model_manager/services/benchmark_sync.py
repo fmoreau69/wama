@@ -296,6 +296,31 @@ SERVED_VARIANT: dict[str, str] = {
 #: la méta entière, la marque part avec.
 STALE_KEY = 'stale_since'
 
+# ── L'HISTORIQUE COURT des notes, et le PONT entre deux versions d'un classement ─────────────────
+# Décision de Fabien, 2026-12-05. Artificial Analysis a publié la version 5 de son indice (138
+# modèles, surtout les plus gros) et retiré la version 4 (570) : les modèles absents de la v5 ont
+# gardé leur note v4, marquée (`STALE_KEY`, décision du 2026-11-02 : la retirer ferait perdre leur
+# note à beaucoup de modèles). Mais chaque synchro RÉÉCRIVAIT la méta : la v4 d'un modèle passé en
+# v5 était perdue, et rien ne permettait plus de relier les deux échelles. Mesuré le 05/12 : aucune
+# sauvegarde de la base n'est antérieure au 26/11 (dix gardées, en local comme sur le NAS), donc
+# aucun modèle ne porte les deux notes — le pont v4 → v5 n'est pas mesurable. Il le sera au
+# prochain changement de version : l'historique garde désormais la DERNIÈRE note vue sur chaque
+# échelle (une version de classement = une échelle), avec sa date. Pas toutes les notes.
+
+#: Clé de `benchmark_meta` : `{échelle: {value, at, direction, population, percentile_rank,
+#: population_range}}` — la dernière note vue sur chaque échelle, et le jour où on l'a vue.
+HISTORY_KEY = 'history'
+#: Ce qu'une entrée d'historique garde d'une note (avec `at`, sa date).
+HISTORY_FIELDS = ('value', 'direction', 'population', 'percentile_rank', 'population_range')
+#: Clé de `benchmark_meta` : la note RETIRÉE d'un modèle convertie vers une échelle actuelle,
+#: ESTIMÉE (`bridge_retired_notes`) — avec ce qui la fonde (paires, corrélation).
+BRIDGED_KEY = 'bridged'
+#: Un pont ne se pose que sur assez de modèles notés des deux côtés…
+BRIDGE_MIN_PAIRS = 8
+#: … et seulement si les deux échelles les rangent dans le même ordre, ou presque (corrélation
+#: linéaire). En dessous, la conversion inventerait une équivalence que les données ne montrent pas.
+BRIDGE_MIN_CORRELATION = 0.8
+
 
 #: Mots qui nomment un TIRAGE d'un modèle, pas le modèle — écartés de la famille (cf.
 #: `_with_prefix`). Liste volontairement COURTE : chaque entrée doit être un mot qui ne
@@ -1835,9 +1860,12 @@ def value_range(population, key):
     return [min(values), max(values)] if values else None
 
 
-def _benchmark_for_category(m, cat, alias, sources):
+def _benchmark_for_category(m, cat, alias, sources, populations=None):
     """
     Mesure d'UNE catégorie pour un modèle → `(banc, idents)`, `banc` à None si non apparié.
+    `populations` (facultatif) : `{échelle: (population, valeur, sens)}`, rempli au passage des
+    échelles INDÉPENDANTES rencontrées — le pont d'une note retirée y lit son rang
+    (`bridge_retired_notes`).
 
     Extrait tel quel du corps de `synchronize` le 2026-09-01 pour qu'il puisse être appelé
     UNE FOIS PAR MÉTIER (cf. `_local_categories`) : la logique d'appariement, elle, est
@@ -1916,6 +1944,8 @@ def _benchmark_for_category(m, cat, alias, sources):
                 entry['percentile_rank'] = percentile_rank(entry['value'], population,
                                                            s['value'], entry['direction'])
                 entry['population'] = len(population)
+                if populations is not None:
+                    populations.setdefault(entry['scale'], (population, s['value'], entry['direction']))
             scales.append(entry)
         if value is None:      # la PREMIÈRE source appariée porte l'index ; les autres non
             value, scale = s['value'](chosen), s['scale'](chosen, cat)
@@ -1946,6 +1976,201 @@ def _benchmark_for_category(m, cat, alias, sources):
     # L'étendue de l'échelle du porteur, comme son rang : celle de la première de `scales`.
     benchmark['population_range'] = scales[0].get('population_range') if carrier and scales else None
     return benchmark, idents
+
+
+def _history_entries(meta, index, at: str) -> dict:
+    """`{échelle: entrée d'historique}` des notes que porte une méta de synchro, datées `at`.
+    Toutes les échelles de tous les bancs (`benchmarks[*].scales`), sinon le banc lui-même (une
+    méta d'avant le 2026-10-30), sinon la note à plat du porteur (`index`, d'avant le 2026-09-01)."""
+    out = {}
+
+    def keep(entry):
+        scale, value = entry.get('scale'), entry.get('value')
+        if scale and value is not None and scale not in out:
+            out[scale] = {**{k: entry[k] for k in HISTORY_FIELDS if entry.get(k) is not None}, 'at': at}
+
+    meta = meta or {}
+    for bench in meta.get('benchmarks') or []:
+        for entry in bench.get('scales') or [bench]:
+            keep(entry)
+    if not out and index is not None:
+        keep({**meta, 'value': index})
+    return out
+
+
+def remembered_notes(old_meta, old_index, current: dict) -> dict:
+    """L'historique d'une ligne après une synchro : l'ancien, prolongé des notes de l'ancienne méta
+    (datées du jour de SA synchro) puis des notes du jour (`current`, `_history_entries`). Pour
+    chaque échelle, la plus RÉCENTE reste — une échelle que plus rien ne donne garde la sienne."""
+    old_meta = old_meta or {}
+    history = {scale: dict(entry) for scale, entry in (old_meta.get(HISTORY_KEY) or {}).items()}
+    seen = str(old_meta.get('synced_at') or '')[:10]
+    for entries in ((_history_entries(old_meta, old_index, seen) if seen else {}), current):
+        for scale, entry in entries.items():
+            if scale not in history or str(entry.get('at') or '') >= str(history[scale].get('at') or ''):
+                history[scale] = entry
+    return history
+
+
+def _linear_bridge(pairs):
+    """`(pente, ordonnée, corrélation)` de la droite des moindres carrés `nouvelle = a + b·ancienne`
+    sur `pairs` [(ancienne, nouvelle)], ou None si l'une des deux ne varie pas."""
+    n = len(pairs)
+    mx = sum(x for x, _ in pairs) / n
+    my = sum(y for _, y in pairs) / n
+    sxx = sum((x - mx) ** 2 for x, _ in pairs)
+    syy = sum((y - my) ** 2 for _, y in pairs)
+    sxy = sum((x - mx) * (y - my) for x, y in pairs)
+    if not sxx or not syy:
+        return None
+    slope = sxy / sxx
+    return slope, my - slope * mx, sxy / (sxx * syy) ** 0.5
+
+
+def scale_lineage(scale: str) -> str:
+    """Le CLASSEMENT d'une échelle, sans sa version : `aa_intelligence_index_v5` et
+    `aa_intelligence_index` (la v4, d'avant la version au nom — `aa_scale`) sont du même. Un pont ne
+    relie que deux versions d'un même classement, jamais deux classements."""
+    return re.sub(r'_v\d+$', '', scale or '')
+
+
+def bridge_for(scale: str, value: float, direction: str, histories, populations=None,
+               current=None):
+    """La note `value` d'une échelle RETIRÉE (`scale`) convertie vers une autre échelle, ESTIMÉE —
+    un dict prêt pour `BRIDGED_KEY`, ou None si rien ne la fonde.
+
+    Le pont se lit sur les modèles que l'historique a vus noter des DEUX côtés (`histories` : les
+    historiques de tout le catalogue ; une paire identique comptée une fois — la ligne `proposed:`
+    et sa jumelle téléchargée portent la même note). Trois conditions, sinon pas d'estimation :
+    au moins `BRIDGE_MIN_PAIRS` paires ; une corrélation d'au moins `BRIDGE_MIN_CORRELATION`, de
+    même sens ; et une note DANS l'étendue des paires — on n'extrapole pas. L'arrivée est une autre
+    version du MÊME classement (`scale_lineage`), et, quand la synchro les a lues (`current`), une
+    échelle qu'une source donne encore. Plusieurs possibles : celle qui a le plus de paires. Son rang se lit dans la population de l'échelle
+    d'arrivée quand la synchro l'a lue (`populations`), sinon il n'en a pas."""
+    best = None
+    targets = {s for h in histories for s in h
+               if s != scale and scale_lineage(s) == scale_lineage(scale)
+               and (current is None or s in current)}
+    for target in sorted(targets):
+        pairs = {(h[scale]['value'], h[target]['value']) for h in histories
+                 if scale in h and target in h
+                 and (h[scale].get('direction') or 'higher') == direction
+                 and (h[target].get('direction') or 'higher') == direction}
+        if len(pairs) < BRIDGE_MIN_PAIRS:
+            continue
+        fit = _linear_bridge(sorted(pairs))
+        if not fit:
+            continue
+        slope, intercept, correlation = fit
+        olds = [x for x, _ in pairs]
+        if correlation < BRIDGE_MIN_CORRELATION or not min(olds) <= value <= max(olds):
+            continue
+        if best and (len(pairs), correlation) <= (best['pairs'], best['correlation']):
+            continue
+        estimate = round(intercept + slope * value, 2)
+        best = {'scale': target, 'value': estimate, 'direction': direction, 'estimated': True,
+                'from_scale': scale, 'from_value': value, 'pairs': len(pairs),
+                'correlation': round(correlation, 3)}
+        known = (populations or {}).get(target)
+        if known:
+            population, key, _direction = known
+            best['percentile_rank'] = percentile_rank(estimate, population, key, direction)
+            best['population'] = len(population)
+            best['population_range'] = value_range(population, key)
+    return best
+
+
+def bridge_retired_notes(rows, populations, dry_run: bool = False, keep: bool = False) -> list:
+    """Pose (ou retire) le PONT de chaque ligne de `rows` qui garde une note retirée — `[(clé,
+    échelle d'arrivée, estimation, paires)]` des ponts posés. Lit les historiques de TOUT le catalogue.
+    `keep` : une source MANQUAIT à cette synchro — ses échelles n'ont pas de population lue, un pont
+    qui ne se recalcule pas reste (comme la marque, que la panne d'une source ne pose pas)."""
+    from wama.model_manager.models import AIModel
+
+    if not rows:
+        return []
+    histories = [(meta or {}).get(HISTORY_KEY) or {} for meta in
+                 AIModel.objects.exclude(benchmark_meta=None).values_list('benchmark_meta', flat=True)]
+    histories = [h for h in histories if len(h) > 1]
+    out = []
+    for m in rows:
+        meta = m.benchmark_meta or {}
+        bridged = None
+        if meta.get('scale') and m.benchmark_index is not None:
+            bridged = bridge_for(meta['scale'], m.benchmark_index, meta.get('direction') or 'higher',
+                                 histories, populations, current=set(populations))
+        if bridged:
+            out.append((m.model_key, bridged['scale'], bridged['value'], bridged['pairs']))
+        if bridged is None and keep and meta.get(BRIDGED_KEY):
+            continue
+        if bridged != meta.get(BRIDGED_KEY) and not dry_run:
+            new = {k: v for k, v in meta.items() if k != BRIDGED_KEY}
+            if bridged:
+                new[BRIDGED_KEY] = bridged
+            m.benchmark_meta = new
+            m.save(update_fields=['benchmark_meta'])
+    return out
+
+
+def is_retired(m) -> bool:
+    """La note de ce modèle est-elle RETIRÉE du classement — plus aucune source ne la donne, que la
+    version de l'indice ait été remplacée (AA v4 → v5) ou que le modèle en soit sorti ?"""
+    return bool((getattr(m, 'benchmark_meta', None) or {}).get(STALE_KEY))
+
+
+class _BridgedNote:
+    """Un modèle vu par sa note PONTÉE (`BRIDGED_KEY`) : sa note et son échelle sont l'estimation,
+    tout le reste est le modèle. Lu par les étages inter-échelles du tirage, qui ne lisent que
+    `benchmark_index` et `benchmark_meta`."""
+
+    def __init__(self, model):
+        self._model = model
+        bridged = model.benchmark_meta[BRIDGED_KEY]
+        self.benchmark_index = bridged['value']
+        entry = {k: bridged[k] for k in ('scale', 'value', 'direction', 'percentile_rank',
+                                         'population', 'population_range') if bridged.get(k) is not None}
+        self.benchmark_meta = {**{k: v for k, v in entry.items() if k != 'value'},
+                               'scales': [entry], 'estimated': True}
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+
+def current_notes(pool) -> list:
+    """`[(lecture, modèle)]` : ce que les étages INTER-ÉCHELLES du tirage comparent (2026-12-05,
+    décision de Fabien) — une note RETIRÉE ne passe plus devant une note actuelle.
+
+    Le défaut mesuré : quand aucun modèle n'est chargé, « Auto » prenait `qwen3.5:4b` (note v4
+    retirée, 47ᵉ centile sur 570 modèles) devant `qwen3.8` (note v5, 17ᵉ centile sur 138 modèles,
+    surtout les plus gros) — deux rangs dans deux populations qui ne se comparent pas. Dès que le
+    lot porte une note actuelle, une note retirée n'y entre plus que par son PONT (estimée sur une
+    échelle actuelle, `bridge_retired_notes`) ; sans pont, le modèle y est « sans note », et la
+    règle des modèles sans note le juge (`model_selector.unrated_verdicts`). ⚠ Avec UNE seule note
+    actuelle dans le lot, ces étages ne comparent plus rien : la règle « un étage classe s'il
+    compare » (2026-11-10) passe la main aux a priori déclarés, qui rangent tout le lot. Sur une
+    SEULE échelle (étage du banc), rien ne change : deux notes de la même version se comparent. Un
+    lot sans aucune note actuelle garde ses notes retirées : rien d'actuel ne s'y fait doubler.
+    Le niveau développement (`development_models.development_candidates`) n'est PAS concerné : il
+    n'y compare pas deux modèles, il admet un rang au-dessus d'un plancher (règle du 2026-11-08)."""
+    batch = list(pool)
+    if not any(getattr(m, 'benchmark_index', None) is not None and not is_retired(m) for m in batch):
+        return [(m, m) for m in batch]
+    out = []
+    for m in batch:
+        if not is_retired(m):
+            out.append((m, m))
+        elif (m.benchmark_meta or {}).get(BRIDGED_KEY):
+            out.append((_BridgedNote(m), m))
+    return out
+
+
+def current_note_views(pool) -> tuple:
+    """`(lectures, ramener)` de `current_notes` : les lectures que comparent les étages inter-échelles,
+    et la fonction qui ramène leurs valeurs `{id(lecture): v}` aux modèles `{id(modèle): v}`. Lu par
+    le tirage (`model_selector._quality_ladder`)."""
+    notes = current_notes(pool)
+    owner = {id(view): id(m) for view, m in notes}
+    return [view for view, _m in notes], (lambda values: {owner[k]: v for k, v in values.items()})
 
 
 def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
@@ -1985,7 +2210,12 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
                'matched': [], 'unmatched': [], 'without_identity': [],
                'without_category': 0, 'inversions': [],
                # Parmi les deux précédentes : celles qui gardent la note d'une synchro passée.
-               'kept_stale': []}
+               'kept_stale': [],
+               # Parmi celles-ci : la note retirée convertie vers une échelle actuelle (estimée).
+               'bridged': []}
+    populations = {}            # {échelle: (population, valeur, sens)} : le rang d'une note pontée
+    retired = []                # les lignes qui gardent une note retirée : candidates à un pont
+    today = timezone.now().date().isoformat()
 
     # ⚠ UN MODÈLE CLOUD N'EST PAS TÉLÉCHARGÉ, et il est utilisable quand même (2026-09-19).
     # `is_downloaded=True` voulait dire « utilisable ici » — vrai tant que tout était local.
@@ -2011,7 +2241,7 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
         alias = ALIAS.get(m.model_key)
         benchmarks, idents = [], []
         for cat in cats:
-            benchmark, ids = _benchmark_for_category(m, cat, alias, sources)
+            benchmark, ids = _benchmark_for_category(m, cat, alias, sources, populations)
             idents = idents or ids
             if benchmark:
                 benchmarks.append(benchmark)
@@ -2029,16 +2259,24 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
                 report['without_identity'].append(f'{m.model_key} [{cats[0]}]')
             if m.benchmark_index is not None:
                 # Une note qu'aucune source ne donne PLUS (2026-11-02, décision de Fabien : la
-                # garder, marquée) : AA v5 ne note plus gemma4:12b, sa note v4 reste. La retirer
+                # garder, marquée) : ce jour-là, AA v5 ne notait plus gemma4:12b, sa note v4 restait. La retirer
                 # ferait retomber le modèle à l'a priori ; la marque dit depuis quand elle n'est
                 # plus confirmée. Pas de marque quand une source qui la notait MANQUAIT : rien ne
                 # dit alors qu'elle ne la note plus.
                 old = m.benchmark_meta or {}
                 rated_by = {old.get('source')} | {b.get('source') for b in old.get('benchmarks') or []}
                 report['kept_stale'].append(m.model_key)
-                if not dry_run and not old.get(STALE_KEY) and not (rated_by & unavailable_names):
-                    m.benchmark_meta = {**old, STALE_KEY: timezone.now().date().isoformat()}
+                new = dict(old)
+                if not old.get(STALE_KEY) and not (rated_by & unavailable_names):
+                    new[STALE_KEY] = today
+                # La note gardée entre dans l'historique (2026-12-05) : c'est la dernière que sa
+                # source ait donnée, à la date de la synchro qui l'avait écrite.
+                new[HISTORY_KEY] = remembered_notes(old, m.benchmark_index, {})
+                if not dry_run and new != old:
+                    m.benchmark_meta = new
                     m.save(update_fields=['benchmark_meta'])
+                if new.get(STALE_KEY):
+                    retired.append(m)
             continue
 
         # Le banc PORTEUR est le premier apparié, donc celui du métier principal quand il l'est.
@@ -2059,6 +2297,10 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
         # AJOUT : un banc par métier, chacun avec SON échelle nommée. Toujours présent, même
         # à un seul élément — un consommateur lit `bancs` sans avoir à tester sa présence.
         meta['benchmarks'] = benchmarks
+        # L'HISTORIQUE suit la ligne (2026-12-05) : la méta se réécrit à chaque synchro, l'historique
+        # se PROLONGE — une échelle que plus rien ne donne y garde sa dernière note et sa date.
+        meta[HISTORY_KEY] = remembered_notes(m.benchmark_meta, m.benchmark_index,
+                                             _history_entries(meta, carrier['value'], today))
         report['matched'].append((m.model_key, carrier['category'], carrier['value'],
                                     carrier['scale'], carrier.get('arena_elo')))
         for b in benchmarks:
@@ -2068,6 +2310,13 @@ def synchronize(dry_run: bool = False, include_proposed: bool = True, keys=None,
             m.benchmark_index = carrier['value']
             m.benchmark_meta = meta
             m.save(update_fields=['benchmark_index', 'benchmark_meta'])
+
+    # Le PONT des notes retirées, une fois tous les historiques à jour (2026-12-05). Sur une synchro
+    # ENTIÈRE seulement : bornée à quelques lignes (`keys`, après une installation), elle n'a lu les
+    # populations que de ces lignes — le pont y perdrait son rang, et la ligne garde le sien.
+    report['bridged'] = (bridge_retired_notes(retired, populations, dry_run=dry_run,
+                                              keep=bool(unavailable_names))
+                         if keys is None else [])
 
     # Confrontation par catégorie : inversions d'ordre AA↔Elo parmi les doubles appariés.
     # Dédoublonnée par PAIRE DE NOMS TIERS (une ligne `proposed:` et sa jumelle téléchargée

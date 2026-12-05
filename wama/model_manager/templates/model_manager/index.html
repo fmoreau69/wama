@@ -1712,8 +1712,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 const meta = m.benchmark_meta || {};
                 return benchVal(m.benchmark_index) + (meta.source ? ' — ' + meta.source : '')
                     + (meta.direction === 'lower' ? ' (plus bas = mieux)' : '')
-                    + (meta.stale_since ? ' — périmée : plus notée par sa source depuis le '
-                        + meta.stale_since : '');
+                    + (meta.stale_since ? ' — note retirée du classement, plus donnée par sa source '
+                        + 'depuis le ' + meta.stale_since : '')
+                    + (meta.bridged ? ' — estimée ≈ ' + benchVal(meta.bridged.value) + ' sur '
+                        + meta.bridged.scale + ' (pont de ' + meta.bridged.pairs + ' modèles notés des deux côtés)' : '');
+            } },
+            {% comment %} L'HISTORIQUE COURT (2026-12-05, décision de Fabien) : la dernière note vue
+            sur chaque échelle — une version de classement = une échelle —, avec sa date. {% endcomment %}
+            { k: 'Historique des notes', get: function (m) {
+                const history = (m.benchmark_meta || {}).history || {};
+                return Object.keys(history).map(function (scale) {
+                    return scale + ' : ' + benchVal(history[scale].value) + ' (' + history[scale].at + ')';
+                }).join(' · ');
             } },
             {% comment %} Le NOM TIERS apparié est affiché exprès : c'est le seul moyen pour
             un humain de repérer un mauvais appariement (l'appariement est automatique et

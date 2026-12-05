@@ -53,8 +53,12 @@ class Command(BaseCommand):
         if r.get('kept_stale'):
             # Le message disait « benchmark_index reste NULL » : faux pour une ligne déjà notée,
             # qui GARDE sa dernière note (2026-11-02).
-            self.stdout.write(f"Dont gardant leur dernière note, marquée périmée : "
+            self.stdout.write(f"Dont gardant leur dernière note, retirée du classement : "
                               f"{', '.join(r['kept_stale'])}")
+        for key, scale, value, pairs in r.get('bridged') or []:
+            # Le PONT d'une note retirée (2026-12-05) : son estimation sur une échelle actuelle.
+            self.stdout.write(f"  pont : {key} ≈ {value} ({scale}, estimée sur {pairs} modèles "
+                              f"notés des deux côtés)")
         if r['without_identity']:
             # Ces lignes ne tombaient dans AUCUN compteur avant le 2026-09-01 : le total
             # affiché était inférieur au catalogue examiné, sans que rien ne le signale.

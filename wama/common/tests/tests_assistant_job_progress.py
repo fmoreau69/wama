@@ -706,6 +706,33 @@ function batch(statuses, terminal) {
 """
 
 
+class ChatContinuesTheVoiceTest(ChatFollowsTheJobsTest):
+    """2026-12-05 : le chat de la page d'arrivée donne à la voix la réponse ENTIÈRE du dernier tour
+    fini (`continueVoice`, appelé par `render`) — jamais un avis, jamais une réponse en cours."""
+
+    def _said(self, entries, running='null'):
+        ctx = self._ctx()
+        ctx.eval("var heard = []; window.WamaAssistantVoice = { continueReply: function (t) { heard.push(t); } };"
+                 "chat.continueVoice(%s, %s);" % (entries, running))
+        return self._read(ctx, 'heard')
+
+    def test_the_last_answer_is_given_to_the_voice(self):
+        self.assertEqual(['réponse'], self._said(
+            "[{type: 'assistant', content: 'avant'}, {type: 'user', content: 'q'},"
+            " {type: 'assistant', content: 'réponse'}, {type: 'assistant', notice: true, content: 'avis'}]"))
+
+    def test_nothing_while_an_answer_is_still_running(self):
+        self.assertEqual([], self._said("[{type: 'assistant', content: 'réponse'}]", running="{id: 1}"))
+
+    def test_render_hands_it_over(self):
+        """`render` appelle bien ce relais (sans lui, la suite ne se dirait jamais)."""
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-chat.js').read_text(encoding='utf-8')
+        render = source[source.index('Chat.prototype.render = function'):]
+        render = render[:render.index('\n  };\n')]
+        self.assertIn('this.continueVoice(entries, running);', render)
+
+
 class ChatShowsALaunchedBatchTest(SimpleTestCase):
     """2026-11-05 : the served chat shows a launched batch as ONE line — the bar and counts of its
     batch card, ONE preview (the common face viewer, all its faces) that follows the last child over,

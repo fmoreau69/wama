@@ -836,6 +836,24 @@
     return { done: done, cancel: function () { try { reader.cancel(); } catch (_) {} } };
   }
 
+  /** Un WAV standard (PCM 16 bits mono, `rate` Hz) autour de `pcm` (ArrayBuffer ou vue) — l'écriture
+   *  commune de la dictée (`wama-assistant-listen.js`) et de la voix gardée d'une page à l'autre
+   *  (`wama-assistant-voice.js`). Rend un ArrayBuffer. */
+  function wavBytes(pcm, rate) {
+    const data = pcm instanceof ArrayBuffer ? new Uint8Array(pcm)
+      : new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    const buffer = new ArrayBuffer(44 + data.length);
+    const view = new DataView(buffer);
+    const text = function (at, s) { for (let i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)); };
+    text(0, 'RIFF'); view.setUint32(4, 36 + data.length, true); text(8, 'WAVE');
+    text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, 'data'); view.setUint32(40, data.length, true);
+    new Uint8Array(buffer, 44).set(data);
+    return buffer;
+  }
+
   function pcmStreamPlayer(response, rate) {
     const listeners = { ended: [], error: [], pause: [] };
     const fire = function (type) { (listeners[type] || []).forEach(function (fn) { try { fn(); } catch (_) {} }); };
@@ -931,6 +949,7 @@
     stream: pcmStreamPlayer,
     canStream: canStreamSpeech,
     readPcm16: readPcm16,
+    wavBytes: wavBytes,
     /** Le CONTRAT d'une réponse de voix en flux (`common/tts/streaming`, 2026-12-01) : sa fréquence
      *  de LECTURE si c'est du PCM 16 bits (`audio/L16`, en-tête `X-Sample-Rate`), 0 sinon — lu ici
      *  pour toute surface (la voix de l'assistant, « Écouter » d'une card). */
@@ -971,7 +990,15 @@
       a.addEventListener('ended', done);
       a.addEventListener('error', done);
       const p = a.play();
-      if (p && p.catch) p.catch(function () {});   // autoplay refusé → pas d'exception non capturée
+      // Lecture refusée (aucun geste sur la page, 2026-12-05) : elle ne finira jamais, donc elle le
+      // DIT — `error` —, sinon le tour de l'assistant attendait sa fin pour toujours (⏹ figé). Un
+      // `AbortError` est notre propre arrêt (pause avant le début) : rien à signaler. ⚠ Vaut pour
+      // l'élément Audio seul : le lecteur EN FLUX (`pcmStreamPlayer`) sur un contexte audio
+      // suspendu ne le dit pas encore — la reprise d'une page à l'autre attend donc le son permis
+      // (`wama-assistant-voice.js`, `whenSoundAllowed`) avant de jouer.
+      if (p && p.catch) p.catch(function (e) {
+        if (e && e.name === 'NotAllowedError' && speechAudio === a) a.dispatchEvent(new Event('error'));
+      });
       return a;
     },
 

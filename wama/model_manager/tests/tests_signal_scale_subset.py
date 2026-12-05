@@ -585,3 +585,74 @@ class LearnedSpeedCostTest(TestCase):
         self._time('big_fast', 0.01)
         self.assertEqual('small_slow',
                          _best_by_vram(self._batch(), 4.0, quality_intent=0).model_key)
+
+
+class RetiredNoteTest(TestCase):
+    """2026-12-05, décision de Fabien : une note d'une version RETIRÉE d'un classement (AA v4) ne passe
+    plus devant une note actuelle (AA v5) par le rang centile — deux rangs dans deux populations qui
+    ne se comparent pas. Mesuré : sans modèle chargé, « Auto » prenait `qwen3.5:4b` (v4, 47ᵉ centile
+    sur 570) devant `qwen3.8` (v5, 17ᵉ sur 138)."""
+
+    @staticmethod
+    def _retired(key, value, rank, vram, bridged=None):
+        from wama.model_manager.services.benchmark_sync import BRIDGED_KEY, STALE_KEY
+        m = _row(key, benchmark_index=value, scale='aa_intelligence_index', rank=rank, vram=vram)
+        m.benchmark_meta[STALE_KEY] = '2026-11-02'
+        if bridged:
+            m.benchmark_meta[BRIDGED_KEY] = bridged
+        return m
+
+    @staticmethod
+    def _current(key, value, rank, vram):
+        m = _row(key, benchmark_index=value, scale='aa_intelligence_index_v5', rank=rank, vram=vram)
+        m.benchmark_meta['scales'] = [{'scale': 'aa_intelligence_index_v5', 'value': value,
+                                       'direction': 'higher', 'percentile_rank': rank}]
+        return m
+
+    def _lot(self, **bridged):
+        return (self._retired('ollama:qwen3.5:4b', 13.1, 47.0, 3.4, **bridged),
+                self._current('ollama:qwen3.8:latest', 16.0, 17.4, 17.0),
+                self._current('ollama:gemma4:12b', 5.0, 4.3, 7.6))
+
+    def test_a_retired_note_no_longer_outranks_a_current_one(self):
+        old, qwen38, gemma = lot = self._lot()
+        values, _ = _quality_scalars(lot, None)
+        self.assertEqual({id(qwen38): 16.0, id(gemma): 5.0}, values,
+                         "la note retirée ne se compare plus : l'échelle actuelle range les deux autres")
+        best = _best_by_vram(list(lot), budget_gb=None, family=None, quality_intent=100)
+        self.assertEqual('ollama:qwen3.8:latest', best.model_key)
+
+    def test_two_notes_of_the_same_version_still_compare(self):
+        """Contre-épreuve : sur une seule échelle, deux notes retirées se rangent comme avant."""
+        a = self._retired('a', 13.1, 47.0, 3.4)
+        b = self._retired('b', 20.0, 60.0, 5.0)
+        values, _ = _quality_scalars([a, b], None)
+        self.assertEqual({id(a): 13.1, id(b): 20.0}, values)
+
+    def test_a_lot_without_any_current_note_keeps_its_retired_notes(self):
+        """Rien d'actuel ne s'y fait doubler : le rang centile les compare comme avant."""
+        a = self._retired('a', 13.1, 47.0, 3.4)
+        c = _row('c', benchmark_index=1300.0, scale='arena_elo_text', rank=30.0, vram=4.0)
+        c.benchmark_meta['stale_since'] = '2026-11-06'
+        values, _ = _quality_scalars([a, c], None)
+        self.assertEqual({id(a): 47.0, id(c): 30.0}, values)
+
+    def test_a_bridged_note_competes_on_the_current_scale(self):
+        """Une note retirée PONTÉE (estimée sur l'échelle actuelle) y entre par son estimation."""
+        old, qwen38, gemma = lot = self._lot(bridged={
+            'scale': 'aa_intelligence_index_v5', 'value': 18.0, 'direction': 'higher',
+            'percentile_rank': 30.0, 'population': 138, 'estimated': True})
+        values, _ = _quality_scalars(lot, None)
+        self.assertEqual({id(old): 18.0, id(qwen38): 16.0, id(gemma): 5.0}, values,
+                         "l'échelle actuelle, partagée par tous, compare la note estimée")
+
+    def test_the_assistant_is_told_a_note_is_retired_and_its_estimate(self):
+        """L'assistant compare des candidats par leur note (`tool_api._benchmark_summary`) : une note
+        retirée le DIT, avec son estimation pontée — sans quoi il ferait ce que le tirage ne fait plus."""
+        from wama.tool_api import _benchmark_summary
+        old = self._retired('ollama:qwen3.5:4b', 13.1, 47.0, 3.4, bridged={
+            'scale': 'aa_intelligence_index_v5', 'value': 18.0, 'pairs': 9})
+        summary = _benchmark_summary(old)
+        self.assertEqual('2026-11-02', summary['retired_since'])
+        self.assertEqual({'value': 18.0, 'scale': 'aa_intelligence_index_v5', 'pairs': 9}, summary['estimate'])
+        self.assertNotIn('retired_since', _benchmark_summary(self._current('ollama:qwen3.8', 16.0, 17.4, 17.0)))

@@ -6301,10 +6301,61 @@ Tenu par `tests_named_search.EverySourceAnswersANamedSearchTest`.
 (`seed_yolo_candidate`) ; les versions GitHub et les projets restent au rôle `scout` (une version ne dit ni
 la tâche ni la licence du modèle) ; les modèles distants viennent des clés des comptes. En ajouter une =
 une ligne dans `seed_named_search`.
-⏳ **Pour Fabien — une note périmée pèse encore au tirage.** Sans modèle déjà chargé, le tirage Ollama
-« Auto » rend `qwen3.5:4b` devant `qwen3.8`. Sa note vient d'une version du banc retirée depuis le 02/11
-(rang 47 sur 570 modèles) et se compare au rang 18 sur 136 du banc actuel. La décision du 2026-11-02 garde une
-note périmée aux étages qui mélangent les échelles ; c'est elle qu'il faudrait revoir.
+✅ ~~**Pour Fabien — une note périmée pèse encore au tirage.**~~ Tranché le 2026-12-05 : voir la session
+ci-dessous.
+
+## Session du 2026-12-05 — les notes RETIRÉES d'un classement : gardées à côté, écartées du tirage, historique, pont
+
+**Décision de Fabien** (« on les garde à côté et on les écarte ? […] de nombreuses notes ont été retirées
+d'un des sites de benchmark, ce qui ferait perdre leur note à beaucoup de modèles […] l'historique des
+notes d'un modèle n'a-t-il pas aussi du sens ? »), sur la proposition de la session :
+
+1. **Gardées** (règle du 2026-11-02 inchangée) : une note qu'aucune source ne donne plus reste, marquée
+   (`STALE_KEY`) — que la version de l'indice ait été remplacée (AA v4 → v5) ou que le modèle soit
+   sorti du classement. La fiche dit désormais « note retirée du classement », l'outil de l'assistant
+   aussi (`retired_since`, et l'estimation pontée), et la synchro liste ses ponts.
+2. **Un historique court** (`benchmark_meta['history']`, `benchmark_sync.remembered_notes`) : la DERNIÈRE
+   note vue sur chaque échelle — une version de classement est une échelle (`aa_intelligence_index`,
+   puis `aa_intelligence_index_v5`) —, sa date, la taille de sa population, son rang. Pas toutes les
+   notes. La méta se réécrit à chaque synchro ; l'historique, lui, se prolonge. Affiché dans la fiche
+   (« Historique des notes »).
+3. **Écartées du tirage face à une note actuelle** (`benchmark_sync.current_notes`, lu par
+   `model_selector._quality_ladder`) : dès que le
+   lot porte une note actuelle, les étages qui mélangent les échelles (échelle commune, rang centile,
+   échelle la plus partagée) ne lisent plus une note retirée — son modèle y est « sans note », et la
+   règle des modèles sans note le juge (`unrated_verdicts`, Q10). Sur une seule échelle, deux notes de
+   la même version se comparent toujours ; un lot sans aucune note actuelle garde ses notes retirées ;
+   avec UNE seule note actuelle, rien ne se compare et les a priori déclarés rangent le lot (« un
+   étage classe s'il compare »). Le niveau développement garde sa règle du 2026-11-08 : il ne compare
+   pas deux modèles, il admet un rang au-dessus d'un plancher, et une note retirée y compte encore
+   (`tests_development_models`).
+4. **Le pont entre deux versions** (`bridge_for`, `bridge_retired_notes`, à la synchro) : quand au
+   moins **8** modèles ont été notés des deux côtés (`BRIDGE_MIN_PAIRS`) — deux versions d'un même
+   classement (`scale_lineage`), l'arrivée encore donnée par une source —, avec une corrélation d'au
+   moins **0,8** (`BRIDGE_MIN_CORRELATION`, choix de la session : en dessous, la conversion inventerait
+   une équivalence), la note retirée est convertie (droite des moindres carrés, sans extrapoler hors des
+   paires), marquée ESTIMÉE (`benchmark_meta['bridged']`), et c'est par elle seule qu'elle entre au
+   tirage. Une paire identique compte une fois (la ligne `proposed:` et sa jumelle). Posé à la synchro
+   ENTIÈRE seulement : une synchro bornée à quelques lignes n'a pas lu les populations ; une source en
+   panne laisse en place les ponts qu'elle fondait.
+
+**Mesuré le jour même** :
+- 35 notes retirées sur 282 notes ; parmi les modèles installés, trois : `qwen3.5:4b` (AA v4), SD 1.5 et
+  SDXL (Elo texte→image, déjà en bas du classement).
+- **Le pont v4 → v5 n'est pas mesurable** : aucune sauvegarde de la base n'est antérieure au 26/11 (dix
+  dumps gardés, `backups/db/` comme le NAS), et la synchro écrasait l'ancienne note d'un modèle passé en
+  v5 — aucun modèle ne porte les deux notes. L'historique rend le pont possible au PROCHAIN changement
+  de version.
+- **Effet sur le tirage**, ancienne règle contre nouvelle sur le vrai catalogue (lots par type et tâche ;
+  tout, locaux seuls, sans OpenRouter ; budget libre, 16 et 8 Go ; curseur 0, 50, 100) : **648 tirages,
+  8 différences**, toutes sur les modèles de conversation locaux — `qwen3.5:4b` ne passe plus devant :
+  `qwen3.8` au curseur moyen et qualité, `gemma4:12b` au curseur rapide (et à 8 ou 16 Go au milieu).
+  ⚠ Au curseur RAPIDE, ce n'est plus le plus léger qui sort : sans note actuelle, `qwen3.5:4b` ne peut
+  gagner qu'avec un coût MESURÉ (règle Q10) ; quand la place manque, il reste le seul qui tienne et il
+  est tiré.
+
+Tenu par `tests_signal_scale_subset.RetiredNoteTest`, `tests_benchmark_chain.StaleBenchmarkTest`
+(historique) et `BridgeBetweenVersionsTest` (pont).
 
 ## Session du 2026-12-05 — un banc pour le Reader : fr-bench-pdf2md, mesuré à un et deux lecteurs
 

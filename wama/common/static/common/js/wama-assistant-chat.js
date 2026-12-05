@@ -1046,7 +1046,16 @@
     if (!entries || !entries.length) this.showGreeting();
     if (lastModel) this.setStatus(lastModel);
     if (running) this.followRunning(running);
+    this.continueVoice(entries, running);
     this.scrollToEnd();
+  };
+
+  // La réponse ENTIÈRE du dernier tour fini : si la page précédente n'en avait dit qu'une partie
+  // (changement de page pendant que l'assistant écrivait), la voix en dit la suite (2026-12-05).
+  Chat.prototype.continueVoice = function (entries, running) {
+    var voice = global.WamaAssistantVoice;
+    var last = (entries || []).filter(function (e) { return e.type === 'assistant' && !e.notice; }).pop();
+    if (!running && last && voice && voice.continueReply) voice.continueReply(last.content);
   };
 
   Chat.prototype.loadThread = function () {

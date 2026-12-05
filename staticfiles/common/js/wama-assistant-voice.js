@@ -23,6 +23,13 @@
  *   bindButton(btn)  : câble le bouton à trois états — ⏹ pendant une lecture (clic = arrêter),
  *       🔊 voix active (clic = muet), 🔇 muet (clic = réactiver). Plusieurs boutons peuvent
  *       être câblés (accueil + volet) : ils reflètent le même état.
+ *   continueReply(text) : la réponse ENTIÈRE d'un tour que la page précédente n'avait reçue qu'en
+ *       partie (le chat la lui passe quand il l'affiche) — la voix en dit la suite, après la
+ *       reprise. Sans effet si rien n'était en suspens, ou si le texte ne prolonge pas ce qui a
+ *       été reçu.
+ *
+ * Changer de page ne coupe plus la réponse (2026-12-05) : la page suivante reprend au début de la
+ * phrase coupée — voir « La voix SURVIT à un changement de page » plus bas.
  *
  * Ce qui reste hors d'ici : le CHOIX de la voix (sélecteur de l'accueil, qui passe `voice`) et
  * le rendu 3D (`wama-avatar.js`, auquel on confie l'audio quand il est prêt).
@@ -94,9 +101,279 @@
   // Mesuré au smoke du 2026-09-26 : changer de page pendant une vocalisation écrivait une
   // erreur rouge en console à chaque fois. On note le départ, et on se tait à partir de là.
   var leaving = false;
-  ['pagehide', 'beforeunload'].forEach(function (eventName) {
-    global.addEventListener(eventName, function () { leaving = true; stop(); });
+  // `beforeunload` ne fait que TAIRE les erreurs : il peut être ANNULÉ (modifications non
+  // enregistrées, `wama-surface.js`) — la page qui reste alors en vie reparle normalement une
+  // seconde plus tard, et rien n'est ni arrêté ni gardé. Le départ réel, c'est `pagehide`.
+  global.addEventListener('beforeunload', function () {
+    leaving = true;
+    setTimeout(function () { leaving = false; }, 1000);
   });
+  global.addEventListener('pagehide', function () {
+    rememberOnLeave();                        // AVANT l'arrêt : `stop()` clôt le tour
+    leaving = true;
+    stop();
+    // Ce qui a été gardé appartient désormais à la page SUIVANTE : celle-ci, si le cache
+    // aller-retour la rend, ne doit ni redire la suite ni rejouer une reprise au premier clic.
+    tail = null;
+    afterResume = null;
+    waitingResume = null;
+    lastReply = '';
+    if (cancelGestureWait) cancelGestureWait();
+  });
+  // Une page RESTAURÉE par le cache aller-retour du navigateur (retour arrière) n'est pas
+  // rechargée : elle repart d'ici, et reprend ce que la page quittée n'avait pas fini de dire —
+  // si elle a configuré la voix (sinon, aucun bouton ⏹ pour l'arrêter, cf. `configure`).
+  global.addEventListener('pageshow', function (event) {
+    if (!event || !event.persisted) return;
+    leaving = false;
+    if (!configured) return;
+    resumeTried = false;
+    resumeOnArrival();
+  });
+
+  // ── La voix SURVIT à un changement de page (2026-12-05, demande de Fabien) ─────────────────
+  // Le navigateur coupe tout son quand une page se ferme : aucune lecture ne la traverse. Ce qui
+  // se garde, c'est OÙ la voix en était — la phrase en cours et celles qui restent, au départ
+  // (`sessionStorage` : propre à l'ONGLET, un autre onglet ne se met pas à parler) — et le SON des
+  // phrases déjà reçues (IndexedDB, au fil de leur arrivée : la fermeture ne laisse pas le temps
+  // d'écrire). La page suivante reprend au DÉBUT de la phrase coupée, sans redemander au serveur
+  // ce qu'il a déjà dit. ⏹ reste un ARRÊT : un tour arrêté ne laisse rien à reprendre.
+  // Une réponse encore en cours d'écriture au départ : ce qui était reçu se reprend, et sa SUITE
+  // se dit quand le chat de la nouvelle page affiche la réponse finie (`continueReply`).
+  var RESUME_KEY = 'wama-voice-resume';
+  var TAB_KEY = 'wama-voice-tab';
+  //: Au-delà, la reprise surprendrait plus qu'elle ne servirait (une page lente, un retour arrière).
+  var RESUME_WINDOW_MS = 20000;
+  //: La suite d'une réponse encore en cours d'écriture s'attend au plus dix minutes (outils longs).
+  var TAIL_WINDOW_MS = 600000;
+  //: Son refusé par le navigateur (aucun geste sur la nouvelle page) : on attend le premier geste.
+  var GESTURE_WAIT_MS = 60000;
+  //: Un son gardé que personne n'a repris (onglet fermé) s'efface au chargement suivant.
+  var KEPT_AUDIO_MAX_MS = 3600000;
+
+  var log = null;          // le tour en cours : ses phrases, la prochaine à jouer, ses sons gardés
+  var tail = null;         // `{received, since, force}` : la suite d'une réponse reçue en partie
+  var lastReply = '';      // la dernière réponse entière que le chat a affichée (`continueReply`)
+  var afterResume = null;  // `{mine, done}` : la reprise en cours, que la suite attend
+  var waitingResume = null; // la reprise qui attend encore le son (un geste) : à regarder si on part
+  var cancelGestureWait = null;
+  var configured = false;  // la page a donné la préférence durable (`configure`)
+  var resumeTried = false;
+
+  function session(op, value) {
+    try {
+      var store = global.sessionStorage;
+      if (!store) return null;
+      if (op === 'take') {
+        var raw = store.getItem(RESUME_KEY);
+        store.removeItem(RESUME_KEY);
+        return raw ? JSON.parse(raw) : null;
+      }
+      if (op === 'put') store.setItem(RESUME_KEY, JSON.stringify(value));
+      if (op === 'tab') {
+        var tab = store.getItem(TAB_KEY);
+        if (!tab) { tab = Math.random().toString(36).slice(2) + Date.now().toString(36); store.setItem(TAB_KEY, tab); }
+        return tab;
+      }
+    } catch (_) { /* stockage refusé (navigation privée) : pas de reprise */ }
+    return null;
+  }
+
+  // Le SON gardé, une entrée par phrase : `{blob, at}` sous la clé de la phrase. Tout échec se tait
+  // (IndexedDB absent ou refusé) : la phrase sera simplement redemandée au serveur.
+  var keptDb = null;
+  //: IndexedDB qui ne répond pas (un bogue connu de certains navigateurs) : le son se redemande.
+  var STORE_WAIT_MS = 2000;
+  function within(promise) {
+    return Promise.race([promise, new Promise(function (resolve) { setTimeout(resolve, STORE_WAIT_MS, null); })]);
+  }
+  function audioStore(mode, work) {
+    if (!global.indexedDB) return Promise.resolve(null);
+    if (!keptDb) {
+      keptDb = new Promise(function (resolve) {
+        try {
+          var open = global.indexedDB.open('wama-voice', 1);
+          open.onupgradeneeded = function () { open.result.createObjectStore('speech'); };
+          open.onsuccess = function () { resolve(open.result); };
+          open.onerror = function () { resolve(null); };
+        } catch (_) { resolve(null); }
+      });
+    }
+    return within(keptDb).then(function (db) {
+      if (!db) return null;
+      return within(new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('speech', mode);
+          var request = work(tx.objectStore('speech'));
+          tx.oncomplete = function () { resolve(request ? request.result : null); };
+          tx.onerror = tx.onabort = function () { resolve(null); };
+        } catch (_) { resolve(null); }
+      }));
+    });
+  }
+  // Le texte PRÉPARÉ par le serveur (`X-Spoken`) se garde avec le son : les lèvres de l'avatar
+  // se calent dessus, pas sur le Markdown de la phrase.
+  function keepAudio(key, blob, spoken) {
+    if (key && blob) audioStore('readwrite', function (s) { return s.put({ blob: blob, spoken: spoken || '', at: Date.now() }, key); });
+  }
+  function keptAudio(key) {
+    return audioStore('readonly', function (s) { return s.get(key); })
+      .then(function (entry) { return entry && entry.blob ? entry : null; });
+  }
+  function forgetAudio(keys) {
+    var list = (keys || []).filter(Boolean);
+    if (list.length) audioStore('readwrite', function (s) { list.forEach(function (k) { s.delete(k); }); return null; });
+  }
+  function forgetOldAudio() {
+    audioStore('readwrite', function (s) {
+      var cursor = s.openCursor();
+      cursor.onsuccess = function () {
+        var c = cursor.result;
+        if (!c) return;
+        if (!c.value || !(Date.now() - c.value.at < KEPT_AUDIO_MAX_MS)) c.delete();
+        c.continue();
+      };
+      return null;
+    });
+  }
+
+  /** Le PCM 16 bits mono d'une voix en flux, en WAV (`WamaApp.Speech.wavBytes`, l'écriture commune
+   *  à la dictée) : la forme que rejouent le canal et l'avatar. */
+  function wavBlob(pcm, rate) {
+    return new Blob([global.WamaApp.Speech.wavBytes(pcm, rate)], { type: 'audio/wav' });
+  }
+
+  /** Au départ de la page : ce qui reste à dire du tour en cours, s'il n'a été ni arrêté ni fini. */
+  function rememberOnLeave() {
+    // Une reprise qui attendait encore le son n'a rien dit : elle passe telle quelle à la page d'après.
+    if (waitingResume && !(log && log.mine === current && !log.finished)) {
+      session('put', Object.assign({}, waitingResume, { at: Date.now() }));
+      return;
+    }
+    var live = !!(log && log.mine === current && !log.finished);
+    // Avec l'avatar, une phrase confiée ne dit pas quand elle est finie : s'il se TAIT, tout ce
+    // qu'on lui a confié est dit ; s'il parle, on repart de la première qu'il avait reçue en silence.
+    var start = live ? log.next : 0;
+    if (live && log.handed > start && !avatarSpeaking()) start = log.handed;
+    var rest = live ? log.sentences.slice(start) : [];
+    // Le texte reçu d'une réponse encore en cours d'écriture — ou celui qu'une reprise attendait
+    // encore de compléter (`tail`) : la suite se dira sur la page d'après. `from` : où elle
+    // commence — après les phrases mises en file, donc au DÉBUT de celle qui n'était pas finie
+    // (le texte reçu sans être encore une phrase n'a jamais été dit).
+    var received = '', from = 0;
+    if (live && !log.ended) { received = log.received; from = received.length - log.unqueued().length; }
+    else if (tail) { received = tail.received; from = tail.from; }
+    if (!rest.length && !received) return;
+    var writing = live && !log.ended;
+    session('put', { at: Date.now(), since: writing || !tail ? log.since : tail.since,
+                     force: live ? log.force : !!(tail && tail.force),
+                     sentences: rest, received: received, from: from });
+    if (live) {
+      // Les sons des phrases à reprendre servent à la page suivante ; ceux des phrases dites, non.
+      forgetAudio(log.sentences.slice(0, start).map(function (s) { return s.key; }));
+      log.kept = true;
+    }
+  }
+
+  /** Le navigateur laissera-t-il jouer un son sur cette page, sans geste ? */
+  function soundAllowed() {
+    var nav = global.navigator || {};
+    if (nav.userActivation && nav.userActivation.hasBeenActive) return Promise.resolve(true);
+    if (typeof nav.getAutoplayPolicy === 'function') {
+      try { return Promise.resolve(nav.getAutoplayPolicy('mediaelement') === 'allowed'); } catch (_) {}
+    }
+    var Ctx = global.AudioContext || global.webkitAudioContext;
+    if (!Ctx) return Promise.resolve(true);   // rien pour le savoir : on tente, comme avant
+    var probe;
+    try { probe = new Ctx(); } catch (_) { return Promise.resolve(false); }
+    return Promise.race([
+      Promise.resolve(probe.resume ? probe.resume() : null).catch(function () {}),
+      new Promise(function (resolve) { setTimeout(resolve, 300); }),
+    ]).then(function () {
+      var running = probe.state === 'running';
+      try { probe.close(); } catch (_) {}
+      return running;
+    });
+  }
+
+  /** `go()` dès que le son est permis : tout de suite, ou au premier geste ; `giveUp()` sinon. */
+  function whenSoundAllowed(go, giveUp) {
+    soundAllowed().then(function (allowed) {
+      if (allowed) { go(); return; }
+      var done = false;
+      var events = ['pointerdown', 'keydown'];
+      function off() {
+        events.forEach(function (e) { document.removeEventListener(e, onGesture, true); });
+        if (cancelGestureWait === cancel) cancelGestureWait = null;
+      }
+      function onGesture() { if (done) return; done = true; off(); go(); }
+      function cancel() { done = true; off(); }
+      cancelGestureWait = cancel;
+      events.forEach(function (e) { document.addEventListener(e, onGesture, true); });
+      setTimeout(function () { if (done) return; done = true; off(); giveUp(); }, GESTURE_WAIT_MS);
+    });
+  }
+
+  /** À l'arrivée sur la page : reprendre ce que la page précédente n'avait pas fini de dire. */
+  function resumeOnArrival() {
+    if (resumeTried) return;
+    resumeTried = true;
+    forgetOldAudio();
+    var saved = session('take');
+    if (!saved) return;
+    var keys = (saved.sentences || []).map(function (s) { return s.key; });
+    if (!(Date.now() - saved.at < RESUME_WINDOW_MS) || !(state.enabled || saved.force)) {
+      forgetAudio(keys);
+      return;
+    }
+    if (saved.received) {
+      var from = saved.from == null ? saved.received.length : Math.min(saved.from, saved.received.length);
+      tail = { received: saved.received, from: from,
+               since: saved.since || saved.at, force: saved.force };
+    }
+    if (!(saved.sentences || []).length) { tryTail(); return; }
+    // La suite attend la reprise, même quand celle-ci attend le son (un geste) : sinon elle partait
+    // la première, et la reprise la coupait en réclamant le canal.
+    afterResume = { waiting: true };
+    waitingResume = saved;
+    whenSoundAllowed(function () {
+      waitingResume = null;
+      var stream = speakStream({ force: saved.force, resumed: saved.sentences, since: saved.since });
+      afterResume = { mine: current, done: stream.end() };
+      tryTail();
+    }, function () { waitingResume = null; afterResume = null; forgetAudio(keys); tail = null; });
+  }
+
+  /** La suite d'une réponse reçue en partie, dès que le chat a affiché la réponse entière. */
+  // La suite reste dans `tail` jusqu'à ce qu'elle parte : quitter la page pendant la reprise la
+  // garde pour la page d'après (`rememberOnLeave`).
+  function tryTail() {
+    var t = tail;
+    if (!t || t.claimed || !lastReply) return;
+    if (afterResume && afterResume.waiting) return;
+    var head = t.received.replace(/\s+$/, '');
+    // Trop ancienne, ou pas le prolongement de ce qui avait été reçu : on se tait.
+    if (!(Date.now() - t.since < TAIL_WINDOW_MS) || lastReply.slice(0, head.length) !== head) { tail = null; return; }
+    var rest = lastReply.slice(t.from);
+    if (!rest.trim()) { tail = null; return; }
+    t.claimed = true;
+    var pending = afterResume;
+    Promise.resolve(pending && pending.done).then(function () {
+      if (tail !== t) return;                                   // ⏹ pendant la reprise
+      // Une autre lecture depuis : la suite ne s'impose pas.
+      if (pending && current !== pending.mine) { tail = null; return; }
+      whenSoundAllowed(function () {
+        if (tail !== t) return;
+        tail = null;
+        speak(rest, { force: t.force });
+      }, function () { if (tail === t) tail = null; });
+    });
+  }
+
+  function continueReply(text) {
+    lastReply = String(text || '');
+    tryTail();
+  }
 
   function csrfToken() {
     if (global.WamaApp && global.WamaApp.csrfToken) return global.WamaApp.csrfToken();
@@ -184,7 +461,12 @@
       if (rate) {
         var header = resp.headers.get('X-Spoken');
         var spoken = header ? decodeURIComponent(header) : text;
-        return { player: streamPlayer(resp, rate, spoken), spoken: spoken };
+        // Une COPIE du flux, lue à côté de la lecture : le son de la phrase, gardé pour la page
+        // suivante si l'on change de page pendant qu'elle se dit.
+        var copy = resp.clone ? resp.clone() : null;
+        var kept = copy ? copy.arrayBuffer().then(function (pcm) { return wavBlob(pcm, rate); },
+                                                  function () { return null; }) : null;
+        return { player: streamPlayer(resp, rate, spoken), spoken: spoken, kept: kept };
       }
       return resp.json().then(readWhole);
     });
@@ -201,6 +483,11 @@
 
   function avatarReady() {
     return !!(global.WamaAvatar && global.WamaAvatar.isReady && global.WamaAvatar.isReady());
+  }
+
+  function avatarSpeaking() {
+    var head = global.WamaAvatar && global.WamaAvatar.instance && global.WamaAvatar.instance();
+    return !!(head && head.isSpeaking);
   }
 
   // Un morceau : l'avatar le joue s'il est prêt (TalkingHead met en file, on enchaîne sans
@@ -286,6 +573,15 @@
     function owns() { return mine === current && turn.valid(); }
     said.words = [];
     setSpeaking(true);
+    // Ce que le tour a à dire, pour une page suivante (`rememberOnLeave`) : ses phrases et leur
+    // son gardé (une clé par phrase), la prochaine à jouer, le texte reçu. Une phrase REPRISE
+    // garde la clé de son son : il ne se redemande pas.
+    var own = { mine: mine, since: (options && options.since) || Date.now(), force: !!(options && options.force),
+                sentences: [], next: 0, handed: 0, received: '', ended: false, finished: false, kept: false,
+                id: (session('tab') || 'tab') + ':' + Date.now().toString(36) + ':' + mine,
+                unqueued: function () { return pending; } };
+    if (log && log.mine !== mine && !log.kept) forgetAudio(log.sentences.map(function (s) { return s.key; }));
+    log = own;
     var pending = '';            // texte reçu, pas encore prononçable
     var playback = Promise.resolve();
     var ended = false;
@@ -319,18 +615,30 @@
     // silence égal au temps de calcul entre deux phrases.
     var requests = Promise.resolve();
 
-    function enqueue(text) {
+    function enqueue(text, keptKey) {
       // La PHRASE prête part entière, jamais fragment par fragment : préparer chaque fragment
       // retirait son espace de tête, donc les mots arrivaient COLLÉS au service de voix
       // (« Bonjour » + « je » → « Bonjourje ») — et un marqueur coupé entre deux fragments
       // n'était jamais reconnu. La préparation elle-même est au serveur (`tts_text`).
       var sentence = String(text || '').trim();
       if (!sentence) return;
+      var index = own.sentences.length;
+      var key = keptKey || own.id + ':' + index;
+      own.sentences.push({ text: sentence, key: key });
       // Les mots de l'ÉCHO : ceux de la phrase (le Markdown n'y laisse aucune lettre de plus).
       said.words = said.words.concat(speechWords(sentence));
       var audio = requests.then(function () {
         if (!owns()) return null;
-        return fetchSpeech(sentence, turn.signal);
+        // Une phrase REPRISE rejoue son son gardé ; s'il manque, on la redemande.
+        var kept = keptKey ? keptAudio(keptKey) : Promise.resolve(null);
+        return kept.then(function (entry) {
+          if (entry) return { blob: entry.blob, spoken: entry.spoken || sentence };
+          if (!owns()) return null;
+          return fetchSpeech(sentence, turn.signal).then(function (speech) {
+            if (speech) Promise.resolve(speech.kept || speech.blob).then(function (b) { keepAudio(key, b, speech.spoken); });
+            return speech;
+          });
+        });
       }).catch(function (e) { report(e); return null; });
       // La demande suivante attend la fin de la RÉCEPTION d'une voix en flux (`received`) : le
       // service dit une phrase à la fois, et sa lecture, elle, se fait pendant.
@@ -342,26 +650,45 @@
           if (!owns() || !speech) return;
           // Audible dès le premier son, jusqu'à la fin du tour (`end()` la date).
           if (said.audibleUntil !== Infinity) { said.audibleUntil = Infinity; notify(); }
-          if (speech.player) return playOnChannel(speech.player, turn, owns);
-          return playChunk(speech.blob, speech.spoken, turn, owns);
+          // Coupée maintenant, elle se reprend à son début. ⚠ L'AVATAR met les phrases en file et
+          // rend la main tout de suite : on ne sait pas laquelle il dit. Ce qu'on sait, c'est qu'un
+          // avatar SILENCIEUX a fini les précédentes — `rememberOnLeave` repart alors après la
+          // dernière confiée (`handed`) ; s'il parle encore, de la première qu'il a reçue en silence,
+          // quitte à redire des phrases, jamais à en sauter une.
+          var viaAvatar = !speech.player && avatarReady();
+          if (!viaAvatar || !avatarSpeaking()) own.next = index;
+          var played = speech.player ? playOnChannel(speech.player, turn, owns)
+                                     : playChunk(speech.blob, speech.spoken, turn, owns);
+          return Promise.resolve(played).then(function () {
+            if (!owns()) return;
+            if (viaAvatar) own.handed = index + 1; else own.next = index + 1;
+          });
         });
       }).catch(report);
     }
+
+    (options && options.resumed || []).forEach(function (s) { enqueue(s.text, s.key); });
 
     return {
       push: function (fragment) {
         if (ended) return;
         pending += (fragment || '');
+        own.received += (fragment || '');
         enqueueReady();
       },
       end: function () {
         if (ended) return playback;
         ended = true;
+        own.ended = true;
         var rest = pending;
         pending = '';
         if (rest) enqueue(rest);
         return playback.then(waitAvatarSilence).then(function () {
-          if (mine === current) { markSilent(); setSpeaking(false); }
+          if (mine === current) {
+            markSilent(); setSpeaking(false);
+            own.finished = true;            // tout est dit : rien à reprendre, rien à garder
+            if (!own.kept) forgetAudio(own.sentences.map(function (s) { return s.key; }));
+          }
           return true;
         });
       },
@@ -399,7 +726,14 @@
   function bindButton(btn) {
     if (!btn) return;
     btn.addEventListener('click', function () {
-      if (state.speaking) { stop(); return; }
+      // ⏹ est un ARRÊT : le tour est clos et ses sons gardés s'effacent (`stop` avance le tour,
+      // donc la page suivante n'a rien à reprendre).
+      if (state.speaking) {
+        tail = null;
+        if (log && !log.kept) forgetAudio(log.sentences.map(function (s) { return s.key; }));
+        stop();
+        return;
+      }
       setEnabled(!state.enabled);
     });
     listeners.push(function () { renderButton(btn); });
@@ -412,7 +746,11 @@
     if (opts.lang) state.lang = opts.lang;
     if (opts.settingsUrl !== undefined) state.settingsUrl = opts.settingsUrl || '';
     notify();
+    // La préférence DURABLE est connue : la reprise peut décider (muet → rien ne reprend).
+    if (opts.enabled !== undefined) { configured = true; setTimeout(resumeOnArrival, 0); }
   }
+  // ⚠ Pas de reprise sur une page qui ne CONFIGURE pas la préférence (le volet de l'assistant le
+  // fait, `wama-avatar-panel.js`) : elle n'aurait aucun bouton ⏹ pour l'arrêter.
 
   global.WamaAssistantVoice = {
     configure: configure,
@@ -427,5 +765,7 @@
     bindButton: bindButton,
     onChange: function (fn) { listeners.push(fn); },
     takeSentences: takeSentences,
+    continueReply: continueReply,
+    wavBlob: wavBlob,
   };
 })(window);

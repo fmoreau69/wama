@@ -1590,9 +1590,20 @@ def _benchmark_summary(m):
     if m.benchmark_index is None:
         return None
     meta = m.benchmark_meta or {}
-    return {'value': m.benchmark_index, 'scale': meta.get('scale'),
-            'direction': meta.get('direction', 'higher'), 'source': meta.get('source'),
-            'provenance': meta.get('provenance')}
+    out = {'value': m.benchmark_index, 'scale': meta.get('scale'),
+           'direction': meta.get('direction', 'higher'), 'source': meta.get('source'),
+           'provenance': meta.get('provenance')}
+    # Une note RETIRÉE du classement (2026-12-05) le dit, avec son estimation sur
+    # une échelle actuelle quand un pont la fonde (`benchmark_sync.bridge_for`) : l'assistant ne
+    # la compare plus à une note actuelle comme le tirage ne le fait plus.
+    from wama.model_manager.services.benchmark_sync import BRIDGED_KEY, STALE_KEY
+    if meta.get(STALE_KEY):
+        out['retired_since'] = meta[STALE_KEY]
+        bridged = meta.get(BRIDGED_KEY)
+        if bridged:
+            out['estimate'] = {'value': bridged.get('value'), 'scale': bridged.get('scale'),
+                               'pairs': bridged.get('pairs')}
+    return out
 
 
 def _internal_summary(m) -> list:

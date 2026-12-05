@@ -478,6 +478,30 @@ et les visèmes de l'avatar viendront d'un endpoint TTS distinct. C'est la contr
 cerveau, N surfaces » : le contrat commun ne porte que ce qui vaut pour toutes les surfaces —
 un bot Discord n'a rien à faire d'un WAV en base64.
 
+✅ **La voix survit à un changement de page (2026-12-05, demande de Fabien : « quand je change de page
+ou que je rafraîchis, la vocalisation se coupe »).** Le navigateur coupe tout son à la fermeture d'une
+page : aucune lecture ne la traverse. `wama-assistant-voice.js` garde donc OÙ la voix en était — au
+départ (`pagehide`), la phrase en cours et celles qui restent, dans le stockage de l'ONGLET
+(`sessionStorage` : un autre onglet ne se met pas à parler) — et le SON des phrases reçues, au fil de leur
+arrivée (IndexedDB `wama-voice` ; la voix en flux est gardée en WAV par une copie de la réponse). La page
+suivante reprend au début de la phrase coupée sans redemander au serveur ce qu'il a déjà dit ; au-delà
+de 20 s, ou voix coupée (muet), rien ne reprend ; ⏹ reste un arrêt (rien à reprendre, sons effacés).
+Son refusé par le navigateur faute de geste sur la nouvelle page : la reprise attend le premier geste
+(une minute au plus). Une réponse encore en cours d'écriture au départ : ce qui était reçu se reprend,
+et la SUITE se dit quand le chat de la nouvelle page affiche la réponse finie (`continueReply`, appelé par
+`render`), si elle prolonge mot pour mot ce qui avait été reçu. Une lecture refusée par le navigateur
+le dit désormais (`error`, `WamaApp.Speech.play` — l'élément Audio seul ; le lecteur EN FLUX sur un
+contexte suspendu ne le dit pas encore, d'où l'attente du son permis avant toute reprise). Le départ
+réel est `pagehide` : un `beforeunload` ANNULÉ (modifications non enregistrées) n'arrête rien. Une
+page rendue par le retour arrière (cache du navigateur) reprend ce que la page quittée n'avait pas
+fini, sans redire ce qu'elle-même avait passé à la suivante ; seule une page qui configure la voix
+(volet de l'assistant) reprend. ⚠ Avec l'avatar, qui met les phrases en file : s'il se tait au
+départ, tout ce qu'on lui a confié est dit ; s'il parle encore, la reprise part de la première phrase
+qu'il avait reçue en silence — quitte à en redire, jamais à en sauter. L'en-tête WAV est désormais
+commun à la dictée et à la voix (`WamaApp.Speech.wavBytes`). Tenu par
+`tests_assistant_voice_js.VoiceSurvivesAPageChangeTest` (V8) et
+`tests_assistant_job_progress.ChatContinuesTheVoiceTest` ; ⏳ pas encore joué au navigateur.
+
 #### 1bis. Latence du tour web — MESURÉE le 2026-09-22, **4 leviers sur 5 câblés** (5 le 26/09)
 
 > Constat de Fabien en testant l'assistant vocal (GPU de nouveau utilisable) : réponse ET

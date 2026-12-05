@@ -274,7 +274,40 @@ class StaleBenchmarkTest(_SourcesFactices, TestCase):
         return _row('imager:old', 'Old Model 1', benchmark_index=40.0,
                     platform_ref='huggingface:org/old-model',
                     benchmark_meta={'source': source, 'scale': 'aa_intelligence_index',
-                                    'benchmarks': [{'source': source, 'value': 40.0}]})
+                                    'synced_at': '2026-10-28T00:25:23+00:00',
+                                    'benchmarks': [{'source': source, 'value': 40.0,
+                                                    'scale': 'aa_intelligence_index'}]})
+
+    def test_the_kept_note_enters_the_history_with_its_date(self):
+        """2026-12-05 : l'historique court garde la dernière note de chaque échelle, datée."""
+        self._rated('artificial-analysis')
+        with self._sources({'text-to-image': []}):
+            bs.synchronize(dry_run=False)
+        history = AIModel.objects.get(model_key='imager:old').benchmark_meta[bs.HISTORY_KEY]
+        self.assertEqual({'aa_intelligence_index': {'value': 40.0, 'at': '2026-10-28'}}, history)
+
+    def test_the_bridge_is_only_laid_by_a_whole_synchronisation(self):
+        """Bornée à quelques lignes (après une installation), la synchro n'a lu les populations que
+        d'elles : le pont y perdrait son rang. Il ne se pose qu'à la synchro entière."""
+        self._rated('artificial-analysis')
+        with self._sources({'text-to-image': []}), \
+                patch.object(bs, 'bridge_retired_notes', return_value=[]) as bridge:
+            bs.synchronize(dry_run=False, keys=['imager:old'])
+            bridge.assert_not_called()
+            bs.synchronize(dry_run=False)
+            bridge.assert_called_once()
+
+    def test_a_rated_row_keeps_in_its_history_the_scale_it_lost(self):
+        """La méta se réécrit à chaque synchro : l'ancienne échelle (la v4 d'un modèle passé en v5)
+        y était perdue. Elle reste dans l'historique, à sa date ; la nouvelle s'y ajoute."""
+        self._rated('artificial-analysis')
+        entry = {'name': 'org/old-model', 'slug': 'org/old-model', 'identity': None,
+                 'repo': 'org/old-model', 'value': 41.0, 'scale': 'aa_elo_text_to_image'}
+        with self._sources({'text-to-image': [entry]}):
+            bs.synchronize(dry_run=False)
+        history = AIModel.objects.get(model_key='imager:old').benchmark_meta[bs.HISTORY_KEY]
+        self.assertEqual('2026-10-28', history['aa_intelligence_index']['at'])
+        self.assertEqual(41.0, history['aa_elo_text_to_image']['value'])
 
     def test_a_value_no_source_gives_any_more_is_kept_and_marked(self):
         self._rated('artificial-analysis')
@@ -302,3 +335,74 @@ class StaleBenchmarkTest(_SourcesFactices, TestCase):
         row.refresh_from_db()
         self.assertEqual(41.0, row.benchmark_index)
         self.assertNotIn(bs.STALE_KEY, row.benchmark_meta)
+
+
+class BridgeBetweenVersionsTest(TestCase):
+    """2026-12-05, décision de Fabien : une note retirée se convertit vers une échelle actuelle
+    quand assez de modèles ont été notés des DEUX côtés — estimée, et dite telle. Sans ces paires,
+    aucune conversion : on n'invente pas d'équivalence."""
+
+    OLD, NEW = 'aa_intelligence_index', 'aa_intelligence_index_v5'
+
+    def _histories(self, n, slope=0.5, noise=()):
+        out = []
+        for i in range(n):
+            x = 10.0 + 2 * i
+            y = slope * x + 1 + (noise[i] if i < len(noise) else 0)
+            out.append({self.OLD: {'value': x}, self.NEW: {'value': y}})
+        return out
+
+    def test_enough_pairs_give_an_estimate_on_the_current_scale(self):
+        bridged = bs.bridge_for(self.OLD, 13.0, 'higher', self._histories(8))
+        self.assertEqual((self.NEW, 7.5, 8, True), (bridged['scale'], bridged['value'],
+                                                    bridged['pairs'], bridged['estimated']))
+
+    def test_too_few_pairs_give_nothing(self):
+        self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', self._histories(7)))
+
+    def test_the_same_pair_twice_counts_once(self):
+        """La ligne `proposed:` et sa jumelle téléchargée portent la même note."""
+        histories = self._histories(7)
+        self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', histories + histories[:1]))
+
+    def test_no_extrapolation_outside_the_pairs(self):
+        self.assertIsNone(bs.bridge_for(self.OLD, 40.0, 'higher', self._histories(8)))
+
+    def test_scales_that_do_not_agree_give_nothing(self):
+        noisy = self._histories(8, slope=0.0, noise=(9, -9, 8, -8, 7, -7, 6, -6))
+        self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', noisy))
+
+    def test_a_missing_source_leaves_the_bridge_it_founded(self):
+        """Une source en panne : ses échelles n'ont pas de population lue, le pont ne se recalcule
+        pas — il reste, comme la marque, que la panne d'une source ne pose pas."""
+        old = _row('imager:old', 'Old', benchmark_index=13.0,
+                   benchmark_meta={'scale': self.OLD, bs.STALE_KEY: '2026-11-02',
+                                   bs.BRIDGED_KEY: {'scale': self.NEW, 'value': 7.5}})
+        bs.bridge_retired_notes([old], {}, keep=True)
+        self.assertIn(bs.BRIDGED_KEY, AIModel.objects.get(model_key='imager:old').benchmark_meta)
+        bs.bridge_retired_notes([old], {})
+        self.assertNotIn(bs.BRIDGED_KEY, AIModel.objects.get(model_key='imager:old').benchmark_meta,
+                         'toutes les sources lues, rien ne le fonde plus : il part')
+
+    def test_another_ranking_is_never_a_target(self):
+        """Un pont relie deux VERSIONS d'un classement, jamais deux classements (AA → Arena)."""
+        histories = [{self.OLD: h[self.OLD], 'arena_elo_text': h[self.NEW]} for h in self._histories(8)]
+        self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', histories))
+
+    def test_a_version_no_source_gives_any_more_is_not_a_target(self):
+        self.assertIsNone(bs.bridge_for(self.OLD, 13.0, 'higher', self._histories(8),
+                                        current={'aa_intelligence_index_v6'}))
+        self.assertIsNotNone(bs.bridge_for(self.OLD, 13.0, 'higher', self._histories(8),
+                                           current={self.NEW}))
+
+    def test_the_bridge_is_written_on_the_retired_row(self):
+        for i, h in enumerate(self._histories(8)):
+            _row(f'imager:pair{i}', f'Pair {i}', benchmark_meta={bs.HISTORY_KEY: h})
+        old = _row('imager:old', 'Old', benchmark_index=13.0,
+                   benchmark_meta={'scale': self.OLD, bs.STALE_KEY: '2026-11-02'})
+        # La population de l'échelle actuelle, lue par la synchro : son rang vient d'elle.
+        population = [{'v': 5.0}, {'v': 9.0}, {'v': 12.0}]
+        report = bs.bridge_retired_notes([old], {self.NEW: (population, lambda e: e['v'], 'higher')})
+        self.assertEqual([('imager:old', self.NEW, 7.5, 8)], report)
+        bridged = AIModel.objects.get(model_key='imager:old').benchmark_meta[bs.BRIDGED_KEY]
+        self.assertEqual((7.5, 3), (bridged['value'], bridged['population']))

@@ -335,7 +335,7 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI. `requires` : ce que
     le tirage exige des modèles (`select_model`) — il choisit la mesure interne qui compte quand le
     lot en a plusieurs (`_internal_values`)."""
-    from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale,
+    from .benchmark_sync import (STALE_KEY, benchmarks_comparable, common_scale, current_note_views,
                                  most_shared_scale, orderable_value, scale_population_bounds,
                                  shared_percentile_values)
 
@@ -344,9 +344,9 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
         # (2026-11-08, demande de Fabien : « les meilleurs modèles disponibles » pour le code).
         # Cet étage ne classe QUE ceux qu'il couvre : AA v5 ne publie plus `coding`, et la seule
         # note v4 périmée d'`ilaas:qwen-3.6-35b-instruct` (41,9) en écartait qwen3.8 et
-        # gemma-4-31b, notés frais par l'Arena. La note garde sa place aux étages inter-échelles,
-        # où elle se compare aux autres au lieu de les exclure (décision du 2026-11-02 : gardée,
-        # marquée).
+        # gemma-4-31b, notés frais par l'Arena. La note reste gardée, marquée (décision du
+        # 2026-11-02) ; depuis le 2026-12-05, les étages inter-échelles ne la comparent plus à une
+        # note actuelle que par son pont (`benchmark_sync.current_notes`).
         meta = getattr(m, 'benchmark_meta', None) or {}
         if meta.get(STALE_KEY):
             return None
@@ -403,12 +403,19 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
         if ladder:
             return ladder
 
+    # LES ÉTAGES INTER-ÉCHELLES ne lisent pas une note RETIRÉE à côté d'une note actuelle
+    # (2026-12-05, décision de Fabien — `benchmark_sync.current_notes`) : elle n'y entre que par son
+    # pont, estimé sur une échelle actuelle, sinon son modèle y est « sans note ». Les étages lisent
+    # des LECTURES (le modèle, ou sa note pontée) ; leurs valeurs reviennent au modèle.
+    views, of_models = current_note_views(batch)
+    measured_views = [v for v in views if getattr(v, 'benchmark_index', None) is not None]
+
     # Étage ÉCHELLE COMMUNE (2026-10-30, décision de Fabien) : des porteurs différents, mais une
     # échelle que TOUT le sous-ensemble mesuré porte aussi (l'Arena derrière un porteur AA) — la
     # valeur sur cette échelle avant le rang centile (`benchmark_sync.common_scale_values`).
-    common_name, _direction, common_values = common_scale(measured)
-    ladder = stage(common_values, 'common_scale',
-                   scale_population_bounds(measured, common_name) if common_name else None)
+    common_name, _direction, common_values = common_scale(measured_views)
+    ladder = stage(of_models(common_values), 'common_scale',
+                   scale_population_bounds(measured_views, common_name) if common_name else None)
     if ladder:
         return ladder
 
@@ -432,16 +439,16 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     # rang du seul porteur faisait comparer trois populations à des modèles que l'Arena notait
     # presque tous (`benchmark_sync.shared_percentile_values`).
     # Le rang centile vit dans 0-100 PAR CONSTRUCTION : c'est l'étendue de toute population.
-    ranked = stage(shared_percentile_values(batch), 'percentile', (0.0, 100.0))
+    ranked = stage(of_models(shared_percentile_values(views)), 'percentile', (0.0, 100.0))
     if ranked:
         return ranked
 
     # Étage ÉCHELLE LA PLUS PARTAGÉE (2026-12-04) : des bancs différents et aucun rang centile, mais
     # une échelle qui note plusieurs modèles du lot. Elle passe devant l'a priori déclaré : un
     # modèle noté ailleurs ne fait plus perdre leur note aux autres (`most_shared_scale`).
-    shared_name, shared_values = most_shared_scale(batch)
-    ladder = stage(shared_values, 'shared_scale',
-                   scale_population_bounds(batch, shared_name) if shared_name else None)
+    shared_name, shared_values = most_shared_scale(views)
+    ladder = stage(of_models(shared_values), 'shared_scale',
+                   scale_population_bounds(views, shared_name) if shared_name else None)
     if ladder:
         return ladder
 

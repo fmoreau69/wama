@@ -1295,10 +1295,15 @@ class SortAndFactsTest(SimpleTestCase):
             "{internal_quality: [{metric: 'wer', value: 0.2888, direction: 'lower'}],"
             " benchmark_index: 1438, benchmark_meta: {scale: 'arena_elo_text'}}"))
         self.assertEqual('banc tiers : 13.0 wer_fr (plus bas = mieux) · 80e centile sur 20 · '
-                         "déclaré par l'auteur · périmée", note(
+                         "déclaré par l'auteur · note retirée du classement", note(
             "{benchmark_index: 12.96, benchmark_meta: {scale: 'wer_fr', direction: 'lower',"
             " percentile_rank: 80, population: 20, provenance: 'self_declared',"
             " stale_since: '2026-11-02'}}"))
+        # Une note retirée PONTÉE (2026-12-05) dit son estimation sur l'échelle actuelle.
+        self.assertTrue(note(
+            "{benchmark_index: 13.1, benchmark_meta: {scale: 'aa_intelligence_index',"
+            " stale_since: '2026-11-02', bridged: {scale: 'aa_intelligence_index_v5', value: 7.5}}}"
+        ).endswith('note retirée du classement (≈ 7.5 aa_intelligence_index_v5, estimée)'))
         self.assertEqual('a priori : 67.3', note('{quality_index: 67.32}'))
         self.assertEqual('', note('{}'))
 

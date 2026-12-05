@@ -217,7 +217,7 @@ DEV_RANK_FLOOR` = 55, étalonné sur les modèles que le plancher coding jugeait
 chacun). Le tirage passe de qwen-3.6 à gemma-4-31b (79,5ᵉ centile Arena), devant qwen3.8 (75,5ᵉ)
 et DeepSeek V4 Flash (72,2ᵉ). Gardes : `tests_development_models.DevelopmentLevelReadsALivingMeasureTest`.
 ⚠ Une note périmée garde sa place aux étages inter-échelles (décision du 02/11) : la question du
-2026-11-07 ci-dessous reste ouverte pour eux.
+2026-11-07 ci-dessous reste ouverte pour eux. *(Tranchée le 2026-12-05, voir plus bas : B.)*
 📏 **Remesuré le 2026-11-08 au soir** (revérification demandée par Fabien) : sur les lots INSTALLÉS
 de chaque type, plus aucune note périmée ne passe devant une note fraîche — `llm` : qwen3.8 (75,5ᵉ,
 Arena) puis les trois notes v4 périmées (50,2 / 47,0 / 33,3) ; `diffusion` : SDXL et SD 1.5,
@@ -263,6 +263,15 @@ donnent, pas parce que l'étage l'interdit (décision du 02/11 : gardée, marqu�
 rendrait au sous-indice `coding` une mesure fraîche, ce qui demande d'abord que l'étage du
 sous-indice vérifie l'échelle de CHAQUE note (il ne regarde que l'échelle du porteur).
 Le rang du porteur, lui, n'est plus écrit qu'une fois : c'est l'entrée de sa propre échelle.
+✅ **B est devenue une RÈGLE le 2026-12-05** (décision de Fabien : « on les garde à côté et on les
+écarte »). Cas qui l'a relancée : sans modèle chargé, « Auto » rendait qwen3.5:4b (v4 retirée, 47ᵉ
+centile sur 570) devant qwen3.8 (v5, 17ᵉ sur 138). Dès qu'un lot porte une note actuelle, les étages
+inter-échelles ne lisent plus une note retirée que par son PONT (estimation sur une version actuelle
+du même classement, ≥ 8 modèles notés des deux côtés) — `benchmark_sync.current_notes`, lu par
+`_quality_ladder`, donc aussi par `best_installed`. Le niveau développement garde sa règle du 08/11
+(un rang au-dessus d'un plancher, pas une comparaison). Avec : l'historique court des notes et le
+pont. Mesure (648 tirages, 8 différences, toutes sur `qwen3.5:4b`) et détail :
+`PROSPECTION_PIPELINE.md §Session du 2026-12-05`. A reste ouvert.
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.

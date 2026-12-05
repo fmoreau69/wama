@@ -82,7 +82,13 @@
         note += ' · ' + meta.percentile_rank + 'e centile sur ' + (meta.population || '?');
       }
       if (meta.provenance === 'self_declared') note += " · déclaré par l'auteur";
-      if (meta.stale_since) note += ' · périmée';
+      // Une note RETIRÉE du classement (2026-12-05 — version de l'indice remplacée, ou modèle sorti
+      // du classement) : gardée, dite, et son estimation sur une échelle actuelle quand un pont la
+      // fonde (`benchmark_sync.bridge_for`).
+      if (meta.stale_since) {
+        note += ' · note retirée du classement';
+        if (meta.bridged) note += ' (≈ ' + benchValue(meta.bridged.value) + ' ' + meta.bridged.scale + ', estimée)';
+      }
       return note;
     }
     if (m.quality_index != null) return 'a priori : ' + benchValue(m.quality_index);

@@ -380,8 +380,11 @@ class ListenBrickTest(SimpleTestCase):
         js = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
         source = ''.join((js / name).read_text(encoding='utf-8')
                          for name in ('wama-capture.js', 'wama-assistant-listen.js'))
+        # L'en-tête WAV commun (`WamaApp.Speech.wavBytes`), seul morceau de `wama-app-base.js` lu ici.
+        from wama.common.tests.tests_assistant_voice_js import _js_function
+        wav = _js_function((js / 'wama-app-base.js').read_text(encoding='utf-8'), 'wavBytes')
         ctx = MiniRacer()
-        ctx.eval(FAKE_BROWSER + source)
+        ctx.eval(FAKE_BROWSER + wav + 'window.WamaApp = { Speech: { wavBytes: wavBytes } };' + source)
         return ctx
 
     def _segment(self, ctx, pattern, mode='normal'):

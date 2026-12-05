@@ -7,6 +7,7 @@ entièrement lue — un silence égal au temps de calcul entre deux phrases. Auc
 peut le voir : le fichier est exécuté dans V8 (`py_mini_racer`), avec un faux navigateur
 minimal dont la lecture ne se termine que lorsque le test le décide.
 """
+import json
 from pathlib import Path
 
 from django.conf import settings
@@ -39,6 +40,15 @@ function finishPlayback(index) { playing[index].handlers.ended(); }
 // Un autre son met la lecture en PAUSE (sans effet sur une brique qui ne l'écoute pas).
 function pauseFrom(index) { var h = playing[index].handlers.pause; if (h) h(); }
 """
+
+#: La forme de `WamaApp.Speech.streamRate` (`wama-app-base.js`) : la fréquence d'un PCM 16 bits, 0 sinon.
+STREAM_RATE_JS = r"""
+function STREAM_RATE(resp) {
+  var type = (resp && resp.ok && resp.headers && resp.headers.get('Content-Type')) || '';
+  return type.indexOf('audio/L16') === 0 ? (parseInt(resp.headers.get('X-Sample-Rate'), 10) || 24000) : 0;
+}
+"""
+FAKE_BROWSER += STREAM_RATE_JS
 
 FIRST = "Voici une première phrase assez longue pour partir seule au service de voix. "
 SECOND = "Et voici la deuxième phrase, elle aussi assez longue pour partir à son tour. "
@@ -724,6 +734,10 @@ class VoiceAsksForTheStreamTest(SimpleTestCase):
     STREAMING = r"""
         var created = [];
         WamaApp.Speech.canStream = function () { return true; };
+        // Le contrat du flux, lu par la voix depuis le 2026-12-01 (`Speech.streamRate`, 0b7ef2274) :
+        // sans lui, ce faux canal ne rendait jamais de flux et deux tests de cette classe étaient
+        // rouges depuis (relevé le 2026-12-05).
+        WamaApp.Speech.streamRate = STREAM_RATE;
         WamaApp.Speech.stream = function (resp, rate) {
           var p = { rate: rate, addEventListener: function () {}, start: function () {} };
           p.received = new Promise(function (r) { p.done = r; });
@@ -764,3 +778,372 @@ class VoiceAsksForTheStreamTest(SimpleTestCase):
                  "turn.push(%r); turn.end();" % FIRST)
         self.assertFalse(ctx.eval("!!bodies[0].stream"))
         self.assertEqual(0, ctx.eval("created.length"))
+
+
+#: La page qu'on QUITTE puis celle où l'on ARRIVE (2026-12-05) : ses événements (`fire`), son
+#: stockage d'onglet, une base IndexedDB en mémoire (`kept`), des minuteries rejouées à la main et un
+#: navigateur qui laisse jouer le son (la page a reçu un geste).
+PAGE_BROWSER = FAKE_BROWSER + r"""
+var handlers = {};
+window.addEventListener = function (name, fn) { (handlers[name] = handlers[name] || []).push(fn); };
+function fire(name, event) { (handlers[name] || []).forEach(function (fn) { fn(event); }); }
+var store = {};
+window.sessionStorage = { getItem: function (k) { return k in store ? store[k] : null; },
+                          setItem: function (k, v) { store[k] = String(v); },
+                          removeItem: function (k) { delete store[k]; } };
+var timers = [];
+// Les attentes LONGUES (une base IndexedDB muette, l'abandon d'un geste attendu) à part : `runTimers`
+// ne rejoue que ce qui suit son cours normal.
+var slow = [];
+function setTimeout(fn, ms) { if (ms >= 2000) { slow.push(fn); return 0; } timers.push(fn); return timers.length; }
+function runTimers() { while (timers.length) timers.shift()(); }
+window.navigator = { userActivation: { hasBeenActive: true } };
+function Blob(parts, options) { this.parts = parts; this.type = options && options.type; }
+var kept = {};
+window.indexedDB = { open: function () {
+  var request = {};
+  Promise.resolve().then(function () {
+    request.result = { transaction: function () {
+      var tx = {};
+      var objects = {
+        put: function (value, key) { kept[key] = value; return {}; },
+        get: function (key) { return { result: kept[key] }; },
+        delete: function (key) { delete kept[key]; return {}; },
+        openCursor: function () {
+          var cursor = {}, keys = Object.keys(kept), i = 0;
+          function step() {
+            if (i >= keys.length) cursor.result = null;
+            else { var key = keys[i++];
+                   cursor.result = { value: kept[key], delete: function () { delete kept[key]; },
+                                     continue: function () { Promise.resolve().then(step); } }; }
+            if (cursor.onsuccess) cursor.onsuccess();
+          }
+          Promise.resolve().then(step);
+          return cursor;
+        } };
+      tx.objectStore = function () { return objects; };
+      Promise.resolve().then(function () { if (tx.oncomplete) tx.oncomplete(); });
+      return tx;
+    } };
+    if (request.onsuccess) request.onsuccess();
+  });
+  return request;
+} };
+"""
+
+#: Les sources jouées par le canal, dans l'ordre (un son gardé, ou un `Blob` reçu du serveur).
+RECORD_SOURCES = r"""
+var sources = [];
+var claimed = WamaApp.Speech.claim;
+WamaApp.Speech.claim = function () {
+  var t = claimed(); var play = t.play;
+  t.play = function (src) { sources.push(src); return play(src); };
+  return t;
+};
+"""
+
+
+class VoiceSurvivesAPageChangeTest(SimpleTestCase):
+    """Changer de page ou rafraîchir coupait la réponse (demande de Fabien, 2026-12-05). Le
+    navigateur ne laisse aucun son traverser une page : la page qu'on quitte dit où la voix en
+    était, et garde le son des phrases reçues ; la suivante reprend au début de la phrase coupée,
+    sans redemander au serveur ce qu'il a déjà dit. ⏹ reste un arrêt."""
+
+    def _ctx(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-voice.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        base = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                / 'wama-app-base.js').read_text(encoding='utf-8')
+        ctx.eval(PAGE_BROWSER + _js_function(base, 'wavBytes') + 'WamaApp.Speech.wavBytes = wavBytes;'
+                 + source + RECORD_SOURCES)
+        return ctx
+
+    def _saved(self, ctx):
+        raw = ctx.eval("store['wama-voice-resume'] || ''")
+        return json.loads(raw) if raw else None
+
+    def _arrive(self, ctx, sentences, received='', age_ms=0, kept=(), start=None):
+        """La page précédente a laissé `sentences` (clés `k0`, `k1`…) il y a `age_ms`, et le son
+        des phrases `kept` ; la suite d'une réponse reçue en partie commence à `start`."""
+        record = json.dumps({'sentences': [{'text': t, 'key': 'k%d' % i} for i, t in enumerate(sentences)],
+                             'received': received, 'force': False,
+                             **({'from': start} if start is not None else {})})
+        ctx.eval("store['wama-voice-resume'] = JSON.stringify(Object.assign(%s, "
+                 "{ at: Date.now() - %d, since: Date.now() }));" % (record, age_ms))
+        for i in kept:
+            ctx.eval("kept['k%d'] = { blob: 'SOUND%d', at: Date.now() };" % (i, i))
+
+    def _load(self, ctx):
+        """Le volet de la page d'arrivée donne la préférence durable : la reprise décide."""
+        ctx.eval("WamaAssistantVoice.configure({ enabled: true }); runTimers();")
+
+    def test_leaving_keeps_the_sentence_being_said_and_the_ones_after(self):
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r); turn.push(%r);" % (FIRST, SECOND))
+        ctx.eval("finishPlayback(0);")
+        ctx.eval("fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual([SECOND.strip()], [s['text'] for s in saved['sentences']],
+                         "la phrase coupée (la 2ᵉ) se reprend à son début ; la 1ʳᵉ était dite")
+        self.assertEqual(FIRST + SECOND, saved['received'], 'la réponse était encore en cours')
+        self.assertFalse(ctx.eval("WamaAssistantVoice.isSpeaking()"), 'la page partie se tait')
+
+    def test_a_sentence_already_said_is_not_said_again(self):
+        """Entre deux phrases (la suivante pas encore arrivée), la phrase FINIE ne se redit pas :
+        seul le texte reçu passe à la page suivante, pour la suite."""
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % FIRST)
+        ctx.eval("finishPlayback(0);")
+        ctx.eval("fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual([], saved['sentences'])
+        self.assertEqual(FIRST, saved['received'])
+
+    def test_the_sound_already_received_is_kept_for_the_next_page(self):
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % FIRST)
+        ctx.eval("fire('pagehide');")
+        key = self._saved(ctx)['sentences'][0]['key']
+        self.assertTrue(ctx.eval("!!kept[%r]" % key), 'le son de la phrase reçue est gardé')
+
+    def test_the_stop_button_leaves_nothing_to_resume(self):
+        """⏹ est un ARRÊT : la page suivante ne reprend pas ce qu'on a fait taire."""
+        ctx = self._ctx()
+        ctx.eval("""
+            var click = null;
+            var btn = { addEventListener: function (n, fn) { click = fn; }, querySelector: function () { return null; },
+                        classList: { toggle: function () {} } };
+            WamaAssistantVoice.bindButton(btn);
+            var turn = WamaAssistantVoice.speakStream(); turn.push(%r);
+        """ % FIRST)
+        ctx.eval("click(); fire('pagehide');")
+        self.assertIsNone(self._saved(ctx))
+        self.assertEqual(0, ctx.eval("Object.keys(kept).length"), 'ses sons gardés sont effacés')
+
+    def test_a_finished_answer_leaves_nothing_to_resume(self):
+        """Contre-épreuve : une réponse dite jusqu'au bout ne se redit pas sur la page suivante."""
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r); turn.end();" % FIRST)
+        ctx.eval("finishPlayback(0);")
+        ctx.eval("fire('pagehide');")
+        self.assertIsNone(self._saved(ctx))
+        self.assertEqual(0, ctx.eval("Object.keys(kept).length"))
+
+    def test_the_next_page_resumes_with_the_kept_sound_without_asking_again(self):
+        ctx = self._ctx()
+        self._arrive(ctx, [FIRST.strip(), SECOND.strip()], kept=(0,))
+        self._load(ctx)
+        self.assertEqual(['SOUND0'], list(ctx.eval("sources")), 'la phrase coupée rejoue son son gardé')
+        self.assertEqual([SECOND.strip()], list(ctx.eval("asked")),
+                         'seule la phrase dont le son manquait est redemandée')
+        self.assertIsNone(self._saved(ctx), 'la reprise se prend une fois')
+
+    def test_an_old_or_muted_record_is_dropped(self):
+        ctx = self._ctx()
+        self._arrive(ctx, [FIRST.strip()], age_ms=30000, kept=(0,))
+        self._load(ctx)
+        self.assertEqual(0, ctx.eval("sources.length"), 'trop ancienne : elle surprendrait')
+        self.assertFalse(ctx.eval("!!kept['k0']"), 'et son son est effacé')
+        ctx = self._ctx()
+        self._arrive(ctx, [FIRST.strip()], kept=(0,))
+        ctx.eval("WamaAssistantVoice.configure({ enabled: false }); runTimers();")
+        self.assertEqual(0, ctx.eval("sources.length"), 'voix coupée (muet) : rien ne reprend')
+
+    def test_a_refused_sound_waits_for_the_first_gesture(self):
+        """Sans geste sur la nouvelle page, le navigateur peut refuser le son : la reprise attend
+        le premier geste au lieu de jouer dans le vide."""
+        ctx = self._ctx()
+        ctx.eval("""
+            navigator.userActivation.hasBeenActive = false;
+            var gestures = {};
+            document.addEventListener = function (n, fn) { gestures[n] = fn; };
+            document.removeEventListener = function (n) { delete gestures[n]; };
+            window.AudioContext = function () { this.state = 'suspended';
+              this.resume = function () { return Promise.resolve(); }; this.close = function () {}; };
+        """)
+        self._arrive(ctx, [FIRST.strip()], kept=(0,))
+        ctx.eval("WamaAssistantVoice.configure({ enabled: true }); timers.shift()();")   # la reprise
+        ctx.eval("timers.shift()();")                                    # la sonde se résout
+        self.assertEqual(0, ctx.eval("sources.length"))
+        ctx.eval("gestures.pointerdown();")
+        self.assertEqual(['SOUND0'], list(ctx.eval("sources")))
+
+    def test_the_rest_of_an_answer_still_being_written_follows_the_resumed_part(self):
+        ctx = self._ctx()
+        rest = "Et voici la suite de la réponse, écrite après le changement de page."
+        self._arrive(ctx, [FIRST.strip()], received=FIRST, kept=(0,))
+        self._load(ctx)
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (FIRST + rest))
+        self.assertEqual([], list(ctx.eval("asked")), 'la suite attend la fin de la reprise')
+        ctx.eval("finishPlayback(0);")
+        self.assertEqual([rest], list(ctx.eval("asked")))
+
+    def test_another_answer_is_not_taken_for_the_rest(self):
+        """Contre-épreuve : un texte qui ne PROLONGE pas ce qui a été reçu ne se dit pas."""
+        ctx = self._ctx()
+        self._arrive(ctx, [], received=FIRST)
+        self._load(ctx)
+        # Plus LONGUE que ce qui a été reçu : sans la vérification, sa fin passerait pour la suite.
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (SECOND * 3))
+        self.assertEqual([], list(ctx.eval("asked")))
+
+    def test_a_streamed_sentence_is_kept_as_a_wav(self):
+        ctx = self._ctx()
+        ctx.eval("""
+            WamaApp.Speech.canStream = function () { return true; };
+            WamaApp.Speech.streamRate = STREAM_RATE;
+            WamaApp.Speech.stream = function () { var p = { addEventListener: function () {}, start: function () {} };
+              p.received = Promise.resolve(); return p; };
+            fetch = function (url, options) { asked.push(JSON.parse(options.body).text);
+              return Promise.resolve({ ok: true,
+                headers: { get: function (h) { return { 'Content-Type': 'audio/L16', 'X-Sample-Rate': '24000' }[h] || null; } },
+                clone: function () { return { arrayBuffer: function () { return Promise.resolve(new ArrayBuffer(8)); } }; } }); };
+            var turn = WamaAssistantVoice.speakStream(); turn.push(%r);
+        """ % FIRST)
+        ctx.eval("fire('pagehide');")
+        key = self._saved(ctx)['sentences'][0]['key']
+        self.assertEqual('audio/wav', ctx.eval("kept[%r].blob.type" % key))
+        header = json.loads(ctx.eval("""(function () {
+            var v = new DataView(kept[%r].blob.parts[0]);
+            var tag = String.fromCharCode(v.getUint8(0), v.getUint8(1), v.getUint8(2), v.getUint8(3));
+            return JSON.stringify([tag, v.getUint32(4, true), v.getUint32(24, true), v.getUint16(34, true), v.getUint32(40, true)]);
+        })()""" % key))
+        self.assertEqual(['RIFF', 44, 24000, 16, 8], header)
+
+    def test_leaving_keeps_where_the_unfinished_sentence_starts(self):
+        """Le texte reçu sans être encore une phrase n'a jamais été dit : la suite part de son
+        DÉBUT, pas de la fin du dernier fragment (au milieu d'un mot)."""
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r); turn.push('Et la suite comm');"
+                 % FIRST)
+        ctx.eval("fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual(FIRST + 'Et la suite comm', saved['received'])
+        # Après le point de la phrase dite : l'espace qui suit appartient déjà à la suite.
+        self.assertEqual(len(FIRST.rstrip()), saved['from'])
+        ctx = self._ctx()
+        self._arrive(ctx, [], received=saved['received'], start=saved['from'])
+        self._load(ctx)
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (FIRST + 'Et la suite commence ici.'))
+        self.assertEqual(['Et la suite commence ici.'], list(ctx.eval("asked")))
+
+    def test_the_rest_waits_for_the_resumed_part_even_before_the_sound_is_allowed(self):
+        """Le chat peut afficher la réponse finie AVANT le geste qui permet le son : la suite ne
+        part pas la première (la reprise l'aurait coupée en prenant le canal)."""
+        ctx = self._ctx()
+        ctx.eval("""
+            navigator.userActivation.hasBeenActive = false;
+            var gestures = {};
+            document.addEventListener = function (n, fn) { gestures[n] = fn; };
+            document.removeEventListener = function (n) { delete gestures[n]; };
+            window.AudioContext = function () { this.state = 'suspended';
+              this.resume = function () { return Promise.resolve(); }; this.close = function () {}; };
+        """)
+        rest = "Et voici la suite de la réponse, écrite après le changement de page."
+        self._arrive(ctx, [FIRST.strip()], received=FIRST, kept=(0,))
+        ctx.eval("WamaAssistantVoice.configure({ enabled: true }); timers.shift()();")
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (FIRST + rest))
+        ctx.eval("timers.shift()();")                                    # la sonde se résout
+        self.assertEqual([], list(ctx.eval("asked")), 'rien avant le geste')
+        # Le geste ACTIVE la page : le navigateur laisse jouer le son dès lors.
+        ctx.eval("navigator.userActivation.hasBeenActive = true; gestures.pointerdown();")
+        self.assertEqual(['SOUND0'], list(ctx.eval("sources")), "la reprise d'abord")
+        self.assertEqual([], list(ctx.eval("asked")))
+        ctx.eval("finishPlayback(0);")
+        self.assertEqual([rest], list(ctx.eval("asked")), 'puis la suite')
+
+    def test_leaving_again_during_the_resumed_part_keeps_the_rest(self):
+        """Un second changement de page pendant la reprise : la suite se garde pour la page d'après."""
+        ctx = self._ctx()
+        self._arrive(ctx, [FIRST.strip()], received=FIRST, kept=(0,))
+        self._load(ctx)
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (FIRST + SECOND))
+        ctx.eval("fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual((FIRST, len(FIRST)), (saved['received'], saved['from']))
+
+    def test_a_cancelled_leave_neither_stops_nor_keeps(self):
+        """`beforeunload` peut être annulé (modifications non enregistrées) : la voix continue."""
+        ctx = self._ctx()
+        ctx.eval("var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % FIRST)
+        ctx.eval("fire('beforeunload');")
+        self.assertTrue(ctx.eval("WamaAssistantVoice.isSpeaking()"))
+        self.assertIsNone(self._saved(ctx))
+
+    def test_a_page_restored_by_the_back_button_resumes(self):
+        """Le cache aller-retour rend la page sans la recharger : elle reprend quand même."""
+        ctx = self._ctx()
+        self._load(ctx)
+        self._arrive(ctx, [FIRST.strip()], kept=(0,))
+        ctx.eval("fire('pagehide'); fire('pageshow', { persisted: true }); runTimers();")
+        self.assertEqual(['SOUND0'], list(ctx.eval("sources")))
+
+    def test_a_silent_sound_store_does_not_block_the_resumed_part(self):
+        """Une base IndexedDB qui ne répond jamais : le son se redemande au lieu d'attendre."""
+        ctx = self._ctx()
+        ctx.eval("window.indexedDB = { open: function () { return {}; } };")
+        self._arrive(ctx, [FIRST.strip()])
+        self._load(ctx)
+        self.assertEqual([], list(ctx.eval("asked")))
+        for _ in range(3):
+            ctx.eval("slow.splice(0).forEach(function (f) { f(); });")
+        self.assertEqual([FIRST.strip()], list(ctx.eval("asked")))
+
+    def test_a_page_back_from_the_cache_does_not_say_the_rest_twice(self):
+        """La suite gardée au départ appartient à la page SUIVANTE : la page rendue par le retour
+        arrière ne la redit pas quand son chat affiche la réponse finie."""
+        ctx = self._ctx()
+        self._arrive(ctx, [], received=FIRST)
+        self._load(ctx)
+        ctx.eval("fire('pagehide'); delete store['wama-voice-resume'];")   # la page suivante l'a prise
+        ctx.eval("fire('pageshow', { persisted: true }); runTimers();")
+        ctx.eval("WamaAssistantVoice.continueReply(%r);" % (FIRST + SECOND))
+        self.assertEqual([], list(ctx.eval("asked")))
+
+    def test_a_resume_still_waiting_for_a_gesture_passes_to_the_next_page(self):
+        """Partir avant le geste : la reprise n'a rien dit, elle passe telle quelle — et la page
+        rendue plus tard par le retour arrière ne la rejoue pas au premier clic."""
+        ctx = self._ctx()
+        ctx.eval("""
+            navigator.userActivation.hasBeenActive = false;
+            var gestures = {};
+            document.addEventListener = function (n, fn) { gestures[n] = fn; };
+            document.removeEventListener = function (n) { delete gestures[n]; };
+            window.AudioContext = function () { this.state = 'suspended';
+              this.resume = function () { return Promise.resolve(); }; this.close = function () {}; };
+        """)
+        self._arrive(ctx, [FIRST.strip()], kept=(0,))
+        ctx.eval("WamaAssistantVoice.configure({ enabled: true }); timers.shift()();")
+        ctx.eval("fire('pagehide');")
+        self.assertEqual([FIRST.strip()], [s['text'] for s in self._saved(ctx)['sentences']])
+        self.assertTrue(ctx.eval("!!kept['k0']"), 'son son reste gardé')
+        self.assertEqual([], list(ctx.eval("Object.keys(gestures)")), "l'attente du geste est levée")
+
+    def test_a_silent_avatar_has_said_every_sentence_given_to_it(self):
+        """L'avatar met les phrases en file et rend la main : s'il se TAIT au départ, tout ce qu'on
+        lui a confié est dit — la reprise part de la suite, sans redire."""
+        ctx = self._ctx()
+        ctx.eval("""
+            var head = { isSpeaking: false };
+            window.WamaAvatar = { isReady: function () { return true; }, stop: function () {},
+                                  instance: function () { return head; }, outputLatencyMs: function () { return 0; },
+                                  speak: function () { return Promise.resolve(true); } };
+            var turn = WamaAssistantVoice.speakStream(); turn.push(%r); turn.push(%r);
+        """ % (FIRST, SECOND + 'Et une troisième phrase'))
+        ctx.eval("fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual([], saved['sentences'], 'les deux phrases confiées sont dites')
+        self.assertEqual(FIRST + SECOND + 'Et une troisième phrase', saved['received'])
+
+    def test_a_page_without_the_voice_settings_does_not_resume_on_return(self):
+        """Contre-épreuve : une page qui n'a pas configuré la voix (aucun bouton ⏹) ne reprend pas,
+        même rendue par le retour arrière."""
+        ctx = self._ctx()
+        self._arrive(ctx, [FIRST.strip()], kept=(0,))
+        ctx.eval("fire('pageshow', { persisted: true }); runTimers();")
+        self.assertEqual(0, ctx.eval("sources.length"))
