@@ -313,7 +313,7 @@ class WholeVersionTest(TestCase):
                     if isinstance(columns.get(n), models.BooleanField)]
         return results, listed, list(instruction_fields(type(item)).values()), switches
 
-    def _pass(self, app, item, tag, on):
+    def _pass(self, app, item, tag, on, ext='txt'):
         """One pass: every result rewritten at the SAME paths, as a relaunch does."""
         from wama.common.services import revisions
         from wama.common.utils.media_paths import app_media_dir
@@ -321,7 +321,7 @@ class WholeVersionTest(TestCase):
         folder = app_media_dir(item._meta.app_label, self.user.id, 'output')
         for name in results:
             field = item._meta.get_field(name)
-            rels = [f'{folder}/{name}_{item.pk}_{n}.txt' for n in (0, 1)]
+            rels = [f'{folder}/{name}_{item.pk}_{n}.{ext}' for n in (0, 1)]
             if isinstance(field, models.FileField) or name in listed:
                 for n, rel in enumerate(rels):
                     self._write(rel, f'{tag} {n}')
@@ -572,6 +572,36 @@ class WholeVersionTest(TestCase):
                     self.assertNotIn('content', told['first']['face'])
         self.assertGreater(texts, 0, 'no text result was compared')
         self.assertGreater(settings_said, 0, 'no setting of a schema was compared')
+
+    def test_two_versions_of_a_score_are_engraved_one_above_the_other_never_as_text(self):
+        """Fabien, 2026-12-05: « une partition ABC est quasiment illisible pour un humain […] deux
+        partitions, l'une au-dessus de l'autre ». Every result written as a score: the scores both versions
+        show face each other, each with its own text and the audios to play it against — and a result that
+        IS a score is never compared line by line."""
+        from django.urls import reverse
+
+        from wama.common.services import revisions
+        engraved = 0
+        self.client.force_login(self.user)
+        for app, card in self._cards():
+            with self.subTest(app=app):
+                card = self._pass(app, card, 'X:1\nK:C\nCDEF|', True, ext='abc')
+                revisions.keep_version(app, card, user=self.user)
+                card = self._pass(app, card, 'X:1\nK:C\nGABc|', False, ext='abc')
+                seen = self.client.get(reverse('common:api_card_versions_compare', args=[app, card.pk])
+                                       + '?first=1&second=0').json()
+                if 'scores' not in seen:
+                    continue                    # its preview shows none of its results as a score
+                engraved += 1
+                scores = seen['scores']
+                self.assertNotIn('text', seen, 'a score is engraved, not compared line by line')
+                self.assertTrue(scores['scripts'] and scores['sound_banks'] is not None)
+                for pair in scores['pairs']:
+                    self.assertEqual({'abc', 'audios', 'follows'}, set(pair['first']))
+                    self.assertEqual((True, False), ('CDEF' in pair['first']['abc'], 'CDEF' in pair['second']['abc']),
+                                     'the oldest above, each its own score')
+                    self.assertIn('GABc', pair['second']['abc'])
+        self.assertGreater(engraved, 0, 'no score was compared')
 
 
 class KeptVersionsInASurfaceTest(TestCase):

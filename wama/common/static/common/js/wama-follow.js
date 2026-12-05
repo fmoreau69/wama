@@ -11,6 +11,8 @@
  *    — `scrollIntoView`, qui fait défiler le cadre ET la page quand c'est la page qui défile (une
  *    brique assez haute pour tout contenir ne défile pas elle-même : la partition sous un transport
  *    épinglé). Rien ne bouge tant que `el` est en vue.
+ *  • `WamaFollow.along(container, x, ratio)` (2026-12-05) : la variante HORIZONTALE et continue,
+ *    pour une vue sur une ligne — `x` reste au tiers de la largeur visible, le contenu glisse.
  *  • `WamaFollow.lock(storeKey, labels)` : le BOUTON verrou (cadenas), son état gardé par le
  *    navigateur du lecteur (`localStorage`, un confort, jamais un réglage) → `{button, locked(),
  *    toggle()}`. Verrou mis, la brique suit même pendant qu'on édite ; ôté, elle ne suit que hors
@@ -28,6 +30,19 @@
         if (r.top < box.top + MARGIN_PX || r.bottom > box.bottom - MARGIN_PX) {
             el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
+    }
+
+    /** Le TIERS de la largeur visible : là où une vue sur une ligne garde la tête de lecture — on
+     *  voit ce qui vient plus que ce qui est passé. */
+    var ALONG_RATIO = 1 / 3;
+
+    /** Le défilement CONTINU d'une vue sur une ligne (2026-12-05, la partition qui défile dans la
+     *  largeur) : `x` (px, dans le contenu de `container`) est tenu au `ratio` de sa largeur
+     *  visible — le contenu glisse sous la tête de lecture, au lieu de sauter quand elle sort. */
+    function along(container, x, ratio) {
+        if (!container || x == null || !isFinite(x)) return;
+        var target = Math.max(0, x - container.clientWidth * (ratio == null ? ALONG_RATIO : ratio));
+        if (Math.abs((container.scrollLeft || 0) - target) >= 1) container.scrollLeft = target;
     }
 
     function lock(storeKey, labels) {
@@ -63,5 +78,5 @@
         return api;
     }
 
-    global.WamaFollow = { into: into, lock: lock };
+    global.WamaFollow = { into: into, along: along, lock: lock, ALONG_RATIO: ALONG_RATIO };
 })(window);

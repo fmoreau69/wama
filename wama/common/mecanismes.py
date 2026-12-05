@@ -3137,7 +3137,9 @@ MECHANISMS = (
               "Une brique garde en vue ce qui est joué — le cadre de la brique ou la PAGE, selon qui "
               "défile — et un verrou (cadenas, Alt+L, gardé par le navigateur du lecteur) l'y oblige "
               "même en édition. Extrait le 2026-11-12 de la liste des segments du transcriber quand "
-              "la partition l'a demandé (#1516) : `segment_list` et `score_view` l'emploient",
+              "la partition l'a demandé (#1516) : `segment_list` et `score_view` l'emploient. Sa "
+              "variante HORIZONTALE et continue (`along`, 2026-12-05) : une vue sur une ligne garde la "
+              "tête de lecture au tiers de sa largeur, le contenu glisse (la partition sur une ligne)",
               'wama/common/static/common/js/wama-follow.js', '',
               symbol='WamaFollow'),
     Mechanism('full_text_on_hover', 'Texte complet au survol',

@@ -56,6 +56,15 @@
  * réduite, la complète et la piste de chant. Le texte ÉDITÉ n'en porte pas : les positions d'abcjs
  * (texte gravé) sont ramenées à lui (`sourceAt` / `shownAt`) ; l'export prend la partition gravée.
  *
+ * SUR UNE LIGNE (2026-12-05, demande de Fabien : deux partitions « l'une au-dessus de l'autre, qui
+ * défilent en continu dans la largeur », utile aussi au Prompteur, au Teacher et au Composer —
+ * `WAMA_VISION_COMPLET §6.4`, `§6.6`) : un interrupteur de la poignée (deux états, pas un menu) grave
+ * toute la partition sur une seule portée (`WamaScorePlayer.engrave`, `line`) ; un trait marque la
+ * tête de lecture, que la partition garde au tiers de la largeur en glissant sous elle
+ * (`WamaFollow.along`). Tout le reste est inchangé : notes colorées, clic, édition, calage, export.
+ * `options.line` : la disposition que l'emplacement choisit (la comparaison de deux versions), sinon
+ * le dernier choix du lecteur.
+ *
  * EXPORTER (même jour) : la partition MONTRÉE, telle qu'elle est à l'écran (modifications non
  * enregistrées comprises), en ABC, en MIDI (abcjs, `synth.getMidiFile`) — le format que lisent
  * MuseScore, Guitar Pro et les séquenceurs — ou en PDF (la gravure imprimée, « Enregistrer en
@@ -90,6 +99,12 @@
     var STEP_ACTIONS = { step_32: '32', step_16: '16', step_8: '8', step_4: '4', step_2: '2',
                          step_1: '1', step_auto: '' };
     var STEP_STORE = 'wama.score.step';           // un confort du lecteur : son dernier pas
+    var LINE_STORE = 'wama.score.line';           // … et sa dernière disposition (sur une ligne)
+
+    function readFlag(key) {
+        try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+    }
+    function writeFlag(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* sans stockage */ } }
 
     function readStep() {
         var v = '';
@@ -193,12 +208,43 @@
             on: 'Suivi de lecture ACTIVÉ — la partition suit la note jouée, même en édition (Alt+L)',
             off: 'Suivre la lecture, même avec une note choisie (Alt+L)' });
         follow.button.dataset.score = 'follow';
-        var lights = global.WamaScorePlayer.lighter(body, function () { return follow.locked() || !selection; });
+        // SUR UNE LIGNE (2026-12-05) : la vue grave sa partition sur une seule portée qui défile
+        // dans la largeur, la tête de lecture au tiers. Un interrupteur, deux états : l'emplacement
+        // en choisit un (`options.line`), sinon le dernier choix du lecteur (son navigateur).
+        var line = options.line != null ? !!options.line : readFlag(LINE_STORE);
+        var lineButton = document.createElement('button');
+        lineButton.type = 'button';
+        lineButton.className = 'btn btn-sm py-0';
+        lineButton.dataset.score = 'line';
+        lineButton.innerHTML = '<i class="fas fa-arrows-left-right" aria-hidden="true"></i>';
+        function paintLineButton() {
+            lineButton.classList.toggle('btn-info', line);
+            lineButton.classList.toggle('btn-outline-emphasis', !line);
+            lineButton.setAttribute('aria-pressed', line ? 'true' : 'false');
+            lineButton.title = line ? 'Sur une ligne : la partition défile dans la largeur — clic : en pages'
+                                    : 'En pages — clic : sur une ligne, la partition défile dans la largeur';
+        }
+        paintLineButton();
+        lineButton.addEventListener('click', function () {
+            line = !line;
+            writeFlag(LINE_STORE, line);
+            paintLineButton();
+            rendered = null;
+            render();
+        });
+        // Sur une ligne, le suivi est horizontal (`placeCursor`) : jamais le défilement vertical.
+        var lights = global.WamaScorePlayer.lighter(body, function () {
+            return !line && (follow.locked() || !selection);
+        });
+        tools.appendChild(lineButton);
         tools.appendChild(follow.button);
         // Les outils vivent dans la poignée de la brique : un clic ne doit pas la déplacer.
         tools.addEventListener('mousedown', function (e) { e.stopPropagation(); });
 
         var timings = [], tl = null, rendered = null, pending = null, tune = null;
+        /** Sur une ligne : le chemin de la lecture (temps écrit → abscisse gravée, `timeMap`) et
+         *  le trait de la tête de lecture. */
+        var path = null, cursor = null;
         /** `grid` : les attaques de l'audio ÉCOUTÉ (null : demandées, false : aucune), celui de la
          *  version `gridKey` ('' = le champ du rôle), gardées par version (`grids`) ; `span` : la 1re
          *  et la dernière note écrites (ms) ; `timing` : le temps calé (`WamaScore.timeMap`), ou null. */
@@ -597,6 +643,8 @@
             span = null;
             tl = null;
             tune = null;
+            path = null;
+            cursor = null;
             if (!abc.trim() || !ABCJS) {
                 paper.textContent = ABCJS ? (current().empty || options.empty || 'Partition vide.')
                     : 'Moteur de partition non chargé.';
@@ -605,13 +653,22 @@
             }
             // La gravure, son temps et ses notes : le module commun (`WamaScorePlayer`), celui de la
             // visionneuse aussi.
+            paper.classList.toggle('is-line', line);
             var engraved = global.WamaScorePlayer.engrave(paper, abc,
-                { dragging: editable(), clickListener: onNote });
+                { dragging: editable(), clickListener: onNote, line: line });
             laidOut = paper.clientWidth;
             tune = engraved.tune;
             timings = engraved.timings;
             tl = engraved.tl;
             span = engraved.span;
+            path = engraved.path ? Score.timeMap(engraved.path) : null;
+            cursor = null;
+            if (line) {
+                // La tête de lecture : un trait dans la gravure, que le défilement amène au tiers.
+                cursor = document.createElement('div');
+                cursor.className = 'wama-score-cursor';
+                paper.appendChild(cursor);
+            }
             highlight();
             var warnings = engraved.warnings;
             warn.classList.toggle('d-none', !warnings.length);
@@ -619,7 +676,7 @@
             warn.title = warnings.map(function (w) { return String(w).replace(/<[^>]*>/g, ''); }).join('\n');
             realign();
             body.scrollTop = top;
-            if (axis) paint(axis.time(), false);
+            if (axis) paint(axis.time(), line);
         }
 
         /** Le clavier s'adresse à la BRIQUE, jamais à une note gravée : chaque geste regrave la
@@ -638,11 +695,37 @@
 
         /** Les notes jouées (le module commun) : le défilement suit, sauf quand une note est CHOISIE
          *  pour l'éditer — à moins que le verrou « suivre la lecture » soit mis. */
-        function paint(seconds, following) { lights.paint(tl, scoreMs(seconds), following); }
+        function paint(seconds, following) {
+            var ms = scoreMs(seconds);
+            lights.paint(tl, ms, following);
+            if (line) placeCursor(ms, following);
+        }
+
+        /** Sur une ligne : la tête de lecture à l'abscisse du temps écrit `ms` (entre deux attaques,
+         *  au prorata), et — pendant la lecture, ou à un saut — la partition glisse pour la garder
+         *  au tiers (`WamaFollow.along`) ; pas pendant qu'une note est choisie, à moins du verrou. */
+        function placeCursor(ms, following) {
+            var svg = paper.querySelector('svg');
+            if (!cursor || !path || !svg) return;
+            // ⚠ Un `<svg>` n'a pas d'`offsetLeft` (ce n'est pas un élément HTML) : sa place dans la
+            // zone se lit sur les rectangles, défilement compris (mesuré au navigateur le 2026-12-05).
+            var drawn = svg.getBoundingClientRect(), zone = paper.getBoundingClientRect();
+            var box = svg.viewBox && svg.viewBox.baseVal;
+            var scale = (box && box.width) ? drawn.width / box.width : 1;
+            var last = path.pairs[path.pairs.length - 1][1];
+            var x = drawn.left - zone.left + paper.scrollLeft
+                + Math.max(0, Math.min(path.toAudio(ms), last)) * scale;
+            if (!isFinite(x)) return;
+            cursor.style.left = Math.round(x) + 'px';
+            cursor.style.top = Math.round(drawn.top - zone.top + paper.scrollTop) + 'px';
+            cursor.style.height = drawn.height + 'px';
+            if (following && (follow.locked() || !selection)) global.WamaFollow.along(paper, x);
+        }
         // ⚠ La brique ne faisait défiler QU'ELLE-MÊME (`body.scrollTop`, « jamais la page ») : sous un
         // transport épinglé, la partition est assez haute pour tout contenir et c'est la PAGE qui
         // défile — rien ne bougeait (#1516). `WamaFollow.into` défile le cadre ou la page.
         follow.onLock = function () {
+            if (line) { if (axis) paint(axis.time(), true); return; }
             var lit = lights.lit();
             if (lit.length && lit[0][0]) global.WamaFollow.into(body, lit[0][0]);
         };
@@ -823,7 +906,8 @@
         if (global.ResizeObserver) {
             new global.ResizeObserver(function () {
                 var w = paper.clientWidth;
-                if (!w || Math.abs(w - laidOut) < 24) return;
+                // Sur une ligne, la gravure a SA largeur : la zone défile, rien à regraver.
+                if (line || !w || Math.abs(w - laidOut) < 24) return;
                 laidOut = w;
                 rendered = null;
                 schedule();
@@ -898,7 +982,7 @@
             // seulement LUE les tait (rien à y modifier).
             keys: anyEdited,
             help: !anyEdited ? null
-                : 'Partition : clic sur une note = la choisir et y aller · la glisser = la monter / descendre · le pas : choix « Pas » · « Piste » : un seul instrument · « Exporter » : MIDI, PDF, ABC (de la piste montrée)'
+                : 'Partition : clic sur une note = la choisir et y aller · la glisser = la monter / descendre · le pas : choix « Pas » · « Piste » : un seul instrument · ⇆ : sur une ligne, la partition défile dans la largeur · « Exporter » : MIDI, PDF, ABC (de la piste montrée)'
                   + (originPick ? ' · « Origine » et « Forme » : la partition montrée — une seule se corrige à la fois, la choisir dans une vue la reprend à l’autre' : '')
                   + (versions.some(function (v) { return v.edits == null; }) ? ' · une partition LUE ne se modifie pas ici' : ''),
         };

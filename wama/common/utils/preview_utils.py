@@ -849,6 +849,36 @@ def _score_face(app_name, instance, side, data, input_data, output_data):
                               'sound_banks': _score_sound_banks()}}
 
 
+def score_faces(app_name, instance, request, output_data) -> list:
+    """Les faces de l'aperçu d'un élément qui MONTRENT une partition — ses process dans l'ordre du
+    pipeline, puis sa Sortie (`output_data`, déjà lue par l'appelant) —, chacune
+    `{key, label, score}` telle que la sert `_score_face`. La comparaison de deux versions les met en
+    regard (2026-12-05) : la partition d'une version se lit là où son aperçu la montre, jamais d'une
+    liste de champs. Une face qui casse n'emporte pas les autres."""
+    try:
+        input_data = _by_content(_input_preview(app_name, instance, request))
+    except Exception:
+        input_data = None
+    if not input_data or input_data.get('error'):
+        input_data = None
+    faces = [(meta, data) for meta, data in
+             _process_faces(app_name, instance, request, input_data, output_data).values()]
+    faces.append(({'key': 'output', 'label': 'Sortie'}, output_data))
+    out = []
+    for meta, data in faces:
+        if not data:
+            continue
+        try:
+            shown = _score_face(app_name, instance, meta['key'], data, input_data, output_data)
+        except Exception as exc:
+            logger.info("[preview] partition de la face %s de %s/%s : %s", meta['key'], app_name,
+                        getattr(instance, 'pk', '?'), exc)
+            continue
+        if shown.get('score'):
+            out.append({'key': meta['key'], 'label': meta['label'], 'score': shown['score']})
+    return out
+
+
 def _score_surface(app_name, instance, field):
     """La surface de l'app qui MONTRE le champ `field` — qu'elle l'écrive, ou le lise seulement (la
     partition jouée du composer) — et s'ouvre sur l'élément ; celle qui l'écrit d'abord. None sinon."""

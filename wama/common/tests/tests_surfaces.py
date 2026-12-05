@@ -1398,6 +1398,53 @@ class ScoreRulesTest(SimpleTestCase):
         self.assertIn('global.WamaScorePlayer.printable(abc)', brick)
         self.assertIn('new global.ResizeObserver', brick, 'a resized zone is laid out again')
 
+    def test_a_score_on_one_line_keeps_its_size_and_slides_under_the_playhead(self):
+        """2026-12-05 (Fabien : « deux partitions, l'une au-dessus de l'autre, qui défilent en continu
+        dans la largeur ») : on one line, abcjs ignores the line breaks of the text (`lineBreaks`),
+        without reflow nor scaling to the zone, at a width that follows the density read on a first
+        engraving ; the path of the playhead is the leftmost x of each onset, and the zone is held so
+        that it stays at a third of the visible width."""
+        self.engine.eval(_js('common/js/wama-score-player.js') + _js('common/js/wama-follow.js'))
+        out = json.loads(self.engine.eval('''(function(){
+            var calls = [];
+            var events = [{type: 'bar', milliseconds: 0},
+                          {type: 'event', milliseconds: 0, measureNumber: 0, left: 40},
+                          {type: 'event', milliseconds: 0, measureNumber: 0, left: 38},
+                          {type: 'event', milliseconds: 500, measureNumber: 0, left: 90},
+                          {type: 'event', milliseconds: 1000, measureNumber: 1, left: 150}];
+            window.ABCJS = {
+              renderAbc: function (paper, abc, o) { calls.push(o); return [{ setUpAudio: function () {}, warnings: [] }]; },
+              TimingCallbacks: function () { this.noteTimings = events; }};
+            window.WamaScore.timeline = function () { return null; };
+            var P = window.WamaScorePlayer;
+            var paper = { clientWidth: 900, querySelector: function () { return null; } };
+            var engraved = P.engrave(paper, 'X:1', { line: true, dragging: true });
+            var zone = { clientWidth: 300, scrollLeft: 0 };
+            window.WamaFollow.along(zone, 1000);
+            var held = zone.scrollLeft;
+            window.WamaFollow.along(zone, 50);
+            return JSON.stringify({
+              calls: calls.map(function (o) { return [o.staffwidth,
+                                                      o.lineBreaks.length > 1 && o.lineBreaks.every(function (l) {
+                                                        return Array.isArray(l) && !l.length; }) ? 'none' : 'cut', !!o.wrap,
+                                                      o.responsive || '', o.dragging, 'line' in o]; }),
+              path: engraved.path, width: P.lineWidth(events), held: held, start: zone.scrollLeft});
+        })()'''))
+        width = 120 + 3 * 30 + 2 * 26
+        # `lineBreaks` is a list PER LINE of the delined tune: a flat empty list crashes abcjs (seen in
+        # the browser, 2026-12-05) — empty lists, one per line, mean no break anywhere.
+        self.assertEqual([[600, 'none', False, '', True, False], [max(600, width), 'none', False, '', True, False]],
+                         out['calls'], 'measured first, then engraved at its size, on one line, unscaled')
+        self.assertEqual([[0, 38], [500, 90], [1000, 150]], out['path'], 'the leftmost voice of each onset')
+        self.assertEqual(900, out['held'], 'the playhead held at a third of the visible width')
+        self.assertEqual(0, out['start'], 'never scrolled before the beginning')
+        brick = _js('common/js/surfaces/brick-score-view.js')
+        self.assertIn("var line = options.line != null ? !!options.line : readFlag(LINE_STORE);", brick,
+                      'the slot chooses the layout, else the reader last did')
+        self.assertIn("return !line && (follow.locked() || !selection);", brick,
+                      'on one line the follow is horizontal, never the vertical jump')
+        self.assertIn('global.WamaFollow.along(paper, x)', brick)
+
     def test_one_note_of_a_chord_is_picked_and_moved_alone(self):
         """2026-11-19 (Fabien : « on ne sélectionne qu'un accord entier ; impossible de déplacer une
         note d'un accord ») : the notes of a chord, lowest first — the head clicked picks ONE, and

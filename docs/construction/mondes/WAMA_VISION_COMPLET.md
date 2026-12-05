@@ -732,7 +732,9 @@ l'application Replika, mais beaucoup plus diversifiée, flexible et modulaire »
 dans le Composer ou dans une autre application — question ouverte) : une caméra qui filme un batteur,
 par exemple, la partition qui défile en bas de la page avec le transport ; ou sans caméra. Sous forme
 de briques que l'utilisateur compose : une brique vidéo, une brique piano, une brique partition.
-⏳ Ce que cela demande à la brique partition : un mode de **défilement continu sur une ligne**.
+Ce que cela demande à la brique partition : un mode de **défilement continu sur une ligne** — ✅ construit le
+2026-12-05 (interrupteur ⇆ de `score_view`, `options.line` d'un emplacement : une portée à sa taille, la tête de
+lecture tenue au tiers de la largeur ; premier usage : la comparaison de deux versions, `WAMA_COLLABORATION §7.0`).
 Références visuelles fournies par Fabien (captures de vidéos en ligne, `claude/Teacher_Screenshots/`,
 douze images) : le musicien filmé au-dessus d'une partition qui défile sur une ligne avec sa tête de
 lecture ; un instrument dessiné qui montre le geste (positions de coulisse numérotées d'un trombone,
@@ -743,7 +745,7 @@ temps et le transport communs, la brique partition et la lecture MIDI d'une part
 pistes séparées du Composer, la composition de pages par briques déclarées (surfaces), l'avatar et
 la voix de l'assistant, l'assistant multilingue, la mesure d'une sortie contre une référence
 (`WAMA_QUALITE`). **Ce qui manque** (⏳) : l'application elle-même, une brique « clavier » et une
-lecture à notes qui tombent, le défilement sur une ligne, le volume par piste MIDI, l'évaluation d'un
+lecture à notes qui tombent, le volume par piste MIDI (le défilement sur une ligne : ✅ 2026-12-05), l'évaluation d'un
 ÉLÈVE (et non d'un modèle), l'entrée d'instruments réels (§11.4).
 
 ## 6.5 Instruments virtuels et méta-instrument ⏳ `[RECHERCHE→INGÉNIERIE]`
@@ -785,7 +787,7 @@ premier emploi.
 horloge (`ROUTE §10.7`) — suivre un média, c'est le lire ; suivre l'utilisateur, c'est le PILOTER ; les
 lignes datées d'un texte (`common/utils/subtitles.py`, `word_anchoring` qui retrouve un texte dans ce qu'on
 entend) ; la brique partition et ses repères de mesure ; les points du visage (Face Landmarker, au contrat
-commun). **Ce qui manque** (⏳) : l'app ; le défilement continu sur une ligne (§6.4) ; le suivi EN DIRECT d'une
+commun) ; depuis le 2026-12-05, le défilement continu sur une ligne (§6.4). **Ce qui manque** (⏳) : l'app ; le suivi EN DIRECT d'une
 voix ou d'un jeu contre un texte ou une partition connus ; l'entrée d'un clavier MIDI et des contrôleurs
 (§11.4) ; un temps réel du visage (§7.2).
 

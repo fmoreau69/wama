@@ -755,6 +755,12 @@
 .wama-score-paper svg .wama-score-playing { fill: var(--wama-edit-playing); stroke: var(--wama-edit-playing); }
 /* La note CHOISIE d'un accord (2026-11-19) : abcjs surligne l'accord entier, sa tête se distingue. */
 .wama-score-paper svg .abcjs-notehead.wama-score-picked { fill: var(--wama-accent); stroke: var(--wama-accent); }
+/* SUR UNE LIGNE (2026-12-05) : une seule portée, à sa taille, qui défile dans la largeur ; le trait de
+   la tête de lecture vit DANS la gravure (il défile avec elle, `placeCursor`). */
+.wama-score-paper.is-line { position: relative; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
+.wama-score-paper.is-line > svg { max-width: none; }
+.wama-score-cursor { position: absolute; width: 2px; pointer-events: none; opacity: .7;
+  background: var(--wama-edit-playing); }
 .wama-score-face { display: flex; flex-direction: column; gap: .5rem; width: 100%; }
 .wama-score-face-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 /* Les outils des briques montées (`WamaSurface.view`) : sur une largeur de visionneuse, ils passent
@@ -779,6 +785,11 @@
     box-shadow: 0 1px 0 var(--wama-diff-added-border); }
 .wama-versions-same > summary { cursor: pointer; padding: .2rem 0; font-size: .78rem; color: var(--bs-secondary-color); }
 .wama-versions-face .wama-compare-view { text-align: center; margin-bottom: .75rem; }
+/* Leurs partitions l'une au-dessus de l'autre, sur une ligne (`_versionsScores`, 2026-12-05). */
+.wama-versions-scores { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .75rem; }
+.wama-versions-score-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.wama-versions-score-head .wama-brick-tools { flex-wrap: wrap; }
+.wama-versions-score { background: var(--wama-paper); border-radius: .375rem; }
 #wamaMediaPreviewModal .wama-versions-face .wama-compare img,
 #wamaMediaPreviewModal .wama-versions-face .wama-compare video { max-height: 60vh; }
 @media (max-width: 575.98px) { .wama-versions-row { grid-template-columns: minmax(0, 1fr); } }

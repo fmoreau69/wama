@@ -2611,11 +2611,99 @@
         return block;
     }
 
+    // Leurs PARTITIONS l'une au-dessus de l'autre (2026-12-05, Fabien : « deux partitions, l'une
+    // au-dessus de l'autre, qui défilent en continu dans la largeur […] lancer la lecture et
+    // visualiser les pistes alignées sur le temps ») : la brique `score_view` de chaque version, sur une
+    // ligne, et un seul transport (`media_transport`) sur un seul axe — le noyau des surfaces les monte
+    // (`WamaSurface.view`), comme la face « Partition ». « Écouter » propose l'Entrée, la Sortie de
+    // chaque version et les lectures MIDI de chaque partition ; chacune est calée sur l'audio dont elle
+    // est tirée (ses repères), au tempo écrit sur un autre. Le choix « Partition » de chaque vue passe
+    // d'une partition à l'autre de la version (réduite, complète…).
+    function _versionsScores(d) {
+        const sc = d.scores, sides = [d.first, d.second], which = ['first', 'second'];
+        const block = document.createElement('div');
+        block.className = 'wama-versions-scores';
+        const tools = document.createElement('div');
+        tools.className = 'wama-score-face-tools';
+        const listenTools = document.createElement('span');
+        const status = document.createElement('span');
+        status.className = 'small text-body-secondary';
+        tools.append(listenTools, status);
+        const transportHost = document.createElement('div');
+        block.append(tools, transportHost);
+        const axis = playOnAxis(block, []);
+
+        // Les audios des deux versions, un par FICHIER : l'Entrée qu'elles partagent n'est proposée
+        // qu'une fois ; ce qui n'est qu'à l'une porte son nom.
+        const audios = [], keyOf = {};
+        sides.forEach(function (side, s) {
+            (sc.pairs[0][which[s]].audios || []).forEach(function (a) {
+                let entry = audios.filter(function (e) { return e.url === a.url; })[0];
+                if (!entry) {
+                    entry = { key: 'a' + audios.length, url: a.url, label: a.label, of: [] };
+                    audios.push(entry);
+                }
+                entry.of.push(side.label);
+                keyOf[s + ':' + a.key] = entry.key;
+            });
+        });
+        const listen = audios.map(function (e) {
+            return { key: e.key, url: e.url,
+                     label: 'Audio — ' + e.label + (e.of.length === 1 ? ' · ' + e.of[0] : '') };
+        });
+        const reads = {}, slots = [{ brick: 'media_transport', body: transportHost, head: listenTools,
+                                     options: { role: 'audio' } }];
+        sides.forEach(function (side, s) {
+            const head = document.createElement('div');
+            head.className = 'wama-versions-score-head';
+            const title = document.createElement('b');
+            title.textContent = side.label;
+            const scoreTools = document.createElement('span');
+            head.append(title, scoreTools);
+            const body = document.createElement('div');
+            body.className = 'wama-versions-score';
+            block.append(head, body);
+            slots.push({ brick: 'score_view', body: body, head: scoreTools, options: {
+                media: 'audio', title: side.label, line: true,
+                versions: sc.pairs.map(function (p) {
+                    const role = 'score:' + s + ':' + p.key;
+                    reads[role] = p[which[s]].abc;
+                    return { label: p.label, role: role, follows: keyOf[s + ':' + p[which[s]].follows] || '' };
+                }),
+            } });
+        });
+        const chosen = {};
+        const first = slots[1].options.versions[0].follows || (listen[0] || {}).key;
+        if (first) chosen.audio = first;
+
+        (sc.styles || []).forEach(function (href) { window.WamaApp.loadStyle(href); });
+        window.WamaApp.loadScripts(sc.scripts).then(function () {
+            if (!block.isConnected && !document.body.contains(block)) return;   // fenêtre refermée
+            const ctx = window.WamaSurface.view({
+                config: { pk: '', sound_banks: sc.sound_banks, data_url: '' },
+                reads: reads,
+                sources: listen.length ? { audio: listen } : {},
+                chosen: chosen,
+                axis: axis,
+                hostKeys: true,
+                status: function (text) { status.textContent = text || ''; },
+                slots: slots,
+            });
+            // Aucun audio : la première lecture MIDI d'office, plutôt qu'un lecteur muet.
+            const midi = !listen.length && (ctx.sources().audio || [])[0];
+            if (midi) ctx.setSource('audio', midi.key);
+        }).catch(function (e) {
+            status.textContent = 'Partitions non gravées : ' + (e && e.message || e);
+        });
+        return block;
+    }
+
     function _versionsFace(d) {
         const face = document.createElement('div');
         face.className = 'wama-versions-face';
         face.appendChild(_changesTable(d));
         const a = d.first, b = d.second;
+        if (d.scores) face.appendChild(_versionsScores(d));
         if (d.text) {
             const title = function (side) {
                 const el = document.createElement('b');
@@ -2625,13 +2713,19 @@
             face.append(_versionColumns(title(a), title(b)), _versionsText(d.text));
             return face;
         }
+        // Une Sortie qui EST une partition est déjà gravée au-dessus ; deux sons, déjà dans « Écouter ».
+        if (d.scores && d.scores.output) return face;
         const filesOf = function (side) { return side.face ? (_filesOf(side.face) || [side.face]) : []; };
         const left = filesOf(a), right = filesOf(b);
         const nature = function (file) {
             return (/^(image|video)\//.exec((file && file.mime_type) || '') || [])[1] || '';
         };
+        const heard = function (file) { return /^audio\//.test((file && file.mime_type) || ''); };
         for (let i = 0; i < Math.max(left.length, right.length, 1); i++) {
             const one = left[i], two = right[i];
+            // Avec leurs partitions au-dessus : deux sons sont déjà dans « Écouter », et rien à montrer
+            // ne se dit pas une seconde fois.
+            if (d.scores && ((heard(one) && heard(two)) || (!one && !two))) continue;
             if (one && two && nature(one) && nature(one) === nature(two)) {
                 // La plus ancienne à gauche du curseur, comme dans le tableau.
                 face.appendChild(compareView(two, one, b.label, a.label));

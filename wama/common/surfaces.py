@@ -1567,7 +1567,12 @@ register_brick(UIBrick(
                 "se LIT sinon, ce qui permet deux vues de la même page sur deux partitions. Un clic "
                 "sur une tête d'ACCORD choisit cette note seule (`WamaScore.chordNotes`, du grave à "
                 "l'aigu) : ↑ ↓ et le glisser la déplacent, les gestes de temps valent pour l'accord "
-                "(2026-11-19, Fabien : « on ne sélectionne qu'un accord entier »).",
+                "(2026-11-19, Fabien : « on ne sélectionne qu'un accord entier »). SUR UNE LIGNE "
+                "(2026-12-05, interrupteur ⇆ de la poignée ; `options.line` : la disposition que "
+                "l'emplacement choisit, sinon le dernier choix du lecteur) : une seule portée à sa "
+                "taille, un trait de tête de lecture que la partition garde au tiers de la largeur en "
+                "glissant sous lui (`WamaFollow.along`) — deux vues l'une au-dessus de l'autre sur un "
+                "même axe s'y lisent alignées sur le temps (la comparaison de deux versions).",
     script='common/js/surfaces/brick-score-view.js',
     requires=('vendors/abcjs-6.4.4/abcjs-basic-min.js', 'common/js/wama-axis.js',
               'common/js/wama-score.js',

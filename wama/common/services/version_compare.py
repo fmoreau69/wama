@@ -163,9 +163,14 @@ def _text_of(face: Optional[dict]) -> Optional[str]:
         return None
     held = face['content'] if isinstance(face.get('content'), str) else None
     if str(face.get('mime_type') or '').startswith('text/'):
+        from wama.common.app_registry import category_of_path
         from wama.common.utils.document_text import read_text
         from wama.common.utils.preview_utils import _local_media_path
         path = _local_media_path(face.get('url'))
+        # Une PARTITION (un `.abc` est du texte) se grave et se joue, jamais ligne à ligne (2026-12-05,
+        # Fabien : « une partition ABC est quasiment illisible pour un humain ») : `scores`.
+        if path and category_of_path(path) == 'score':
+            return None
         try:
             return read_text(str(path)) if path else held
         except Exception:                      # un extracteur de document lève ce qu'il veut
@@ -175,17 +180,20 @@ def _text_of(face: Optional[dict]) -> Optional[str]:
 
 def compared(app_id: str, item, first: int, second: int, request) -> dict:
     """Deux états de la card en regard, le plus ancien d'abord (`PRESENT` : son résultat d'aujourd'hui) :
-    `{first, second, changes, same, text?}` — chacun `{number, label, face}`, la face « Sortie » que sert
-    l'aperçu commun ; `text` : leurs textes alignés (`text_diff.aligned_rows`) quand les deux en sont.
+    `{first, second, changes, same, text?, scores?}` — chacun `{number, label, face}`, la face « Sortie »
+    que sert l'aperçu commun ; `text` : leurs textes alignés (`text_diff.aligned_rows`) quand les deux en
+    sont — une partition n'en est pas un ; `scores` : les partitions qu'elles montrent toutes deux
+    (`_score_pairs`), à graver l'une au-dessus de l'autre.
     Lève `LookupError` pour une version qui n'existe pas, `ValueError` pour deux fois le même état."""
     from wama.common.services import revisions
-    from wama.common.utils.preview_utils import _add_server_peaks, _output_preview_data, with_playback_copy
+    from wama.common.utils.preview_utils import (_add_server_peaks, _output_preview_data, score_faces,
+                                                 with_playback_copy)
     from wama.common.utils.text_diff import aligned_rows
     if first == second:
         raise ValueError("Choisir deux versions différentes.")
     # Dans l'ordre du temps : le résultat présent est le dernier.
     numbers = sorted((first, second), key=lambda n: (n == PRESENT, n))
-    sides, states = [], []
+    sides, states, items = [], [], []
     for number in numbers:
         shown = item if number == PRESENT else revisions.item_at(app_id, item, number)
         ready = number != PRESENT or getattr(item, 'status', 'SUCCESS') == 'SUCCESS'
@@ -193,6 +201,7 @@ def compared(app_id: str, item, first: int, second: int, request) -> dict:
         sides.append({'number': number, 'face': face,
                       'label': 'Résultat présent' if number == PRESENT else f'Version {number}'})
         states.append(_state(app_id, item, None if number == PRESENT else shown.version_shown))
+        items.append(shown)
     texts = [_text_of(side['face']) for side in sides]
     for side in sides:
         if side['face']:
@@ -203,4 +212,30 @@ def compared(app_id: str, item, first: int, second: int, request) -> dict:
               'same': bool(states[0]['shas']) and states[0]['shas'] == states[1]['shas']}
     if None not in texts:
         result['text'] = aligned_rows(*texts)
+    scores = _score_pairs(*[score_faces(app_id, shown, request, side['face']) if side['face'] else []
+                            for shown, side in zip(items, sides)])
+    if scores:
+        result['scores'] = scores
     return result
+
+
+def _score_pairs(first: list, second: list) -> Optional[dict]:
+    """Les partitions que les DEUX versions montrent, face par face (`score_faces`) : de quoi les
+    graver l'une au-dessus de l'autre sur une ligne, sur un seul axe, avec un seul transport
+    (2026-12-05, Fabien : « lancer la lecture et visualiser les pistes alignées sur le temps l'une
+    par-dessus l'autre »). `{pairs: [{key, label, first, second}], scripts, styles, sound_banks}` —
+    chaque côté `{abc, audios, follows}` ; None quand elles n'en ont aucune en commun."""
+    theirs = {face['key']: face for face in second}
+    pairs = []
+    for face in first:
+        other = theirs.get(face['key'])
+        if other is None:
+            continue
+        pairs.append({'key': face['key'], 'label': face['label'],
+                      **{side: {k: shown['score'][k] for k in ('abc', 'audios', 'follows')}
+                         for side, shown in (('first', face), ('second', other))}})
+    if not pairs:
+        return None
+    served = next(face['score'] for face in first if face['key'] == pairs[0]['key'])
+    return {'pairs': pairs, 'output': any(p['key'] == 'output' for p in pairs),
+            **{k: served[k] for k in ('scripts', 'styles', 'sound_banks')}}

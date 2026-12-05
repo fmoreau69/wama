@@ -255,6 +255,9 @@ class TwoTextsSideBySideTest(SimpleTestCase):
             read.side_effect = RuntimeError('unreadable')
             self.assertEqual('cut', _text_of(face))
         self.assertIsNone(_text_of({'mime_type': 'image/png', 'url': '/media/a.png'}))
+        # 2026-12-05: an ABC score is text to the browser, never to the reader — it is engraved.
+        with mock.patch('wama.common.utils.preview_utils._local_media_path', return_value='/a.abc'):
+            self.assertIsNone(_text_of({'mime_type': 'text/vnd.abc', 'content': 'X:1', 'url': '/media/a.abc'}))
 
     def test_a_long_text_is_shown_where_it_diverges_and_two_empty_settings_say_nothing(self):
         from unittest import mock
