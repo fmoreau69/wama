@@ -6237,7 +6237,15 @@ modèles non téléchargés et le modèle sans moteur ne partent plus.
 Trouvé en mesurant : « décrire une image » (describer, `captioning,text-generation`) n'était servi par RIEN. Ses
 deux tâches tombent dans deux catégories, `select_model` exigeait une catégorie et levait, le tirage rendait
 toujours son repli. Des candidats nommés bornent désormais autant qu'une catégorie.
-Tenu par `tests_install_history.TheAppTakesTheModelsInPlaceTest`.
+Revérifié le 2026-12-05 (relecteur neuf) : sans catégorie (« décrire une image », ou une tâche inconnue d'un
+brouillon), la liste de secours du listage ouvrait tout le parc au tirage — le tirage ne garde plus que les
+modèles qui déclarent l'une des tâches (`select_model_id`). Un brouillon malformé ne fait plus rien tomber, un
+modèle distant ou retiré n'est jamais « à installer ».
+⏳ Le PIPELINE n'est lu que par ses selects : un process qui tire son modèle par sa tâche dans le code
+(`model_for_task`, `ProcessSpec.available`) n'est pas un besoin déclaré, et les modèles cités pour lui restent
+tous dus (prudent, jamais faux). Le lire demanderait que le process DÉCLARE sa tâche (une donnée du
+`ProcessSpec`, pas du code) — chantier `ROUTE §10.6`.
+Tenu par `tests_install_history.TheAppTakesTheModelsInPlaceTest` et `tests_auto_model.MultiTaskDomainDrawTest`.
 
 **imaginairy, regardée avant d'y toucher** (Fabien : « vérifie ce qu'elle apporte à WAMA »). Version 15.0.0,
 MIT. L'appel de notre backend (`from imaginairy import imagine`) ne s'importe plus, la colorisation et la

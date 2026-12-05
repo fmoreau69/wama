@@ -1131,6 +1131,20 @@ def select_model_id(source: Optional[str] = None, requires=None,
                 model_type=kwargs.get('model_type'),
                 cloud_keys=kwargs.get('cloud_keys'), user=kwargs.get('user'))[1]]
             cand = [i for i in cand if i in ids] if cand else ids
+            if not source and not kwargs.get('model_type') and task and cand:
+                # SANS catégorie (deux tâches de deux catégories, ou une tâche que nous ne savons pas
+                # classer), la liste de secours NON filtrée du listage (« dégrader la précision, jamais
+                # la disponibilité ») ouvrirait tout le parc : un select peut s'en contenter, pas un
+                # tirage qui va CHARGER le modèle. On ne garde que les modèles qui déclarent l'une des
+                # tâches (2026-12-05, revérification).
+                from ..models import AIModel, canonical_task
+                wanted = [canonical_task(str(t).strip()) for t in
+                          (task if isinstance(task, (list, tuple)) else str(task).split(','))
+                          if str(t).strip()]
+                declared = set(AIModel.objects.filter(model_key__in=cand,
+                                                      capabilities__task__in=wanted)
+                               .values_list('model_key', flat=True))
+                cand = [i for i in cand if i in declared]
             # ⚠ AUCUN candidat après filtrage = AUCUN modèle ne convient → le REPLI (2026-09-30).
             # Passée telle quelle, la liste vide valait « aucune restriction » pour
             # `select_model` (`if candidates:`) : le tirage piochait N'IMPORTE quel modèle de

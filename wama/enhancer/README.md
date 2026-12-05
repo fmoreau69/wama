@@ -183,8 +183,10 @@ Les modèles ONNX ne sont **pas inclus** dans le repository (trop volumineux).
 Les sept modèles sont DÉCLARÉS par l'app (`utils/model_config.ENHANCER_MODELS`, champ `files` :
 chemin, taille, empreinte et ORIGINE de chaque fichier). Leur ligne existe au catalogue même
 absente, et s'installe comme tout modèle : bouton « Installer » du model manager,
-`python manage.py pull_model enhancer:<id>`, ou `python manage.py install_requires enhancer` (la
-même demande, `request_install` : garde d'espace disque, tâche suivie, journal ; pilote `files`).
+`python manage.py pull_model enhancer:<id>` (la même demande, `request_install` : garde d'espace disque,
+tâche suivie, journal ; pilote `files`). `python manage.py install_requires enhancer` n'en installe un que si
+aucun modèle en place ne sert déjà le besoin (agrandir, débruiter) : les autres viennent à la demande
+(2026-12-04, `PROSPECTION_PIPELINE` « Un modèle en place d'abord »).
 
 **Origine** : le miroir du Hub `svjack/AI-onnx`, figé à son commit. Les versions GitHub de
 QualityScaler (source « principale » de l'ancien téléchargeur) ne publient plus aucun fichier

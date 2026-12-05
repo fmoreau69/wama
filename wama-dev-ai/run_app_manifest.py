@@ -202,7 +202,10 @@ def models_out_of_reach(manifest: dict) -> list:
     Légitime pour une étape interne, qui nomme son modèle ; sinon le sélecteur manque ou vise une autre
     tâche, et l'app ne saurait employer que ce modèle-là. Dit au juge du brouillon, jamais refusé."""
     from wama.model_manager.services.model_installer import app_needs
-    reached = {key for need in app_needs(manifest) for key in need['models']}
+    try:
+        reached = {key for need in app_needs(manifest) for key in need['models']}
+    except Exception as exc:    # la réponse du modèle ne se perd jamais sur ce contrôle
+        return [f'portée des sélecteurs illisible : {type(exc).__name__}: {exc}']
     return [f"modèle {ref['key']} : aucun sélecteur du brouillon ne l'atteint par sa tâche — étape "
             "interne, ou sélecteur à déclarer (`options_query`)"
             for ref in manifest.get('requires') or []

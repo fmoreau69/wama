@@ -592,6 +592,7 @@ class TheAppTakesTheModelsInPlaceTest(TestCase):
         steps = lambda keys: [{'model': k, 'usable': False, 'next_step': 's', 'human_gesture': 'g',
                                'remaining': []} for k in keys if k in unfinished]
         with mock.patch.object(mi, 'integration_steps', side_effect=steps), \
+                mock.patch('wama.common.services.resource_governor.total_vram_gb', return_value=24.0), \
                 mock.patch('wama.common.backends.manager.backend_missing', return_value=None), \
                 mock.patch.object(mi, 'spec_for_catalog_row', return_value={'kind': 'hf', 'ref': 'o/x'}), \
                 mock.patch.object(mi, 'request_install',
@@ -634,6 +635,16 @@ class TheAppTakesTheModelsInPlaceTest(TestCase):
         self.assertEqual([self.TASK, 'text-to-music'], [n['task'] for n in res['needs']])
         self.assertEqual(['huggingface:o/other'], asked)
 
+    def test_a_remote_model_is_never_the_one_to_install(self):
+        """A remote model serves without weights : cited for a need, it is neither due nor picked."""
+        from wama.model_manager.models import EXECUTION_CLOUD
+        self._row('albert:o/remote', False, execution=EXECUTION_CLOUD)
+        self._row('huggingface:o/a', False)
+        res, asked = self._walk(self._manifest('albert:o/remote', 'huggingface:o/a',
+                                               default='albert:o/remote'))
+        self.assertEqual(['huggingface:o/a'], asked)
+        self.assertEqual('servi à distance', res['models'][0]['state'])
+
     def test_a_model_of_a_step_is_due_whatever_the_needs(self):
         """Asked by its exact key, outside any selector : no other model replaces it."""
         self._row('huggingface:o/in-place', True)
@@ -646,15 +657,6 @@ class TheAppTakesTheModelsInPlaceTest(TestCase):
         self.assertEqual(([], 1), (asked, len(res['needs'])))
         self.assertIn(mi.NEED_UNMET, ' '.join(mi.requirements_said(res)))
         self.assertEqual(['need'], [left['kind'] for left in mi.requirements_left(self._manifest())])
-
-    def test_a_domain_over_two_model_types_is_drawn(self):
-        """« Describe an image » (captioning, text-generation) has no single category : the draw raised
-        and always gave its fallback, a described app looked unserved."""
-        from wama.common.utils.auto_model import resolve_model_choice
-        self._row('huggingface:o/vlm', True, task='captioning')
-        with mock.patch('wama.common.backends.manager.backend_missing', return_value=None):
-            self.assertEqual('huggingface:o/vlm', resolve_model_choice(
-                'auto', spec={'task': 'captioning,text-to-music'}, fallback='none'))
 
 
 class CalendarLayerTest(TestCase):

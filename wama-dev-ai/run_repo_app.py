@@ -194,7 +194,11 @@ def draft_requirements_left(draft: dict) -> list:
     except (OSError, ValueError):
         return []
     from wama.model_manager.services.model_installer import requirements_left
-    return requirements_left(manifest)
+    try:
+        return requirements_left(manifest)
+    except Exception as exc:    # `finish` sert aussi aux issues d'échec : le résumé ne se perd pas
+        return [{'kind': 'lecture', 'key': 'requires', 'next_step': f'{type(exc).__name__}: {exc}',
+                 'human_gesture': 'relire le brouillon'}]
 
 
 def finish(args, summary: dict, log: list, outcome: str):

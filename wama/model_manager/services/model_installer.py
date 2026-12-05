@@ -3675,19 +3675,26 @@ def app_needs(manifest, user=None) -> list:
     par `resolve_model_choice`, et dont la route est finie), sinon `install` (UN des modèles cités : le
     défaut du select, sinon celui que le sélecteur préfère pour cette carte, sinon le premier cité), ou
     '' quand l'app n'en cite aucun : le besoin reste à pourvoir, WAMA ne devine pas."""
+    from wama.common.manifests.builtin.app import _params_facet
     from wama.common.services.resource_governor import total_vram_gb
     from wama.common.utils.auto_model import AUTO, RESOLUTION_KEYS, resolve_model_choice
     from wama.common.utils.model_keys import catalog_key
-    from wama.model_manager.models import AIModel
+    from wama.model_manager.models import EXECUTION_CLOUD, AIModel
 
     from .model_selector import domain_q
-    schemas = (((manifest or {}).get('body') or {}).get('params') or {}).get('schemas') or {}
+    # La facette normalisée (la forme historique « liste » comprise) ; un BROUILLON vient d'un LLM :
+    # ce qui n'a pas la forme d'un champ est sauté — la validation du brouillon le dit, pas ce lecteur.
+    facet = _params_facet(manifest) if isinstance(manifest, dict) else None
+    schemas = facet.get('schemas') if isinstance(facet, dict) else None
     cited, out, seen = _required_keys(manifest, 'model'), [], []
-    for field in (f for schema in schemas.values() for f in schema or ()
-                  if f.get('options_source') == 'catalog'):
-        query = dict(field.get('options_query') or {})
+    for field in (f for schema in (schemas.values() if isinstance(schemas, dict) else ())
+                  for f in (schema if isinstance(schema, list) else ())
+                  if isinstance(f, dict) and f.get('options_source') == 'catalog'):
+        query = field.get('options_query')
+        query = dict(query) if isinstance(query, dict) else {}
+        resolution = field.get('options_resolution')
         # `needs` et `voice` se lisent sur un élément : sans lui, rien à exiger.
-        query.update({k: v for k, v in (field.get('options_resolution') or {}).items()
+        query.update({k: v for k, v in (resolution if isinstance(resolution, dict) else {}).items()
                       if k in RESOLUTION_KEYS and k not in ('needs', 'voice') and v})
         tasks = ([t.strip() for t in str(query.get('task') or '').split(',') if t.strip()]
                  if field.get('options_auto') == 'group' else [])
@@ -3698,9 +3705,17 @@ def app_needs(manifest, user=None) -> list:
             seen.append(identity)
             domain = domain_q(spec)
             source = spec.get('source') or ''
-            inside = set(AIModel.objects.filter(domain, model_key__in=cited)
-                         .values_list('model_key', flat=True)) if domain is not None else set()
+            # Les modèles cités de CE besoin : le filtre STRICT du domaine (`domain_q`, celui du tirage),
+            # pas la liste du select (`catalog_options`), qui retombe sur la liste non filtrée quand rien
+            # ne correspond — un test d'appartenance ne s'en contente pas. Parmi eux, ceux qu'on peut
+            # INSTALLER : disponibles et locaux (un distant sert sans rien installer, à la demande).
+            rows = (AIModel.objects.filter(domain, model_key__in=cited) if domain is not None
+                    else AIModel.objects.none())
+            inside = set(rows.values_list('model_key', flat=True))
+            local = set(rows.filter(is_available=True).exclude(execution=EXECUTION_CLOUD)
+                        .values_list('model_key', flat=True))
             models = [key for key in cited if key in inside]
+            installable = [key for key in models if key in local]
 
             def draw(**more):
                 key = resolve_model_choice(AUTO, spec={**spec, 'user': user, **more}, fallback='')
@@ -3720,11 +3735,15 @@ def app_needs(manifest, user=None) -> list:
                 else:
                     served = key
             install = ''
-            if not served and models:
+            if not served and installable:
                 default = catalog_key(str(field.get('default') or ''), source)
-                install = (default if default in models else
-                           draw(candidates=models, downloaded_only=False, prefer_loaded=False,
-                                vram_budget_gb=total_vram_gb() or None) or models[0])
+                # L'espace de clés du DOMAINE pour les candidats : id nu quand une `source` le borne.
+                bare = [key.split(':', 1)[1] if source and key.startswith(f'{source}:') else key
+                        for key in installable]
+                drawn = draw(candidates=bare, downloaded_only=False, prefer_loaded=False,
+                             vram_budget_gb=total_vram_gb() or None)
+                install = (default if default in installable else
+                           drawn if drawn in installable else installable[0])
             out.append({'field': field.get('name'), 'label': field.get('label') or field.get('name'),
                         'task': spec.get('task') or '', 'models': models,
                         'served_by': served, 'install': install})

@@ -885,6 +885,21 @@ class MultiTaskDomainDrawTest(TestCase):
         self.assertIsNone(model_type_for_tasks('upscale,text-to-speech'),
                           'two categories: no guess')
 
+    def test_two_model_types_are_drawn_among_the_models_of_their_tasks_only(self):
+        """2026-12-04 — « describe an image » (captioning, text-generation) has no single category :
+        the draw raised and always gave its fallback. Drawn now, but only among the models that
+        declare one of the tasks : the listing's unfiltered fallback would open the whole park."""
+        from unittest import mock
+        AIModel.objects.create(model_key='huggingface:o/vlm', name='vlm', model_type='vlm',
+                               source='huggingface', is_downloaded=True, is_available=True,
+                               capabilities={'task': 'captioning'})
+        with mock.patch('wama.common.backends.manager.backend_missing', return_value=None):
+            self.assertEqual('huggingface:o/vlm', resolve_model_choice(
+                'auto', spec={'task': 'captioning,text-to-music'}, fallback='FALLBACK'))
+            # Counter-proof : no model of these tasks → the fallback, never an upscaler of the park.
+            self.assertEqual('FALLBACK', resolve_model_choice(
+                'auto', spec={'task': 'image-to-3d,text-to-music'}, fallback='FALLBACK'))
+
 
 class DeclaredNeedsTest(TestCase):
     """2026-10-14 — the element's NEED (`options_resolution.needs`, {capability: field}) bounds
