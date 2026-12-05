@@ -207,7 +207,67 @@
         if (o.ownMidi) return { pairs: midi, how: how(midi), midi: midi };
         if (o.marks && o.listened === o.follows) return { pairs: o.marks, how: 'marks', midi: midi };
         if (o.anchors && o.listened === o.anchorsOf) return { pairs: o.anchors, how: 'anchors', midi: midi };
+        // Rien d'elle-même : les MESURES qu'une autre vue entend (`o.peer`, `axis.measures`), sur
+        // lesquelles elle pose les siennes (`o.starts`, `barStarts`) — 2026-12-05, « calé mesure par
+        // mesure » ; sa propre lecture MIDI suit ce qu'elle sait d'elle-même, ci-dessus.
+        var bars = o.peer ? barPairs(o.starts, o.peer.times, o.peer.bars) : null;
+        if (bars) return { pairs: bars, how: 'bars', midi: midi };
         return { pairs: null, how: '', midi: midi };
+    }
+
+    /** Les débuts de mesure ÉCRITS (ms) d'une partition (2026-12-05), dans l'ordre, au rang de la
+     *  mesure : ses repères (un couple par barre), sinon ce que la gravure en dit (`noteTimings`
+     *  d'abcjs — son tempo, son 180 par défaut sans `Q:`, ses changements de chiffrage : le temps
+     *  même de `scoreMs`), la 1re attaque de chaque mesure. Une anacrouse compte pour une mesure, un
+     *  silence de plusieurs mesures (`Z4`) pour une seule. */
+    function barStarts(marks, timings) {
+        if (marks && marks.length >= 2) return marks.map(function (p) { return p[0]; }).sort(function (a, b) { return a - b; });
+        var first = {};
+        (timings || []).forEach(function (ev) {
+            if (ev.type !== 'event' || typeof ev.measureNumber !== 'number' || !isFinite(ev.milliseconds)) return;
+            var key = (ev.line || 0) + ':' + ev.measureNumber;  // abcjs recompte ses mesures à chaque ligne
+            if (!(key in first) || ev.milliseconds < first[key]) first[key] = ev.milliseconds;
+        });
+        return Object.keys(first).map(function (k) { return first[k]; }).sort(function (a, b) { return a - b; });
+    }
+
+    /** CALÉE MESURE PAR MESURE sur une autre (2026-12-05, Fabien : « synchroniser les partitions
+     *  ensemble », `ROUTE §10.7`) : la mesure n écrite de celle-ci (`starts`, `barStarts`) tombe où
+     *  tombe la mesure n de l'autre sur l'axe (`times`, de rangs `bars` — `axis.measures` ; sans
+     *  rangs, dans l'ordre depuis la 1re) — des couples « ms écrit, s » pour `timeMap`, autant que
+     *  les deux ont de mesures ; null sous deux. */
+    function barPairs(starts, times, bars) {
+        var out = [];
+        (times || []).forEach(function (t, i) {
+            var rank = bars && bars[i] != null ? bars[i] : i;
+            if (rank >= 0 && rank < (starts || []).length && isFinite(starts[rank]) && isFinite(t)) {
+                out.push([starts[rank], t]);
+            }
+        });
+        return out.length >= 2 ? out : null;
+    }
+
+    /** La PLACE MUSICALE à l'instant `t` (s) des mesures entendues (`axis.measures` : `times`, rangs
+     *  `bars`) : un rang fractionnaire — 11,5 est le milieu de la 12e mesure ; null avant la 1re
+     *  mesure posée ou après la dernière (2026-12-05, changer de lecture la garde). */
+    function rankAt(measures, t) {
+        var times = (measures && measures.times) || [], bars = measures && measures.bars;
+        if (typeof t !== 'number' || !isFinite(t)) return null;
+        for (var i = 0; i + 1 < times.length; i++) {
+            if (t < times[i] || t > times[i + 1] || times[i + 1] <= times[i]) continue;
+            var a = bars ? bars[i] : i, b = bars ? bars[i + 1] : i + 1;
+            return a + (t - times[i]) / (times[i + 1] - times[i]) * (b - a);
+        }
+        return null;
+    }
+
+    /** Le temps ÉCRIT (ms) d'une place musicale (`rankAt`) dans une partition de débuts de mesure
+     *  `starts` (`barStarts`) ; null hors de ses mesures. */
+    function writtenAtRank(starts, rank) {
+        if (typeof rank !== 'number' || !isFinite(rank) || rank < 0 || !starts) return null;
+        var k = Math.floor(rank);
+        if (k + 1 < starts.length) return starts[k] + (rank - k) * (starts[k + 1] - starts[k]);
+        return k === starts.length - 1 && rank === k ? starts[k] : null;
     }
 
     /** Le temps d'une partition calée par ses repères : `toAudio(ms écrit) → s`, `toScore(s) → ms
@@ -553,6 +613,14 @@
         return [Number(m[2]) || 4, Number(m[3]) || 4];
     }
 
+    /** Le premier temps d'une mesure porte son RANG (`bar`, 0 = la 1re mesure écrite) : une mesure qui
+     *  tombe avant 0 s quitte la grille sans décaler celles qui suivent (2026-12-05, « calé mesure par
+     *  mesure » — `axis.measures`, `barPairs`). */
+    function bar(beat, rank) {
+        if (beat.down) beat.bar = rank;
+        return beat;
+    }
+
     /** Les TEMPS d'une partition sur l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : `[{t, down}]`
      *  en secondes, `down` le premier temps d'une mesure. `o.marks` : `o.pairs` sont ses REPÈRES, un
      *  couple « ms écrit, s d'audio » par BARRE, la dernière fermant la musique
@@ -569,13 +637,13 @@
             for (var i = 0; i + 1 < pairs.length; i++) {
                 var from = pairs[i][1], to = pairs[i + 1][1];
                 var count = Math.max(1, Math.round((pairs[i + 1][0] - pairs[i][0]) / beatMs) || perBar);
-                for (var k = 0; k < count; k++) out.push({ t: from + (to - from) * k / count, down: k === 0 });
+                for (var k = 0; k < count; k++) out.push(bar({ t: from + (to - from) * k / count, down: k === 0 }, i));
             }
         } else {
             var map = pairs ? timeMap(pairs) : null, end = Number(o.endMs) || 0;
             for (var n = 0; n * beatMs <= end + 1e-6; n++) {
                 var ms = n * beatMs;
-                out.push({ t: map ? map.toAudio(ms) : ms / 1000, down: n % perBar === 0 });
+                out.push(bar({ t: map ? map.toAudio(ms) : ms / 1000, down: n % perBar === 0 }, n / perBar));
             }
         }
         return out.filter(function (b) { return isFinite(b.t) && b.t >= 0; });
@@ -688,6 +756,7 @@
         barAt: barAt, parseBar: parseBar, retime: retime, unitAt: unitAt,
         tracksOf: tracksOf, trackOnly: trackOnly, mergeTrack: mergeTrack,
         vocalVoice: vocalVoice, withLyrics: withLyrics, sourceAt: sourceAt, shownAt: shownAt,
-        meterOf: meterOf, beatsOf: beatsOf,
+        meterOf: meterOf, beatsOf: beatsOf, barStarts: barStarts, barPairs: barPairs,
+        rankAt: rankAt, writtenAtRank: writtenAtRank,
     };
 })(window);

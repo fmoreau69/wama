@@ -161,10 +161,17 @@
                 for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
                 return { key: '', url: state.reads[role] || '', peaks: state.media[role] };
             },
-            /** Choisit la version écoutée d'un rôle ; émet `source` (`{role, key}`). */
+            /** Choisit la version écoutée d'un rôle ; émet `source` (`{role, key, at, measures}`) —
+             *  `at` : le temps de l'axe AVANT le changement, `measures` : les mesures qu'on y entendait
+             *  (`axis.measures`), relevés une fois pour tous les écouteurs : la place musicale se
+             *  garde d'après elles (2026-12-05, « calé mesure par mesure »), jamais d'après un axe
+             *  qu'un écouteur précédent aurait déjà déplacé. */
             setSource: function (role, key) {
+                var axis = hooks.axis ? hooks.axis() : null;
+                var at = axis ? axis.time() : null;
+                var heard = axis && axis.measures ? axis.measures() : null;
                 state.chosen[role] = key || '';
-                bus.emit('source', { role: role, key: state.chosen[role] });
+                bus.emit('source', { role: role, key: state.chosen[role], at: at, measures: heard });
                 if (hooks.chosen) hooks.chosen(role);
             },
             /** Ajoute (ou remplace, même `key`) une VERSION écoutable d'un rôle, faite DANS la page

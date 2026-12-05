@@ -9952,8 +9952,29 @@ logique »*).
       mesure n de l'autre — une `timeMap` de plus, d'une version vers l'autre. Les partitions s'alignent
       alors toutes deux sur l'audio écouté (aujourd'hui : chacune sur l'audio dont elle est tirée, au tempo
       écrit sur un autre) ; un AUDIO comparé suit la même carte par une vitesse qui varie de mesure en
-      mesure (la face « en lecture » ci-dessus, consigne variable). ⏳ Rien n'est construit ; deux
-      partitions au même nombre de mesures d'abord, une correspondance par l'harmonie ensuite.
+      mesure (la face « en lecture » ci-dessus, consigne variable).
+      ✅ **Construit le 2026-12-05 (GO de Fabien), en lecture** — l'axe porte les MESURES de ce qu'on
+      entend : une vue pose sa grille de temps comme ENTENDUE quand elle est calée sur le média écouté par
+      ce qu'elle en sait elle-même (ses repères, ses attaques — `axis.setBeats(…, heard)`), chaque premier
+      temps avec son RANG écrit (`bar`, une mesure tombée avant 0 s ne décale pas les autres) ;
+      `axis.measures(except)` les rend. Une partition que rien ne cale sur ce qu'on écoute pose sa mesure n
+      où tombe la mesure n de cette grille — la règle commune de calage le décide (`WamaScore.timingFor`,
+      `peer`, après ce que la vue sait d'elle-même ; ses mesures écrites sont ses repères, sinon celles
+      qu'abcjs grave, `barStarts` ; libellé « Calée mesure par mesure sur … », case à décocher) — jamais
+      sur une grille au tempo écrit, ni sur une grille elle-même déduite (pas de cercle) ; calée ainsi,
+      elle retire sa grille, le métronome bat celle qu'on entend. Les AUDIOS comparés : changer de
+      lecture (« Écouter ») garde la PLACE MUSICALE — la mesure qu'on entendait, relevée UNE fois avant
+      le changement (`setSource` la joint à l'événement : `at`, `measures` ; `rankAt`) ; la vue calée sur
+      ses REPÈRES dans la lecture choisie pose l'axe où sonne cette mesure (`writtenAtRank`) ; une vue
+      calée sur les attaques (calcul à la demande) ou sur une autre ne déplace rien (mesuré au
+      navigateur : 30 s dans l'un → 33 s dans l'autre ralenti de 10 %, retour à 30 s ; les deux traits
+      sur la même note). Vaut aussi hors de la comparaison : deux vues « Partition » d'une card (la
+      réduite calée sur l'Entrée, la complète sur un autre audio), et une vue SEULE qui revient sur
+      l'audio dont elle est tirée (ou sa lecture MIDI) après un autre audio où elle était calée.
+      ⏳ Une partition seule (sans autre vue calée), un audio sans partition (sa grille `audio_rhythm` à
+      poser comme entendue, ligne métronome ci-dessus), la vitesse variable qui ferait JOUER un audio au
+      temps d'un autre, et une correspondance par l'harmonie quand les mesures ne se comptent pas pareil
+      (anacrouse, mesure ajoutée) : l'alignement se fait aujourd'hui rang à rang.
     Mesure qui l'a motivée (2026-12-05, lecture seule, 18 covers rendus) : YuE2 ne reçoit AUCUNE
     durée (sa requête n'a pas ce champ, `vendor/yue/src/yue2/pipeline.py:225`) ; la partition extraite
     écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas

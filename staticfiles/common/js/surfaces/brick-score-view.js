@@ -65,6 +65,15 @@
  * `options.line` : la disposition que l'emplacement choisit (la comparaison de deux versions), sinon
  * le dernier choix du lecteur.
  *
+ * CALÉE MESURE PAR MESURE (même soir, Fabien : « synchroniser les partitions ensemble […] l'appliquer
+ * aussi aux différents audios comparables » — `ROUTE §10.7`) : calée sur ce qu'on entend par ses
+ * repères ou ses attaques, la vue pose ses temps comme ENTENDUS sur l'axe, chaque mesure avec son
+ * rang ; une vue que rien ne cale sur ce qu'on entend pose sa mesure n où tombe la n-ième de cette
+ * grille (`axis.measures`, `WamaScore.timingFor` : `peer`). Changer de lecture (« Écouter ») garde
+ * la place musicale : la mesure qu'on entendait (relevée par `setSource` avant le changement), où
+ * la remet la vue calée sur ses REPÈRES après lui (`rankAt`, `writtenAtRank`) ; sa grille, une vue
+ * calée sur une autre la retire — le métronome bat celle qu'on entend.
+ *
  * EXPORTER (même jour) : la partition MONTRÉE, telle qu'elle est à l'écran (modifications non
  * enregistrées comprises), en ABC, en MIDI (abcjs, `synth.getMidiFile`) — le format que lisent
  * MuseScore, Guitar Pro et les séquenceurs — ou en PDF (la gravure imprimée, « Enregistrer en
@@ -250,6 +259,12 @@
          *  et la dernière note écrites (ms) ; `timing` : le temps calé (`WamaScore.timeMap`), ou null. */
         var grid = null, gridKey = null, grids = {}, span = null, timing = null, timingPairs = null, midiPairs = null;
         var timingHow = '';
+        /** Les mesures d'une autre vue sur lesquelles celle-ci s'est calée (`axis.measures`), telles
+         *  qu'elle les a vues : une grille de l'axe qui bouge ne la recale que si ELLES ont changé. */
+        var peerSeen = '';
+        function peerKey(peer) {
+            return peer ? peer.from + ':' + peer.times.join(',') + ':' + (peer.bars || []).join(',') : '';
+        }
         /** La clé sous laquelle CETTE vue pose ses temps sur l'axe : deux partitions comparées sur un
          *  même axe gardent chacune la sienne (`axis.setBeats`). */
         var beatsOwner = 'score_view:' + Math.random().toString(36).slice(2);
@@ -589,8 +604,13 @@
             // La règle commune (`WamaScore.timingFor`) : les attaques sont lues sur l'audio ÉCOUTÉ
             // (`gridKey`, la grille de `data/?only=rhythm&source=`) — la visionneuse monte cette
             // brique-ci. Une lecture MIDI garde la grille de l'audio écouté avant elle.
+            // Rien qui la cale sur ce qu'on entend : les mesures qu'une AUTRE vue de l'axe entend (deux
+            // versions comparées) lui donnent les siennes (2026-12-05, `ROUTE §10.7`).
+            var peer = axis && axis.measures ? axis.measures(beatsOwner) : null;
+            peerSeen = peerKey(peer);
             var chosen = Score.timingFor({ marks: marks, anchors: anchors, listened: key,
-                                           follows: follows(), anchorsOf: gridKey, ownMidi: ownMidi(key) });
+                                           follows: follows(), anchorsOf: gridKey, ownMidi: ownMidi(key),
+                                           peer: peer, starts: Score.barStarts(marks, timings) });
             timingPairs = chosen.pairs;
             midiPairs = chosen.midi;
             var how = chosen.how;
@@ -599,10 +619,13 @@
             sync.disabled = !timing;
             if (timing && span) {
                 var first = Axis.formatTime(timing.toAudio(span[0]), true);
-                syncText.textContent = how === 'marks' ? ' Calée sur ses repères' : ' Calée sur les attaques';
+                syncText.textContent = how === 'marks' ? ' Calée sur ses repères'
+                    : (how === 'bars' ? ' Calée mesure par mesure sur ' + peer.from : ' Calée sur les attaques');
                 syncLabel.title = (how === 'marks'
                     ? 'Chaque mesure tombe où l’extraction l’a entendue dans l’audio'
-                    : 'La 1re et la dernière note sur la 1re et la dernière attaque de l’audio (partition sans repères)')
+                    : (how === 'bars'
+                       ? 'Chaque mesure tombe où tombe la même mesure de ' + peer.from + ', calée sur ce qu’on écoute'
+                       : 'La 1re et la dernière note sur la 1re et la dernière attaque de l’audio (partition sans repères)'))
                     + ' — 1re note à ' + first + '. Décocher : le tempo écrit seul.';
             } else {
                 syncText.textContent = (marks && key !== follows()) ? ' Tempo écrit (un autre audio que le sien)'
@@ -619,10 +642,15 @@
         function poseBeats() {
             if (!axis || !axis.setBeats) return;
             var text = wholeText(), aligned = !!(timing && sync.checked);
-            var beats = text.trim() ? Score.beatsOf(text, { pairs: aligned ? timingPairs : null,
-                                                            marks: aligned && timingHow === 'marks',
-                                                            endMs: span ? span[1] : 0 }) : [];
-            axis.setBeats(beats, options.title ? 'la partition « ' + options.title + ' »' : 'la partition', beatsOwner);
+            // Calée mesure par mesure (`bars`) : ses mesures SONT celles de la vue entendue, dont la
+            // grille vaut pour le métronome — elle retire la sienne (une grille déduite n'est jamais
+            // une source, `measures`).
+            var beats = (text.trim() && !(aligned && timingHow === 'bars'))
+                ? Score.beatsOf(text, { pairs: aligned ? timingPairs : null,
+                                        marks: aligned && timingHow === 'marks',
+                                        endMs: span ? span[1] : 0 }) : [];
+            axis.setBeats(beats, options.title ? 'la partition « ' + options.title + ' »' : 'la partition', beatsOwner,
+                          aligned && (timingHow === 'marks' || timingHow === 'anchors'));
         }
 
         function render() {
@@ -914,10 +942,38 @@
             }).observe(paper);
         }
         // Une AUTRE version écoutée (Entrée, Rendu, une lecture MIDI) : le calage est le sien.
+        // La PLACE MUSICALE se garde (2026-12-05, « calé mesure par mesure », `ROUTE §10.7`) : la mesure
+        // qu'on entendait (`p.measures` à `p.at`, relevés AVANT le changement par `setSource`, une fois
+        // pour toutes les vues) ; une vue calée sur ses REPÈRES dans la lecture choisie pose l'axe où
+        // sonne cette mesure — la 12e de l'un mène à la 12e de l'autre, pas à la même seconde. Une vue
+        // calée sur les attaques (calcul à la demande) ou sur une autre vue ne déplace rien.
         ctx.on('source', function (p) {
-            if (p && p.role === (options.media || 'audio')) { loadGrid(); if (axis) paint(axis.time(), false); }
+            if (!p || p.role !== (options.media || 'audio')) return;
+            loadGrid();
+            var rank = (axis && p.measures) ? Score.rankAt(p.measures, p.at) : null;
+            if (rank != null && timing && sync.checked && timingHow === 'marks') {
+                var ms = Score.writtenAtRank(Score.barStarts(Score.syncOf(wholeText()), timings), rank);
+                var at = ms == null ? NaN : axisSeconds(ms);
+                if (isFinite(at) && at >= 0 && Math.abs(at - axis.time()) > 0.05) axis.seek(at);
+            }
+            if (axis) paint(axis.time(), false);
         });
-        if (axis) axis.subscribe(function (snap) { paint(snap.time, snap.playing || snap.reason === 'seek'); });
+        // Une grille posée ou retirée par une AUTRE vue : ses mesures ont pu changer. Le recalage
+        // attend la fin de l'événement en cours (un changement de lecture recale toutes les vues l'une
+        // après l'autre).
+        var peerCheck = false;
+        function followPeers() {
+            peerCheck = false;
+            if (timingHow === 'marks' || timingHow === 'anchors' || !axis.measures) return;
+            var peer = axis.measures(beatsOwner);
+            if (peerKey(peer) === peerSeen) return;
+            realign();
+            paint(axis.time(), false);
+        }
+        if (axis) axis.subscribe(function (snap) {
+            if (snap.reason === 'beats' && !peerCheck) { peerCheck = true; setTimeout(followPeers, 0); }
+            paint(snap.time, snap.playing || snap.reason === 'seek');
+        });
         // Un rendu refait (« Appliquer ») est un autre audio : sa grille se redemande — et une
         // partition LUE (lecture seule) a pu être réécrite par son process.
         ctx.on('redone', function () { grids = {}; grid = null; peeks = {}; realign(); loadGrid(); if (readOnly()) schedule(); });

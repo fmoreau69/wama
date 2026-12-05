@@ -343,8 +343,15 @@ class RegistryTest(SimpleTestCase):
             var playing = {pauses: axis.pauses, seeks: axis.seeks.slice(), log: log.slice(mounted.length)};
             axis.on = false; log.length = 0;
             ctx.setSource('audio', 'input');                   // the axis is stopped
-            return JSON.stringify({mounted: mounted, playing: playing,
-                    stopped: {seeks: axis.seeks, log: log.slice()},
+            var stopped = {seeks: axis.seeks.slice(), log: log.slice()};
+            // 2026-12-05 : the time and the measures heard BEFORE the change, read once for every
+            // listener — a first listener that moves the axis does not change what the next one reads.
+            var kept = [];
+            axis.measures = function () { return {from: 'x', times: [1, 2], bars: null}; };
+            ctx.on('source', function () { axis.t = 99; });
+            ctx.on('source', function (p) { kept.push([p.at, p.measures && p.measures.times]); });
+            axis.t = 4.2; ctx.setSource('video', 'other');     // another role : 'audio' stays heard
+            return JSON.stringify({mounted: mounted, playing: playing, stopped: stopped, kept: kept,
                     broken: bodies[1].textContent, errors: window.errors, heads: head.children.length,
                     probe: seen.ctx === ctx, read: ctx.reads().score, heard: ctx.source('audio').key,
                     scope: ctx.config.scope, canEdit: ctx.canEdit, keys: window.transportKeys});
@@ -356,6 +363,7 @@ class RegistryTest(SimpleTestCase):
         self.assertEqual(['drop view-7-audio', 'inject /out.wav view-7-audio', 'follow view-7-audio'],
                          got['playing']['log'])
         self.assertEqual([4.2], got['stopped']['seeks'], 'stopped : the new one is set at the time kept')
+        self.assertEqual([[4.2, [1, 2]]], got['kept'], 'the place heard before the change, for every listener')
         self.assertIn('indisponible : boom', got['broken'])
         self.assertTrue(any('non montée' in e for e in got['errors']))
         self.assertTrue(got['probe'], 'the brick after the broken one is mounted')
@@ -1349,8 +1357,19 @@ class ScoreRulesTest(SimpleTestCase):
                 own: t({marks: m, anchors: a, listened: '', follows: 'input', anchorsOf: ''}),
                 midi: t({marks: m, anchors: a, listened: 'midi:x', follows: 'input', ownMidi: true}),
                 supplied: t({marks: null, anchors: a, listened: 'midi:x', ownMidi: true}),
-                nothing: t({marks: null, anchors: null, listened: 'input', follows: 'input'})});
+                nothing: t({marks: null, anchors: null, listened: 'input', follows: 'input'}),
+                // 2026-12-05 : the measures another view HEARS, when nothing of its own aligns it.
+                peer: S.timingFor({marks: m, listened: 'output', follows: 'input', starts: [0, 10, 20],
+                                   peer: {times: [4, 6, 9], bars: [1, 2, 3]}}),
+                ownFirst: t({marks: m, listened: 'input', follows: 'input', starts: [0, 10],
+                             peer: {times: [4, 6], bars: null}}),
+                notItsMidi: t({marks: null, anchors: null, listened: 'midi:x', ownMidi: true, starts: [0, 10],
+                               peer: {times: [4, 6], bars: null}})});
         })()'''))
+        self.assertEqual(['bars', [[10, 4], [20, 6]]], [out['peer']['how'], out['peer']['pairs']],
+                         'its measure n where the heard measure n falls, by RANK (rank 3 is beyond it)')
+        self.assertEqual(['marks', 'm', 'm'], out['ownFirst'], 'what it knows of itself comes first')
+        self.assertEqual(['', None, None], out['notItsMidi'], 'its own MIDI is never set on another view')
         self.assertEqual(['marks', 'm', 'm'], out['source'])
         self.assertEqual(['', None, 'm'], out['other'], 'another audio : the written tempo')
         self.assertEqual(['anchors', 'a', 'm'], out['own'], 'the audio the attacks were read on')
@@ -2658,6 +2677,68 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([[0, True], [2, False]], [[b['t'], b['down']] for b in out['written']],
                          'C| is 2/2 : a half note a beat, at the written tempo')
         self.assertEqual([[4, 4], [6, 8], [4, 4]], out['meters'])
+
+    def test_a_score_lands_measure_by_measure_on_the_measures_another_view_hears(self):
+        """2026-12-05 (Fabien : « synchroniser les partitions ensemble […] l'appliquer aussi aux
+        différents audios comparables ») : the axis gives the MEASURES of what is heard — the first
+        beats of the last grid posed as aligned on the heard medium by its own view, never a grid at
+        the written tempo nor one itself derived from another ; a score that nothing aligns on the
+        heard audio puts its n-th measure where the n-th of that grid falls."""
+        self.engine.eval(_js('common/js/wama-score.js'))
+        out = self._eval('''
+            var S = window.WamaScore, axis = window.WamaAxis.create(Object.assign({duration: 9}, opts));
+            axis.setBeats([{t: 0, down: true}, {t: 0.5, down: false}, {t: 2, down: true}], 'au tempo', 'w');
+            var none = axis.measures('b');
+            axis.setBeats([{t: 1.0, down: true}, {t: 1.6, down: false}, {t: 2.2, down: true},
+                           {t: 3.4, down: true}], 'la partition « A »', 'a', true);
+            axis.setBeats([{t: 0.2, down: true}, {t: 0.9, down: true}], 'la partition « B »', 'b', false);
+            var forB = axis.measures('b'), forA = axis.measures('a');
+            var b = 'X:1\\nM:4/4\\nQ:1/4=120\\nK:C\\n% wama-sync: 0:0.0 2000:1.9 4000:3.9 6000:5.0\\nc8|c8|c8|';
+            var pairs = S.barPairs(S.barStarts(S.syncOf(b)), forB.times);
+            var map = S.timeMap(pairs);
+            // A first measure BEFORE 0 s (measured on a real score, 0:-2.410) leaves the grid without
+            // shifting the others : each first beat carries its written rank.
+            var early = 'X:1\\nM:4/4\\nQ:1/4=120\\nK:C\\n% wama-sync: 0:-2.0 2000:0.5 4000:3.0 6000:5.5\\nc8|c8|c8|';
+            axis.setBeats(S.beatsOf(early, {pairs: S.syncOf(early), marks: true}), 'la partition « C »', 'a', true);
+            var ranked = axis.measures('b');
+            var shifted = S.barPairs(S.barStarts(S.syncOf(b)), ranked.times, ranked.bars);
+            // The musical place : rank 1.5 (the middle of the 2nd measure) where C is heard, the same
+            // place written in B ; nothing outside the measures.
+            var place = S.rankAt(ranked, 1.75), placed = S.writtenAtRank(S.barStarts(S.syncOf(b)), place);
+            return {none: none, forB: forB, forA: forA, pairs: pairs, at: map.toAudio(1000),
+                    back: map.toScore(2.8), ranked: ranked, shifted: shifted, place: place, placed: placed,
+                    outside: [S.rankAt(ranked, 0.2), S.rankAt(ranked, 3.5), S.writtenAtRank([0, 2000], 4)],
+                    // Without marks : the measures as abcjs engraves them (its tempo, its lines that
+                    // count their measures again), the first attack of each.
+                    written: S.barStarts(null, [{type: 'event', milliseconds: 300, line: 0, measureNumber: 0},
+                                                {type: 'event', milliseconds: 0, line: 0, measureNumber: 0},
+                                                {type: 'bar', milliseconds: 1000},
+                                                {type: 'event', milliseconds: 1000, line: 0, measureNumber: 1},
+                                                {type: 'event', milliseconds: 2000, line: 1, measureNumber: 0}]),
+                    lonely: S.barPairs([0, 2000], [1.0])};
+        ''')
+        self.assertIsNone(out['none'], 'a grid at the written tempo says nothing of what is heard')
+        self.assertEqual({'from': 'la partition « A »', 'times': [1.0, 2.2, 3.4], 'bars': None}, out['forB'])
+        self.assertEqual({'from': 'la partition « C »', 'times': [0.5, 3.0], 'bars': [1, 2]}, out['ranked'])
+        self.assertEqual([[2000, 0.5], [4000, 3.0]], out['shifted'],
+                         'the 2nd measure of one on the 2nd of the other, though the 1st fell before 0 s')
+        self.assertIsNone(out['forA'], 'a view never lands on its own grid, nor on one not heard')
+        self.assertEqual([[0, 1.0], [2000, 2.2], [4000, 3.4]], out['pairs'],
+                         'measure n written of B on measure n of A, as many as both have')
+        self.assertAlmostEqual(1.6, out['at'], places=6)
+        self.assertAlmostEqual(3000, out['back'], places=6)
+        self.assertAlmostEqual(1.5, out['place'], places=6)
+        self.assertAlmostEqual(3000, out['placed'], places=6)
+        self.assertEqual([None, None, None], out['outside'])
+        self.assertEqual([0, 1000, 2000], out['written'], 'without marks : the measures abcjs engraves')
+        self.assertIsNone(out['lonely'])
+        brick = _js('common/js/surfaces/brick-score-view.js')
+        self.assertIn("peer: peer, starts: Score.barStarts(marks, timings)", brick)
+        self.assertIn("aligned && (timingHow === 'marks' || timingHow === 'anchors'));", brick,
+                      'only a view aligned BY ITSELF gives its measures to the others')
+        self.assertIn("if (rank != null && timing && sync.checked && timingHow === 'marks') {", brick,
+                      'the musical place is set back by a view aligned on its own MARKS after the switch')
+        self.assertIn("!(aligned && timingHow === 'bars')", brick, 'a view set on another drops its grid')
 
 
 

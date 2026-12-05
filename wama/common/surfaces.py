@@ -1577,7 +1577,8 @@ register_brick(UIBrick(
                 "même axe s'y lisent alignées sur le temps (la comparaison de deux versions). CALÉE "
                 "MESURE PAR MESURE (2026-12-05) : une partition que rien ne cale sur ce qu'on écoute "
                 "pose sa mesure n où tombe la mesure n d'une autre vue de l'axe qui l'est "
-                "(`axis.measures`) ; changer de lecture garde la place musicale.",
+                "(`axis.measures`, `WamaScore.timingFor`) ; changer de lecture garde la place "
+                "musicale (la mesure entendue, relevée avant le changement).",
     script='common/js/surfaces/brick-score-view.js',
     requires=('vendors/abcjs-6.4.4/abcjs-basic-min.js', 'common/js/wama-axis.js',
               'common/js/wama-score.js',

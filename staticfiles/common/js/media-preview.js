@@ -2636,15 +2636,19 @@
         // Les audios des deux versions, un par FICHIER : l'Entrée qu'elles partagent n'est proposée
         // qu'une fois ; ce qui n'est qu'à l'une porte son nom.
         const audios = [], keyOf = {};
+        // Ceux de TOUTES les partitions comparées : celle qu'une autre paire suit doit être écoutable.
         sides.forEach(function (side, s) {
-            (sc.pairs[0][which[s]].audios || []).forEach(function (a) {
-                let entry = audios.filter(function (e) { return e.url === a.url; })[0];
-                if (!entry) {
-                    entry = { key: 'a' + audios.length, url: a.url, label: a.label, of: [] };
-                    audios.push(entry);
-                }
-                entry.of.push(side.label);
-                keyOf[s + ':' + a.key] = entry.key;
+            sc.pairs.forEach(function (pair) {
+                (pair[which[s]].audios || []).forEach(function (a) {
+                    if (keyOf[s + ':' + a.key]) return;
+                    let entry = audios.filter(function (e) { return e.url === a.url; })[0];
+                    if (!entry) {
+                        entry = { key: 'a' + audios.length, url: a.url, label: a.label, of: [] };
+                        audios.push(entry);
+                    }
+                    if (entry.of.indexOf(side.label) < 0) entry.of.push(side.label);
+                    keyOf[s + ':' + a.key] = entry.key;
+                });
             });
         });
         const listen = audios.map(function (e) {

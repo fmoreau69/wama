@@ -60,6 +60,7 @@
  *   axis.setCut([[20, 31]]);                       // la COUPE : des plages que la lecture saute
  *   axis.setBeats([{t: 0.8, down: true}, …], 'partition'); axis.beats(10, 12);   // les TEMPS
  *   axis.setTempo({bpm: 96, perBar: 3}); axis.toggleMetronome();   // MÉTRONOME (Maj+M)
+ *   axis.setBeats(grille, 'A', 'vue-a', true); axis.measures('vue-b');   // les MESURES de ce qu'on entend
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -618,16 +619,38 @@
             beatsFrom: function () { return grids.length ? activeGrid().from : ''; },
             /** Une vue pose la grille qu'elle CONNAÎT (`[{t, down}]`, s), la NOMME (`from`, dit au
              *  bouton) sous SA clé (`owner`, défaut `from`) ; une liste vide ou null retire la sienne.
-             *  La dernière posée vaut ; sans aucune, le tempo réglé. */
-            setBeats: function (list, from, owner) {
+             *  La dernière posée vaut ; sans aucune, le tempo réglé. `heard` : la grille est calée
+             *  sur le média ÉCOUTÉ par ce que la vue en sait elle-même (`measures`). */
+            setBeats: function (list, from, owner, heard) {
                 var kept = (list || []).map(function (b) {
-                    return typeof b === 'number' ? { t: b, down: false } : { t: Number(b && b.t), down: !!(b && b.down) };
+                    if (typeof b === 'number') return { t: b, down: false };
+                    var beat = { t: Number(b && b.t), down: !!(b && b.down) };
+                    if (beat.down && isFinite(b.bar) && b.bar !== null) beat.bar = Number(b.bar);
+                    return beat;
                 }).filter(function (b) { return isFinite(b.t) && b.t >= 0; })
                   .sort(function (x, y) { return x.t - y.t; });
                 var label = String(from || 'grille'), key = String(owner || label);
                 grids = grids.filter(function (g) { return g.owner !== key; });
-                if (kept.length) grids.push({ owner: key, from: label, beats: kept });
+                if (kept.length) grids.push({ owner: key, from: label, beats: kept, heard: !!heard });
                 notify('beats');
+            },
+            /** Les MESURES de ce qu'on ENTEND (2026-12-05, « calé mesure par mesure » en lecture,
+             *  `ROUTE §10.7`) : les premiers temps de la dernière grille posée comme CALÉE sur le
+             *  média écouté (`setBeats(…, heard)` : une partition sur ses repères, sur les attaques de
+             *  cet audio) — jamais une grille au tempo écrit, ni une grille elle-même déduite d'une
+             *  autre. `{from, times, bars}` (s dans l'ordre, et le RANG écrit de chaque mesure quand la
+             *  grille le porte, sinon null), hors la grille de `except` ; null sans elle. */
+            measures: function (except) {
+                for (var i = grids.length - 1; i >= 0; i--) {
+                    var g = grids[i];
+                    if (!g.heard || g.owner === String(except || '')) continue;
+                    var downs = g.beats.filter(function (b) { return b.down; });
+                    if (downs.length < 2) continue;
+                    var ranked = downs.every(function (b) { return b.bar != null; });
+                    return { from: g.from, times: downs.map(function (b) { return b.t; }),
+                             bars: ranked ? downs.map(function (b) { return b.bar; }) : null };
+                }
+                return null;
             },
             tempo: function () { return { bpm: tempo.bpm, perBar: tempo.perBar }; },
             setTempo: function (t) {
