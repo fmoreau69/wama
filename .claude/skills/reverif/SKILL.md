@@ -213,7 +213,10 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
   `tests_marks.DatabaseDoesNotDriftTest` — ses listes À RÉALIGNER ne peuvent que BAISSER ; les
   rallonger, ou ranger un lien parmi ceux « d'une autre nature », est une DÉCISION de Fabien, jamais
   le moyen de faire passer un commit. Elle lit les modèles INSTALLÉS : une app née au bac à sable de
-  la machine y entre, un worktree ne la voit pas.
+  la machine y entre, un worktree ne la voit pas. ⚠ Elle ne voit PAS deux formes, à lire à la main
+  sur chaque modèle touché : une clé vers un AUTRE modèle de card qui en fait la partie (la
+  composition entre apps, celle que le lien commun portera), et des bornes de temps écrites dans un
+  JSON (`ROUTE §10.7.11`, « marques en documents »).
 - Garder : `/cloture §2a bis` — une ligne par livrable : son symbole → le test qui le nomme.
 - 🔴 **Et OÙ vit chaque garde neuve** (règle d'`AGENTS.md`, « un test est générique par défaut »,
   2026-11-10) : pour chacune, une ligne de plus à la table — *contrat ou spécifique ?* Un contrat

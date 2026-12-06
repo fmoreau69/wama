@@ -438,3 +438,10 @@ sur un fichier CRLF.
   à moi. Une ligne inattendue = `git reset -q -- <fichier>` de cette seule entrée, et on cherche.
 - Le commit fait, `git status --porcelain` doit toujours montrer les fichiers co-édités en ` M`
   (première colonne à espace) : le WIP d'autrui est resté dans l'arbre, intact.
+- 🔴 **Chaque SYMBOLE neuf de l'index est à moi** (vécu le 2026-12-06, `9b4042856` : un hunk
+  `-U0` retenu par un MOT de ma liste — `manage_registry_entry`, cité dans la docstring — portait
+  aussi la fonction `propose_page_interface` d'une autre session, dont le module n'existait pas
+  encore à HEAD ; vu par le relecteur neuf de `/reverif`, pas par le `--stat`, qui comptait des
+  lignes de mon fichier). Un tri de hunks par mot-clé prend le hunk ENTIER. ✅ Avant le commit :
+  `git diff --cached -U0 HEAD | grep -E '^\+\s*(def |class |function |[A-Z_]+ = )'` — chaque nom
+  listé est un nom que j'ai écrit ; un nom étranger : recomposer le fichier sans ce hunk.

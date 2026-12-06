@@ -243,6 +243,12 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
             register(Registry(key='_t_prov_stray_gestures', label='x', nature=DERIVED, source='s',
                               provenance='mixed', owner_model='common.PromptSkill',
                               gestures='wama.common.services.user_skills'))
+        # ... and the assistant opens them to the accounts the registry's PAGE accepts : without a
+        # page, nothing would say to whom (revérification of 2026-12-06, fresh reviewer).
+        with self.assertRaisesRegex(ValueError, 'url_name'):
+            register(Registry(key='_t_prov_gestures_no_page', label='x', nature=DERIVED, source='s',
+                              provenance='mixed', owner_model='common.PromptSkill', owner_key='key',
+                              gestures='wama.common.services.user_skills'))
 
     def test_a_family_of_the_manifest_store_without_its_kind_is_refused(self):
         # Le magasin tient tous les kinds : sans `manifest_kind`, la famille compterait les autres.

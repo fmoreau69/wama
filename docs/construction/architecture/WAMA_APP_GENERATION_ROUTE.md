@@ -9300,12 +9300,20 @@ les modèles (une jumelle ramenée à sa source) ; les listes ne peuvent que bai
 `tests_marks.DatabaseDoesNotDriftTest` — quatre modèles qui écrivent un intervalle de temps en deux
 colonnes (trois du cam_analyzer, les phrases du Transcriber), deux liens d'un modèle vers lui-même
 qui imbriquent des cards (`derived_from` de la brique commune `DerivedCardMixin` — compté UNE fois :
-une app qui l'adopte suit la route d'aujourd'hui, elle n'ajoute pas d'écriture —, `parent` d'un run
+une app qui l'adopte suit la route d'aujourd'hui, elle n'ajoute pas d'ÉCRITURE ; ⚠ mais elle ajoute
+une COLONNE de plus à migrer le jour du lien commun — compter la brique une fois est un choix, à
+confirmer par Fabien —, `parent` d'un run
 du Studio), deux d'une autre nature, nommés avec leur raison (l'arbre des unités, la chaîne des
 souvenirs fusionnés). Une marque neuve se dit en PISTE (`catalog/marks.register_tracks`), une partie
 attend le lien commun ; une entrée de plus aux listes est une décision. La mesure lit les modèles
 INSTALLÉS : une app née au bac à sable de la machine y entre (registre local, non versionné). Tenu aussi par les skills qui touchent au schéma
 (`/reverif §2`, `/palier`, `/port-app`, `/manifeste` pour `models_gen`).
+*(Affûtée à la revérification du 2026-12-06, relecteur neuf : les bornes d'une note
+(`onset`/`offset`), `start`/`stop`, `from`/`to`, un début et sa DURÉE, et un lien à soi-même en
+plusieurs-à-plusieurs passaient ; la mesure affûtée ne trouve rien de plus, les listes ne bougent
+pas.)* ⚠ **Ce que la mesure ne voit PAS, à relire à la main** (`/reverif §2`) : une composition par
+une clé vers un AUTRE modèle de card (rien ne dit, au schéma, qu'un modèle est une card), et les
+marques écrites dans un document JSON (la ligne « marques en documents » ci-dessus).
 
 #### 10.7.12 RÉVISION du 2026-11-24 (soir) — ce que Fabien a changé à la relecture, et ce qui remplace quoi
 
@@ -9925,8 +9933,8 @@ logique »*).
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
     MIDI arrive par sa partition (le MIDI se montre en partition). Le métronome suit la VITESSE de
     l'axe : la consigne de tempo de la ligne suivante, réglée en vitesse, le fera battre à la consigne
-    sans rien de plus ; si `,` et `.` passent au temps musical (à décider, ligne suivante), ils liront
-    les mêmes temps (`axis.beats`).
+    sans rien de plus ; `,` et `.` vont d'un de ces temps quand une vue les a posés (décidé le
+    2026-12-06, ligne suivante).
   - 🔄 **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
     2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
     commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement
@@ -9953,20 +9961,31 @@ logique »*).
       (`data-transport="tempo-target"`) dès que le tempo est connu ; touches au registre
       (`surfaces.py`, `media_transport.shortcuts`), remappables par compte. Tenu par
       `tests_surfaces.MetronomeTest` (contre-épreuve faite : tenue à la barre et « tempo donné »
-      neutralisés, rouges). ⏳ Le pas `,` / `.` en musique (ci-dessous). *(Corrigé le 2026-12-06 à
+      neutralisés, rouges). ✅ Le pas `,` / `.` en musique (ci-dessous, 2026-12-06). *(Corrigé le 2026-12-06 à
       la revérification — la ligne disait « la visionneuse n'a pas ces touches » : U / O / I / Alt+I
       y marchaient déjà, l'axe les traitant pour tout magnéto, mais T n'y tapait rien et son aide ne
       les disait pas. T trouve désormais la suite de frappes du métronome de l'axe dans
       `WamaAxis.keys` même — le transport ne la passe plus —, et `media_viewer.shortcuts` les
       déclare.)*
-      ⏳ **Les touches `,` et `.` : PROPOSÉ, PAS DÉCIDÉ** (corrigé le 2026-12-06 — cette ligne le
-      rangeait dans la décision ; Fabien : *« Je ne me souviens pas qu'on ait décidé quelque chose
-      à ce sujet »*). Aujourd'hui `step_back` / `step_forward`, un pas de la cadence la plus fine
-      déclarée à l'axe (l'image d'une vidéo). Ce que Fabien avait posé le 12/11 : `,` et `.` pour
-      le pas PROPRE au média, une priorité déclarée par l'app (`WAMA_VOLETS §3-ter`). Pour la
-      musique, la question ouverte : le TEMPS, la MESURE, ou les PARTIES de la piste (couplet,
-      refrain — déjà parcourues segment par segment par Alt+↑/↓ de la liste de segments,
-      `brick-segment-list.js`).
+      ✅ **Les touches `,` et `.` en musique : DÉCIDÉ le 2026-12-06** (proposé le matin — une
+      ligne de la veille le rangeait à tort dans la décision —, puis Fabien : *« Pour , et . j'hésite,
+      car sur une partition, les flèches se déplacent sur les notes, ce qui est le plus proche d'un
+      temps. Le plus pratique et rapidement nécessaire, je pense, c'est le changement de mesure. Mais
+      la logique voudrait que le plus petit déplacement soit sans combo de touches. Ok, on reste sur
+      ta recommandation, on verra à l'usage et chacun peut modifier à son usage »* ; *« ok pour
+      garder les parties telles qu'elles sont déjà gérées »*). Le pas PROPRE au média (idée du 12/11,
+      `WAMA_VOLETS §3-ter`) : `,` / `.` vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue
+      (une partition, les mesures d'un audio analysé — `axis.step`, la même règle pour les boutons
+      « Pas précédent / suivant »), sinon d'une image comme avant, et au-delà du dernier temps posé ;
+      **Alt+`,` / Alt+`.`** vont d'une MESURE (`axis.stepBar`, actions `bar_back` / `bar_forward`),
+      et ne sont à personne sans temps posés — le tempo réglé, compté depuis 0, ne dit pas où tombent
+      les barres du morceau ; les PARTIES restent à Alt+↑/↓ de la liste de segments
+      (`brick-segment-list.js`). ⚠ **Alt, et non Maj que la recommandation proposait** : mesuré au
+      clavier commun, une touche dite par son caractère se lit au caractère PRODUIT
+      (`wama-keys.js`, `charCombo`) — en AZERTY le point est déjà Maj+; et Maj+, produit `?` :
+      « Maj+. » ne se tape pas. Remappables par compte, comme toute touche du magnéto. Tenu par
+      `tests_surfaces.MetronomeTest.test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar`
+      et `BrickShortcutsTest` (la table et le registre, touche par touche).
       Hauteur du son (lu dans le code le 2026-12-05, corrigé le même soir : la première version
       de cette ligne disait le mixage en direct fautif, à tort) : un `<audio>` garde sa hauteur
       quand sa vitesse change (`preservesPitch`), et le mixage en direct aussi — hors de ×1 il

@@ -1043,7 +1043,11 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     `,` et `.` pour le pas d'une source. ⚠ Aucune source n'a « la main » : l'axe est maître et
     porte la consigne de temps dans tout WAMA (`WAMA_DATA_WORLD §2`, §8.4) ; on parle de
     PRIORITÉ, déclarée — dans une app d'image et de vidéo elle va à la vidéo, dans une app de son
-    au son ; une source sans pas utile (un son à l'échantillon) retombe sur le pas commun. ⚠ `axis.stepSize()` rend
+    au son ; une source sans pas utile (un son à l'échantillon) retombe sur le pas commun.
+    ✅ *En musique, décidé et construit le 2026-12-06 (`ROUTE §10.7`, consigne de tempo) : `,` / `.`
+    vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue, Alt+`,` / Alt+`.` d'une mesure, les
+    parties restent à Alt+↑/↓ — la vue qui pose ses temps porte la priorité ; une priorité DÉCLARÉE
+    par l'app pour les autres médias reste ouverte.* ⚠ `axis.stepSize()` rend
     aujourd'hui la période de la cadence la PLUS FINE déclarée (1 ms dès qu'une courbe à 1 000 Hz
     est posée) : à revoir avec cette règle ; `step` n'a encore aucun appelant. ⚠ Relevé du jour (pages lues,
     non officielles) : les logiciels de montage donnent l'image aux flèches et un pas plus grand à

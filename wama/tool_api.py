@@ -6734,7 +6734,7 @@ def _entry_gesture_possible(args: dict, user) -> bool:
     return reg is not None
 
 
-@tool_effect(WRITE, approval="Partager, retirer ou rendre système l'entrée",
+@tool_effect(WRITE, approval="Partager, retirer ou rendre système l'entrée, ou en demander la promotion",
              when=_entry_gesture_possible)
 def manage_registry_entry(user, registry: str, entry: str, action: str, scope: str = '',
                           pk: int = 0) -> dict:

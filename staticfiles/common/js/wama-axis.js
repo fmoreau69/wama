@@ -62,6 +62,7 @@
  *   axis.setTempo({bpm: 96, perBar: 3}); axis.toggleMetronome();   // MÉTRONOME (Maj+M)
  *   axis.nudgeTempo(+1); axis.tempoTarget();       // CONSIGNE DE TEMPO (U/O, Maj ±5, I, Alt+I : mesure)
  *   axis.setBeats(grille, 'A', 'vue-a', true); axis.measures('vue-b');   // les MESURES de ce qu'on entend
+ *   axis.step(1); axis.stepBar(-1);                // temps posés : un TEMPS plus loin, une MESURE avant (, . Alt)
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -121,6 +122,11 @@
         'Home': 'start', 'End': 'end',
         'KeyJ': 'reverse', 'KeyK': 'stop', 'KeyL': 'forward',
         ',': 'step_back', '.': 'step_forward',
+        // Le pas en MUSIQUE (2026-12-06, décision de Fabien : « on reste sur ta recommandation ») :
+        // `,` / `.` vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue (`step`), Alt d'une
+        // MESURE ; les PARTIES restent à Alt+↑/↓ de la liste de segments. Alt et non Maj : en AZERTY
+        // le point est déjà Maj+; et Maj+, donne `?` (la touche se lit au caractère produit).
+        'Alt+,': 'bar_back', 'Alt+.': 'bar_forward',
         // La lecture EN BOUCLE (2026-11-26) : Maj+L, à côté du L de la lecture avant.
         'Shift+KeyL': 'loop',
         // Le MÉTRONOME (2026-12-05) : Maj+M, dit par son CARACTÈRE — la place de M change entre
@@ -292,6 +298,23 @@
                 out.push({ t: k * p, down: k % tempo.perBar === 0 });
             }
             return out;
+        }
+        /** Le temps posé `n` TEMPS après `t` (avant si `n` est négatif) — `bars` : `n` premiers temps
+         *  de MESURE — dans la grille posée par une vue ; le dernier trouvé s'il en manque ; null sans
+         *  grille ou sans temps dans ce sens. Jamais le tempo réglé : compté depuis 0, il ne tombe
+         *  pas sur les temps du morceau. */
+        function beatAway(t, n, bars) {
+            var grid = grids.length ? activeGrid().beats : null;
+            if (!grid) return null;
+            var forward = !(n < 0), count = Math.max(1, Math.round(Math.abs(Number(n) || 1)));
+            var eps = 1e-3, found = null, seen = 0;
+            // `after` : le premier rang au-delà — en avant depuis `t`, en arrière juste avant `t`.
+            for (var i = forward ? after(grid, t + eps) : after(grid, t - eps) - 1;
+                 i >= 0 && i < grid.length && seen < count; i += forward ? 1 : -1) {
+                if (bars && !grid[i].down) continue;
+                found = grid[i].t; seen++;
+            }
+            return found;
         }
         /** Le rang de la plage masquée où tombe `t` dans le SENS de la lecture (début compris et
          *  fin exclue en avant, l'inverse en arrière), ou -1. */
@@ -895,10 +918,25 @@
                 cadences.forEach(function (c) { if (c.hz > finest) finest = c.hz; });
                 return finest ? 1 / finest : DEFAULT_STEP;
             },
-            /** `n` pas plus loin (arrière si négatif), l'axe arrêté — le STEP de `TimerTrip`. */
+            /** `n` pas plus loin (arrière si négatif), l'axe arrêté — le STEP de `TimerTrip`. Le pas
+             *  PROPRE au média (`WAMA_VOLETS §3-ter`) : un TEMPS dès qu'une vue a posé ceux de ce
+             *  qu'on joue (une partition, les mesures d'un audio analysé — 2026-12-06, décision de
+             *  Fabien), sinon une période de la cadence la plus fine (`stepSize`) — et ce pas-là
+             *  aussi au-delà du dernier temps posé. */
             step: function (n) {
                 axis.pause();
-                axis.seek(s.time + (Number(n) || 1) * axis.stepSize());
+                var beat = beatAway(s.time, Number(n) || 1, false);
+                axis.seek(beat != null ? beat : s.time + (Number(n) || 1) * axis.stepSize());
+            },
+            /** `n` MESURES plus loin (arrière si négatif), l'axe arrêté : au premier temps de la
+             *  mesure, dans la grille posée par une vue. Rend false sans elle (rien ne bouge : le
+             *  tempo réglé ne dit pas où tombent les barres du morceau). */
+            stepBar: function (n) {
+                var beat = beatAway(s.time, Number(n) || 1, true);
+                if (beat == null) return false;
+                axis.pause();
+                axis.seek(beat);
+                return true;
             },
 
             /** Attache un <audio>/<video> comme SUIVEUR de l'axe — autant qu'il en faut. Un geste
@@ -1088,6 +1126,9 @@
                         case 'jump_forward_far': axis.jump(jump * 6); return true;
                         case 'step_back': axis.step(-1); return true;
                         case 'step_forward': axis.step(1); return true;
+                        // Sans temps posés, Alt+, / Alt+. ne sont à personne.
+                        case 'bar_back': return axis.stepBar(-1);
+                        case 'bar_forward': return axis.stepBar(1);
                         case 'start': axis.seek(0); return true;
                         case 'end': if (s.duration) axis.seek(s.duration); return true;
                         case 'forward': if (o.shuttle) { o.shuttle.forward(); return true; } return false;

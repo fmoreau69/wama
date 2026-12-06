@@ -2756,6 +2756,46 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure'], out['text'])
         self.assertIn('tenue à chaque mesure', out['title'])
 
+    def test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar(self):
+        """The step PROPER to the medium (`WAMA_VOLETS §3-ter` ; 2026-12-06, Fabien : « on reste sur
+        ta recommandation ») : once a view posed the beats of what plays, `,` / `.` go by one BEAT and
+        Alt by one BAR (Alt, not Shift : on AZERTY the period already takes Shift) ; the parts stay
+        with Alt+↑/↓ of the segment list. Without beats : the frame step, and Alt+, / Alt+. are
+        nobody's."""
+        out = self._eval(self.PRESS + '''
+            var axis = window.WamaAxis.create(Object.assign({duration: 10}, opts)), keys = axis.keys({});
+            axis.cadence(25);
+            function at() { return Math.round(axis.time() * 1000) / 1000; }
+            var r = {};
+            axis.seek(1.2); keys.handle(press('Period', '.')); r.plain = [at()];
+            r.plain.push(keys.handle(press('Period', '.', {alt: true})), at());
+            var grid = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(function (t, i) {
+                return i % 4 === 0 ? {t: t, down: true} : {t: t}; });
+            axis.setBeats(grid, 'la partition', 'p', true);
+            axis.seek(1.2); axis.play();
+            keys.handle(press('Period', '.')); r.beats = [at(), axis.playing()];
+            keys.handle(press('Period', '.')); r.beats.push(at());
+            keys.handle(press('Comma', ',')); r.beats.push(at());
+            keys.handle(press('Comma', ',')); r.beats.push(at());
+            keys.handle(press('Comma', ',')); r.beats.push(at());
+            axis.seek(1.5);
+            r.bars = [keys.handle(press('Period', '.', {alt: true})), at()];
+            keys.handle(press('Period', '.', {alt: true})); r.bars.push(at());
+            r.bars.push(keys.handle(press('Period', '.', {alt: true})), at());
+            axis.seek(3.2); keys.handle(press('Comma', ',', {alt: true})); r.bars.push(at());
+            axis.seek(5); keys.handle(press('Period', '.')); r.past = at();
+            axis.setBeats(null, '', 'p'); axis.seek(2.2); keys.handle(press('Period', '.')); r.removed = at();
+            return r;
+        ''')
+        self.assertEqual([1.24, False, 1.24], out['plain'],
+                         'no beats posed : a frame (25 i/s), and Alt+. is nobody’s')
+        self.assertEqual([1.5, False, 2, 1.5, 1, 0.96], out['beats'],
+                         'beats posed : one beat, the axis stopped ; before the first one, a frame again')
+        self.assertEqual([True, 3, 5, False, 5, 3], out['bars'],
+                         'Alt : to the first beat of the next (previous) bar ; none left, nothing moves')
+        self.assertEqual(5.04, out['past'], 'past the last beat posed : the frame step')
+        self.assertEqual(2.24, out['removed'], 'the grid withdrawn : the frame step again')
+
     def test_a_score_gives_its_beats_from_its_bar_marks_else_from_its_written_tempo(self):
         self.engine.eval(_js('common/js/wama-score.js'))
         out = self._eval('''

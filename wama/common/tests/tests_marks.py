@@ -1030,8 +1030,13 @@ SELF_LINKS_OF_ANOTHER_NATURE = {
     'common.MemoryItem.superseded_by': "the chain of merged memories : a version, not a part",
 }
 
-#: The two bounds of an interval, as a word of a field name (`t_enter` / `t_exit`).
-_BOUNDS = (('start', 'end'), ('begin', 'end'), ('enter', 'exit'))
+#: The two bounds of an interval, as a word of a field name (`t_enter` / `t_exit`) — and a start
+#: with its LENGTH (`start_s` / `duration_s`), the same interval written otherwise. Sharpened at the
+#: revérification of 2026-12-06 (fresh reviewer : onset / offset of a note, start / stop, from / to
+#: and start + duration slipped through). `in` / `out` stay out : `fade_in` / `fade_out` are lengths.
+_BOUNDS = (('start', 'end'), ('begin', 'end'), ('enter', 'exit'), ('onset', 'offset'),
+           ('start', 'stop'), ('from', 'to'), ('start', 'duration'), ('onset', 'duration'),
+           ('start', 'length'))
 
 
 def _stated_by(model, name):
@@ -1064,7 +1069,8 @@ def schema_writings(model_classes=None):
                 other = '_'.join(high if w == low else w for w in words)
                 if low in words and other in numeric:
                     times.setdefault(label, set()).add((name, other))
-        for field in meta.concrete_fields:
+        # A many-to-many to itself is a link to itself too (`concrete_fields` leaves it out).
+        for field in (*meta.concrete_fields, *meta.local_many_to_many):
             if field.is_relation and field.related_model is model:
                 brick = _stated_by(model, field.name)
                 owner = f'{brick._meta.app_label}.{brick.__name__}' if brick else label
@@ -1105,17 +1111,26 @@ class DatabaseDoesNotDriftTest(SimpleTestCase):
             clip_start = models.FloatField()
             clip_end = models.FloatField()
             fade_in = models.FloatField()
+            fade_out = models.FloatField()
             audio_start = models.FloatField()
             audio_end = models.FloatField()
+            note_onset = models.FloatField()
+            note_offset = models.FloatField()
+            take_start = models.FloatField()
+            take_duration = models.FloatField()
             part_of = models.ForeignKey('self', null=True, on_delete=models.CASCADE)
+            echoes = models.ManyToManyField('self')
 
             class Meta:
                 app_label = 'common'
                 apps = Apps()
         times, links = schema_writings([Clip])
-        self.assertEqual({'common.Clip': {('audio_start', 'audio_end'), ('clip_start', 'clip_end')}},
-                         times, 'EVERY interval of a model, not the last one read')
-        self.assertEqual({'common.Clip.part_of'}, links)
+        self.assertEqual({'common.Clip': {('audio_start', 'audio_end'), ('clip_start', 'clip_end'),
+                                          ('note_onset', 'note_offset'), ('take_start', 'take_duration')}},
+                         times, 'EVERY interval of a model, a start with its length included ; a fade is '
+                                'a length, not an interval')
+        self.assertEqual({'common.Clip.part_of', 'common.Clip.echoes'}, links,
+                         'a many-to-many to itself is a link to itself')
 
     def test_a_link_stated_by_a_common_brick_is_one_writing(self):
         from django.apps.registry import Apps
