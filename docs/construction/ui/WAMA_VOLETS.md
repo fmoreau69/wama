@@ -1049,7 +1049,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     parties restent à Alt+↑/↓ — la vue qui pose ses temps porte la priorité ; une priorité DÉCLARÉE
     par l'app pour les autres médias reste ouverte.* ⚠ `axis.stepSize()` rend
     aujourd'hui la période de la cadence la PLUS FINE déclarée (1 ms dès qu'une courbe à 1 000 Hz
-    est posée) : à revoir avec cette règle ; `step` n'a encore aucun appelant. ⚠ Relevé du jour (pages lues,
+    est posée) : à revoir avec cette règle ; ~~`step` n'a encore aucun appelant~~ *(périmé : `,` / `.`
+    l'appellent depuis le 12/11 — ci-dessous —, et les boutons « Pas » du transport,
+    `wama-transport.js:272-273` ; corrigé le 2026-12-06)*. ⚠ Relevé du jour (pages lues,
     non officielles) : les logiciels de montage donnent l'image aux flèches et un pas plus grand à
     Maj (5 images ou 1 s) ; VLC ordonne Maj 3 s, Alt 10 s, Ctrl 1 min — l'ordre de Ctrl et d'Alt
     n'a pas de norme. ⚠ Alt+←/→ est « page précédente / suivante » du navigateur : la touche doit

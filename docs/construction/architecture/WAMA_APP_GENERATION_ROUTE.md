@@ -9311,9 +9311,13 @@ INSTALLÉS : une app née au bac à sable de la machine y entre (registre local,
 *(Affûtée à la revérification du 2026-12-06, relecteur neuf : les bornes d'une note
 (`onset`/`offset`), `start`/`stop`, `from`/`to`, un début et sa DURÉE, et un lien à soi-même en
 plusieurs-à-plusieurs passaient ; la mesure affûtée ne trouve rien de plus, les listes ne bougent
-pas.)* ⚠ **Ce que la mesure ne voit PAS, à relire à la main** (`/reverif §2`) : une composition par
-une clé vers un AUTRE modèle de card (rien ne dit, au schéma, qu'un modèle est une card), et les
-marques écrites dans un document JSON (la ligne « marques en documents » ci-dessus).
+pas. Seconde passe le même jour : deux bornes s'apparient aux UNITÉS près — `start_time` avec
+`duration_seconds`, l'écriture des modèles, que l'échange d'un mot ne voyait pas — et un lien à
+soi-même en plusieurs-à-plusieurs posé par une brique abstraite compte sous la brique ; rien de
+plus trouvé.)* ⚠ **Ce que la mesure ne voit PAS, à relire à la main** (`/reverif §2`) : une composition par
+une clé vers un AUTRE modèle de card (rien ne dit, au schéma, qu'un modèle est une card), les
+marques écrites dans un document JSON (la ligne « marques en documents » ci-dessus), et deux bornes
+dont les noms diffèrent par autre chose qu'une unité connue (`start_frame` / `end_ms`).
 
 #### 10.7.12 RÉVISION du 2026-11-24 (soir) — ce que Fabien a changé à la relecture, et ce qui remplace quoi
 

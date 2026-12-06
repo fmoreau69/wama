@@ -1037,13 +1037,25 @@ SELF_LINKS_OF_ANOTHER_NATURE = {
 _BOUNDS = (('start', 'end'), ('begin', 'end'), ('enter', 'exit'), ('onset', 'offset'),
            ('start', 'stop'), ('from', 'to'), ('start', 'duration'), ('onset', 'duration'),
            ('start', 'length'))
+#: Words of a unit, left out when the two bounds are matched : `start_time` goes with
+#: `duration_seconds` as `take_start` with `take_duration` (second reviewer of 2026-12-06 — the two
+#: spellings of the models differ by their unit, and a word swapped did not see them).
+_UNITS = frozenset(('t', 'time', 's', 'sec', 'secs', 'seconds', 'ms'))
+
+
+def _rest(words, bound):
+    """What a bound's name says besides the bound and its unit : two bounds of ONE interval say
+    the same."""
+    return tuple(w for w in words if w != bound and w not in _UNITS)
 
 
 def _stated_by(model, name):
-    """The common abstract brick that states the field `name` of `model`, or None."""
+    """The common abstract brick that states the field `name` of `model`, or None — its
+    many-to-many links included (Django keeps them apart from `local_fields`)."""
     for base in model.__mro__[1:]:
         meta = getattr(base, '_meta', None)
-        if meta is not None and meta.abstract and any(f.name == name for f in meta.local_fields):
+        if meta is not None and meta.abstract and any(
+                f.name == name for f in (*meta.local_fields, *meta.local_many_to_many)):
             return base
     return None
 
@@ -1066,9 +1078,12 @@ def schema_writings(model_classes=None):
         for name in numeric:
             words = name.split('_')
             for low, high in _BOUNDS:
-                other = '_'.join(high if w == low else w for w in words)
-                if low in words and other in numeric:
-                    times.setdefault(label, set()).add((name, other))
+                if low not in words:
+                    continue
+                for other in numeric:
+                    others = other.split('_')
+                    if high in others and _rest(words, low) == _rest(others, high):
+                        times.setdefault(label, set()).add((name, other))
         # A many-to-many to itself is a link to itself too (`concrete_fields` leaves it out).
         for field in (*meta.concrete_fields, *meta.local_many_to_many):
             if field.is_relation and field.related_model is model:
@@ -1107,7 +1122,14 @@ class DatabaseDoesNotDriftTest(SimpleTestCase):
 
         # An EMPTY registry : `isolate_apps('wama.common')` would run `CommonConfig.ready()` again,
         # and the media guard would take the test media for the real ones.
-        class Clip(models.Model):
+        class Brick(models.Model):
+            twins = models.ManyToManyField('self')
+
+            class Meta:
+                abstract = True
+                app_label = 'common'
+
+        class Clip(Brick):
             clip_start = models.FloatField()
             clip_end = models.FloatField()
             fade_in = models.FloatField()
@@ -1118,6 +1140,8 @@ class DatabaseDoesNotDriftTest(SimpleTestCase):
             note_offset = models.FloatField()
             take_start = models.FloatField()
             take_duration = models.FloatField()
+            start_time = models.FloatField()
+            duration_seconds = models.FloatField()
             part_of = models.ForeignKey('self', null=True, on_delete=models.CASCADE)
             echoes = models.ManyToManyField('self')
 
@@ -1126,11 +1150,13 @@ class DatabaseDoesNotDriftTest(SimpleTestCase):
                 apps = Apps()
         times, links = schema_writings([Clip])
         self.assertEqual({'common.Clip': {('audio_start', 'audio_end'), ('clip_start', 'clip_end'),
-                                          ('note_onset', 'note_offset'), ('take_start', 'take_duration')}},
-                         times, 'EVERY interval of a model, a start with its length included ; a fade is '
-                                'a length, not an interval')
-        self.assertEqual({'common.Clip.part_of', 'common.Clip.echoes'}, links,
-                         'a many-to-many to itself is a link to itself')
+                                          ('note_onset', 'note_offset'), ('take_start', 'take_duration'),
+                                          ('start_time', 'duration_seconds')}},
+                         times, 'EVERY interval of a model, a start with its length included, whatever '
+                                'their units ; a fade is a length, not an interval')
+        self.assertEqual({'common.Clip.part_of', 'common.Clip.echoes', 'common.Brick.twins'}, links,
+                         'a many-to-many to itself is a link to itself ; stated by an abstract brick, '
+                         'it is the brick’s')
 
     def test_a_link_stated_by_a_common_brick_is_one_writing(self):
         from django.apps.registry import Apps

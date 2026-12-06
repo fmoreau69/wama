@@ -234,10 +234,10 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
     def tearDown(self):
         for key in ('_t_prov_unknown', '_t_prov_no_row', '_t_prov_stray_row', '_t_prov_stray_key',
                     '_t_prov_stray_app', '_t_prov_stray_code', '_t_prov_all_kinds',
-                    '_t_prov_stray_gestures'):
+                    '_t_prov_stray_gestures', '_t_prov_gestures_no_page'):
             REGISTRIES.pop(key, None)
 
-    def test_gestures_without_the_row_key_raise(self):
+    def test_gestures_without_the_row_key_or_the_page_raise(self):
         # The gestures act on the lines `owner_key` names ; without it, no line would be designated.
         with self.assertRaises(ValueError):
             register(Registry(key='_t_prov_stray_gestures', label='x', nature=DERIVED, source='s',

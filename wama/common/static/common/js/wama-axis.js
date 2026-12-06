@@ -929,7 +929,8 @@
                 axis.seek(beat != null ? beat : s.time + (Number(n) || 1) * axis.stepSize());
             },
             /** `n` MESURES plus loin (arrière si négatif), l'axe arrêté : au premier temps de la
-             *  mesure, dans la grille posée par une vue. Rend false sans elle (rien ne bouge : le
+             *  mesure, dans la grille posée par une vue — en arrière, d'abord au début de celle
+             *  où l'on est, comme « piste précédente » d'un lecteur. Rend false sans elle (rien ne bouge : le
              *  tempo réglé ne dit pas où tombent les barres du morceau). */
             stepBar: function (n) {
                 var beat = beatAway(s.time, Number(n) || 1, true);
@@ -1106,7 +1107,8 @@
                     return Keys.action(e, owner, defaults);
                 }
                 /** Un pas de l'AXE (`DEFAULT_STEP`), la lecture arrêtée — le même temps partout,
-                 *  quelles que soient les cadences posées (`step` suit, lui, la plus fine). */
+                 *  quelles que soient les cadences posées (`step` va, lui, d'un temps posé, sinon
+                 *  de la plus fine). */
                 function nudge(n) { axis.pause(); axis.seek(s.time + n * DEFAULT_STEP); }
                 function handle(e) {
                     if (o.enabled && !o.enabled()) return false;

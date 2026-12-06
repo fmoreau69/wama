@@ -443,5 +443,7 @@ sur un fichier CRLF.
   aussi la fonction `propose_page_interface` d'une autre session, dont le module n'existait pas
   encore à HEAD ; vu par le relecteur neuf de `/reverif`, pas par le `--stat`, qui comptait des
   lignes de mon fichier). Un tri de hunks par mot-clé prend le hunk ENTIER. ✅ Avant le commit :
-  `git diff --cached -U0 HEAD | grep -E '^\+\s*(def |class |function |[A-Z_]+ = )'` — chaque nom
-  listé est un nom que j'ai écrit ; un nom étranger : recomposer le fichier sans ce hunk.
+  `git diff --cached -U0 HEAD | grep -E '^\+\s*(def |class |function |var \w+ = function|\w+: function|[A-Z_]+ = )'`
+  — chaque nom listé est un nom que j'ai écrit ; un nom étranger : recomposer le fichier sans ce
+  hunk. (Les formes JS d'objet, `stepBar: function`, et de variable, `var f = function`, ajoutées
+  le 2026-12-06 : le motif d'origine ne les voyait pas, relecteur neuf.)
