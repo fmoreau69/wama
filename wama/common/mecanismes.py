@@ -996,8 +996,7 @@ MECHANISMS = (
               "route seulement si un administrateur le valide",
               'wama/model_manager/services/unused_models.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
-              annexes=('wama/model_manager/supervision.py',
-                       'wama/model_manager/tests/tests_unused_models.py'),
+              annexes=('wama/model_manager/tests/tests_unused_models.py',),
               depends_on=('supervision', 'model_installer')),
     Mechanism('vision_probe', 'Sonde vision',
               "Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision "
@@ -4537,9 +4536,9 @@ MECHANISMS = (
               'wama/accounts/directory.py',
               'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/accounts/management/commands/preregister_accounts.py',
-                       'wama/accounts/management/commands/sync_org_units.py',
                        'wama/accounts/moderation.py',
-                       'wama/accounts/tests/tests_directory.py')),
+                       'wama/accounts/tests/tests_directory.py'),
+              depends_on=('org_sync',)),
     Mechanism('directory_consent', "Données d'annuaire choisies par la personne, rôle demandé",
               "Ce que l'annuaire propose d'ajouter à un profil (unité — la principale, la seule "
               "appartenance que WAMA lise —, établissement, qualité : `DIRECTORY_DATA`) se "
