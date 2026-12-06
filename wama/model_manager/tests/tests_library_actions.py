@@ -204,6 +204,21 @@ class ThePageAndTheToolsTest(TestCase):
                           {'environment': 'win', 'version': '0.9', 'declared': ''}],
                          detail['environments'])
 
+    def test_a_library_living_in_another_environment_only_shows_as_installed(self):
+        """Like in a single venv: its « live » version is the one of the environment it lives in
+        (`home_environment`), not the reference that does not hold it."""
+        from wama.common.tests.helpers import fake_environments
+        Library.objects.filter(key='probe-lib').update(environment_specs={'flux': 'probe-lib==2.0'})
+        self.client.force_login(_account('home_admin', 'admin'))
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {'probe-lib': '2.0'})):
+            page = self.client.get(reverse('model_manager:libraries_catalog'))
+        details = json.loads(page.content.decode().split('id="library-details" type="application/json">', 1)[1]
+                            .split('</script>', 1)[0])
+        detail = next(d for d in details if d['key'] == 'probe-lib')
+        self.assertEqual(('2.0', '2.0', False),
+                         (detail['live_version'], detail['declared_version'], detail['drift']))
+        self.assertContains(page, 'installée 2.0')
+
     def test_a_developer_simulates_and_an_ordinary_account_has_no_actions(self):
         self.client.force_login(_account('page_dev', 'developpeur'))
         page = self.client.get(reverse('model_manager:libraries_catalog'))

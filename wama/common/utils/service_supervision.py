@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from wama.common.file_cache import FileCache
+
 #: Une surveillance muette depuis ce délai est tenue pour absente. Un passage peut durer : une
 #: relance attend jusqu'à une minute, le rapport d'une mort lance Django.
 WATCHDOG_SILENCE_S = 300
@@ -95,11 +97,16 @@ def _services_script() -> Path:
     return Path(settings.BASE_DIR) / 'scripts' / 'wama_services.sh'
 
 
+#: Le texte du script, relu seulement quand il change (`common.file_cache`) : la page des librairies
+#: le lit pour chacune de ses lignes (`Library.targets`, `home_environment`).
+_SCRIPT_TEXT = FileCache()
+
+
 def _script_list(name: str) -> list:
     """Une liste que déclare `scripts/wama_services.sh` (`NOM="a b c"`) : sa seule déclaration. Une
     liste VIDE (`NOM=""`) en est une (`WAMA_SERVICE_ENVIRONMENTS` en mono-venv)."""
-    return re.search(rf'^{name}="([^"]*)"', _services_script().read_text(encoding='utf-8'),
-                     re.M).group(1).split()
+    text = _SCRIPT_TEXT.get(_services_script(), lambda path: path.read_text(encoding='utf-8'))
+    return re.search(rf'^{name}="([^"]*)"', text, re.M).group(1).split()
 
 
 def declared_services() -> list:
@@ -205,6 +212,12 @@ def environment_action_refusal(environment: str) -> str:
 #: `base.py` : ``venv:venvs/mon_moteur``) — ignoré par git.
 ENVIRONMENTS_FOLDER = 'venvs'
 
+#: Le NOM d'un environnement : un identifiant en minuscules, au plus ce nombre de caractères — lu
+#: par le manifeste (`install.environments`), par `add_environment` et par le nom qu'en propose la
+#: route (`model_installer.new_environment_name`).
+ENVIRONMENT_NAME_LENGTH = 32
+ENVIRONMENT_NAME = re.compile(rf'[a-z][a-z0-9_]{{0,{ENVIRONMENT_NAME_LENGTH - 1}}}')
+
 
 def add_environment(name: str, folder: str = '') -> bool:
     """AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
@@ -212,7 +225,7 @@ def add_environment(name: str, folder: str = '') -> bool:
     administrateur VALIDE une librairie qui en a besoin (décision de Fabien, 2026-12-06). Rien
     n'est écrit pour un nom déjà déclaré (False). Le fichier est remplacé d'un coup, jamais
     réécrit sur place."""
-    if not re.fullmatch(r'[a-z][a-z0-9_]{0,31}', name or ''):
+    if not ENVIRONMENT_NAME.fullmatch(name or ''):
         raise ValueError(f"nom d'environnement invalide : {name!r}")
     if name in declared_environments():
         return False
@@ -221,11 +234,19 @@ def add_environment(name: str, folder: str = '') -> bool:
     pairs = _script_list('WAMA_ENVIRONMENTS') + [f"{name}:{folder or f'{ENVIRONMENTS_FOLDER}/{name}'}"]
     updated = re.sub(r'^WAMA_ENVIRONMENTS="[^"]*"', f'WAMA_ENVIRONMENTS="{" ".join(pairs)}"',
                      source, count=1, flags=re.M)
-    temporary = script.with_name(script.name + '.tmp')
-    temporary.write_text(updated, encoding='utf-8', newline='\n')
     import shutil
-    shutil.copymode(script, temporary)
-    os.replace(temporary, script)
+    import tempfile
+    # Un fichier temporaire PROPRE à cet appel, à côté du script (même disque : le remplacement
+    # est atomique) — deux écritures simultanées ne partagent pas le même brouillon.
+    handle, temporary = tempfile.mkstemp(prefix=f'.{script.name}.', dir=script.parent)
+    try:
+        with os.fdopen(handle, 'w', encoding='utf-8', newline='\n') as out:
+            out.write(updated)
+        shutil.copymode(script, temporary)
+        os.replace(temporary, script)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
     return True
 
 

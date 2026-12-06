@@ -192,27 +192,13 @@ def main():
     simulation = None
     pip_spec = ((manifest.get('body') or {}).get('install') or {}).get('pip') or ''
     if pip_spec:
+        from wama.common.manifests.builtin.library import write_settled_install
         from wama.model_manager.services.model_installer import settle_library_constraints
         settled = settle_library_constraints(pip_spec)
         simulation = settled.get('simulation')
         if settled.get('note'):
             notes.append(settled['note'])
-        if settled.get('constraints'):
-            body = manifest.setdefault('body', {})
-            body['constraints'] = {**(body.get('constraints') or {}), **settled['constraints']}
-            # Un manifeste qui PORTE des contraintes est autoré : ré-extrait du paquet installé,
-            # il les perdrait (`builtin.library.corpus_library_manifest`).
-            manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
-        elif settled.get('environment'):
-            # Multi-venv (décision de Fabien du 2026-12-06) : rien ne la fait entrer dans
-            # l'environnement de référence sans déplacer ses paquets — elle se DÉCLARE dans un
-            # environnement à part, MESURÉ par la route (`environment_answer`), et seulement là.
-            # « Valider » l'écrit au registre et déclare l'environnement s'il est neuf
-            # (`write_back_library`) ; le construire est l'étape suivante, dite par la note.
-            answer = settled['environment']
-            install = manifest.setdefault('body', {}).setdefault('install', {})
-            install['environments'] = {answer['environment']: pip_spec}
-            manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
+        write_settled_install(manifest, settled)
 
     from wama.common.manifests.ingest import validate
     erreurs = list(validate(manifest) or [])

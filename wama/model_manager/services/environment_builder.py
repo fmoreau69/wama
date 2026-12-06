@@ -13,12 +13,14 @@ selon les décisions de Fabien du 2026-11-11 (`INFRA_WSL_VS_WINDOWS §Plan multi
   3. les SURCHARGES : les librairies déclarées dans cet environnement (et autorisées), installées
      par le `pip install` de la route (`run_pip_install`), où les déplacements sont l'objet même du
      venv neuf — sauf la PILE FIGÉE (`local_build_pins` : torch et CUDA), passée en contraintes ;
+     chacune avec ses consignes (`library_pip_options`) et sous les verrous de toute installation
+     (`libraries_refusal`) ;
   4. les patches du venv rejoués avec son Python (`_replay_patches`) ;
   5. une SONDE positive (`probe_environment`) : WAMA démarre dans ce venv (`django.setup()`), et
      chaque librairie déclarée s'y importe DEPUIS ce venv.
 
-Pendant la construction le venv porte `BUILDING_MARKER` (`environment_built` le dit non construit) ;
-un échec retire ce que la construction a posé — des liens, jamais un fichier du principal.
+Pendant la construction le venv porte `BUILDING_MARKER` (`environment_built` le dit non construit),
+et une seule construction tourne par environnement (`BUILD_LOCK_PREFIX`) ; un échec retire ce que la construction a posé — des liens, jamais un fichier du principal.
 Déclenché par `install_library` (installer une librairie dans un environnement pas encore
 construit le construit), donc par le bouton de la page, l'outil de l'assistant et la commande.
 """
@@ -73,20 +75,45 @@ def local_build_pins(environment: str = '') -> list:
 
 def environment_libraries(environment: str) -> list:
     """Les librairies AUTORISÉES qui se déclarent dans `environment` (`install.environments`), avec
-    leur spécificateur pour lui : `[(Library, spec)]`. Une librairie non autorisée attend sa
-    décision — la construction ne l'installe pas."""
+    leur spécificateur pour lui et leurs consignes pip (`library_pip_options`) :
+    `[(Library, spec, constraints, no_deps)]`. Une librairie non autorisée attend sa décision — la
+    construction ne l'installe pas."""
     from wama.common.models import Library
+
+    from .model_installer import library_pip_options
     rows = Library.objects.filter(is_allowed=True).order_by('key')
-    return [(lib, lib.environment_specs[environment]) for lib in rows
-            if not lib.vendor and environment in (lib.environment_specs or {})]
+    return [(lib, lib.environment_specs[environment].strip(), *library_pip_options(lib))
+            for lib in rows if not lib.vendor and environment in (lib.environment_specs or {})]
 
 
-def build_refusal(environment: str) -> str:
-    """Pourquoi la route ne peut pas CONSTRUIRE le venv de `environment` ('' : elle le peut)."""
+def libraries_refusal(libraries) -> str:
+    """Les VERROUS de la route sur ce que la construction installera ('' : ils passent) — les mêmes
+    que pour toute installation (`pip_spec_error`, `pip_constraint_errors` : PyPI par nom seul, pin
+    exact), que `run_pip_install` laisse à son appelant."""
+    from .model_installer import pip_constraint_errors, pip_spec_error
+    errors = []
+    for lib, spec, constraints, _no_deps in libraries:
+        errors += [f'{lib.key} : {e}' for e in [pip_spec_error(spec), *pip_constraint_errors(constraints)]
+                   if e]
+    return ' ; '.join(errors)
+
+
+#: Une construction à la fois par environnement : deux librairies qui le déclarent, demandées
+#: ensemble (le worker `default` tourne jusqu'à quatre processus), ne défont pas l'une ce que
+#: l'autre pose. Le verrou tombe à la fin de la construction, ou au plus tard après ce délai (un
+#: processus tué en route), le temps d'une photo, de pip (`run_pip_install`, 1 800 s) et de la sonde.
+BUILD_LOCK_PREFIX = 'model_manager:environment_build:'
+BUILD_LOCK_TTL = 6 * 3600
+
+
+def build_refusal(environment: str, locked: bool = False) -> str:
+    """Pourquoi la route ne peut pas CONSTRUIRE le venv de `environment` ('' : elle le peut).
+    `locked` : l'appelant tient lui-même le verrou de construction."""
     from django.conf import settings
 
     from wama.common.utils.service_supervision import (BUILDING_MARKER, ENVIRONMENTS_FOLDER,
-                                                       declared_environments, environment_built,
+                                                       PLATFORM_WINDOWS, declared_environments,
+                                                       environment_built, environment_platform,
                                                        environment_site_packages,
                                                        reference_environment)
     from .model_installer import PIP_KILL_SWITCH_ENV
@@ -97,6 +124,9 @@ def build_refusal(environment: str) -> str:
     reference = reference_environment()
     if environment == reference:
         return f"« {environment} » est l'environnement de référence : c'est lui la photo"
+    if environment_platform(environment) == PLATFORM_WINDOWS:
+        return (f"l'environnement « {environment} » est un venv Windows : WAMA le lit, il ne le "
+                "construit pas (sa gestion reste à décider)")
     if os.name == 'nt':
         return "un venv Linux ne se construit que depuis WSL"
     if os.environ.get(PIP_KILL_SWITCH_ENV):
@@ -107,6 +137,10 @@ def build_refusal(environment: str) -> str:
                 "route ne construit que ce qu'elle range")
     if environment_built(environment):
         return f"l'environnement « {environment} » est déjà construit ({venv})"
+    from django.core.cache import cache
+    if not locked and cache.get(BUILD_LOCK_PREFIX + environment):
+        return (f"l'environnement « {environment} » est en cours de construction : la demande "
+                "suivante l'y trouvera construit")
     if venv.exists() and any(venv.iterdir()) and not (venv / BUILDING_MARKER).exists():
         return (f"{venv} existe et n'est pas une construction de la route (pas de "
                 f"{BUILDING_MARKER}) : rien n'y est touché")
@@ -137,11 +171,16 @@ def build_plan(environment: str) -> dict:
     plan['photo'] = str(environment_site_packages(reference) or '')
     if refusal:
         return plan
+    libraries = environment_libraries(environment)
+    plan['refusal'] = libraries_refusal(libraries)
+    if plan['refusal']:
+        return plan
     pins = local_build_pins(reference)
     plan['frozen'] = pins
     plan['libraries'] = {}
-    for lib, spec in environment_libraries(environment):
-        simulation = simuler_installation(spec, constraints=pins, environment=reference)
+    for lib, spec, constraints, no_deps in libraries:
+        simulation = simuler_installation(spec, constraints=pins + constraints, no_deps=no_deps,
+                                          environment=reference)
         plan['libraries'][lib.key] = {
             'spec': spec, 'simulation_ok': bool(simulation.get('ok')),
             'error': simulation.get('error', ''),
@@ -219,9 +258,11 @@ def remove_tree(root: Path) -> None:
 
 def link_scripts(source_venv: Path, venv: Path) -> int:
     """`bin/` de la référence dans le venv neuf : ce que `venv` y a posé (python, activate) gardé,
-    les exécutables reliés, un script dont la première ligne lance le Python de la référence
-    RÉÉCRIT vers celui du venv neuf (un fichier neuf, jamais le lien modifié)."""
-    count, old = 0, str(source_venv)
+    les exécutables reliés, un script dont l'EN-TÊTE lance le Python de la référence RÉÉCRIT vers
+    celui du venv neuf (un fichier neuf, jamais le lien modifié). L'en-tête, pas la seule première
+    ligne : pip écrit un trampoline `#!/bin/sh` suivi d'un `exec "<python>"` quand le chemin du
+    Python dépasse la longueur d'un shebang."""
+    count, old, new = 0, str(source_venv).encode(), str(venv).encode()
     target = venv / 'bin'
     for src in sorted((source_venv / 'bin').iterdir()):
         dst = target / src.name
@@ -231,16 +272,19 @@ def link_scripts(source_venv: Path, venv: Path) -> int:
             os.symlink(os.readlink(src), dst)
         elif src.is_file():
             with open(src, 'rb') as handle:
-                head = handle.readline()
-            if head.startswith(b'#!') and old.encode() in head:
+                head = handle.read(SCRIPT_HEAD)
+            if head.startswith(b'#!') and old in head:
                 data = src.read_bytes()
-                dst.write_bytes(head.replace(old.encode(), str(venv).encode())
-                                + data[len(head):])
+                dst.write_bytes(data[:SCRIPT_HEAD].replace(old, new) + data[SCRIPT_HEAD:])
                 shutil.copymode(src, dst)
             else:
                 os.link(src, dst)
         count += 1
     return count
+
+
+#: Les octets d'en-tête d'un script où se lit le Python qu'il lance (shebang, trampoline de pip).
+SCRIPT_HEAD = 512
 
 
 PROBE = """
@@ -249,6 +293,7 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
 import django
 django.setup()
 failed, outside = {}, {}
+inside = os.path.join(os.path.realpath(sys.prefix), '')
 for name in json.loads(sys.argv[1]):
     try:
         module = importlib.import_module(name)
@@ -256,7 +301,7 @@ for name in json.loads(sys.argv[1]):
         failed[name] = (type(exc).__name__ + ': ' + str(exc))[:300]
         continue
     where = os.path.realpath(getattr(module, '__file__', '') or '')
-    if where and not where.startswith(os.path.realpath(sys.prefix)):
+    if where and not where.startswith(inside):
         outside[name] = where
 print(json.dumps({'prefix': os.path.realpath(sys.prefix), 'failed': failed, 'outside': outside}))
 """
@@ -265,7 +310,9 @@ print(json.dumps({'prefix': os.path.realpath(sys.prefix), 'failed': failed, 'out
 def probe_environment(environment: str, modules, timeout: int = 900) -> dict:
     """La SONDE positive d'un environnement : son Python démarre WAMA (`django.setup()`) et importe
     `modules` DEPUIS son venv (un module lu ailleurs est un échec). Lancé comme un service
-    (`start_wama_service`) : son venv dans VIRTUAL_ENV et en tête du PATH, sans PYTHONPATH hérité.
+    (`start_wama_service`) : son venv dans VIRTUAL_ENV et en tête du PATH ; et, plus strict que le
+    lanceur, sans PYTHONPATH ni PYTHONHOME hérités — un import qui ne tiendrait que par eux
+    viendrait d'ailleurs que du venv.
     `{ok, failed, outside, error}`."""
     from django.conf import settings
 
@@ -302,23 +349,44 @@ def _remove_unfinished(venv: Path) -> None:
         remove_tree(venv)
 
 
-def build_environment(environment: str, apply: bool = False, progress=None) -> dict:
+def build_environment(environment: str, apply: bool = False, progress=None, plan=None) -> dict:
     """Construit le venv de `environment` (plan seul par défaut). `progress(status)` reçoit
-    l'avancement. `{ok, environment, plan, linked, scripts, written, moved, patches, probe, error,
-    step}`."""
+    l'avancement ; `plan`, celui que l'appelant a déjà fait (`build_plan`, ses simulations ne se
+    rejouent pas). `{ok, environment, plan, linked, scripts, written, moved, patches, probe, error,
+    step}`. Une construction à la fois par environnement (`BUILD_LOCK_PREFIX`)."""
+    from django.core.cache import cache
+
+    plan = plan or build_plan(environment)
+    if plan['refusal']:
+        return {'ok': False, 'environment': environment, 'plan': plan, 'error': plan['refusal']}
+    if not apply:
+        return {'ok': True, 'environment': environment, 'plan': plan}
+    lock = BUILD_LOCK_PREFIX + environment
+    if not cache.add(lock, True, timeout=BUILD_LOCK_TTL):
+        return {'ok': False, 'environment': environment, 'plan': plan,
+                'error': f"l'environnement « {environment} » est en cours de construction"}
+    try:
+        # Sous le verrou, l'état se relit : une construction finie entre le plan et le verrou a
+        # laissé un venv construit, qu'on ne reconstruit pas par-dessus.
+        refusal = build_refusal(environment, locked=True)
+        if refusal:
+            return {'ok': False, 'environment': environment, 'plan': plan, 'error': refusal}
+        return _build(environment, plan, progress)
+    finally:
+        cache.delete(lock)
+
+
+def _build(environment: str, plan: dict, progress) -> dict:
+    """La construction elle-même, sous le verrou de `build_environment`."""
     from wama.common.services.library_index import (distribution_modules, environment_version,
                                                     installed_distributions)
     from wama.common.utils.service_supervision import (BUILDING_MARKER, declared_environments,
                                                        environment_python,
                                                        environment_site_packages,
                                                        reference_environment)
-    from .model_installer import _replay_patches, run_pip_install
+    from wama.common.manifests.builtin.library import spec_distribution
 
-    plan = build_plan(environment)
-    if plan['refusal']:
-        return {'ok': False, 'environment': environment, 'plan': plan, 'error': plan['refusal']}
-    if not apply:
-        return {'ok': True, 'environment': environment, 'plan': plan}
+    from .model_installer import _replay_patches, run_pip_install
 
     def say(status: str):
         if progress:
@@ -353,22 +421,33 @@ def build_environment(environment: str, apply: bool = False, progress=None) -> d
         result['scripts'] = link_scripts(source_venv, venv)
         step = 'pip'
         libraries = environment_libraries(environment)
-        specs = [spec for _lib, spec in libraries]
-        if specs:
-            say(f"installation des surcharges : {', '.join(specs)}…")
-            installed = run_pip_install(environment_python(environment), specs,
-                                        constraints=plan.get('frozen'))
+        refusal = libraries_refusal(libraries)
+        if refusal:
+            raise RuntimeError(refusal)
+        # Les consignes de chaque librairie (`library_pip_options`) : ses contraintes bornent toute
+        # la résolution, avec la pile figée ; une librairie `no_deps` s'installe à part, sans ses
+        # dépendances — comme dans le venv principal.
+        constraints = sorted(set(plan.get('frozen') or [])
+                             | {c for _lib, _spec, declared, _no_deps in libraries for c in declared})
+        result['written'] = []
+        for no_deps in (False, True):
+            specs = [spec for _lib, spec, _declared, flag in libraries if flag == no_deps]
+            if not specs:
+                continue
+            say(f"installation des surcharges : {', '.join(specs)}"
+                f"{' (sans leurs dépendances)' if no_deps else ''}…")
+            installed = run_pip_install(environment_python(environment), specs, no_deps=no_deps,
+                                        constraints=constraints)
             if not installed['ok']:
                 raise RuntimeError(installed['error'])
-            result['written'] = installed['written']
+            result['written'] += installed['written']
         step = 'patches'
         say('patches du venv rejoués…')
         result['patches'] = _replay_patches(environment)
         step = 'probe'
         say('sonde : WAMA démarre dans ce venv et ses librairies s’y importent…')
-        modules = {module for lib, spec in libraries
-                   for module in distribution_modules(spec.partition('==')[0].split('[', 1)[0],
-                                                      environment)
+        modules = {module for _lib, spec, _declared, _no_deps in libraries
+                   for module in distribution_modules(spec_distribution(spec), environment)
                    if not module.startswith('_')}
         result['probe'] = probe_environment(environment, modules)
         if not result['probe']['ok']:
@@ -381,9 +460,8 @@ def build_environment(environment: str, apply: bool = False, progress=None) -> d
                       else f"{type(exc).__name__}: {exc}", step=step)
         return result
     (venv / BUILDING_MARKER).unlink()
-    for lib, spec in libraries:
-        lib.record_installed(environment,
-                             environment_version(spec.partition('==')[0].split('[', 1)[0], environment))
+    for lib, spec, _declared, _no_deps in libraries:
+        lib.record_installed(environment, environment_version(spec_distribution(spec), environment))
     main, built = installed_distributions(reference), installed_distributions(environment)
     result['moved'] = [{'distribution': built[key]['name'],
                         'reference': (main.get(key) or {}).get('version'),

@@ -2240,16 +2240,16 @@ def library_catalog(request):
     MULTI-VENV (2026-12-06) : UNE ligne par librairie, et sa version MESURÉE dans CHAQUE
     environnement déclaré (`scripts/wama_services.sh`) — un venv Windows compris, lu sans y rien
     exécuter. La facette « Environnement » filtre par venv : la même distribution de deux venvs
-    n'est jamais confondue. La version « live » d'une carte reste celle de l'environnement de
-    RÉFÉRENCE, celui que sert WAMA."""
+    n'est jamais confondue. La version « live » d'une carte est celle de l'environnement où la
+    librairie VIT (`Library.home_environment` : la référence, sauf une librairie qui ne vit
+    qu'ailleurs)."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.app_registry import world_label
     from wama.common.manifests.builtin.library import LIBRARY_ROLES
     from wama.common.models import Library
     from wama.common.services.library_index import _normalise, installed_distributions
-    from wama.common.utils.service_supervision import declared_environments, reference_environment
+    from wama.common.utils.service_supervision import declared_environments
 
-    reference = reference_environment()
     environments = declared_environments()
     measured = {name: installed_distributions(name) for name in environments}
     rows, details = [], []
@@ -2266,15 +2266,19 @@ def library_catalog(request):
                 version = lib.installed_in(name)
             if version:
                 versions[name] = version
-        live = versions.get(reference)
-        spec = targets.get(reference) or lib.pip_spec or ''
+        # La version « live » est celle de l'environnement où la librairie VIT (`home_environment`,
+        # le même que visent « Installer » et « Retirer ») : une librairie qui ne vit que dans un
+        # environnement à part s'affiche installée, comme en mono-venv.
+        home = lib.home_environment()
+        live = versions.get(home)
+        spec = targets.get(home) or lib.pip_spec or ''
         declared = spec.split('==', 1)[1] if '==' in spec else lib.version or ''
         drift = bool(live and declared and live != declared)
-        # La dérive d'un environnement SECONDAIRE se lit contre ce qu'il déclare, pas contre la référence.
+        # La dérive d'un AUTRE environnement se lit contre ce qu'il déclare.
         drifts = sorted(name for name, spec_env in targets.items()
-                        if name != reference and '==' in spec_env and versions.get(name)
+                        if name != home and '==' in spec_env and versions.get(name)
                         and versions[name] != spec_env.split('==', 1)[1])
-        others = {name: version for name, version in versions.items() if name != reference}
+        others = {name: version for name, version in versions.items() if name != home}
         rows.append({'lib': lib, 'live_version': live, 'drift': drift or bool(drifts),
                      'role': role, 'world': world, 'others': others,
                      'environments': ' · '.join(sorted(versions))})

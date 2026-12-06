@@ -3290,18 +3290,14 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
             'sortie': (proc.stdout or '').strip()[-400:], 'environment': environment}
 
 
-def _spec_dist(spec: str) -> str:
-    """La distribution que nomme un spec pip (« paquet[extra]==1.0 » → « paquet »), canonique."""
-    from packaging.utils import canonicalize_name
-    return canonicalize_name(str(spec or '').partition('==')[0].split('[', 1)[0].strip())
-
-
 def moved_packages(simulation: dict, spec: str = '') -> list:
     """Les paquets DÉJÀ installés qu'une installation simulée DÉPLACERAIT (`retrogradations` de
     `simuler_installation`) — la librairie demandée elle-même exceptée : la changer de version est
     l'objet de la demande."""
     from packaging.utils import canonicalize_name
-    own = _spec_dist(spec)
+
+    from wama.common.manifests.builtin.library import spec_distribution
+    own = spec_distribution(spec)
     return [m for m in (simulation or {}).get('retrogradations') or []
             if canonicalize_name(str(m.get('paquet') or '')) != own]
 
@@ -3329,9 +3325,13 @@ def moved_refusal(simulation: dict, spec: str = '') -> str:
 def new_environment_name(spec: str) -> str:
     """Le nom d'un environnement neuf pour la librairie de `spec` (sa distribution, en
     identifiant), suffixé s'il est déjà déclaré."""
-    from wama.common.utils.service_supervision import declared_environments
-    base = re.sub(r'[^a-z0-9_]', '_', _spec_dist(spec).replace('-', '_')).strip('_')[:28] or 'env'
-    base = base if base[0].isalpha() else f'env_{base}'[:28]
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.utils.service_supervision import (ENVIRONMENT_NAME_LENGTH,
+                                                       declared_environments)
+    # Quatre caractères laissés au suffixe de rang (`_2`…) dans la longueur d'un nom.
+    room = ENVIRONMENT_NAME_LENGTH - 4
+    base = re.sub(r'[^a-z0-9_]', '_', spec_distribution(spec).replace('-', '_')).strip('_')[:room] or 'env'
+    base = base if base[0].isalpha() else f'env_{base}'[:room]
     name, rank = base, 2
     while name in declared_environments():
         name, rank = f'{base}_{rank}', rank + 1
@@ -3396,7 +3396,8 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
     if not moved:
         return {'constraints': {}, 'simulation': first, 'note': ''}
     said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
-    own = _spec_dist(spec)
+    from wama.common.manifests.builtin.library import spec_distribution
+    own = spec_distribution(spec)
 
     def absent(item: str) -> bool:
         name = canonicalize_name(item.rpartition('-')[0])
@@ -3425,6 +3426,16 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
     return {'constraints': {}, 'simulation': first, 'environment': answer,
             'note': f"{unresolved} dans l'environnement de référence : {answer['note']} — "
                     "décision humaine (Valider la proposition)"}
+
+
+def library_pip_options(lib) -> tuple:
+    """`(constraints, no_deps)` d'une librairie du registre, tels que `pip install` les reçoit —
+    lus par TOUTE installation de la route (`install_library`, la construction d'un environnement).
+    `constraints.pip` : versions du venv que l'installation ne doit pas déplacer (cf.
+    `pip_constraint_errors`) — déclarées au manifeste, projetées au registre, et enfin LUES ;
+    `constraints.no_deps` : installer SANS les dépendances (cf. validate_library_body)."""
+    declared = lib.constraints or {}
+    return list(declared.get('pip') or []), bool(declared.get('no_deps'))
 
 
 def install_library(key: str, apply: bool = False, via: str = '', environment: str = '',
@@ -3470,31 +3481,30 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         return install_vendor(lib, apply=apply, via=via)
     targets = lib.targets()
     reference = reference_environment()
-    environment = environment or (reference if reference in targets or not targets
-                                  else next(iter(targets)))
+    environment = environment or lib.home_environment()
     if targets and environment not in targets:
         return {'ok': False, 'library': key, 'environment': environment,
                 'error': f"« {key} » ne se déclare pas dans l'environnement « {environment} » "
                          f"(manifeste : install.environments — déclarés : {', '.join(targets)})"}
     spec = (targets.get(environment) or lib.pip_spec or '').strip()
-    # `constraints.pip` : versions du venv que CETTE installation ne doit pas déplacer
-    # (cf. `pip_constraint_errors`). Déclarées au manifeste, projetées au registre, et enfin LUES.
-    constraints = list((lib.constraints or {}).get('pip') or [])
-    # `constraints.no_deps` : installer SANS les dépendances (cf. validate_library_body).
-    no_deps = bool((lib.constraints or {}).get('no_deps'))
+    constraints, no_deps = library_pip_options(lib)
     err = pip_spec_error(spec) or ' ; '.join(pip_constraint_errors(constraints))
     if err:
         return {'ok': False, 'library': key, 'error': err}
 
-    nom_dist, _, version_cible = spec.partition('==')
-    nom_dist = nom_dist.split('[', 1)[0]
+    from wama.common.manifests.builtin.library import spec_distribution
+    nom_dist, version_cible = spec_distribution(spec), spec.partition('==')[2]
     constat = environment_version(nom_dist, environment)
     refusal = environment_action_refusal(environment)
     # Un environnement déclaré qui attend sa construction (multi-venv, marche 5) : l'installer, c'est
     # le construire — le même geste, la même décision humaine.
-    from .environment_builder import build_environment, build_plan, build_refusal
-    to_build = bool(refusal) and environment in declared_environments() \
-        and not build_refusal(environment)
+    from wama.common.utils.service_supervision import environment_built
+
+    from .environment_builder import build_environment, build_plan
+    unbuilt = bool(refusal) and environment in declared_environments() \
+        and not environment_built(environment)
+    build = build_plan(environment) if unbuilt else {}
+    to_build = unbuilt and not build.get('refusal')
     plan = {'library': key, 'spec': spec, 'installed_version': constat,
             'already_satisfied': constat == version_cible,
             'constraints': constraints,
@@ -3507,8 +3517,8 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
             'elsewhere': {name: version for name in declared_environments() if name != environment
                           for version in [environment_version(nom_dist, name)] if version},
             'post_step': "patches/apply_patches.py rejoué après installation réelle"}
-    if to_build:
-        plan['build'] = build_plan(environment)
+    if unbuilt:
+        plan['build'] = build
 
     if not apply and to_build:
         # Le venv n'existe pas encore : ce qu'il portera de DIFFÉRENT du principal se simule dans
@@ -3532,12 +3542,17 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                 'error': "is_allowed=False — l'installation exige une décision humaine "
                          "explicite (allowlist, ROADMAP §16.7) : manage.py install_library "
                          f"{key} --allow --apply"}
+    if unbuilt and not to_build:
+        # Ni pip ni journal : l'environnement attend une construction que la route ne peut pas
+        # mener maintenant (une autre en cours, un verrou de la route…) — et elle dit pourquoi.
+        return {'ok': False, 'library': key, 'plan': plan, 'environment': environment,
+                'error': f"{refusal} — {build['refusal']}"}
 
     patches = None
     if to_build:
         from .install_history import opened
         with opened('library', key, name=lib.name or key, via=via) as outcome:
-            built = build_environment(environment, apply=True, progress=progress)
+            built = build_environment(environment, apply=True, progress=progress, plan=build)
             outcome.update({'ok': built['ok'], 'environment': environment,
                             'error': built.get('error', ''),
                             'built': {'linked': built.get('linked'), 'step': built.get('step', ''),
@@ -3637,8 +3652,9 @@ def uninstall_library(key: str, apply: bool = False, via: str = '', environment:
     (`is_allowed=False`) : la réinstaller redemande une décision. Une librairie VENDORISÉE (clone
     au commit) n'est pas couverte ici — le dire plutôt que retirer à moitié.
 
-    MULTI-VENV (2026-12-06) : retire de l'ENVIRONNEMENT `environment` (référence par défaut). Le
-    registre ne perd son autorisation que quand plus aucun environnement ne porte la librairie.
+    MULTI-VENV (2026-12-06) : retire de l'ENVIRONNEMENT `environment` (par défaut celui où la
+    librairie vit, `Library.home_environment` — comme l'installation). Le registre ne perd son
+    autorisation que quand plus aucun environnement ne porte la librairie.
     """
     import subprocess
 
@@ -3653,8 +3669,11 @@ def uninstall_library(key: str, apply: bool = False, via: str = '', environment:
     if lib.vendor:
         return {'ok': False, 'library': key,
                 'error': "librairie vendorisée : sa désinstallation n'est pas encore une route"}
-    environment = _environment(environment)
-    dist = (lib.pip_spec or key).partition('==')[0].split('[', 1)[0].strip() or key
+    from wama.common.manifests.builtin.library import spec_distribution
+    # Le même venv que l'installation vise par défaut (`Library.home_environment`) : « Retirer » sur
+    # une librairie qui ne vit que dans un environnement à part la retire de là, pas de la référence.
+    environment = environment or lib.home_environment()
+    dist = spec_distribution(lib.targets().get(environment) or lib.pip_spec or key) or key
     constat = environment_version(dist, environment)
     requirers = library_requirers(key, dist, environment=environment)
     refusal = environment_action_refusal(environment)

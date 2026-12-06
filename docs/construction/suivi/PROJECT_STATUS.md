@@ -33916,3 +33916,15 @@ rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 p�
   validée en déclarera un (FLUX 3 / diffusers 0.42.1, PP-DocLayoutV3) ; ensuite le contrat long par
   jobs, les tests du contrat dans le second venv, l'exécuteur d'`ISOLATION` (un service qui tourne
   dans ce venv) ; venv_win toujours à décider.
+- **Revérification (même soir, relecteur au contexte neuf)** : trois écarts BLOQUANTS sur les
+  commits `be339c83c` / `01e39ad96`, ramenés — la construction installait les autres librairies de
+  l'environnement sans les verrous de la route (pin exact, PyPI par nom) ni leurs consignes
+  (`constraints.pip`, `no_deps`), et deux constructions du même environnement pouvaient se défaire
+  (verrou par environnement au cache partagé). Et sept à corriger, ramenés : retrait et page sur
+  l'environnement où la librairie VIT (`Library.home_environment` ; « Retirer » visait la référence
+  et se disait réussi), surcharges mesurées ÉPINGLÉES au manifeste (`write_settled_install`), sonde
+  (séparateur de chemin), refus d'un venv Windows réel, trampoline de pip dans `bin/`, UNE lecture
+  du nom de distribution (`spec_distribution`) et du nom d'environnement (`ENVIRONMENT_NAME`), script
+  des services lu par empreinte. ⏳ À décider par Fabien : `add_environment` réécrit le
+  `wama_services.sh` VERSIONNÉ à l'exécution (aussi à la projection d'un manifeste du corpus).
+  Détail : `INFRA §Construction du venv`, « Revérification du 2026-12-06 ».

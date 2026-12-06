@@ -91,10 +91,6 @@ def validate_library_body(body: dict) -> list[str]:
     return errs
 
 
-#: Le nom d'un environnement (`scripts/wama_services.sh`, `service_supervision.add_environment`).
-ENVIRONMENT_NAME = re.compile(r'[a-z][a-z0-9_]{0,31}')
-
-
 def environments_errors(install: dict) -> list:
     """`install.environments` (multi-venv, décision de Fabien du 2026-12-06) : `{environnement:
     spécificateur}`, les venvs où la librairie DOIT être installée — par défaut le seul
@@ -103,27 +99,29 @@ def environments_errors(install: dict) -> list:
     Ici la FORME seulement : des noms d'environnement, et la MÊME distribution qu'`install.pip` (le
     verrou du pin exact s'applique à l'installation, `pip_spec_error`). Une librairie vendorisée
     n'en a pas : son clone vit hors des venvs."""
+    from wama.common.utils.service_supervision import ENVIRONMENT_NAME
     environments = install.get('environments')
     if not isinstance(environments, dict) or not environments:
         return ["install.environments doit être un dict non vide {environnement: spécificateur}"]
     if install.get('vendor'):
         return ["install.environments : une librairie vendorisée vit hors des venvs"]
     errs = []
-    own = _spec_name(install.get('pip') or '')
+    own = spec_distribution(install.get('pip') or '')
     for name, spec in environments.items():
         if not isinstance(name, str) or not ENVIRONMENT_NAME.fullmatch(name):
             errs.append(f"install.environments : nom d'environnement invalide {name!r} "
                         "(minuscules, chiffres, « _ »)")
         elif not isinstance(spec, str) or not spec.strip():
             errs.append(f"install.environments.{name} : spécificateur manquant")
-        elif own and _spec_name(spec) != own:
+        elif own and spec_distribution(spec) != own:
             errs.append(f"install.environments.{name} : {spec!r} n'est pas la distribution "
                         f"d'install.pip ({own})")
     return errs
 
 
-def _spec_name(spec: str) -> str:
-    """Le nom NORMALISÉ de la distribution d'un spécificateur (`Foo_Bar[x]==1` → `foo-bar`)."""
+def spec_distribution(spec: str) -> str:
+    """Le nom NORMALISÉ de la distribution d'un spécificateur pip (`Foo_Bar[x]==1` → `foo-bar`) —
+    la seule lecture, pour le manifeste comme pour la route d'installation (`model_installer`)."""
     match = re.match(r'\s*([A-Za-z0-9._-]+)', spec or '')
     return re.sub(r'[-_.]+', '-', match.group(1)).lower() if match else ''
 
@@ -562,6 +560,36 @@ def dependency_names(requirements) -> list:
                    for d in (requirements or [])
                    if (';' not in d or 'extra' not in d.split(';', 1)[1])
                    for m in [re.match(r'[A-Za-z0-9._-]+', d.strip())] if m})
+
+
+def write_settled_install(manifest: dict, settled: dict) -> dict:
+    """Écrit au manifeste ce que la route a MESURÉ pour l'installer
+    (`model_installer.settle_library_constraints`) — rendu par le rôle `librarian`, sans rien
+    deviner :
+      • des CONTRAINTES qui la font entrer dans l'environnement de référence → `constraints` ;
+      • sinon, multi-venv (décision de Fabien du 2026-12-06), un ENVIRONNEMENT à part
+        (`environment_answer`) → `install.environments`, seulement lui. « Valider » l'écrit au
+        registre et déclare l'environnement s'il est neuf (`write_back_library`) ; installer la
+        librairie le construit. Les versions que la simulation a mesurées pour un environnement NEUF
+        s'épinglent (`constraints.pip`) : ce que l'administrateur valide est ce qui sera construit,
+        pip ne re-résout pas au jour de la construction.
+    Un manifeste qui porte l'un ou l'autre devient autoré : ré-extrait du paquet installé, il les
+    perdrait (`corpus_library_manifest`). Rend le manifeste, modifié en place."""
+    body = manifest.setdefault('body', {})
+    pip_spec = (body.get('install') or {}).get('pip') or ''
+    answer = settled.get('environment') or {}
+    if settled.get('constraints'):
+        body['constraints'] = {**(body.get('constraints') or {}), **settled['constraints']}
+    elif answer and pip_spec:
+        body.setdefault('install', {})['environments'] = {answer['environment']: pip_spec}
+        if answer.get('overrides'):
+            declared = body.get('constraints') or {}
+            body['constraints'] = {**declared, 'pip': sorted(set(declared.get('pip') or [])
+                                                             | set(answer['overrides']))}
+    else:
+        return manifest
+    manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
+    return manifest
 
 
 def write_back_library(manifest: dict, *, apply: bool = False) -> dict:

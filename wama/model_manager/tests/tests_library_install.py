@@ -543,6 +543,33 @@ class LibraryEnvironmentsTest(TestCase):
         self.assertEqual({}, lib.installed_versions)
         self.assertTrue(lib.is_installed and lib.is_allowed, 'the reference still holds it')
 
+    def test_removing_without_naming_an_environment_aims_where_the_library_lives(self):
+        """The page asks « Retirer » without an environment: like installing, it aims at the one the
+        library lives in (`home_environment`) — not the reference, which does not hold it."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.model_installer import uninstall_library
+        lib = Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==2.0',
+                                     environment_specs={'flux': 'probe-lib==2.0'}, is_allowed=True,
+                                     installed_versions={'flux': '2.0'})
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {'probe-lib': '2.0'})) as root:
+            def run(argv, **_kw):
+                for info in (root / 'venvs' / 'flux').glob('lib/python3.12/site-packages/probe_lib-*'):
+                    (info / 'METADATA').unlink()
+                    info.rmdir()
+                return SimpleNamespace(returncode=0, stdout='', stderr='')
+            with patch('subprocess.run', side_effect=run) as called, \
+                    patch('wama.model_manager.services.model_installer._replay_patches',
+                          return_value={'ok': True}):
+                res = uninstall_library('probe-lib', apply=True)
+            python = str(root / 'venvs' / 'flux' / 'bin' / 'python')
+        self.assertTrue(res['ok'], res)
+        self.assertEqual('flux', res['plan']['environment'])
+        self.assertEqual(python, called.call_args.args[0][0])
+        lib.refresh_from_db()
+        self.assertEqual(({}, False), (lib.installed_versions, lib.is_allowed))
+
     def test_what_the_reference_cannot_take_gets_an_environment_of_its_own(self):
         """Nothing resolves in the reference environment: the answer is a measured environment —
         an existing clean one, else a NEW one whose overrides are what the reference would move."""
@@ -611,6 +638,10 @@ class EnvironmentBuildTest(TestCase):
                          + 'Requires-Dist: nvidia-nccl-cu12==2.27.5\nRequires-Dist: filelock\n',
                          encoding='utf-8')
         (main / 'bin' / 'probe-cli').write_text(f'#!{main}/bin/python\nprint(1)\n', encoding='utf-8')
+        # pip's trampoline for a python path longer than a shebang allows.
+        (main / 'bin' / 'long-cli').write_text(
+            f"#!/bin/sh\n'''exec' \"{main}/bin/python\" \"$0\" \"$@\"\n' '''\nprint(1)\n",
+            encoding='utf-8')
         (main / 'bin' / 'ninja').write_bytes(b'\x7fELF binary')
         return main, site
 
@@ -637,7 +668,7 @@ class EnvironmentBuildTest(TestCase):
                     item.unlink()                   # pip removes before it writes
                 old.rmdir()
             info = new_site / 'probe_lib-2.0.dist-info'
-            info.mkdir()
+            info.mkdir(exist_ok=True)
             (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: probe-lib\nVersion: 2.0\n',
                                            encoding='utf-8')
             return {'ok': True, 'written': ['probe-lib-2.0'], 'error': ''}
@@ -674,6 +705,7 @@ class EnvironmentBuildTest(TestCase):
             same = os.stat(site / 'probe_lib' / '__init__.py').st_ino == \
                 os.stat(new_site / 'probe_lib' / '__init__.py').st_ino
             script = (flux / 'bin' / 'probe-cli').read_text(encoding='utf-8')
+            trampoline = (flux / 'bin' / 'long-cli').read_text(encoding='utf-8')
             reference_script = (main / 'bin' / 'probe-cli').read_text(encoding='utf-8')
             ninja_linked = os.stat(main / 'bin' / 'ninja').st_ino == os.stat(flux / 'bin' / 'ninja').st_ino
             reference_kept = (site / 'probe_lib-1.0.dist-info' / 'METADATA').exists()
@@ -688,6 +720,7 @@ class EnvironmentBuildTest(TestCase):
         self.assertTrue(res['ok'], res)
         self.assertTrue(same, 'the photo is a hard link, not a copy')
         self.assertTrue(script.startswith(f'#!{flux}/bin/python'), script)
+        self.assertIn(f'"{flux}/bin/python"', trampoline)
         self.assertTrue(reference_script.startswith(f'#!{main}/bin/python'))
         self.assertTrue(ninja_linked)
         self.assertTrue(reference_kept, 'replacing a distribution in the new venv keeps the reference')
@@ -722,6 +755,109 @@ class EnvironmentBuildTest(TestCase):
         self.assertEqual('VERSION = 1\n', reference_intact)
         self.assertFalse(built)
 
+    def test_a_build_installs_each_library_with_its_own_pip_options(self):
+        """`constraints.pip` and `no_deps` of every library (`library_pip_options`), as in the
+        reference venv: its constraints bound the whole resolution with the frozen stack, a
+        `no_deps` library goes in its own call without dependencies."""
+        import contextlib
+        from django.core.cache import cache
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.environment_builder import BUILD_LOCK_PREFIX
+        lib = self._library_in_flux()
+        lib.constraints = {'pip': ['filelock==3.0'], 'no_deps': True}
+        lib.save(update_fields=['constraints'])
+        Library.objects.create(key='other-lib', name='other-lib', pip_spec='other-lib==1.0',
+                               environment_specs={'flux': 'other-lib==1.0'}, is_allowed=True)
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'torch': '2.9.1+cu128'}),
+                               ('flux', 'missing', {})) as root, contextlib.ExitStack() as stack:
+            self._reference(root)
+            mocks = [stack.enter_context(p) for p in self._stand_ins(root)]
+            plan = install_library('probe-lib', environment='flux')
+            res = install_library('probe-lib', apply=True, environment='flux')
+            calls = [(c.args[1], c.kwargs['no_deps'], c.kwargs['constraints'])
+                     for c in mocks[1].call_args_list]
+            simulated = {c.args[0]: (c.kwargs.get('constraints'), c.kwargs.get('no_deps'))
+                         for c in mocks[2].call_args_list}
+            released = cache.get(BUILD_LOCK_PREFIX + 'flux') is None
+        self.assertTrue(res['ok'], res)
+        pins = ['filelock==3.0', 'torch==2.9.1+cu128']
+        self.assertEqual([(['other-lib==1.0'], False, pins), (['probe-lib==2.0'], True, pins)], calls)
+        self.assertEqual((['torch==2.9.1+cu128', 'filelock==3.0'], True), simulated['probe-lib==2.0'])
+        self.assertIn('probe-lib', plan['plan']['build']['libraries'])
+        self.assertTrue(released, 'the build lock falls when the build ends')
+
+    def test_a_build_keeps_the_locks_of_the_route_and_runs_once_per_environment(self):
+        """Every spec the build installs passes the same locks as any install (PyPI by name, exact
+        pin) — `run_pip_install` leaves them to its caller —, and a second build of the same
+        environment, asked while the first runs, leaves it alone."""
+        import contextlib
+        from django.core.cache import cache
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.environment_builder import (BUILD_LOCK_PREFIX,
+                                                                     build_refusal)
+        self._library_in_flux()
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'torch': '2.9.1+cu128'}),
+                               ('flux', 'missing', {})) as root, contextlib.ExitStack() as stack:
+            self._reference(root)
+            mocks = [stack.enter_context(p) for p in self._stand_ins(root)]
+            cache.set(BUILD_LOCK_PREFIX + 'flux', True)
+            try:
+                running = build_refusal('flux')
+                during = install_library('probe-lib', apply=True, environment='flux')
+            finally:
+                cache.delete(BUILD_LOCK_PREFIX + 'flux')
+            Library.objects.create(key='loose-lib', name='loose-lib', pip_spec='loose-lib==1.0',
+                                   environment_specs={'flux': 'git+https://example.org/loose'},
+                                   is_allowed=True)
+            locked = install_library('probe-lib', apply=True, environment='flux')
+            created = (root / 'venvs' / 'flux').exists()
+        from wama.model_manager.models import InstallEvent
+        self.assertIn('en cours de construction', running)
+        self.assertFalse(during['ok'])
+        self.assertIn('en cours de construction', during['error'])
+        self.assertFalse(InstallEvent.objects.filter(key='probe-lib').exists(),
+                         'nothing ran, nothing is journaled')
+        self.assertIn('loose-lib', locked['error'])
+        self.assertFalse(locked['ok'])
+        self.assertFalse(created, 'nothing is laid before the locks pass')
+        mocks[1].assert_not_called()
+
+    def test_the_probe_runs_in_the_venv_and_says_what_comes_from_elsewhere(self):
+        """`probe_environment` reads what the environment's python answers: a module read outside
+        the venv — a sibling folder whose name only STARTS like it included — and a probe that ran
+        in another prefix both fail. The python is a stand-in that runs the real probe script
+        without Django (its `django.setup` is the real trial's, 440 s)."""
+        import stat
+        import sys
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
+        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})) as root:
+            flux = root / 'venvs' / 'flux'
+            (flux / 'bin').mkdir(parents=True)
+            for folder, name in ((flux, 'inside_mod'), (root / 'venvs' / 'flux_2', 'sibling_mod')):
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / f'{name}.py').write_text('', encoding='utf-8')
+            stub = root / 'django'
+            stub.mkdir()
+            (stub / '__init__.py').write_text('def setup():\n    pass\n', encoding='utf-8')
+            python = flux / 'bin' / 'python'
+            python.write_text(
+                '#!/bin/sh\n'
+                f'PYTHONPATH="{flux}:{root / "venvs" / "flux_2"}:{root}" exec "{sys.executable}" '
+                f'-c "import sys; sys.prefix = \'{flux}\'; code = sys.argv.pop(1); exec(code)" '
+                '"$2" "$3"\n',
+                encoding='utf-8')
+            python.chmod(python.stat().st_mode | stat.S_IEXEC)
+            probe_script = eb.PROBE
+            fine = eb.probe_environment('flux', ['inside_mod'])
+            sibling = eb.probe_environment('flux', ['inside_mod', 'sibling_mod'])
+            missing = eb.probe_environment('flux', ['no_such_mod'])
+        self.assertIn('django.setup()', probe_script)
+        self.assertTrue(fine['ok'], fine)
+        self.assertFalse(sibling['ok'])
+        self.assertEqual(['sibling_mod'], list(sibling['outside']))
+        self.assertEqual(['no_such_mod'], list(missing['failed']))
+
     def test_the_route_builds_only_what_it_owns(self):
         from wama.common.tests.helpers import fake_environments
         from wama.model_manager.services.environment_builder import build_refusal
@@ -734,7 +870,7 @@ class EnvironmentBuildTest(TestCase):
             kept = (foreign / 'keep.txt').exists()
         self.assertIn('référence', answers['main'])
         self.assertIn("n'est pas une construction de la route", answers['flux'])
-        self.assertIn('déjà construit', answers['win'])
+        self.assertIn('venv Windows', answers['win'])
         self.assertIn('inconnu', answers['nowhere'])
         self.assertTrue(kept)
 

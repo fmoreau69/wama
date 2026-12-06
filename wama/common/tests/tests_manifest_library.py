@@ -420,6 +420,37 @@ class LibraryEnvironmentsManifestTest(TestCase):
             self.assertEqual(before, (root / 'scripts' / 'wama_services.sh').read_text(encoding='utf-8'))
             self.assertEqual({'main': 'env-probe==2.0'}, Library.objects.get(key='env-probe').targets())
 
+    def test_a_library_lives_in_the_reference_unless_it_lives_elsewhere_only(self):
+        """`home_environment`: the venv that installing, removing and the page aim at when nothing
+        names another — the same one for the three gestures."""
+        from wama.common.models import Library
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})):
+            homes = [Library(key='x', pip_spec='x==1', environment_specs=specs).home_environment()
+                     for specs in ({}, {'flux': 'x==2'}, {'flux': 'x==2', 'main': 'x==1'})]
+        self.assertEqual(['main', 'flux', 'main'], homes)
+
+    def test_what_the_route_measured_is_written_and_a_new_environment_pins_it(self):
+        """`write_settled_install`: constraints that fit the reference, else the measured
+        environment — and for a NEW one the versions the simulation chose, pinned, so that what an
+        administrator validates is what the build installs."""
+        from wama.common.manifests.builtin.library import write_settled_install
+        fits = write_settled_install(self._manifest({}),
+                                     {'constraints': {'pip': ['shared-lib==1.0']}})
+        new = write_settled_install(self._manifest({}), {'environment': {
+            'environment': 'probe_lib', 'new': True, 'overrides': ['shared-lib==3.0']}})
+        existing = write_settled_install(self._manifest({}), {'environment': {
+            'environment': 'side', 'new': False}})
+        nothing = write_settled_install(self._manifest({}), {'constraints': {}})
+        self.assertEqual({'pip': ['shared-lib==1.0']}, fits['body']['constraints'])
+        self.assertEqual({}, fits['body']['install']['environments'])
+        self.assertEqual({'probe_lib': 'env-probe==2.0'}, new['body']['install']['environments'])
+        self.assertEqual({'pip': ['shared-lib==3.0']}, new['body']['constraints'])
+        self.assertEqual({'side': 'env-probe==2.0'}, existing['body']['install']['environments'])
+        self.assertNotIn('constraints', existing['body'])
+        self.assertEqual(['authored'] * 3, [m['source']['type'] for m in (fits, new, existing)])
+        self.assertNotIn('source', nothing)
+
 
 class PlatformFromManifestsTest(SimpleTestCase):
     """Le SOCLE (strate 1, exclu de tout `requires`) se lit aux manifestes qui déclarent

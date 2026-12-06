@@ -1425,6 +1425,15 @@ class Library(models.Model):
             return dict(self.environment_specs)
         return {reference_environment(): self.pip_spec} if self.pip_spec else {}
 
+    def home_environment(self) -> str:
+        """L'environnement où la librairie vit quand rien n'en nomme un autre — celui de référence
+        si elle s'y déclare (ou ne déclare rien), sinon le premier qu'elle déclare. Lu par
+        l'installation, le retrait et la page des librairies : le même geste vise le même venv,
+        et une librairie qui ne vit qu'ailleurs s'y montre installée, comme en mono-venv."""
+        from wama.common.utils.service_supervision import reference_environment
+        targets, reference = self.targets(), reference_environment()
+        return reference if reference in targets or not targets else next(iter(targets))
+
     def installed_in(self, environment: str) -> str:
         """La version que la route a relevée dans `environment` ('' si rien) — la référence dans
         `installed_version`, un environnement secondaire dans `installed_versions`."""
