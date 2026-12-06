@@ -3130,6 +3130,7 @@ MECHANISMS = (
               "registre `page_interfaces`, page Mon atelier › Interfaces)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
+                       'wama/common/services/page_interfaces.py',
                        'wama/common/static/common/js/wama-panel-layout.js')),
     Mechanism('app_modes', 'Domaines → modes',
               "Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine "
@@ -3145,7 +3146,6 @@ MECHANISMS = (
               "la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine de sa NATURE "
               "(`arrival_domain`, `file_nature`, `surface_file_nature` — la lecture propre d'un "
               "domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine "
-                       'wama/common/services/page_interfaces.py',
               "pour la page de l'app (2026-11-01) ; un fichier déjà reçu (URL, ligne de lot) se lit "
               "sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par "
               "son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent "
