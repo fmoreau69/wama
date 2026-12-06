@@ -9954,7 +9954,10 @@ logique »*).
       ✅ **Construit le 2026-12-06** (touches de la proposition A, choisie par Fabien : *« Oui tu peux
       partir sur A »* ; *« a par défaut et b en option »*) — l'axe (`wama-axis.js`, `nudgeTempo`,
       `tempoTarget`, `TEMPO_MODES`) règle la vitesse sur le tempo LOCAL du morceau : l'écart
-      médian des temps de la grille posée autour de l'instant joué, sinon le tempo réglé qu'on a
+      médian des temps de la grille ENTENDUE autour de l'instant joué (sinon de la dernière posée —
+      aligné le 2026-12-06, Fabien : « aligne le tempo affiché sur la grille entendue » ; une
+      partition au tempo écrit posée par-dessus l'audio prêtait le sien, et le métronome, lui, bat
+      la dernière posée), sinon le tempo réglé qu'on a
       DONNÉ (au champ, en tapant ; les 120 bpm d'un axe neuf ne comptent pas). (a) `ratio`, par
       défaut : consigne = tempo d'origine × vitesse, U / O la bougent d'un bpm (Maj : cinq) ; (b)
       `bar`, Alt+I : la consigne TENUE à chaque mesure entendue (`axis.measures`), la vitesse change

@@ -231,9 +231,12 @@
         }
         /** Le tempo LOCAL du média autour de `t` (bpm) : l'écart médian des temps de la grille qui
          *  l'entourent, quatre de chaque côté — un morceau joué en direct bouge, la médiane ne suit
-         *  pas un temps manqué ; sans grille, le tempo réglé s'il a été donné ; null sinon. */
+         *  pas un temps manqué ; sans grille, le tempo réglé s'il a été donné ; null sinon. La grille
+         *  ENTENDUE d'abord, sinon la dernière posée (2026-12-06, Fabien : « aligne le tempo affiché
+         *  sur la grille entendue » — une partition au tempo écrit posée par-dessus l'audio prêtait
+         *  le sien à la consigne) ; le métronome, lui, bat la dernière posée. */
         function localTempo(t) {
-            var grid = grids.length ? activeGrid().beats : null;
+            var h = heard(), grid = h ? h.grid.beats : (grids.length ? activeGrid().beats : null);
             if (grid && grid.length > 1) {
                 var k = after(grid, t), gaps = [];
                 for (var i = Math.max(1, k - 4); i <= Math.min(grid.length - 1, k + 4); i++) {
@@ -268,16 +271,21 @@
                 if (b.down) { times.push(b.t); counts.push(0); }
                 if (counts.length) counts[counts.length - 1]++;
             });
-            return { times: times, counts: counts };
+            return { grid: g, times: times, counts: counts };
+        }
+        /** La grille entendue et ses mesures (`heardBars`), relues une fois par changement de grille
+         *  (`setBeats` remet `bars` à `undefined`) ; null sans grille entendue. */
+        function heard() {
+            if (bars === undefined) bars = heardBars();
+            return bars;
         }
         /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo (ses temps sur
          *  sa durée) ; avant la première barre ou après la dernière, le tempo local et le rang -1. */
         function barAt(t) {
-            if (bars === undefined) bars = heardBars();
-            var times = bars ? bars.times : [], k = after(times, t) - 1;
+            var h = heard(), times = h ? h.times : [], k = after(times, t) - 1;
             if (k >= 0 && k < times.length - 1) {
                 var span = times[k + 1] - times[k];
-                if (span > 0) return { rank: k, bpm: 60 * bars.counts[k] / span };
+                if (span > 0) return { rank: k, bpm: 60 * h.counts[k] / span };
             }
             return { rank: -1, bpm: localTempo(t) };
         }

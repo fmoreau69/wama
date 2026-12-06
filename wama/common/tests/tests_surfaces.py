@@ -2731,6 +2731,10 @@ class MetronomeTest(SimpleTestCase):
             for (var w = 0; w < 24; w++) written.push(w * 0.25);
             axis.setBeats(written, 'au tempo écrit', 'w');
             r.over = [axis.tempoTarget().bpm, axis.speed()];
+            // In proportion too : the original tempo shown is the heard one (2026-12-06, Fabien :
+            // « aligne le tempo affiché sur la grille entendue ») — the metronome beats the last posed.
+            keys.handle(press('KeyI', 'i'));
+            r.over.push(axis.tempoTarget().source, axis.tempoTarget().bpm, axis.beatsFrom());
             axis.setBeats(null, '', 'w');
             var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
             r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
@@ -2753,7 +2757,9 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([30, 0.25, 60, 0.25, 30], out['floor'],
                          'the target says what is played : a quarter of 120 bpm, then of 240 ; '
                          'U where it cannot go lower leaves the target held for the others')
-        self.assertEqual([120, 1], out['over'], 'the bar of 120 bpm counts its four beats, not the eight written')
+        self.assertEqual([120, 1], out['over'][:2], 'the bar of 120 bpm counts its four beats, not the eight written')
+        self.assertEqual([120, 120, 'au tempo écrit'], out['over'][2:],
+                         'in proportion the tempo shown is the heard one ; the metronome beats the last posed')
         self.assertEqual([True, 1, True, False], out['tap'],
                          "T taps through the tap it is given, else the axis' metronome, none without one")
 
