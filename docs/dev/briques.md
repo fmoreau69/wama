@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**270 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**271 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -482,7 +482,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (26) :
+- **API publique** (27) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -497,6 +497,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `declared_resolution(app_id: str) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
   - `read_needs(text: str) -> dict` — `needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`.
   - `read_refinement(key: str, text: str)` — Un affinage du tirage tel que le navigateur le transmet à la prévision : `needs` en paires,
+  - `field_family(value) -> str` — La famille que la valeur d'un champ demande au tirage (`benchmark_family`) : '' pour « auto »
   - `narrow_by_voice(domain: dict, voice: str, fallback=None)` — Applique au domaine du tirage ce que la voix choisie impose (`voice_draw_constraint`) et rend
   - `need_candidates(needs: dict, domain: dict)` — Les clés du DOMAINE qui satisfont TOUS les besoins `{capacité: valeur}` — None quand aucun
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
@@ -516,7 +517,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (30) :
+- **API publique** (31) :
   - `models_for_task(task: str, *, installed_only: bool=True)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -542,6 +543,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `read_ocr_reference(sample: str) -> dict` — Une référence « tests par page » : `format` (`dataset_formats.OCR_READERS`), `root` (le dossier
   - `score_page(scorer, tests: list, text: str) -> list` — `[(test, réussi)]` d'une page : ses tests, plus le test de page non vide que le banc ajoute à
   - `ocr_scores(judged: list) -> dict` — Les parts de tests réussis : `all` (hors page non vide, la note du banc), par catégorie de
+  - `page_families(ref: dict, entries: list) -> dict` — `{famille: [chemins des pages]}` des pages mesurées dont la catégorie appartient à une famille
   - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
@@ -840,9 +842,9 @@ Date chaque installation et désinstallation (modèle, librairie) avec son issue
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
 - **API publique** (4) :
   - `scale_name(metric: str, protocol: str) -> str`
-  - `internal_scores(model_keys: Optional[Iterable[str]]=None) -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
-  - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str) -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
-  - `indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str, direction: str) -> set` — Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
+  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
+  - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='') -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
+  - `indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='') -> set` — Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
 
 ### Mise en forme AJUSTÉE d'un document (fond en sections)
 
@@ -1082,6 +1084,19 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
   - `select_model_id(source: Optional[str]=None, requires=None, requested: Optional[str]=None, fallback: Optional[str]=None, avoid_offload: bool=True, modality: Opt…` — Tirage d'un modèle pour une app, rendu comme un `model_id` nu (sans le préfixe "source:").
   - `get_registry_models(source: Optional[str]=None, allowed_ids=None, downloaded_only: bool=False, requires=None, modality: Optional[str]=None, task: Optional[str]…` — (choices, info) pour le <select> d'une app, PILOTÉ par le registre AIModel (verrou n°1).
   - `describe_model(model_key: str, tier: str='short') -> str` — Description d'un modèle. tier='short' → une ligne (fallback long) ; 'long' → paragraphe.
+
+### Type des pages d'un document
+
+Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à un petit modèle de vision LOCAL (la sonde vision, tier rapide), celui du document par la majorité ; un long document sur un échantillon régulier. L'appelant donne ses types, la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type est la FAMILLE sur laquelle le tirage classe (`select_model(benchmark_family=…)`, la mesure WAMA restreinte aux pages de ce type que le banc de lecture range) — lu par le Reader en « auto »
+
+- **Domicile** : `wama/common/services/page_kind.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
+- **Module** : Le TYPE des pages d'un document — manuscrit, tableau, graphique… — demandé à un petit modèle de vision, page par page, et celui du document par la majorité de ses pages.
+- **API publique** (5) :
+  - `asked_pages(count: int, limit: int=MAX_ASKED_PAGES) -> List[int]` — Les numéros de page (0…) à interroger parmi `count` : toutes jusqu'à `limit`, sinon un
+  - `kind_question(kinds: Dict[str, str]) -> str` — La question posée pour chaque page : un seul mot parmi les valeurs de `kinds`.
+  - `read_answer(answer: str, kinds) -> Optional[str]` — La valeur de `kinds` que la réponse nomme en premier, None si elle n'en nomme aucune.
+  - `majority(answers: List[Optional[str]], kinds) -> Optional[str]` — Le type le plus fréquent des pages reconnues ; à égalité, le premier dans l'ordre de `kinds`
+  - `document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: str='', progress=None) -> dict` — Le type du document `path` (un PDF, ou une image : une page) parmi `kinds`.
 
 ## Qualité & auto-amélioration
 
@@ -2797,12 +2812,13 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 ### Les pages d'un PDF en images
 
-Une image par page, rendue à la résolution demandée dans un dossier FOURNI par l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, `pdf2image` en repli, la rotation de la page appliquée. Née le 2026-11-06 de deux copies privées, dans les moteurs d'OCR GLM-OCR et olmOCR (portés), quand la lecture de partition (copisteria, qui appelait poppler, absent de l'hôte) en demandait une troisième. Le 2026-11-10 (décision de Fabien), l'INVERSE : `pages_to_pdf`, des pages (images, PDF) en UN PDF — une image à 150 ppp (la règle du converter pour une image → PDF), un JPEG posé tel quel, l'EXIF appliqué — lue par le fichier fichier unique d'un lot de pages (`export_formats.combine_lot`), le dépôt « un seul document » du Reader, et `ocr_base.upright_document` (les pages d'un PDF redressées et mises d'aplomb comme une photo, avant tout moteur — le contrat OCR l'applique à chaque `run`, jumelles générées comprises). Le 2026-11-19 (demande de Fabien), une VIDÉO JOUABLE dans une page (`embed_videos`) : le fichier embarqué à sa place, en annotation Screen + action Rendition (le multimédia normalisé du PDF), jouée à l'affichage de la page et au clic, l'image de la page restant dessous — lue par l'export PDF des présentations (`html_render.render_page_to_pdf`), qui y pose toute `<video>` qu'une étape contient, sans une ligne par vidéo
+Une image par page, rendue à la résolution demandée dans un dossier FOURNI par l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, `pdf2image` en repli, la rotation de la page appliquée. Née le 2026-11-06 de deux copies privées, dans les moteurs d'OCR GLM-OCR et olmOCR (portés), quand la lecture de partition (copisteria, qui appelait poppler, absent de l'hôte) en demandait une troisième. Le 2026-11-10 (décision de Fabien), l'INVERSE : `pages_to_pdf`, des pages (images, PDF) en UN PDF — une image à 150 ppp (la règle du converter pour une image → PDF), un JPEG posé tel quel, l'EXIF appliqué — lue par le fichier fichier unique d'un lot de pages (`export_formats.combine_lot`), le dépôt « un seul document » du Reader, et `ocr_base.upright_document` (les pages d'un PDF redressées et mises d'aplomb comme une photo, avant tout moteur — le contrat OCR l'applique à chaque `run`, jumelles générées comprises). Le 2026-11-19 (demande de Fabien), une VIDÉO JOUABLE dans une page (`embed_videos`) : le fichier embarqué à sa place, en annotation Screen + action Rendition (le multimédia normalisé du PDF), jouée à l'affichage de la page et au clic, l'image de la page restant dessous — lue par l'export PDF des présentations (`html_render.render_page_to_pdf`), qui y pose toute `<video>` qu'une étape contient, sans une ligne par vidéo. Le 2026-12-06, les seules pages demandées (`pages`, l'échantillon du type des pages) et le compte des pages (`pdf_page_count`, sorti du Reader)
 
 - **Domicile** : `wama/common/utils/pdf_pages.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Les PAGES d'un PDF en images — une par page, écrites dans un dossier FOURNI par l'appelant ; et l'inverse, des pages (images, PDF) en UN PDF (`pages_to_pdf`, 2026-11-10) ; et une VIDÉO jouable posée dans une page (`embed_videos`, 2026-11-19 : l'export de la présentation).
-- **API publique** (3) :
-  - `pdf_page_images(pdf_path: str, dest_dir: str, dpi: int=200, prefix: str='page') -> list` — Les chemins des images (`<prefix>_0000.png`…, une par page, dans l'ordre) de `pdf_path`,
+- **API publique** (4) :
+  - `pdf_page_count(pdf_path: str) -> int` — Le nombre de pages de `pdf_path`, 0 s'il ne s'ouvre pas — PyMuPDF, `pdf2image` en repli
+  - `pdf_page_images(pdf_path: str, dest_dir: str, dpi: int=200, prefix: str='page', pages=None) -> list` — Les chemins des images (`<prefix>_0000.png`…, une par page, dans l'ordre) de `pdf_path`,
   - `pages_to_pdf(paths, output_path: str, dpi: int=PAGE_DPI) -> str` — UN PDF fait de `paths`, dans l'ordre (2026-11-10, décision de Fabien : « fusionner tous
   - `embed_videos(pdf_path: str, videos) -> int` — Embarque chaque vidéo de `videos` dans `pdf_path` (réécrit en place) et rend leur nombre.
 
