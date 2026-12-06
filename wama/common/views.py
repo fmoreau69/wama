@@ -2951,6 +2951,56 @@ def my_pages_view(request):
 
 
 @login_required
+def interfaces_catalog_view(request):
+    """« Interfaces » (Mon atelier, 2026-12-06, `WAMA_VOLETS §3-ter`) : les interfaces de page que
+    ce compte voit — les siennes, celles qu'on lui partage, les systèmes (`page_interfaces.cards`) —,
+    chacune avec la page qu'elle dispose et ce qu'elle y change ; leurs gestes sont ceux des autres
+    familles à auteur (`_owned_row_gestures.html`, `interfaces_manage`). C'est la page du registre
+    `page_interfaces` : un administrateur y juge ce qu'on lui demande de valider."""
+    from django.urls import reverse
+
+    from .services import page_interfaces
+    from .services.sharing import scope_choices
+    rows = page_interfaces.cards(request.user)
+    return render(request, 'common/interfaces.html', {
+        'rows': rows,
+        'system_count': sum(1 for row in rows if row['system']),
+        'mine_count': sum(1 for row in rows if row['mine']),
+        'interfaces_api': reverse('common:interfaces_manage'),
+        'promotion_api': reverse('common:api_promotion_request'),
+        'interface_scopes': scope_choices(request.user),
+        'volet': volet(medias=False, actions=False)})
+
+
+@login_required
+@require_POST
+def interfaces_manage(request):
+    """AJAX — les gestes sur une interface (`services/page_interfaces`) : `share` (`scope`),
+    `delete`, `promote` (un ADMINISTRATEUR seul). « Demander la promotion » passe par la route
+    commune (`api_promotion_request`) ; « Proposer par défaut », par `interface_propose`."""
+    import json
+
+    from .services import page_interfaces as pi
+    try:
+        data = json.loads(request.body or '{}')
+    except ValueError:
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    action, user, pk = data.get('action'), request.user, data.get('pk')
+    try:
+        if action == 'share':
+            pi.share(user, pk, str(data.get('scope') or 'private'))
+        elif action == 'delete':
+            pi.delete(user, pk)
+        elif action == 'promote':
+            pi.promote(user, pk)
+        else:
+            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
+    except pi.InterfaceRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
+    return JsonResponse({'success': True})
+
+
+@login_required
 @require_POST
 def api_promotion_request(request):
     """POST `registry` + `pk` (ou `key`, le champ d'identifiant que le registre nomme) — « Demander

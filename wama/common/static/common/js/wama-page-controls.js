@@ -16,7 +16,8 @@
  *
  * Ce qu'une page apporte, elle le DÉCLARE ici (aucune liste écrite dans ce module) :
  *   WamaPageControls.offerLayout({subject, frozen(), setFrozen(on), reset(),
- *                                 palette, layout(), prepare(entry)});   // la palette des briques
+ *                                 palette, layout(), prepare(entry),     // la palette des briques
+ *                                 propose: {url, page}});                // « Proposer » l'interface
  *   WamaPageControls.layoutChanged();                 // la disposition a changé d'état
  *   WamaPageControls.addShortcuts(function () { return [{title, items}]; });
  *   WamaPageControls.addHelp(function () { return ['un geste', …]; });
@@ -99,8 +100,25 @@
         });
     }
 
-    /** Le BANDEAU de la disposition modifiable. Ses issues (« Disposition par défaut », « Figer »)
-     *  prennent la place du logo DANS l'en-tête : elles ne recouvrent jamais un panneau — posées
+    /** « Proposer » (2026-12-06, `WAMA_VOLETS §3-ter`) : la disposition gardée de CETTE page devient
+     *  l'interface du compte, et sa promotion est demandée aux administrateurs — la route de « Mes
+     *  pages » (`interface_propose`), en JSON ; on reste sur la page, le serveur dit ce qui s'est passé. */
+    function propose(button) {
+        var App = global.WamaApp, target = layoutProvider && layoutProvider.propose;
+        if (!target || !App) return;
+        button.disabled = true;
+        var body = new URLSearchParams({ page: target.page });
+        App.csrfFetch(target.url, App.csrfToken(), {
+            method: 'POST', body: body, headers: { 'Accept': 'application/json' },
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (App.toast) App.toast(res.message || res.error || 'Échec', res.ok ? 'success' : 'warning');
+        }).catch(function (e) {
+            if (App.toast) App.toast('Échec : ' + (e && e.message || e), 'danger');
+        }).then(function () { button.disabled = false; });
+    }
+
+    /** Le BANDEAU de la disposition modifiable. Ses issues (« Disposition par défaut », « Proposer »,
+     *  « Figer ») prennent la place du logo DANS l'en-tête : elles ne recouvrent jamais un panneau — posées
      *  sous l'en-tête, elles masquaient les titres qu'on glisse justement (vu au scénario
      *  `common.surface_stack`). Les gestes s'affichent dessous, en texte qui laisse passer le
      *  pointeur et s'efface de lui-même ; ils restent dans l'aide de la page. */
@@ -127,12 +145,15 @@
                 '<i class="fas fa-puzzle-piece me-1"></i><span class="wama-header-label">Briques</span></button>' +
                 '<button type="button" class="btn btn-sm btn-outline-secondary" data-page-layout="reset" title="Disposition par défaut">' +
                 '<i class="fas fa-table-cells-large me-1"></i><span class="wama-header-label">Par défaut</span></button>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" data-page-layout="propose" title="Proposer cette disposition par défaut : validée par un administrateur, elle devient celle de la page pour tous ceux qui ne l’ont pas disposée">' +
+                '<i class="fas fa-share-from-square me-1"></i><span class="wama-header-label">Proposer</span></button>' +
                 '<button type="button" class="btn btn-sm btn-primary" data-page-layout="freeze" title="Figer la disposition">' +
                 '<i class="fas fa-lock me-1"></i><span class="wama-header-label">Figer</span></button>';
             banner.addEventListener('click', function (ev) {
                 var b = ev.target.closest('[data-page-layout]');
                 if (!b || !layoutProvider) return;
                 if (b.dataset.pageLayout === 'reset') layoutProvider.reset();
+                else if (b.dataset.pageLayout === 'propose') propose(b);
                 else if (b.dataset.pageLayout === 'palette') {
                     withPalette(function (palette) { palette.toggle(layoutProvider); });
                 }
@@ -148,6 +169,7 @@
         banner.title = text;
         banner.querySelector('[data-page-layout="palette"]').hidden =
             !layoutProvider.palette || global.innerWidth < narrow();
+        banner.querySelector('[data-page-layout="propose"]').hidden = !layoutProvider.propose;
         banner.hidden = false;
         hint.textContent = text;
         hint.hidden = !text;

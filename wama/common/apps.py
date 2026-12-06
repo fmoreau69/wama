@@ -225,6 +225,12 @@ class CommonConfig(AppConfig):
             page('pronunciations', section='workshop', label='Prononciations', icon='fa-volume-high',
                  tone='success', access='public', url_name='common:pronunciations_catalog',
                  order=85)
+            # L'INTERFACE d'une page (registre `page_interfaces`, 2026-12-06) : comme les
+            # prononciations, celles d'un compte se partagent et un administrateur les rend système.
+            page('interfaces', section='workshop', label='Interfaces', icon='fa-object-group',
+                 tone='primary', access='account', url_name='common:interfaces_catalog', order=88,
+                 description="Les dispositions de page proposées par les comptes, partagées, et "
+                             "celles qu'un administrateur a validées comme défaut d'une page.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
                  access='account', url_name='common:notifications', menu=False,
                  description="Vos notifications dans WAMA, lues et non lues.")

@@ -131,9 +131,10 @@ def _layout_setting(found) -> str:
 
 def _layout_of(found, user) -> dict:
     """La disposition que `user` a gardée pour la surface (`clean_layout`), `stored` à vrai ; à
-    défaut la disposition déclarée, FIGÉE — pour tous depuis le 2026-10-21 (décision de Fabien :
-    la mise en page d'origine verrouillée, le cadenas la rend modifiable) ; seul le mode Simplifié
-    l'était jusque-là."""
+    défaut la disposition PAR DÉFAUT (une interface validée, sinon la déclarée), FIGÉE — pour tous
+    depuis le 2026-10-21 (décision de Fabien : la mise en page d'origine verrouillée, le cadenas la
+    rend modifiable) ; seul le mode Simplifié l'était jusque-là. Une disposition gardée qui ne
+    change rien laisse passer l'interface validée (`volet.kept_or_default`)."""
     from wama.common.surfaces import clean_layout, declared_layout
     from wama.common.utils.user_settings import get_user_app_setting
     stored = get_user_app_setting(user, found.app, _layout_setting(found))
@@ -142,11 +143,16 @@ def _layout_of(found, user) -> dict:
         # bords `{id: bord}` du 2026-10-26) arrive à la page sous la forme d'aujourd'hui. Devenue
         # illisible (la surface a changé), elle est rendue telle quelle, sans épinglage.
         try:
-            return dict(clean_layout(found, stored), stored=True)
+            kept = dict(clean_layout(found, stored), stored=True)
         except ValueError:
+            kept = None
+        if kept is None:
             return {**declared_layout(), 'slots': stored.get('slots') or None,
                     'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
                     'stored': True}
+        # Une disposition qui ne change rien laisse passer une interface validée.
+        from wama.common.utils.volet import kept_or_default
+        return kept_or_default(f'{found.app}.{found.key}', found, kept)
     # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée
     # (`volet.default_layout`, 2026-12-06).
     from wama.common.utils.volet import default_layout
@@ -218,6 +224,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'layout': layout,
             'layout_url': reverse('common:surface_layout', args=[app, key]),
             'palette_url': reverse('common:brick_palette', args=[found.id]),
+            # « Proposer » dans le bandeau du cadenas (2026-12-06) : l'interface de CETTE page.
+            'propose': {'url': reverse('common:interface_propose'), 'page': found.id},
             # Les routes de geste de l'app (`Surface.routes`).
             'routes': {gesture: _url(f'{app}:{name}', pk) for gesture, name in found.routes.items()},
             # Les banques de sons de la LECTURE MIDI d'une partition (2026-11-08) — pour une surface

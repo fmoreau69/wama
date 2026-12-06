@@ -216,6 +216,8 @@
             reset: function () { if (layout) layout.reset(); },
             // La palette des briques (2026-12-05) : sur une page d'app, elle REMET ce qu'on a retiré.
             palette: config.palette_url,
+            // « Proposer » sa disposition comme interface par défaut de la page (2026-12-06).
+            propose: config.propose || null,
             layout: function () { return layout; },
         });
     }

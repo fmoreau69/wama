@@ -36,7 +36,8 @@ description et des facettes `data-f-*` de la tuile, une par sorte de modificatio
       brique ou en ajouter une depuis la palette — se garde pour votre compte seul. « Rétablir » rend
       à une page sa disposition par défaut&nbsp;; vos touches clavier ne bougent pas. Une disposition
       réussie peut être <b>proposée par défaut</b>&nbsp;: validée par un administrateur, elle devient
-      celle de la page pour tous ceux qui ne l'ont pas disposée eux-mêmes.</p>
+      celle de la page pour tous ceux qui ne l'ont pas disposée eux-mêmes&nbsp;; les interfaces se
+      retrouvent dans Mon atelier › <a href="{% url 'common:interfaces_catalog' %}">Interfaces</a>.</p>
   </div>
 
   <div class="wama-cat-stats">
@@ -73,7 +74,8 @@ description et des facettes `data-f-*` de la tuile, une par sorte de modificatio
       {% endfor %}
       <div class="wama-cat-meta">
         {% if row.default_interface %}Le défaut de cette page est une interface validée.{% endif %}
-        {% if row.proposed %}Proposée comme disposition par défaut — en attente d'un administrateur.{% endif %}
+        {% if row.proposed %}Proposée comme disposition par défaut — en attente d'un administrateur
+          (<a href="{% url 'common:interfaces_catalog' %}">Interfaces</a>).{% endif %}
       </div>
       <div class="mp-gestes">
         {% if row.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir la page</a>{% endif %}

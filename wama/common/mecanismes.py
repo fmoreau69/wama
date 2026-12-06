@@ -3097,7 +3097,11 @@ MECHANISMS = (
               "sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` "
               "marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec "
               "la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — "
-              "l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`)",
+              "l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). "
+              "2026-12-06 (`WAMA_VOLETS §3-ter`) : « Mes pages » (Mon espace) dit ce que chaque "
+              "disposition change (`layout_changes`) ; l'INTERFACE d'une page, proposée par tout "
+              "compte et validée par un administrateur, devient son défaut (`default_layout`, "
+              "registre `page_interfaces`, page Mon atelier › Interfaces)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
                        'wama/common/static/common/js/wama-panel-layout.js')),
@@ -3115,6 +3119,7 @@ MECHANISMS = (
               "la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine de sa NATURE "
               "(`arrival_domain`, `file_nature`, `surface_file_nature` — la lecture propre d'un "
               "domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine "
+                       'wama/common/services/page_interfaces.py',
               "pour la page de l'app (2026-11-01) ; un fichier déjà reçu (URL, ligne de lot) se lit "
               "sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par "
               "son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent "

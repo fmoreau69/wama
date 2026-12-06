@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+{% load wama_static %}
+{% load wama_catalog %}
+
+{% comment %}
+INTERFACES — `WAMA_VOLETS §3-ter` (2026-12-06, décision de Fabien : le nom « interface », le
+niveau PAGE, tout compte propose, un administrateur valide). La page du registre
+`page_interfaces`, dans Mon atelier : ce qui se personnalise et peut être partagé au commun.
+Données : `page_interfaces.cards` (la page nommée par `volet.page_identity`, ce qu'elle change par
+`volet.interface_changes`). Gestes : ceux de toute famille à auteur (`_owned_row_gestures.html`),
+que le serveur dit permis (`ownership.provenance_of`) ; la demande de promotion par
+`wama-promotion.js`.
+
+Tuiles de la charte commune (`wama-catalog`), fiche au volet par l'inspecteur de registre —
+dérivée du titre, de la description et des facettes `data-f-*` de la tuile.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les lignes d'une modification. */
+  .if-change     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
+  .if-change > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
+  .if-gestes     { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
+  .if-gestes .form-select { width: auto; max-width: 100%; }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'interface{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="ifPage" data-api="{{ interfaces_api }}">
+  {% include 'common/_catalog_header.html' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">L'<b>interface</b> d'une page est une disposition de ses briques&nbsp;: leurs places,
+      leurs tailles, celles qu'on retire ou qu'on ajoute. Elle naît d'une page que vous avez disposée,
+      quand vous la <b>proposez par défaut</b> (dans « Mes pages », ou dans le bandeau du cadenas de la
+      page). Elle se partage comme vos autres éléments&nbsp;; validée par un administrateur, elle devient
+      la disposition par défaut de la page pour tous ceux qui ne l'ont pas disposée eux-mêmes — prévenus,
+      ils l'adoptent en rétablissant leur page.</p>
+  </div>
+
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat"><b>{{ rows|length }}</b> interface{{ rows|length|pluralize }}</div>
+    <div class="wama-cat-stat"><b>{{ system_count }}</b> validée{{ system_count|pluralize }}</div>
+    <div class="wama-cat-stat"><b>{{ mine_count }}</b> à vous</div>
+  </div>
+
+  {% comment %}`data-f-<facette>` : la page, la provenance, la portée, puis une facette par sorte de
+  modification (`layout_changes`, clé = son libellé) — la fiche du volet les redit.{% endcomment %}
+  <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="interfacesGrid"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for row in rows %}
+    <div class="wama-cat-card" data-id="{{ row.pk }}" data-pk="{{ row.pk }}" data-interface-page="{{ row.page }}"
+         data-f-page="{{ row.label }}" data-f-provenance="{{ row.provenance }}"
+         data-f-portée="{{ row.scope_label|default:'Privée' }}"
+         {% for c in row.changes %}data-f-{{ c.facet }}="{{ c.names|join:', ' }}" {% endfor %}>
+      <h4>{{ row.label }} <span class="wama-cat-badge">{% if row.system %}Validée{% elif row.pending %}En attente{% else %}{{ row.scope_label|default:'Privée' }}{% endif %}</span></h4>
+      <div class="wama-cat-desc">{% if row.system %}La disposition par défaut de cette page{% if row.owner %}, proposée par {{ row.owner }}{% endif %}.{% else %}Proposée par {% if row.mine %}vous{% else %}{{ row.owner }}{% endif %}{% if row.pending %} — en attente d'un administrateur{% endif %}.{% endif %}
+        {{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }} par rapport à la disposition déclarée.</div>
+      {% for c in row.changes %}
+      <div class="if-change"><b>{{ c.label }}</b>
+        <span class="wama-cat-chips d-inline-flex">{% for name in c.names %}<span class="wama-cat-chip">{{ name }}</span>{% endfor %}</span>
+      </div>
+      {% endfor %}
+      <div class="wama-cat-meta">{{ row.provenance }} · mise à jour le {{ row.updated_at|date:"d/m/Y H:i" }}</div>
+      <div class="if-gestes">
+        {% if row.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir la page</a>{% endif %}
+        {% include 'common/_owned_row_gestures.html' with row=row scopes=interface_scopes registry='page_interfaces' %}
+      </div>
+    </div>
+    {% empty %}
+    <p class="text-body-secondary">Aucune interface : chaque page garde la disposition que son code déclare.
+      Disposez une page (le cadenas de son en-tête), puis proposez-la par défaut.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
+<script>
+// Gestes sur les interfaces — la page se recharge après chaque geste : elle est DÉRIVÉE, le serveur
+// dit ce qui est vu et ce qui est permis (`common/services/page_interfaces`).
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('ifPage');
+    const api = page && page.dataset.api;
+    if (!api) return;
+    const headers = {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'};
+    async function act(payload) {
+        try {
+            const r = await fetch(api, {method: 'POST', headers, body: JSON.stringify(payload)});
+            const data = await r.json();
+            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
+            location.reload();
+        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }
+    }
+    document.getElementById('interfacesGrid').addEventListener('click', function (ev) {
+        const b = ev.target.closest('button[data-action]');
+        if (!b) return;
+        ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
+        const card = b.closest('[data-pk]'), action = b.dataset.action;
+        if (action === 'delete' && !confirm('Supprimer cette interface ? Une interface validée retirée, la page reprend la précédente, sinon sa disposition déclarée.')) return;
+        if (action === 'promote' && !confirm('La valider comme disposition par défaut de la page, pour tous ceux qui ne l\'ont pas disposée ?')) return;
+        const payload = {action, pk: Number(card.dataset.pk)};
+        if (action === 'share') payload.scope = card.querySelector('[data-role=scope]').value;
+        act(payload);
+    });
+});
+</script>
+{% endblock %}

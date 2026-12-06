@@ -885,6 +885,70 @@ class PanelBricksTest(TestCase):
         self.assertEqual([], layout_home('common', other)['layout']()['added'],
                          'one page, not its neighbours')
 
+    def test_the_interfaces_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
+        """2026-12-06 — the interfaces are a family of Mon atelier: an administrator sees, on their
+        page, the one asked of them and what it changes; validated through the request, the accounts
+        whose own layout of the page comes first are WARNED, and a layout that changes nothing (the
+        padlock opened and closed) lets the new default through. The padlock banner proposes in
+        JSON, staying on the page."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.models import Notification
+        from wama.common.services.access_requests import answer_promotion, pending_promotion
+        from wama.common.services.page_interfaces import mine
+        from wama.common.surfaces import BRICKS
+        from wama.common.utils.user_settings import save_user_app_settings
+        from wama.common.utils.volet import layout_home
+        from wama.tool_api import add_page_brick, remove_page_brick
+        users = get_user_model().objects
+        author, member, arranger, idle, admin = (
+            users.create_user(f'iface2-{n}', password='x')
+            for n in ('author', 'member', 'arranger', 'idle', 'admin'))
+        set_account_tier(admin, 'admin')
+        page, key = self._placeable()
+        add_page_brick(author, page, key)
+        home = layout_home(page, arranger)
+        remove_page_brick(arranger, page, home['declaration'].slots[0].id)
+        save_user_app_settings(idle, home['app'], {home['setting']: {'slots': None, 'frozen': True}})
+
+        propose = reverse('common:interface_propose')
+        self.client.force_login(member)
+        answer = self.client.post(propose, {'page': page}, HTTP_ACCEPT='application/json')
+        self.assertEqual(400, answer.status_code)
+        self.assertIn('error', answer.json())
+        self.assertIn(propose.encode(), self._open_page().content, 'the banner gets its route')
+        self.client.force_login(author)
+        answer = self.client.post(propose, {'page': page}, HTTP_ACCEPT='application/json')
+        self.assertTrue(answer.json()['ok'])
+        row = mine(author, page)
+
+        catalog, manage = reverse('common:interfaces_catalog'), reverse('common:interfaces_manage')
+        marker = f'data-interface-page="{page}"'.encode()
+        self.client.force_login(member)
+        self.assertNotIn(marker, self.client.get(catalog).content, 'a private one stays private')
+        self.client.force_login(author)
+        self.assertEqual(403, self.client.post(manage, {'action': 'promote', 'pk': row.pk},
+                                               content_type='application/json').status_code)
+        self.client.force_login(admin)
+        served = self.client.get(catalog).content.decode()
+        self.assertIn(marker.decode(), served)
+        start = served.index(marker.decode())
+        self.assertIn(f'data-f-ajoutées="{BRICKS[key].name}"', served[start - 300:start + 900])
+        self.assertIn('data-action="promote"', served)
+
+        answer_promotion(admin, pending_promotion(row), True)
+        row.refresh_from_db()
+        self.assertIsNone(row.owner_id)
+        warned = set(Notification.objects.filter(kind='page_interface_validated')
+                     .values_list('recipient__username', flat=True))
+        self.assertEqual({arranger.username}, warned)
+        given = layout_home(page, idle)['layout']()
+        self.assertEqual((row.pk, [key]), (given.get('interface'), given['added']),
+                         'a layout that changes nothing lets the default through')
+        self.assertTrue(layout_home(page, arranger)['layout']()['stored'])
+
     def test_the_keys_of_an_account_are_judged_with_the_bricks_it_added(self):
         """2026-12-05 (step ⑤, the rest of the revérification) — a key the account gives to an
         action, on a page where it ADDED a brick: adding judges the account's keys (`Surface.fit`),

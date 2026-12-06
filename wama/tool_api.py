@@ -709,19 +709,21 @@ def reset_page_layout(user, page: str) -> dict:
 @tool_effect(READ)
 def list_page_layouts(user) -> dict:
     """
-    List the pages whose layout this user has arranged — what the "Briques UI" page shows under
-    "Mes pages disposées": for each page, the bricks the user added and removed there. A page not
-    listed keeps the layout it declares.
+    List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
+    for each page, what changed there (bricks added, removed, moved, resized, moved to the panel
+    or the centre, pinned to an edge, stacked, padlock left open). A page not listed keeps the
+    layout it declares.
 
     Returns:
-        {"pages": [{"page", "kind": "page"|"surface", "label", "added": [names], "removed": [names]}],
-        "message"} or {"error"}.
+        {"pages": [{"page", "kind": "page"|"surface", "label", "added": [names], "removed": [names],
+        "changes": ["<what> : <bricks>"]}], "message"} or {"error"}.
     """
-    # La brique COMMUNE (`common/utils/volet.arranged_pages`) : ce que la page des briques lit.
+    # La brique COMMUNE (`common/utils/volet.arranged_pages`) : ce que « Mes pages » lit.
     if refusal := _signed_in_refusal(user):
         return refusal
     from wama.common.utils.volet import arranged_pages
-    pages = [{k: row[k] for k in ('page', 'kind', 'label', 'added', 'removed')}
+    pages = [{**{k: row[k] for k in ('page', 'kind', 'label', 'added', 'removed')},
+              'changes': [f"{c['label']} : {', '.join(c['names'])}" for c in row['changes']]}
              for row in arranged_pages(user)]
     return {'pages': pages,
             'message': (f"{len(pages)} page(s) disposée(s)." if pages
@@ -752,7 +754,8 @@ def reset_all_page_layouts(user) -> dict:
 def propose_page_interface(user, page: str) -> dict:
     """
     Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
-    par défaut » on the "Mes pages" page. It becomes the user's interface of that page, and the
+    par défaut » on the "Mes pages" page, or « Proposer » in the padlock banner of the page itself.
+    The interfaces are listed on Mon atelier › Interfaces. It becomes the user's interface, and the
     administrators are asked to validate it; once validated, every account that has not arranged
     the page gets it (one that has keeps its own). Any account proposes; only an administrator
     validates (`manage_registry_entry` on the `page_interfaces` registry, action 'promote').

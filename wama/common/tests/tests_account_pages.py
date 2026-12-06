@@ -110,7 +110,7 @@ class AccountMenuTest(TestCase):
                           'Mes partages', 'Mes pages', 'Mon profil'],
                          [p['label'] for p in menu[0]['pages']])
         self.assertTrue(all(p['label'].startswith(('Mon ', 'Ma ', 'Mes ')) for p in menu[0]['pages']))
-        self.assertEqual(['Fonctions', 'Skills', 'Prononciations'],
+        self.assertEqual(['Fonctions', 'Skills', 'Prononciations', 'Interfaces'],
                          [p['label'] for p in menu[1]['pages']])
         self.assertEqual({'Users', 'Exploitation'}, {p['label'] for p in menu[3]['pages']})
         self.assertTrue(all(s['icon'] for s in menu if s['submenu']))

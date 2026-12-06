@@ -99,6 +99,44 @@ def promote(user, pk):
         raise InterfaceRefused(str(exc))
 
 
+def after_promotion(row, by) -> None:
+    """Une interface vient d'être validée (`ownership.promote_element`, qui appelle ce crochet de la
+    famille) : les comptes dont la disposition de la page passe devant elle (`volet.arrangers_of`)
+    sont PRÉVENUS — sans quoi ils ne la verraient jamais ; « Rétablir » dans « Mes pages » la leur
+    donne. Leur disposition n'est jamais touchée."""
+    from django.urls import reverse
+
+    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.volet import arrangers_of, layout_home, page_identity
+    home = layout_home(row.page)
+    if home is None:
+        return
+    label = page_identity(home)['label']
+    readers = [user for user in arrangers_of(row.page) if user.pk != by.pk]
+    if readers:
+        notify_in_app(readers, 'page_interface_validated',
+                      f"Nouvelle disposition par défaut : {label}",
+                      body="Votre disposition de cette page passe devant. « Rétablir » dans « Mes "
+                           "pages » vous donne la nouvelle.",
+                      url=reverse('common:my_pages'))
+
+
+def cards(user) -> list:
+    """Les interfaces que `user` voit, prêtes pour leur page (`common:interfaces_catalog`) : la
+    page qu'elles disposent, nommée (`volet.page_identity`), ce qu'elles y changent
+    (`volet.interface_changes`), leur provenance et leurs gestes (`as_dict`), et la demande en
+    attente. Les plus récentes d'abord, page par page."""
+    from wama.common.utils.volet import interface_changes, layout_home, page_identity
+    out = []
+    for row in visible_interfaces(user).select_related('owner').order_by('page', '-updated_at'):
+        home = layout_home(row.page)
+        if home is None:
+            continue
+        out.append({**as_dict(row, user), **page_identity(home),
+                    'changes': interface_changes(row), 'updated_at': row.updated_at})
+    return out
+
+
 def as_dict(row, user) -> dict:
     """Ce qu'une page montre d'une interface : sa provenance et ses gestes
     (`ownership.provenance_of`), sa page et si sa promotion attend un administrateur."""

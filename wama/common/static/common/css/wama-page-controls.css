@@ -32,6 +32,16 @@
 .wama-layout-banner[hidden] { display: none; }
 .wama-layout-banner > i { color: var(--wama-app-color, var(--wama-link)); }
 .wama-layout-banner .btn { padding: .1rem .45rem; font-size: .75rem; }
+/* Pendant qu'on dispose la page, le NOM DU COMPTE s'efface derrière son icône — le premier libellé
+   que la barre étroite efface déjà (`filemanager.css`, « du moins utile au plus utile ») : il laisse
+   sa place aux gestes du bandeau (le 4ᵉ, « Proposer », 2026-12-06, faisait déborder la barre de
+   ~100 px sur le panneau droit à 1500 px de fenêtre, les deux volets ouverts). Masqué à l'œil
+   seulement, comme là-bas. */
+.wama-header.wama-arranging .wama-header-right .wama-header-label {
+    position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important;
+    margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important; border: 0 !important;
+}
 
 /* Les GESTES, sous l'en-tête : du texte qui laisse passer le pointeur (on glisse les titres qu'il
    survole) et s'efface après quelques secondes ; l'aide de la page les garde. */

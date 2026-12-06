@@ -96,7 +96,8 @@ def promote_element(user, row):
     porté : si elle a un kind de MANIFESTE (un modèle), le manifeste du magasin est promu avec la
     ligne (`ingest.promote`), sinon la ligne seule (`promote_owned_row`) ; puis le corpus suit le
     registre (seul le système y entre, `corpus.follow`). La demande en attente est accordée et son
-    auteur prévenu (`access_requests.close_promotion`). Lève `PermissionError` ou `ValueError`."""
+    auteur prévenu (`access_requests.close_promotion`) ; puis le crochet de la famille, si son module
+    de gestes en déclare un (`after_promotion`). Lève `PermissionError` ou `ValueError`."""
     import logging
 
     from wama.common.services.access_requests import close_promotion, promotion_family
@@ -125,6 +126,14 @@ def promote_element(user, row):
         except Exception as exc:             # le corpus est un miroir : il se rattrape à l'export
             logging.getLogger(__name__).warning('[promotion] corpus de %s non suivi : %s', key, exc)
     close_promotion(row, user)
+    # Ce que la FAMILLE fait d'un élément devenu système (2026-12-06) : un crochet facultatif de son
+    # module de gestes (`Registry.gestures`, `after_promotion(row, by)`) — l'interface d'une page
+    # prévient les comptes qui ont disposé la page. Une famille ne le déclare que si elle en a besoin.
+    if registry.gestures:
+        import importlib
+        hook = getattr(importlib.import_module(registry.gestures), 'after_promotion', None)
+        if hook is not None:
+            hook(row, user)
     return row
 
 

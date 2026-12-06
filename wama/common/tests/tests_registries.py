@@ -552,11 +552,8 @@ class NormeUrlsTest(TestCase):
     #: personnelle — l'asymétrie de surface que cette page a précisément été écrite pour finir.
     #: `media_library:index` (2026-10-27) : l'accueil de la médiathèque, dont l'onglet
     #: « Mots-clés » est la page du registre `prompt_keywords` — même motif que l'index du
-    #: model_manager. `my_pages` (2026-12-06) : « Mes pages », page PERSONNELLE de Mon espace
-    #: comme `rag` et `memories` — on y voit ses pages disposées et l'on y propose leur interface
-    #: (registre `page_interfaces`).
-    HORS_NORME = {'model_manager:index', 'common:rag', 'common:memories', 'media_library:index',
-                  'common:my_pages'}
+    #: model_manager.
+    HORS_NORME = {'model_manager:index', 'common:rag', 'common:memories', 'media_library:index'}
 
     def test_tout_nom_de_page_catalogue_finit_en_catalog(self):
         from ..registries import REGISTRIES

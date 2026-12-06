@@ -646,7 +646,7 @@ register(Registry(
     count=lambda: _page_interfaces().count(),
     entries=lambda: {f'{i.page}#{i.pk}': {'page': i.page, 'name': i.name,
                                           'source': i.source} for i in _page_interfaces()},
-    url_name='common:my_pages',
+    url_name='common:interfaces_catalog',
     # Les dispositions DÉCLARÉES sont système ; une interface tirée d'une page qu'un compte a
     # disposée a un auteur et une portée, système une fois validée par un administrateur
     # (`WAMA_VOLETS §3-ter`, décision du 2026-12-06 ; `ROADMAP §29`).

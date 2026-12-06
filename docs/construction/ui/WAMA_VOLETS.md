@@ -1465,9 +1465,28 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   Lue dans un point de sauvegarde : avant la migration (`common 0054`), la page garde sa déclaration au lieu
   d'échouer. Garde : `PanelBricksTest.test_a_proposed_interface_becomes_the_default_once_an_administrator_validates_it`
   (contre-épreuves : défaut ramené à la déclaration, comparaison sans le défaut, ordre commun neutralisé →
-  rouges). ⏳ Le niveau unité (validé par l'administrateur, comme décidé) n'a pas encore de geste : une
-  interface partagée à une unité se partage, elle ne devient pas le défaut de l'unité ; le geste dans le menu
-  du cadenas de la page ; montrer à qui a disposé la page qu'un nouveau défaut existe.
+  rouges).
+  ✅ **Deuxième marche, le même jour** (vérifiée en service sous le compte de Fabien : proposition, notification
+  des trois administrateurs, page de la demande). (1) Les interfaces ont leur page dans **Mon atelier ›
+  Interfaces** (`common:interfaces_catalog`, page du registre — la première marche la faisait pointer sur
+  « Mes pages », où un administrateur ne voyait pas ce qu'on lui demandait de valider) : tuiles des interfaces
+  qu'on voit (`page_interfaces.cards`), ce que chacune change à la page déclarée (`volet.interface_changes`),
+  gestes de toute famille à auteur (`_owned_row_gestures.html`, `common:interfaces_manage`). (2) **« Proposer »
+  dans le bandeau du cadenas** (`wama-page-controls.js`, `propose: {url, page}` servi par `layout_config` et
+  par la config d'une surface) : la même route, qui répond en JSON. (3) **Les comptes concernés sont
+  prévenus** à la validation : crochet facultatif d'une famille, `after_promotion(row, by)` de son module de
+  gestes, appelé par `ownership.promote_element` — l'interface prévient ceux dont la disposition de la page
+  passe devant le nouveau défaut et en diffère (`volet.arrangers_of`, `changes_to_default`, la lecture de
+  « Mes pages »). (4) **Une disposition qui ne change rien laisse passer le défaut validé**
+  (`volet.kept_or_default`, lu par `layout_of` et `_layout_of`) : un cadenas ouvert puis refermé garde une
+  disposition (six des treize d'un compte, mesuré) qui aurait masqué l'interface sans que « Mes pages » la
+  liste. Garde : `test_the_interfaces_page_shows_what_is_validated_and_warns_who_arranged_the_page`
+  (contre-épreuves rouges : `kept_or_default`, le crochet, le filtre des comptes prévenus,
+  `interface_changes`, la réponse JSON).
+  ⏳ **Le niveau unité** — décidé (validé par l'administrateur de WAMA pour le moment) mais sans mécanisme :
+  WAMA n'a ni promotion vers une unité (`ObjectGrant` ne connaît que `system`), ni rôle de responsable d'unité
+  (une intention de `PROFILES_PERMISSIONS §8.3`). Une interface partagée à une unité y est VISIBLE, elle n'en
+  devient pas le défaut. La forme est à trancher par Fabien avant tout code.
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux

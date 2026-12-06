@@ -214,11 +214,27 @@ def layout_of(user, key: str) -> dict:
     stored = get_user_app_setting(user, key, LAYOUT_SETTING) if key else None
     if isinstance(stored, dict):
         try:
-            return dict(clean_layout(declaration(key), stored), stored=True)
+            kept = dict(clean_layout(declaration(key), stored), stored=True)
         except ValueError:
-            pass
+            kept = None
+        if kept is not None:
+            return kept_or_default(key, declaration(key), kept)
     # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée.
     return default_layout(key, declaration(key)) if key else _declared()
+
+
+def kept_or_default(page: str, declared, kept: dict) -> dict:
+    """La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
+    qu'une interface validée existe : le défaut validé passe alors (2026-12-06). Un cadenas ouvert
+    puis refermé garde une disposition (mesuré : six des treize d'un compte) — elle ne doit pas
+    masquer le nouveau défaut, qu'aucun « Rétablir » ne lui offrirait : « Mes pages » ne la liste
+    pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`)."""
+    base = default_layout(page, declared)
+    if not base.get('interface'):
+        return kept
+    surface_like = hasattr(declared, 'with_added')
+    full = declared.with_added(kept.get('added') or []) if surface_like else declared
+    return base if not layout_changes(full, kept) else kept
 
 
 def _declared() -> dict:
@@ -246,6 +262,7 @@ def layout_config(request) -> dict | None:
     layout = layout_of(user, key)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
             'palette_url': reverse('common:brick_palette', args=[key]),
+            'propose': {'url': reverse('common:interface_propose'), 'page': key},
             'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declaration(key).slots], 'columns': GRID_COLUMNS,
             'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
@@ -415,47 +432,99 @@ def arranged_pages(user) -> list:
     sa card). Lues où elles se gardent (`layout_home`), jamais d'une seconde liste. Une disposition
     gardée sans rien changer (le cadenas rouvert puis refermé) n'est pas une page disposée
     (mesuré le 2026-12-06 : six des treize d'un compte)."""
-    from django.urls import NoReverseMatch, reverse
-
-    from wama.common.app_registry import app_identity
-    from wama.common.utils.output_formats import NATURE_LABELS
     out = []
-    for app, page in _stored_pages(user):
+    for _app, page in _stored_pages(user):
         home = layout_home(page, user)
         if home is None:
             continue
-        surface, layout = home['surface'], home['layout']()
-        base = home['default']()
-        declared = (surface.with_added([*(base.get('added') or []), *(layout.get('added') or [])])
-                    if surface is not None else home['declaration'])
-        changes = layout_changes(declared, layout, base)
+        changes, base = changes_to_default(home)
         if not changes:
             continue
-        identity = app_identity(app)
-        url = ''
-        if surface is None and identity.get('url_name'):
-            try:
-                url = reverse(identity['url_name'])
-            except NoReverseMatch:
-                url = ''
         named = {c['key']: c['names'] for c in changes}
-        label = identity['label']
-        if surface is not None:
-            # Deux pages d'édition d'une app peuvent porter le même nom, une par nature de média
-            # (`Surface.only`) : la nature les départage, dite comme partout (`NATURE_LABELS`).
-            natures = [NATURE_LABELS[v] for v in (surface.only or {}).values() if v in NATURE_LABELS]
-            label = f"{label} · {surface.label}" + (f" ({', '.join(natures).lower()})"
-                                                    if natures else '')
-        out.append({'page': page, 'kind': 'surface' if surface is not None else 'page',
-                    'label': label,
-                    'app_label': identity['label'], 'changes': changes,
+        out.append({'page': page, **page_identity(home), 'changes': changes,
                     'added': named.get('added', []), 'removed': named.get('removed', []),
-                    'url': url,
                     # Le défaut de la page est une interface VALIDÉE (et non sa déclaration), et
                     # celle que ce compte en a tirée attend-elle un administrateur ?
                     'default_interface': bool(base.get('interface')),
                     'proposed': _proposal_pending(user, page)})
     return sorted(out, key=lambda row: row['label'].lower())
+
+
+def changes_to_default(home: dict) -> tuple:
+    """`(changes, défaut)` : ce que la disposition d'un compte (`home`, `layout_home(page, user)`)
+    change au DÉFAUT de la page (`layout_changes` contre `default_layout`). UNE lecture pour « Mes
+    pages » et pour qui prévenir d'un nouveau défaut (`arrangers_of`)."""
+    surface, layout = home['surface'], home['layout']()
+    base = home['default']()
+    declared = (surface.with_added([*(base.get('added') or []), *(layout.get('added') or [])])
+                if surface is not None else home['declaration'])
+    return layout_changes(declared, layout, base), base
+
+
+def page_identity(home: dict) -> dict:
+    """Comment une page se NOMME, pour qui lit ses dispositions (« Mes pages », les interfaces) :
+    `{kind, label, app_label, url}` — l'identité de son app (`app_identity`) ; pour une page
+    d'édition, sa surface et la nature de média qu'elle se réserve ; `url` pour une page qui s'ouvre
+    seule ('' pour une page d'édition, qu'on ouvre depuis sa card). `home` : `layout_home`."""
+    from django.urls import NoReverseMatch, reverse
+
+    from wama.common.app_registry import app_identity
+    from wama.common.utils.output_formats import NATURE_LABELS
+    surface = home['surface']
+    identity = app_identity(home['surface'].app if surface is not None else home['app'])
+    url = ''
+    if surface is None and identity.get('url_name'):
+        try:
+            url = reverse(identity['url_name'])
+        except NoReverseMatch:
+            url = ''
+    label = identity['label']
+    if surface is not None:
+        # Deux pages d'édition d'une app peuvent porter le même nom, une par nature de média
+        # (`Surface.only`) : la nature les départage, dite comme partout (`NATURE_LABELS`).
+        natures = [NATURE_LABELS[v] for v in (surface.only or {}).values() if v in NATURE_LABELS]
+        label = f"{label} · {surface.label}" + (f" ({', '.join(natures).lower()})"
+                                                if natures else '')
+    return {'kind': 'surface' if surface is not None else 'page', 'label': label,
+            'app_label': identity['label'], 'url': url}
+
+
+def interface_changes(row) -> list:
+    """Ce que l'interface `row` (`PageInterface`) change à la disposition que sa page DÉCLARE —
+    ce qu'on juge avant de la partager ou de la valider (`layout_changes`, sans défaut validé :
+    la comparaison est à la déclaration). [] pour une page que plus rien ne nomme."""
+    home = layout_home(row.page)
+    if home is None:
+        return []
+    from wama.common.surfaces import clean_layout
+    surface = home['surface']
+    # Relue contre la page telle qu'elle se DÉCLARE (les briques ajoutées s'y jugent), comparée à
+    # la page qui les porte.
+    try:
+        layout = clean_layout(surface if surface is not None else home['declaration'],
+                              row.layout or {})
+    except ValueError:
+        return []
+    declared = (surface.with_added(layout.get('added') or []) if surface is not None
+                else home['declaration'])
+    return layout_changes(declared, layout)
+
+
+def arrangers_of(page: str) -> list:
+    """Les comptes dont la disposition de la page `page` passe DEVANT son défaut et en DIFFÈRE —
+    pour qui un nouveau défaut validé ne change rien tant qu'ils ne la rétablissent pas. Une
+    disposition qui ne change rien laisse passer le défaut (`kept_or_default`), une qui l'égale
+    (son auteur) n'a rien à adopter : leurs comptes n'en sont pas."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.models import UserAppSetting
+    home = layout_home(page)
+    if home is None:
+        return []
+    ids = (UserAppSetting.objects.filter(app=home['app'], name=home['setting'])
+           .values_list('user_id', flat=True).distinct())
+    return [user for user in get_user_model().objects.filter(pk__in=ids)
+            if changes_to_default(layout_home(page, user))[0]]
 
 
 def _proposal_pending(user, page: str) -> bool:

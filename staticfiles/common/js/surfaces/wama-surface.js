@@ -677,6 +677,8 @@
                 setFrozen: function (on) { layout.setFrozen(on); },
                 reset: resetLayout,
                 palette: config.palette_url,
+                // « Proposer » sa disposition comme interface par défaut de la page (2026-12-06).
+                propose: config.propose || null,
                 layout: function () { return layout; },
                 prepare: prepareBrick,
             });

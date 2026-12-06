@@ -71,20 +71,27 @@ def interface_propose(request):
     """« Proposer comme disposition par défaut » (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
     Fabien : tout compte propose, un administrateur valide) : la disposition que ce compte a donnée
     à la page `page` devient son interface, et sa promotion est demandée
-    (`page_interfaces.propose`). Un formulaire de « Mes pages » ; on y revient, avec ce qui s'est
-    passé."""
+    (`page_interfaces.propose`). Un formulaire de « Mes pages », où l'on revient avec ce qui s'est
+    passé ; ou le bandeau du cadenas de la page (`wama-page-controls.js`), qui demande du JSON
+    (`Accept`) et reste sur la page."""
     from django.contrib import messages
 
     from wama.common.services.page_interfaces import InterfaceRefused, propose
+    as_json = 'application/json' in request.headers.get('Accept', '')
+    said = ("Proposée : les administrateurs sont prévenus. Validée, elle deviendra la disposition "
+            "par défaut de la page.")
     try:
         propose(request.user, request.POST.get('page', ''))
     except InterfaceRefused as exc:
+        if as_json:
+            return JsonResponse({'error': str(exc)}, status=exc.status)
         if exc.status == 404:
             raise Http404(str(exc))
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Proposée : les administrateurs sont prévenus. Validée, elle "
-                                  "deviendra la disposition par défaut de la page.")
+        if as_json:
+            return JsonResponse({'ok': True, 'message': said})
+        messages.success(request, said)
     return redirect('common:my_pages')
 
 
