@@ -659,6 +659,21 @@ MECHANISMS = (
               annexes=('scripts/wama_services.sh', 'scripts/worker_watchdog.sh',
                        'wama/common/tests/tests_service_control.py'),
               depends_on=('external_sources',)),
+    Mechanism('service_jobs', "Contrat LONG d'un service — soumettre, sonder, arrêter",
+              "Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans "
+              "le service d'un autre environnement n'est jamais une requête qui dure. Côté service, "
+              "`JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les "
+              "travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` "
+              "après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle "
+              "la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête "
+              "le travail côté service ; service éteint → demandé à la surveillance, la tâche attend "
+              "(`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et "
+              "résultat en JSON, les fichiers par leur chemin. ⏳ premier occupant : l'exécuteur "
+              "d'`ISOLATION`",
+              'wama/common/services/service_jobs.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+              annexes=('wama/common/tests/tests_service_jobs.py',),
+              depends_on=('service_supervision', 'external_sources', 'process_control')),
     Mechanism('operations', 'Exploitation — relancer, contrôler, depuis WAMA',
               "La page « Exploitation » (`common:operations`, administrateurs) rassemble ce qui fait "
               "TOURNER WAMA et ce qui le CONTRÔLE (2026-11-14, `ROADMAP §31.1`) : les processus à "

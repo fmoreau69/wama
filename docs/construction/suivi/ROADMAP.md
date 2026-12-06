@@ -1165,8 +1165,9 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    `INFRA_WSL_VS_WINDOWS §Plan multi-venv du 2026-11-11`. FLUX 3 en sera le premier occupant.
    🔄 *2026-12-06* : la route des librairies par environnement et la CONSTRUCTION du venv d'un
    environnement sont livrées (`INFRA_WSL_VS_WINDOWS §Route des librairies par environnement` et
-   `§Construction du venv`) ; ⏳ restent le contrat long par jobs, les tests du contrat dans le second
-   venv, l'exécuteur d'`ISOLATION`, puis FLUX 3 et PP-DocLayoutV3 par la route — aucun venv
+   `§Construction du venv`), puis le contrat long d'un service (`§Contrat long d'un service`,
+   `common/services/service_jobs.py`, sans occupant encore) ; ⏳ restent les tests du contrat dans le
+   second venv, l'exécuteur d'`ISOLATION`, puis FLUX 3 et PP-DocLayoutV3 par la route — aucun venv
    secondaire n'existe encore.
    Le GGUF partiel `unsloth/flux-3-image-klein-GGUF` (transformeur BF16 seul) est **désinstallé
    par la route le 2026-11-12** (accord de Fabien ; 10,3 Go libérés, retiré des choix, manifeste

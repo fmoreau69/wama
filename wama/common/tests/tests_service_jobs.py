@@ -1,0 +1,159 @@
+"""Le contrat LONG d'un service (`common/services/service_jobs.py`) : un travail se soumet, se sonde,
+s'arrête par un canal à part — et ce qui arrive au worker (⏹, délai) atteint le service.
+
+Le service est une vraie application FastAPI montée par `JobBoard.mount`, jouée par son client de
+test ; seul le transport du worker (`_request`) y est branché."""
+import threading
+import time
+from unittest import mock
+
+from django.test import SimpleTestCase
+
+from wama.common.services import service_jobs
+from wama.common.services.service_jobs import (CANCELLED, Job, JobBoard, JobFailed, JobLost,
+                                               run_job)
+
+#: Une sonde rapide, et une borne qui transforme toute régression en échec plutôt qu'en attente.
+FAST = {'poll_s': 0.01, 'timeout': 5}
+
+
+class _Stop(Exception):
+    """Ce que lève la progression d'une glu quand l'élément a été arrêté (`LaunchSuperseded`)."""
+
+
+def _wait_for(condition, seconds=3.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+class LongJobContractTest(SimpleTestCase):
+
+    def _service(self, handlers, on_request=None):
+        """Un service qui monte le contrat ; le transport du worker passe par son client de test."""
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        board = JobBoard(handlers)
+        app = FastAPI()
+        board.mount(app)
+        client = TestClient(app)
+
+        def transport(service, method, path, **kwargs):
+            if on_request is not None:
+                on_request(board, method, path)
+            return client.request(method, path, **kwargs)
+        patcher = mock.patch.object(service_jobs, '_request', side_effect=transport)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return board
+
+    def test_a_job_runs_in_the_service_and_its_progress_and_result_reach_the_worker(self):
+        released = threading.Event()
+
+        def generate(payload, job):
+            job.progress(50, 'à mi-chemin')
+            released.wait(5)
+            return {'image': payload['out']}
+        self._service({'generate': generate})
+        seen = []
+
+        def heartbeat(pct, message):
+            seen.append((pct, message))
+            if pct == 50:
+                released.set()
+        result = run_job('flux_service', 'generate', {'out': '/media/x.png'}, heartbeat=heartbeat,
+                         **FAST)
+        self.assertEqual({'image': '/media/x.png'}, result)
+        self.assertIn((50, 'à mi-chemin'), seen)
+
+    def test_a_stop_on_the_worker_side_stops_the_running_job(self):
+        def generate(payload, job):
+            for _ in range(500):
+                job.progress(10)
+                time.sleep(0.01)
+            return 'fini'
+        board = self._service({'generate': generate})
+
+        def heartbeat(pct, message):
+            if pct == 10:
+                raise _Stop()
+        with self.assertRaises(_Stop):
+            run_job('flux_service', 'generate', {}, heartbeat=heartbeat, **FAST)
+        job = next(iter(board._jobs.values()))
+        self.assertTrue(_wait_for(lambda: job.status == CANCELLED), job.status)
+
+    def test_a_deadline_on_the_worker_side_stops_the_job_too(self):
+        def generate(payload, job):
+            for _ in range(500):
+                job.progress(5)
+                time.sleep(0.01)
+        board = self._service({'generate': generate})
+        with self.assertRaises(TimeoutError):
+            run_job('flux_service', 'generate', {}, poll_s=0.01, timeout=0.1)
+        job = next(iter(board._jobs.values()))
+        self.assertTrue(_wait_for(lambda: job.status == CANCELLED), job.status)
+
+    def test_a_failure_in_the_service_is_said_to_the_worker(self):
+        def generate(payload, job):
+            raise ValueError('page illisible')
+        self._service({'generate': generate})
+        with self.assertRaisesRegex(JobFailed, 'page illisible'):
+            run_job('flux_service', 'generate', {}, **FAST)
+
+    def test_a_kind_the_service_does_not_know_fails_at_once(self):
+        self._service({'generate': lambda payload, job: None})
+        with self.assertRaisesRegex(JobFailed, '404'):
+            run_job('flux_service', 'upscale', {}, **FAST)
+
+    def test_a_job_the_service_forgot_is_lost(self):
+        released = threading.Event()
+        self.addCleanup(released.set)
+
+        def generate(payload, job):
+            released.wait(5)
+
+        def forget_on_probe(board, method, path):
+            if method == 'GET':
+                board._jobs.clear()
+        self._service({'generate': generate}, on_request=forget_on_probe)
+        with self.assertRaises(JobLost):
+            run_job('flux_service', 'generate', {}, **FAST)
+
+    def test_a_service_that_is_off_is_asked_for_and_the_task_waits(self):
+        import requests
+
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        with mock.patch.object(service_jobs, '_request', side_effect=requests.ConnectionError()), \
+                mock.patch('wama.common.utils.service_supervision.ask_for_service') as asked:
+            with self.assertRaises(ServiceNotReady):
+                run_job('flux_service', 'generate', {}, **FAST)
+        asked.assert_called_once_with('flux_service')
+
+    def test_a_queued_job_stopped_before_its_turn_never_starts(self):
+        started = []
+        board = JobBoard({'generate': lambda payload, job: started.append(job.id)})
+        job = Job('generate', {})
+        board._jobs[job.id] = job
+        board.cancel(job.id)
+        board.run_one(job)
+        self.assertEqual([], started)
+        self.assertEqual(CANCELLED, job.status)
+
+    def test_jobs_of_a_service_run_one_at_a_time_in_order(self):
+        running, order, overlap = [], [], []
+
+        def generate(payload, job):
+            if running:
+                overlap.append(payload['n'])
+            running.append(payload['n'])
+            time.sleep(0.02)
+            order.append(payload['n'])
+            running.remove(payload['n'])
+        board = JobBoard({'generate': generate})
+        jobs = [board.submit('generate', {'n': n}) for n in range(4)]
+        self.assertTrue(_wait_for(lambda: all(job.status == 'done' for job in jobs)))
+        self.assertEqual([0, 1, 2, 3], order)
+        self.assertEqual([], overlap)
