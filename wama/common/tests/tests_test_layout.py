@@ -27,7 +27,9 @@ def _test_folders():
     for root in ROOTS:
         for path in (base / root).rglob('tests*.py'):
             folder = path.parent
-            if folder.name == 'tests' or any(p in ('migrations', '__pycache__') for p in folder.parts):
+            # `vendor` : du code TIERS installé par la route (2026-12-05 : `olmocrbench/tests.py` de
+            # benchpdf2md, le module qui définit les tests du banc OCR, pas un test de WAMA).
+            if folder.name == 'tests' or any(p in ('migrations', '__pycache__', 'vendor') for p in folder.parts):
                 continue
             rel = folder.relative_to(base)
             if len(rel.parts) > 1 and LABEL_RE.match(rel.parts[1]):

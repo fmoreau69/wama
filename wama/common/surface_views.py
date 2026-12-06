@@ -860,7 +860,8 @@ def surface_save(request, app: str, key: str, pk: int):
         from wama.common.services import process_runs, text_proposals
         process_runs.safely(text_proposals.reconcile, item, value, request.user)
         if changed:
-            propagated = process_runs.safely(_propagate_corrections, found, item, before, value) or 0
+            propagated = process_runs.safely(_propagate_corrections, found, item, before, value,
+                                             request.user) or 0
     stale = []
     if found.reruns:
         # La péremption suit le champ SURVEILLÉ — on la recalcule ici pour la dire à la page.
@@ -882,13 +883,15 @@ def surface_save(request, app: str, key: str, pk: int):
                          'propagated': propagated})
 
 
-def _propagate_corrections(found, item, before, value) -> int:
+def _propagate_corrections(found, item, before, value, user) -> int:
     """Les mots que cet enregistrement a corrigés, PROPOSÉS là où ils reviennent : plus loin dans
     le texte et dans les autres cards du même lot (`text_proposals.propagate`, 2026-12-05 — décision
     de Fabien, idée du concile : une abréviation résolue une fois l'est pour tout le carnet). Un texte
-    seulement ; rien n'est écrit, ce sont des propositions."""
+    seulement ; rien n'est écrit, ce sont des propositions — et seulement sur les cards que `user`
+    peut corriger (`scoping.can_edit`) : un collaborateur d'une seule card n'écrit rien sur les autres."""
     from wama.common.services import text_proposals
     from wama.common.utils.batch_common import batch_elements, batch_of
+    from wama.common.utils.scoping import can_edit
     if not isinstance(before, str) or not isinstance(value, str):
         return 0
     fixes = text_proposals.corrections(before, value)
@@ -896,6 +899,6 @@ def _propagate_corrections(found, item, before, value) -> int:
         return 0
     targets = [(item, value)]
     for other in batch_elements(batch_of(item), type(item)):
-        if other.pk != item.pk and found.concerns(other):
+        if other.pk != item.pk and found.concerns(other) and can_edit(user, other):
             targets.append((other, _value_of(found, other)))
     return text_proposals.propagate(targets, fixes)

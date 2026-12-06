@@ -17,7 +17,7 @@
       "license": "MIT",
       "repository": "https://github.com/ld-lab-pulsia/benchpdf2md",
       "role": "tooling",
-      "summary": "Correcteur du banc OCR fr-bench-pdf2md : les tests unitaires d'une page (présence, absence, ordre, tableau, page non vide) jugés sur le Markdown rendu par un modèle — seul `benchpdf2md/bench_tests/benchmark_tsts.py` est importé, par le protocole `ocr-tests` du banc (`model_manager/services/bench.py`)",
+      "summary": "Correcteur du banc OCR fr-bench-pdf2md : les tests unitaires d'une page (présence, absence, ordre, tableau, page non vide) jugés sur le Markdown rendu par un modèle — seul `benchpdf2md/bench_tests/benchmark_tsts.py` est importé, par le protocole `ocr` du banc (`bench --task ocr`) (`model_manager/services/bench.py`)",
       "version": "ceab1548ac91"
     },
     "install": {

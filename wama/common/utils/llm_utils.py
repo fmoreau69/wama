@@ -1484,6 +1484,8 @@ def judge_readings(
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
     context: str = '',
+    source: str = 'source',
+    unanswered: Optional[list] = None,
 ) -> list:
     """Le JUGE des désaccords entre deux lectures indépendantes d'une même source (2026-12-05,
     décision de Fabien, piste C du concile) : pour chaque proposition `{at, passage, replacement}`
@@ -1495,7 +1497,11 @@ def judge_readings(
     Le modèle ne voit que du TEXTE, jamais la page : il départage deux lectures, il ne relit pas (une
     révision s'ancre sur ce qu'on lui montre, mesuré le 2026-12-04). Les deux versions s'affichent dans
     un ordre qui ALTERNE d'un désaccord à l'autre, pour qu'une préférence de position ne passe pas pour
-    un jugement. Lève `RuntimeError` si aucun appel n'a rendu de réponse."""
+    un jugement. `source` dit ce qui a été lu deux fois, dans les mots de l'app (« page, souvent
+    manuscrite… » pour le Reader). `unanswered` (une liste) reçoit les rangs restés SANS réponse —
+    un lot en échec, un numéro oublié —, que « None » confondrait avec un « ? » du modèle (mesuré le
+    2026-12-06 : 32 appels en échec sur un juge, 1 642 désaccords « indécis » sur 2 008). Lève
+    `RuntimeError` si aucun appel n'a rendu de réponse."""
     verdicts = [None] * len(proposals)
     judged = [rank for rank, p in enumerate(proposals)
               if (p.get('replacement') or '').strip() and (p.get('passage') or '').strip()]
@@ -1515,8 +1521,8 @@ def judge_readings(
                          f"    version 2 : {' '.join(two.split())}")
         messages = with_context([
             {"role": "system", "content": (
-                "Deux lectures INDÉPENDANTES d'une même page (souvent manuscrite, parfois des notes "
-                "abrégées) diffèrent aux endroits numérotés. Tu ne vois pas la page : tu juges laquelle "
+                f"Deux lectures INDÉPENDANTES d'une même {source} diffèrent aux endroits numérotés. "
+                "Tu ne vois pas l'original : tu juges laquelle "
                 "des deux versions est la plus vraisemblable à cet endroit du texte — orthographe, "
                 "sens, accord, sigle ou nom cohérent avec le reste. Une abréviation peut être juste. "
                 "Si aucune ne l'emporte nettement, réponds \"?\". Réponds avec un JSON valide et rien "
@@ -1531,6 +1537,7 @@ def judge_readings(
                                     temperature=temperature, seed=seed, top_p=top_p)
         error = failed or error
         answered = answered or not failed
+        heard = set()
         for pick in data.get('picks') or []:
             if not isinstance(pick, dict):
                 continue
@@ -1539,11 +1546,16 @@ def judge_readings(
             except (TypeError, ValueError):
                 continue
             choice = str(pick.get('pick') or '').strip()
-            if rank not in batch or choice not in ('1', '2'):
+            if rank not in batch:
+                continue
+            heard.add(rank)
+            if choice not in ('1', '2'):
                 continue
             second_shown = (choice == '2')
             # Rang pair : version 1 = le passage ; rang impair : version 1 = le remplacement.
             verdicts[rank] = second_shown if rank % 2 == 0 else not second_shown
+        if unanswered is not None:
+            unanswered.extend(rank for rank in batch if rank not in heard)
     if not answered:
         raise RuntimeError(error or "Aucune réponse exploitable du modèle")
     return verdicts

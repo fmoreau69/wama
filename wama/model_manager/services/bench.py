@@ -1260,7 +1260,19 @@ def score_page(scorer, tests: list, text: str) -> list:
     judged.append(scorer.BaselineTest(pdf=first['pdf'], page=first['page'],
                                       id=f"{first['pdf']}-{OCR_BASELINE}", type=OCR_BASELINE,
                                       category=OCR_BASELINE))
-    return [(test, bool(test.run(text or '')[0])) for test in judged]
+    found = []
+    for test in judged:
+        # Un texte que le correcteur publié refuse de lire (`html_to_markdown` : « binary data
+        # detected », des octets sortis du modèle) ÉCHOUE ses tests : vécu le 2026-12-06, une seule page
+        # de chandra a fait perdre au modèle les 144 de son passage, mesurées en 30 minutes.
+        try:
+            passed = bool(test.run(text or '')[0])
+        except ValueError as error:
+            logger.warning("[bench] %s : texte illisible pour le correcteur (%s) — test échoué",
+                           getattr(test, 'id', '?'), error)
+            passed = False
+        found.append((test, passed))
+    return found
 
 
 def ocr_scores(judged: list) -> dict:

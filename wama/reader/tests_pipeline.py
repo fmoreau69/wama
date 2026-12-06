@@ -243,6 +243,12 @@ class SecondReadingTest(_Cards):
                 self.assertEqual(notices, [n['key'] for n in summary.get('notices') or []])
                 self.assertEqual(JOB_SUCCESS, self._states(card)['second_read'])
         self.assertEqual({'judge:8b'}, set(self.judged), "the card's language model judges")
+        self.judged.clear()
+        card = self._read(second_model='ollama:seer:4b', llm_model='ollama:seer:4b')
+        notices = process_runs.line(card, 'second_read').output_summary.get('notices') or []
+        self.assertEqual(([], ['judge_is_reader'], 1), (self.judged, [n['key'] for n in notices],
+                                                         len(text_proposals.rows(card))),
+                         'a reader never judges its own reading (the guard of `qc.py`)')
 
     def test_what_the_two_readings_read_otherwise_becomes_proposals_and_the_text_stays(self):
         from wama.common.services import text_proposals

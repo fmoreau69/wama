@@ -103,12 +103,14 @@ def pending(value, proposal: dict):
     return None if covered else place
 
 
-def widened(text: str, start: int, end: int, low: int = 0, high=None) -> tuple:
+def widened(text: str, start: int, end: int, low: int = 0, high=None, *, whole: bool = False) -> tuple:
     """`(début, fin)` élargi mot à mot, dans sa ligne, jusqu'à ce que le passage soit le seul de son
     voisinage — « de » ou une virgule ne se retrouveraient pas. Au plus `WIDEN_WORDS` de chaque côté,
-    et jamais au-delà de `low` / `high` : deux propositions voisines ne se marchent pas dessus."""
+    et jamais au-delà de `low` / `high` : deux propositions voisines ne se marchent pas dessus.
+    `whole` : seul dans TOUT le texte — pour des propositions faites sur chaque occurrence d'un même
+    mot (`propagated`), que la plus proche occurrence ne doit pas confondre."""
     high = len(text) if high is None else high
-    near = text[max(0, start - NEAR):end + NEAR]
+    near = text if whole else text[max(0, start - NEAR):end + NEAR]
 
     def alone(a, b):
         pattern = _pattern(text[a:b])
@@ -213,24 +215,81 @@ def applied(text: str, proposals) -> str:
     return text
 
 
+# ── Deux lectures départagées ────────────────────────────────────────────────────────────────────
+
+JUDGE_FAILED, JUDGE_PARTIAL, JUDGE_IS_READER = 'judge_failed', 'judge_partial', 'judge_is_reader'
+
+
+def judged(item, text: str, found: list, *, model: str = '', provider=None, sampling=None,
+           reader_key: str = '', source: str = 'source') -> tuple:
+    """Les désaccords de deux lectures (`changes`) passés au JUGE (2026-12-05, piste C de Fabien,
+    `llm_utils.judge_readings`, mesure `WAMA_QUALITE §0`) : le modèle de langage `model`/`provider`
+    lit chacun dans son contexte, sans l'original, avec le contexte de la card (`card_context`), et
+    dit laquelle des deux lectures est plausible. Ceux où il garde la PREMIÈRE ne sont plus proposés ;
+    les autres le sont, leur raison dit ce qu'il en a pensé. Rend `(propositions, suite du libellé,
+    notes)` — les notes dans la forme des process (`{key, label, icon, title}`).
+
+    Un juge en panne ne fait jamais échouer la relecture : tout est proposé, et une note le dit. Le
+    juge est INDÉPENDANT du second lecteur (`reader_key`, le garde-fou de `common/utils/qc.py`) : un
+    modèle désigné qui EST ce lecteur jugerait sa propre lecture, il n'est pas consulté. Sous « auto »
+    (`model` vide), le modèle n'est connu qu'à l'appel : la règle ne se vérifie pas d'avance."""
+    import logging
+
+    from wama.common.utils.auto_model import same_model_keys
+    from wama.common.utils.card_context import card_context
+    from wama.common.utils.llm_utils import judge_readings, ollama_catalog_key
+    if not found:
+        return found, '', []
+
+    def notice(key, why, label='Désaccords non triés', tail='Tous les désaccords sont proposés, sans avis.'):
+        return [{'key': key, 'label': label, 'icon': 'fa-scale-unbalanced', 'title': f"{why} {tail}"}]
+    if model and provider == 'ollama' and reader_key and ollama_catalog_key(model) in same_model_keys(reader_key):
+        return found, '', notice(JUDGE_IS_READER, "Le modèle de langage de la card est aussi le second "
+                                                  "lecteur : il jugerait sa propre lecture.")
+    unanswered = []
+    try:
+        verdicts = judge_readings(text, found, model=model, provider=provider, context=card_context(item),
+                                  source=source, unanswered=unanswered, **(sampling or {}))
+    except Exception as error:
+        logging.getLogger(__name__).warning("[text_proposals] juge des deux lectures en échec : %s", error)
+        return found, '', notice(JUDGE_FAILED, f"Le modèle de langage n'a pas pu les trier ({error}).")
+    # Un « ? » du modèle et un désaccord resté SANS réponse se disent différemment, et le second a sa
+    # note : mesuré le 2026-12-06, un juge dont un appel sur trois échouait laissait passer en
+    # silence 80 % des désaccords comme « indécis ».
+    missing = set(unanswered)
+    said = {True: 'plus plausible selon le modèle de langage', None: 'le modèle de langage ne l’a pas départagé'}
+    kept = [dict(p, reason=f"{p['reason']} — "
+                           f"{'le modèle de langage n’a pas répondu' if rank in missing else said[verdict]}")
+            for rank, (p, verdict) in enumerate(zip(found, verdicts)) if verdict is not False]
+    dropped = len(found) - len(kept)
+    notes = (notice(JUDGE_PARTIAL, f"Le modèle de langage n'a pas répondu pour {len(missing)} désaccord(s) "
+                                   f"sur {len(found)}.", label='Désaccords en partie non triés',
+                    tail='Ceux-là sont proposés, sans avis.') if missing else [])
+    return kept, (f", {dropped} écarté(s) par le modèle de langage" if dropped else ''), notes
+
+
 # ── Une correction propagée ──────────────────────────────────────────────────────────────────────
 
-#: Une correction ne se propage que si ce qu'elle remplace est assez long pour ne pas être un mot
-#: outil (« de » → « le » ne veut rien dire ailleurs) — ou porte une majuscule ou un chiffre : un
-#: sigle, un nombre, un nom.
+#: Une correction ne se propage que si ce qu'elle remplace porte assez de LETTRES pour ne pas être
+#: un mot outil (« de » → « le », « De » → « Le » en tête de phrase ne veulent rien dire ailleurs) ;
+#: un nombre ne voyage pas non plus (« 12 » corrigé ici n'est pas chaque « 12 » du lot).
 MIN_PROPAGATED_LETTERS = 4
+#: …et si elle remplace PEU de mots : au-delà, c'est une reformulation (une consigne
+#: « raccourcis » acceptée), pas une lecture corrigée — elle ne se répand pas dans le lot.
+MAX_PROPAGATED_WORDS = 3
 
 
-def _propagable(old: str) -> bool:
-    letters = sum(ch.isalpha() for ch in old)
-    return letters >= MIN_PROPAGATED_LETTERS or any(ch.isupper() or ch.isdigit() for ch in old)
+def _propagable(old: str, words_old: int, words_new: int) -> bool:
+    return (sum(ch.isalpha() for ch in old) >= MIN_PROPAGATED_LETTERS
+            and max(words_old, words_new) <= MAX_PROPAGATED_WORDS)
 
 
 def corrections(before: str, after: str) -> list:
     """`[(ancien, nouveau)]` : les mots qu'un enregistrement a REMPLACÉS dans un texte (2026-12-05,
     propagation au lot, décision de Fabien sur l'avis du concile). Mot à mot, sans élargir : ce qui
     se propage est le mot corrigé, pas son voisinage. Un ajout ou un retrait pur n'en est pas une (où
-    le reporter ailleurs ?), ni un écart de casse ou d'espaces, ni un mot outil (`_propagable`)."""
+    le reporter ailleurs ?), ni un écart de casse ou d'espaces, ni un mot outil ou un nombre, ni une
+    reformulation de plus de `MAX_PROPAGATED_WORDS` mots (`_propagable`)."""
     a = [m for m in _TOKEN.finditer(before or '') if not m.group().isspace()]
     b = [m for m in _TOKEN.finditer(after or '') if not m.group().isspace()]
     same = difflib.SequenceMatcher(None, [m.group() for m in a], [m.group() for m in b], autojunk=False)
@@ -242,22 +301,22 @@ def corrections(before: str, after: str) -> list:
         new = (after or '')[b[j1].start():b[j2 - 1].end()]
         if old.lower() == new.lower() or not re.search(r'\w', old) or len(old) > 200:
             continue
-        if _propagable(old) and (old, new) not in found:
+        if _propagable(old, i2 - i1, j2 - j1) and (old, new) not in found:
             found.append((old, new))
     return found
 
 
 def propagated(text: str, fixes, reason: str = '') -> list:
     """Les propositions que les corrections `fixes` `[(ancien, nouveau)]` font sur `text` : une par
-    occurrence de l'ancien mot (mot entier, comme `find`), élargie jusqu'à être seule dans son voisinage
-    pour se retrouver si le texte bouge."""
+    occurrence de l'ancien mot (mot entier, comme `find`), élargie jusqu'à être seule dans TOUT le
+    texte — chacune retrouve SON occurrence quand le texte bouge, jamais celle d'une voisine."""
     found = []
     for old, new in fixes:
         pattern = _pattern(old)
         if pattern is None:
             continue
         for m in pattern.finditer(text or ''):
-            start, end = widened(text, *m.span())
+            start, end = widened(text, *m.span(), whole=True)
             found.append(proposal(start, text[start:end], text[start:m.start()] + new + text[m.end():end],
                                   reason or f"Corrigé ailleurs : « {old} » → « {new} »"))
     return found
@@ -266,16 +325,16 @@ def propagated(text: str, fixes, reason: str = '') -> list:
 def propagate(items_and_texts, fixes) -> int:
     """Propose les corrections `fixes` sur chaque `(élément, texte)` — la card corrigée elle-même
     (le même mot plus loin) et les autres cards de son lot. AJOUTE, sans retirer les propositions
-    ouvertes ; ce que l'utilisateur a déjà ÉCARTÉ là ne revient pas. Rend le nombre de propositions."""
-    from wama.common.models import TextProposal
+    ouvertes ; ce que la card porte déjà — écarté par l'utilisateur, ou proposé par un autre
+    producteur — ne revient pas. Rend le nombre de propositions ajoutées."""
     if not fixes:
         return 0
     total = 0
     for item, text in items_and_texts:
         if not isinstance(text, str) or not text.strip():
             continue
-        refused = set(_lines(item).filter(state=TextProposal.REJECTED).values_list('passage', 'replacement'))
-        offered = [p for p in propagated(text, fixes) if (p['passage'], p['replacement']) not in refused]
+        held = set(_lines(item).values_list('passage', 'replacement'))
+        offered = [p for p in propagated(text, fixes) if (p['passage'], p['replacement']) not in held]
         if offered:
             total += add(item, 'propagation', offered)
     return total

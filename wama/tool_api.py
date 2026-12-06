@@ -1963,16 +1963,18 @@ def get_install_options(user, model_key: str) -> dict:
          "options": [{"kind","ref","file","disk_gb","driver","label","runnable","reason",
                       "vram_estimated_gb","fits"}],
          "disk": {"free_gb", "drive", "margin_gb"},
-         "pulls": {"ref", "disk_gb", "left_gb", "passes"}} — `disk` = free space NOW on the models
-        volume: compare it to `disk_gb` and to any budget the user gave before installing.
+         "pulls": {"ref", "disk_gb", "reclaim_gb", "left_gb", "passes", "refusal"}} — `disk` = free
+        space NOW on the models volume: compare it to `disk_gb` and to any budget the user gave.
         `pulls` (when there is no option to choose — an Ollama proposal, or full weights only): what
-        the installation WILL download and its weight, the very number the disk guard checks;
-        `left_gb` = free space after it, `passes` = whether the guard lets it through (it refuses
-        under `margin_gb`). Never estimate a size yourself: absent `pulls`, the size is unknown.
+        the installation WILL download, by the very path of the install and its disk guard;
+        `reclaim_gb` = what the model it replaces frees, `left_gb` = free space after it, `passes` =
+        the guard's verdict (`refusal`: its words). Never estimate a size yourself: absent `pulls`,
+        the size is unknown.
     """
     from wama.model_manager.models import AIModel
-    from wama.model_manager.services.model_installer import weight_for_spec
-    from wama.model_manager.services.prospector import hub_spec, install_options
+    from wama.model_manager.services.model_installer import (
+        disk_space_guard, install_weight_gb, replaced_model)
+    from wama.model_manager.services.prospector import install_options
 
     refusal = _registry_management_refusal(user)
     if refusal:
@@ -1992,22 +1994,25 @@ def get_install_options(user, model_key: str) -> dict:
                          for o in (res.get('options') or [])],
              **_models_disk()}
     if not found['options']:
-        # Sans option, l'installation tire le descripteur d'ORIGINE : son poids, celui que la garde
-        # de disque relira (`weight_for_spec`). Le 2026-12-05 (qwen4, Ollama), la réponse ne portait
-        # que l'espace libre — l'assistant a INVENTÉ « ~20 Go » pour un modèle de 34,4 Go que la garde
-        # aurait refusé (43,3 Go libres, marge de 10 Go).
-        spec = hub_spec(dict((cand.extra_info or {}).get('prospect') or {}))
+        # Sans option, ce que l'installation tirera : le poids et le verdict de LA garde d'espace,
+        # par le chemin même de `request_install` (`install_weight_gb`, remplacement compris —
+        # `replaced_model`). Le 2026-12-05 (qwen4, Ollama), la réponse ne portait que l'espace
+        # libre — l'assistant a INVENTÉ « ~20 Go » pour 34,4 Go que la garde aurait refusés.
         try:
-            weight = weight_for_spec(spec)
+            weight = install_weight_gb(cand)
+            replaces, reclaim_gb = replaced_model(cand)
         except Exception:
-            logger.debug('[tool_api] poids de %s illisible', spec, exc_info=True)
-            weight = None
+            logger.debug('[tool_api] poids de %s illisible', cand.model_key, exc_info=True)
+            weight, replaces, reclaim_gb = None, None, 0.0
         if weight is not None:
             disk = found.get('disk') or {}
-            left = round(float(disk['free_gb']) - float(weight), 1) if disk else None
-            found['pulls'] = {'ref': spec.get('ref', ''), 'disk_gb': round(float(weight), 1),
-                              'left_gb': left,
-                              'passes': None if left is None else left >= float(disk['margin_gb'])}
+            guard = disk_space_guard(cand.name, reclaim_gb=reclaim_gb, needed_gb=weight)
+            found['pulls'] = {
+                'ref': cand.name, 'disk_gb': round(float(weight), 1),
+                'reclaim_gb': round(float(reclaim_gb or 0), 1),
+                'left_gb': (round(float(disk['free_gb']) + float(reclaim_gb or 0) - float(weight), 1)
+                            if disk else None),
+                'passes': guard is None, **({'refusal': guard.get('error')} if guard else {})}
     return found
 
 
@@ -5147,8 +5152,11 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
     List the changes PROPOSED on the text of one of the user's items (a transcription, a document
     read by the Reader, a description), passage by passage, and the state of the last request.
 
-    They come from the coherence check, from a second reading, or from `request_text_changes`. A
-    proposal without a replacement only flags a doubtful passage: the user corrects it.
+    They come from the coherence check, from a second reading (sorted by the item's language model:
+    what it keeps from the first reading is not proposed), from `request_text_changes`, or from a
+    correction saved elsewhere — on this item or on another item of its batch — proposed where the
+    same word comes back. A proposal without a replacement only flags a doubtful passage: the user
+    corrects it.
 
     Args:
         app: app id the item belongs to (transcriber, reader, describer…).
@@ -5191,7 +5199,9 @@ def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> 
         reject: ids of the proposals to set aside.
 
     Returns:
-        {"accepted": [ids], "rejected": count, "app", "id"} or {"error"}
+        {"accepted": [ids], "rejected": count, "app", "id", "propagated": count} or {"error"} —
+        `propagated`: proposals the accepted corrections made where the same word comes back (this
+        text and the other items of its batch); say it to the user, nothing was written there.
     """
     from wama.common.services import text_proposals
     from wama.common.surfaces import surfaces_of
@@ -5204,7 +5214,7 @@ def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> 
         return _signed_in_refusal(user, "Décision") or {'error': "Indiquer les propositions à accepter ou à écarter."}
     if refusal := _refus_app(user, app):
         return refusal
-    done, rejected = [], 0
+    done, rejected, propagated = [], 0, 0
     if wanted:
         failure, page = _text_page(user, app, pk, 'Lecture du texte', 'surface_data', method='get')
         if failure:
@@ -5213,17 +5223,19 @@ def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> 
         value, done = text_proposals.accept(found.model_class().objects.get(pk=pk), page['value'], wanted)
         if not done:
             return {'error': "Aucune de ces propositions ne s'applique encore au texte."}
-        failure, _saved = _text_page(user, app, pk, 'Enregistrement', 'surface_save',
-                                     data={'value': value, 'base': page.get('token')})
+        failure, saved = _text_page(user, app, pk, 'Enregistrement', 'surface_save',
+                                    data={'value': value, 'base': page.get('token')})
         if failure:
             return failure
+        propagated = (saved or {}).get('propagated') or 0
     if refused:
         failure, payload = _text_page(user, app, pk, 'Refus', 'surface_proposals',
                                       data={'action': 'reject', 'ids': refused})
         if failure:
             return failure
         rejected = payload.get('changed') or 0
-    return {'accepted': sorted(done), 'rejected': rejected, 'app': app, 'id': pk}
+    return {'accepted': sorted(done), 'rejected': rejected, 'app': app, 'id': pk,
+            'propagated': propagated}
 
 
 @tool_effect(WRITE)

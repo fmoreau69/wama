@@ -463,7 +463,7 @@ class OcrTestsBenchTest(TestCase):
         self.assertEqual(('note_1.pdf', 'Bonjour'), (entry['tests'][0]['pdf_name'], entry['tests'][0]['text']),
                          'a test line carries the fields of its page, as the published scorer receives it')
 
-    def test_a_reference_declares_the_categories_it_keeps(self):
+    def test_a_reference_keeps_only_the_groups_it_names(self):
         from wama.model_manager.services.bench import read_ocr_reference
         self._page('handwritten_text', 'a', [{'type': 'present', 'text': 'x'}])
         self._page('charts', 'b', [{'type': 'present', 'text': 'y'}])
@@ -471,6 +471,26 @@ class OcrTestsBenchTest(TestCase):
         with open(reference, 'w', encoding='utf-8') as f:
             json.dump({'name': 'hw', 'format': 'olmocr_tests', 'root': '.', 'groups': ['handwritten_text']}, f)
         self.assertEqual(['handwritten_text'], [e['group'] for e in read_ocr_reference(reference)['entries']])
+
+    def test_a_text_the_scorer_cannot_read_fails_its_tests_and_never_the_run(self):
+        """A model that writes bytes the published scorer refuses (`html_to_markdown` : « binary data
+        detected ») fails that page's tests ; the other pages keep their score (vécu le 2026-12-06)."""
+        from types import SimpleNamespace
+
+        from wama.model_manager.services.bench import score_page
+
+        class Test:
+            def __init__(self, **row):
+                self.id = row.get('id', 'baseline')
+
+            def run(self, text):
+                if '\x00' in text:
+                    raise ValueError('Invalid input: binary data detected')
+                return ('lu' in text, '')
+        scorer = SimpleNamespace(load_single_test=lambda row: Test(**row), BaselineTest=Test)
+        tests = [{'pdf': 'p.pdf', 'page': 0, 'id': 'p-0'}]
+        self.assertEqual([True, True], [ok for _t, ok in score_page(scorer, tests, 'texte lu')])
+        self.assertEqual([False, False], [ok for _t, ok in score_page(scorer, tests, 'lu \x00\x01')])
 
     def test_the_published_scorer_judges_the_text_the_reader_keeps(self):
         scorer = _scorer_or_none()

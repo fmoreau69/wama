@@ -6409,7 +6409,9 @@ OCR (`HF_TASKS`, les modèles qui voient venant de la bibliothèque Ollama). Et 
 `text-generation` / `llm` pour un modèle qui voit.
 **Cause de la taille inventée, réparée** : `get_install_options` ne rendait que l'espace libre et la
 marge. Il rend désormais `pulls` quand il n'y a rien à choisir — ce que l'installation tirera, son
-poids (celui que la garde relira, `weight_for_spec`), l'espace restant et le verdict de la garde
-(`tests_install_recommendation`, contre-épreuve faite). ⏳ Restent, à décider : les étiquettes
+poids, l'espace restant et le verdict de la garde, par le chemin même de `request_install`
+(`install_weight_gb`, `replaced_model`, `disk_space_guard` — l'espace d'un modèle remplacé compte ;
+corrigé le 2026-12-06 à la revérification : la première version relisait le descripteur et rejouait
+la marge à côté de la garde) (`tests_install_recommendation`, contre-épreuve faite). ⏳ Restent, à décider : les étiquettes
 Ollama en options d'installation (avec poids et « tourne ici ») ; les dépôts GGUF + projecteur pour
 un modèle qui voit hors OCR.

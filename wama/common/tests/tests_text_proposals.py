@@ -153,6 +153,31 @@ class ReviewTest(SimpleTestCase):
         with mock.patch.object(llm_utils, 'llm_chat', return_value=(None, 'panne')), self.assertRaises(RuntimeError):
             llm_utils.judge_readings(text, found)
 
+    def test_a_batch_left_unanswered_is_said_and_never_hidden_among_the_undecided(self):
+        """More disagreements than one call judges : the second call fails. Those it left without an
+        answer are proposed, said as such, and the notes say how many — a « ? » is not a silence."""
+        text = ' '.join(f'mot{i:02d}' for i in range(30))
+        found = [tp.proposal(text.index(f'mot{i:02d}'), f'mot{i:02d}', f'mut{i:02d}') for i in range(30)]
+        calls = []
+
+        def answer(messages, **call):
+            calls.append(1)
+            if len(calls) > 1:
+                return None, 'panne'
+            return json.dumps({'picks': [{'i': i, 'pick': '?'} for i in range(llm_utils.JUDGE_BATCH)]}), None
+        unanswered = []
+        with mock.patch.object(llm_utils, 'llm_chat', side_effect=answer):
+            self.assertEqual([None] * 30, llm_utils.judge_readings(text, found, unanswered=unanswered))
+        self.assertEqual(list(range(llm_utils.JUDGE_BATCH, 30)), unanswered)
+        calls.clear()
+        with mock.patch.object(llm_utils, 'llm_chat', side_effect=answer), \
+                mock.patch('wama.common.utils.card_context.card_context', return_value=''):
+            kept, _label, notes = tp.judged(None, text, found, model='judge:8b', provider='ollama')
+        silent = 30 - llm_utils.JUDGE_BATCH
+        self.assertEqual((30, [tp.JUDGE_PARTIAL], silent),
+                         (len(kept), [n['key'] for n in notes], sum('pas répondu' in p['reason'] for p in kept)))
+        self.assertIn(f'{silent} désaccord(s) sur 30', notes[0]['title'])
+
 
 class StoredProposalsTest(TestCase):
 
@@ -258,24 +283,33 @@ class StoredProposalsTest(TestCase):
         """Batch propagation (2026-12-05) : the corrected word is PROPOSED further on in the text and on
         the other cards of the batch — never written, never back once refused, never a tool word."""
         from wama.describer.models import BatchDescription, BatchDescriptionItem, Description
-        lot = BatchDescription.objects.create(user=self.owner, total=2)
-        sister = Description.objects.create(user=self.owner, status='SUCCESS', result_text='Le mot fautif revient ici.')
-        for row, card in enumerate((self.item, sister)):
+        lot = BatchDescription.objects.create(user=self.owner, total=3)
+        far = 'Le mot fautif revient ici. ' + 'Une ligne sans rapport. ' * 30 + 'Le mot fautif revient là.'
+        sister = Description.objects.create(user=self.owner, status='SUCCESS', result_text=far)
+        stranger = Description.objects.create(user=self.other, status='SUCCESS', result_text=far)
+        for row, card in enumerate((self.item, sister, stranger)):
             BatchDescriptionItem.objects.create(batch=lot, description=card, row_index=row)
-        text = 'Un mot fautif, un mot douteux. Encore fautif.'
-        Description.objects.filter(pk=self.item.pk).update(result_text=text)
-        saved = self._save(text.replace('fautif', 'juste', 1))
+        saved = self._save(self.item.result_text.replace('fautif', 'juste'))
         self.assertEqual((200, 2), (saved.status_code, saved.json()['propagated']))
-        for card, written in ((self.item, text.replace('fautif', 'juste', 1)), (sister, 'Le mot fautif revient ici.')):
-            card.refresh_from_db()
-            self.assertEqual(written, card.result_text, 'a proposal, nothing written')
-            (only,) = [r for r in tp.rows(card) if r['source'] == 'propagation']
-            self.assertEqual(('fautif', 'juste'), (only['passage'], only['replacement']))
-        tp.reject(sister, [r['id'] for r in tp.rows(sister)])
-        self.assertEqual(0, tp.propagate([(sister, sister.result_text)], [('fautif', 'juste')]), 'refused stays away')
+        sister.refresh_from_db()
+        self.assertEqual(far, sister.result_text, 'a proposal, nothing written')
+        rows = [r for r in tp.rows(sister) if r['source'] == 'propagation']
+        self.assertEqual(far.replace('fautif', 'juste'), tp.applied(far, rows))
+        for row in rows:          # each finds ITS occurrence back, never its neighbour's (> NEAR apart)
+            self.assertEqual(1, len(list(tp._pattern(row['passage']).finditer(far))), row['passage'])
+        self.assertEqual([], tp.rows(stranger), "never on a card the author may not correct")
+        tp.reject(sister, [rows[0]['id']])
+        self.assertEqual(0, tp.propagate([(sister, far)], [('fautif', 'juste')]), 'nothing comes back twice')
+        tp.add(stranger, 'second_reading', tp.propagated(far, [('fautif', 'juste')]))
+        self.assertEqual(0, tp.propagate([(stranger, far)], [('fautif', 'juste')]),
+                         'what another producer already proposes is not doubled')
         self.assertEqual([('fautif', 'juste')], tp.corrections('il est fautif ici', 'il est juste ici'))
-        self.assertEqual([], tp.corrections('il va de soi', 'il va le soi'), 'a tool word does not travel')
-        self.assertEqual([('12', '21')], tp.corrections('page 12', 'page 21'), 'a short number does')
+        for before, after, why in (('il va de soi', 'il va le soi', 'a tool word'),
+                                   ('De là, rien.', 'Le là, rien.', 'a tool word with a capital'),
+                                   ('page 12', 'page 21', 'a number'),
+                                   ('les mots longs restent ici', 'des phrases entières sont réécrites ailleurs',
+                                    'a rewording')):
+            self.assertEqual([], tp.corrections(before, after), f'{why} does not travel')
 
     def test_a_deleted_card_takes_its_proposals_with_it(self):
         from wama.common.models import TextProposal

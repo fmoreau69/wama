@@ -559,9 +559,15 @@ main ou en acceptant une proposition — propose ce remplacement plus loin dans 
 les autres cards du même lot (source `propagation`, « Corrigé ailleurs » ; `text_proposals.propagate`,
 appelé à l'enregistrement par `surface_views`). Rien n'est écrit et aucun lexique n'est gardé : la
 correction vit dans les propositions qu'elle a faites. Ne se propagent ni un ajout ou un retrait
-(où le reporter ?), ni un écart de casse, ni un mot outil (moins de quatre lettres, sans majuscule
-ni chiffre : « de » → « le » ne veut rien dire ailleurs) ; une proposition écartée sur une card n'y
-revient pas. Texte simple seulement : les segments datés (le transcriber) n'en reçoivent pas encore.
+(où le reporter ?), ni un écart de casse, ni un mot outil ou un nombre (moins de quatre lettres :
+« de » → « le », « De » → « Le », « 12 » → « 21 » ne veulent rien dire ailleurs), ni une
+reformulation de plus de trois mots (une consigne « raccourcis » acceptée n'est pas une lecture
+corrigée) ; ce qu'une card porte déjà — écarté, ou proposé par un autre producteur — n'y revient
+pas. Seules les cards que l'auteur de la correction peut corriger en reçoivent (`scoping.can_edit`).
+Chaque proposition propagée s'élargit jusqu'à être seule dans tout le texte, pour retrouver SON
+occurrence quand le texte bouge. Texte simple seulement : les segments datés (le transcriber) n'en
+reçoivent pas encore. *(Bornes posées le 2026-12-06 à la revérification : droits, nombres,
+reformulations, doublons d'un autre producteur, occurrences éloignées confondues.)*
 
 ### 8.5 Protocole de mesure (cas de test à 4 fichiers)
 

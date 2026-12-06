@@ -566,6 +566,24 @@ pas des décisions de Fabien.
   point dans le texte attendu : 49 des 142 presque lus de LightOnOCR. ⚠ Approximation, pas une
   annotation humaine : « presque lu » dit quelques lettres fausses, pas qu'un contexte les corrige
   (un nom propre, un nombre ne se devinent pas).
+  **Le banc ENTIER, échantillonné** (2026-12-05 → 06, `--limit 144` : un échantillon régulier et
+  reproductible, `bench._sampled` ; 475 tests hors « page non vide », toutes catégories) :
+
+  | modèle | ensemble | manuscrit | tableaux longs | petit texte | graphiques | s/page |
+  |---|---|---|---|---|---|---|
+  | LightOnOCR-3-4B (Albert) | **0,566** | 0,429 | 0,708 | 0,680 | 0,211 | 11,2 |
+  | LightOnOCR-3-4B Q8_0 (Ollama, local) | 0,554 | 0,429 | **0,725** | 0,647 | 0,169 | 14,8 |
+  | ministral-3-8b (Albert) | 0,318 | 0,071 | 0,275 | 0,373 | 0,352 | 9,1 |
+  | GLM-OCR (Ollama) | 0,291 | 0,000 | 0,142 | 0,418 | 0,183 | 9,0 |
+  | PaddleOCR-VL-1.6 (Ollama) | 0,179 | 0,000 | 0,000 | 0,261 | 0,352 | 6,3 |
+  | docTR (Reader) | 0,112 | 0,000 | 0,000 | 0,092 | **0,380** | 12,5 |
+
+  LightOnOCR reste devant hors du manuscrit aussi ; les graphiques sont l'exception (docTR,
+  ministral, Paddle devant). Pages en échec, comptées en échec : ministral 1 (boucle), GLM 1,
+  Paddle 7, LightOnOCR local 1. ⚠ chandra : son passage a été perdu en entier sur UNE page dont le texte
+  contenait des octets que le correcteur publié refuse — la page échoue désormais ses tests sans
+  emporter les autres (`bench.score_page`, 2026-12-06), mesure relancée. gemma-4-31b (Albert) : en
+  cours.
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,
@@ -594,7 +612,18 @@ pas des décisions de Fabien.
   moins de propositions à lire. ⚠ « Utile » = fait passer un test du banc : une borne basse, les tests
   ne couvrent pas chaque mot. Les indécis restent proposés : `judge_readings` rend aussi « indécis »
   pour un lot de désaccords auquel le modèle n'a pas répondu, et les écarter cacherait tout en
-  silence (coût mesuré : 0,492 au lieu de 0,494). deepseek-v4-flash en juge : mesure en cours.
+  silence (coût mesuré : 0,492 au lieu de 0,494). **deepseek-v4-flash en juge** (même dossier, par
+  Albert, 82 min) : 32 appels sans réponse, **1 642 désaccords sur 2 008 restés sans avis** ; ses seuls
+  « oui » font 0,476, et avec les indécis 0,406 — sous la première lecture seule. Le juge n'est donc
+  pas interchangeable : gemma-4-31b tranche, deepseek se tait.
+  Revérifié le 2026-12-06 : le juge vit au commun (`text_proposals.judged`, le Reader n'en donne que
+  ses mots et son modèle), reçoit le contexte de la card (`card_context`), et n'est pas consulté
+  quand le modèle de langage désigné EST le second lecteur (`judge_is_reader` — le garde-fou de
+  `qc.py`) ; un désaccord resté SANS réponse se dit comme tel, et la relecture porte une note
+  (`judge_partial`) — c'est ce que la mesure de deepseek a montré : sans elle, 80 % des désaccords
+  passaient en silence pour « indécis ». ⚠ Ces chiffres viennent de scripts de session (les deux lectures gardées, puis jugées) :
+  le banc du dépôt ne sait pas encore rejouer « deux lecteurs + juge » (`bench.keep_texts` n'a pas
+  d'appelant) — ⏳ à lui donner avant de remesurer.
   **La propagation au lot** — `text_proposals.propagate`, `TRANSCRIBER_CORRECTION §8.6`.
 
 ✅ **MARCHE 1 LIVRÉE (2026-11-12, feu vert de Fabien) — le sélecteur borne l'inconnu.**
