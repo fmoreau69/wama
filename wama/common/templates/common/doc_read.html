@@ -71,6 +71,7 @@
   </div>
   {% if is_admin %}<p class="wama-doc-meta mb-3"><code>{{ doc.path }}</code> · lecture seule</p>{% endif %}
 
-  <article class="wama-doc-body">{{ rendu.html|safe }}</article>
+  {# « Écouter » à chaque titre (`data-wama-listen`, la voix commune) : une section se lit d'un clic. #}
+  <article class="wama-doc-body" data-wama-listen="sections">{{ rendu.html|safe }}</article>
 </div>
 {% endblock %}

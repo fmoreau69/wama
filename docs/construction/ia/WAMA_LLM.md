@@ -500,7 +500,38 @@ départ, tout ce qu'on lui a confié est dit ; s'il parle encore, la reprise par
 qu'il avait reçue en silence — quitte à en redire, jamais à en sauter. L'en-tête WAV est désormais
 commun à la dictée et à la voix (`WamaApp.Speech.wavBytes`). Tenu par
 `tests_assistant_voice_js.VoiceSurvivesAPageChangeTest` (V8) et
-`tests_assistant_job_progress.ChatContinuesTheVoiceTest` ; ⏳ pas encore joué au navigateur.
+`tests_assistant_job_progress.ChatContinuesTheVoiceTest`.
+**Joué au navigateur le 2026-12-06 par Fabien** : la voix continue, mais « une 2ème voix démarre et se
+superpose à la 1ère », et le volume doit rester constant. Deux causes, mesurées dans TalkingHead
+(`talkinghead.mjs:3272`, `:3606-3607`) : un son gardé rejoué ENTIER passait par la file de l'avatar,
+qui rend la main tout de suite, et la phrase suivante, reçue en flux, démarrait par-dessus ; et le
+lecteur en flux de TalkingHead sort par DEUX chemins (gain du flux + analyseur → gain de la parole),
+deux fois plus fort qu'un son entier ou que la voix sans avatar. Réparé : un son gardé se rejoue EN
+FLUX, par le lecteur des phrases en direct (`replayKept` — WAV PCM 16 bits relu, sinon rejoué entier
+comme avant) ; une phrase en flux qui suit un son entier confié à l'avatar attend qu'il se taise ;
+`streamStart(..., gain: 0)` ne laisse que le chemin de la parole. Et la reprise part de l'ENDROIT où
+la phrase a été coupée (durée jouée notée au départ, `offset`), reculé jusqu'au silence le plus proche
+dans les 0,6 s qui précèdent — redire un mot plutôt qu'en couper un. Tenu par les mêmes tests (V8 :
+`test_a_kept_sound_resumes_through_the_live_player_from_the_quiet_point`,
+`test_a_stream_after_the_avatar_queue_waits_for_its_silence`, `test_leaving_keeps_where_the_cut_sentence_was`,
+`AvatarStreamTest.test_a_streamed_voice_takes_a_single_path_to_the_speaker` — contre-épreuves
+faites). ⏳ rejouer au navigateur ; ⚠ avec l'avatar, sa voix en flux sort désormais à moitié moins fort
+qu'avant (le niveau de tous les autres sons).
+
+✅ **« Écouter » : un geste, des lectures DÉCLARÉES par les pages (2026-12-05/06, Fabien : « un 2ᵉ clic
+stoppe la lecture du paragraphe, et un nouveau clic relance la lecture » ; puis « dans toute la doc, il
+n'y a aucun bouton de lecture audio »).** Tout bouton de lecture passe par `bindListenButton` (lu même en
+muet ; pendant SA lecture il l'arrête, un nouveau clic relance du début ; une autre lecture est
+remplacée) : sous un message de l'assistant, sur une face texte de l'aperçu commun. Une page n'écrit
+plus ses boutons, elle DÉCLARE ce qui se lit : `data-wama-listen="sections"` pose un bouton à chaque
+titre (h1–h3, `data-wama-listen-levels`), qui lit SA section — le lecteur de la doc (`doc_read.html`) ;
+`data-wama-listen="text"` un bouton dans le premier titre, qui lit tout l'élément — les onglets « Aide »
+et « À propos » des apps (chargés à l'ouverture : `wama-app-base.js` appelle `bindDeclaredListening`
+sur le fragment). Ce qui ne se dit pas est écarté : blocs de code, tableaux, et tout ce qui porte
+`data-wama-listen-skip` (les puces techniques de l'« À propos ») ; chaque bloc devient une phrase, pour
+le découpage de la voix. Tenu par `tests_assistant_voice_js.ListenButtonTest` et
+`DeclaredListeningTest` (V8, contre-épreuves faites), et par les pages servies (`tests_docs_catalog`,
+`tests_app_about`). ⏳ pas encore joué au navigateur.
 
 #### 1bis. Latence du tour web — MESURÉE le 2026-09-22, **4 leviers sur 5 câblés** (5 le 26/09)
 

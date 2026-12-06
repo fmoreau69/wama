@@ -1805,6 +1805,8 @@ MECHANISMS = (
               # + le 2026-12-01 au soir (`WAMA_HARNESS §9` chantier 2) : l'ACCORD — une action
               # MARQUÉE (`tool_effect(approval=…)`) ou dite « à confirmer » par son outil est
               # GARDÉE par la boucle (`pending_actions`) jusqu'au « oui » de l'utilisateur.
+              # + le 2026-12-06 : « Écouter » DÉCLARÉ par une page (`data-wama-listen`, la voix
+              # commune pose les boutons) — la doc par section, l'aide et l'« À propos » des apps.
               annexes=('wama/common/services/assistant_commands.py',
                        'wama/common/services/pending_actions.py',
                        'wama/common/services/page_errors.py',

@@ -1,7 +1,7 @@
 {% comment %}L'onglet « AIDE » d'une app (`common.views.app_help`, 2026-11-02, `common/app_about.py`) : les
 gestes COMMUNS — mêmes boutons, même file, même volet partout (AGENTS.md principe 2) —, ceux que
 les capacités déclarées au catalogue ajoutent, puis l'aide PROPRE que l'app déclare.{% endcomment %}
-<div class="info-card">
+<div class="info-card" data-wama-listen="text">
     <h3><i class="fas fa-question-circle me-2"></i>Aide</h3>
     {% if help.items %}
     <h5 class="mt-3">Propre à {{ help.label }}</h5>

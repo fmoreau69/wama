@@ -32,7 +32,7 @@ thème seuls (`tests_theme`) ; la couleur de l'app vient de sa déclaration.{% e
   .wama-about-section-title { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase;
                               color: var(--wama-text-secondary); margin: 0 0 .5rem; }
 </style>
-<div class="info-card wama-about" data-about-app="{{ about.app }}">
+<div class="info-card wama-about" data-about-app="{{ about.app }}" data-wama-listen="text">
     <div class="wama-about-head">
         <div class="wama-about-icon"{% if about.color %} style="color:{{ about.color }};"{% endif %}><i class="{{ about.icon }}"></i></div>
         <div>
@@ -63,7 +63,8 @@ thème seuls (`tests_theme`) ; la couleur de l'app vient de sa déclaration.{% e
     </div>
     {% endif %}
 
-    <div>
+    {# « Écouter » lit la présentation et ce qu'elle fait ; les puces techniques ne se disent pas. #}
+    <div data-wama-listen-skip>
         <p class="wama-about-section-title">En bref</p>
         <dl class="wama-about-facts">
             {% if about.engines %}
@@ -102,7 +103,7 @@ thème seuls (`tests_theme`) ; la couleur de l'app vient de sa déclaration.{% e
     </div>
 
     {% if about.links %}
-    <div class="d-flex flex-wrap gap-2">
+    <div class="d-flex flex-wrap gap-2" data-wama-listen-skip>
         {% for link in about.links %}<a class="btn btn-sm btn-outline-emphasis" href="{{ link.url }}"><i class="fas fa-arrow-up-right-from-square me-1"></i>{{ link.label }}</a>{% endfor %}
     </div>
     {% endif %}

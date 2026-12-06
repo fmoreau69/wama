@@ -338,8 +338,14 @@ export function streamPlayer(response, rate, text, lang) {
     async start() {
       if (!isReady()) { player.ended = true; fire('error'); return; }
       try {
+        // `gain: 0` — UN SEUL chemin vers le haut-parleur (2026-12-06, Fabien : « attention que le
+        // volume ne fluctue pas »). TalkingHead branche son lecteur en flux à DEUX endroits : sur le
+        // gain du flux, et sur l'analyseur (pour les lèvres), qui laisse passer le son vers le gain de
+        // la parole ; les deux s'additionnent — une phrase en flux sortait deux fois plus fort qu'un
+        // son entier (`speak`) ou que la voix sans avatar. Gain du flux à zéro : il reste le chemin
+        // de la parole, celui de tous les autres sons.
         await head.streamStart({ sampleRate: rate, lipsyncLang: visemeLanguage(lang),
-                                 lipsyncType: 'words', waitForAudioChunks: true },
+                                 lipsyncType: 'words', waitForAudioChunks: true, gain: 0 },
                                null, () => finish());
       } catch (e) {
         console.error('[WamaAvatar] flux refusé', e);

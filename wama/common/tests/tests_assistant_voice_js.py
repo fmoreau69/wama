@@ -535,9 +535,9 @@ class Pcm16ReadingTest(SimpleTestCase):
 
 
 FAKE_STREAM_HEAD = r"""
-var calls = [];
+var calls = [], startOptions = null;
 TalkingHead.prototype.streamStart = function (opt, onStart, onEnd) {
-  calls.push(['start', opt.sampleRate, opt.lipsyncType]); this.onEnd = onEnd; this.isStreaming = true;
+  calls.push(['start', opt.sampleRate, opt.lipsyncType]); startOptions = opt; this.onEnd = onEnd; this.isStreaming = true;
   return Promise.resolve(); };
 TalkingHead.prototype.streamAudio = function (r) {
   this.isSpeaking = true;
@@ -584,6 +584,14 @@ class AvatarStreamTest(SimpleTestCase):
         self.assertEqual(0, calls[2][2], "les morceaux suivants n'en portent plus")
         self.assertEqual(['end'], calls[-1])
         self.assertEqual(1, ended)
+
+    def test_a_streamed_voice_takes_a_single_path_to_the_speaker(self):
+        """TalkingHead envoie le flux par le gain du flux ET par l'analyseur (vers le gain de la
+        parole) : sans `gain: 0`, une phrase en flux sortait deux fois plus fort qu'un son entier
+        (Fabien, 2026-12-06 : « attention que le volume ne fluctue pas »)."""
+        ctx = self._ctx()
+        self._play(ctx, 1.0)
+        self.assertEqual(0, ctx.eval("startOptions.gain"))
 
     def test_the_speaking_rate_learns_from_what_was_really_said(self):
         """Un débit faux de départ fait dériver les lèvres ; le morceau suivant se cale sur la voix."""
@@ -856,6 +864,98 @@ class ListenButtonTest(SimpleTestCase):
         ctx.eval("b.listeners.click(); a.isConnected = false; b.listeners.click();")
         ctx.eval("a.title = 'retiré'; b.listeners.click();")
         self.assertEqual('retiré', ctx.eval("a.title"), "un bouton retiré de la page ne s'écoute plus")
+
+
+class DeclaredListeningTest(SimpleTestCase):
+    """« Écouter » DÉCLARÉ par la page (`data-wama-listen`, 2026-12-06 — Fabien : « dans toute la
+    doc, il n'y a aucun bouton de lecture audio »). Un faux DOM minimal : des éléments, du texte,
+    les sélecteurs que la brique emploie."""
+
+    DOM = r"""
+        function Node(tag, attrs, kids) {
+          var el = { nodeType: 1, tagName: tag.toUpperCase(), attrs: attrs || {}, childNodes: [],
+                     isConnected: true, listeners: {} };
+          el.getAttribute = function (n) { return n in el.attrs ? el.attrs[n] : null; };
+          el.setAttribute = function (n, v) { el.attrs[n] = String(v); };
+          el.addEventListener = function (n, fn) { el.listeners[n] = fn; };
+          el.appendChild = function (c) { c.parent = el; el.childNodes.push(c); return c; };
+          el.matches = function (sel) {
+            return sel.split(',').some(function (s) {
+              s = s.trim();
+              return s.charAt(0) === '[' ? (s.slice(1, -1) in el.attrs) : s.toUpperCase() === el.tagName;
+            });
+          };
+          el.querySelectorAll = function (sel) {
+            var out = [];
+            (function walk(n) { n.childNodes.forEach(function (c) {
+              if (c.nodeType === 1) { if (c.matches(sel)) out.push(c); walk(c); } }); })(el);
+            return out;
+          };
+          el.querySelector = function (sel) { return el.querySelectorAll(sel)[0] || null; };
+          Object.defineProperty(el, 'nextElementSibling', { get: function () {
+            if (!el.parent) return null;
+            var sib = el.parent.childNodes.filter(function (c) { return c.nodeType === 1; });
+            return sib[sib.indexOf(el) + 1] || null; } });
+          Object.defineProperty(el, 'innerHTML', { set: function () {}, get: function () { return ''; } });
+          (kids || []).forEach(function (k) {
+            el.appendChild(typeof k === 'string' ? { nodeType: 3, nodeValue: k } : k);
+          });
+          return el;
+        }
+        document.createElement = function (tag) { return Node(tag); };
+        var doc = Node('article', { 'data-wama-listen': 'sections' }, [
+          Node('h1', {}, ['Le titre']), Node('p', {}, ['Une introduction.']),
+          Node('h2', {}, ['Partie A']), Node('p', {}, ['Le texte de A']),
+          Node('ul', {}, [Node('li', {}, ['un']), Node('li', {}, ['deux'])]),
+          Node('pre', {}, ['du code à ne pas dire']), Node('table', {}, [Node('tr', {}, ['cellule'])]),
+          Node('h3', {}, ['Sous A']), Node('p', {}, ['Un détail.']),
+          Node('h2', {}, ['Partie B']), Node('p', {}, ['Le texte de B.'])]);
+        var help = Node('div', { 'data-wama-listen': 'text' }, [
+          Node('h3', {}, ['Aide']), Node('p', {}, ['Déposez vos fichiers.']),
+          Node('div', { 'data-wama-listen-skip': '' }, [Node('p', {}, ['Puces techniques'])])]);
+        var page = Node('body', {}, [doc, help]);
+        function buttonsOf(root) { return root.querySelectorAll('button'); }
+        function said() { return asked.join(' '); }
+    """
+
+    def _ctx(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-voice.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(FAKE_BROWSER + source + self.DOM)
+        return ctx
+
+    def test_every_heading_reads_its_own_section_and_nothing_unsayable(self):
+        ctx = self._ctx()
+        self.assertEqual(5, ctx.eval("WamaAssistantVoice.bindDeclaredListening(page)"),
+                         'quatre titres de la doc, un pour l’aide')
+        self.assertEqual(['H1', 'H2', 'H3', 'H2'],
+                         list(ctx.eval("buttonsOf(doc).map(function (b) { return b.parent.tagName; })")))
+        ctx.eval("buttonsOf(doc)[1].listeners.click();")          # « Partie A »
+        said = ctx.eval("said()")
+        for part in ('Partie A.', 'Le texte de A.', 'un.', 'deux.', 'Sous A.', 'Un détail.'):
+            self.assertIn(part, said)
+        for absent in ('du code', 'cellule', 'Partie B', 'introduction'):
+            self.assertNotIn(absent, said, 'ni le code, ni un tableau, ni la section suivante')
+
+    def test_a_text_holder_reads_all_but_what_it_skips(self):
+        ctx = self._ctx()
+        ctx.eval("WamaAssistantVoice.bindDeclaredListening(page); buttonsOf(help)[0].listeners.click();")
+        said = ctx.eval("said()")
+        self.assertIn('Aide.', said)
+        self.assertIn('Déposez vos fichiers.', said)
+        self.assertNotIn('Puces', said)
+
+    def test_a_holder_is_bound_once(self):
+        """Un fragment rechargé (l'onglet « À propos ») ne double pas ses boutons."""
+        ctx = self._ctx()
+        ctx.eval("WamaAssistantVoice.bindDeclaredListening(page)")
+        self.assertEqual(0, ctx.eval("WamaAssistantVoice.bindDeclaredListening(page)"))
+        self.assertEqual(1, ctx.eval("buttonsOf(help).length"))
 
 
 #: La page qu'on QUITTE puis celle où l'on ARRIVE (2026-12-05) : ses événements (`fire`), son
@@ -1217,6 +1317,72 @@ class VoiceSurvivesAPageChangeTest(SimpleTestCase):
         saved = self._saved(ctx)
         self.assertEqual([], saved['sentences'], 'les deux phrases confiées sont dites')
         self.assertEqual(FIRST + SECOND + 'Et une troisième phrase', saved['received'])
+
+    def test_leaving_keeps_where_the_cut_sentence_was(self):
+        """La page suivante reprend LÀ où la phrase a été coupée (Fabien, 2026-12-06 : « une vraie
+        impression de continuité »), pas à son début."""
+        ctx = self._ctx()
+        ctx.eval("var now = 1000000; Date.now = function () { return now; };"
+                 "var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % (FIRST + SECOND))
+        ctx.eval("now += 2500; fire('pagehide');")
+        saved = self._saved(ctx)
+        self.assertEqual(FIRST.strip(), saved['sentences'][0]['text'])
+        self.assertEqual(2.5, saved['offset'])
+
+    STREAMING = r"""
+        WamaApp.Speech.canStream = function () { return true; };
+        WamaApp.Speech.streamRate = STREAM_RATE;
+        window.Response = function (body) { this.body = body; };
+        WamaApp.Speech.stream = function (resp, rate) {
+          var p = { kind: 'stream', resp: resp, rate: rate, addEventListener: function () {} };
+          p.received = Promise.resolve(); return p; };
+        // Une seconde de voix à 24 kHz, un SILENCE de 20 ms à 0,5 s (entre deux mots).
+        var pcm = new Int16Array(24000);
+        for (var i = 0; i < pcm.length; i++) pcm[i] = (i >= 12000 && i < 12480) ? 0 : (i % 2 ? 9000 : -9000);
+        var wav = WamaApp.Speech.wavBytes(pcm.buffer, 24000);
+    """
+
+    def test_a_kept_sound_resumes_through_the_live_player_from_the_quiet_point(self):
+        """Le son gardé suit le chemin des phrases en direct (lecteur EN FLUX : même volume, l'une
+        après l'autre), à partir du silence le plus proche avant l'endroit de la coupure."""
+        ctx = self._ctx()
+        ctx.eval(self.STREAMING)
+        self._arrive(ctx, [FIRST.strip()])
+        ctx.eval("kept['k0'] = { blob: { arrayBuffer: function () { return Promise.resolve(wav); } },"
+                 " spoken: 'un deux trois quatre', at: Date.now() };"
+                 "var r = JSON.parse(store['wama-voice-resume']); r.offset = 0.8;"
+                 "store['wama-voice-resume'] = JSON.stringify(r);")
+        self._load(ctx)
+        self.assertEqual(['stream'], list(ctx.eval("sources.map(function (s) { return s.kind; })")))
+        self.assertEqual([24000, 2 * 12000], list(ctx.eval(
+            "[sources[0].rate, sources[0].resp.body.byteLength]")), 'reprise au silence de 0,5 s')
+        self.assertEqual([], list(ctx.eval("asked")), 'rien redemandé au serveur')
+
+    def test_a_stream_after_the_avatar_queue_waits_for_its_silence(self):
+        """Un son entier confié à l'avatar (sa file rend la main) : la phrase EN FLUX qui suit attend
+        qu'il se taise — sinon les deux voix se superposaient (Fabien, 2026-12-06)."""
+        ctx = self._ctx()
+        ctx.eval("""
+            var head = { isSpeaking: true }, intervals = [], queued = 0;
+            setInterval = function (fn) { intervals.push(fn); return intervals.length; };
+            WamaApp.Speech.canStream = function () { return true; };
+            WamaApp.Speech.streamRate = STREAM_RATE;
+            window.WamaAvatar = { isReady: function () { return true; }, stop: function () {},
+              instance: function () { return head; }, outputLatencyMs: function () { return 0; },
+              speak: function () { queued++; return Promise.resolve(true); },
+              streamPlayer: function () { var p = { kind: 'stream', addEventListener: function () {} };
+                                          p.received = Promise.resolve(); return p; } };
+            fetch = function (url, options) { asked.push(JSON.parse(options.body).text);
+              return Promise.resolve({ ok: true,
+                headers: { get: function (h) { return { 'Content-Type': 'audio/L16', 'X-Sample-Rate': '24000' }[h] || null; } },
+                clone: function () { return { arrayBuffer: function () { return Promise.resolve(new ArrayBuffer(8)); } }; } }); };
+        """)
+        self._arrive(ctx, [FIRST.strip(), SECOND.strip()], kept=(0,))   # 'SOUND0' : pas un WAV lisible
+        self._load(ctx)
+        self.assertEqual(1, ctx.eval("queued"), "la phrase gardée part dans la file de l'avatar")
+        self.assertEqual(0, ctx.eval("sources.length"), 'la phrase en flux attend')
+        ctx.eval("head.isSpeaking = false; intervals[intervals.length - 1]();")
+        self.assertEqual(['stream'], list(ctx.eval("sources.map(function (s) { return s.kind; })")))
 
     def test_a_page_without_the_voice_settings_does_not_resume_on_return(self):
         """Contre-épreuve : une page qui n'a pas configuré la voix (aucun bouton ⏹) ne reprend pas,

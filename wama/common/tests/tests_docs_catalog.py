@@ -313,6 +313,8 @@ class PageTest(TestCase):
         cle = next(d.key for d in DOCS if d.audience == USER)
         r = self.client.get(reverse('common:doc_read', args=[cle]))
         self.assertEqual(r.status_code, 200)
+        # « Écouter » à chaque titre (2026-12-06) : la page le DÉCLARE, la voix commune le pose.
+        self.assertContains(r, 'class="wama-doc-body" data-wama-listen="sections"')
         # Son pied « Source » vise la doc de construction : du texte, jamais un lien vers un 404.
         self.assertNotContains(r, reverse('common:doc_read', args=['transcriber-correction']))
         for autre in ('agents', 'dev-briques'):

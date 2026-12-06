@@ -243,6 +243,75 @@
     return new Blob([global.WamaApp.Speech.wavBytes(pcm, rate)], { type: 'audio/wav' });
   }
 
+  // ── Un son gardé se rejoue par le MÊME lecteur que la voix en direct (2026-12-06) ──────────
+  // Fabien, après l'essai : « une 2ème voix démarre et se superpose à la 1ère […] attention que le
+  // volume ne fluctue pas ». Rejoué en son ENTIER, un son gardé passait par la file de l'avatar
+  // (`speak` : il rend la main tout de suite), et la phrase suivante, reçue en flux, démarrait par
+  // dessus ; et les deux chemins de l'avatar ne sortent pas au même volume. Rejoué EN FLUX, il suit
+  // le chemin des phrases d'avant et d'après : lecture l'une après l'autre, même volume, mêmes lèvres.
+  // Et il reprend là où la phrase avait été coupée, pas à son début.
+  //: On recule jusqu'au silence le plus proche (entre deux mots) dans cette fenêtre, en secondes.
+  var RESUME_REWIND_S = 0.6;
+
+  /** `{rate, data}` (Int16Array) d'un WAV PCM 16 bits mono, ou null pour toute autre forme. */
+  function wavPcm(buffer) {
+    try {
+      var view = new DataView(buffer), at = 12, rate = 0, format = null;
+      var tag = function (i) { return String.fromCharCode(view.getUint8(i), view.getUint8(i + 1), view.getUint8(i + 2), view.getUint8(i + 3)); };
+      if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+      while (at + 8 <= view.byteLength) {
+        var id = tag(at), size = view.getUint32(at + 4, true);
+        if (id === 'fmt ') {
+          format = view.getUint16(at + 8, true) === 1 && view.getUint16(at + 10, true) === 1
+                   && view.getUint16(at + 22, true) === 16;
+          rate = view.getUint32(at + 12, true);
+        } else if (id === 'data') {
+          if (!format || !rate) return null;
+          var length = Math.min(size, view.byteLength - at - 8) >> 1;
+          return { rate: rate, data: new Int16Array(buffer.slice(at + 8, at + 8 + 2 * length)) };
+        }
+        at += 8 + size + (size % 2);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /** L'échantillon où reprendre près de `seconds` : le début de la tranche de 20 ms la plus
+   *  silencieuse dans les `RESUME_REWIND_S` qui précèdent — redire un mot plutôt qu'en couper un. */
+  function resumePoint(pcm, seconds) {
+    var target = Math.min(Math.floor(seconds * pcm.rate), pcm.data.length);
+    if (!(target > 0)) return 0;
+    var frame = Math.max(1, Math.floor(pcm.rate / 50));
+    var from = Math.max(0, target - Math.floor(RESUME_REWIND_S * pcm.rate));
+    var best = from, quietest = Infinity;
+    for (var start = from; start + frame <= target; start += frame) {
+      var energy = 0;
+      for (var i = start; i < start + frame; i++) energy += pcm.data[i] * pcm.data[i];
+      if (energy <= quietest) { quietest = energy; best = start; }
+    }
+    return best;
+  }
+
+  /** Un son gardé, EN FLUX à partir de `offset` secondes — null si le flux n'est pas possible ici
+   *  ou si le son n'est pas un PCM 16 bits mono (on le rejoue alors entier, comme avant). */
+  function replayKept(entry, sentence, offset) {
+    if (!wantsStream() || !entry.blob || typeof entry.blob.arrayBuffer !== 'function'
+        || typeof global.Response !== 'function') return Promise.resolve(null);
+    return entry.blob.arrayBuffer().then(function (buffer) {
+      var pcm = wavPcm(buffer);
+      if (!pcm) return null;
+      var skip = offset > 0 ? resumePoint(pcm, offset) : 0;
+      var spoken = entry.spoken || sentence;
+      if (skip) {
+        // Les lèvres : les mots qui restent, au prorata de ce qui reste du son.
+        var words = spoken.split(/\s+/);
+        spoken = words.slice(Math.floor(words.length * skip / pcm.data.length)).join(' ') || spoken;
+      }
+      var body = new Uint8Array(pcm.data.buffer.slice(2 * skip));
+      return { player: streamPlayer(new global.Response(body), pcm.rate, spoken), spoken: spoken };
+    }).catch(function () { return null; });
+  }
+
   /** Au départ de la page : ce qui reste à dire du tour en cours, s'il n'a été ni arrêté ni fini. */
   function rememberOnLeave() {
     // Une reprise qui attendait encore le son n'a rien dit : elle passe telle quelle à la page d'après.
@@ -265,9 +334,13 @@
     else if (tail) { received = tail.received; from = tail.from; }
     if (!rest.length && !received) return;
     var writing = live && !log.ended;
+    // Où la phrase coupée en était (secondes) : la page suivante reprend là, pas à son début. Connu
+    // seulement pour une phrase jouée par un lecteur qui la dit SEULE (pas la file de l'avatar).
+    var offset = (live && log.playing && log.playing.index === start)
+      ? Math.max(0, (Date.now() - log.playing.at) / 1000) : 0;
     session('put', { at: Date.now(), since: writing || !tail ? log.since : tail.since,
                      force: live ? log.force : !!(tail && tail.force),
-                     sentences: rest, received: received, from: from });
+                     sentences: rest, received: received, from: from, offset: offset });
     if (live) {
       // Les sons des phrases à reprendre servent à la page suivante ; ceux des phrases dites, non.
       forgetAudio(log.sentences.slice(0, start).map(function (s) { return s.key; }));
@@ -338,7 +411,8 @@
     waitingResume = saved;
     whenSoundAllowed(function () {
       waitingResume = null;
-      var stream = speakStream({ force: saved.force, resumed: saved.sentences, since: saved.since });
+      var stream = speakStream({ force: saved.force, resumed: saved.sentences, since: saved.since,
+                                 offset: saved.offset || 0 });
       afterResume = { mine: current, done: stream.end() };
       tryTail();
     }, function () { waitingResume = null; afterResume = null; forgetAudio(keys); tail = null; });
@@ -617,7 +691,7 @@
     // silence égal au temps de calcul entre deux phrases.
     var requests = Promise.resolve();
 
-    function enqueue(text, keptKey) {
+    function enqueue(text, keptKey, keptOffset) {
       // La PHRASE prête part entière, jamais fragment par fragment : préparer chaque fragment
       // retirait son espace de tête, donc les mots arrivaient COLLÉS au service de voix
       // (« Bonjour » + « je » → « Bonjourje ») — et un marqueur coupé entre deux fragments
@@ -634,7 +708,11 @@
         // Une phrase REPRISE rejoue son son gardé ; s'il manque, on la redemande.
         var kept = keptKey ? keptAudio(keptKey) : Promise.resolve(null);
         return kept.then(function (entry) {
-          if (entry) return { blob: entry.blob, spoken: entry.spoken || sentence };
+          if (entry) {
+            return replayKept(entry, sentence, keptOffset).then(function (speech) {
+              return speech || { blob: entry.blob, spoken: entry.spoken || sentence };
+            });
+          }
           if (!owns()) return null;
           return fetchSpeech(sentence, turn.signal).then(function (speech) {
             if (speech) Promise.resolve(speech.kept || speech.blob).then(function (b) { keepAudio(key, b, speech.spoken); });
@@ -658,18 +736,30 @@
           // dernière confiée (`handed`) ; s'il parle encore, de la première qu'il a reçue en silence,
           // quitte à redire des phrases, jamais à en sauter une.
           var viaAvatar = !speech.player && avatarReady();
-          if (!viaAvatar || !avatarSpeaking()) own.next = index;
-          var played = speech.player ? playOnChannel(speech.player, turn, owns)
-                                     : playChunk(speech.blob, speech.spoken, turn, owns);
-          return Promise.resolve(played).then(function () {
+          // Un son ENTIER confié à l'avatar se met dans SA file et rend la main : une phrase EN FLUX
+          // qui suit attend qu'il se taise, sinon les deux voix se superposent (2026-12-06).
+          var settled = (speech.player && own.queuedOnAvatar) ? waitAvatarSilence() : null;
+          own.queuedOnAvatar = viaAvatar;
+          return Promise.resolve(settled).then(function () {
             if (!owns()) return;
-            if (viaAvatar) own.handed = index + 1; else own.next = index + 1;
+            if (!viaAvatar || !avatarSpeaking()) own.next = index;
+            // Ce qui se dit, et depuis quand : l'endroit où reprendre si l'on change de page.
+            own.playing = viaAvatar ? null : { index: index, at: Date.now() };
+            var played = speech.player ? playOnChannel(speech.player, turn, owns)
+                                       : playChunk(speech.blob, speech.spoken, turn, owns);
+            return Promise.resolve(played).then(function () {
+              if (!owns()) return;
+              own.playing = null;
+              if (viaAvatar) own.handed = index + 1; else own.next = index + 1;
+            });
           });
         });
       }).catch(report);
     }
 
-    (options && options.resumed || []).forEach(function (s) { enqueue(s.text, s.key); });
+    (options && options.resumed || []).forEach(function (s, i) {
+      enqueue(s.text, s.key, i === 0 ? (options.offset || 0) : 0);
+    });
 
     return {
       push: function (fragment) {
@@ -783,6 +873,101 @@
     paint();
   }
 
+  // ── Lecture DÉCLARÉE par la page (2026-12-06, Fabien : « dans toute la doc, il n'y a aucun
+  // bouton de lecture audio ») ─────────────────────────────────────────────────────────────────
+  // Un élément porte `data-wama-listen` et reçoit ses boutons « Écouter » — le geste commun
+  // (`bindListenButton`), aucune page n'en écrit :
+  //   "sections" : un bouton à chaque titre (`data-wama-listen-levels`, défaut h1–h3), qui lit SA
+  //                section — le titre et ce qui le suit jusqu'au titre suivant de même niveau ou
+  //                plus haut (la doc : un document entier se lit mal d'une traite) ;
+  //   "text"     : un bouton, dans le premier titre de l'élément, qui le lit en entier (l'aide d'une
+  //                app, son « À propos »).
+  // Ce qui ne se dit pas est écarté : blocs de code, tableaux, et tout ce qui porte
+  // `data-wama-listen-skip` (une liste de puces techniques, des liens). Chaque bloc devient une
+  // phrase (un titre ou une puce sans ponctuation finale en reçoit une) : le découpage de la voix
+  // coupe aux fins de phrase.
+  var LISTEN_SKIP = 'pre, table, script, style, button, [data-wama-listen-skip]';
+  var LISTEN_BLOCKS = /^(P|LI|DT|DD|H[1-6]|DIV|BLOCKQUOTE|TR|UL|OL|DL|SECTION|ARTICLE|NAV)$/;
+
+  /** Le texte DIT d'une suite de nœuds de la page — un bloc par phrase, l'écarté omis. */
+  function spokenTextOf(nodes) {
+    var lines = [], line = '';
+    function flush() {
+      var text = line.replace(/\s+/g, ' ').trim();
+      if (text) lines.push(/[.!?…:;]$/.test(text) ? text : text + '.');
+      line = '';
+    }
+    function walk(node) {
+      if (node.nodeType === 3) { line += node.nodeValue; return; }
+      if (node.nodeType !== 1 || (node.matches && node.matches(LISTEN_SKIP))) return;
+      var block = LISTEN_BLOCKS.test(node.tagName);
+      if (block) flush();
+      Array.prototype.forEach.call(node.childNodes, walk);
+      if (block) flush();
+    }
+    Array.prototype.forEach.call(nodes, walk);
+    flush();
+    return lines.join('\n');
+  }
+
+  /** La section d'un titre : lui, et ses suivants jusqu'au titre de même niveau ou plus haut. */
+  function sectionOf(heading) {
+    var level = +heading.tagName.slice(1), nodes = [heading], next = heading.nextElementSibling;
+    while (next && !(/^H[1-6]$/.test(next.tagName) && +next.tagName.slice(1) <= level)) {
+      nodes.push(next);
+      next = next.nextElementSibling;
+    }
+    return nodes;
+  }
+
+  function listenButtonFor(heading, textOf, title) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-sm btn-link text-secondary p-0 ms-2 align-baseline wama-listen';
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = '<i class="fas fa-volume-up" style="font-size:.7em" aria-hidden="true"></i>';
+    heading.appendChild(btn);
+    bindListenButton(btn, textOf, { title: title });
+    return btn;
+  }
+
+  /** Pose les boutons des éléments `data-wama-listen` de `root` (la page, un fragment chargé) —
+   *  une fois par élément. Rend le nombre de boutons posés. */
+  function bindDeclaredListening(root) {
+    root = root || document;
+    var found = [];
+    if (root.matches && root.matches('[data-wama-listen]')) found.push(root);
+    Array.prototype.push.apply(found, root.querySelectorAll ? root.querySelectorAll('[data-wama-listen]') : []);
+    var count = 0;
+    found.forEach(function (holder) {
+      if (holder.getAttribute('data-wama-listen-bound')) return;
+      holder.setAttribute('data-wama-listen-bound', '1');
+      var how = holder.getAttribute('data-wama-listen');
+      if (how === 'sections') {
+        var levels = holder.getAttribute('data-wama-listen-levels') || 'h1,h2,h3';
+        Array.prototype.forEach.call(holder.querySelectorAll(levels), function (heading) {
+          listenButtonFor(heading, function () { return spokenTextOf(sectionOf(heading)); },
+                          'Écouter cette section');
+          count++;
+        });
+      } else if (how === 'text') {
+        var first = holder.querySelector('h1,h2,h3,h4,h5,h6');
+        if (!first) return;
+        listenButtonFor(first, function () { return spokenTextOf([holder]); }, 'Écouter');
+        count++;
+      }
+    });
+    return count;
+  }
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { bindDeclaredListening(document); });
+    } else {
+      setTimeout(function () { bindDeclaredListening(document); }, 0);
+    }
+  }
+
   function configure(opts) {
     opts = opts || {};
     if (opts.enabled !== undefined) state.enabled = !!opts.enabled;
@@ -807,6 +992,8 @@
     isOwnSpeech: isOwnSpeech,
     bindButton: bindButton,
     bindListenButton: bindListenButton,
+    bindDeclaredListening: bindDeclaredListening,
+    spokenTextOf: spokenTextOf,
     onChange: function (fn) { listeners.push(fn); },
     takeSentences: takeSentences,
     continueReply: continueReply,

@@ -200,6 +200,9 @@ class FragmentsTest(TestCase):
         self.assertIn('<i class="fas fa-microchip"></i>Moteur Témoin</span>', page)
         self.assertIn('Application de WAMA', page)
         self.assertIn('Modèles et publications', page)             # the full list follows
+        # « Écouter » (2026-12-06) : the card is read, its technical chips are not.
+        self.assertIn('data-about-app="transcriber" data-wama-listen="text"', page)
+        self.assertRegex(page, r'<div data-wama-listen-skip>\s*<p class="wama-about-section-title">En bref')
 
     def test_a_closed_app_is_not_readable(self):
         self.client.force_login(_account('about_plain'))
@@ -214,6 +217,7 @@ class FragmentsTest(TestCase):
         self.assertIn(escape(app_about.ABOUT['transcriber']['help'][0]['title']), page)
         self.assertIn('Les gestes communs', page)
         self.assertIn('menu « … » les réaligne', page)            # batches : the transcriber has them
+        self.assertIn('<div class="info-card" data-wama-listen="text">', page)
 
     def test_a_lab_app_and_a_twin_read_their_declaration(self):
         # The world is READ (app_identity) and named by its declared label, never cited here.

@@ -1029,7 +1029,13 @@
     holder.dataset.loaded = '1';
     fetch(holder.dataset.aboutModels, { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.text() : ''; })
-      .then(function (html) { if (html) holder.innerHTML = html; })
+      .then(function (html) {
+        if (!html) return;
+        holder.innerHTML = html;
+        // « Écouter » DÉCLARÉ par le fragment (`data-wama-listen`, l'aide et l'« À propos »).
+        const voice = global.WamaAssistantVoice;
+        if (voice && voice.bindDeclaredListening) voice.bindDeclaredListening(holder);
+      })
       .catch(function () {});
   }
   document.addEventListener('shown.bs.tab', function (event) {
