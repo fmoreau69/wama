@@ -9977,8 +9977,18 @@ logique »*).
          les écarts.
       ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
       doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un
-      axe pour que le métronome la batte (le Face Analyzer, rPPG, détecte déjà ses pics :
-      `wama_lab/face_analyzer/rppg.py`).
+      axe pour que le métronome la batte. Premier candidat accepté (Fabien, 2026-12-06), le pouls
+      lu sur un visage par le Face Analyzer — **mesuré le même jour, avant tout portage** (l'app
+      n'a pas fini le sien) : en DIFFÉRÉ, la fréquence d'acquisition est celle de la vidéo (30 ou
+      15 images/s sur les sessions en base : un battement daté à 33 ou 67 ms près) ; la fenêtre de
+      10 s glissée d'1 s rend une fréquence cardiaque par seconde (177 résultats pour 5 422 images),
+      et ses pics, cherchés pour la VFC, ne sont gardés NULLE PART — ni eux, ni le signal
+      (`rppg.py:178-197`, `RPPGResult.to_dict`) ; une suite `pulse` exige donc de garder le signal
+      par image (ou les moyennes RVB brutes, la DONNÉE, dont le signal se calcule sur tout
+      l'enregistrement). En TEMPS RÉEL, le pouls ne sort JAMAIS : chaque image envoyée crée un
+      pipeline neuf (`views.py:779`), la fenêtre de 10 s ne se remplit pas ; et la page envoie au
+      plus 10 images/s (`realtime.html:264`, l'aller-retour en plus) — assez pour une fréquence,
+      pas pour dater un battement (100 ms près). À trancher avec le portage de l'app.
     ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
     surface, `?only=rhythm`) et la piste `measures` d'un audio analysé (un tempo par mesure, ligne
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
