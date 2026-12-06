@@ -2507,7 +2507,7 @@ def split_deposits(message: str) -> tuple:
 def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: str = '',
                          provider: str = None, model: str = None,
                          domain: str = None, on_event=None, page: str = None,
-                         approval: str = None) -> dict:
+                         approval: str = None, place: str = '', shared: bool = False) -> dict:
     """
     UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
 
@@ -2525,6 +2525,11 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
 
     `approval` : le jeton du groupe d'actions dont l'utilisateur a cliqué un BOUTON (chantier 2,
     `pending_actions`) — un « oui » tapé n'en porte pas.
+
+    `place` : OÙ le tour est dit, quand ce n'est pas la surface seule (un canal : `discord:<id du
+    salon>`, `conversation_store.place_of`) — le fil (`thread_key`) peut être né ailleurs et repris
+    par son numéro (`ROADMAP §19.5` marche 2). `shared` : ce lieu est lu par d'autres (un salon) —
+    son fil ne se liste ni ne se reprend ailleurs, et les gestes des discussions y sont refusés.
 
     Rend le dict du moteur, augmenté de `conversation_id` et, quand des actions attendent l'accord
     de l'utilisateur, d'`approval` (`{token, actions}`, ce que la surface montre).
@@ -2546,13 +2551,14 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     # L'ACCORD sur les actions GARDÉES au tour précédent (chantier 2) : ce message les prend, quoi
     # qu'il dise — une commande comme une autre demande les annule. Le clic d'un bouton PÉRIMÉ (une
     # vieille demande, un autre onglet) n'exécute rien et n'annule rien.
-    thread = pending_actions.thread_of(surface, thread_key)
+    # L'accord suit le FIL, d'un lieu à l'autre (marche 2) : rangé à l'identité du fil désigné.
+    thread = pending_actions.thread_of(*conversation_store.identity(user, surface, thread_key))
     if approval and (pending_actions.waiting(user, thread) or {}).get('token') != approval:
         return {'success': True, 'tool_steps': [], 'response': pending_actions.stale_button(approval)}
     asked = pending_actions.take(user, thread)
     late = None if asked else pending_actions.expired(user, thread)
     turn = pending_actions.begin(user, thread)
-    command = run_command(user, typed, surface=surface, thread_key=thread_key)
+    command = run_command(user, typed, surface=surface, thread_key=thread_key, shared=shared)
     delegate = None
     if command is not None and 'turn' in command:
         started_by = command['turn']
@@ -2567,7 +2573,7 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     fil = None
     historique = []
     try:
-        fil = conversation_store.thread(user, surface=surface, thread_key=thread_key)
+        fil = conversation_store.thread(user, surface=surface, thread_key=thread_key, shared=shared)
         fil.titre_auto(typed)       # dès la question : une discussion quittée avant la réponse se retrouve
         historique = conversation_store.history(fil)
         # Le fil SE SOUVIENT d'un domaine de DÉVELOPPEMENT chargé (bridage, 22/09) : la surface
@@ -2650,7 +2656,7 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
             logger.exception("[ai_chat] tour interrompu après la réponse à une demande d'accord")
             return {'error': f"Le tour s'est interrompu : {exc}"}
 
-    with pending_actions.in_turn(turn):
+    with pending_actions.in_turn(turn), conversation_store.speaking(surface, thread_key, shared):
         resultat = model_turn()
     if 'error' in resultat:
         pending_actions.drop_draft(user, turn)
@@ -2691,9 +2697,10 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
                 # comme si rien n'avait été tenté. L'erreur tient lieu de réponse — c'est ce que
                 # l'utilisateur a lu.
                 conversation_store.record_exchange(
-                    fil, message, {**resultat, 'response': f"⚠ {resultat['error']}"})
+                    fil, message, {**resultat, 'response': f"⚠ {resultat['error']}"},
+                    place=place or surface)
             else:
-                conversation_store.record_exchange(fil, message, resultat)
+                conversation_store.record_exchange(fil, message, resultat, place=place or surface)
             resultat['conversation_id'] = fil.pk
         except Exception:
             logger.exception("[ai_chat] échange non enregistré (fil %s)", fil.pk)

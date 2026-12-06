@@ -214,7 +214,9 @@
       name.className = 'wama-assistant-thread-name';
       name.textContent = thread.title;
       var when = document.createElement('small');
-      when.textContent = global.WamaApp.relativeTime(thread.updated_at);
+      // Une discussion née ailleurs (un message privé Discord, 2026-12-06) dit d'où elle vient.
+      when.textContent = (thread.place ? thread.place + ' · ' : '')
+        + global.WamaApp.relativeTime(thread.updated_at);
       open.appendChild(name);
       open.appendChild(when);
       open.addEventListener('click', function () {
@@ -1081,11 +1083,13 @@
 
   /** Ce qu'une COMMANDE de l'assistant (`assistant_commands`, 2026-11-06) demande à l'écran,
    *  avant que sa réponse s'affiche : un fil effacé repart vierge ; un réglage changé
-   *  (`/modele`, `/effort`) recale le volet, par l'événement de la modale ⚙. */
+   *  (`/modele`, `/effort`) recale le volet, par l'événement de la modale ⚙ ; une discussion
+   *  ouverte (`/nouvelle`, `/reprendre`, 2026-12-06) se suit comme celle qu'ouvre l'assistant. */
   Chat.prototype.applyCommand = function (result) {
     if (!result || !result.command) return;
     if (result.cleared) { this.resetFeed(); this.dropGreeting(); }
     if (result.settings) document.dispatchEvent(new CustomEvent('wama:assistant-settings'));
+    if (result.discussion != null) this.pendingThread = result.discussion;
   };
 
   Chat.prototype.clear = function () {

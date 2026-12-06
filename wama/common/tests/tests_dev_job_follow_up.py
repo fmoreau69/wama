@@ -185,6 +185,40 @@ class ChannelFollowUpOfADevJobTest(TestCase):
         self.assertEqual('dev_job_status', follow_up.step['tool'])
         status.assert_called_once()
 
+    def test_the_end_goes_where_the_task_was_asked_not_where_the_thread_was_born(self):
+        """Un fil né au web, repris en message privé (`ROADMAP §19.5` marche 2) : la tâche lancée du
+        message privé y revient — à son adresse, plus à la clé du fil — et le web ne la raconte pas."""
+        from wama.common.services import conversation_store, job_follow_ups
+        from wama.common.utils.notifications import notify_in_app
+        from wama.gateway import core
+        from wama.gateway.models import ChannelCursor
+
+        ChannelCursor.objects.update_or_create(channel='discord',
+                                               defaults={'last_notification_id': 0})
+        born_on_web = conversation_store.thread(self.user, surface='web', thread_key='k-web')
+        conversation_store.record_exchange(born_on_web, 'sujet', {'response': 'ok', 'model': 'm'})
+        resumed = conversation_store.thread(self.user, surface='discord',
+                                            thread_key=conversation_store.ref_of(born_on_web))
+        self.assertEqual(born_on_web.pk, resumed.pk)
+        conversation_store.record_exchange(resumed, 'lance codegen', {
+            'response': 'lancé', 'model': 'm',
+            'tool_steps': [{'tool': 'dev_run_role', 'args': {'role': 'codegen'},
+                            'result': {'job_id': 'J-2', 'status': 'running'}}]},
+            place=conversation_store.place_of('discord', 'dm-7'))
+        notify_in_app([self.user], 'job_done', "Tâche de développement « role:codegen » terminée",
+                      body='fini', app='dev', object_type='DevJob', object_id='J-2')
+        from wama.common.models import Notification
+        note = Notification.objects.get(object_id='J-2')
+        self.assertIsNone(job_follow_ups.dev_origin_turn(note, 'web'), 'demandée en message privé')
+        with mock.patch('wama.common.services.mcp_client.call_dev_tool',
+                        return_value={'id': 'J-2', 'status': 'done'}):
+            follow_up, = core.collect_job_follow_ups('discord')
+        self.assertEqual('dm-7', follow_up.thread)
+        self.assertEqual(born_on_web.pk, follow_up.conversation_id)
+        told, = core.told_follow_ups('discord', note.created_at)
+        self.assertEqual('dm-7', told.thread, "republiée au retour du canal, au même endroit")
+        self.assertEqual([], job_follow_ups.told_since('web', note.created_at))
+
 
 class NoPollingInsideATurnTest(TestCase):
 

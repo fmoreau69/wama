@@ -1904,7 +1904,11 @@ MECHANISMS = (
               "testable sans base). Consommé par la vue web ET la passerelle de canaux "
               "(gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS "
               "discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant "
-              "jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`)",
+              "jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). "
+              "Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil "
+              "du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a "
+              "été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se "
+              "liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`",
               'wama/common/services/conversation_store.py', 'docs/construction/suivi/ROADMAP.md §19.5',
               annexes=('wama/common/tests/tests_conversation.py',),
               # `symbole` : ses clients l'importent par `from wama.common.services import

@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from django.db import transaction
 
@@ -38,11 +39,144 @@ logger = logging.getLogger(__name__)
 MAX_TOURS = 20
 
 
-def thread(user, surface: str = 'web', thread_key: str = '') -> Conversation:
-    """Le fil de cet utilisateur pour cette surface — créé au besoin."""
+def thread(user, surface: str = 'web', thread_key: str = '', shared: bool = False) -> Conversation:
+    """Le fil de cet utilisateur pour cette surface — créé au besoin. Une clé `#<numéro>` (`ref_of`)
+    reprend un fil du compte né ailleurs (`find`). `shared` : le lieu est lu par d'autres (un salon) —
+    son fil est le sien, jamais un renvoi, et il le RETIENT (`Conversation.shared`)."""
+    found = None if shared else find(user, surface, thread_key)
+    if found is not None:
+        return found
     conversation, _ = Conversation.objects.get_or_create(
-        user=user, surface=surface, thread_key=(thread_key or '')[:255])
+        user=user, surface=surface, thread_key=(thread_key or '')[:MAX_KEY],
+        defaults={'shared': shared})
+    if shared and not conversation.shared:
+        # Un fil de salon d'avant la marque (2026-12-06) la prend à son premier message.
+        conversation.shared = True
+        conversation.save(update_fields=['shared'])
     return conversation
+
+
+# ── LE MÊME FIL PARTOUT (2026-12-06, `ROADMAP §19.5` marche 2) ──────────────────────────────
+# Un fil appartient au COMPTE ; chaque lieu (le web, le message privé d'un canal) retient celui qui
+# y est ouvert (`open_key`) et peut reprendre un fil né ailleurs, désigné par son NUMÉRO (`#43`).
+# Chaque tour garde OÙ il a été dit (`ConversationTurn.place`) : la fin d'une tâche revient là où
+# elle a été demandée, et un canal y poste à l'adresse de ce tour, plus à la clé du fil. Un fil né
+# dans un salon (`Conversation.shared`) ne se liste ni ne se reprend ailleurs (décision b).
+
+#: Ce qui désigne, dans une surface, le fil d'une autre : son numéro.
+REF = '#'
+
+
+def ref_of(conversation) -> str:
+    return f'{REF}{conversation.pk}'
+
+
+def _ref_pk(thread_key: str):
+    key = thread_key or ''
+    return int(key[1:]) if key.startswith(REF) and key[1:].isdigit() else None
+
+
+def find(user, surface: str = 'web', thread_key: str = ''):
+    """Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
+    son numéro — un fil du compte né ailleurs, jamais un fil de salon. Un numéro qui ne désigne plus
+    rien (fil effacé ailleurs) redevient une clé de la surface : la discussion y reste ouverte et
+    VIERGE, comme une discussion effacée au web."""
+    pk = _ref_pk(thread_key)
+    if pk is not None:
+        found = Conversation.objects.filter(user=user, pk=pk, shared=False).first()
+        if found is not None:
+            return found
+    return Conversation.objects.filter(user=user, surface=surface,
+                                       thread_key=(thread_key or '')[:MAX_KEY]).first()
+
+
+def identity(user, surface: str = 'web', thread_key: str = '') -> tuple:
+    """`(surface, clé)` du fil que la clé désigne — ce qui range un accord en attente
+    (`pending_actions.thread_of`) : il suit le FIL, d'un lieu à l'autre. Inchangé pour une clé de la
+    surface ; best-effort, comme le magasin pour un tour."""
+    try:
+        found = find(user, surface, thread_key) if _ref_pk(thread_key) is not None else None
+    except Exception:
+        logger.exception("[conversation_store] fil %r introuvable — accord rangé à sa clé", thread_key)
+        found = None
+    return (found.surface, found.thread_key) if found is not None else (surface, thread_key or '')
+
+
+def place_of(surface: str, address: str = '') -> str:
+    """OÙ un tour est dit : la surface, et pour un canal l'adresse où poster (`discord:<id>`)."""
+    return f'{surface}:{address}' if address else surface
+
+
+def said_on(surface: str, prefix: str = ''):
+    """Les tours DITS sur cette surface — ceux d'avant la marque (`place` vide) l'ont été là où leur
+    fil est né. `prefix` : le chemin d'un tour dans la requête (`turns__`)."""
+    from django.db.models import Q
+    return (Q(**{f'{prefix}place': surface}) | Q(**{f'{prefix}place__startswith': f'{surface}:'})
+            | Q(**{f'{prefix}place': '', f'{prefix}conversation__surface': surface}))
+
+
+def address_of(turn) -> str:
+    """Où poster ce qui répond à ce tour sur son canal : l'adresse de son lieu, sinon la clé du fil
+    (un tour d'avant la marque, dit là où son fil est né)."""
+    return turn.place.partition(':')[2] if turn.place else turn.conversation.thread_key
+
+
+def discussion_surfaces() -> tuple:
+    """Les surfaces où une PERSONNE converse et peut reprendre ses fils : le web et les canaux
+    (`gateway.core.CHANNELS`). L'API sert des clients, pas une conversation qu'on reprend."""
+    from wama.gateway.core import CHANNELS
+    return ('web', *CHANNELS)
+
+
+def discussions_of(user) -> list:
+    """Les discussions du compte, reprises partout : nées au web ou en message privé d'un canal,
+    jamais dans un salon ; la plus récemment active d'abord, sans les fils vierges."""
+    return list(Conversation.objects.filter(user=user, surface__in=discussion_surfaces(), shared=False)
+                .exclude(title=''))
+
+
+def key_in(conversation, surface: str) -> str:
+    """La clé qui désigne ce fil DANS cette surface : la sienne, ou son numéro s'il est né ailleurs."""
+    return conversation.thread_key if conversation.surface == surface else ref_of(conversation)
+
+
+def place_label(conversation, surface: str) -> str:
+    """D'où vient un fil né ailleurs (« Discord »), '' pour un fil de la surface."""
+    return '' if conversation.surface == surface else conversation.get_surface_display()
+
+
+def in_use(user, conversation) -> bool:
+    """Ouvert dans un lieu, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse."""
+    for surface in discussion_surfaces():
+        key = key_in(conversation, surface)
+        opened = open_key(user, surface)
+        if opened == key or running_message(user, key, surface) is not None:
+            return True
+        if _ref_pk(opened) == conversation.pk:
+            return True
+    return False
+
+
+# ── Le LIEU qui parle, pour les outils du tour ────────────────────────────────────────────────
+# Les outils des discussions (`tool_api.list_my_discussions`…) agissent là où l'on parle : un
+# « reprends la discussion sur X » dit en message privé reprend le fil DANS le message privé.
+# Posé par `conversation_turn` le temps du tour, comme son tour l'est (`pending_actions.in_turn`).
+
+_speaking: ContextVar = ContextVar('wama_assistant_place', default=None)
+
+
+@contextmanager
+def speaking(surface: str, thread_key: str = '', shared: bool = False):
+    token = _speaking.set((surface, thread_key or '', shared))
+    try:
+        yield
+    finally:
+        _speaking.reset(token)
+
+
+def speaking_place(user) -> tuple:
+    """`(surface, clé du fil, partagé)` du tour en cours — hors d'un tour, la discussion ouverte au web."""
+    return _speaking.get() or ('web', open_key(user, 'web'), False)
 
 
 def history(conversation, limite: int = MAX_TOURS) -> list:
@@ -73,12 +207,14 @@ def history(conversation, limite: int = MAX_TOURS) -> list:
 
 
 @transaction.atomic
-def record_exchange(conversation, message: str, resultat: dict) -> None:
+def record_exchange(conversation, message: str, resultat: dict, place: str = '') -> None:
     """
     Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
 
     Les deux ensemble, jamais séparément : un fil où la question est enregistrée mais pas
     la réponse (ou l'inverse) désaligne tout l'historique servi ensuite au modèle.
+
+    `place` : OÙ l'échange a été dit (`place_of`) — vide, là où le fil est né.
 
     Best-effort côté appelant : si le store est indisponible, la conversation doit
     continuer — l'assistant qui répond compte plus que la trace de sa réponse.
@@ -86,8 +222,9 @@ def record_exchange(conversation, message: str, resultat: dict) -> None:
     if conversation is None:
         return
 
+    place = (place or '')[:300]
     ConversationTurn.objects.create(
-        conversation=conversation, role='user', content=message or '')
+        conversation=conversation, role='user', content=message or '', place=place)
     ConversationTurn.objects.create(
         conversation=conversation, role='assistant',
         content=resultat.get('response', '') or '',
@@ -96,6 +233,7 @@ def record_exchange(conversation, message: str, resultat: dict) -> None:
         # Durées mesurées par `conversation_turn` — absentes d'un résultat venu d'ailleurs.
         seconds_to_first_text=(resultat.get('timing') or {}).get('first_text'),
         seconds_total=(resultat.get('timing') or {}).get('total'),
+        place=place,
     )
     conversation.titre_auto(message)
     # `updated_at` porte l'ordre d'affichage de la liste des conversations : le toucher
@@ -206,8 +344,8 @@ def remember_open(user, thread_key: str, surface: str = 'web') -> str:
 
 
 def title_of(user, thread_key: str = '', surface: str = 'web') -> str:
-    return (Conversation.objects.filter(user=user, surface=surface, thread_key=thread_key)
-            .values_list('title', flat=True).first() or '')
+    found = find(user, surface, thread_key)
+    return found.title if found is not None else ''
 
 
 # ── Le tour EN COURS d'une discussion ─────────────────────────────────────────────────────────
@@ -254,6 +392,7 @@ def act_on_thread(user, action: str, thread_key: str = '', title: str = '',
 
     `new` ouvre une discussion vierge (l'ancienne est gardée) ; `open` y revient ; `rename` et `delete`
     ne changent pas le fil ouvert — supprimer celui-là le laisse ouvert et VIERGE, comme « Effacer ».
+    Un fil né ailleurs se désigne par son numéro (`key_in`, marche 2).
     ValueError (phrase montrée) : geste inconnu, discussion qui n'est pas la sienne, titre vide."""
     if action not in THREAD_ACTIONS:
         raise ValueError(f"Geste inconnu : {action}")
@@ -261,16 +400,17 @@ def act_on_thread(user, action: str, thread_key: str = '', title: str = '',
         return remember_open(user, uuid.uuid4().hex[:12], surface)
     current = open_key(user, surface)
     thread_key = (thread_key or '')[:MAX_KEY]
-    mine = Conversation.objects.filter(user=user, surface=surface, thread_key=thread_key)
-    if not mine.exists() and not (action == 'open' and thread_key in ('', current)):
+    mine = find(user, surface, thread_key)
+    if mine is None and not (action == 'open' and thread_key in ('', current)):
         raise ValueError("Cette discussion n'existe plus.")
     if action == 'open':
-        return remember_open(user, thread_key, surface)
+        return remember_open(user, key_in(mine, surface) if mine is not None else thread_key, surface)
     if action == 'rename':
         title = ' '.join((title or '').split())[:200]
         if not title:
             raise ValueError("Un titre est nécessaire.")
-        mine.update(title=title)            # sans toucher `updated_at` : renommer n'est pas parler
+        # Sans toucher `updated_at` : renommer n'est pas parler.
+        Conversation.objects.filter(pk=mine.pk).update(title=title)
     else:
         clear_thread(user, surface=surface, thread_key=thread_key)
     return current
@@ -299,12 +439,16 @@ def clear_thread(user, surface: str = 'web', thread_key: str = '') -> bool:
     ⚠ La trace part avec le fil : c'est ce que fait déjà « Effacer » côté web. Et ce qui attendait un
     accord sur ce fil (`pending_actions`) : un « oui » tapé ensuite exécuterait une action dont la
     demande a disparu de l'écran. Et la marque du tour en cours : sa question reviendrait au fil vidé.
+    Un fil né ailleurs, repris ici par son numéro (marche 2), est celui qui part : c'est lui qui s'y
+    affichait.
     """
     from django.core.cache import cache
 
     from wama.common.services import pending_actions
     cache.delete(_running_key(user, thread_key or '', surface))
-    pending_actions.forget(user, pending_actions.thread_of(surface, thread_key))
-    n, _ = Conversation.objects.filter(
-        user=user, surface=surface, thread_key=(thread_key or '')[:255]).delete()
-    return n > 0
+    pending_actions.forget(user, pending_actions.thread_of(*identity(user, surface, thread_key)))
+    found = find(user, surface, thread_key)
+    if found is None:
+        return False
+    found.delete()
+    return True

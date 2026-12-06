@@ -67,6 +67,9 @@ class IncomingMessage:
     external_label: str = ''        # pseudo affiché, confort de lecture seulement
     thread: str = ''                   # identifiant du fil/salon → une conversation par fil
     attachments: list = field(default_factory=list)
+    #: Message PRIVÉ (un DM) : seule la personne le lit — elle y reprend ses fils d'ailleurs
+    #: (`ROADMAP §19.5` marche 2). Faux par défaut : un salon ne reprend jamais un fil (décision b).
+    private: bool = False
 
 
 @dataclass
@@ -190,9 +193,17 @@ def _handle(msg: IncomingMessage) -> Reply:
     invite = message_with_deposits(texte, [d['path'] for d in deposes])
 
     # L'historique est résolu et persisté SERVEUR (plus de dict en mémoire du process) :
-    # la passerelle n'a qu'à nommer son fil.
-    resultat = conversation_turn(user, invite, surface=msg.channel,
-                                    thread_key=_thread_key(msg))
+    # la passerelle n'a qu'à nommer son fil — et le LIEU où le tour est dit, l'adresse où
+    # poster (2026-12-06, marche 2). En message privé, le fil OUVERT de la personne : le sien par
+    # défaut, ou celui qu'elle y a repris (`!reprendre`, `!nouvelle`) ; un salon garde le sien.
+    from wama.common.services import conversation_store
+    thread_key = _thread_key(msg)
+    if msg.private:
+        thread_key = conversation_store.remember_open(
+            user, conversation_store.open_key(user, msg.channel) or thread_key, msg.channel)
+    resultat = conversation_turn(user, invite, surface=msg.channel, thread_key=thread_key,
+                                 place=conversation_store.place_of(msg.channel, _thread_key(msg)),
+                                 shared=not msg.private)
 
     # Une COMMANDE qui répond seule (`assistant_commands`) part en PRIVÉ, comme `!lier` : elle
     # parle des réglages ou du fil de la personne — et `!code` du dépôt, dont un refus annoncerait
@@ -536,21 +547,25 @@ def _follow_up(note, channel: str):
     outcome = job_follow_ups.tell(note, channel, job_follow_ups.notice_text)
     if outcome is None:
         return None
-    conversation, text, step = outcome
+    conversation, text, step, address = outcome
     from django.utils import timezone
     # Racontée à l'instant (`tell` vient d'enregistrer) : le repère où la chercher dans le salon.
     return _channel_follow_up(note, channel, conversation, text, step, external_id,
-                              told_at=timezone.now())
+                              told_at=timezone.now(), address=address)
 
 
-def _channel_follow_up(note, channel, conversation, text, step, external_id, told_at=None):
+def _channel_follow_up(note, channel, conversation, text, step, external_id, told_at=None,
+                       address=''):
     """Une fin RACONTÉE, dans la forme d'un canal : le texte et les sorties DÉCLARÉES de
     l'élément en pièces jointes (une tâche de développement n'en déclare pas, la fin d'un LOT donne
-    son ZIP en lien : liste vide)."""
+    son ZIP en lien : liste vide). Postée à `address`, le salon ou le message privé du tour qui a
+    lancé la tâche (2026-12-06, `ROADMAP §19.5` marche 2 : un fil se reprend d'un lieu à l'autre,
+    sa clé n'est plus une adresse) ; à défaut, la clé du fil, comme avant."""
     from wama.common.services import job_follow_ups
     urls = job_follow_ups.outputs_to_join(note, step)
     reply = _reply_with_outputs(text, [{'result': {'output_urls': urls}}] if urls else [])
-    return FollowUp(channel=channel, thread=conversation.thread_key, external_id=external_id,
+    return FollowUp(channel=channel, thread=address or conversation.thread_key,
+                    external_id=external_id,
                     reply=reply, conversation_id=conversation.pk,
                     notice=note.title if note is not None else '', step=step, told_at=told_at)
 
@@ -563,9 +578,9 @@ def told_follow_ups(channel: str, since) -> list:
     from wama.common.services import job_follow_ups
 
     follow_ups = []
-    for conversation, note, text, step, told_at in job_follow_ups.told_since(channel, since):
+    for conversation, note, text, step, told_at, address in job_follow_ups.told_since(channel, since):
         external_id = linked_identity(conversation.user, channel)
         if external_id:
             follow_ups.append(_channel_follow_up(note, channel, conversation, text, step,
-                                                 external_id, told_at=told_at))
+                                                 external_id, told_at=told_at, address=address))
     return follow_ups

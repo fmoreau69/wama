@@ -3937,10 +3937,14 @@ qui devinerait ; seule, ou `/competences`, elle LISTE ce qu'on peut imposer, l'a
 dit en nommant aussi les postures d'agent qu'elle n'annonce pas (sans elles, un vrai modèle répondait
 « six » pour huit), et la page des skills affiche la frappe de chacune, décision de Fabien du 2026-11-10), `/effort` (le curseur, positions de `QUALITY_PRESETS`), `/modele` (`set_chat_model`),
 `/oublier` (`clear_thread`), `/code` (`ask_claude_code`, coût affiché), `/aide` (générée de la
-déclaration). Préfixe `/` ou `!` partout ; la réponse reprend celui que la personne a tapé, l'aide d'un
+déclaration) ; depuis le 2026-12-06 (`ROADMAP §19.5` marche 2), `/discussions`, `/nouvelle` et
+`/reprendre <n°>` — les gestes du menu du chat (`act_on_thread`), là où l'on parle : un message privé
+Discord reprend un fil du web par son numéro, et l'inverse ; refusés dans un salon (décision b).
+Préfixe `/` ou `!` partout ; la réponse reprend celui que la personne a tapé, l'aide d'un
 canal montre `!` (sur Discord, `/` ouvre le sélecteur des commandes natives). Une commande qui répond
-seule ne s'écrit pas au fil ; un canal la rend en privé ; le chat web applique `cleared` (écran vierge)
-et `settings` (l'événement `wama:assistant-settings` de la modale ⚙). La passerelle ne garde que ses
+seule ne s'écrit pas au fil ; un canal la rend en privé ; le chat web applique `cleared` (écran vierge),
+`settings` (l'événement `wama:assistant-settings` de la modale ⚙) et `discussion` (il suit la
+discussion ouverte, comme celle qu'ouvre l'outil `manage_my_discussion`). La passerelle ne garde que ses
 gestes de canal (`lier`, `delier`, l'aide avant l'appariement). ⏳ Les commandes NATIVES de Discord
 (`app_commands`) se généreront de cette déclaration (`ROADMAP §19`) ; le chemin sans état de l'API
 (`history` fourni) n'en joue aucune. Garde `tests_assistant_commands`.

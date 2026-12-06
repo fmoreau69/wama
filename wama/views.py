@@ -49,9 +49,9 @@ def _chat_thread(user, thread_key: str = '') -> list:
     """Entrées d'affichage d'une discussion web de `user` (vide sans compte ou sans fil)."""
     if not getattr(user, 'is_authenticated', False):
         return []
-    from wama.common.models import Conversation
     from wama.common.services import conversation_store
-    fil = Conversation.objects.filter(user=user, surface='web', thread_key=thread_key).first()
+    # La discussion affichée peut être née ailleurs, désignée par son numéro (`find`, marche 2).
+    fil = conversation_store.find(user, 'web', thread_key)
     entries = conversation_store.display_entries(fil)
     # Un traitement lancé depuis le fil survit à la page : à son rechargement, la réponse qui
     # l'a lancé retrouve sa ligne (`jobs`) — sa barre tant qu'il tourne (2026-10-20), ses faces
@@ -69,8 +69,8 @@ def _chat_thread(user, thread_key: str = '') -> list:
             entries[i + 1]['jobs'] = jobs
     # Une demande d'accord survit à la page aussi : ses boutons reviennent tant qu'elle vaut.
     from wama.common.services import pending_actions
-    waiting = pending_actions.public(
-        pending_actions.waiting(user, pending_actions.thread_of('web', thread_key)))
+    waiting = pending_actions.public(pending_actions.waiting(
+        user, pending_actions.thread_of(*conversation_store.identity(user, 'web', thread_key))))
     if waiting:
         entries.append({'type': 'approval', **waiting})
     running = conversation_store.running_message(user, thread_key)
@@ -702,7 +702,8 @@ def ai_chat_threads(request):
     """Les DISCUSSIONS de l'utilisateur au web (2026-12-04, `ROADMAP §19.5` marche 1) — le menu du
     chat commun, accueil et volet.
 
-    GET : `{threads: [{key, title, updated_at}], open}`, la plus récente d'abord. POST
+    GET : `{threads: [{key, title, updated_at, place}], open}`, la plus récente d'abord — celles du
+    web et celles nées en message privé d'un canal (`place` : d'où, marche 2 ; jamais un salon). POST
     `{action: new|open|rename|delete, thread, title}` : le geste (`conversation_store.act_on_thread`,
     que l'outil `manage_my_discussion` appelle aussi), puis la discussion ensuite ouverte, au format
     de `ai_chat_thread`."""
@@ -712,8 +713,10 @@ def ai_chat_threads(request):
     if request.method == 'GET':
         return JsonResponse({
             'open': conversation_store.open_key(request.user),
-            'threads': [{'key': c.thread_key, 'title': c.title, 'updated_at': c.updated_at.isoformat()}
-                        for c in conversation_store.conversations_of(request.user, None, surface='web')]})
+            'threads': [{'key': conversation_store.key_in(c, 'web'), 'title': c.title,
+                         'updated_at': c.updated_at.isoformat(),
+                         'place': conversation_store.place_label(c, 'web')}
+                        for c in conversation_store.discussions_of(request.user)]})
     try:
         data = json.loads(request.body or '{}')
         opened = conversation_store.act_on_thread(

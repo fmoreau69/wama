@@ -18,7 +18,10 @@ UNE COMMANDE N'AJOUTE AUCUN MÉCANISME : elle rend EXPLICITE un geste qui existe
     curseur + manuel ». Le modèle COMPOSE toujours le concile (« pas un council figé », décision
     de Fabien du 29/10) : la commande dit l'intention, elle ne choisit pas les agents ;
   - un geste du fil ou du compte (`/oublier`, `/code`) : `conversation_store.clear_thread`,
-    `tool_api.ask_claude_code`.
+    `tool_api.ask_claude_code` ;
+  - les DISCUSSIONS du compte (`/discussions`, `/nouvelle`, `/reprendre`, 2026-12-06, `ROADMAP §19.5`
+    marche 2) : les gestes du menu du chat web (`conversation_store.act_on_thread`), là où l'on parle —
+    un message privé Discord reprend un fil du web, et l'inverse.
 
 Préfixe : `/` ou `!`, partout. Une réponse reprend celui que la personne a TAPÉ ; l'aide du web
 montre `/`, celle d'un canal `!` (son habitude depuis le 21/08 — sur Discord, `/` ouvre le
@@ -58,11 +61,13 @@ def competence_usage(key: str = '<clé>', prefix: str = PREFIXES[0]) -> str:
 
 @dataclass(frozen=True)
 class CommandContext:
-    """Où la commande a été tapée : la surface et son fil (ce que `/oublier` efface), et le
-    préfixe employé (celui que la réponse reprend)."""
+    """Où la commande a été tapée : la surface et son fil (ce que `/oublier` efface), le
+    préfixe employé (celui que la réponse reprend), et si le lieu est lu par d'autres (un salon :
+    on n'y change pas de discussion)."""
     surface: str
     thread_key: str = ''
     prefix: str = PREFIXES[0]
+    shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -182,6 +187,70 @@ def _forget(user, args, ctx) -> dict:
     return {'reply': "Il n'y avait rien à effacer dans ce fil.", 'cleared': True}
 
 
+#: Discussions listées au plus par `/discussions` ; au-delà, leur nombre.
+DISCUSSIONS_LISTED = 15
+
+
+def _in_a_shared_place(ctx, what: str) -> dict:
+    """Le refus d'un salon (`ROADMAP §19.5` décision b) : ses autres membres liraient la suite."""
+    return {'reply': f"⛔ Ici, la discussion est celle du salon, que d'autres lisent : `{ctx.prefix}{what}` "
+                     "se tape en message privé."}
+
+
+def _discussions(user, args, ctx) -> dict:
+    """Les discussions du compte, reprises partout (`conversation_store.discussions_of`) : celles
+    du web et des messages privés, jamais d'un salon — le menu du chat web, en texte."""
+    from django.utils import timezone
+
+    from wama.common.services import conversation_store as store
+    mine = store.discussions_of(user)
+    if not mine:
+        return {'reply': "Aucune discussion pour l'instant : écrivez simplement, elle commence."}
+    lines = []
+    for row in mine[:DISCUSSIONS_LISTED]:
+        origin = store.place_label(row, ctx.surface)
+        here = ' ← ici' if store.key_in(row, ctx.surface) == ctx.thread_key else ''
+        lines.append(f"• `{row.pk}` — {row.title}{f' · {origin}' if origin else ''} · "
+                     f"{timezone.localtime(row.updated_at):%d/%m %H:%M}{here}")
+    more = len(mine) - DISCUSSIONS_LISTED
+    tail = f"\n… et {more} plus ancienne{'s' if more > 1 else ''}." if more > 0 else ''
+    return {'reply': ("**Vos discussions** (la plus récente d'abord) :\n" + '\n'.join(lines) + tail
+                      + f"\n`{ctx.prefix}reprendre <n°>` pour en reprendre une, "
+                        f"`{ctx.prefix}nouvelle` pour en commencer une.")}
+
+
+def _new_discussion(user, args, ctx) -> dict:
+    """Une discussion vierge ICI — l'actuelle est gardée (`act_on_thread('new')`)."""
+    if ctx.shared:
+        return _in_a_shared_place(ctx, 'nouvelle')
+    from wama.common.services import conversation_store as store
+    opened = store.act_on_thread(user, 'new', surface=ctx.surface)
+    return {'reply': "🆕 Nouvelle discussion : la précédente est gardée "
+                     f"(`{ctx.prefix}discussions` les liste).", 'discussion': opened}
+
+
+def _resume_discussion(user, args, ctx) -> dict:
+    """Reprend ICI une discussion du compte, née ici ou ailleurs, par son numéro
+    (`/discussions`) — le geste « ouvrir » du menu (`act_on_thread('open')`)."""
+    if ctx.shared:
+        return _in_a_shared_place(ctx, 'reprendre')
+    from wama.common.services import conversation_store as store
+    wanted = (args or '').split()[0].lstrip(store.REF) if args else ''
+    row = next((c for c in store.discussions_of(user) if str(c.pk) == wanted), None)
+    if row is None:
+        head = f"⛔ Aucune discussion n° {wanted}. " if wanted else ''
+        return {'reply': f"{head}Usage : `{ctx.prefix}reprendre <n°>` — "
+                         f"`{ctx.prefix}discussions` les liste avec leur numéro."}
+    opened = store.act_on_thread(user, 'open', store.key_in(row, ctx.surface), surface=ctx.surface)
+    origin = store.place_label(row, ctx.surface)
+    last = row.turns.filter(role='user').order_by('-created_at', '-pk').values_list(
+        'content', flat=True).first()
+    said = ' '.join((last or '').split())
+    said = f"\nDernière question : « {said[:200]}{'…' if len(said) > 200 else ''} »" if said else ''
+    return {'reply': f"↩️ Discussion reprise : « {row.title} »{f' (née sur {origin})' if origin else ''}"
+                     f" — la suite s'écrit ici.{said}", 'discussion': opened}
+
+
 def _code(user, args, ctx) -> dict:
     """La délégation au dépôt via Claude Code — un geste EXPLICITE (chantier §19.3) : sur un canal
     le tour part souvent sur un modèle local, et ce serait à lui de décider d'appeler l'outil.
@@ -214,6 +283,12 @@ COMMANDS = (
             _model, usage='[clé|auto]', aliases=('model',)),
     Command('oublier', "effacer la conversation de ce fil et repartir de zéro", _forget,
             aliases=('forget',)),
+    Command('discussions', "lister vos discussions, du web et des messages privés, avec leur numéro",
+            _discussions, aliases=('fils', 'threads')),
+    Command('nouvelle', "commencer une nouvelle discussion ici ; l'actuelle est gardée",
+            _new_discussion, aliases=('nouveau', 'new')),
+    Command('reprendre', "reprendre ici une discussion, même née ailleurs (web, message privé)",
+            _resume_discussion, usage='<n°>', aliases=('resume',)),
     Command('code', "déléguer une question SUR LE DÉPÔT à Claude Code (développeurs/admins ; "
                     "consomme l'abonnement)", _code, usage='<question>'),
     Command('aide', "ce message", _help, aliases=('help',)),
@@ -233,7 +308,7 @@ def help_text(prefix: str = PREFIXES[0]) -> str:
             + '\n'.join(help_lines(prefix)) + "\nSinon, écrivez simplement ce que vous voulez faire.")
 
 
-def run_command(user, text: str, *, surface: str, thread_key: str = ''):
+def run_command(user, text: str, *, surface: str, thread_key: str = '', shared: bool = False):
     """Exécute la commande que porte `text`, ou rend None si ce n'est pas une commande connue —
     le message part alors au modèle tel quel. Voir `Command` pour la forme du résultat, qui porte
     aussi `command` (le nom canonique)."""
@@ -241,5 +316,5 @@ def run_command(user, text: str, *, surface: str, thread_key: str = ''):
     command = _BY_WORD.get(parsed[1]) if parsed else None
     if command is None:
         return None
-    ctx = CommandContext(surface=surface, thread_key=thread_key, prefix=parsed[0])
+    ctx = CommandContext(surface=surface, thread_key=thread_key, prefix=parsed[0], shared=shared)
     return {**command.run(user, parsed[2], ctx), 'command': command.name}

@@ -42,11 +42,14 @@ def _assistant_turns(note, surface: str):
     """Les tours de l'assistant où chercher l'origine — SANS borne de temps sur la notification
     (2026-10-18). Un tour s'enregistre à la FIN de sa réponse : une tâche plus rapide que la réponse
     qui l'a lancée (un flou d'image, 5 s) finit AVANT son tour, et la borne `created_at <= fin`
-    l'écartait — mesuré sur l'élément anonymizer 1436, notification à 10:49:18, tour à 10:49:19."""
+    l'écartait — mesuré sur l'élément anonymizer 1436, notification à 10:49:18, tour à 10:49:19.
+
+    Les tours DITS sur cette surface (`conversation_store.said_on`, 2026-12-06) : un fil se reprend
+    d'un lieu à l'autre, et la fin revient là où la tâche a été demandée — plus là où le fil est né."""
     from wama.common.models import ConversationTurn
+    from wama.common.services.conversation_store import said_on
     return (ConversationTurn.objects
-            .filter(conversation__user_id=note.recipient_id, conversation__surface=surface,
-                    role='assistant')
+            .filter(said_on(surface), conversation__user_id=note.recipient_id, role='assistant')
             .exclude(tool_steps=[])
             .select_related('conversation')
             .order_by('-created_at', '-pk')[:ORIGIN_SCAN_TURNS])
@@ -91,11 +94,17 @@ def origin_conversation(note, surface: str):
     return turn.conversation if turn is not None else None
 
 
-def dev_origin_conversation(note, surface: str):
-    """Le fil de CETTE surface dont une étape `dev_*` a rendu le `job_id` de la notification — la
+def dev_origin_turn(note, surface: str):
+    """Le tour de CETTE surface dont une étape `dev_*` a rendu le `job_id` de la notification — la
     fin d'une tâche de DÉVELOPPEMENT (rôle wama-dev-ai, jumelle, Claude Code ; 2026-10-12)."""
-    return next((turn.conversation for turn in _assistant_turns(note, surface)
+    return next((turn for turn in _assistant_turns(note, surface)
                  if str(note.object_id) in turn_designations(turn.tool_steps)[1]), None)
+
+
+def dev_origin_conversation(note, surface: str):
+    """Le fil de ce tour (`dev_origin_turn`)."""
+    turn = dev_origin_turn(note, surface)
+    return turn.conversation if turn is not None else None
 
 
 def status_step(note, user) -> dict:
@@ -153,16 +162,18 @@ def already_told(conversation, note, title: str = None, since=None) -> bool:
         created_at__gte=since or note.created_at).exists()
 
 
-def record(conversation, note, response: str, step: dict, title: str = None) -> None:
+def record(conversation, note, response: str, step: dict, title: str = None, place: str = '') -> None:
     """Enregistre au fil la fin de tâche — un échange comme un autre
     (`conversation_store.record_exchange`) : la notification côté utilisateur, la réponse avec
     l'étape d'outil RÉELLEMENT jouée côté assistant. L'historique resservi au modèle garde ainsi un
     « terminé » APPUYÉ sur un outil — un « terminé » sans outil est précisément l'exemple qui lui
-    faisait inventer des résultats (`WAMA_LLM.md` §2026-10-05). `title` : celui d'une fin de LOT."""
+    faisait inventer des résultats (`WAMA_LLM.md` §2026-10-05). `title` : celui d'une fin de LOT.
+    `place` : le lieu du tour qui a lancé la tâche — la fin y est racontée (`told_since`)."""
     from wama.common.services import conversation_store
     conversation_store.record_exchange(
         conversation, NOTICE_PREFIX + (title or note.title),
-        {'response': response, 'tool_steps': [step], 'model': conversation_store.NOTICE_SOURCE})
+        {'response': response, 'tool_steps': [step], 'model': conversation_store.NOTICE_SOURCE},
+        place=place)
 
 
 #: L'outil que joue la fin racontée d'un LOT : l'état et le ZIP du lot, le bouton ⬇ de sa card mère.
@@ -245,14 +256,16 @@ def batch_end_text(state, step) -> str:
 
 def told_since(surface: str, since) -> list:
     """Les fins RACONTÉES sur cette surface depuis `since`, relues du fil tel que `record` l'écrit :
-    `[(conversation, note, response, step, told_at)]`, dans l'ordre du récit — `note` vaut None si
-    la notification a été supprimée depuis. Le pendant d'`already_told` : ce que la surface doit
-    MONTRER, pour celle qui peut perdre un envoi (un canal en panne, 2026-10-18)."""
+    `[(conversation, note, response, step, told_at, address)]`, dans l'ordre du récit — `note` vaut
+    None si la notification a été supprimée depuis ; `address`, où la poster (`address_of`). Le
+    pendant d'`already_told` : ce que la surface doit MONTRER, pour celle qui peut perdre un envoi
+    (un canal en panne, 2026-10-18)."""
     from wama.common.models import ConversationTurn, Notification
+    from wama.common.services.conversation_store import address_of, said_on
 
     told = []
     asked = (ConversationTurn.objects
-             .filter(conversation__surface=surface, role='user',
+             .filter(said_on(surface), role='user',
                      content__startswith=NOTICE_PREFIX, created_at__gte=since)
              .select_related('conversation', 'conversation__user').order_by('created_at', 'pk'))
     for turn in asked:
@@ -265,7 +278,7 @@ def told_since(surface: str, since) -> list:
                         title=turn.content[len(NOTICE_PREFIX):], created_at__lte=turn.created_at)
                 .order_by('-pk').first())
         told.append((conversation, note, reply.content, (reply.tool_steps or [{}])[0],
-                     reply.created_at))
+                     reply.created_at, address_of(turn)))
     return told
 
 
@@ -357,7 +370,9 @@ def notices_of_turn(user, steps, since) -> list:
 
 def tell(note, surface: str, compose):
     """Raconte UNE fin de tâche dans son fil d'origine sur cette surface, une seule fois :
-    `(conversation, response, step)`, ou None (pas lancée d'un fil, ou déjà racontée).
+    `(conversation, response, step, address)`, ou None (pas lancée d'un fil, ou déjà racontée).
+    Le fil d'origine est celui du tour qui a lancé la tâche, DIT sur cette surface ; `address` est
+    où le poster (`conversation_store.address_of` : le salon ou le message privé de ce tour).
 
     Le fil est VERROUILLÉ le temps de vérifier et d'enregistrer — deux relèves de la même
     notification (deux onglets, ou la fin du tour et la relève d'un canal) : la première raconte,
@@ -373,24 +388,24 @@ def tell(note, surface: str, compose):
     from wama.common.models import Conversation
     from wama.common.utils.notifications import DEV_JOB_APP
 
-    if note.app == DEV_JOB_APP:
-        turn, conversation = None, dev_origin_conversation(note, surface)
-    else:
-        turn = origin_turn(note, surface)
-        conversation = turn.conversation if turn is not None else None
-    if conversation is None:
+    from wama.common.services.conversation_store import address_of
+
+    turn = dev_origin_turn(note, surface) if note.app == DEV_JOB_APP else origin_turn(note, surface)
+    if turn is None:
         return None
-    batch = launched_batch(note, turn)
+    conversation = turn.conversation
+    batch = launched_batch(note, turn) if note.app != DEV_JOB_APP else None
     with transaction.atomic():
         Conversation.objects.select_for_update().filter(pk=conversation.pk).first()
         if batch is not None:
-            return _tell_batch(conversation, note, batch, turn)
+            outcome = _tell_batch(conversation, note, batch, turn)
+            return outcome and (*outcome, address_of(turn))
         if already_told(conversation, note):
             return None
         step = status_step(note, note.recipient)
         response = compose(note)
-        record(conversation, note, response, step)
-    return conversation, response, step
+        record(conversation, note, response, step, place=turn.place)
+    return conversation, response, step, address_of(turn)
 
 
 def _tell_batch(conversation, note, batch, turn):
@@ -413,7 +428,7 @@ def _tell_batch(conversation, note, batch, turn):
     step = trace_step(BATCH_END_TOOL, args, execute_tool(BATCH_END_TOOL, args, note.recipient),
                       started=started, automatic=True)
     response = batch_end_text(state, step)
-    record(conversation, note, response, step, title=title)
+    record(conversation, note, response, step, title=title, place=turn.place)
     return conversation, response, step
 
 
@@ -435,21 +450,24 @@ def web_follow_ups(user, notification_ids, absolute=lambda url: url, thread_key:
             lines.append(f"[{url.rsplit('/', 1)[-1]}]({absolute(url)})")
         return '\n'.join(lines)
 
+    from wama.common.services import conversation_store
+
     ids = [int(i) for i in (notification_ids or []) if str(i).isdigit()][:50]
     notes = (Notification.objects
              .filter(pk__in=ids, recipient=user, kind__in=JOB_NOTICE_KINDS)
              .exclude(object_id='').order_by('pk'))
+    shown = conversation_store.find(user, 'web', thread_key) if notes else None
     told = []
     for note in notes:
         try:
             outcome = tell(note, 'web', compose)
             if outcome is None:
                 continue
-            conversation, response, step = outcome
+            conversation, response, step, _address = outcome
             # Une tâche lancée d'une AUTRE discussion y est racontée — elle n'apparaît pas dans
-            # celle que la page montre, où elle n'a jamais été demandée.
-            if conversation.thread_key == thread_key:
-                from wama.common.services import conversation_store
+            # celle que la page montre, où elle n'a jamais été demandée. La page peut montrer un
+            # fil né ailleurs, désigné par son numéro (`conversation_store.find`).
+            if shown is not None and conversation.pk == shown.pk:
                 told.append({'notification_id': note.pk, 'response': response,
                              'tool_steps': [step], 'model': conversation_store.NOTICE_SOURCE})
         except Exception:

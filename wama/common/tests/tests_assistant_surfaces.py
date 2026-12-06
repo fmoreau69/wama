@@ -161,10 +161,12 @@ class DiscussionsTest(TestCase):
         self.assertTrue(self._post('ai_chat_clear', thread='').json()['cleared'])
         self.assertEqual(['deux'], [t['title'] for t in self._menu()['threads']])
 
-    def test_a_discussion_of_someone_else_or_of_a_channel_is_neither_listed_nor_touched(self):
+    def test_a_discussion_of_someone_else_or_of_a_shared_channel_is_neither_listed_nor_touched(self):
         other = get_user_model().objects.create_user('discussions_autre', password='x')
         Conversation.objects.create(user=other, surface='web', thread_key='k', title='privé')
-        mine = Conversation.objects.create(user=self.user, surface='discord', thread_key='salon', title='Discord')
+        # Un SALON (`shared`) : ses autres membres liraient la suite (marche 2, décision b).
+        mine = Conversation.objects.create(user=self.user, surface='discord', thread_key='salon',
+                                           title='Discord', shared=True)
         Conversation.objects.create(user=self.user, surface='web', thread_key='jamais-dit')
         self.assertEqual([], self._menu()['threads'], 'ni celle où rien n’a été dit')
         for action in ('open', 'rename', 'delete'):
@@ -269,6 +271,158 @@ class DiscussionsTest(TestCase):
         other = get_user_model().objects.create_user('discussions_tiers', password='x')
         self.assertIn('error', tool_api.manage_my_discussion(other, 'delete', one['id']))
         self.assertIn('error', tool_api.manage_my_discussion(self.user, 'vider', one['id']))
+
+
+class SameThreadEverywhereTest(TestCase):
+    """LE MÊME FIL PARTOUT (2026-12-06, `ROADMAP §19.5` marche 2 ; Fabien : « le fil n'est pas le même
+    côté Discord et côté assistant ») : le menu du web montre les fils nés en message privé, un
+    message privé reprend un fil du web par son numéro (et l'inverse), chaque tour garde OÙ il a été
+    dit, et un salon ne liste ni ne reprend rien (décision b). Le moteur est un double."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.user = get_user_model().objects.create_user('meme_fil', password='x')
+        self.client.force_login(self.user)
+
+    def _turn(self, message, *, surface='discord', key='dm-1', shared=False, address=None):
+        from wama.common.services import assistant_engine, conversation_store
+        with mock.patch(MOTEUR, return_value=_reponse(f'à {message}')) as engine:
+            out = assistant_engine.conversation_turn(
+                self.user, message, surface=surface, thread_key=key, shared=shared,
+                place=conversation_store.place_of(surface, address if address is not None else key))
+        return out, engine
+
+    def _web(self, message, thread):
+        with mock.patch(MOTEUR, return_value=_reponse(f'à {message}')) as engine:
+            self.client.post(reverse('ai_chat'), data=json.dumps({'message': message, 'thread': thread}),
+                             content_type='application/json')
+        return engine
+
+    def _menu(self):
+        return self.client.get(reverse('ai_chat_threads')).json()['threads']
+
+    def test_a_private_message_thread_is_listed_and_continued_on_the_web(self):
+        self._turn('depuis le message privé')
+        row, = self._menu()
+        born = Conversation.objects.get(surface='discord', thread_key='dm-1')
+        self.assertEqual((f'#{born.pk}', 'depuis le message privé', 'Discord'),
+                         (row['key'], row['title'], row['place']))
+        engine = self._web('suite au web', row['key'])
+        self.assertEqual(['depuis le message privé', 'à depuis le message privé'],
+                         [t['content'] for t in engine.call_args.kwargs['history']])
+        self.assertEqual(['discord:dm-1', 'discord:dm-1', 'web', 'web'],
+                         list(born.turns.order_by('pk').values_list('place', flat=True)))
+        shown = self.client.get(reverse('ai_chat_thread'), {'thread': row['key']}).json()
+        self.assertEqual(4, len(shown['entries']))
+        self.assertEqual(1, Conversation.objects.count(), 'aucun fil de plus')
+
+    def test_a_private_message_resumes_a_web_thread_by_its_number_and_comes_back(self):
+        from wama.common.services import conversation_store
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        self._turn('sujet privé')
+        listed, _ = self._turn('!discussions')
+        self.assertIn(f'`{web.pk}`', listed['response'])
+        self.assertIn('← ici', listed['response'].split('\n')[1], 'le fil privé est celui où l’on parle')
+        resumed, _ = self._turn(f'!reprendre {web.pk}')
+        self.assertEqual(f'#{web.pk}', resumed['discussion'])
+        self.assertIn('sujet du web', resumed['response'])
+        key = conversation_store.open_key(self.user, 'discord')
+        self.assertEqual(f'#{web.pk}', key)
+        _, engine = self._turn('suite privée', key=key, address='dm-1')
+        self.assertEqual(['sujet du web', 'à sujet du web'],
+                         [t['content'] for t in engine.call_args.kwargs['history']])
+        self.assertEqual('discord:dm-1', web.turns.order_by('-pk').first().place)
+        new, _ = self._turn('!nouvelle', key=key, address='dm-1')
+        self.assertNotEqual(key, conversation_store.open_key(self.user, 'discord'))
+        self.assertEqual(new['discussion'], conversation_store.open_key(self.user, 'discord'))
+        self.assertIn('⛔', self._turn('!reprendre 999999')[0]['response'])
+
+    def test_a_shared_channel_neither_lists_its_thread_nor_switches(self):
+        from wama import tool_api
+        from wama.common.services import conversation_store
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        self._turn('dans le salon', key='salon-1', shared=True)
+        salon = Conversation.objects.get(surface='discord', thread_key='salon-1')
+        self.assertTrue(salon.shared)
+        self.assertEqual(['sujet du web'], [t['title'] for t in self._menu()])
+        for command in (f'!reprendre {web.pk}', '!nouvelle'):
+            with self.subTest(command=command):
+                said, _ = self._turn(command, key='salon-1', shared=True)
+                self.assertIn('message privé', said['response'])
+                self.assertNotIn('discussion', said)
+        self.assertEqual('', conversation_store.open_key(self.user, 'discord'))
+        self.assertIsNone(conversation_store.find(self.user, 'web', f'#{salon.pk}'),
+                          'un salon ne se reprend pas par son numéro')
+        with conversation_store.speaking('discord', 'salon-1', shared=True):
+            self.assertIn('error', tool_api.list_my_discussions(self.user))
+            self.assertIn('error', tool_api.manage_my_discussion(self.user, 'open', web.pk))
+        # Un fil de salon d'avant la marque la prend à son premier message.
+        Conversation.objects.filter(pk=salon.pk).update(shared=False)
+        self._turn('encore', key='salon-1', shared=True)
+        self.assertTrue(Conversation.objects.get(pk=salon.pk).shared)
+
+    def test_the_tools_act_where_the_user_speaks(self):
+        from wama import tool_api
+        from wama.common.services import conversation_store
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        self._turn('sujet privé')
+        private = Conversation.objects.get(surface='discord')
+        with conversation_store.speaking('discord', 'dm-1'):
+            rows = tool_api.list_my_discussions(self.user)['discussions']
+            self.assertEqual([(private.pk, True, None), (web.pk, False, 'Navigateur')],
+                             [(r['id'], r['open'], r.get('born_on')) for r in rows])
+            opened = tool_api.manage_my_discussion(self.user, 'open', web.pk)
+        self.assertEqual(f'#{web.pk}', opened['thread'])
+        self.assertEqual(f'#{web.pk}', conversation_store.open_key(self.user, 'discord'))
+        self.assertEqual('k1', conversation_store.open_key(self.user, 'web'), 'le web garde la sienne')
+        self.assertIn('error', tool_api.manage_my_discussion(self.user, 'delete', web.pk),
+                      'ouverte en message privé : elle ne s’efface pas sous lui')
+
+    def test_the_turn_tells_its_tools_where_it_speaks_and_files_its_approval_under_the_thread(self):
+        from wama import tool_api
+        from wama.common.services import assistant_engine, pending_actions
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        seen = {}
+
+        def engine(*args, **kwargs):
+            seen['rows'] = tool_api.list_my_discussions(self.user)
+            return _reponse()
+        with mock.patch(MOTEUR, side_effect=engine), \
+                mock.patch.object(pending_actions, 'begin', wraps=pending_actions.begin) as begin:
+            assistant_engine.conversation_turn(self.user, 'liste', surface='discord',
+                                               thread_key=f'#{web.pk}', place='discord:dm-1')
+        self.assertEqual([(web.pk, True, 'Navigateur')],
+                         [(r['id'], r['open'], r.get('born_on')) for r in seen['rows']['discussions']])
+        self.assertEqual(pending_actions.thread_of('web', 'k1'), begin.call_args.args[1])
+        with mock.patch(MOTEUR, side_effect=engine):
+            assistant_engine.conversation_turn(self.user, 'liste', surface='discord',
+                                               thread_key='salon-1', place='discord:salon-1', shared=True)
+        self.assertIn('error', seen['rows'], 'dans un salon, rien ne se liste')
+
+    def test_an_approval_follows_the_thread_from_one_place_to_another(self):
+        from wama.common.services import conversation_store, pending_actions
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        self.assertEqual(('web', 'k1'), conversation_store.identity(self.user, 'discord', f'#{web.pk}'))
+        self.assertEqual(('discord', 'dm-1'), conversation_store.identity(self.user, 'discord', 'dm-1'))
+        self.assertEqual(pending_actions.thread_of('web', 'k1'),
+                         pending_actions.thread_of(*conversation_store.identity(self.user, 'web', 'k1')))
+
+    def test_a_number_that_names_nothing_any_more_stays_a_blank_discussion_here(self):
+        from wama.common.services import conversation_store
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        key = conversation_store.ref_of(web)
+        self.assertTrue(conversation_store.clear_thread(self.user, surface='discord', thread_key=key))
+        self.assertFalse(Conversation.objects.filter(pk=web.pk).exists())
+        _, engine = self._turn('repart', key=key, address='dm-1')
+        self.assertEqual([], engine.call_args.kwargs['history'])
+        self.assertTrue(Conversation.objects.filter(surface='discord', thread_key=key).exists())
 
 
 class HistoriqueApiTest(TestCase):

@@ -6566,7 +6566,7 @@ jamais sur la réponse**.
 Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** vers la mémoire~~
 (✅ 2026-12-01, les propositions de fin d'échange, `WAMA_MEMORY §6`) ; la marche 2, ci-dessous.
 
-> 🔄 **PLUSIEURS FILS, REPRIS PARTOUT — marche 1 (au web) ✅ 2026-12-04, marche 2 ⏳** (Fabien : *« le fil
+> ✅ **PLUSIEURS FILS, REPRIS PARTOUT — marche 1 (au web) ✅ 2026-12-04, marche 2 ✅ 2026-12-06** (Fabien : *« le fil
 > n'est pas le même côté Discord et côté assistant. De plus, le fil est unique de chaque côté […]
 > J'imagine éventuellement un menu déroulant avec toutes les discussions d'un utilisateur et la
 > possibilité d'entamer de nouvelles discussions »*).
@@ -6606,10 +6606,31 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     une page, et reprendre la parole l'annule) ; « Effacer » pendant une réponse faisait revenir la question ;
 >     l'accord pour supprimer se demandait même quand le geste serait refusé ; le menu s'arrêtait à 50
 >     discussions sans le dire. La marque du tour en cours vit dans le magasin (`conversation_store.turn_running`).
-> - **Marche 2 — le même fil partout** : le menu montre aussi les fils nés sur Discord, et le message
+> - **Marche 2 — le même fil partout ✅ 2026-12-06** : le menu montre aussi les fils nés sur Discord, et le message
 >   privé Discord peut reprendre un fil du web, par des commandes déclarées une fois
 >   (`assistant_commands.COMMANDS` : lister, nouveau, reprendre). Les fins de tâche et l'accord en
 >   attente suivent le FIL, plus la surface.
+>   - L'obstacle levé : `thread_key` reste l'identité du fil, l'ADRESSE passe au TOUR —
+>     `ConversationTurn.place` (`web`, `api`, `discord:<id du salon>` ; vide pour les tours d'avant,
+>     dits là où leur fil est né), migration `common.0061`. Un fil né ailleurs se désigne par son
+>     numéro (`#43`, `conversation_store.find` / `key_in`) ; un numéro qui ne désigne plus rien
+>     redevient une discussion vierge du lieu, comme une discussion effacée au web.
+>   - Le message privé retient son fil ouvert (réglage `assistant.open_thread_discord`, le même que
+>     celui du web) ; `/discussions`, `/nouvelle`, `/reprendre <n°>` y jouent `act_on_thread`, et le
+>     chat web suit la discussion qu'elles ouvrent. Les outils `list_my_discussions` /
+>     `manage_my_discussion` agissent LÀ OÙ L'ON PARLE (`conversation_store.speaking`, posé par
+>     `conversation_turn` le temps du tour).
+>   - Un salon (`IncomingMessage.private` faux) garde son fil, marqué `Conversation.shared` : il ne
+>     se liste ni ne se reprend, et commandes comme outils des discussions y sont refusés (décision b).
+>     Mesuré avant (lecture seule) : un seul fil Discord, le n° 43, en message privé (sa clé n'est pas
+>     celle du salon dédié, et la passerelle se tait ailleurs) — il entre au menu tel quel (décision d).
+>   - Fins de tâche : cherchées dans les tours DITS sur la surface (`said_on`), racontées au lieu du
+>     tour qui a lancé la tâche, postées à son adresse (`address_of`, `tell`, `told_since`). L'accord
+>     en attente est rangé à l'identité du fil désigné (`conversation_store.identity`).
+>   - Gardes : `tests_assistant_surfaces.SameThreadEverywhereTest`,
+>     `tests_dev_job_follow_up.ChannelFollowUpOfADevJobTest` (la fin revient au message privé),
+>     `gateway.tests.ForgetGestureTests` (le message privé parle dans le fil ouvert). ⏳ Vu dans un vrai
+>     message privé Discord et au navigateur.
 > - Dans les deux, l'outil d'assistant qui va avec (`/api-outils`).
 >
 > ✅ **Tranché par Fabien le 2026-12-04** (« Ok pour 1 à 4. Au web uniquement ») — chaque recommandation

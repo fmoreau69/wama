@@ -7092,63 +7092,75 @@ def list_my_memories(user, kind: str = '', limite: int = 25) -> dict:
             'pending_review': review_queue(user).count(), 'review_url': reverse('common:memories')}
 
 
-# ── Les DISCUSSIONS avec l'assistant (2026-12-04, `ROADMAP §19.5` marche 1) ──────────────────
+# ── Les DISCUSSIONS avec l'assistant (2026-12-04, `ROADMAP §19.5` marche 1 ; marche 2 le 2026-12-06) ──
+# Elles agissent LÀ OÙ L'ON PARLE (`conversation_store.speaking_place`) : au web, la discussion du
+# chat ; en message privé Discord, celle du message privé — un fil du web s'y reprend, et l'inverse.
+# Un salon ne change jamais de discussion, et n'en liste aucune : ses autres membres liraient la suite.
+
+#: Ce que rend un outil des discussions appelé dans un salon.
+_SHARED_PLACE = ("Ici, la discussion est celle du salon, que d'autres lisent : les discussions se "
+                 "listent et se reprennent en message privé, ou dans le navigateur.")
+
 
 @tool_effect(READ)
 def list_my_discussions(user, limit: int = 25) -> dict:
     """
-    List the user's discussions with you in the browser, most recent first — the menu above the
-    chat. Use it for "what were we saying about X?" or before opening, renaming or deleting one.
+    List the user's discussions with you — in the browser and in private messages (Discord), never a
+    shared channel's — most recent first: the menu above the chat. Use it for "what were we saying
+    about X?" or before opening, renaming or deleting one.
 
     Args:
         limit: how many (1-50, default 25).
 
     Returns:
-        {"total", "discussions": [{"id", "title", "updated_at", "open"}]} — `open`: the one the browser
-        shows; `total`: how many they have, listed or not.
+        {"total", "discussions": [{"id", "title", "updated_at", "open", "born_on"}]} — `open`: the one
+        where the user is talking to you; `born_on`: where it started, when not here; `total`: how
+        many they have, listed or not.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
     from wama.common.services import conversation_store
+    surface, current, shared = conversation_store.speaking_place(user)
+    if shared:
+        return {'error': _SHARED_PLACE}
     try:
         limit = max(1, min(int(limit or 25), 50))
     except (TypeError, ValueError):
         limit = 25
-    current = conversation_store.open_key(user)
-    mine = conversation_store.conversations_of(user, None, surface='web')
+    mine = conversation_store.discussions_of(user)
     return {'total': len(mine), 'discussions': [
         {'id': c.pk, 'title': c.title, 'updated_at': c.updated_at.isoformat(),
-         'open': c.thread_key == current}
+         'open': conversation_store.key_in(c, surface) == current,
+         **({'born_on': label} if (label := conversation_store.place_label(c, surface)) else {})}
         for c in mine[:limit]]}
 
 
-def _discussion_in_use(user, key: str) -> bool:
-    """Ouverte au navigateur, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse."""
-    from wama.common.services import conversation_store
-    return (key == conversation_store.open_key(user)
-            or conversation_store.running_message(user, key) is not None)
-
-
 def _my_discussion(user, discussion_id):
-    from wama.common.models import Conversation
-    return Conversation.objects.filter(
-        user=user, surface='web', pk=discussion_id if str(discussion_id).isdigit() else 0).first()
+    """Une discussion du compte par son numéro — du web ou d'un message privé, jamais d'un salon."""
+    from wama.common.services import conversation_store
+    wanted = str(discussion_id).lstrip(conversation_store.REF)
+    return next((c for c in conversation_store.discussions_of(user) if str(c.pk) == wanted), None)
 
 
 def _discussion_to_delete(args: dict, user) -> bool:
     """Un accord se demande pour ce qui peut se FAIRE : une discussion inconnue ou en cours est refusée
     par le geste lui-même, tout de suite — pas après un « oui »."""
+    from wama.common.services import conversation_store
     if args.get('action') != 'delete' or not getattr(user, 'is_authenticated', False):
         return False
+    if conversation_store.speaking_place(user)[2]:
+        return False
     row = _my_discussion(user, args.get('discussion_id') or 0)
-    return row is not None and not _discussion_in_use(user, row.thread_key)
+    return row is not None and not conversation_store.in_use(user, row)
 
 
 @tool_effect(WRITE, approval='Supprimer la discussion', when=_discussion_to_delete)
 def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str = '') -> dict:
     """
-    Start, open, rename or delete one of the user's browser discussions with you. A new one starts
-    blank and the present one is kept. The browser switches once your answer is written: say so.
+    Start, open, rename or delete one of the user's discussions with you, where they are talking to
+    you now (the browser, or a private message — a discussion started on the other side opens here
+    too). A new one starts blank and the present one is kept. In the browser, the chat switches once
+    your answer is written: say so.
 
     Args:
         action:        'new', 'open', 'rename' or 'delete'.
@@ -7161,17 +7173,21 @@ def manage_my_discussion(user, action: str, discussion_id: int = 0, title: str =
     if refusal := _signed_in_refusal(user, "Action"):
         return refusal
     from wama.common.services import conversation_store
+    surface, _current, shared = conversation_store.speaking_place(user)
+    if shared:
+        return {'error': _SHARED_PLACE}
     key, name = '', ''
     if action != 'new':
         row = _my_discussion(user, discussion_id)
         if row is None:
             return {'error': f"Aucune discussion {discussion_id} : list_my_discussions les liste."}
-        key, name = row.thread_key, row.title
-        if action == 'delete' and _discussion_in_use(user, key):
-            return {'error': f"« {name} » est ouverte dans le navigateur, ou une réponse s'y écrit : elle "
-                             "s'efface par le bouton « Effacer » ou la commande /oublier."}
+        key, name = conversation_store.key_in(row, surface), row.title
+        if action == 'delete' and conversation_store.in_use(user, row):
+            return {'error': f"« {name} » est ouverte (dans le navigateur ou en message privé), ou une "
+                             "réponse s'y écrit : elle s'efface par le bouton « Effacer » ou la "
+                             "commande /oublier, là où elle est ouverte."}
     try:
-        opened = conversation_store.act_on_thread(user, action, key, title)
+        opened = conversation_store.act_on_thread(user, action, key, title, surface=surface)
     except ValueError as exc:
         return {'error': str(exc)}
     done = {'done': True, 'title': title if action == 'rename' else name}

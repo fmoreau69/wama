@@ -174,6 +174,7 @@ def build_client():
             text=text,
             thread=str(message.channel.id),             # un salon/DM = une conversation
             attachments=pieces,
+            private=prive,
         )
 
         async with message.channel.typing():

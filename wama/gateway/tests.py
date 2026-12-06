@@ -705,6 +705,30 @@ class ForgetGestureTests(TestCase):
         self.assertIn('!lier', reply.text)
         self.assertTrue(Conversation.objects.filter(pk=mine.pk).exists())
 
+    def test_a_private_message_speaks_in_the_thread_open_there_and_a_salon_in_its_own(self):
+        """Le même fil partout (`ROADMAP §19.5` marche 2) : en message PRIVÉ, la passerelle parle dans
+        le fil ouvert — le sien d'abord, puis celui que `!reprendre` y ouvre, né au web ; le tour
+        garde son adresse. Un salon garde le sien, et le retient comme fil partagé."""
+        from wama.common.models import Conversation
+        web = self._record(self.user, 'k-web', surface='web')
+        private = dict(thread='dm-5', private=True)
+        with patch('wama.common.services.assistant_engine.run_assistant_turn',
+                   side_effect=_simulated_reply):
+            core.handle_message(core.IncomingMessage(channel=CANAL, external_id=EXT_ID,
+                                                     text='bonjour', **private))
+            own = Conversation.objects.get(user=self.user, surface=CANAL, thread_key='dm-5')
+            self.assertFalse(own.shared)
+            reply = core.handle_message(core.IncomingMessage(
+                channel=CANAL, external_id=EXT_ID, text=f'!reprendre {web.pk}', **private))
+            self.assertIn('reprise', reply.text)
+            core.handle_message(core.IncomingMessage(channel=CANAL, external_id=EXT_ID,
+                                                     text='la suite', **private))
+            core.handle_message(self._msg('au salon'))
+        last = web.turns.order_by('-pk').first()
+        self.assertEqual(('discord:dm-5', 'assistant'), (last.place, last.role))
+        self.assertEqual(2, own.turns.count(), 'le fil privé a gardé son seul échange')
+        self.assertTrue(Conversation.objects.get(thread_key='salon-1').shared)
+
 
 class JobFollowUpTests(TestCase):
     """La fin d'une tâche postée dans le fil d'où elle a été demandée (`ROADMAP §19.2`, 2026-10-06).

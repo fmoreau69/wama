@@ -2432,6 +2432,10 @@ class Conversation(models.Model):
                                   verbose_name='Clé de fil')
     #: Titre lisible — dérivé du premier message si personne ne le fixe.
     title = models.CharField(max_length=200, blank=True, default='', verbose_name='Titre')
+    #: Né dans un lieu que d'AUTRES lisent (un salon Discord, 2026-12-06, `ROADMAP §19.5` décision
+    #: b) : il ne se liste ni ne se reprend ailleurs — y écrire depuis le web ou un message privé
+    #: ferait lire au salon ce qui y a été dit en privé.
+    shared = models.BooleanField(default=False, db_default=False, verbose_name='Lieu partagé')
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2487,6 +2491,11 @@ class ConversationTurn(models.Model):
     #: (tour utilisateur, tours antérieurs).
     seconds_to_first_text = models.FloatField(null=True, blank=True)
     seconds_total = models.FloatField(null=True, blank=True)
+    #: OÙ le tour a été dit (2026-12-06, `ROADMAP §19.5` marche 2) : la surface, et pour un canal
+    #: l'adresse où poster (`discord:<id du salon>`) — un même fil se reprend d'un lieu à l'autre,
+    #: et la fin d'une tâche revient là où elle a été demandée. Vide : la surface et la clé du fil
+    #: (tours d'avant, nés là où leur fil est né). Lu par `conversation_store.said_on`/`address_of`.
+    place = models.CharField(max_length=300, blank=True, default='', db_default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
