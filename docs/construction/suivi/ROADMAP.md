@@ -4724,7 +4724,25 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   réunies ou réunies d'une image à l'autre, égalités départagées, centre = boîte, temps perdu, non partagé,
   infini, vidéo sans cadence, rang remonté à travers une relation, assistant non prévenu). Relu par un relecteur
   neuf le soir même : ces correctifs viennent de lui.
-  ⏳ Restes, dans l'ordre : le rectangle de la zone sur le lecteur et la boîte 3D ; puis les images clés.
+  ✅ **Le rectangle sur le lecteur, livré le 2026-12-06** :
+  - la zone se DÉCLARE : `Param.image_axis` (`"x"` largeur, `"y"` hauteur, `param_schema.IMAGE_AXES`), sur
+    une plage `interval` jugée sur une image ; lue par `process_pipeline.declared_zone` (le floutage de
+    l'Anonymizer n'écrit plus le nom de ses deux réglages) et `item_zone` (la zone d'un élément, servie
+    avec la surcouche de l'aperçu, à côté des seuils) ;
+  - UN dessin : `WamaPreviewOverlay.drawZone` (ce qui est hors de la zone estompé, son bord en
+    pointillé ; une plage inversée donne deux bandes sur son axe), sur l'aperçu de la card et sur la page
+    d'édition (`brick-image-boxes.js`), qui la suit EN DIRECT pendant qu'on bouge les poignées (bus
+    `zone`, demandé par `zone-request`) ;
+  - la tracer : l'outil « Tracer la zone » de la page d'édition (visible quand la brique des réglages
+    rend les deux plages modifiables) pose la largeur et la hauteur d'un rectangle, sur l'image ARRÊTÉE
+    (`zone-set`, `WamaParams.placeInterval` : le chemin d'une poignée bougée — image montrée retenue,
+    « Inverser » décoché, enregistrement commun).
+  Gardes : `tests_cap_from_js.PreviewOverlayTest` (navigateur et serveur jugent la même zone ; le
+  dessin), `tests_item_settings_contract` (`item_zone` ; toute déclaration d'axe est une plage jugée sur
+  une image, une par axe), `tests_wama_params_fields` (`placeInterval`), `anonymizer.tests_task` (le
+  floutage lit la zone déclarée).
+  ⏳ Restes, dans l'ordre : la boîte 3D ; puis les images clés. L'affichage de la zone n'a pas encore de
+  bascule (elle se montre dès qu'elle borne quelque chose) : elle entrera dans le profil de surcouches.
   ⏳ Un rang de place SANS zone n'a pas d'image à lui : il emprunte le temps de la zone (`reference_time`), sinon
   chaque objet à sa première image — la consigne est un texte, aucune page ne lui pose d'image.
   ⚠ Un objet choisi l'est par sa CLÉ de suivi (`object_keys`) : une piste rompue (occultation plus longue que

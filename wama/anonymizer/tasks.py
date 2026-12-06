@@ -1026,7 +1026,10 @@ def blur_selection(media, doc, say=None) -> tuple:
     doc = detections.apply_corrections(doc, media.detection_corrections)
     # La ZONE de l'image (2026-12-05) se juge sur l'image où elle a été réglée — un rang de place de la
     # consigne (« la 2ᵉ personne la plus à droite ») sur la même image (`reference_time`, lu par la demande).
-    zone = [getattr(media, name, None) or {} for name in ('blur_x_span', 'blur_y_span')]
+    # Les plages de la zone : celles que le schéma DÉCLARE sur un axe de l'image (`image_axis`).
+    from wama.common.services.process_pipeline import declared_zone
+    axes = declared_zone('anonymizer')
+    zone = [getattr(media, axes[axis], None) or {} if axis in axes else {} for axis in ('x', 'y')]
     reference = detections.zone_reference(*zone)
     if reference is not None:
         doc = dict(doc, reference_time=reference)

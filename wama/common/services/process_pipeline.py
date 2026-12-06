@@ -484,6 +484,49 @@ def item_thresholds(app: str, item):
     return common, own
 
 
+def declared_zone(app: str) -> dict:
+    """`{axe: nom du réglage}` des plages d'une ZONE de l'image que le schéma de `app` DÉCLARE
+    (2026-12-06) — les `interval` qui portent `image_axis` (`param_schema.IMAGE_AXES`) ; `{}` sans
+    elles. Lu par le floutage (`detections.within_zone`), la surcouche de l'aperçu et la page
+    d'édition : aucun nom de réglage écrit ailleurs."""
+    from wama.common.utils.param_schema import IMAGE_AXES, _pget, declared_param_schemas
+    out = {}
+    for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+        for param in schema:
+            axis = _pget(param, 'image_axis')
+            if axis in IMAGE_AXES and _pget(param, 'type') == 'interval':
+                out.setdefault(axis, _pget(param, 'name'))
+    return out
+
+
+def item_zone(app: str, item) -> dict:
+    """La ZONE de l'élément telle que la surcouche la dessine (`WamaPreviewOverlay.drawZone`) :
+    `{axe: {'low', 'high', 'outside', 'min', 'max'}}`, les seules plages qui bornent quelque chose
+    (la valeur lue comme le floutage la lit, `detections._zone_reading`) ; `{}` sans zone."""
+    from wama.common.utils.param_schema import _pget, declared_param_schemas
+    names = declared_zone(app)
+    if not names:
+        return {}
+    bounds = {}
+    for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+        for param in schema:
+            bounds.setdefault(_pget(param, 'name'), (_pget(param, 'min'), _pget(param, 'max')))
+    out = {}
+    for axis, name in names.items():
+        span = getattr(item, name, None)
+        if not isinstance(span, dict) or not span:
+            continue
+        low, high = bounds.get(name, (None, None))
+        try:
+            low, high = float(low if low is not None else 0), float(high if high is not None else 100)
+            entry = {'low': float(span.get('low', low)), 'high': float(span.get('high', high)),
+                     'outside': bool(span.get('outside')), 'min': low, 'max': high}
+        except (TypeError, ValueError):
+            continue
+        out[axis] = entry
+    return out
+
+
 #: Ce que la déclaration d'un process AJOUTÉ par une card ne peut pas porter (`AppPipeline.extended`) :
 #: des champs de l'élément — la card n'en a pas pour lui — et des chemins de code.
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',

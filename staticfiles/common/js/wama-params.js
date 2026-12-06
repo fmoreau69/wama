@@ -1375,6 +1375,29 @@
     });
   }
 
+  /** Pose une PLAGE rendue par `render` (2026-12-06 : la zone tracée sur l'image de la page
+   *  d'édition) comme si l'utilisateur en avait bougé les poignées — le même chemin : la valeur
+   *  écrite, l'image montrée retenue (`on_image`), l'enregistrement de qui écoute le formulaire.
+   *  `outside` donné : la case « Inverser » posée aussi (un rectangle tracé EST la plage gardée).
+   *  Rend false quand le formulaire n'a pas cette plage. */
+  function placeInterval(container, name, low, high, outside) {
+    var hidden = container && container.querySelector('[name="' + name + '"],[data-param="' + name + '"]');
+    var box = hidden && hidden.id ? container.querySelector('[data-interval-for="' + hidden.id + '"]') : null;
+    var lowEl = box && box.querySelector('.wama-interval-low');
+    var highEl = box && box.querySelector('.wama-interval-high');
+    if (!lowEl || !highEl || lowEl.disabled) return false;
+    var log = box.getAttribute('data-scale') === 'log';
+    var track = _intervalTrack(log ? Number(box.getAttribute('data-min')) : Number(lowEl.min),
+                               log ? Number(box.getAttribute('data-max')) : Number(lowEl.max), log);
+    var outsideEl = box.querySelector('.wama-interval-outside');
+    if (outsideEl && outside !== undefined) outsideEl.checked = !!outside;
+    lowEl.value = track.toPos(Math.min(low, high));
+    highEl.value = track.toPos(Math.max(low, high));
+    highEl.dispatchEvent(gestureEvent('input'));
+    highEl.dispatchEvent(gestureEvent('change'));
+    return true;
+  }
+
   function controlHtml(p, ctx, value, resolver) {
     // dom_id : pont de MIGRATION — réutilise l'ID legacy d'un volet existant pour ne pas casser
     // le JS qui le référence (read/apply/save/async). Sinon ID schéma-driven 'wp-{ctx}-{name}'.
@@ -3815,7 +3838,7 @@
     return vals;
   }
 
-  global.WamaParams = { render: render, read: read, apply: apply,
+  global.WamaParams = { render: render, read: read, apply: apply, placeInterval: placeInterval,
                         applyDefaults: applyDefaults,
                         fillFromBatch: fillFromBatch, holdBatchDivergences: holdBatchDivergences,
                         releaseFields: releaseFields,

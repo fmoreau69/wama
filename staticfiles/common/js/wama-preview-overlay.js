@@ -9,7 +9,8 @@
  *     vidéo, sur l'image que la vidéo MONTRE. Rien n'est réencodé : la vue « Détection » est
  *     l'entrée + le document, dessinés dans le navigateur. `overlay` = { url | doc, thresholds }
  *     (servi par la face d'aperçu de l'app, `preview_utils` ; `doc` : un document donné EN LIGNE,
- *     l'image « Pendant » et ses détections).
+ *     l'image « Pendant » et ses détections). `overlay.zone` : la ZONE de l'image que la card règle
+ *     (2026-12-06, `process_pipeline.item_zone`), dessinée par `drawZone` — hors d'elle, estompé.
  *
  * CE QU'ON AFFICHE (2026-11-28, décision de Fabien : « Quoi afficher » quitte les réglages de la
  * card) : boîtes, libellés, confiance sont des options d'AFFICHAGE de la surcouche — trois bascules
@@ -206,6 +207,70 @@
     ctx.globalAlpha = 1;
   }
 
+  // ── La ZONE de l'image (2026-12-06, `ROADMAP §17bis`) ─────────────────────────────────────────
+  // Les plages qu'un schéma DÉCLARE sur un axe de l'image (`Param.image_axis`) bornent la place du
+  // centre des objets : la zone est leur rectangle (ou, sous « Inverser », ce qui est hors d'une
+  // plage). UN dessin, pour le lecteur de l'aperçu et pour la page d'édition ; l'affichage ne change
+  // rien au résultat.
+  var IMAGE_AXES = ['x', 'y'];
+  var ZONE = '#0dcaf0';
+
+  /** `{axe: {low, high, outside, min, max}}` des plages qui bornent quelque chose — la jumelle de
+   *  `process_pipeline.item_zone`, lue d'un schéma et de ses valeurs (objet ou JSON). */
+  function zoneOf(schema, values) {
+    var out = {};
+    (schema || []).forEach(function (p) {
+      if (!p || p.type !== 'interval' || IMAGE_AXES.indexOf(p.image_axis) < 0 || out[p.image_axis]) return;
+      var v = (values || {})[p.name];
+      if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+      if (!v || typeof v !== 'object' || !Object.keys(v).length) return;
+      var min = Number(p.min != null ? p.min : 0), max = Number(p.max != null ? p.max : 100);
+      var low = Number(v.low != null ? v.low : min), high = Number(v.high != null ? v.high : max);
+      if (!isFinite(low) || !isFinite(high)) return;
+      out[p.image_axis] = { low: low, high: high, outside: !!v.outside, min: min, max: max };
+    });
+    return out;
+  }
+
+  /** Les rectangles de la zone, en FRACTIONS de l'image `[x0, y0, x1, y1]` — une plage inversée en
+   *  donne deux sur son axe ; un axe non borné, toute l'étendue. `[]` : rien n'est dans la zone. */
+  function zoneRects(zone) {
+    function ranges(e) {
+      if (!e) return [[0, 1]];
+      var span = (e.max - e.min) || 1;
+      var a = Math.max(0, Math.min(1, (e.low - e.min) / span));
+      var b = Math.max(0, Math.min(1, (e.high - e.min) / span));
+      if (a > b) { var t = a; a = b; b = t; }
+      return (e.outside ? [[0, a], [b, 1]] : [[a, b]]).filter(function (r) { return r[1] > r[0]; });
+    }
+    var out = [];
+    ranges(zone && zone.x).forEach(function (rx) {
+      ranges(zone && zone.y).forEach(function (ry) { out.push([rx[0], ry[0], rx[1], ry[1]]); });
+    });
+    return out;
+  }
+
+  /** Dessine la zone : ce qui est HORS d'elle estompé, son bord en pointillé. `rect` place l'image
+   *  à l'écran (`{x, y, scale}`), `size` est sa taille dans l'espace du document. */
+  function drawZone(ctx, zone, rect, size) {
+    if (!zone || !Object.keys(zone).length || !size || !size[0] || !size[1]) return;
+    var W = size[0] * rect.scale, H = size[1] * rect.scale;
+    var rects = zoneRects(zone).map(function (r) {
+      return [rect.x + r[0] * W, rect.y + r[1] * H, (r[2] - r[0]) * W, (r[3] - r[1]) * H];
+    });
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, W, H);
+    rects.forEach(function (r) { ctx.rect(r[0], r[1], r[2], r[3]); });
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fill('evenodd');
+    if (ctx.setLineDash) ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = ZONE;
+    rects.forEach(function (r) { ctx.strokeRect(r[0], r[1], r[2], r[3]); });
+    ctx.restore();
+  }
+
   /**
    * SUIT l'image qu'un média MONTRE (2026-11-15, sorti d'`attach` pour la page de correction des
    * détections d'une vidéo, brique `image_boxes` — la même règle, écrite une fois) : `render()` est
@@ -314,6 +379,7 @@
       var rect = contentRect(w, h, nw, nh);
       if (doc.width && nw) rect.scale *= nw / doc.width;
       var now = displayOptions();
+      drawZone(ctx, overlay.zone, rect, [doc.width || nw, doc.height || nh]);
       draw(ctx, doc._byFrame[shown.index()], rect,
            { thresholds: overlay.thresholds, boxes: now.boxes, labels: now.labels,
              confidence: now.confidence });
@@ -334,5 +400,6 @@
     attach: attach, follow: follow, frameAt: frameAt, presentedFrameAt: presentedFrameAt,
     contentRect: contentRect, belowThreshold: belowThreshold,
     displayOptions: displayOptions, setDisplay: setDisplay, readDisplay: readDisplay, draw: draw,
+    zoneOf: zoneOf, zoneRects: zoneRects, drawZone: drawZone,
   };
 })(window);

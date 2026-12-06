@@ -271,7 +271,7 @@ PARAMS = derive_from_model(
         "blur_x_span": dict(
             type="interval", label="Largeur floutée", icon="fa-left-right", group="mode",
             contexts=("item",), default={}, min=0, max=POSITION_SCALE, step=1, unit="%",
-            min_label="Gauche", max_label="Droite", invertible=True, on_image=True,
+            min_label="Gauche", max_label="Droite", invertible=True, on_image=True, image_axis="x",
             help="Place du centre des objets dans la largeur de l'image. Les objets dont le centre "
                  "est dans cette plage sur l'image où elle est réglée sont floutés, puis suivis ; "
                  "sans image (fenêtre de réglages), chacun se juge à sa première image.",
@@ -280,7 +280,7 @@ PARAMS = derive_from_model(
         "blur_y_span": dict(
             type="interval", label="Hauteur floutée", icon="fa-up-down", group="mode",
             contexts=("item",), default={}, min=0, max=POSITION_SCALE, step=1, unit="%",
-            min_label="Haut", max_label="Bas", invertible=True, on_image=True,
+            min_label="Haut", max_label="Bas", invertible=True, on_image=True, image_axis="y",
             help="Place du centre des objets dans la hauteur de l'image, du haut vers le bas. Se "
                  "combine avec la largeur : la zone est le rectangle des deux plages.",
             stales=("blur",),

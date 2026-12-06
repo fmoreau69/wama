@@ -29,6 +29,12 @@
  * PROPOSÉES — `overlay` `{key, frames: {image: [{box, label}]}}`, dessinées en pointillé sur
  * l'image qu'elles concernent, jamais éditables ici.
  *
+ * LA ZONE DE L'IMAGE (2026-12-06, `Param.image_axis`) : les plages des réglages qui bornent la place
+ * dans l'image, dessinées comme sur le lecteur (`WamaPreviewOverlay.drawZone` — hors d'elles,
+ * estompé), lues des réglages de la surface puis suivies au bus (`zone`, demandé par `zone-request`).
+ * Quand la brique des réglages les rend modifiables, l'outil « Tracer la zone » les pose d'un
+ * rectangle (`zone-set`, en fractions de l'image), sur l'image ARRÊTÉE : c'est elle qui juge.
+ *
  * Gestes (outil « Sélection ») : clic = sélectionner la zone la plus petite sous le pointeur ;
  * glisser dans la zone sélectionnée = la déplacer ; glisser une poignée = la redimensionner ;
  * glisser dans le vide = se déplacer dans l'image ; molette = zoom autour du pointeur.
@@ -93,6 +99,10 @@
         var tool = 'select';
         var picking = false;          // une brique attend un point : le prochain clic le lui rend
         var overlays = {};            // {clé: {image: [{box, label}]}} : les zones PROPOSÉES
+        // La ZONE des réglages (`{axe: plage}`), et si un rectangle tracé peut la poser.
+        var settings0 = (ctx.settings && ctx.settings()) || {};
+        var zone = global.WamaPreviewOverlay.zoneOf(settings0.schema, settings0.values);
+        var zoneEditable = false;
         var drag = null;              // geste en cours : {kind, start, obj, box, handle}
         var objects = [];
 
@@ -104,6 +114,7 @@
         tools.innerHTML =
             '<button type="button" class="btn btn-xs" data-tool="select" title="Sélection"><i class="fas fa-arrow-pointer"></i></button>' +
             '<button type="button" class="btn btn-xs" data-tool="add" title="Ajouter une zone"><i class="fas fa-vector-square"></i></button>' +
+            '<button type="button" class="btn btn-xs d-none" data-tool="zone" title="Tracer la zone : la largeur et la hauteur réglées d\u2019un rectangle, jugées sur l\u2019image montrée"><i class="fas fa-crop-simple"></i></button>' +
             '<span data-slot="pick"></span>' +
             '<span data-slot="class"></span>' +
             (isVideo ? '<button type="button" class="btn btn-xs" data-scope="sequence" title="Toute la séquence : retirer ou rétablir un objet vaut pour toutes les images où il est (sinon : cette image seule)"><i class="fas fa-film"></i></button>' : '') +
@@ -146,11 +157,11 @@
         }
 
         function setTool(name) {
-            tool = ctx.canEdit ? name : 'select';
+            tool = (name === 'zone' ? zoneEditable : ctx.canEdit) ? name : 'select';
             tools.querySelectorAll('[data-tool]').forEach(function (b) {
                 b.classList.toggle('active', b.dataset.tool === tool);
             });
-            canvas.style.cursor = tool === 'add' ? 'crosshair' : 'default';
+            canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         }
 
         function fillClasses() {
@@ -232,6 +243,8 @@
             }
             var selected = ctx.selected();
             var overlay = global.WamaPreviewOverlay;
+            // La zone, sous les objets : ce qui est hors d'elle estompé.
+            overlay.drawZone(g, zone, { x: view.x, y: view.y, scale: view.scale }, mediaSize());
             objects.forEach(function (o) {
                 if (o.id === selected) return;
                 var r = screenBox(o.box);
@@ -270,11 +283,13 @@
                 });
             });
             g.setLineDash([]);
-            if (drag && drag.kind === 'draw' && drag.box) {
+            if (drag && (drag.kind === 'draw' || drag.kind === 'zone') && drag.box) {
                 var d = screenBox(drag.box);
                 g.lineWidth = 2;
-                g.strokeStyle = COLORS.manual;
+                g.strokeStyle = drag.kind === 'zone' ? COLORS.selected : COLORS.manual;
+                if (drag.kind === 'zone') g.setLineDash([6, 4]);
                 g.strokeRect(d[0], d[1], d[2], d[3]);
+                g.setLineDash([]);
             }
             zoomLabel.textContent = Math.round(view.scale * 100) + ' %' +
                 (isVideo ? ' · image ' + frameIndex : '');
@@ -348,6 +363,11 @@
                 drag = { kind: 'draw', start: toImage(p), box: null };
                 return;
             }
+            if (tool === 'zone' && zoneEditable) {
+                hold();
+                drag = { kind: 'zone', start: toImage(p), box: null };
+                return;
+            }
             var hd = handleAt(p);
             var sel = byId(ctx.selected());
             if (hd) { hold(); drag = { kind: 'resize', handle: hd, obj: sel, start: toImage(p), box: sel.box.slice() }; return; }
@@ -369,7 +389,7 @@
                 view.x = drag.view.x + p[0] - drag.start[0];
                 view.y = drag.view.y + p[1] - drag.start[1];
                 view.fitted = false;
-            } else if (drag.kind === 'draw') {
+            } else if (drag.kind === 'draw' || drag.kind === 'zone') {
                 drag.box = normalized(drag.start, q);
             } else if (drag.kind === 'move') {
                 var dx = q[0] - drag.start[0], dy = q[1] - drag.start[1], b = drag.obj.box;
@@ -391,7 +411,14 @@
             drag = null;
             var big = done.box && (done.box[2] - done.box[0]) * view.scale >= 4
                 && (done.box[3] - done.box[1]) * view.scale >= 4;
-            if (done.kind === 'draw' && big) {
+            if (done.kind === 'zone' && big) {
+                // En FRACTIONS de l'image, bornées à elle : la brique des réglages les traduit.
+                var size = mediaSize();
+                var frac = function (v, n) { return Math.max(0, Math.min(1, v / n)); };
+                ctx.emit('zone-set', { x: [frac(done.box[0], size[0]), frac(done.box[2], size[0])],
+                                       y: [frac(done.box[1], size[1]), frac(done.box[3], size[1])] });
+                setTool('select');
+            } else if (done.kind === 'draw' && big) {
                 var label = classPicker.value();
                 ctx.edit(function (v) { return D.add(v, done.box, label, frameIndex); });
                 classPicker.refresh();       // une classe écrite à la main est désormais proposée
@@ -476,6 +503,14 @@
             b.title = p.title || '';
             b.disabled = !p.enabled;
             b.classList.toggle('active', !!p.active);
+        });
+        ctx.on('zone', function (p) {
+            if (!p) return;
+            zone = p.zone || {};
+            zoneEditable = !!(p.editable && p.axes && Object.keys(p.axes).length);
+            tools.querySelector('[data-tool="zone"]').classList.toggle('d-none', !zoneEditable);
+            if (!zoneEditable && tool === 'zone') setTool('select');
+            draw();
         });
         ctx.on('overlay', function (p) {
             if (!p || !p.key) return;
@@ -563,6 +598,7 @@
         setTool('select');
         setSequence(isVideo);
         refresh();
+        ctx.emit('zone-request', {});     // la brique des réglages, montée avant celle-ci, la redit
         return { refresh: refresh, tools: tools,
                  help: 'Molette : zoom · glisser : se déplacer' +
                        (isVideo ? ' · une zone se corrige sur l\u2019image arrêtée' : '') };

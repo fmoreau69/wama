@@ -1991,8 +1991,9 @@ class PreviewOverlayTest(SimpleTestCase):
         """`syncVideos` recalled the compared video on the reference beyond 120 ms only : measured on
         the bench, a one-frame gap could last a whole playback, and at rest. Retired on 2026-11-05 —
         the two videos follow ONE axis (`WamaMediaPreview.compareView`), the only clock."""
-        self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'displayOptions', 'draw',
-                          'follow', 'frameAt', 'presentedFrameAt', 'readDisplay', 'setDisplay'],
+        self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'displayOptions', 'draw', 'drawZone',
+                          'follow', 'frameAt', 'presentedFrameAt', 'readDisplay', 'setDisplay',
+                          'zoneOf', 'zoneRects'],
                          sorted(self.v8.eval('Object.keys(window.WamaPreviewOverlay)')))
 
     def test_what_is_shown_is_a_display_option_of_the_overlay_kept_by_the_browser(self):
@@ -2077,6 +2078,72 @@ class PreviewOverlayTest(SimpleTestCase):
                          'a detection with no confidence is never under it')
         self.assertFalse(self.v8.eval("window.WamaPreviewOverlay.belowThreshold({label: 'face', conf: 0.01}, null)"),
                          'without thresholds, nothing is dotted')
+
+    def test_the_zone_reads_the_same_in_the_browser_and_on_the_server(self):
+        """2026-12-06 (the zone of an image, drawn on the player) : a centre the blur keeps
+        (`detections._zone_reading`, both axes in AND) is inside a rectangle the overlay draws, and
+        only then — an inverted span gives two on its axis, an axis not bounded the whole extent. The
+        zone the browser reads from a schema and its values is the one the server serves
+        (`process_pipeline.item_zone`)."""
+        import json
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.services.process_pipeline import item_zone
+        from wama.common.utils import detections as dets
+        schema = [{'name': 'across', 'type': 'interval', 'min': 0, 'max': 100, 'image_axis': 'x'},
+                  {'name': 'down', 'type': 'interval', 'min': 0, 'max': 100, 'image_axis': 'y'}]
+        zones = [({'low': 20, 'high': 60}, {}), ({'low': 20, 'high': 60, 'outside': True}, {'low': 10, 'high': 30}),
+                 ({}, {'low': 50, 'high': 90, 'outside': True}), ({'low': 0, 'high': 40, 'outside': True}, {})]
+        points = [(x, y) for x in (5, 15, 25, 55, 75, 95) for y in (5, 15, 45, 75, 95)]
+        for across, down in zones:
+            with self.subTest(across=across, down=down):
+                values = json.dumps({'across': across, 'down': json.dumps(down)})
+                rects = self.v8.eval('window.WamaPreviewOverlay.zoneRects(window.WamaPreviewOverlay.zoneOf(%s, %s))'
+                                     % (json.dumps(schema), values))
+                rects = [list(r) for r in rects]
+                reads = [r for r in (dets._zone_reading(across), dets._zone_reading(down)) if r]
+                for x, y in points:
+                    server = all(inside(v) for inside, v in zip(
+                        [dets._zone_reading(across) or (lambda v: True), dets._zone_reading(down) or (lambda v: True)],
+                        (x, y)))
+                    browser = any(r[0] * 100 <= x <= r[2] * 100 and r[1] * 100 <= y <= r[3] * 100 for r in rects)
+                    self.assertEqual(server, browser, (x, y))
+                self.assertTrue(reads)
+                with mock.patch('wama.common.utils.param_schema.declared_param_schemas',
+                                return_value={'schemas': {'item': schema}}):
+                    served = item_zone('any', SimpleNamespace(across=across, down=down))
+                read = self.v8.eval('JSON.stringify(window.WamaPreviewOverlay.zoneOf(%s, %s))'
+                                    % (json.dumps(schema), values))
+                self.assertEqual(served, json.loads(read))
+        # The bounds of the SETTING travel with the zone : a span over 0–200 is not read over 0–100.
+        wide = [dict(schema[0], max=200)]
+        with mock.patch('wama.common.utils.param_schema.declared_param_schemas',
+                        return_value={'schemas': {'item': wide}}):
+            served = item_zone('any', SimpleNamespace(across={'low': 50, 'high': 150}))
+        read = self.v8.eval('JSON.stringify(window.WamaPreviewOverlay.zoneOf(%s, {across: {low: 50, high: 150}}))'
+                            % json.dumps(wide))
+        self.assertEqual(served, json.loads(read))
+        self.assertEqual([[0.25, 0, 0.75, 1]], [list(r) for r in self.v8.eval(
+            'window.WamaPreviewOverlay.zoneRects(%s)' % read)])
+
+    def test_the_zone_is_drawn_under_the_detections_and_only_when_there_is_one(self):
+        """The player shades what is OUTSIDE the zone and dashes its edge, before the boxes ; a card
+        without a zone draws nothing more."""
+        out = self.v8.eval("""(function () {
+            var calls = [];
+            var ctx = {save: function () {}, restore: function () {}, beginPath: function () {},
+                       rect: function (x, y, w, h) { calls.push(['rect', x, y, w, h]); },
+                       fill: function (rule) { calls.push(['fill', rule]); },
+                       setLineDash: function () {}, strokeRect: function (x, y, w, h) { calls.push(['edge', x, y, w, h]); }};
+            var O = window.WamaPreviewOverlay, rect = {x: 10, y: 0, scale: 2};
+            O.drawZone(ctx, {x: {low: 25, high: 75, outside: false, min: 0, max: 100}}, rect, [100, 50]);
+            var one = calls.slice(); calls = [];
+            O.drawZone(ctx, {}, rect, [100, 50]); O.drawZone(ctx, null, rect, [100, 50]);
+            return {one: one, none: calls};
+        })()""")
+        self.assertEqual([['rect', 10, 0, 200, 100], ['rect', 60, 0, 100, 100], ['fill', 'evenodd'],
+                          ['edge', 60, 0, 100, 100]], [list(c) for c in out['one']])
+        self.assertEqual([], list(out['none']))
 
 
 class PreviewModalTest(SimpleTestCase):

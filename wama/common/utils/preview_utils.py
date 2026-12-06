@@ -705,7 +705,7 @@ def _overlay_payload(app_name, instance, data_type, **source) -> dict:
     """Ce que la surcouche du navigateur reçoit (`WamaPreviewOverlay.attach`) : la donnée —
     `url=` d'un document, ou `doc=` donné en ligne (la face « Pendant ») — et les SEUILS de
     floutage que la card déclare (2026-11-25 : tout se dessine, ce qui est sous eux en pointillé,
-    `WamaPreviewOverlay.belowThreshold`). Ce qu'on AFFICHE (boîtes, libellés, confiance) n'est plus
+    `WamaPreviewOverlay.belowThreshold`), et sa ZONE de l'image (2026-12-06, `item_zone`). Ce qu'on AFFICHE (boîtes, libellés, confiance) n'est plus
     un réglage de la card : des options d'affichage de la surcouche, par navigateur (2026-11-28)."""
     overlay = {'kind': data_type, **source}
     from wama.common.services.process_pipeline import item_thresholds
@@ -713,6 +713,12 @@ def _overlay_payload(app_name, instance, data_type, **source) -> dict:
     if thresholds is not None:
         from wama.common.utils.detections import threshold_payload
         overlay['thresholds'] = threshold_payload(*thresholds)
+    # La ZONE de l'image que la card règle (2026-12-06, `Param.image_axis`) : dessinée sur le lecteur,
+    # ce qui est hors d'elle estompé (`WamaPreviewOverlay.drawZone`).
+    from wama.common.services.process_pipeline import item_zone
+    zone = item_zone(app_name, instance)
+    if zone:
+        overlay['zone'] = zone
     return overlay
 
 

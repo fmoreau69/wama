@@ -317,6 +317,30 @@ class AnOverrideNamesAnExposedSettingTest(TestCase):
             with self.subTest(app=app):
                 self.assertTrue(schema_for_app(app))
 
+    def test_an_image_axis_is_a_span_judged_on_an_image_one_per_axis(self):
+        """`Param.image_axis` (2026-12-06, the zone of an image) : only a span (`interval`) bounds a
+        place, on a known axis, judged on the image where it is set (`on_image` : the zone is chosen
+        there) — and one setting per axis, or the blur, the overlay and the edit page would each read
+        their own."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import IMAGE_AXES, _pget, declared_param_schemas
+        seen = 0
+        for app in APP_CATALOG:
+            per_axis = {}
+            for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+                for param in schema:
+                    axis = _pget(param, 'image_axis')
+                    if not axis:
+                        continue
+                    name = _pget(param, 'name')
+                    with self.subTest(app=app, setting=name):
+                        self.assertIn(axis, IMAGE_AXES)
+                        self.assertEqual('interval', _pget(param, 'type'))
+                        self.assertTrue(_pget(param, 'on_image'))
+                        self.assertIn(per_axis.setdefault(axis, name), (name,), 'one setting per axis')
+                        seen += 1
+        self.assertTrue(seen, 'no app declares a zone : the guard measures nothing')
+
 
 # ── The batch ⚙ — the SAME rules as the element route (2026-10-02) ───────────────────────────
 
@@ -618,6 +642,28 @@ class IntervalCoercionTest(SimpleTestCase):
         self.assertEqual({}, of({'low': 0, 'high': 100, 'time': 3}), 'the whole range has no image')
         self.assertEqual({'low': 20, 'high': 60}, self._of('plain', {'low': 20, 'high': 60, 'time': 3}),
                          'counter-proof : a setting that does not declare it drops it')
+
+    def test_the_zone_of_an_item_is_read_from_the_declared_axes(self):
+        """`process_pipeline.item_zone` (2026-12-06) : the spans the schema DECLARES on an axis of the
+        image, as the blur reads them (`declared_zone`) — the bounds of the setting kept, a span that
+        bounds nothing left out ; no declaration, no zone."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.services.process_pipeline import declared_zone, item_zone
+        schema = [{'name': 'other', 'type': 'range', 'image_axis': 'x'},
+                  {'name': 'across', 'type': 'interval', 'min': 0, 'max': 200, 'image_axis': 'x', 'on_image': True},
+                  {'name': 'down', 'type': 'interval', 'min': 0, 'max': 100, 'image_axis': 'y', 'on_image': True},
+                  {'name': 'depth', 'type': 'interval', 'min': 0, 'max': 100}]
+        item = SimpleNamespace(across={'low': 20, 'high': 60, 'outside': True, 'time': 3}, down={},
+                               depth={'low': 1, 'high': 2})
+        with mock.patch('wama.common.utils.param_schema.declared_param_schemas',
+                        return_value={'schemas': {'item': schema}}):
+            self.assertEqual({'x': 'across', 'y': 'down'}, declared_zone('any'))
+            self.assertEqual({'x': {'low': 20.0, 'high': 60.0, 'outside': True, 'min': 0.0, 'max': 200.0}},
+                             item_zone('any', item))
+        with mock.patch('wama.common.utils.param_schema.declared_param_schemas',
+                        return_value={'schemas': {'item': schema[3:]}}):
+            self.assertEqual({}, item_zone('any', item), 'counter-proof : nothing declared on an axis')
 
     def test_a_setting_with_variants_keeps_the_unit_of_its_value_and_its_bounds(self):
         """2026-12-01 (Fabien's decision (a) : the unit of the depth span follows the model) — a

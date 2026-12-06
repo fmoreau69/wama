@@ -9,6 +9,12 @@
  * la modale ⚙ : un réglage écrit ici se relit partout. Le titre et la date du document du
  * transcriber ; demain les paroles du composer, que sa surface ne savait pas éditer.
  * `options.facts` : le nom d'une valeur de contexte `[[icône, texte], …]` montrée en lecture seule.
+ *
+ * LA ZONE DE L'IMAGE (2026-12-06, `Param.image_axis`) : les plages qui bornent la place dans l'image
+ * se disent aux autres briques par le bus (`zone` `{zone, axes, editable}`, à chaque mouvement d'une
+ * poignée, et redite sur `zone-request`), et une zone TRACÉE sur l'image (`zone-set`
+ * `{x: [début, fin], y: [début, fin]}`, en FRACTIONS de l'image) s'y pose comme si l'on avait bougé
+ * les poignées (`WamaParams.placeInterval`) — l'image montrée retenue, l'enregistrement commun.
  */
 (function (global) {
     'use strict';
@@ -60,6 +66,36 @@
         function later() { clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER_MS); }
         form.addEventListener('input', later);
         form.addEventListener('change', later);
+
+        // La ZONE : les plages DÉCLARÉES sur un axe de l'image, parmi celles que la brique rend.
+        var overlay = global.WamaPreviewOverlay;
+        var axes = {}, bounds = {};
+        schema.forEach(function (p) {
+            if (p.type === 'interval' && (p.image_axis === 'x' || p.image_axis === 'y') && !axes[p.image_axis]) {
+                axes[p.image_axis] = p.name;
+                bounds[p.image_axis] = [Number(p.min != null ? p.min : 0), Number(p.max != null ? p.max : 100)];
+            }
+        });
+        function sayZone() {
+            if (!Object.keys(axes).length || !overlay) return;
+            ctx.emit('zone', { zone: overlay.zoneOf(schema, global.WamaParams.read(form)), axes: axes,
+                               editable: !!ctx.canEdit });
+        }
+        if (Object.keys(axes).length) {
+            form.addEventListener('input', sayZone);
+            form.addEventListener('change', sayZone);
+            ctx.on('zone-request', sayZone);
+            ctx.on('zone-set', function (z) {
+                if (!z || !ctx.canEdit) return;
+                Object.keys(axes).forEach(function (axis) {
+                    var span = z[axis], b = bounds[axis];
+                    if (!span || span.length !== 2) return;
+                    global.WamaParams.placeInterval(form, axes[axis], b[0] + span[0] * (b[1] - b[0]),
+                                                    b[0] + span[1] * (b[1] - b[0]), false);
+                });
+            });
+            sayZone();
+        }
 
         var facts = options.facts ? ((ctx.context() || {})[options.facts] || []) : [];
         if (facts.length) {

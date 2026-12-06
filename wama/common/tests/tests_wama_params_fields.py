@@ -256,6 +256,38 @@ class WamaParamsFieldsTest(SimpleTestCase):
         })()"""))
         self.assertEqual([30, 30, 'Jugée sur l’image à 30 s'], both)
 
+    def test_a_zone_drawn_on_the_image_is_placed_like_a_handle_moved_by_hand(self):
+        """`WamaParams.placeInterval` (2026-12-06 : the zone traced on the edit page) : the bounds put
+        in order, the event a moved handle sends — so the value is written with the image shown and
+        the form saves itself ; « Inverser » unchecked when asked (a traced rectangle IS the span
+        kept) ; a form without that span says so."""
+        self.ctx.eval(self.FAKES)
+        out = json.loads(self.ctx.eval("""(function () {
+          hiddenField.value = '{"low":20,"high":60,"outside":true,"time":4}';
+          hiddenField.id = 'hidden-id';
+          var parts = { low: fakeInput(20), high: fakeInput(60), out: fakeInput(0), image: { textContent: '' } };
+          parts.out.checked = true;
+          var b = fakeBox({ '.wama-interval-low': parts.low, '.wama-interval-high': parts.high,
+                            '.wama-interval-fill': { style: {} }, '.wama-interval-val': { textContent: '' },
+                            '.wama-interval-outside': parts.out, '.wama-interval-image': parts.image },
+                          { 'data-interval-for': 'hidden-id', 'data-unit': '%', 'data-on-image': '1' });
+          parts.high.dispatchEvent = function (e) { b.dispatchEvent(e); };   // the event bubbles to the box
+          var form = { innerHTML: '', addEventListener: function () {},
+                       querySelectorAll: function (s) { return s === '[data-interval-for]' ? [b] : []; },
+                       querySelector: function (s) {
+                         if (s === '[name="zone"],[data-param="zone"]') return hiddenField;
+                         return s === '[data-interval-for="hidden-id"]' ? b : null; } };
+          WamaParams.render(form, [], { context: 'surface', imageTime: function () { return 7.5; } });
+          var placed = WamaParams.placeInterval(form, 'zone', 70, 30, false);
+          var missing = WamaParams.placeInterval(form, 'other', 10, 20, false);
+          return JSON.stringify({ placed: placed, missing: missing, value: JSON.parse(hiddenField.value),
+                                  events: b.events.map(function (e) { return e.type; }) });
+        })()"""))
+        self.assertEqual({'low': 30, 'high': 70, 'time': 7.5}, out['value'],
+                         'the bounds in order, inverted no more, judged on the image shown')
+        self.assertEqual(['input', 'change'], out['events'], 'what a moved handle sends : the form saves itself')
+        self.assertEqual([True, False], [out['placed'], out['missing']])
+
     # ── …en MÈTRES : piste logarithmique et bouts ouverts (2026-12-01, la profondeur) ──────────
 
     METRES = {'name': 'blur_depth_span', 'type': 'interval', 'label': 'Profondeur floutée',

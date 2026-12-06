@@ -24,6 +24,11 @@ from wama.common.utils.model_capabilities import SEED, TEMPERATURE, TOP_P
 #   panel  = volet droit (inspecteur card/batch/file)
 ALL_CONTEXTS = ("item", "batch", "panel")
 
+#: Les AXES de l'image qu'une plage peut borner (`Param.image_axis`, 2026-12-06) : la place du centre
+#: des objets, en largeur (de gauche à droite) et en hauteur (du haut vers le bas) — les deux plages
+#: d'une ZONE (`detections.within_zone`).
+IMAGE_AXES = ("x", "y")
+
 
 @dataclass
 class Param:
@@ -94,6 +99,11 @@ class Param:
                                                 # marque d'un événement de l'axe, `catalog/marks.py`),
                                                 # qu'une page qui montre l'image y pose ; absent : chaque
                                                 # objet se juge à sa première image
+    image_axis: str = ""                        # `interval` qui borne la PLACE dans l'image (2026-12-06,
+                                                # `IMAGE_AXES`) : "x" la largeur, "y" la hauteur — les
+                                                # plages d'une ZONE, que le lecteur dessine
+                                                # (`WamaPreviewOverlay.drawZone`) et que la page
+                                                # d'édition trace sur l'image (`brick-image-boxes.js`)
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?

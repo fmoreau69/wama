@@ -237,6 +237,25 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         doc['frames'][0]['d'].append(detections.detection(box=[36, 36, 60, 60], label='face', conf=0.9))
         return doc
 
+    def test_a_zone_of_the_image_blurs_only_the_face_whose_centre_is_in_it(self):
+        """2026-12-06 : the blur reads the width and the height of the zone through their DECLARATION
+        (`Param.image_axis`, `process_pipeline.declared_zone`) — the left half blurs the face on the
+        left, the other stays sharp ; the bottom half, the other way round."""
+        self._run(engine=self._two_faces)
+        original = cv2.imread(str(self.input))
+        left, right = (slice(8, 24), slice(8, 24)), (slice(40, 56), slice(40, 56))
+
+        def changed(zone):
+            return np.abs(original[zone].astype(int) - self._output_pixels()[zone]).mean()
+
+        self.assertGreater(min(changed(left), changed(right)), 20, 'without a zone, both are blurred')
+        self._run(blur_x_span={'low': 0, 'high': 50})
+        self.assertGreater(changed(left), 20)
+        self.assertEqual(0, changed(right), 'its centre is right of the zone : sharp')
+        self._run(blur_x_span={}, blur_y_span={'low': 50, 'high': 100})
+        self.assertEqual(0, changed(left), 'its centre is above the zone : sharp')
+        self.assertGreater(changed(right), 20)
+
     @staticmethod
     def _depth_map():
         depth = np.full((64, 64), 30.0, np.float32)
