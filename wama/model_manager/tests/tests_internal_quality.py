@@ -269,6 +269,15 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual((1, 2), (scales['text']['rank'], scales['text']['population']))
         self.assertEqual(0.055, scales['']['value'], 'the whole row stays as it was')
 
+    def test_a_family_a_draw_can_rank_on_is_carried_by_two_models(self):
+        """What the Reader asks before sorting its pages : a type one model alone carries would
+        not change the draw (it reads the whole measure), an empty one neither."""
+        from wama.model_manager.services.internal_quality import measured_families
+        self._family_row(1, 'enhancer:big', [1] * 20)
+        self.assertEqual(set(), measured_families(), 'one model alone ranks nothing')
+        self._family_row(2, 'enhancer:small', [2] * 20)
+        self.assertEqual({'faces', 'text'}, measured_families())
+
 
 class CostlierTwinsTest(SimpleTestCase):
     """`model_selector._without_costlier_twins` : the cheapest first, compared to the KEPT only —

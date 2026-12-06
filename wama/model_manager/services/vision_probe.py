@@ -11,11 +11,20 @@ import base64
 import os
 
 
+def vision_model(tier: str = 'default') -> str:
+    """Le modèle de vision LOCAL d'un tier (`default` : ≤16 Go, triage et description ; `fast` :
+    ≤8 Go, une question courte page par page — `common/services/page_kind.py`), '' quand aucun
+    modèle installé ne voit les images. Le SEUL point de résolution d'un modèle de vision (cf.
+    `describe_image_ollama`) : un appelant qui veut un autre gabarit passe son tier, pas son nom."""
+    from wama.common.utils.llm_utils import modele_par_tier
+    return modele_par_tier(tier, exige=['completion', 'vision'])
+
+
 def describe_image_ollama(image_path: str, model: str = '',
                           prompt: str | None = None, timeout: int = 180,
                           keep_alive: str | None = None, num_predict: int | None = None,
                           temperature: float | None = None, seed: int | None = None,
-                          top_p: float | None = None, context: str = ''):
+                          top_p: float | None = None, context: str = '', think: bool = True):
     """Décrit une image via un modèle vision Ollama LOCAL. Retourne {'ok', 'description'|'error'}.
 
     Le seul client de vision de WAMA depuis le 2026-10-20 : le Describer y passe (images et
@@ -23,7 +32,9 @@ def describe_image_ollama(image_path: str, model: str = '',
     Describer : 1 024 jetons) ; None = le défaut d'Ollama. `temperature` : celle que la card a
     réglée ; None = celle du MODÈLE (son fichier de modèle, comme avant le portage). `seed`,
     `top_p` (2026-10-22) : même règle. `context` (2026-12-03) : les documents joints à la card, par
-    la règle commune (`llm_utils.with_context`) ; vide, l'appel est celui d'avant.
+    la règle commune (`llm_utils.with_context`) ; vide, l'appel est celui d'avant. `think`
+    (2026-12-06) : False pour une réponse COURTE — un modèle qui réfléchit d'abord épuise
+    `num_predict` avant de répondre (mesuré : gemma4:12b, 12 jetons, réponse vide sur chaque page).
 
     L'appel est celui de toute conversation (`llm_utils.ollama_chat`, 2026-10-21) : adresse,
     contournement du proxy et MESURE de l'empreinte à la carte (`ollama_host.measured_load`) y
@@ -34,16 +45,15 @@ def describe_image_ollama(image_path: str, model: str = '',
     aurait désigné un modèle absent à son remplacement par la prospection (même leçon que
     les six noms figés éradiqués de llm_utils le 04/08 ; audit Fabien du 19/08). Le tier
     `default` (≤16 Go) porte l'intention « triage/description rapide », pas « le meilleur ».
-    ICI est le seul point de résolution : les appelants passent un modèle explicite (bench)
-    ou rien — jamais un littéral de repli.
+    ICI est le seul point de résolution (`vision_model`, qui prend un tier) : les appelants passent
+    un modèle explicite (bench), celui de `vision_model(<tier>)`, ou rien — jamais un littéral de repli.
 
     `keep_alive` : résidence VRAM après réponse (défaut Ollama : 5 min). Une valeur courte
     ('120s') laisse s'enchaîner un LOT d'images sans repayer le chargement des poids, puis
     libère ; '0' décharge tout de suite. Cf. [[llm_utils]], même réglage côté texte.
     """
     if not model:
-        from wama.common.utils.llm_utils import modele_par_tier
-        model = modele_par_tier('default', exige=['completion', 'vision'])
+        model = vision_model()
         if not model:
             return {'ok': False, 'error': "aucun modèle vision résoluble (catalogue et Ollama muets)"}
     if not os.path.exists(image_path):
@@ -59,7 +69,8 @@ def describe_image_ollama(image_path: str, model: str = '',
     text, error = ollama_chat(
         with_context([{'role': 'user', 'content': prompt, 'images': [b64]}], context), model=model,
         num_predict=int(num_predict) if num_predict is not None else None,
-        timeout=timeout, keep_alive=keep_alive, temperature=temperature, seed=seed, top_p=top_p)
+        timeout=timeout, keep_alive=keep_alive, temperature=temperature, seed=seed, top_p=top_p,
+        think=think)
     if error:
         return {'ok': False, 'error': error}
     return {'ok': True, 'description': text}

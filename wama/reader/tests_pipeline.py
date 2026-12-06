@@ -39,6 +39,8 @@ class _Cards(TestCase):
         # default : no test asks a real model.
         self.pages_seen = []
         self.found_kind = {'kind': None, 'pages': [], 'model': 'vision-m', 'error': 'muet'}
+        # The page types two readers at least are measured on (`internal_quality.measured_families`).
+        self.measured = {'handwritten', 'table'}
 
     def _card(self, name='scan.png', **fields):
         fields.setdefault('backend', 'reader:doctr')
@@ -70,6 +72,8 @@ class _Cards(TestCase):
         with mock.patch('wama.common.backends.manager.backend_instance_for_key',
                         side_effect=self._engine), \
                 mock.patch('wama.common.services.page_kind.document_kind', side_effect=self._kind), \
+                mock.patch('wama.model_manager.services.internal_quality.measured_families',
+                           side_effect=lambda: self.measured), \
                 mock.patch('wama.common.backends.ocr_base.upright_image',
                            side_effect=lambda path, folder: path, create=True), \
                 mock.patch.object(tasks, '_try_direct_extraction', return_value=native or ''), \
@@ -194,6 +198,11 @@ class ReadingRunTest(_Cards):
         self.assertEqual('SUCCESS', chosen.status)
         self.assertEqual(1, len(self.pages_seen), 'an engine the user chose : no page is asked')
         self.assertEqual('auto', seen[-1], 'and the engine reads the declared mode')
+        self.measured = {'coding'}
+        with mock.patch.object(tasks, '_select_best_backend', side_effect=draw):
+            unmeasured = self._run(self._card(backend='auto'))
+        self.assertEqual(('SUCCESS', 1, ''), (unmeasured.status, len(self.pages_seen), families[-1]),
+                         'no page type measured : nothing is asked, the whole measure ranks')
 
     def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
         """Measured on a real note: the struck-out words came back in bold."""

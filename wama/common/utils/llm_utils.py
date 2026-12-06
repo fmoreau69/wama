@@ -127,7 +127,7 @@ def modele_par_defaut() -> str:
     return _llm_par_catalogue('default', ['completion']) or _dernier_recours()
 
 
-def _dernier_recours() -> str:
+def _dernier_recours(required=None) -> str:
     """
     Repli quand le catalogue ne rend rien — **sans nom de modèle en dur**.
 
@@ -139,13 +139,25 @@ def _dernier_recours() -> str:
     Si Ollama ne répond pas non plus, on retourne '' : l'appel échouera avec un message clair
     (« modèle vide ») au lieu de réclamer un modèle fantôme et de faire croire à une panne
     Ollama. Échouer lisiblement vaut mieux qu'échouer ailleurs.
+
+    `required` (2026-12-06) : les capacités EXIGÉES au-delà de la complétion (`vision`) — le modèle
+    rendu doit les avoir, lues dans `/api/show` (`/api/tags` ne les dit pas) ; aucun → ''. Un
+    repli qui les ignorait envoyait des images à un modèle qui ne les voit pas.
     """
+    extra = [c for c in (required or ()) if c != 'completion']
     try:
         import requests
         from .ollama_host import ollama_base, ollama_kwargs
         r = requests.get(f"{ollama_base()}/api/tags", **ollama_kwargs(timeout=5))
         r.raise_for_status()
         modeles = r.json().get('models', [])
+        if extra:
+            for m in modeles:
+                shown = requests.post(f"{ollama_base()}/api/show", json={'model': m.get('name', '')},
+                                      **ollama_kwargs(timeout=5))
+                if shown.ok and set(extra) <= set(shown.json().get('capabilities') or ()):
+                    return m.get('name', '')
+            return ''
         for m in modeles:
             if 'embedding' not in (m.get('capabilities') or []):
                 return m.get('name', '')
@@ -175,7 +187,7 @@ def modele_par_tier(tier: str = 'default', exige=None, priority=None,
     """
     return (_llm_par_catalogue(tier, list(exige or ['completion']), priority=priority,
                                prefer_loaded=prefer_loaded)
-            or _dernier_recours())
+            or _dernier_recours(exige))
 
 
 def _llm_par_catalogue(tier: str, exige, priority=None, prefer_loaded: bool = True):

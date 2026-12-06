@@ -622,9 +622,20 @@ pas des décisions de Fabien.
   vitesse (5,3 contre 13,9 s/page), comme elle étirait les écarts de qualité avant la règle des
   jumeaux du 2026-12-01 — décision de Fabien attendue (borne de qualité sous laquelle la vitesse
   ne rachète pas, ou défaut du curseur du Reader). Un moteur RÉSIDENT l'emporte d'abord
-  (`prefer_loaded`). ⏳ La détection page par page à mesurer sur des pages réelles (exactitude du
-  petit modèle, coût par page), le choix PAGE par PAGE (changer de lecteur local coûte un
-  chargement).
+  (`prefer_loaded`). ✅ **La détection, mesurée le même soir sur les 721 pages du jeu dont la
+  catégorie est publiée** (gemma4:12b, le modèle de vision du tier rapide) : la première passe
+  rendait **0 page reconnue** — le modèle réfléchissait d'abord et épuisait ses 12 jetons, réponse
+  vide (`vision_probe.describe_image_ollama` n'exposait pas `think`, `ollama_chat` réfléchit par
+  défaut) ; question posée sans réflexion depuis : **532/721 (74 %)**, manuscrit 41/45, formulaire
+  31/32, tableaux 129/159, petit texte 217/269, graphiques 63/118 (lus « petit texte » ou
+  « imprimé »), imprimé 51/98 (lu « petit texte ») ; 1,2 s par page en médiane, le premier
+  chargement en plus. Relecture du même jour : un modèle sans vision n'est plus tiré en dernier
+  recours (`llm_utils._dernier_recours` lit les capacités dans `/api/show`), le modèle se résout à
+  la sonde seule (`vision_probe.vision_model(tier)`), un libellé français se lit comme son code, et
+  rien n'est demandé quand aucun type n'est mesuré par deux lecteurs
+  (`internal_quality.measured_families`). ⏳ Le choix PAGE par PAGE (changer de lecteur local
+  coûte un chargement) ; la détection DÉCLARÉE au schéma et reprise par le générateur (`ROUTE §F4`,
+  2026-12-06) ; le type détecté rangé sur la card (la console seule le dit).
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,

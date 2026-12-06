@@ -9,8 +9,8 @@ classe les lecteurs (`select_model(benchmark_family=…)`, mesure WAMA restreint
 
 La brique ne connaît aucune app : l'appelant donne ses types (`{valeur: ce qu'elle désigne}` — le
 mode de lecture du Reader) et le document ; elle rend le type retenu et la réponse de chaque page.
-Le modèle est celui de la sonde vision commune (`vision_probe.describe_image_ollama`), tiré au tier
-rapide (`llm_utils.modele_par_tier('fast', exige=['completion', 'vision'])`) : un modèle LOCAL — les
+Le modèle est celui de la sonde vision commune (`vision_probe.describe_image_ollama`), résolu par
+elle au tier rapide (`vision_probe.vision_model('fast')`) : un modèle LOCAL qui voit les images — les
 pages ne quittent pas la machine pour être triées.
 """
 from __future__ import annotations
@@ -53,12 +53,17 @@ def kind_question(kinds: Dict[str, str]) -> str:
 
 def read_answer(answer: str, kinds) -> Optional[str]:
     """La valeur de `kinds` que la réponse nomme en premier, None si elle n'en nomme aucune.
-    Une valeur à tiret bas se reconnaît aussi écrite avec une espace (« small text »)."""
+    Une valeur à tiret bas se reconnaît aussi écrite avec une espace (« small text »), et par le
+    libellé que la question montre (« Tableaux », « Graphiques / schémas » : chacune de ses
+    parties) — un modèle peut répondre dans la langue de la question."""
     text = (answer or '').lower()
     found = []
     for value in kinds:
-        for form in {value.lower(), value.lower().replace('_', ' ')}:
-            match = re.search(rf'(?<![a-z_]){re.escape(form)}(?![a-z_])', text)
+        label = kinds.get(value, '') if isinstance(kinds, dict) else ''
+        forms = {value.lower(), value.lower().replace('_', ' ')}
+        forms |= {part.strip().lower() for part in str(label).split('/') if part.strip()}
+        for form in forms:
+            match = re.search(rf'(?<![\w]){re.escape(form)}(?![\w])', text)
             if match:
                 found.append((match.start(), value))
     return min(found)[1] if found else None
@@ -82,12 +87,11 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     'error': raison quand rien n'a pu être demandé}`. Ne lève jamais : un tri impossible laisse le
     tirage classer sur la mesure entière. `work_folder` : dossier de l'appelant où les pages d'un
     PDF sont rendues (il le nettoie). `progress(fait, total)` : facultatif."""
-    from wama.common.utils.llm_utils import modele_par_tier
     from wama.common.utils.pdf_pages import pdf_page_count, pdf_page_images
-    from wama.model_manager.services.vision_probe import describe_image_ollama
+    from wama.model_manager.services.vision_probe import describe_image_ollama, vision_model
 
     out = {'kind': None, 'pages': [], 'model': '', 'error': ''}
-    model = model or modele_par_tier('fast', exige=['completion', 'vision'])
+    model = model or vision_model('fast')
     if not model:
         out['error'] = 'aucun modèle de vision local'
         return out
@@ -104,7 +108,7 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     question = kind_question(kinds)
     for done, (number, image) in enumerate(pages, start=1):
         answer = describe_image_ollama(image, model=model, prompt=question, keep_alive=KEEP_ALIVE,
-                                       num_predict=ANSWER_TOKENS, temperature=0.0)
+                                       num_predict=ANSWER_TOKENS, temperature=0.0, think=False)
         if not answer.get('ok'):
             logger.info('[page_kind] page %s : %s', number, answer.get('error'))
         out['pages'].append((number, read_answer(answer.get('description', ''), kinds)

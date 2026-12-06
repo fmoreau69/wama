@@ -34,6 +34,12 @@ class AnswerTest(SimpleTestCase):
         self.assertEqual('small_text', page_kind.read_answer('small text, then printed', KINDS))
         self.assertIsNone(page_kind.read_answer('une lettre', KINDS))
         self.assertIsNone(page_kind.read_answer('unprinted', KINDS), 'a word, not a substring')
+        self.assertEqual('handwritten', page_kind.read_answer('Manuscrit.', KINDS),
+                         'the label the question shows names its kind too')
+        self.assertEqual('table', page_kind.read_answer(
+            'Tableaux', {'table': 'Tableaux', 'chart': 'Graphiques / schémas'}))
+        self.assertEqual('chart', page_kind.read_answer(
+            'schémas', {'table': 'Tableaux', 'chart': 'Graphiques / schémas'}))
 
     def test_the_majority_and_its_tie_follow_the_callers_order(self):
         self.assertEqual('handwritten', page_kind.majority(
@@ -54,9 +60,10 @@ class DocumentKindTest(SimpleTestCase):
 
         def probe(image, model='', prompt='', **kwargs):
             asked.append((image, prompt))
+            self.options = kwargs
             answer = answers[len(asked) - 1]
             return {'ok': answer is not None, 'description': answer or '', 'error': 'down'}
-        with mock.patch('wama.common.utils.llm_utils.modele_par_tier', return_value=model), \
+        with mock.patch('wama.model_manager.services.vision_probe.vision_model', return_value=model), \
                 mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama',
                            side_effect=probe):
             return page_kind.document_kind(path, KINDS, folder), asked
@@ -69,6 +76,8 @@ class DocumentKindTest(SimpleTestCase):
         self.assertEqual([(0, 'handwritten'), (1, None), (2, 'handwritten')], found['pages'])
         self.assertEqual(3, len(asked))
         self.assertIn('small_text : Petit texte dense', asked[0][1], 'the caller\'s kinds are asked')
+        self.assertIs(False, self.options.get('think'),
+                      'a one-word answer : a model that reasons first spends its tokens and says nothing')
 
     def test_an_image_is_one_page(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -82,3 +91,38 @@ class DocumentKindTest(SimpleTestCase):
             found, asked = self._kind(_pdf(folder, 1), [], folder, model='')
         self.assertEqual((None, []), (found['kind'], asked))
         self.assertTrue(found['error'])
+
+
+class VisionModelTest(SimpleTestCase):
+    """The pages are sorted by a model that SEES images (relecture du 2026-12-06) : when the
+    catalogue names none, the last resort reads each Ollama model's capabilities and never hands
+    back a text-only model."""
+
+    def _resolve(self, capabilities):
+        from wama.model_manager.services import vision_probe
+
+        class Reply:
+            ok = True
+
+            def __init__(self, data):
+                self.data = data
+
+            def json(self):
+                return self.data
+
+            def raise_for_status(self):
+                pass
+
+        tags = Reply({'models': [{'name': name} for name in capabilities]})
+        with mock.patch('wama.common.utils.llm_utils._llm_par_catalogue', return_value=None), \
+                mock.patch('requests.get', return_value=tags), \
+                mock.patch('requests.post', side_effect=lambda url, json=None, **kw:
+                           Reply({'capabilities': capabilities[json['model']]})):
+            return vision_probe.vision_model('fast')
+
+    def test_the_last_resort_hands_back_a_model_that_sees(self):
+        self.assertEqual('see-m', self._resolve({'text-m': ['completion'],
+                                                 'see-m': ['completion', 'vision']}))
+
+    def test_no_model_that_sees_is_said_empty(self):
+        self.assertEqual('', self._resolve({'text-m': ['completion'], 'tool-m': ['completion', 'tools']}))

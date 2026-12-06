@@ -34,10 +34,13 @@ def _page_kind(item, ctx) -> str:
     """Le TYPE des pages qui choisit le lecteur en « auto » (2026-12-06, décision de Fabien) : celui
     que l'élément déclare (`mode`), sinon celui qu'un petit modèle de vision reconnaît sur ses pages,
     la majorité faisant le type du document (`common/services/page_kind.py`) ; '' quand rien n'est
-    reconnu — le tirage classe alors sur la mesure entière, comme avant."""
+    reconnu — le tirage classe alors sur la mesure entière, comme avant. Aucun type mesuré par deux
+    lecteurs au moins (`internal_quality.measured_families`) : rien à demander, le type ne
+    changerait pas le tirage."""
     from wama.common.services.page_kind import document_kind
     from wama.common.utils.auto_model import field_family
     from wama.common.utils.work_dir import work_dir
+    from wama.model_manager.services.internal_quality import measured_families
     from .models import ReadingItem
 
     declared = field_family(item.mode)
@@ -45,7 +48,9 @@ def _page_kind(item, ctx) -> str:
         return declared
     kinds = {value: label for value, label in ReadingItem.Mode.choices
              if value != ReadingItem.Mode.AUTO}
-    ctx.progress(3, "Type des pages…")
+    if not set(kinds) & measured_families():
+        return ''
+    ctx.progress(9, "Type des pages…")
     with work_dir('reader_page_kind') as folder:
         found = document_kind(item.input_file.path, kinds, str(folder))
     if found['kind']:

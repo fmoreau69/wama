@@ -2433,6 +2433,17 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   spécialité déclarée lui montre la brique de ce métier à la place de l'appel LLM nu
   (`run_codegen.BRICKS_BY_TRIGGER`, `translation` → `translator.translate_text` /
   `translate_document`). Garde : `tests_translator.TranslationIsDeclaredNotWrittenTest`.
+  ✅ **2026-12-06 — le TYPE des pages, clé `benchmark_family` lue dans un CHAMP** : le tirage
+  classe sur la mesure WAMA restreinte à une famille (`select_model(benchmark_family=…)`,
+  `WAMA_QUALITE §0`) ; le Reader la déclare lue dans son champ `mode` (`{"benchmark_family":
+  "mode"}`, `FIELD_RESOLUTION_KEYS` avec `needs` et `voice`), au lancement sur l'élément et dans
+  la prévision (`FIELD_REFINEMENTS` du JS, égalité tenue par
+  `tests_auto_model.FamilyFieldRefinementTest`). ⏳ **La DÉTECTION quand le champ vaut « auto »**
+  (un petit modèle de vision regarde les pages, `common/services/page_kind.py`) n'est appelée que
+  par la glu du Reader (`reader/tasks._page_kind`) : ni déclarée au schéma ni connue du
+  générateur — une jumelle classe sur le type déclaré, jamais sur un type détecté. Et le manifeste
+  `manifests/apps/reader.json` ne porte pas encore la clé : son export attend que cinq pertes
+  d'autres chantiers soient tranchées (`manifest_export reader --check`, 2026-12-06).
 - **Retirés** : l'endpoint `/transcriber/backends/` et `get_backends_info`, `loadBackendsAsync`,
   les deux recopies d'options vers les modales, `#backendHelp` et son pont `data-selected`, et le
   grisage de la diarisation par `WamaModelCaps` — il la désactivait pour WHISPER (le catalogue dit

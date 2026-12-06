@@ -57,6 +57,26 @@ def _family_items(detail: dict, family: str):
     return {str(name): per_item[name] for name in names if name in per_item}
 
 
+def measured_families(min_models: int = 2) -> set:
+    """Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
+    celles sur lesquelles le tirage peut CLASSER (`model_selector._internal_values` : une famille
+    portée par un seul modèle retombe sur la mesure entière). Un appelant qui chercherait le type
+    de ses pages pour rien s'en abstient (relecture du 2026-12-06 : la détection coûte des secondes
+    par page)."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.result_evaluation import EXTERNAL_PREFIX
+
+    carriers: Dict[str, set] = {}
+    rows = (ResultEvaluation.objects.exclude(model_key='')
+            .exclude(model_key__startswith=EXTERNAL_PREFIX)
+            .filter(detail__has_key=FAMILIES_KEY).only('model_key', 'detail'))
+    for r in rows:
+        for family, names in ((r.detail or {}).get(FAMILIES_KEY) or {}).items():
+            if names:
+                carriers.setdefault(family, set()).add(r.model_key)
+    return {family for family, keys in carriers.items() if len(keys) >= min_models}
+
+
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
                     family: str = '') -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
